@@ -20,7 +20,7 @@ class ReaderToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isNarrow = MediaQuery.of(context).size.width < 600;
+    final isNarrow = MediaQuery.of(context).size.width <= 600;
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: isNarrow ? m.kSpace8 : m.kSpace16, vertical: m.kSpace8),

@@ -15,6 +15,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 
@@ -25,6 +26,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_toolbar.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+
 const Loggers _logger = Loggers(name: '阅读器');
 
 /// 书籍阅读器页面
@@ -40,6 +42,8 @@ class NovelReaderPage extends StatefulWidget {
 class _NovelReaderPageState extends State<NovelReaderPage> {
   late final NovelMetadata novel;
   late final NovelReaderViewModel controller;
+  final ScrollController _desktopScrollController = ScrollController();
+  double _desktopProgress = 0;
   Timer? _immersiveTimer;
   // 阅读页正文背景色：由用户在阅读设置里选，属于内容主题而非界面语义色，不进 AppSemantic
   // 默认值与整排预设都收口在 AppReaderPaper（两处阅读器共用）
@@ -60,6 +64,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   void dispose() {
     _immersiveTimer?.cancel();
+    _desktopScrollController.dispose();
     _isImmersive.close();
     try {
       Get.delete<NovelReaderViewModel>(tag: novel.id);
@@ -93,7 +98,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
             final m = AppTheme.metrics;
             return SafeArea(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace16, m.kSpace16, m.kSpace24),
+                padding: EdgeInsets.fromLTRB(
+                  m.kSpace16,
+                  m.kSpace16,
+                  m.kSpace16,
+                  m.kSpace24,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -111,7 +121,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                           },
                           icon: DrawIcon(StrokeIcons.removeCircleOutline),
                         ),
-                        Obx(() => Text(controller.fontSize.value.toStringAsFixed(0))),
+                        Obx(
+                          () => Text(
+                            controller.fontSize.value.toStringAsFixed(0),
+                          ),
+                        ),
                         IconButton(
                           onPressed: () {
                             controller.increaseFontSize();
@@ -126,7 +140,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                       children: [
                         const Text('行间距'),
                         const Spacer(),
-                        Obx(() => Text(controller.lineHeight.value.toStringAsFixed(1))),
+                        Obx(
+                          () => Text(
+                            controller.lineHeight.value.toStringAsFixed(1),
+                          ),
+                        ),
                       ],
                     ),
                     Obx(
@@ -147,8 +165,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     SizedBox(height: AppTheme.metrics.kSpace8),
                     Wrap(
                       spacing: m.kSpace10,
-                      children:
-                          AppReaderPaper.presets
+                      children: AppReaderPaper.presets
                               .map(
                                 (color) => GestureDetector(
                                   onTap: () {
@@ -166,7 +183,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                             ? s.accent
                                             : s.border,
                                         // 选中环加粗一档，未选中保持 1 逻辑像素发丝描边
-                                        width: _readerBgColor == color ? scaleW(2) : 1,
+                                    width: _readerBgColor == color
+                                        ? scaleW(2)
+                                        : 1,
                                       ),
                                     ),
                                   ),
@@ -188,7 +207,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     final libraryVm = Get.find<NovelLibraryViewModel>();
     showDialog<void>(
       context: context,
-      builder: (ctx) => LibraryBookInfoDialog(metadata: novel, viewModel: libraryVm),
+      builder: (ctx) =>
+          LibraryBookInfoDialog(metadata: novel, viewModel: libraryVm),
     );
   }
 
@@ -204,11 +224,16 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   String _mobileLayoutTitle() {
-    return controller.showChapterList.value ? _currentChapterTitle() : novel.title;
+    return controller.showChapterList.value
+        ? _currentChapterTitle()
+        : novel.title;
   }
 
   EdgeInsets _mobileReaderImmersivePadding() {
-    return EdgeInsets.only(top: AppTheme.metrics.kSpace16, bottom: AppTheme.metrics.kSpace24);
+    return EdgeInsets.only(
+      top: AppTheme.metrics.kSpace16,
+      bottom: AppTheme.metrics.kSpace24,
+    );
   }
 
   double _mobileReaderBottomBarHeight() {
@@ -222,7 +247,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
     return EdgeInsets.fromLTRB(
       AppTheme.metrics.kSpace16,
-      mediaPadding.top + immersivePadding.top + (isImmersiveMode ? 0 : AppTheme.metrics.kSpace48),
+      mediaPadding.top +
+          immersivePadding.top +
+          (isImmersiveMode ? 0 : AppTheme.metrics.kSpace48),
       AppTheme.metrics.kSpace16,
       mediaPadding.bottom +
           immersivePadding.bottom +
@@ -232,11 +259,106 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
   static const Duration _kOverlayAnim = AppMotion.fast;
 
+  void _handleDesktopProgress(double fraction) {
+    controller.updateChapterFraction(fraction);
+    if (!mounted || (_desktopProgress - fraction).abs() < 0.002) return;
+    setState(() => _desktopProgress = fraction);
+  }
+
+  void _turnDesktopPage(int direction) {
+    if (!_desktopScrollController.hasClients || controller.isLoading.value) {
+      return;
+    }
+    final position = _desktopScrollController.position;
+    if (position.maxScrollExtent <= 1) {
+      if (direction > 0) {
+        controller.nextChapter();
+      } else {
+        controller.previousChapter();
+      }
+      return;
+    }
+    if (direction > 0 && position.pixels >= position.maxScrollExtent - 1) {
+      controller.nextChapter();
+      return;
+    }
+    if (direction < 0 && position.pixels <= position.minScrollExtent + 1) {
+      controller.previousChapter();
+      return;
+    }
+    final target =
+        (position.pixels + direction * position.viewportDimension * 0.88).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+    _desktopScrollController.animateTo(
+      target,
+      duration: AppMotion.base,
+      curve: AppMotion.decelerate,
+    );
+  }
+
+  void _scrollDesktopToEdge({required bool end}) {
+    if (!_desktopScrollController.hasClients) return;
+    final position = _desktopScrollController.position;
+    _desktopScrollController.animateTo(
+      end ? position.maxScrollExtent : position.minScrollExtent,
+      duration: AppMotion.slow,
+      curve: AppMotion.decelerate,
+    );
+  }
+
+  KeyEventResult _handleReaderKeyEvent(
+    KeyEvent event, {
+    required bool isNarrow,
+  }) {
+    if (isNarrow) return KeyEventResult.ignored;
+    final action = readerKeyboardAction(
+      event,
+      controlPressed: HardwareKeyboard.instance.isControlPressed,
+      shiftPressed: HardwareKeyboard.instance.isShiftPressed,
+    );
+    switch (action) {
+      case ReaderKeyboardAction.previousPage:
+        _turnDesktopPage(-1);
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.nextPage:
+        _turnDesktopPage(1);
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.chapterStart:
+        _scrollDesktopToEdge(end: false);
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.chapterEnd:
+        _scrollDesktopToEdge(end: true);
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.search:
+        controller.showSearchDialog();
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.increaseFont:
+        controller.increaseFontSize();
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.decreaseFont:
+        controller.decreaseFontSize();
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.escape:
+        if (controller.searchMatches.isNotEmpty) {
+          controller.clearSearch();
+        } else if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/collection/library');
+        }
+        return KeyEventResult.handled;
+      case ReaderKeyboardAction.none:
+        return KeyEventResult.ignored;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // 注入 context 供 ViewModel 显示对话框（MaterialApp.router 不支持 Get.dialog）
     controller.setContext(context);
-    final isNarrow = MediaQuery.of(context).size.width < 600;
+    final isNarrow = MediaQuery.of(context).size.width <= 600;
 
     // 移动端默认收起章节列表
     if (isNarrow && controller.chapters.isEmpty) {
@@ -249,31 +371,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
     return Focus(
       autofocus: true,
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent) {
-          // 左右方向键：切换章节
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-            if (controller.hasPreviousChapter()) {
-              controller.previousChapter();
-            }
-            return KeyEventResult.handled;
-          } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-            if (controller.hasNextChapter()) {
-              controller.nextChapter();
-            }
-            return KeyEventResult.handled;
-          }
-          // 上下方向键：在书籍列表中切换书本（返回并切换）
-          else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-            controller.switchToAdjacentBook(-1);
-            return KeyEventResult.handled;
-          } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-            controller.switchToAdjacentBook(1);
-            return KeyEventResult.handled;
-          }
-        }
-        return KeyEventResult.ignored;
-      },
+      onKeyEvent: (node, event) =>
+          _handleReaderKeyEvent(event, isNarrow: isNarrow),
       child: _buildContent(context, isNarrow),
     );
   }
@@ -300,25 +399,34 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                       Expanded(
                         child: NotificationListener<UserScrollNotification>(
                           onNotification: (notification) {
-                            if (notification.direction == ScrollDirection.reverse) {
+                            if (notification.direction ==
+                                ScrollDirection.reverse) {
                               _scheduleImmersiveMode();
-                            } else if (notification.direction == ScrollDirection.forward) {
+                            } else if (notification.direction ==
+                                ScrollDirection.forward) {
                               _exitImmersiveMode();
                             }
                             return false;
                           },
                           child: Obx(() {
                             if (controller.isLoading.value) {
-                              return const Center(child: CircularProgressIndicator());
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
                             }
                             if (controller.errorMessage.value.isNotEmpty) {
                               return _buildErrorView();
                             }
                             return ReaderContent(
                               controller: controller,
-                              contentPadding: _mobileReaderContentPadding(context),
-                              onProgressChanged: controller.updateChapterFraction,
-                              onSwipeToPreviousChapter: controller.hasPreviousChapter()
+                              backgroundColor: _readerBgColor,
+                              contentPadding: _mobileReaderContentPadding(
+                                context,
+                              ),
+                              onProgressChanged:
+                                  controller.updateChapterFraction,
+                              onSwipeToPreviousChapter:
+                                  controller.hasPreviousChapter()
                                   ? controller.previousChapter
                                   : null,
                               onSwipeToNextChapter: controller.hasNextChapter()
@@ -450,7 +558,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               child: Material(
                                 color: s.surface,
                                 child: Column(
-                                  children: [Expanded(child: ChapterList(controller: controller))],
+                                  children: [
+                                    Expanded(
+                                      child: ChapterList(
+                                        controller: controller,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -488,7 +602,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(novel.title, overflow: TextOverflow.ellipsis, maxLines: 1),
+                  Text(
+                    novel.title,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
                   if (novel.tags.isNotEmpty)
                     Wrap(
                       spacing: AppTheme.metrics.kSpace4,
@@ -505,7 +623,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                 ),
                               ),
                               padding: EdgeInsets.zero,
-                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
                             ),
                           )
                           .toList(),
@@ -524,15 +643,21 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           Obx(() {
             final libraryVm = Get.find<NovelLibraryViewModel>();
             final isFav =
-                libraryVm.novels.firstWhereOrNull((n) => n.id == novel.id)?.isFavorite ?? false;
+                libraryVm.novels
+                    .firstWhereOrNull((n) => n.id == novel.id)
+                    ?.isFavorite ??
+                false;
             return IconButton(
-              icon: DrawIcon(isFav ? StrokeIcons.favorite : StrokeIcons.favoriteBorder),
+              icon: DrawIcon(
+                isFav ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
+              ),
               onPressed: () => libraryVm.toggleFavorite(novel.id),
             );
           }),
         ],
       ),
       child: Scaffold(
+        backgroundColor: _readerBgColor,
         body: Row(
           children: [
             // 章节列表侧边栏（可调节宽度）
@@ -555,13 +680,17 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               onHorizontalDragUpdate: (details) {
                                 final newWidth = width + details.delta.dx;
                                 // 限制宽度范围：200-600
-                                controller.chapterListWidth.value = newWidth.clamp(200.0, 600.0);
+                                controller.chapterListWidth.value = newWidth
+                                    .clamp(200.0, 600.0);
                               },
                               child: Container(
                                 width: AppTheme.metrics.kSpace8,
                                 color: Colors.transparent,
                                 child: Center(
-                                  child: Container(width: scaleW(2), color: s.border),
+                                  child: Container(
+                                    width: scaleW(2),
+                                    color: s.border,
+                                  ),
                                 ),
                               ),
                             ),
@@ -590,9 +719,20 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
                       return ReaderContent(
                         controller: controller,
-                        onProgressChanged: controller.updateChapterFraction,
+                        backgroundColor: _readerBgColor,
+                        scrollController: _desktopScrollController,
+                        onProgressChanged: _handleDesktopProgress,
                       );
                     }),
+                  ),
+                  Obx(
+                    () => _DesktopReaderStatusBar(
+                      progress: _desktopProgress,
+                      chapterIndex: controller.currentChapterIndex.value,
+                      totalChapters: controller.chapters.length,
+                      onPrevious: () => _turnDesktopPage(-1),
+                      onNext: () => _turnDesktopPage(1),
+                    ),
                   ),
                 ],
               ),
@@ -610,7 +750,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          DrawIcon(StrokeIcons.errorOutline,
+          DrawIcon(
+            StrokeIcons.errorOutline,
             size: m.iconSize64,
             color: s.danger.color,
           ),
@@ -644,7 +785,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         if (file.existsSync()) {
           cover = ClipRRect(
             borderRadius: AppTheme.metrics.radius4,
-            child: Image.file(file, width: size, height: size * 1.4, fit: BoxFit.cover),
+            child: Image.file(
+              file,
+              width: size,
+              height: size * 1.4,
+              fit: BoxFit.cover,
+            ),
           );
         } else {
           cover = _defaultCoverThumb(size);
@@ -666,6 +812,82 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         title: novel.title,
         fontSize: size * 0.7,
         borderRadius: AppTheme.metrics.radius4,
+      ),
+    );
+  }
+}
+
+class _DesktopReaderStatusBar extends StatelessWidget {
+  final double progress;
+  final int chapterIndex;
+  final int totalChapters;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  const _DesktopReaderStatusBar({
+    required this.progress,
+    required this.chapterIndex,
+    required this.totalChapters,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final overall = totalChapters <= 0
+        ? 0.0
+        : ((chapterIndex + progress.clamp(0.0, 1.0)) / totalChapters).clamp(
+            0.0,
+            1.0,
+          );
+    return Material(
+      color: s.surface,
+      child: Container(
+        height: scaleW(40),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: s.hairline)),
+        ),
+        padding: EdgeInsets.symmetric(horizontal: m.kSpace8),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: '上一页',
+              onPressed: onPrevious,
+              icon: DrawIcon(StrokeIcons.chevronLeft),
+              iconSize: m.iconSize18,
+            ),
+            Expanded(
+              child: LinearProgressIndicator(
+                key: const ValueKey<String>('reader-progress'),
+                value: overall,
+                minHeight: scaleW(3),
+                backgroundColor: s.border,
+                valueColor: AlwaysStoppedAnimation<Color>(s.accent),
+              ),
+            ),
+            SizedBox(width: m.kSpace12),
+            Text(
+              '${(overall * 100).toStringAsFixed(1)}%',
+              key: const ValueKey<String>('reader-page-indicator'),
+              style: AppTextStyles.caption(context),
+            ),
+            SizedBox(width: m.kSpace8),
+            Text(
+              '滚轮 / 方向键翻页 · Ctrl+F 搜索',
+              style: AppTextStyles.caption(
+                context,
+              ).copyWith(color: s.textTertiary),
+            ),
+            IconButton(
+              tooltip: '下一页',
+              onPressed: onNext,
+              icon: DrawIcon(StrokeIcons.chevronRight),
+              iconSize: m.iconSize18,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -703,7 +925,9 @@ class _MobileReaderBottomBar extends StatelessWidget {
             Obx(
               () => IconButton(
                 tooltip: '上一章',
-                onPressed: controller.hasPreviousChapter() ? controller.previousChapter : null,
+                onPressed: controller.hasPreviousChapter()
+                    ? controller.previousChapter
+                    : null,
                 icon: DrawIcon(StrokeIcons.chevronLeft),
               ),
             ),
@@ -724,18 +948,25 @@ class _MobileReaderBottomBar extends StatelessWidget {
             Obx(
               () => IconButton(
                 tooltip: '下一章',
-                onPressed: controller.hasNextChapter() ? controller.nextChapter : null,
+                onPressed: controller.hasNextChapter()
+                    ? controller.nextChapter
+                    : null,
                 icon: DrawIcon(StrokeIcons.chevronRight),
               ),
             ),
             Obx(() {
               final libraryVm = Get.find<NovelLibraryViewModel>();
               final bool isFav =
-                  libraryVm.novels.firstWhereOrNull((n) => n.id == novel.id)?.isFavorite ?? false;
+                  libraryVm.novels
+                      .firstWhereOrNull((n) => n.id == novel.id)
+                      ?.isFavorite ??
+                  false;
               return IconButton(
                 tooltip: isFav ? '取消收藏' : '收藏',
                 onPressed: () => libraryVm.toggleFavorite(novel.id),
-                icon: DrawIcon(isFav ? StrokeIcons.favorite : StrokeIcons.favoriteBorder),
+                icon: DrawIcon(
+                  isFav ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
+                ),
               );
             }),
             IconButton(

@@ -1,4 +1,5 @@
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
@@ -39,8 +41,11 @@ const bool _kLogHtmlDebugStats = false;
 class ReaderContent extends StatefulWidget {
   final NovelReaderViewModel controller;
   final EdgeInsets? contentPadding;
+  final Color? backgroundColor;
+  final ScrollController? scrollController;
   final VoidCallback? onSwipeToPreviousChapter;
   final VoidCallback? onSwipeToNextChapter;
+
   /// 当前章内的滚动比例，用于保存和恢复阅读位置
   final ValueChanged<double>? onProgressChanged;
 
@@ -48,6 +53,8 @@ class ReaderContent extends StatefulWidget {
     super.key,
     required this.controller,
     this.contentPadding,
+    this.backgroundColor,
+    this.scrollController,
     this.onSwipeToPreviousChapter,
     this.onSwipeToNextChapter,
     this.onProgressChanged,
@@ -59,8 +66,10 @@ class ReaderContent extends StatefulWidget {
 
 class _ReaderContentState extends State<ReaderContent> {
   static const double _kChapterSwipeTrigger = 72;
+  static const double _maxDesktopContentWidth = 820;
 
   late final ScrollController _scrollController;
+  late final bool _ownsScrollController;
   bool _showPlainTextMode = false;
   int _lastChapterIndex = -1;
   String? _lastProgressContent;
@@ -70,7 +79,8 @@ class _ReaderContentState extends State<ReaderContent> {
   bool _chapterSwipeLocked = false;
 
   // 虚拟滚动相关常量和变量
-  static const int _virtualScrollThreshold = 200000; // 200KB 触发虚拟滚动（提高阈值以支持base64图片）
+  static const int _virtualScrollThreshold =
+      200000; // 200KB 触发虚拟滚动（提高阈值以支持base64图片）
   static const int _chunkSize = 15000; // 每块 15KB（增加块大小避免截断大图片）
   List<String> _contentChunks = [];
 
@@ -95,8 +105,14 @@ class _ReaderContentState extends State<ReaderContent> {
     r'<\s*(p|br|div|span|img|style|h[1-6])\b',
     caseSensitive: false,
   );
-  static final RegExp _imgTagPattern = RegExp(r'<img[^>]*>', caseSensitive: false);
-  static final RegExp _closeTagPattern = RegExp(r'</p>|</div>|<br/>|<br>', caseSensitive: false);
+  static final RegExp _imgTagPattern = RegExp(
+    r'<img[^>]*>',
+    caseSensitive: false,
+  );
+  static final RegExp _closeTagPattern = RegExp(
+    r'</p>|</div>|<br/>|<br>',
+    caseSensitive: false,
+  );
   static final RegExp _paragraphTagPattern = RegExp(
     r'<\s*(p|br|div)\b',
     caseSensitive: false,
@@ -105,7 +121,8 @@ class _ReaderContentState extends State<ReaderContent> {
   @override
   void initState() {
     super.initState();
-    _scrollController = ScrollController();
+    _ownsScrollController = widget.scrollController == null;
+    _scrollController = widget.scrollController ?? ScrollController();
     // (调试临时代码已移除) 保持默认不强制纯文本，允许 HTML 渲染分支输出调试信息
 
     // 监听搜索结果滚动触发
@@ -123,7 +140,7 @@ class _ReaderContentState extends State<ReaderContent> {
   void dispose() {
     _searchScrollWorker?.dispose();
     _selectedSearchWorker?.dispose();
-    _scrollController.dispose();
+    if (_ownsScrollController) _scrollController.dispose();
     super.dispose();
   }
 
@@ -142,7 +159,11 @@ class _ReaderContentState extends State<ReaderContent> {
       // 判断是HTML还是纯文本
       final isHtml = _htmlTagPattern.hasMatch(content);
       if (isHtml) {
-        processedContent = _highlightHtml(content, keyword, selectedOccurrence: selectedOccurrence);
+        processedContent = _highlightHtml(
+          content,
+          keyword,
+          selectedOccurrence: selectedOccurrence,
+        );
         // 嵌入本地图片
         processedContent = _embedLocalImages(processedContent);
       }
@@ -162,7 +183,10 @@ class _ReaderContentState extends State<ReaderContent> {
         // 检查是否在img标签内部（特别是base64图片）
         // 用 start 偏移在原串上查找，避免每块都 substring 复制剩余全文（否则整体退化为 O(n²)）
         RegExpMatch? imgMatch;
-        for (final match in _imgTagPattern.allMatches(processedContent, start)) {
+        for (final match in _imgTagPattern.allMatches(
+          processedContent,
+          start,
+        )) {
           imgMatch = match;
           break;
         }
@@ -172,13 +196,18 @@ class _ReaderContentState extends State<ReaderContent> {
           final adjustedEnd = imgMatch.end;
           if (adjustedEnd < processedContent.length) {
             end = adjustedEnd;
-            _logger.info('[VirtualScroll] Adjusted split to avoid breaking img tag at position $end');
+            _logger.info(
+              '[VirtualScroll] Adjusted split to avoid breaking img tag at position $end',
+            );
           }
         } else {
           // 优先在段落结束标签后分割（取本块后半段内最靠后的闭合标签）
           int minDistance = _chunkSize ~/ 2; // 在后半部分寻找分割点
           int bestSplit = -1;
-          for (final match in _closeTagPattern.allMatches(processedContent, start + minDistance)) {
+          for (final match in _closeTagPattern.allMatches(
+            processedContent,
+            start + minDistance,
+          )) {
             if (match.end > end) break;
             bestSplit = match.end;
           }
@@ -188,7 +217,11 @@ class _ReaderContentState extends State<ReaderContent> {
             end = bestSplit;
           } else {
             // 否则在空白字符处分割，避免切断单词
-            for (int i = end; i > start + minDistance && i < processedContent.length; i--) {
+            for (
+              int i = end;
+              i > start + minDistance && i < processedContent.length;
+              i--
+            ) {
               if (processedContent[i] == ' ' || processedContent[i] == '\n') {
                 end = i;
                 break;
@@ -230,17 +263,34 @@ class _ReaderContentState extends State<ReaderContent> {
     }
   }
 
-  EdgeInsets _resolvedContentPadding(bool isNarrow) {
+  EdgeInsets _resolvedContentPadding(bool isNarrow, double availableWidth) {
     final m = AppTheme.metrics;
-    return widget.contentPadding ?? EdgeInsets.all(isNarrow ? m.kSpace16 : m.kSpace48);
+    if (widget.contentPadding != null) return widget.contentPadding!;
+    if (isNarrow) return EdgeInsets.all(m.kSpace16);
+    final horizontal = math.max(
+      m.kSpace48,
+      (availableWidth - _maxDesktopContentWidth) / 2,
+    );
+    return EdgeInsets.symmetric(horizontal: horizontal, vertical: m.kSpace32);
   }
 
-  /// 正文样式：字号与行高由用户的阅读设置驱动，颜色和字体族仍来自主题
-  TextStyle _bodyStyle(BuildContext context, double fontSize, double lineHeight) =>
-      AppTextStyles.role(
+  Color _readerForeground(BuildContext context) {
+    final background = widget.backgroundColor;
+    if (background != null) {
+      return AppReaderPaper.foregroundFor(background);
+    }
+    return AppSemantic.of(context).textPrimary;
+  }
+
+  /// 正文样式：字号与行高由用户的阅读设置驱动，颜色跟随纸张底色
+  TextStyle _bodyStyle(
+    BuildContext context,
+    double fontSize,
+    double lineHeight,
+  ) => AppTextStyles.role(
         context,
         fontSize: fontSize,
-        color: AppSemantic.of(context).textPrimary,
+    color: _readerForeground(context),
         height: lineHeight,
         letterSpacing: 0.5,
       );
@@ -296,7 +346,8 @@ class _ReaderContentState extends State<ReaderContent> {
             .clamp(0.0, 1.0),
       );
     }
-    if (widget.onSwipeToPreviousChapter == null && widget.onSwipeToNextChapter == null) {
+    if (widget.onSwipeToPreviousChapter == null &&
+        widget.onSwipeToNextChapter == null) {
       return false;
     }
 
@@ -307,7 +358,8 @@ class _ReaderContentState extends State<ReaderContent> {
 
     if (notification is ScrollUpdateNotification) {
       final metrics = notification.metrics;
-      if (metrics.pixels > metrics.minScrollExtent && metrics.pixels < metrics.maxScrollExtent) {
+      if (metrics.pixels > metrics.minScrollExtent &&
+          metrics.pixels < metrics.maxScrollExtent) {
         _leadingOverscroll = 0;
         _trailingOverscroll = 0;
       }
@@ -341,7 +393,8 @@ class _ReaderContentState extends State<ReaderContent> {
     }
 
     if (notification is ScrollEndNotification ||
-        notification is UserScrollNotification && notification.direction == ScrollDirection.idle) {
+        notification is UserScrollNotification &&
+            notification.direction == ScrollDirection.idle) {
       _resetChapterSwipe();
     }
 
@@ -350,7 +403,9 @@ class _ReaderContentState extends State<ReaderContent> {
 
   // 滚动到搜索结果位置
   void _scrollToSearchResult(int position) {
-    _logger.info('[Reader] _scrollToSearchResult: position=$position, using ensureVisible');
+    _logger.info(
+      '[Reader] _scrollToSearchResult: position=$position, using ensureVisible',
+    );
 
     // 使用 GlobalKey + ensureVisible，避免手动计算offset
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -363,14 +418,20 @@ class _ReaderContentState extends State<ReaderContent> {
             curve: AppMotion.decelerate,
             alignment: 0.25, // 将目标显示在屏幕上方25%的位置
           );
-          _logger.info('[Reader] Scrolled to search target using ensureVisible');
+          _logger.info(
+            '[Reader] Scrolled to search target using ensureVisible',
+          );
         } else {
-          _logger.info('[Reader] Search target key context is null, falling back to estimation');
+          _logger.info(
+            '[Reader] Search target key context is null, falling back to estimation',
+          );
           // 如果Key找不到context，回退到简单估算
           _scrollToSearchResultFallback(position);
         }
       } catch (e) {
-        _logger.error('[Reader] ensureVisible error: $e, fallback to estimation');
+        _logger.error(
+          '[Reader] ensureVisible error: $e, fallback to estimation',
+        );
         _scrollToSearchResultFallback(position);
       }
     });
@@ -401,9 +462,13 @@ class _ReaderContentState extends State<ReaderContent> {
   // 滚动到当前选中的搜索结果
   void _scrollToCurrentSearchResult() {
     final controller = widget.controller;
-    if (controller.searchMatches.isEmpty || controller.selectedSearchIndex.value < 0) return;
+    if (controller.searchMatches.isEmpty ||
+        controller.selectedSearchIndex.value < 0) {
+      return;
+    }
 
-    final selectedMatch = controller.searchMatches[controller.selectedSearchIndex.value];
+    final selectedMatch =
+        controller.searchMatches[controller.selectedSearchIndex.value];
     final currentChapterIndex = controller.currentChapterIndex.value;
 
     // 只有当搜索结果在当前章节时才滚动
@@ -414,11 +479,21 @@ class _ReaderContentState extends State<ReaderContent> {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => _buildReader(context, constraints),
+    );
+  }
+
+  Widget _buildReader(BuildContext context, BoxConstraints constraints) {
     final controller = widget.controller;
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isNarrow = MediaQuery.of(context).size.width < 600;
-    final contentPadding = _resolvedContentPadding(isNarrow);
+    final isNarrow = MediaQuery.of(context).size.width <= 600;
+    final contentPadding = _resolvedContentPadding(
+      isNarrow,
+      constraints.maxWidth,
+    );
+    final readerForeground = _readerForeground(context);
 
     return Obx(() {
       final currentContent = controller.currentContent.value;
@@ -428,7 +503,11 @@ class _ReaderContentState extends State<ReaderContent> {
         return Center(
           child: Text(
             '暂无内容',
-            style: AppTextStyles.role(context, fontSize: m.fontSize13, color: s.textTertiary),
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize13,
+              color: s.textTertiary,
+            ),
           ),
         );
       }
@@ -448,7 +527,9 @@ class _ReaderContentState extends State<ReaderContent> {
 
           // 计算选中的搜索结果在当前章节中的序号
           int? selectedOccurrence;
-          if (hasSearch && selectedIndex >= 0 && selectedIndex < controller.searchMatches.length) {
+          if (hasSearch &&
+              selectedIndex >= 0 &&
+              selectedIndex < controller.searchMatches.length) {
             final selectedMatch = controller.searchMatches[selectedIndex];
             final currentChapterIdx = controller.currentChapterIndex.value;
             if (selectedMatch.chapterIndex.toInt() == currentChapterIdx) {
@@ -470,7 +551,9 @@ class _ReaderContentState extends State<ReaderContent> {
               selectedOccurrence: selectedOccurrence,
             ),
           );
-          _logger.info('[VirtualScroll] Enabled for content size: ${currentContent.length} chars');
+          _logger.info(
+            '[VirtualScroll] Enabled for content size: ${currentContent.length} chars',
+          );
         } else {
           _setContentChunks(const []);
           _logger.info('[VirtualScroll] Disabled, using standard rendering');
@@ -522,8 +605,9 @@ class _ReaderContentState extends State<ReaderContent> {
       }
 
       return Container(
-        color: s.canvas,
-        child: NotificationListener<ScrollNotification>(
+        color: widget.backgroundColor ?? s.canvas,
+        child: _withDesktopScrollbar(
+          NotificationListener<ScrollNotification>(
           onNotification: _handleChapterSwipeNotification,
           child: SingleChildScrollView(
             controller: _scrollController,
@@ -542,11 +626,13 @@ class _ReaderContentState extends State<ReaderContent> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          controller.chapters[controller.currentChapterIndex.value].title,
+                            controller
+                                .chapters[controller.currentChapterIndex.value]
+                                .title,
                           style: AppTextStyles.role(
                             context,
                             fontSize: m.fontSize16,
-                            color: s.accent,
+                              color: readerForeground,
                             weight: FontWeight.bold,
                             height: 1.5,
                           ),
@@ -556,17 +642,23 @@ class _ReaderContentState extends State<ReaderContent> {
                           children: [
                             Text(
                               '第 ${controller.currentChapterIndex.value + 1} / ${controller.chapters.length} 章',
-                              style: AppTextStyles.caption(context),
+                                style: AppTextStyles.caption(context).copyWith(
+                                  color: readerForeground.withAlpha(180),
+                                ),
                             ),
                             SizedBox(width: m.kSpace16),
                             Text(
                               '本章 ${currentContent.length} 字',
-                              style: AppTextStyles.caption(context),
+                                style: AppTextStyles.caption(context).copyWith(
+                                  color: readerForeground.withAlpha(180),
+                                ),
                             ),
                             SizedBox(width: m.kSpace16),
                             Text(
                               '进度 ${((controller.currentChapterIndex.value + 1) * 100 / controller.chapters.length).toStringAsFixed(1)}%',
-                              style: AppTextStyles.caption(context),
+                                style: AppTextStyles.caption(context).copyWith(
+                                  color: readerForeground.withAlpha(180),
+                                ),
                             ),
                           ],
                         ),
@@ -586,17 +678,26 @@ class _ReaderContentState extends State<ReaderContent> {
                             _showPlainTextMode = !_showPlainTextMode;
                           });
                         },
-                        icon: DrawIcon(_showPlainTextMode ? StrokeIcons.visibility : StrokeIcons.code),
-                        label: Text(_showPlainTextMode ? '显示 HTML 视图' : '显示纯文本（可选择）'),
+                          icon: DrawIcon(
+                            _showPlainTextMode
+                                ? StrokeIcons.visibility
+                                : StrokeIcons.code,
                       ),
-                      if (kDebugMode) SizedBox(width: AppTheme.metrics.kSpace8),
+                          label: Text(
+                            _showPlainTextMode ? '显示 HTML 视图' : '显示纯文本（可选择）',
+                          ),
+                        ),
+                        if (kDebugMode)
+                          SizedBox(width: AppTheme.metrics.kSpace8),
                       if (kDebugMode)
                         TextButton.icon(
                           onPressed: () {
                             setState(() {
                               _showPlainTextMode = true;
                             });
-                            _logger.info('[Reader][PlainDebug] forced plain mode by debug button');
+                              _logger.info(
+                                '[Reader][PlainDebug] forced plain mode by debug button',
+                              );
                           },
                           icon: DrawIcon(StrokeIcons.bugReport),
                           label: const Text('强制纯文本'),
@@ -612,8 +713,11 @@ class _ReaderContentState extends State<ReaderContent> {
                       if (controller.selectedSearchIndex.value >= 0 &&
                           controller.searchMatches.isNotEmpty) {
                         final match =
-                            controller.searchMatches[controller.selectedSearchIndex.value];
-                        if (match.chapterIndex.toInt() == controller.currentChapterIndex.value) {
+                              controller.searchMatches[controller
+                                  .selectedSearchIndex
+                                  .value];
+                          if (match.chapterIndex.toInt() ==
+                              controller.currentChapterIndex.value) {
                           _scrollToSearchResult(match.position.toInt());
                         }
                       }
@@ -627,8 +731,11 @@ class _ReaderContentState extends State<ReaderContent> {
 
                     // 如果内容包含 HTML（或图片），使用 HTML 渲染（优先级最高）
                     if (shouldRenderHtml) {
-                      final currentChapterIdx = controller.currentChapterIndex.value;
-                      String? cachedHtml = controller.getCachedHtml(currentChapterIdx);
+                        final currentChapterIdx =
+                            controller.currentChapterIndex.value;
+                        String? cachedHtml = controller.getCachedHtml(
+                          currentChapterIdx,
+                        );
                       String embeddedHtml;
 
                       // 先算出本章节实际生效的高亮参数，它同时作为渲染缓存键的一部分
@@ -636,18 +743,27 @@ class _ReaderContentState extends State<ReaderContent> {
                       int? highlightOccurrence;
                       if (hasSearch) {
                         final chapterMatches = controller.searchMatches
-                            .where((m) => m.chapterIndex.toInt() == currentChapterIdx)
+                              .where(
+                                (m) =>
+                                    m.chapterIndex.toInt() == currentChapterIdx,
+                              )
                             .toList();
                         if (chapterMatches.isNotEmpty) {
-                          final selectedIndex = controller.selectedSearchIndex.value;
+                            final selectedIndex =
+                                controller.selectedSearchIndex.value;
                           if (selectedIndex >= 0 &&
-                              selectedIndex < controller.searchMatches.length &&
-                              controller.searchMatches[selectedIndex].chapterIndex.toInt() ==
+                                selectedIndex <
+                                    controller.searchMatches.length &&
+                                controller
+                                        .searchMatches[selectedIndex]
+                                        .chapterIndex
+                                        .toInt() ==
                                   currentChapterIdx) {
                             // 计算选中的是本章节的第几个匹配（从0开始）
                             int occurrenceInChapter = 0;
                             for (int i = 0; i < selectedIndex; i++) {
-                              if (controller.searchMatches[i].chapterIndex.toInt() ==
+                                if (controller.searchMatches[i].chapterIndex
+                                        .toInt() ==
                                   currentChapterIdx) {
                                 occurrenceInChapter++;
                               }
@@ -655,7 +771,8 @@ class _ReaderContentState extends State<ReaderContent> {
                             highlightOccurrence = occurrenceInChapter;
                           }
                           // 优先使用用户原始搜索词，若为空则回退到 snippet
-                          final query = controller.lastSearchQuery.value.trim();
+                            final query = controller.lastSearchQuery.value
+                                .trim();
                           highlightKeyword = query.isNotEmpty
                               ? query
                               : chapterMatches.first.snippet.trim();
@@ -665,7 +782,9 @@ class _ReaderContentState extends State<ReaderContent> {
                       if (cachedHtml != null && highlightKeyword.isEmpty) {
                         // 无搜索时使用 ViewModel 层的已处理 HTML 缓存
                         embeddedHtml = cachedHtml;
-                        _logger.info('[Reader] Using cached HTML for chapter $currentChapterIdx');
+                          _logger.info(
+                            '[Reader] Using cached HTML for chapter $currentChapterIdx',
+                          );
                       } else if (highlightKeyword.isEmpty &&
                           _processedHtml != null &&
                           identical(_processedHtmlSource, currentContent) &&
@@ -691,12 +810,17 @@ class _ReaderContentState extends State<ReaderContent> {
                           try {
                             String t = embeddedHtml.trim();
                             // 将多个连续空行作为段落分隔
-                            t = t.replaceAll(RegExp(r'\r?\n\s*\r?\n+'), '</p><p>');
+                              t = t.replaceAll(
+                                RegExp(r'\r?\n\s*\r?\n+'),
+                                '</p><p>',
+                              );
                             // 将剩余单个换行转为 <br/>
                             t = t.replaceAll(RegExp(r'\r?\n'), '<br/>');
                             embeddedHtml = '<p>$t</p>';
                           } catch (e) {
-                            _logger.error('[Reader][HTMLTransform] failed: $e');
+                              _logger.error(
+                                '[Reader][HTMLTransform] failed: $e',
+                              );
                           }
                         }
 
@@ -705,7 +829,10 @@ class _ReaderContentState extends State<ReaderContent> {
                           _processedHtmlSource = currentContent;
                           _processedHtmlChapter = currentChapterIdx;
                           _processedHtml = embeddedHtml;
-                          controller.cacheHtml(currentChapterIdx, embeddedHtml);
+                            controller.cacheHtml(
+                              currentChapterIdx,
+                              embeddedHtml,
+                            );
                         }
                       }
 
@@ -715,11 +842,17 @@ class _ReaderContentState extends State<ReaderContent> {
 
                         // 将常见的块级或换行标签替换为换行符，保留段落分隔
                         plain = plain.replaceAll(
-                          RegExp(r'</p>|<br\s*/?>|</div>|</h[1-6]>', caseSensitive: false),
+                            RegExp(
+                              r'</p>|<br\s*/?>|</div>|</h[1-6]>',
+                              caseSensitive: false,
+                            ),
                           '\n\n',
                         );
                         plain = plain.replaceAll(
-                          RegExp(r'<p[^>]*>|<div[^>]*>|<h[1-6][^>]*>', caseSensitive: false),
+                            RegExp(
+                              r'<p[^>]*>|<div[^>]*>|<h[1-6][^>]*>',
+                              caseSensitive: false,
+                            ),
                           '\n\n',
                         );
 
@@ -735,7 +868,9 @@ class _ReaderContentState extends State<ReaderContent> {
                         plain = plain.replaceAll('&apos;', "'");
 
                         // 解码数字实体，如 &#1234; 或 &#x1F60A;
-                        plain = plain.replaceAllMapped(RegExp(r'&#(\d+);'), (m) {
+                          plain = plain.replaceAllMapped(RegExp(r'&#(\d+);'), (
+                            m,
+                          ) {
                           try {
                             final code = int.parse(m[1]!);
                             return String.fromCharCode(code);
@@ -743,17 +878,22 @@ class _ReaderContentState extends State<ReaderContent> {
                             return '';
                           }
                         });
-                        plain = plain.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (m) {
+                          plain = plain.replaceAllMapped(
+                            RegExp(r'&#x([0-9a-fA-F]+);'),
+                            (m) {
                           try {
                             final code = int.parse(m[1]!, radix: 16);
                             return String.fromCharCode(code);
                           } catch (_) {
                             return '';
                           }
-                        });
+                            },
+                          );
 
                         // 合并连续的空白行并修剪首尾
-                        plain = plain.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+                          plain = plain
+                              .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+                              .trim();
 
                         // 调试输出：记录纯文本长度、是否包含换行，以及前 400 字符样例
                         try {
@@ -764,7 +904,9 @@ class _ReaderContentState extends State<ReaderContent> {
                             '[Reader][PlainDebug] sample=${plain.substring(0, plain.length.clamp(0, 400))}',
                           );
                         } catch (e) {
-                          _logger.error('[Reader][PlainDebug] debug print failed: $e');
+                            _logger.error(
+                              '[Reader][PlainDebug] debug print failed: $e',
+                            );
                         }
 
                         // 在纯文本模式下复用高亮构建逻辑
@@ -786,7 +928,11 @@ class _ReaderContentState extends State<ReaderContent> {
                               final uri = Uri.tryParse(url);
                               final path = uri?.path ?? url;
                               final basename =
-                                  path.split('/').where((s) => s.isNotEmpty).toList().isNotEmpty
+                                    path
+                                        .split('/')
+                                        .where((s) => s.isNotEmpty)
+                                        .toList()
+                                        .isNotEmpty
                                   ? path.split('/').last
                                   : path;
                               final target = controller.chapters.indexWhere(
@@ -796,7 +942,8 @@ class _ReaderContentState extends State<ReaderContent> {
                                     c.title.contains(basename),
                               );
                               if (target != -1) {
-                                if (target == controller.currentChapterIndex.value) {
+                                  if (target ==
+                                      controller.currentChapterIndex.value) {
                                   _logger.info(
                                     '[Reader] Link tapped points to current chapter: $basename',
                                   );
@@ -825,13 +972,15 @@ class _ReaderContentState extends State<ReaderContent> {
                               case 'p':
                                 return {
                                   'display': 'block',
-                                  'line-height': resolvedLineHeight.toStringAsFixed(2),
+                                    'line-height': resolvedLineHeight
+                                        .toStringAsFixed(2),
                                   'margin-bottom': '16px',
                                 };
                               case 'div':
                                 return {
                                   'display': 'block',
-                                  'line-height': resolvedLineHeight.toStringAsFixed(2),
+                                    'line-height': resolvedLineHeight
+                                        .toStringAsFixed(2),
                                   'margin-bottom': '16px',
                                 };
                               case 'mark':
@@ -843,8 +992,10 @@ class _ReaderContentState extends State<ReaderContent> {
                           },
                           customWidgetBuilder: (element) {
                             // 处理翻译后的段落（带重试按钮）
-                            if (element.attributes['data-translated'] == 'true') {
-                              final originalText = element.attributes['data-original-text'];
+                              if (element.attributes['data-translated'] ==
+                                  'true') {
+                                final originalText =
+                                    element.attributes['data-original-text'];
                               if (originalText != null) {
                                 return _TranslatedParagraphWidget(
                                   element: element,
@@ -852,7 +1003,9 @@ class _ReaderContentState extends State<ReaderContent> {
                                   fontSize: controller.fontSize.value,
                                   lineHeight: resolvedLineHeight,
                                   onRetry: () {
-                                    controller.handleRetryFromHtml(originalText);
+                                      controller.handleRetryFromHtml(
+                                        originalText,
+                                      );
                                   },
                                 );
                               }
@@ -863,10 +1016,15 @@ class _ReaderContentState extends State<ReaderContent> {
                               return Container(
                                 key: _searchTargetKey,
                                 decoration: BoxDecoration(
-                                  color: _markBg(s.warning.color, selected: true),
+                                    color: _markBg(
+                                      s.warning.color,
+                                      selected: true,
+                                    ),
                                   borderRadius: m.radius2,
                                 ),
-                                padding: EdgeInsets.symmetric(horizontal: m.kSpace2),
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: m.kSpace2,
+                                  ),
                                 child: Text(
                                   element.text,
                                   style: AppTextStyles.role(
@@ -881,7 +1039,8 @@ class _ReaderContentState extends State<ReaderContent> {
                             // 优化图片渲染（epub常见场景）
                             if (element.localName == 'img') {
                               final src = element.attributes['src'];
-                              if (src != null && src.startsWith('data:image')) {
+                                if (src != null &&
+                                    src.startsWith('data:image')) {
                                 // 对于内嵌的base64图片，直接渲染
                                 return null; // 让默认处理器处理
                               }
@@ -902,7 +1061,11 @@ class _ReaderContentState extends State<ReaderContent> {
                     // 默认使用可选择文本
                     return SelectableText(
                       currentContent,
-                      style: _bodyStyle(context, controller.fontSize.value, resolvedLineHeight),
+                        style: _bodyStyle(
+                          context,
+                          controller.fontSize.value,
+                          resolvedLineHeight,
+                        ),
                     );
                   },
                 ),
@@ -919,7 +1082,8 @@ class _ReaderContentState extends State<ReaderContent> {
                         icon: DrawIcon(StrokeIcons.chevronLeft),
                         label: const Text('上一章'),
                       ),
-                    if (controller.hasPreviousChapter() && controller.hasNextChapter())
+                      if (controller.hasPreviousChapter() &&
+                          controller.hasNextChapter())
                       SizedBox(width: AppTheme.metrics.kSpace16),
                     if (controller.hasNextChapter())
                       TextButton.icon(
@@ -935,8 +1099,19 @@ class _ReaderContentState extends State<ReaderContent> {
             ),
           ),
         ),
+          isNarrow,
+        ),
       );
     });
+  }
+
+  Widget _withDesktopScrollbar(Widget child, bool isNarrow) {
+    if (isNarrow) return child;
+    return Scrollbar(
+      controller: _scrollController,
+      thumbVisibility: true,
+      child: child,
+    );
   }
 
   /// 构建虚拟滚动视图，只渲染可见的内容块
@@ -954,11 +1129,13 @@ class _ReaderContentState extends State<ReaderContent> {
     final hasSearch = controller.searchMatches.isNotEmpty;
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isMobile = MediaQuery.of(context).size.width < 600;
+    final isMobile = MediaQuery.of(context).size.width <= 600;
+    final readerForeground = _readerForeground(context);
 
     return Container(
-      color: s.canvas,
-      child: NotificationListener<ScrollNotification>(
+      color: widget.backgroundColor ?? s.canvas,
+      child: _withDesktopScrollbar(
+        NotificationListener<ScrollNotification>(
         onNotification: _handleChapterSwipeNotification,
         child: CustomScrollView(
           controller: _scrollController,
@@ -988,7 +1165,7 @@ class _ReaderContentState extends State<ReaderContent> {
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize16,
-                              color: s.accent,
+                                color: readerForeground,
                               weight: FontWeight.bold,
                               height: 1.5,
                             ),
@@ -998,17 +1175,26 @@ class _ReaderContentState extends State<ReaderContent> {
                             children: [
                               Text(
                                 '第 ${currentChapterIndex + 1} / ${controller.chapters.length} 章',
-                                style: AppTextStyles.caption(context),
+                                  style: AppTextStyles.caption(context)
+                                      .copyWith(
+                                        color: readerForeground.withAlpha(180),
+                                      ),
                               ),
                               SizedBox(width: m.kSpace16),
                               Text(
                                 '本章 ${currentContent.length} 字',
-                                style: AppTextStyles.caption(context),
+                                  style: AppTextStyles.caption(context)
+                                      .copyWith(
+                                        color: readerForeground.withAlpha(180),
+                                      ),
                               ),
                               SizedBox(width: m.kSpace16),
                               Text(
                                 '进度 ${((currentChapterIndex + 1) * 100 / controller.chapters.length).toStringAsFixed(1)}%',
-                                style: AppTextStyles.caption(context),
+                                  style: AppTextStyles.caption(context)
+                                      .copyWith(
+                                        color: readerForeground.withAlpha(180),
+                                      ),
                               ),
                             ],
                           ),
@@ -1027,8 +1213,14 @@ class _ReaderContentState extends State<ReaderContent> {
                               _showPlainTextMode = !_showPlainTextMode;
                             });
                           },
-                          icon: DrawIcon(_showPlainTextMode ? StrokeIcons.visibility : StrokeIcons.code),
-                          label: Text(_showPlainTextMode ? '显示 HTML 视图' : '显示纯文本（可选择）'),
+                            icon: DrawIcon(
+                              _showPlainTextMode
+                                  ? StrokeIcons.visibility
+                                  : StrokeIcons.code,
+                            ),
+                            label: Text(
+                              _showPlainTextMode ? '显示 HTML 视图' : '显示纯文本（可选择）',
+                            ),
                         ),
                       ],
                     ),
@@ -1038,13 +1230,24 @@ class _ReaderContentState extends State<ReaderContent> {
 
             // 虚拟滚动的内容块
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(contentPadding.left, 0, contentPadding.right, 0),
+                padding: EdgeInsets.fromLTRB(
+                  contentPadding.left,
+                  0,
+                  contentPadding.right,
+                  0,
+                ),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate((context, index) {
                   final chunk = _contentChunks[index];
                   // 根据格式决定渲染方式
                   if (shouldRenderHtml && !_showPlainTextMode) {
-                    return _buildHtmlChunk(chunk, controller, hasSearch, context, lineHeight);
+                      return _buildHtmlChunk(
+                        chunk,
+                        controller,
+                        hasSearch,
+                        context,
+                        lineHeight,
+                      );
                   } else {
                     // 纯文本模式或TXT格式
                     String textChunk = chunk;
@@ -1084,7 +1287,8 @@ class _ReaderContentState extends State<ReaderContent> {
                           icon: DrawIcon(StrokeIcons.chevronLeft),
                           label: const Text('上一章'),
                         ),
-                      if (controller.hasPreviousChapter() && controller.hasNextChapter())
+                        if (controller.hasPreviousChapter() &&
+                            controller.hasNextChapter())
                         SizedBox(width: AppTheme.metrics.kSpace16),
                       if (controller.hasNextChapter())
                         TextButton.icon(
@@ -1100,6 +1304,8 @@ class _ReaderContentState extends State<ReaderContent> {
             ),
           ],
         ),
+      ),
+        isNarrow,
       ),
     );
   }
@@ -1121,14 +1327,18 @@ class _ReaderContentState extends State<ReaderContent> {
           try {
             final uri = Uri.tryParse(url);
             final path = uri?.path ?? url;
-            final basename = path.split('/').where((s) => s.isNotEmpty).toList().isNotEmpty
+            final basename =
+                path.split('/').where((s) => s.isNotEmpty).toList().isNotEmpty
                 ? path.split('/').last
                 : path;
             final target = controller.chapters.indexWhere(
               (c) =>
-                  c.id.endsWith(basename) || c.id.contains(basename) || c.title.contains(basename),
+                  c.id.endsWith(basename) ||
+                  c.id.contains(basename) ||
+                  c.title.contains(basename),
             );
-            if (target != -1 && target != controller.currentChapterIndex.value) {
+            if (target != -1 &&
+                target != controller.currentChapterIndex.value) {
               controller.goToChapter(target);
             }
           } catch (e) {
@@ -1275,7 +1485,9 @@ class _ReaderContentState extends State<ReaderContent> {
         if (snippetLines.isNotEmpty) {
           final firstLine = snippetLines.first;
           final tokenMatch = RegExp(r'\\S+').firstMatch(firstLine);
-          searchKeyword = tokenMatch != null ? tokenMatch.group(0)!.trim() : firstLine.trim();
+          searchKeyword = tokenMatch != null
+              ? tokenMatch.group(0)!.trim()
+              : firstLine.trim();
         }
       }
 
@@ -1294,7 +1506,9 @@ class _ReaderContentState extends State<ReaderContent> {
       int matchEnd = (matchStart + keywordLength).clamp(0, chunkContent.length);
 
       // 确保匹配位置有效
-      if (matchStart < 0 || matchEnd <= matchStart || matchStart >= chunkContent.length) {
+      if (matchStart < 0 ||
+          matchEnd <= matchStart ||
+          matchStart >= chunkContent.length) {
         continue;
       }
 
@@ -1318,7 +1532,12 @@ class _ReaderContentState extends State<ReaderContent> {
       spans.add(
         TextSpan(
           text: chunkContent.substring(matchStart, matchEnd),
-          style: _markStyle(context, controller.fontSize.value, lineHeight, selected: isSelected),
+          style: _markStyle(
+            context,
+            controller.fontSize.value,
+            lineHeight,
+            selected: isSelected,
+          ),
         ),
       );
 
@@ -1335,7 +1554,10 @@ class _ReaderContentState extends State<ReaderContent> {
       );
     }
 
-    return SelectableText.rich(TextSpan(children: spans), textAlign: TextAlign.justify);
+    return SelectableText.rich(
+      TextSpan(children: spans),
+      textAlign: TextAlign.justify,
+    );
   }
 
   /// 将HTML转换为纯文本（用于纯文本模式）
@@ -1391,10 +1613,22 @@ class _ReaderContentState extends State<ReaderContent> {
   /// 四条正则各自整章扫描，所以必须由调用方先过开关，不能自己判断。
   void _logHtmlDebugStats(String html) {
     try {
-      final pOpen = RegExp(r'<p\b', caseSensitive: false).allMatches(html).length;
-      final pClose = RegExp(r'</p>', caseSensitive: false).allMatches(html).length;
-      final brs = RegExp(r'<br\b', caseSensitive: false).allMatches(html).length;
-      final divs = RegExp(r'<div\b', caseSensitive: false).allMatches(html).length;
+      final pOpen = RegExp(
+        r'<p\b',
+        caseSensitive: false,
+      ).allMatches(html).length;
+      final pClose = RegExp(
+        r'</p>',
+        caseSensitive: false,
+      ).allMatches(html).length;
+      final brs = RegExp(
+        r'<br\b',
+        caseSensitive: false,
+      ).allMatches(html).length;
+      final divs = RegExp(
+        r'<div\b',
+        caseSensitive: false,
+      ).allMatches(html).length;
       _logger.info(
         '[Reader][HTMLDebug] tags: pOpen=$pOpen pClose=$pClose brs=$brs divs=$divs',
       );
@@ -1419,7 +1653,11 @@ class _ReaderContentState extends State<ReaderContent> {
     if (chapterMatches.isEmpty) {
       return SelectableText(
         content,
-        style: _bodyStyle(context, controller.fontSize.value, controller.lineHeight.value),
+        style: _bodyStyle(
+          context,
+          controller.fontSize.value,
+          controller.lineHeight.value,
+        ),
       );
     }
 
@@ -1453,7 +1691,9 @@ class _ReaderContentState extends State<ReaderContent> {
         if (snippetLines.isNotEmpty) {
           final firstLine = snippetLines.first;
           final tokenMatch = RegExp(r'\S+').firstMatch(firstLine);
-          searchKeyword = tokenMatch != null ? tokenMatch.group(0)!.trim() : firstLine.trim();
+          searchKeyword = tokenMatch != null
+              ? tokenMatch.group(0)!.trim()
+              : firstLine.trim();
         }
       }
 
@@ -1496,7 +1736,10 @@ class _ReaderContentState extends State<ReaderContent> {
             if (tokenMatch != null) {
               final realStart = matchStart + tokenMatch.start;
               matchStart = realStart;
-              matchEnd = (realStart + tokenMatch.group(0)!.length).clamp(0, content.length);
+              matchEnd = (realStart + tokenMatch.group(0)!.length).clamp(
+                0,
+                content.length,
+              );
               resolved = true;
             }
           }
@@ -1515,7 +1758,11 @@ class _ReaderContentState extends State<ReaderContent> {
         spans.add(
           TextSpan(
             text: content.substring(lastEnd, matchStart),
-            style: _bodyStyle(context, controller.fontSize.value, controller.lineHeight.value),
+            style: _bodyStyle(
+              context,
+              controller.fontSize.value,
+              controller.lineHeight.value,
+            ),
           ),
         );
       }
@@ -1545,7 +1792,11 @@ class _ReaderContentState extends State<ReaderContent> {
       spans.add(
         TextSpan(
           text: content.substring(lastEnd),
-          style: _bodyStyle(context, controller.fontSize.value, controller.lineHeight.value),
+          style: _bodyStyle(
+            context,
+            controller.fontSize.value,
+            controller.lineHeight.value,
+          ),
         ),
       );
     }
@@ -1553,12 +1804,19 @@ class _ReaderContentState extends State<ReaderContent> {
     _logger.info(
       '[Reader] built spans count=${spans.length} lastEnd=$lastEnd contentLength=${content.length} currentSelectedInChapter=$currentSelectedInChapter',
     );
-    return SelectableText.rich(TextSpan(children: spans), textAlign: TextAlign.justify);
+    return SelectableText.rich(
+      TextSpan(children: spans),
+      textAlign: TextAlign.justify,
+    );
   }
 
   // 对HTML内容做关键词高亮（插入<mark>标签）
   // 将 HTML 中的关键词替换为 <mark>，并可选将某一选中匹配项替换为 <mark_selected>
-  String _highlightHtml(String html, String keyword, {int? selectedOccurrence}) {
+  String _highlightHtml(
+    String html,
+    String keyword, {
+    int? selectedOccurrence,
+  }) {
     if (keyword.isEmpty) return html;
     final escaped = RegExp.escape(keyword);
 
@@ -1602,7 +1860,10 @@ class _ReaderContentState extends State<ReaderContent> {
       final plain = plainBuffer.toString();
 
       // 在纯文本中查找所有匹配
-      final allMatches = RegExp('($escaped)', caseSensitive: false).allMatches(plain).toList();
+      final allMatches = RegExp(
+        '($escaped)',
+        caseSensitive: false,
+      ).allMatches(plain).toList();
 
       // 使用传入的选中序号
       final selectedOccurrenceIndex = selectedOccurrence;
@@ -1617,7 +1878,9 @@ class _ReaderContentState extends State<ReaderContent> {
         final m = allMatches[idx];
         final pStart = m.start;
         final pEnd = m.end; // exclusive
-        if (pStart < 0 || pEnd <= pStart || pEnd - 1 >= plainToHtml.length) continue;
+        if (pStart < 0 || pEnd <= pStart || pEnd - 1 >= plainToHtml.length) {
+          continue;
+        }
         final htmlStart = plainToHtml[pStart];
         final htmlEndIndex = plainToHtml[pEnd - 1];
         final htmlEnd = htmlEndIndex + 1; // exclusive
@@ -1632,7 +1895,9 @@ class _ReaderContentState extends State<ReaderContent> {
       if (intervals.isEmpty) return html;
 
       // 合并并按顺序处理 intervals（防止重叠）
-      intervals.sort((a, b) => (a['start'] as int).compareTo(b['start'] as int));
+      intervals.sort(
+        (a, b) => (a['start'] as int).compareTo(b['start'] as int),
+      );
 
       final sb = StringBuffer();
       int pos = 0;
@@ -1660,7 +1925,9 @@ class _ReaderContentState extends State<ReaderContent> {
       if (pos < src.length) sb.write(src.substring(pos));
 
       final result = sb.toString();
-      _logger.info('[Reader] _highlightHtml done: produced length=${result.length}');
+      _logger.info(
+        '[Reader] _highlightHtml done: produced length=${result.length}',
+      );
       return result;
     } catch (e) {
       _logger.error('[Reader] _highlightHtml error: $e');
@@ -1694,7 +1961,10 @@ class _ReaderContentState extends State<ReaderContent> {
 
         int q = srcPos + srcKey.length;
         while (q < html.length &&
-            (html[q] == ' ' || html[q] == '\t' || html[q] == '\n' || html[q] == '\r')) {
+            (html[q] == ' ' ||
+                html[q] == '\t' ||
+                html[q] == '\n' ||
+                html[q] == '\r')) {
           q++;
         }
         if (q >= html.length) break;
@@ -1742,7 +2012,9 @@ class _ReaderContentState extends State<ReaderContent> {
           path = uri.toFilePath(windows: Platform.isWindows);
         } catch (_) {
           path = src.replaceFirst(RegExp(r'^file:///?'), '');
-          if (Platform.isWindows && path.startsWith('/')) path = path.substring(1);
+          if (Platform.isWindows && path.startsWith('/')) {
+            path = path.substring(1);
+          }
         }
       } else {
         path = src.replaceAll('\\', '/');
@@ -1756,14 +2028,17 @@ class _ReaderContentState extends State<ReaderContent> {
       if (!file.existsSync()) {
         // 尝试在同一 epub_images/<id> 目录下按文件名搜索（处理内部存在额外目录如 OPS 的情况）
         final baseLower = path.toLowerCase();
-        final marker = '${Platform.pathSeparator}epub_images${Platform.pathSeparator}';
+        final marker =
+            '${Platform.pathSeparator}epub_images${Platform.pathSeparator}';
         final markerIdx = baseLower.indexOf(marker);
         if (markerIdx >= 0) {
           final after = path.substring(markerIdx + marker.length);
           final parts = after.split(Platform.pathSeparator);
           if (parts.isNotEmpty) {
             final novelId = parts[0];
-            final baseDir = Directory('${path.substring(0, markerIdx + marker.length)}$novelId');
+            final baseDir = Directory(
+              '${path.substring(0, markerIdx + marker.length)}$novelId',
+            );
             if (baseDir.existsSync()) {
               final basename = path.split(Platform.pathSeparator).last;
               try {
@@ -1771,7 +2046,8 @@ class _ReaderContentState extends State<ReaderContent> {
                     .listSync(recursive: true)
                     .whereType<File>()
                     .firstWhere(
-                      (f) => f.path.split(Platform.pathSeparator).last == basename,
+                      (f) =>
+                          f.path.split(Platform.pathSeparator).last == basename,
                       orElse: () => File(''),
                     );
                 if (found.path.isNotEmpty && found.existsSync()) {
@@ -1826,10 +2102,12 @@ class _TranslatedParagraphWidget extends StatefulWidget {
   });
 
   @override
-  State<_TranslatedParagraphWidget> createState() => _TranslatedParagraphWidgetState();
+  State<_TranslatedParagraphWidget> createState() =>
+      _TranslatedParagraphWidgetState();
 }
 
-class _TranslatedParagraphWidgetState extends State<_TranslatedParagraphWidget> {
+class _TranslatedParagraphWidgetState
+    extends State<_TranslatedParagraphWidget> {
   bool _isHovering = false;
 
   @override

@@ -556,6 +556,13 @@ class AppReaderPaper {
 
   /// 选择器铺的这一排，顺序即 UI 顺序
   static const List<Color> presets = [parchment, snow, mint, sky, graphite];
+
+  /// 按纸张亮度选择正文前景色，保证深色纸也有足够对比度。
+  static Color foregroundFor(Color paper) {
+    return paper.computeLuminance() < 0.35
+        ? const Color(0xFFE8E3DA)
+        : const Color(0xFF2D2A26);
+  }
 }
 
 /// 柔彩氛围层原始色板（Atmosphere Palette）

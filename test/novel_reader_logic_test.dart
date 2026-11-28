@@ -9,6 +9,8 @@
 //   getIt.get<OllamaService>() 命中桩实现，可端到端验证 _cleanTranslationResult
 //   与 HTML 文本节点替换；全程不发网络。
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 // assignAll 等 Rx 集合扩展由 get 包提供（hide 避免与 dio 的同名类型冲突）
@@ -19,15 +21,24 @@ import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_api;
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
+import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 
 import 'helpers/page_golden.dart';
 
 /// 桩 Ollama 服务：translate 从预设映射取译文，可指定按文本抛错。
+class _StubNovelLibraryViewModel extends NovelLibraryViewModel {
+  @override
+  Future<void> onInitAsync() async {}
+}
+
 class _StubOllamaService extends OllamaService {
   final Map<String, String> responses = {};
   final Set<String> failOn = {};
@@ -62,7 +73,8 @@ NovelMetadata book({String id = 'n1', double progress = 0}) {
   );
 }
 
-NovelChapter chapter(int i) => NovelChapter(id: 'c$i', title: '第$i章', index: BigInt.from(i));
+NovelChapter chapter(int i) =>
+    NovelChapter(id: 'c$i', title: '第$i章', index: BigInt.from(i));
 
 SearchMatch matchAt(int chapterIndex, {int position = 0}) {
   return SearchMatch(
@@ -78,6 +90,18 @@ Future<void> settle() async {
   for (var i = 0; i < 5; i++) {
     await Future<void>.delayed(Duration.zero);
   }
+}
+
+double _contrastRatio(Color foreground, Color background) {
+  final first = foreground.computeLuminance();
+  final second = background.computeLuminance();
+  final lighter = first > second ? first : second;
+  final darker = first > second ? second : first;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+void _expectReadableContrast(Color foreground, Color background) {
+  expect(_contrastRatio(foreground, background), greaterThanOrEqualTo(4.5));
 }
 
 void main() {
@@ -170,7 +194,9 @@ void main() {
     await MockMode.setRuntimeEnabled(true);
     addTearDown(() => MockMode.setRuntimeEnabled(false));
     final data = MockNovelData.instance;
-    final added = novel_api.addNovel(filePaths: ['/mock/progress-check.txt']).single;
+    final added = novel_api
+        .addNovel(filePaths: ['/mock/progress-check.txt'])
+        .single;
     vm = NovelReaderViewModel(
       NovelMetadata(
         id: added.id,
@@ -235,6 +261,231 @@ void main() {
     vm.onClose();
   });
 
+  testWidgets('桌面正文限宽居中、滚轮自然滚动且使用外部控制器', (tester) async {
+    vm.chapters.assignAll([chapter(0)]);
+    vm.currentContent.value = List.generate(
+      400,
+      (i) => '桌面正文第$i行，确保虚拟滚动章节可以滚动。',
+    ).join('\n');
+    final scrollController = ScrollController();
+    final progress = <double>[];
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(
+          controller: vm,
+          backgroundColor: AppReaderPaper.graphite,
+          scrollController: scrollController,
+          onProgressChanged: progress.add,
+        ),
+      ),
+      size: const Size(1440, 900),
+      designSize: const Size(1440, 900),
+    );
+    await tester.pumpAndSettle();
+
+    final text = find.byType(SelectableText).first;
+    expect(tester.getSize(text).width, lessThanOrEqualTo(820));
+    expect(tester.getTopLeft(text).dx, closeTo(310, 1));
+    final foreground = tester.widget<SelectableText>(text).style!.color!;
+    _expectReadableContrast(foreground, AppReaderPaper.graphite);
+    expect(scrollController.hasClients, isTrue);
+
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        kind: PointerDeviceKind.mouse,
+        device: 1,
+        position: tester.getCenter(find.byType(ReaderContent)),
+        scrollDelta: const Offset(0, 160),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scrollController.offset, greaterThan(0));
+    expect(progress, isNotEmpty);
+    expect(progress.last, greaterThan(0));
+
+    await unmountPage(tester);
+    expect(scrollController.hasClients, isFalse);
+    scrollController.dispose();
+    vm.onClose();
+  });
+
+  testWidgets('虚拟滚动正文同样响应桌面滚轮与外部控制器', (tester) async {
+    vm.chapters.assignAll([chapter(0)]);
+    vm.currentContent.value = '山' * 210000;
+    final scrollController = ScrollController();
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, scrollController: scrollController),
+      ),
+      size: const Size(1440, 900),
+      designSize: const Size(1440, 900),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CustomScrollView), findsOneWidget);
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        kind: PointerDeviceKind.mouse,
+        device: 1,
+        position: tester.getCenter(find.byType(ReaderContent)),
+        scrollDelta: const Offset(0, 160),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scrollController.offset, greaterThan(0));
+
+    await unmountPage(tester);
+    expect(scrollController.hasClients, isFalse);
+    scrollController.dispose();
+    vm.onClose();
+  });
+
+  testWidgets('本机桌面整页支持滚轮、键盘、进度条与章内边界', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/desktop-reader.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: List.generate(2, (index) {
+        final number = index + 1;
+        return NovelChapter(
+          id: '${metadata.id}-$number',
+          title: '第 $number 章',
+          index: BigInt.from(index),
+          content: List.generate(
+            160,
+            (line) => '第 $number 章第 $line 行，桌面阅读回归正文。',
+          ).join('\n'),
+        );
+      }),
+    );
+    final library = _StubNovelLibraryViewModel()..novels.assignAll([metadata]);
+    Get.put<NovelLibraryViewModel>(library);
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(novel: metadata),
+      size: const Size(1440, 900),
+      designSize: const Size(1440, 900),
+    );
+    await tester.pumpAndSettle();
+    final readerVm = Get.find<NovelReaderViewModel>(tag: metadata.id);
+    expect(readerVm.errorMessage.value, isEmpty);
+    expect(
+      find.byKey(const ValueKey<String>('reader-progress')),
+      findsOneWidget,
+    );
+
+    final scrollView = find
+        .descendant(
+          of: find.byType(SingleChildScrollView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final scrollable = tester.state<ScrollableState>(scrollView);
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        kind: PointerDeviceKind.mouse,
+        device: 1,
+        position: tester.getCenter(find.byType(ReaderContent)),
+        scrollDelta: const Offset(0, 160),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(0));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, closeTo(0, 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, greaterThan(0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(
+      scrollable.position.pixels,
+      closeTo(scrollable.position.maxScrollExtent, 1),
+    );
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(
+            find.byKey(const ValueKey<String>('reader-progress')),
+          )
+          .value,
+      greaterThan(0),
+    );
+
+    final fontSize = readerVm.fontSize.value;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(readerVm.fontSize.value, fontSize + 2);
+
+    readerVm.goToChapter(1);
+    await tester.pumpAndSettle();
+    expect(scrollable.position.pixels, closeTo(0, 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(readerVm.currentChapterIndex.value, 0);
+    expect(find.byType(NovelReaderPage), findsOneWidget);
+    await unmountPage(tester);
+  });
+
+  testWidgets('移动端显式纸张背景使用对应的可读前景色', (tester) async {
+    vm.chapters.assignAll([chapter(0)]);
+    vm.currentContent.value = '石墨纸上的移动端正文。';
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(
+          controller: vm,
+          backgroundColor: AppReaderPaper.graphite,
+        ),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+      dark: true,
+    );
+    await tester.pumpAndSettle();
+
+    final text = find.byType(SelectableText).first;
+    final foreground = tester.widget<SelectableText>(text).style!.color!;
+    _expectReadableContrast(foreground, AppReaderPaper.graphite);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('未指定纸张背景时移动端正文继续使用主题文字色', (tester) async {
+    vm.chapters.assignAll([chapter(0)]);
+    vm.currentContent.value = '移动端主题色回归。';
+    await pumpAppPage(
+      tester,
+      Scaffold(body: ReaderContent(controller: vm)),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+      dark: true,
+    );
+    await tester.pumpAndSettle();
+
+    final text = find.byType(SelectableText).first;
+    expect(
+      tester.widget<SelectableText>(text).style!.color,
+      AppSemantic.of(tester.element(text)).textPrimary,
+    );
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
   group('cacheHtml / getCachedHtml', () {
     test('写入即读回，重复写入同 key 覆盖', () {
       vm.cacheHtml(0, '<p>A</p>');
@@ -277,7 +528,11 @@ void main() {
     });
 
     test('同章节内 next/previous 环形推进并触发滚动信号', () {
-      vm.searchMatches.assignAll([matchAt(0), matchAt(0, position: 5), matchAt(0, position: 9)]);
+      vm.searchMatches.assignAll([
+        matchAt(0),
+        matchAt(0, position: 5),
+        matchAt(0, position: 9),
+      ]);
       vm.selectedSearchIndex.value = 0;
       final trigger0 = vm.searchScrollTrigger.value;
 
@@ -393,10 +648,12 @@ void main() {
 
     test('整章翻译：标签包装被清洗，原文标记写入翻译单元的父元素', () async {
       vm.translationModel.value = 'test-model';
-      vm.currentContent.value = '<p>Hello there</p><p>Second part</p><p>Third</p>';
+      vm.currentContent.value =
+          '<p>Hello there</p><p>Second part</p><p>Third</p>';
       ollama.responses
         ..['Hello there'] = '<target>你好，世界</target>\n'
-        ..['Second part'] = '<result>  第二话  </result>' // 包装+内部空白都被剥掉
+        ..['Second part'] =
+            '<result>  第二话  </result>' // 包装+内部空白都被剥掉
         ..['Third'] = 'keep <target>x</target> tail'; // 非整体包装（未锚定）→ 原样保留
 
       await vm.translateCurrentChapter();
@@ -408,7 +665,10 @@ void main() {
       expect(vm.currentContent.value, contains('你好，世界'));
       expect(vm.currentContent.value, contains('第二话'));
       // 未清洗掉的包装作为纯文本写回，序列化时被 HTML 转义
-      expect(vm.currentContent.value, contains('keep &lt;target&gt;x&lt;/target&gt; tail'));
+      expect(
+        vm.currentContent.value,
+        contains('keep &lt;target&gt;x&lt;/target&gt; tail'),
+      );
       // 清洗结果不应残留有效包装标签
       expect(vm.currentContent.value, isNot(contains('<target>你好')));
       expect(vm.currentContent.value, isNot(contains('<translation>')));
