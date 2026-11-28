@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +14,7 @@ import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'helpers/page_golden.dart';
 
 const _phoneSize = Size(390, 844);
+const _desktopSize = Size(1440, 900);
 
 String _longChapter(String prefix) {
   final buffer = StringBuffer();
@@ -44,6 +47,8 @@ Future<_StubNodeSettingsService> _mountReader(
   String secondChapter = '第二章正文很短。',
   bool failFavorite = false,
   bool resetPreferences = true,
+  bool dark = false,
+  Size size = _phoneSize,
   Future<void> Function()? onFavoriteChanged,
 }) async {
   if (resetPreferences) {
@@ -77,16 +82,35 @@ Future<_StubNodeSettingsService> _mountReader(
       nodeName: '测试节点',
       onFavoriteChanged: onFavoriteChanged,
     ),
-    size: _phoneSize,
-    designSize: _phoneSize,
+    size: size,
+    designSize: size,
+    dark: dark,
   );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
+  await tester.pumpAndSettle();
   return service;
 }
 
 Future<void> _tapReader(WidgetTester tester, double x) async {
   await tester.tapAt(Offset(x, _phoneSize.height * 0.45));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _readerWheel(
+  WidgetTester tester,
+  Offset delta, {
+  PointerDeviceKind kind = PointerDeviceKind.mouse,
+}) async {
+  await tester.sendEventToBinding(
+    PointerScrollEvent(
+      kind: kind,
+      device: 1,
+      position: tester.getCenter(_readerGestures),
+      scrollDelta: delta,
+      timeStamp: tester.binding.clock.now().difference(DateTime(2000)),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -150,6 +174,17 @@ void main() {
     await tester.drag(_readerGestures, const Offset(220, 0));
     await tester.pumpAndSettle();
     expect(_currentPage(tester), 2);
+  });
+
+  testWidgets('600px 宽度仍保留移动端滑动翻页', (tester) async {
+    await _mountReader(tester, size: const Size(600, 900));
+    final initial = _currentPage(tester);
+
+    await tester.drag(_readerGestures, const Offset(-420, 0));
+    await tester.pumpAndSettle();
+
+    expect(_currentPage(tester), initial + 1);
+    expect(find.byType(AnimatedSlide), findsWidgets);
   });
 
   testWidgets('上下滑动不切换沉浸工具栏，也不翻页', (tester) async {
@@ -334,6 +369,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ActionChip, '山间'), findsOneWidget);
     expect(service.searchKeywords, <String>['山间']);
+  });
+
+  testWidgets('桌面端搜索结果保留悬浮上下切换导航', (tester) async {
+    await _mountReader(tester, size: _desktopSize);
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '山间');
+    await tester.tap(find.text('搜索'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('命中一'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('reader-search-navigator')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('reader-search-position')),
+          )
+          .data,
+      '1/2',
+    );
+
+    await tester.tap(find.byTooltip('下一个搜索结果'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('reader-search-position')),
+          )
+          .data,
+      '2/2',
+    );
+
+    await tester.tap(find.byTooltip('关闭搜索结果'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('reader-search-navigator')),
+      findsNothing,
+    );
   });
 
   testWidgets('搜索请求乱序返回时，旧响应不能覆盖新结果', (tester) async {
@@ -582,6 +659,160 @@ void main() {
         .data!;
     expect(page, isNot(contains('<P>')));
     expect(page, contains('HTML1。'));
+  });
+
+  group('桌面阅读交互', () {
+    testWidgets('滚轮即时翻页，小滚动累积且横向触控板同样有效', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      expect(_currentPage(tester), 1);
+
+      await _readerWheel(tester, const Offset(0, 20));
+      expect(_currentPage(tester), 1);
+      await _readerWheel(tester, const Offset(0, 50));
+      expect(_currentPage(tester), 2);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await _readerWheel(
+        tester,
+        const Offset(-80, 0),
+        kind: PointerDeviceKind.trackpad,
+      );
+      expect(_currentPage(tester), 3);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      await _readerWheel(tester, const Offset(0, -80));
+      expect(_currentPage(tester), 2);
+    });
+
+    testWidgets('键盘翻页与 Home End 可用，章节边界继续导航', (tester) async {
+      final service = await _mountReader(tester, size: _desktopSize);
+      final pages = _totalPages(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), 2);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), pages);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(service.chapterRequests.last, 1);
+      expect(_currentPage(tester), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(service.chapterRequests.last, 0);
+      expect(_currentPage(tester), pages);
+    });
+
+    testWidgets('Ctrl+滚轮与加减号调整字号', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      double fontSize() => tester
+          .widget<SelectableText>(find.byType(SelectableText).first)
+          .style!
+          .fontSize!;
+      final initial = fontSize();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await _readerWheel(tester, const Offset(0, -120));
+      expect(fontSize(), initial + 1);
+      final increaseHandled = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.equal,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.equal);
+      await tester.pumpAndSettle();
+      expect(increaseHandled, isTrue);
+      expect(fontSize(), initial + 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.pumpAndSettle();
+      expect(fontSize(), initial + 1);
+      await _readerWheel(tester, const Offset(-120, 0));
+      expect(fontSize(), initial + 1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    });
+
+    testWidgets('Ctrl+F 打开搜索，关闭后快捷键焦点恢复', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+    });
+
+    testWidgets('桌面点击不隐藏工具栏，鼠标横拖不翻页', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      final page = _currentPage(tester);
+      expect(find.byType(AnimatedSlide), findsNothing);
+      expect(find.byTooltip('搜索'), findsOneWidget);
+
+      await tester.tapAt(tester.getCenter(_readerGestures));
+      await tester.pumpAndSettle();
+      expect(find.byType(AnimatedSlide), findsNothing);
+      expect(find.byTooltip('搜索'), findsOneWidget);
+      expect(_currentPage(tester), page);
+
+      await tester.drag(_readerGestures, const Offset(-220, 0));
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), page);
+    });
+
+    testWidgets('桌面正文限制为 820 宽并在阅读区居中', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      final text = find.byType(SelectableText).first;
+      expect(tester.getSize(text).width, lessThanOrEqualTo(820));
+      expect(tester.getTopLeft(text).dx, closeTo(310, 1));
+    });
+
+    testWidgets('含图片章节使用自然滚动，滚轮与 End 不误切下一章', (tester) async {
+      const pixel =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      final html =
+          '<p>${_longChapter('插图')}</p><img src="$pixel" /><p>${_longChapter('图后')}</p>';
+      final service = await _mountReader(
+        tester,
+        firstChapter: html,
+        size: _desktopSize,
+      );
+      final scrollable = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(SingleChildScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(scrollable.position.maxScrollExtent, greaterThan(0));
+
+      await _readerWheel(tester, const Offset(0, 160));
+      expect(scrollable.position.pixels, greaterThan(0));
+      expect(service.chapterRequests, <int>[0]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(
+        scrollable.position.pixels,
+        closeTo(scrollable.position.maxScrollExtent, 1),
+      );
+      expect(service.chapterRequests, <int>[0]);
+    });
   });
 }
 

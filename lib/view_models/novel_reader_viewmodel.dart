@@ -582,39 +582,6 @@ class NovelReaderViewModel extends GetxController {
     selectedSearchIndex.value = -1;
   }
 
-  /// 切换到相邻的书本（用于快捷键）
-  void switchToAdjacentBook(int direction) async {
-    try {
-      // 获取所有书籍列表
-      final allNovels = getAllNovels();
-
-      // 找到当前书籍的索引
-      final currentIndex = allNovels.indexWhere((n) => n.id == novel.id);
-      if (currentIndex == -1) return;
-
-      // 计算目标索引
-      final targetIndex = currentIndex + direction;
-      if (targetIndex < 0 || targetIndex >= allNovels.length) {
-        _showSnack('提示', direction < 0 ? '已经是第一本书' : '已经是最后一本书');
-        return;
-      }
-
-      // 跳转到目标书籍
-      final targetNovel = allNovels[targetIndex];
-
-      final context = _pageContext ?? navigatorKey.currentContext;
-      if (context == null || !context.mounted) return;
-
-      Navigator.of(context).maybePop();
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (!context.mounted) return;
-        NovelReaderRoute($extra: targetNovel).go(context);
-      });
-    } catch (e) {
-      _logger.info('[Novel VM] Failed to switch book: $e');
-    }
-  }
-
   /// 显示删除书本对话框
   void showDeleteDialog() {
     final ctx = _pageContext;
