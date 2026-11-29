@@ -39,9 +39,32 @@ class ReaderPaginator {
     double textScale = 1.0,
     TextScaler? scaler,
   }) {
+    return paginateWithOffsets(
+      text: text,
+      size: size,
+      style: style,
+      textScale: textScale,
+      scaler: scaler,
+    ).map((page) => page.text).toList();
+  }
+
+  /// 返回每页正文及其在规范化全文中的原始起始偏移。
+  static List<({String text, int startOffset})> paginateWithOffsets({
+    required String text,
+    required Size size,
+    required TextStyle style,
+    double textScale = 1.0,
+    TextScaler? scaler,
+  }) {
     final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    if (normalized.isEmpty) return <String>[''];
-    if (size.width <= 0 || size.height <= 0) return <String>[normalized];
+    if (normalized.isEmpty) {
+      return <({String text, int startOffset})>[(text: '', startOffset: 0)];
+    }
+    if (size.width <= 0 || size.height <= 0) {
+      return <({String text, int startOffset})>[
+        (text: normalized, startOffset: 0),
+      ];
+    }
 
     final painter = TextPainter(
       text: TextSpan(text: normalized, style: style),
@@ -52,7 +75,9 @@ class ReaderPaginator {
     final metrics = painter.computeLineMetrics();
     if (metrics.isEmpty) {
       painter.dispose();
-      return <String>[normalized];
+      return <({String text, int startOffset})>[
+        (text: normalized, startOffset: 0),
+      ];
     }
 
     // 每行的 (首字符偏移, 行顶 y, 行底 y)
@@ -76,11 +101,13 @@ class ReaderPaginator {
     for (var i = 1; i < lineStart.length; i++) {
       if (lineStart[i] < lineStart[i - 1]) {
         painter.dispose();
-        return <String>[normalized];
+        return <({String text, int startOffset})>[
+          (text: normalized, startOffset: 0),
+        ];
       }
     }
 
-    final pages = <String>[];
+    final pages = <({String text, int startOffset})>[];
     var pageFirstLine = 0;
     for (var i = 0; i < metrics.length; i++) {
       final pageTopY = lineTop[pageFirstLine];
@@ -91,7 +118,10 @@ class ReaderPaginator {
         final startOff = lineStart[pageFirstLine];
         final endOff = lineStart[i];
         if (endOff > startOff) {
-          pages.add(normalized.substring(startOff, endOff).trimRight());
+          pages.add((
+            text: normalized.substring(startOff, endOff).trimRight(),
+            startOffset: startOff,
+          ));
           pageFirstLine = i;
         }
       }
@@ -99,18 +129,28 @@ class ReaderPaginator {
     // 收尾
     final tailStart = lineStart[pageFirstLine];
     if (tailStart < normalized.length) {
-      pages.add(normalized.substring(tailStart).trimRight());
+      pages.add((
+        text: normalized.substring(tailStart).trimRight(),
+        startOffset: tailStart,
+      ));
     }
-    if (pages.isEmpty) pages.add(normalized);
+    if (pages.isEmpty) {
+      pages.add((text: normalized, startOffset: 0));
+    }
 
     painter.dispose();
 
     // 兜底校验：拼回去必须与原文一致（去空白）。不一致就退化成整段一页，
     // 宁可翻页体验差一点，也绝不静默丢字。
-    final rejoined = pages.join('').replaceAll(RegExp(r'\s'), '');
+    final rejoined = pages
+        .map((page) => page.text)
+        .join('')
+        .replaceAll(RegExp(r'\s'), '');
     final expected = normalized.replaceAll(RegExp(r'\s'), '');
     if (rejoined != expected) {
-      return <String>[normalized];
+      return <({String text, int startOffset})>[
+        (text: normalized, startOffset: 0),
+      ];
     }
     return pages;
   }

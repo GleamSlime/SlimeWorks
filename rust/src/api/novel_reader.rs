@@ -159,6 +159,24 @@ pub fn clear_all_novels() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// 列出小说正文批注，返回 JSON 数组字符串。
+#[frb(sync)]
+pub fn list_novel_annotations(novel_id: String) -> anyhow::Result<String> {
+    novel_reader::list_novel_annotations(novel_id).map_err(|error| anyhow::anyhow!(error))
+}
+
+/// 新建或更新小说正文批注，参数与返回值均为完整 JSON 文本。
+#[frb(sync)]
+pub fn upsert_novel_annotation(annotation_json: String) -> anyhow::Result<String> {
+    novel_reader::upsert_novel_annotation(annotation_json).map_err(|error| anyhow::anyhow!(error))
+}
+
+/// 删除小说正文批注，返回是否确实删除。
+#[frb(sync)]
+pub fn delete_novel_annotation(annotation_id: String) -> anyhow::Result<bool> {
+    novel_reader::delete_novel_annotation(annotation_id).map_err(|error| anyhow::anyhow!(error))
+}
+
 /// 获取书籍的完整内容（包含所有章节）
 pub fn get_novel_content(file_path: String) -> anyhow::Result<NovelContent> {
     let content = novel_reader::get_novel_content(file_path).map_err(|e| anyhow::anyhow!(e))?;

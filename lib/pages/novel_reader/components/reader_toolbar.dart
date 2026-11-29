@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
+import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/pages/novel_reader/components/translation_config_panel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -13,8 +14,15 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 /// 阅读器工具栏组件
 class ReaderToolbar extends StatelessWidget {
   final NovelReaderViewModel controller;
+  final NovelAnnotationController? annotationController;
+  final VoidCallback? onShowAnnotations;
 
-  const ReaderToolbar({super.key, required this.controller});
+  const ReaderToolbar({
+    super.key,
+    required this.controller,
+    this.annotationController,
+    this.onShowAnnotations,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +31,10 @@ class ReaderToolbar extends StatelessWidget {
     final isNarrow = MediaQuery.of(context).size.width <= 600;
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: isNarrow ? m.kSpace8 : m.kSpace16, vertical: m.kSpace8),
+      padding: EdgeInsets.symmetric(
+        horizontal: isNarrow ? m.kSpace8 : m.kSpace16,
+        vertical: m.kSpace8,
+      ),
       decoration: BoxDecoration(
         color: s.surface,
         boxShadow: [
@@ -35,7 +46,9 @@ class ReaderToolbar extends StatelessWidget {
           ),
         ],
       ),
-      child: isNarrow ? _buildNarrowToolbar(context) : _buildWideToolbar(context),
+      child: isNarrow
+          ? _buildNarrowToolbar(context)
+          : _buildWideToolbar(context),
     );
   }
 
@@ -58,14 +71,19 @@ class ReaderToolbar extends StatelessWidget {
           () => IconButton(
             icon: DrawIcon(StrokeIcons.chevronLeft),
             tooltip: '上一章',
-            onPressed: controller.hasPreviousChapter() ? controller.previousChapter : null,
+            onPressed: controller.hasPreviousChapter()
+                ? controller.previousChapter
+                : null,
           ),
         ),
 
         // 章节信息
         Obx(
           () => Container(
-            padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace4),
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace12,
+              vertical: m.kSpace4,
+            ),
             decoration: BoxDecoration(
               color: s.accentContainer,
               borderRadius: m.radius12,
@@ -89,7 +107,9 @@ class ReaderToolbar extends StatelessWidget {
           () => IconButton(
             icon: DrawIcon(StrokeIcons.chevronRight),
             tooltip: '下一章',
-            onPressed: controller.hasNextChapter() ? controller.nextChapter : null,
+            onPressed: controller.hasNextChapter()
+                ? controller.nextChapter
+                : null,
           ),
         ),
 
@@ -103,7 +123,10 @@ class ReaderToolbar extends StatelessWidget {
               children: [
                 // 搜索匹配信息
                 Container(
-                  padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: m.kSpace8,
+                    vertical: m.kSpace4,
+                  ),
                   decoration: BoxDecoration(
                     color: s.warning.container,
                     borderRadius: m.radius12,
@@ -166,7 +189,9 @@ class ReaderToolbar extends StatelessWidget {
                   children: [
                     IconButton(
                       icon: DrawIcon(
-                        isEnabled ? StrokeIcons.translate : StrokeIcons.translate,
+                        isEnabled
+                            ? StrokeIcons.translate
+                            : StrokeIcons.translate,
                         color: isEnabled ? s.info.color : null,
                       ),
                       tooltip: isEnabled ? '关闭自动翻译' : '开启翻译',
@@ -176,7 +201,9 @@ class ReaderToolbar extends StatelessWidget {
                       SizedBox(
                         width: scaleW(16),
                         height: scaleW(16),
-                        child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular),
+                        child: CircularProgressIndicator(
+                          strokeWidth: AppTheme.metrics.strokeRegular,
+                        ),
                       ),
                       SizedBox(width: m.kSpace4),
                       Text(
@@ -199,7 +226,10 @@ class ReaderToolbar extends StatelessWidget {
                 return IconButton(
                   icon: Badge(
                     label: Text('${controller.failedTranslations.length}'),
-                    child: DrawIcon(StrokeIcons.refresh, color: s.warning.color),
+                    child: DrawIcon(
+                      StrokeIcons.refresh,
+                      color: s.warning.color,
+                    ),
                   ),
                   tooltip: '重试失败的翻译 (${controller.failedTranslations.length}个)',
                   onPressed: controller.retryAllFailedTranslations,
@@ -217,6 +247,18 @@ class ReaderToolbar extends StatelessWidget {
                 tooltip: '搜索',
                 onPressed: controller.showSearchDialog,
               ),
+              if (annotationController != null)
+                Obx(
+                  () => IconButton(
+                    icon: Badge(
+                      isLabelVisible: annotationController!.count > 0,
+                      label: Text('${annotationController!.count}'),
+                      child: DrawIcon(StrokeIcons.bookmark),
+                    ),
+                    tooltip: '书签与批注',
+                    onPressed: onShowAnnotations,
+                  ),
+                ),
               IconButton(
                 icon: DrawIcon(StrokeIcons.folderOpen),
                 tooltip: '在文件管理器中显示',
@@ -234,7 +276,10 @@ class ReaderToolbar extends StatelessWidget {
         ),
         Obx(
           () => Container(
-            padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace8,
+              vertical: m.kSpace4,
+            ),
             decoration: BoxDecoration(
               color: s.accentContainer,
               borderRadius: m.radius12,
@@ -298,7 +343,9 @@ class ReaderToolbar extends StatelessWidget {
               () => IconButton(
                 icon: DrawIcon(StrokeIcons.chevronLeft),
                 tooltip: '上一章',
-                onPressed: controller.hasPreviousChapter() ? controller.previousChapter : null,
+                onPressed: controller.hasPreviousChapter()
+                    ? controller.previousChapter
+                    : null,
                 iconSize: scaleW(20),
               ),
             ),
@@ -306,7 +353,10 @@ class ReaderToolbar extends StatelessWidget {
               () => Expanded(
                 child: Center(
                   child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: m.kSpace8,
+                      vertical: m.kSpace4,
+                    ),
                     decoration: BoxDecoration(
                       color: s.accentContainer,
                       borderRadius: m.radius12,
@@ -330,7 +380,9 @@ class ReaderToolbar extends StatelessWidget {
               () => IconButton(
                 icon: DrawIcon(StrokeIcons.chevronRight),
                 tooltip: '下一章',
-                onPressed: controller.hasNextChapter() ? controller.nextChapter : null,
+                onPressed: controller.hasNextChapter()
+                    ? controller.nextChapter
+                    : null,
                 iconSize: scaleW(20),
               ),
             ),
@@ -340,6 +392,19 @@ class ReaderToolbar extends StatelessWidget {
               onPressed: controller.showSearchDialog,
               iconSize: scaleW(20),
             ),
+            if (annotationController != null)
+              Obx(
+                () => IconButton(
+                  icon: Badge(
+                    isLabelVisible: annotationController!.count > 0,
+                    label: Text('${annotationController!.count}'),
+                    child: DrawIcon(StrokeIcons.bookmark),
+                  ),
+                  tooltip: '书签与批注',
+                  onPressed: onShowAnnotations,
+                  iconSize: scaleW(20),
+                ),
+              ),
             // 翻译按钮
             Obx(() {
               final isEnabled = controller.isAutoTranslateEnabled.value;
@@ -363,7 +428,9 @@ class ReaderToolbar extends StatelessWidget {
                     SizedBox(
                       width: scaleW(14),
                       height: scaleW(14),
-                      child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular),
+                      child: CircularProgressIndicator(
+                        strokeWidth: AppTheme.metrics.strokeRegular,
+                      ),
                     ),
                     SizedBox(width: m.kSpace4),
                     Text(
@@ -419,7 +486,10 @@ class ReaderToolbar extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
-                    padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: m.kSpace8,
+                      vertical: m.kSpace4,
+                    ),
                     decoration: BoxDecoration(
                       color: s.warning.container,
                       borderRadius: m.radius12,
@@ -484,7 +554,8 @@ class ReaderToolbar extends StatelessWidget {
     // 如果未开启，点击后打开配置面板
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => Dialog(child: TranslationConfigPanel(viewModel: controller)),
+      builder: (context) =>
+          Dialog(child: TranslationConfigPanel(viewModel: controller)),
     );
 
     // 如果用户确认了配置，开启自动翻译
