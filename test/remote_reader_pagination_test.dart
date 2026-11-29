@@ -25,6 +25,24 @@ String _longChapter(String prefix) {
   return buffer.toString();
 }
 
+Future<void> _selectWithKeyboard(
+  WidgetTester tester,
+  EditableTextState editable,
+  int start,
+  int length,
+) async {
+  editable.widget.controller.selection = TextSelection.collapsed(offset: start);
+  await tester.pump();
+  editable.widget.focusNode.requestFocus();
+  await tester.pump();
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  for (var i = 0; i < length; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+  }
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.pump();
+}
+
 String _readerText(WidgetTester tester) => tester
     .widget<SelectableText>(find.byType(SelectableText).first)
     .textSpan!
@@ -631,30 +649,18 @@ void main() {
     await _tapReader(tester, _phoneSize.width * 0.9);
     expect(_currentPage(tester), 2);
 
-    final selectable = tester.widget<SelectableText>(
-      find.byType(SelectableText).first,
-    );
     final quote = _readerText(tester).substring(0, 5);
-    selectable.onSelectionChanged!(
-      TextSelection(baseOffset: 0, extentOffset: 5),
-      SelectionChangedCause.longPress,
-    );
     final editable = tester.state<EditableTextState>(
       find.descendant(
         of: find.byType(SelectableText).first,
         matching: find.byType(EditableText),
       ),
     );
-    final menu = selectable.contextMenuBuilder!(
-      tester.element(find.byType(SelectableText).first),
-      editable,
-    );
-    await pumpAppPage(
-      tester,
-      Scaffold(body: menu),
-      size: _phoneSize,
-      designSize: _phoneSize,
-    );
+    await _selectWithKeyboard(tester, editable, 0, quote.length);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('书签'), findsOneWidget);
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();
 
@@ -666,22 +672,46 @@ void main() {
     await unmountPage(tester);
   });
 
-  testWidgets('长按正文提供书签、五色划线、想法和复制菜单', (tester) async {
+  testWidgets('选中正文自动显示书签、五色划线、想法和复制气泡', (tester) async {
     await _mountReader(tester);
-
-    await tester.longPress(find.byType(SelectableText).first);
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText).first,
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 0, 5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    final toolbar = tester.widget<AdaptiveTextSelectionToolbar>(
-      find.byType(AdaptiveTextSelectionToolbar),
+    expect(find.text('书签'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.byTooltip('划线颜色'), findsNWidgets(5));
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+  });
+
+  testWidgets('远程 HTML 正文选区自动显示气泡并保存书签', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>Hello <b>world</b>!</p>',
+      size: _desktopSize,
     );
-    final labels = toolbar.buttonItems!.map((item) => item.label).toList();
-    expect(labels, contains('书签'));
-    expect(labels, contains('黄色划线'));
-    expect(labels, contains('红色划线'));
-    expect(labels, contains('写想法'));
-    expect(labels, contains('复制'));
-    expect(labels, hasLength(8));
+    final region = tester.state<SelectionAreaState>(find.byType(SelectionArea));
+    region.selectableRegion.selectAll();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('书签'), findsOneWidget);
+    expect(find.byTooltip('划线颜色'), findsNWidgets(5));
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    expect(service.annotationUpserts.single['quote'], 'Hello world!');
+    expect(service.annotationUpserts.single['start'], 0);
+    expect(service.annotationUpserts.single['end'], 12);
+    expect(find.text('书签'), findsNothing);
+    await unmountPage(tester);
   });
 
   testWidgets('无图片 HTML 章节转成纯文本后同样分页', (tester) async {

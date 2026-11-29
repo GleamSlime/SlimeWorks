@@ -507,6 +507,20 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                   ),
                                 ),
                                 actions: [
+                                  Obx(
+                                    () => IconButton(
+                                      icon: Badge(
+                                        isLabelVisible:
+                                            annotationController.count > 0,
+                                        label: Text(
+                                          '${annotationController.count}',
+                                        ),
+                                        child: DrawIcon(StrokeIcons.bookmark),
+                                      ),
+                                      tooltip: '书签与批注',
+                                      onPressed: _showAnnotationPanel,
+                                    ),
+                                  ),
                                   IconButton(
                                     icon: DrawIcon(StrokeIcons.list),
                                     tooltip: '章节列表',

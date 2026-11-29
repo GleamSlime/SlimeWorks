@@ -32,6 +32,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -444,6 +445,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(readerVm.currentChapterIndex.value, 0);
     expect(find.byType(NovelReaderPage), findsOneWidget);
+    await unmountPage(tester);
+  });
+
+  testWidgets('移动端本机阅读器顶栏可打开书签与批注面板', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/mobile-annotation-entry.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第一章',
+          index: BigInt.zero,
+          content: '移动端书签与批注入口测试正文。',
+        ),
+      ],
+    );
+    final library = _StubNovelLibraryViewModel()..novels.assignAll([metadata]);
+    Get.put<NovelLibraryViewModel>(library);
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(novel: metadata),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('书签与批注'), findsOneWidget);
+    await tester.tap(find.byTooltip('书签与批注'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderAnnotationPanel), findsOneWidget);
     await unmountPage(tester);
   });
 

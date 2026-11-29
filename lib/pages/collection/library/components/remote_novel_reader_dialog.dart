@@ -2762,6 +2762,8 @@ class _AnnotatedHtmlBody extends StatefulWidget {
   final String chapterId;
   final int baseOffset;
   final ValueChanged<bool>? onSelectionActiveChanged;
+  final GlobalKey selectionKey;
+  final VoidCallback onSelectionActivity;
 
   const _AnnotatedHtmlBody({
     required this.html,
@@ -2774,6 +2776,8 @@ class _AnnotatedHtmlBody extends StatefulWidget {
     required this.chapterId,
     required this.baseOffset,
     required this.onSelectionActiveChanged,
+    required this.selectionKey,
+    required this.onSelectionActivity,
   });
 
   @override
@@ -2827,12 +2831,14 @@ class _AnnotatedHtmlBodyState extends State<_AnnotatedHtmlBody> {
   @override
   Widget build(BuildContext context) {
     return SelectionArea(
+      key: widget.selectionKey,
       contextMenuBuilder: (context, state) =>
           readerRegionContextMenu(context, state, widget.controller),
       onSelectionChanged: (selected) {
         _selectedQuote = selected?.plainText ?? '';
         widget.onSelectionActiveChanged?.call(_selectedQuote.isNotEmpty);
         _syncSelection();
+        widget.onSelectionActivity();
       },
       child: SelectionListener(
         selectionNotifier: widget.notifier,
@@ -2884,112 +2890,141 @@ Widget _buildChapterBody(
     context,
   ).copyWith(fontSize: fontSize, height: lineHeight, color: textColor);
 
-  final Widget body;
-  if (_looksLikeReaderHtml(source)) {
-    final visibleText = readerHtmlVisibleText(source);
-    final localAnnotations = annotations
-        .where(
-          (annotation) =>
-              annotation.end > baseOffset &&
-              annotation.start < baseOffset + visibleText.length,
-        )
-        .map(
-          (annotation) => annotation.copyWith(
-            start: (annotation.start - baseOffset).clamp(0, visibleText.length),
-            end: (annotation.end - baseOffset).clamp(0, visibleText.length),
-          ),
-        )
-        .toList();
-    final annotatedHtml = applyReaderAnnotationsToHtml(
-      source,
-      localAnnotations,
-    );
-    if (annotationController != null && selectionNotifier != null) {
-      body = _AnnotatedHtmlBody(
-        html: annotatedHtml,
-        textStyle: textStyle,
-        lineHeight: lineHeight,
-        controller: annotationController,
-        notifier: selectionNotifier,
-        visibleText: visibleText,
-        chapterIndex: chapterIndex ?? -1,
-        chapterId: chapterId,
-        baseOffset: baseOffset,
-        onSelectionActiveChanged: onSelectionActiveChanged,
+  Widget buildBody(GlobalKey selectionKey, VoidCallback onActivity) {
+    final Widget body;
+    if (_looksLikeReaderHtml(source)) {
+      final visibleText = readerHtmlVisibleText(source);
+      final localAnnotations = annotations
+          .where(
+            (annotation) =>
+                annotation.end > baseOffset &&
+                annotation.start < baseOffset + visibleText.length,
+          )
+          .map(
+            (annotation) => annotation.copyWith(
+              start: (annotation.start - baseOffset).clamp(
+                0,
+                visibleText.length,
+              ),
+              end: (annotation.end - baseOffset).clamp(0, visibleText.length),
+            ),
+          )
+          .toList();
+      final annotatedHtml = applyReaderAnnotationsToHtml(
+        source,
+        localAnnotations,
       );
-    } else {
-      body = SelectionArea(
-        contextMenuBuilder: annotationController == null
-            ? _readerRegionContextMenu
-            : (context, state) =>
-                  readerRegionContextMenu(context, state, annotationController),
-        onSelectionChanged: onSelectionActiveChanged == null
-            ? null
-            : (selected) {
-                onSelectionActiveChanged.call(
-                  selected?.plainText.isNotEmpty ?? false,
-                );
-              },
-        child: HtmlWidget(
-          annotatedHtml,
-          // 字号/行距由阅读设置面板的用户取值覆盖，字族仍要从角色层拿
+      if (annotationController != null && selectionNotifier != null) {
+        body = _AnnotatedHtmlBody(
+          html: annotatedHtml,
           textStyle: textStyle,
-          customStylesBuilder: (element) {
-            switch (element.localName) {
-              case 'p':
-              case 'div':
-                return {
-                  'display': 'block',
-                  'line-height': lineHeight.toStringAsFixed(2),
-                  'margin-bottom': '16px',
-                };
-            }
-            return null;
-          },
-        ),
-      );
-    }
-  } else if (annotationController == null) {
-    // 旧远程对话框不传批注参数，保持原来的 SelectableText 与复制/全选菜单。
-    body = SelectableText(
-      source,
-      style: textStyle,
-      textScaler: textScaler,
-      contextMenuBuilder: _readerTextContextMenu,
-      onSelectionChanged: onSelectionChanged,
-    );
-  } else {
-    body = SelectableText.rich(
-      TextSpan(
-        children: decorateReaderTextSpans(
-          <TextSpan>[TextSpan(text: source)],
-          baseOffset: baseOffset,
-          annotations: annotations,
-        ),
-      ),
-      style: textStyle,
-      textScaler: textScaler,
-      contextMenuBuilder: (context, state) =>
-          readerTextContextMenu(context, state, annotationController),
-      onSelectionChanged: (selection, cause) {
-        onSelectionChanged?.call(selection, cause);
-        _updateReaderTextSelection(
-          annotationController,
-          selection,
-          source: source,
+          lineHeight: lineHeight,
+          controller: annotationController,
+          notifier: selectionNotifier,
+          visibleText: visibleText,
           chapterIndex: chapterIndex ?? -1,
           chapterId: chapterId,
           baseOffset: baseOffset,
+          onSelectionActiveChanged: onSelectionActiveChanged,
+          selectionKey: selectionKey,
+          onSelectionActivity: onActivity,
         );
-      },
+      } else {
+        body = SelectionArea(
+          key: selectionKey,
+          contextMenuBuilder: annotationController == null
+              ? _readerRegionContextMenu
+              : (context, state) => readerRegionContextMenu(
+                  context,
+                  state,
+                  annotationController,
+                ),
+          onSelectionChanged: onSelectionActiveChanged == null
+              ? null
+              : (selected) {
+                  onSelectionActiveChanged.call(
+                    selected?.plainText.isNotEmpty ?? false,
+                  );
+                  onActivity();
+                },
+          child: HtmlWidget(
+            annotatedHtml,
+            // 字号/行距由阅读设置面板的用户取值覆盖，字族仍要从角色层拿
+            textStyle: textStyle,
+            customStylesBuilder: (element) {
+              switch (element.localName) {
+                case 'p':
+                case 'div':
+                  return {
+                    'display': 'block',
+                    'line-height': lineHeight.toStringAsFixed(2),
+                    'margin-bottom': '16px',
+                  };
+              }
+              return null;
+            },
+          ),
+        );
+      }
+    } else if (annotationController == null) {
+      // 旧远程对话框不传批注参数，保持原来的 SelectableText 与复制/全选菜单。
+      body = SelectableText(
+        source,
+        style: textStyle,
+        textScaler: textScaler,
+        contextMenuBuilder: _readerTextContextMenu,
+        onSelectionChanged: onSelectionChanged,
+      );
+    } else {
+      body = SelectableText.rich(
+        key: selectionKey,
+        TextSpan(
+          children: decorateReaderTextSpans(
+            <TextSpan>[TextSpan(text: source)],
+            baseOffset: baseOffset,
+            annotations: annotations,
+          ),
+        ),
+        style: textStyle,
+        textScaler: textScaler,
+        contextMenuBuilder: (context, state) =>
+            readerTextContextMenu(context, state, annotationController),
+        onSelectionChanged: (selection, cause) {
+          onSelectionChanged?.call(selection, cause);
+          _updateReaderTextSelection(
+            annotationController,
+            selection,
+            source: source,
+            chapterIndex: chapterIndex ?? -1,
+            chapterId: chapterId,
+            baseOffset: baseOffset,
+          );
+          onActivity();
+        },
+      );
+    }
+
+    return body;
+  }
+
+  Widget paddedBody(GlobalKey selectionKey, VoidCallback onActivity) {
+    return Padding(
+      padding: contentPadding,
+      child: alignTopLeft
+          ? Align(
+              alignment: Alignment.topLeft,
+              child: buildBody(selectionKey, onActivity),
+            )
+          : buildBody(selectionKey, onActivity),
     );
   }
 
-  return Padding(
-    padding: contentPadding,
-    child: alignTopLeft
-        ? Align(alignment: Alignment.topLeft, child: body)
-        : body,
+  if (annotationController == null) {
+    return paddedBody(GlobalKey(), () {});
+  }
+  return ReaderAnnotationSelectionBubble(
+    controller: annotationController,
+    childBuilder: paddedBody,
   );
 }
 
