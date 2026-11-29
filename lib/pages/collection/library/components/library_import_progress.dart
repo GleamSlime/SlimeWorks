@@ -24,15 +24,19 @@ class LibraryImportProgressBanner extends StatelessWidget {
       final sampleCompleted = viewModel.detectionSampleCompleted.value;
       final sampleTotal = viewModel.detectionSampleTotal.value;
       final bookProgress = '$completed/$total 本';
+      final task = viewModel.activeNovelAiTask.value;
       final detail = detecting
-          ? sampleTotal > 0
-                ? '$bookProgress · 样本 $sampleCompleted/$sampleTotal'
-                : '$bookProgress · 正在准备样本'
+          ? '${task == null ? bookProgress : '${task.completedBooks}/${task.totalBooks} 本'}'
+                '${sampleTotal > 0 ? ' · 样本 $sampleCompleted/$sampleTotal' : ' · 正在准备样本'}'
+                '${task?.modelLabel.isNotEmpty == true ? ' · ${task!.modelLabel}' : ''}'
           : viewModel.scanProgressText.value;
-      final progress = detecting && total > 0
-          ? sampleTotal > 0
-                ? (completed + sampleCompleted / sampleTotal) / total
-                : completed / total
+      final progress = detecting
+          ? task?.progress ??
+                (total > 0
+                    ? sampleTotal > 0
+                          ? (completed + sampleCompleted / sampleTotal) / total
+                          : completed / total
+                    : null)
           : null;
 
       return Semantics(

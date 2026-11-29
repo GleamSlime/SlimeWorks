@@ -70,6 +70,130 @@ class NovelDetectionResult {
   ];
 }
 
+DateTime? _parseNovelAiTaskTime(dynamic value) {
+  if (value is num) {
+    return DateTime.fromMillisecondsSinceEpoch(
+      value.toInt() * 1000,
+      isUtc: true,
+    );
+  }
+  final text = value?.toString();
+  if (text == null || text.isEmpty) return null;
+  final seconds = int.tryParse(text);
+  return seconds == null
+      ? DateTime.tryParse(text)
+      : DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
+}
+
+class NovelAiTaskItemSnapshot {
+  final String novelId;
+  final String title;
+  final String status;
+  final int totalSamples;
+  final int completedSamples;
+  final String? error;
+
+  const NovelAiTaskItemSnapshot({
+    required this.novelId,
+    required this.title,
+    required this.status,
+    required this.totalSamples,
+    required this.completedSamples,
+    this.error,
+  });
+
+  factory NovelAiTaskItemSnapshot.fromJson(Map<String, dynamic> json) {
+    return NovelAiTaskItemSnapshot(
+      novelId: json['novel_id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      status: json['status'] as String? ?? 'pending',
+      totalSamples: (json['total_samples'] as num?)?.toInt() ?? 0,
+      completedSamples: (json['completed_samples'] as num?)?.toInt() ?? 0,
+      error: json['error'] as String?,
+    );
+  }
+}
+
+class NovelAiTaskSnapshot {
+  final String id;
+  final String status;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final int totalBooks;
+  final int completedBooks;
+  final int failedBooks;
+  final int totalSamples;
+  final int completedSamples;
+  final String currentTitle;
+  final String modelLabel;
+  final List<NovelAiTaskItemSnapshot> items;
+
+  const NovelAiTaskSnapshot({
+    required this.id,
+    required this.status,
+    this.createdAt,
+    this.updatedAt,
+    required this.totalBooks,
+    required this.completedBooks,
+    required this.failedBooks,
+    required this.totalSamples,
+    required this.completedSamples,
+    required this.currentTitle,
+    required this.modelLabel,
+    required this.items,
+  });
+
+  factory NovelAiTaskSnapshot.fromJson(Map<String, dynamic> json) {
+    final task = json['task'] is Map
+        ? Map<String, dynamic>.from(json['task'] as Map)
+        : json;
+    return NovelAiTaskSnapshot(
+      id: task['id'] as String? ?? '',
+      status: task['status'] as String? ?? 'queued',
+      createdAt: _parseNovelAiTaskTime(task['created_at']),
+      updatedAt: _parseNovelAiTaskTime(task['updated_at']),
+      totalBooks: (task['total_books'] as num?)?.toInt() ?? 0,
+      completedBooks: (task['completed_books'] as num?)?.toInt() ?? 0,
+      failedBooks: (task['failed_books'] as num?)?.toInt() ?? 0,
+      totalSamples: (task['total_samples'] as num?)?.toInt() ?? 0,
+      completedSamples: (task['completed_samples'] as num?)?.toInt() ?? 0,
+      currentTitle: task['current_title'] as String? ?? '',
+      modelLabel: task['model_label'] as String? ?? '',
+      items: (task['items'] as List? ?? const [])
+          .whereType<Map>()
+          .map(
+            (item) => NovelAiTaskItemSnapshot.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  bool get isActive => status == 'queued' || status == 'running';
+  bool get isTerminal => !isActive;
+
+  double get progress {
+    if (totalBooks <= 0) return 0;
+    final finished = (completedBooks + failedBooks).clamp(0, totalBooks);
+    final running = items.where((item) => item.status == 'running');
+    final currentFraction = running.isEmpty || running.first.totalSamples <= 0
+        ? 0.0
+        : running.first.completedSamples / running.first.totalSamples;
+    return ((finished + currentFraction) / totalBooks)
+        .clamp(0.0, 1.0)
+        .toDouble();
+  }
+}
+
+Map<String, dynamic> novelAiModelConfigJson(OllamaModelOption model) {
+  return <String, dynamic>{
+    'server_url': model.server.url,
+    'model_name': model.model.name,
+    'api_key': ?model.server.apiKey,
+  };
+}
+
 class _SampleClassification {
   final List<String> genres;
   final bool explicitContent;

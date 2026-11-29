@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_works/src/rust/api/http_bridge.dart' as http_bridge_api;
@@ -1333,6 +1334,56 @@ class NodeSettingsService extends GetxService {
     return Map<String, dynamic>.from(data);
   }
 
+  Future<NovelAiTaskSnapshot> createNodeNovelAiTask({
+    required String nodeId,
+    required List<String> novelIds,
+    required Map<String, dynamic> model,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'create_novel_ai_task',
+      params: <String, dynamic>{'novel_ids': novelIds, 'model': model},
+    );
+    final data = response['data'];
+    if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
+    return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<List<NovelAiTaskSnapshot>> listNodeNovelAiTasks({
+    required String nodeId,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'list_novel_ai_tasks',
+      params: const <String, dynamic>{},
+    );
+    final data = response['data'];
+    if (data is! List) throw StateError('节点返回的 AI 任务列表格式错误');
+    return data.whereType<Map>().map((task) {
+      return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(task));
+    }).toList();
+  }
+
+  Future<NovelAiTaskSnapshot> getNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'get_novel_ai_task',
+      params: <String, dynamic>{'task_id': taskId},
+    );
+    final data = response['data'];
+    if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
+    return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
+  }
+
   Future<Map<String, dynamic>> scanNodeNovelFolder({
     required String nodeId,
     required String folderPath,
@@ -2603,7 +2654,9 @@ class NodeSettingsService extends GetxService {
         }
         lastError = e;
         lastStackTrace = st;
-        if (isLast || !_shouldTryFallbackUrl(e)) {
+        if (isLast ||
+            !_shouldTryFallbackUrl(e) ||
+            action == 'create_novel_ai_task') {
           break;
         }
       }

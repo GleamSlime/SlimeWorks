@@ -187,7 +187,7 @@ fn novel_db_path() -> String {
 
 /// 将小说相关表绑定到 db.redb，并执行一次性散落数据迁移（幂等）。
 /// 返回数据库路径。
-fn bind_novel_tables() -> String {
+pub(crate) fn bind_novel_tables() -> String {
     let db_path_str = novel_db_path();
     let _ = db_module::db_init(db_path_str.clone());
     // 绑定到专属文件，避免历史上全局单例被其他模块抢先导致数据写错文件
@@ -195,6 +195,8 @@ fn bind_novel_tables() -> String {
         "novels".to_string(),
         "novel_folders".to_string(),
         "novel_meta".to_string(),
+        // AI 检测任务：每条记录是一个完整任务，样本进度与结果一起原子落盘
+        "novel_ai_tasks".to_string(),
     ] {
         let _ = db_module::db_bind_table(table, db_path_str.clone());
     }
@@ -255,7 +257,7 @@ fn migrate_scattered_novel_data(db_path: &str) {
     );
 }
 
-fn get_library() -> &'static Arc<Mutex<Vec<NovelMetadata>>> {
+pub(crate) fn get_library() -> &'static Arc<Mutex<Vec<NovelMetadata>>> {
     NOVEL_LIBRARY.get_or_init(|| {
         // 尝试初始化数据库并从表中加载已保存的书籍元数据
         let library = Arc::new(Mutex::new(Vec::new()));
@@ -461,6 +463,24 @@ fn apply_tag_keywords(novel: &mut NovelMetadata) {
     novel.tags = tag_vec;
 }
 
+fn merge_parsed_novel(existing: &NovelMetadata, parsed: NovelMetadata) -> NovelMetadata {
+    let mut merged = parsed;
+    // 重复导入只刷新解析字段，用户标签与阅读状态必须以落锁时的最新记录为准。
+    merged.title = existing.title.clone();
+    merged.author = existing.author.clone();
+    merged.tags = existing.tags.clone();
+    merged.is_favorite = existing.is_favorite;
+    merged.notes = existing.notes.clone();
+    merged.custom_order = existing.custom_order;
+    merged.cover_path = existing.cover_path.clone();
+    merged.folder_id = existing.folder_id.clone();
+    merged.progress = existing.progress;
+    merged.current_chapter_id = existing.current_chapter_id.clone();
+    merged.last_read_at = existing.last_read_at;
+    merged.added_at = existing.added_at;
+    merged
+}
+
 /// 扫描文件夹获取书籍列表
 #[frb(sync)]
 pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, String> {
@@ -469,13 +489,16 @@ pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, Str
 
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
     for novel in &novels {
-        if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
-            *existing = novel.clone();
+        let stored = if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
+            let merged = merge_parsed_novel(existing, novel.clone());
+            *existing = merged.clone();
+            merged
         } else {
             library.push(novel.clone());
-        }
-        if let Ok(json) = serde_json::to_string(novel) {
-            let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
+            novel.clone()
+        };
+        if let Ok(json) = serde_json::to_string(&stored) {
+            let _ = db_module::db_set("novels".to_string(), stored.id.clone(), json);
         }
     }
 
@@ -504,14 +527,19 @@ pub fn add_novel(file_paths: Vec<String>) -> Result<Vec<NovelMetadata>, String> 
                 apply_tag_keywords(&mut novel);
 
                 if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
-                    *existing = novel.clone();
+                    let merged = merge_parsed_novel(existing, novel);
+                    *existing = merged.clone();
+                    if let Ok(json) = serde_json::to_string(&merged) {
+                        let _ = db_module::db_set("novels".to_string(), merged.id.clone(), json);
+                    }
+                    added.push(merged);
                 } else {
                     library.push(novel.clone());
+                    if let Ok(json) = serde_json::to_string(&novel) {
+                        let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
+                    }
+                    added.push(novel);
                 }
-                if let Ok(json) = serde_json::to_string(&novel) {
-                    let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
-                }
-                added.push(novel);
             }
             Err(e) => {
                 println!("[Novel] Failed to add {}: {}", path, e);
@@ -948,30 +976,34 @@ pub fn apply_keyword_rules_to_all_novels_batch(
 
             let mut tag_set: std::collections::HashSet<String> =
                 novel.tags.iter().cloned().collect();
-            let before_len = tag_set.len();
+            let mut additions = Vec::new();
 
             for (keyword_lower, tag) in &cleaned_rules {
-                if content_contains_keyword(&content, keyword_lower) {
-                    tag_set.insert(tag.clone());
+                if content_contains_keyword(&content, keyword_lower) && tag_set.insert(tag.clone())
+                {
+                    additions.push(tag.clone());
                 }
             }
 
-            if tag_set.len() <= before_len {
+            if additions.is_empty() {
                 return None;
             }
 
-            let mut tags: Vec<String> = tag_set.into_iter().collect();
-            tags.sort();
-            Some((novel.id.clone(), tags))
+            Some((novel.id.clone(), additions))
         })
         .collect();
 
     let updated = updates.len();
     if updated > 0 {
         let mut library = get_library().lock().map_err(|e| e.to_string())?;
-        for (novel_id, tags) in updates {
+        for (novel_id, additions) in updates {
             if let Some(novel) = library.iter_mut().find(|n| n.id == novel_id) {
-                novel.tags = tags;
+                // 解析期间 AI 或用户可能已写回标签，只合并本次关键词增量。
+                for tag in additions {
+                    if !novel.tags.contains(&tag) {
+                        novel.tags.push(tag);
+                    }
+                }
                 if let Ok(json) = serde_json::to_string(novel) {
                     let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
                 }
@@ -1017,18 +1049,6 @@ pub fn scan_novels_folder_batched(
                 let is_new = !existing_map.contains_key(&novel.id);
                 if is_new {
                     apply_tag_keywords(&mut novel);
-                } else {
-                    let existing = &existing_map[&novel.id];
-                    novel.tags = existing.tags.clone();
-                    novel.is_favorite = existing.is_favorite;
-                    novel.notes = existing.notes.clone();
-                    novel.custom_order = existing.custom_order;
-                    novel.cover_path = existing.cover_path.clone();
-                    novel.folder_id = existing.folder_id.clone();
-                    novel.progress = existing.progress;
-                    novel.current_chapter_id = existing.current_chapter_id.clone();
-                    novel.last_read_at = existing.last_read_at;
-                    novel.added_at = existing.added_at;
                 }
                 Some((novel, is_new))
             }
@@ -1037,22 +1057,26 @@ pub fn scan_novels_folder_batched(
         .collect();
 
     // 4. 统一写锁更新内存库 + 持久化 DB（顺序写入，避免锁竞争）
+    let mut novels = Vec::with_capacity(all_parsed.len());
     {
         let mut library = get_library().lock().map_err(|e| e.to_string())?;
-        for (novel, is_new) in &all_parsed {
-            if *is_new {
+        for (novel, _) in all_parsed {
+            let stored = if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
+                let merged = merge_parsed_novel(existing, novel);
+                *existing = merged.clone();
+                merged
+            } else {
                 library.push(novel.clone());
-            } else if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
-                *existing = novel.clone();
+                novel
+            };
+            if let Ok(json) = serde_json::to_string(&stored) {
+                let _ = db_module::db_set("novels".to_string(), stored.id.clone(), json);
             }
-            if let Ok(json) = serde_json::to_string(novel) {
-                let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
-            }
+            novels.push(stored);
         }
     }
 
     // 5. 按 batch_size 分批封装返回结果（Dart 端显示进度）
-    let novels: Vec<NovelMetadata> = all_parsed.into_iter().map(|(n, _)| n).collect();
     let mut all_batches = Vec::new();
     if novels.is_empty() {
         all_batches.push(ScanBatchResult {
@@ -1364,6 +1388,7 @@ pub(crate) mod test_env {
         // 兜底：确保隔离库两张表彻底为空（用例断言依赖干净起点）
         let _ = db_module::db_clear_table("novels".to_string());
         let _ = db_module::db_clear_table("novel_folders".to_string());
+        let _ = db_module::db_clear_table("novel_ai_tasks".to_string());
         assert!(get_all_novels_is_empty_after_reset(), "复位后内存库应为空");
     }
 
@@ -1531,15 +1556,48 @@ mod tests {
             rescan.added_at, novel.added_at,
             "已收录书籍的加入时间不应被刷新"
         );
-        // 已知行为缺陷：批量重扫只回填 tags/favorite/progress 等字段，
-        // title 仍取解析器结果（文件名），自定义标题会被冲掉。此处按实际行为断言并留档。
-        assert_eq!(rescan.title, "原名书");
+        assert_eq!(rescan.title, "我改的名");
         assert_eq!(rescan.id, novel.id, "同一路径重扫必须复用同一 id");
         // 重扫后落库内容也要与内存一致
         let raw = db_row("novels", &novel.id).unwrap();
         let stored: NovelMetadata = serde_json::from_str(&raw).unwrap();
         assert_eq!(stored.tags, vec!["我的标签".to_string()]);
         assert!((stored.progress - 0.42).abs() < 1e-6);
+    }
+
+    #[test]
+    fn repeated_add_and_legacy_scan_preserve_user_edited_fields() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        let dir = case_dir("repeat_import_keep");
+        let p = write_novel_txt(&dir, "重复导入", "第一段。", "第二段。");
+        let novel = add_single_novel(&p);
+        rename_novel(novel.id.clone(), "用户标题".to_string()).unwrap();
+        set_novel_favorite(novel.id.clone(), true).unwrap();
+        update_reading_progress(novel.id.clone(), 0.42).unwrap();
+        update_novel_tags(novel.id.clone(), vec!["我的标签".to_string()]).unwrap();
+
+        let readded = add_novel(vec![p.to_string_lossy().into_owned()])
+            .unwrap()
+            .remove(0);
+        assert_eq!(readded.title, "用户标题");
+        assert!(readded.is_favorite);
+        assert!((readded.progress - 0.42).abs() < 1e-6);
+        assert_eq!(readded.tags, vec!["我的标签".to_string()]);
+        assert_eq!(readded.added_at, novel.added_at);
+
+        scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
+        let stored = get_all_novels()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == novel.id)
+            .unwrap();
+        assert!(stored.is_favorite);
+        assert!((stored.progress - 0.42).abs() < 1e-6);
+        assert_eq!(stored.tags, vec!["我的标签".to_string()]);
+        assert_eq!(stored.added_at, novel.added_at);
     }
 
     #[test]
@@ -2231,16 +2289,24 @@ mod tests {
         let output = std::fs::File::create(&path).unwrap();
         let mut writer = zip::ZipWriter::new(output);
         for (name, bytes) in entries {
-            writer.start_file(name, zip::write::FileOptions::default()).unwrap();
+            writer
+                .start_file(name, zip::write::FileOptions::default())
+                .unwrap();
             writer.write_all(&bytes).unwrap();
         }
-        writer.start_file("OEBPS/cover.png", zip::write::FileOptions::default()).unwrap();
+        writer
+            .start_file("OEBPS/cover.png", zip::write::FileOptions::default())
+            .unwrap();
         writer.write_all(b"not-an-image").unwrap();
         writer.finish().unwrap();
 
         let content = get_novel_content(path.to_string_lossy().into_owned()).unwrap();
         assert_eq!(
-            content.chapters.iter().map(|chapter| chapter.index).collect::<Vec<_>>(),
+            content
+                .chapters
+                .iter()
+                .map(|chapter| chapter.index)
+                .collect::<Vec<_>>(),
             vec![1, 2],
             "测试 EPUB 必须在首个正文前保留非 HTML spine 项"
         );

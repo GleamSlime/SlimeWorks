@@ -16,9 +16,14 @@ http_bridge = { path = "../http_bridge" }
 # 异步运行时
 tokio = { version = "1.49.0", features = [
   "rt-multi-thread",
+  "rt",
   "sync",
   "fs",
+  "time",
 ], default-features = false }
+
+# 结构化模型请求；沿用工作区现有 reqwest/TLS 组合，不额外引入 TLS 栈
+reqwest = { version = "0.12", features = ["json"] }
 
 # epub 解析
 epub = "2.0"

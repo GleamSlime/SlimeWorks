@@ -72,7 +72,7 @@ while [ $# -gt 0 ]; do
     --with-full-test) WITH_FULL_TEST=1 ;;
     --all)            WITH_APP=1; WITH_FULL_TEST=1 ;;
     --keep)           KEEP=1 ;;
-    --list)           echo "小节：A 环境自检 | B Rust 构建 | C 节点冷启动模块 | D 假成功契约 | E 条目ID稳定 | F 幽灵体积 | G 重新扫描 | H 文件上传 | I 账本口令 | J Sentry清空 | M 真实数据 | N 小说导入/进度 | K 真App | L 全量测试"; exit 0 ;;
+    --list)           echo "小节：A 环境自检 | B Rust 构建 | C 节点冷启动模块 | D 假成功契约 | E 条目ID稳定 | F 幽灵体积 | G 重新扫描 | H 文件上传 | I 账本口令 | J Sentry清空 | M 真实数据 | N 小说导入/进度 | O AI任务重启恢复 | K 真App | L 全量测试"; exit 0 ;;
     --only)           shift; [ $# -gt 0 ] || { echo "--only 需要一个值，例如 --only B,E"; exit 2; }; ONLY="$1" ;;
     --only=*)         ONLY="${1#--only=}" ;;
     --port)           shift; [ $# -gt 0 ] || { echo "--port 需要一个值"; exit 2; }; PORT="$1" ;;
@@ -201,6 +201,10 @@ say "  日志:  $LOG_DIR"
 NODE_BIN="$ROOT/rust/target/debug/slime_node"
 BASE=""
 NODE_PID=""
+AI_NODE_PID=""
+AI_BASE=""
+AI_PORT=""
+OLLAMA_PID=""
 
 if want A; then
   sec "A 环境自检"
@@ -281,7 +285,46 @@ start_node() {
   tail -20 "$LOG_DIR/node.log" | sed 's/^/        /'
   return 1
 }
+start_ai_node() {
+  [ -n "$AI_NODE_PID" ] && return 0
+  [ -x "$NODE_BIN" ] || { bad "节点二进制不存在: ${NODE_BIN}（先跑 B 小节）"; return 1; }
+  if [ -z "$AI_PORT" ]; then
+    AI_PORT=18320
+    while lsof -nP -iTCP:"$AI_PORT" -sTCP:LISTEN >/dev/null 2>&1; do AI_PORT=$((AI_PORT+1)); done
+  fi
+  AI_BASE="http://127.0.0.1:$AI_PORT"
+  local nd="$WORK_DIR/ai-node-data"
+  mkdir -p "$nd"
+  local log="$LOG_DIR/O-node.log"
+  if [ -f "$WORK_DIR/ai-node-started" ]; then
+    log="$LOG_DIR/O-node-restart.log"
+  else
+    touch "$WORK_DIR/ai-node-started"
+  fi
+  "$NODE_BIN" --host 127.0.0.1 --port "$AI_PORT" --data-dir "$nd" --name AI回归节点 \
+    >"$log" 2>&1 &
+  AI_NODE_PID=$!
+  local i=0
+  while [ $i -lt 60 ]; do
+    if curl -s --max-time 2 "$AI_BASE/health" >/dev/null 2>&1; then return 0; fi
+    sleep 0.5; i=$((i+1))
+  done
+  bad "AI 回归节点在 $AI_PORT 上 20s 内没起来（见 O-node.log）"
+  return 1
+}
+stop_ai_node() {
+  if [ -n "$AI_NODE_PID" ] && kill -0 "$AI_NODE_PID" 2>/dev/null; then
+    kill "$AI_NODE_PID" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$AI_NODE_PID" 2>/dev/null || break; sleep 0.2; done
+    kill -9 "$AI_NODE_PID" 2>/dev/null
+  fi
+  AI_NODE_PID=""
+}
 cleanup() {
+  stop_ai_node
+  if [ -n "$OLLAMA_PID" ] && kill -0 "$OLLAMA_PID" 2>/dev/null; then
+    kill "$OLLAMA_PID" 2>/dev/null
+  fi
   if [ -n "$NODE_PID" ] && kill -0 "$NODE_PID" 2>/dev/null; then
     kill "$NODE_PID" 2>/dev/null
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$NODE_PID" 2>/dev/null || break; sleep 0.2; done
@@ -805,6 +848,173 @@ for n in json.load(sys.stdin)['data']:
       j="$(call update_reading_progress '{"novel_id":"novel_ghost","progress":0.5}')"
       must_fail_with "$j" "不存在" && ok "幽灵书更新进度会报错" || bad "幽灵书更新进度未报错"
     fi
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+# O. AI 小说任务的节点侧持久化与重启恢复
+#    用真实 slime_node + 本地假 Ollama：第一个样本 checkpoint 后杀进程，
+#    同一 data-dir 重启，已完成样本不得再次请求模型，标签必须最终落库。
+# ═══════════════════════════════════════════════════════════════════════════
+if want O; then
+  sec "O AI 任务重启恢复"
+  if start_ai_node; then
+    aicall() {
+      curl -s --max-time 120 -X POST "$AI_BASE/node/call" \
+        -H 'Content-Type: application/json' \
+        -d "{\"action\":\"$1\",\"params\":${2:-{\}}}" 2>/dev/null
+    }
+    odir="$WORK_DIR/o-ai-books"; mkdir -p "$odir"
+    python3 - "$odir/合成星际书.txt" <<'PY'
+import sys
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    for i in range(40):
+        f.write(f'第{i + 1}章 远星航程\n')
+        f.write('远星号飞船调整能源核心，舰队通过数据网络接收星图。科学家检查仿生机械与推进系统，讨论返回地球的航线。\n' * 8)
+PY
+    portfile="$WORK_DIR/o-ollama-port"; reqlog="$WORK_DIR/o-ollama-requests.log"
+    rm -f "$portfile" "$reqlog"
+    python3 -u - "$portfile" "$reqlog" <<'PY' >"$LOG_DIR/O-ollama.log" 2>&1 &
+import json, re, sys, time, socketserver
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+portfile, reqlog = sys.argv[1:]
+count = 0
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer 默认反向解析 127.0.0.1，离线环境会卡在 DNS。
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = '127.0.0.1'
+        self.server_port = self.server_address[1]
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        global count
+        raw = self.rfile.read(int(self.headers.get('Content-Length', '0'))).decode('utf-8')
+        if self.path != '/api/chat':
+            self.send_error(404)
+            return
+        count += 1
+        match = re.search(r'样本：第 (\d+) 章', raw)
+        chapter = match.group(1) if match else '0'
+        auth = self.headers.get('Authorization') == 'Bearer regression-secret'
+        with open(reqlog, 'a', encoding='utf-8') as f:
+            f.write(f'{chapter}|{str(auth).lower()}\n')
+        time.sleep(2.0 if count <= 2 else 0.05)
+        body = json.dumps({'message': {'role': 'assistant', 'content': '{"genres":["科幻"],"explicit_content":false,"confidence":0.9}'}}).encode('utf-8')
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except BrokenPipeError:
+            pass
+    def log_message(self, *_):
+        pass
+server = Server(('127.0.0.1', 0), Handler)
+with open(portfile, 'w', encoding='utf-8') as f:
+    f.write(str(server.server_port))
+server.serve_forever()
+PY
+    OLLAMA_PID=$!
+    for _ in $(seq 1 50); do [ -s "$portfile" ] && break; sleep 0.1; done
+    OLLAMA_PORT="$(cat "$portfile" 2>/dev/null)"
+    if [ -z "$OLLAMA_PORT" ]; then
+      bad "假 Ollama 未启动（见 O-ollama.log）"
+    else
+      j="$(aicall import_novels "{\"file_paths\":[\"$odir/合成星际书.txt\"]}")"
+      NOVEL_ID="$(jget "$j" "d['data']['ids'][0]")"
+      if ! is_ok "$j" || [ -z "$NOVEL_ID" ] || [ "$NOVEL_ID" = "None" ]; then
+        bad "AI 回归书籍导入失败：$(printf '%s' "$j" | head -c 200)"
+      else
+        MODEL_PARAMS="{\"novel_ids\":[\"$NOVEL_ID\"],\"model\":{\"server_url\":\"http://127.0.0.1:$OLLAMA_PORT\",\"model_name\":\"regression-model\",\"api_key\":\"regression-secret\"}}"
+        j="$(aicall create_novel_ai_task '{"novel_ids":[],"model":{"server_url":"http://127.0.0.1:1","model_name":"x"}}')"
+        must_fail_with "$j" "至少" && ok "空 AI 任务被拒绝" || bad "空 AI 任务未被拒绝"
+        j="$(aicall create_novel_ai_task '{"novel_ids":["novel_ghost"],"model":{"server_url":"http://127.0.0.1:1","model_name":"x"}}')"
+        must_fail_with "$j" "不存在" && ok "幽灵书籍 AI 任务被拒绝" || bad "幽灵书籍 AI 任务未被拒绝"
+        j="$(aicall create_novel_ai_task "{\"novel_ids\":[\"$NOVEL_ID\",\"$NOVEL_ID\"],\"model\":{\"server_url\":\"http://127.0.0.1:$OLLAMA_PORT\",\"model_name\":\"regression-model\"}}")"
+        must_fail_with "$j" "重复" && ok "重复书籍 AI 任务被拒绝" || bad "重复书籍 AI 任务未被拒绝"
+
+        j="$(aicall create_novel_ai_task "$MODEL_PARAMS")"
+        TASK_ID="$(jget "$j" "d['data']['id']")"
+        if ! is_ok "$j" || [ -z "$TASK_ID" ] || [ "$TASK_ID" = "None" ]; then
+          bad "创建 AI 任务失败：$(printf '%s' "$j" | head -c 200)"
+        else
+          ok "节点创建 AI 任务并立即返回任务 ID"
+          completed=0; requests=0
+          for _ in $(seq 1 120); do
+            j="$(aicall get_novel_ai_task "{\"task_id\":\"$TASK_ID\"}")"
+            completed="$(jget "$j" "d['data']['completed_samples']")"
+            requests="$(wc -l < "$reqlog" 2>/dev/null | tr -d ' ')"
+            [ "${completed:-0}" -ge 1 ] 2>/dev/null && [ "${requests:-0}" -ge 2 ] 2>/dev/null && break
+            sleep 0.2
+          done
+          if [ "${completed:-0}" -ge 1 ] 2>/dev/null && [ "${requests:-0}" -ge 2 ] 2>/dev/null; then
+            ok "远程任务快照返回已 checkpoint 的样本进度"
+          else
+            bad "未观察到 AI 样本 checkpoint（completed=$completed requests=$requests）"
+          fi
+          first_chapter="$(awk -F'|' 'NR==1 {print $1}' "$reqlog" 2>/dev/null)"
+          stop_ai_node
+          if start_ai_node; then
+            ok "携带同一 data-dir 重启无头节点"
+          else
+            bad "AI 回归节点重启失败"
+          fi
+          status=""
+          for _ in $(seq 1 150); do
+            j="$(aicall get_novel_ai_task "{\"task_id\":\"$TASK_ID\"}")"
+            status="$(jget "$j" "d['data']['status']")"
+            case "$status" in succeeded|partial_failed|failed) break ;; esac
+            sleep 0.2
+          done
+          total_samples="$(jget "$j" "d['data']['total_samples']")"
+          completed_samples="$(jget "$j" "d['data']['completed_samples']")"
+          if [ "$status" = "succeeded" ] && [ "$completed_samples" = "$total_samples" ] && [ "${total_samples:-0}" -gt 1 ] 2>/dev/null; then
+            ok "重启后从检查点续跑并完成任务（${completed_samples}/${total_samples}）"
+          else
+            bad "重启后任务未正确续跑：status=$status samples=$completed_samples/$total_samples"
+          fi
+          first_count="$(awk -F'|' -v chapter="$first_chapter" '$1==chapter {n++} END {print n+0}' "$reqlog" 2>/dev/null)"
+          if [ -n "$first_chapter" ] && [ "$first_count" = "1" ]; then
+            ok "已完成的第一个样本重启后没有重复请求模型"
+          else
+            bad "已完成样本被重复请求：chapter=$first_chapter count=$first_count"
+          fi
+          if python3 - "$reqlog" <<'PY'
+import sys
+lines = open(sys.argv[1], encoding='utf-8').read().splitlines()
+assert lines and all(line.endswith('|true') for line in lines), lines
+PY
+          then
+            ok "模型 API Key 随任务持久化且仅存在于请求头"
+          else
+            bad "重启后的模型请求未使用持久化 API Key"
+          fi
+          if printf '%s' "$j" | grep -Eq '"(api_key|server_url|file_path|samples|classification_results)"'; then
+            bad "公开任务快照泄露模型配置、路径或正文"
+          else
+            ok "公开任务快照不含 API Key、路径和正文样本"
+          fi
+          j="$(aicall list_novel_ai_tasks '{}')"
+          if is_ok "$j" && printf '%s' "$j" | python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; assert any(t["id"]==sys.argv[1] for t in d)' "$TASK_ID"; then
+            ok "远程节点可列出重启后的 AI 任务"
+          else
+            bad "远程节点无法列出重启后的 AI 任务"
+          fi
+          j="$(aicall list_novels '{"with_cover":false}')"
+          if printf '%s' "$j" | python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; n=next(x for x in d if x["id"]==sys.argv[1]); assert "科幻" in n.get("tags",[]), n' "$NOVEL_ID"; then
+            ok "续跑完成后模型类型标签写入节点书库"
+          else
+            bad "AI 任务完成后类型标签未写入节点书库"
+          fi
+        fi
+      fi
+    fi
+    stop_ai_node
+    if [ -n "$OLLAMA_PID" ] && kill -0 "$OLLAMA_PID" 2>/dev/null; then
+      kill "$OLLAMA_PID" 2>/dev/null
+    fi
+    OLLAMA_PID=""
   fi
 fi
 
