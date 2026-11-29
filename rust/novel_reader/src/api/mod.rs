@@ -1,7 +1,9 @@
 use slime_logger::sw_info;
+mod api_annotations;
 mod api_metadata;
 mod api_search;
 
+pub use api_annotations::*;
 pub use api_metadata::*;
 pub use api_search::*;
 
@@ -195,6 +197,8 @@ pub(crate) fn bind_novel_tables() -> String {
         "novels".to_string(),
         "novel_folders".to_string(),
         "novel_meta".to_string(),
+        // 正文批注：key=批注 id，value=完整批注 JSON
+        "novel_annotations".to_string(),
         // AI 检测任务：每条记录是一个完整任务，样本进度与结果一起原子落盘
         "novel_ai_tasks".to_string(),
     ] {
@@ -556,16 +560,21 @@ pub fn add_novel(file_paths: Vec<String>) -> Result<Vec<NovelMetadata>, String> 
 pub fn remove_novel(novel_id: String) -> Result<bool, String> {
     let (removed, cover_path) = {
         let mut library = get_library().lock().map_err(|e| e.to_string())?;
+        if !library.iter().any(|n| n.id == novel_id) {
+            return Ok(false);
+        }
         let cover = library
             .iter()
             .find(|n| n.id == novel_id)
             .and_then(|n| n.cover_path.clone());
-        let initial_len = library.len();
+        // 与批注 upsert 共用书籍库锁：先清批注再删书，杜绝并发写入孤儿。
+        api_annotations::delete_annotations_for_novel(&novel_id)?;
+        db_module::db_delete("novels".to_string(), novel_id.clone())
+            .map_err(|e| format!("删除小说记录失败: {}", e))?;
         library.retain(|n| n.id != novel_id);
-        (library.len() < initial_len, cover)
+        (true, cover)
     };
     if removed {
-        let _ = db_module::db_delete("novels".to_string(), novel_id.clone());
         if let Some(path) = cover_path {
             let _ = std::fs::remove_file(&path);
         }
@@ -613,8 +622,10 @@ pub fn remove_novel_with_file(novel_id: String) -> Result<bool, String> {
 #[frb(sync)]
 pub fn clear_all_novels() -> Result<(), String> {
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
+    api_annotations::clear_all_annotations()?;
     for novel in library.iter() {
-        let _ = db_module::db_delete("novels".to_string(), novel.id.clone());
+        db_module::db_delete("novels".to_string(), novel.id.clone())
+            .map_err(|e| format!("删除小说记录失败: {}", e))?;
     }
     library.clear();
     Ok(())
@@ -1388,6 +1399,7 @@ pub(crate) mod test_env {
         // 兜底：确保隔离库两张表彻底为空（用例断言依赖干净起点）
         let _ = db_module::db_clear_table("novels".to_string());
         let _ = db_module::db_clear_table("novel_folders".to_string());
+        let _ = db_module::db_clear_table("novel_annotations".to_string());
         let _ = db_module::db_clear_table("novel_ai_tasks".to_string());
         assert!(get_all_novels_is_empty_after_reset(), "复位后内存库应为空");
     }

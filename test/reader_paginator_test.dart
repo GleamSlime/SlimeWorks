@@ -25,23 +25,27 @@ void main() {
 
   test('切页后拼回去必须与原文一致（不丢字、不重复字）', () {
     final text = makeText(30);
-    final pages = ReaderPaginator.paginate(text: text, size: pageSize, style: style);
+    final pages = ReaderPaginator.paginate(
+      text: text,
+      size: pageSize,
+      style: style,
+    );
 
     expect(pages.length, greaterThan(1), reason: '这段文字应该被切成多页');
 
     // ★ 最关键的性质：所有页拼起来 == 原文（去掉各自尾部空白）
     final rejoined = pages.join('').replaceAll(RegExp(r'\s'), '');
     final original = text.replaceAll(RegExp(r'\s'), '');
-    expect(
-      rejoined,
-      original,
-      reason: '拼回去必须与原文逐字一致；不一致说明切点把字劈开或漏了字',
-    );
+    expect(rejoined, original, reason: '拼回去必须与原文逐字一致；不一致说明切点把字劈开或漏了字');
   });
 
   test('每页内容高度都不得超过页高', () {
     final text = makeText(30);
-    final pages = ReaderPaginator.paginate(text: text, size: pageSize, style: style);
+    final pages = ReaderPaginator.paginate(
+      text: text,
+      size: pageSize,
+      style: style,
+    );
 
     for (var i = 0; i < pages.length; i++) {
       final painter = TextPainter(
@@ -51,15 +55,40 @@ void main() {
       expect(
         painter.height,
         lessThanOrEqualTo(pageSize.height + 1),
-        reason: '第 ${i + 1} 页高度 ${painter.height} 超过页高 ${pageSize.height}，'
+        reason:
+            '第 ${i + 1} 页高度 ${painter.height} 超过页高 ${pageSize.height}，'
             '渲染时会被裁掉一截',
       );
       painter.dispose();
     }
   });
 
+  test('每页偏移指向规范化原文，页尾裁剪不累积漂移', () {
+    final text = makeText(30);
+    final pages = ReaderPaginator.paginateWithOffsets(
+      text: text,
+      size: pageSize,
+      style: style,
+    );
+    expect(pages.length, greaterThan(1));
+    final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    for (final page in pages) {
+      expect(normalized.substring(page.startOffset), startsWith(page.text));
+    }
+    for (var index = 1; index < pages.length; index++) {
+      expect(
+        pages[index].startOffset,
+        greaterThan(pages[index - 1].startOffset),
+      );
+    }
+  });
+
   test('空文本返回单页空串，不返回空列表', () {
-    final pages = ReaderPaginator.paginate(text: '', size: pageSize, style: style);
+    final pages = ReaderPaginator.paginate(
+      text: '',
+      size: pageSize,
+      style: style,
+    );
     expect(pages.length, 1);
     expect(pages.first, '');
   });

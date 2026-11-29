@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
@@ -256,6 +257,31 @@ void setNovelFavorite({required String novelId, required bool isFavorite}) {
     return;
   }
   rust.setNovelFavorite(novelId: novelId, isFavorite: isFavorite);
+}
+
+String listNovelAnnotations({required String novelId}) {
+  if (MockMode.enabled) {
+    final annotations = _m.annotationsFor(novelId);
+    return jsonEncode(
+      annotations.map((annotation) => annotation.toJson()).toList(),
+    );
+  }
+  return rust.listNovelAnnotations(novelId: novelId);
+}
+
+String upsertNovelAnnotation({required String annotationJson}) {
+  if (MockMode.enabled) {
+    final annotation = NovelAnnotation.fromJson(
+      jsonDecode(annotationJson) as Map<String, dynamic>,
+    );
+    return jsonEncode(_m.upsertAnnotation(annotation).toJson());
+  }
+  return rust.upsertNovelAnnotation(annotationJson: annotationJson);
+}
+
+bool deleteNovelAnnotation({required String annotationId}) {
+  if (MockMode.enabled) return _m.deleteAnnotation(annotationId);
+  return rust.deleteNovelAnnotation(annotationId: annotationId);
 }
 
 void updateNovelTags({required String novelId, required List<String> tags}) {

@@ -1,3 +1,4 @@
+import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/mock/mock_assets.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 
@@ -12,6 +13,7 @@ class MockNovelData {
   final List<NovelFolder> folders = <NovelFolder>[];
   final List<NovelMetadata> novels = <NovelMetadata>[];
   final Map<String, NovelContent> contents = <String, NovelContent>{};
+  final Map<String, NovelAnnotation> annotations = <String, NovelAnnotation>{};
   int _seq = 0;
 
   void _seed() {
@@ -168,13 +170,7 @@ class MockNovelData {
       progress: 0.12,
       tags: ['悬疑'],
     );
-    add(
-      seed: 'seed',
-      title: '种子计划',
-      author: '周未',
-      chapters: 19,
-      tags: ['科幻'],
-    );
+    add(seed: 'seed', title: '种子计划', author: '周未', chapters: 19, tags: ['科幻']);
     add(
       seed: 'paper',
       title: '纸飞机航线',
@@ -191,20 +187,8 @@ class MockNovelData {
       favorite: true,
       tags: ['悬疑', '旅行'],
     );
-    add(
-      seed: 'fire',
-      title: '篝火旁的故事',
-      author: '叶川',
-      chapters: 9,
-      tags: ['短篇'],
-    );
-    add(
-      seed: 'dust',
-      title: '尘埃与光',
-      author: '林晚',
-      chapters: 17,
-      tags: ['散文'],
-    );
+    add(seed: 'fire', title: '篝火旁的故事', author: '叶川', chapters: 9, tags: ['短篇']);
+    add(seed: 'dust', title: '尘埃与光', author: '林晚', chapters: 17, tags: ['散文']);
   }
 
   static const List<String> _chapterTitles = [
@@ -306,7 +290,33 @@ class MockNovelData {
 
   void remove(String id) {
     novels.removeWhere((n) => n.id == id);
+    annotations.removeWhere((key, value) => value.novelId == id);
   }
+
+  List<NovelAnnotation> annotationsFor(String novelId) {
+    final result = annotations.values
+        .where((annotation) => annotation.novelId == novelId)
+        .toList();
+    result.sort((a, b) {
+      final chapter = a.chapterIndex.compareTo(b.chapterIndex);
+      if (chapter != 0) return chapter;
+      final start = a.start.compareTo(b.start);
+      if (start != 0) return start;
+      return a.createdAt.compareTo(b.createdAt);
+    });
+    return result;
+  }
+
+  NovelAnnotation upsertAnnotation(NovelAnnotation annotation) {
+    final id = annotation.id.isEmpty
+        ? 'annotation-${DateTime.now().microsecondsSinceEpoch}'
+        : annotation.id;
+    final saved = annotation.copyWith(id: id);
+    annotations[id] = saved;
+    return saved;
+  }
+
+  bool deleteAnnotation(String id) => annotations.remove(id) != null;
 
   NovelMetadata addFromPath(String path, {String? folderId}) {
     final existing = byPath(path);

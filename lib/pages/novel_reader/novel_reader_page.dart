@@ -18,6 +18,9 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
+import 'package:slime_works/core/services/novel_annotation_repository.dart';
+import 'package:slime_works/view_models/novel_annotation_controller.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
@@ -42,6 +45,7 @@ class NovelReaderPage extends StatefulWidget {
 class _NovelReaderPageState extends State<NovelReaderPage> {
   late final NovelMetadata novel;
   late final NovelReaderViewModel controller;
+  late final NovelAnnotationController annotationController;
   final ScrollController _desktopScrollController = ScrollController();
   double _desktopProgress = 0;
   Timer? _immersiveTimer;
@@ -58,6 +62,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     // 优先使用传入的 novel，如果没有则尝试从 Get.arguments 获取（兼容旧代码）
     novel = widget.novel ?? Get.arguments as NovelMetadata;
     controller = Get.put(NovelReaderViewModel(novel), tag: novel.id);
+    annotationController = NovelAnnotationController(
+      repository: LocalNovelAnnotationRepository(),
+      novelId: novel.id,
+    );
+    unawaited(annotationController.load().catchError((Object _) {}));
     _logger.info('[阅读器] 初始化: ${novel.title} (ID: ${novel.id})');
   }
 
@@ -66,6 +75,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     _immersiveTimer?.cancel();
     _desktopScrollController.dispose();
     _isImmersive.close();
+    annotationController.onClose();
     try {
       Get.delete<NovelReaderViewModel>(tag: novel.id);
     } catch (_) {}
@@ -85,6 +95,18 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     _immersiveTimer?.cancel();
     if (!mounted || !_isImmersive.value) return;
     _isImmersive.value = false;
+  }
+
+  void _showAnnotationPanel() {
+    showReaderAnnotationPanel(
+      context,
+      controller: annotationController,
+      chapterTitle: (index) => index >= 0 && index < controller.chapters.length
+          ? controller.chapters[index].title
+          : '第 ${index + 1} 章',
+      onJump: (annotation) async =>
+          annotationController.requestJump(annotation),
+    );
   }
 
   void _showReaderSettingsSheet() {
@@ -166,32 +188,32 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     Wrap(
                       spacing: m.kSpace10,
                       children: AppReaderPaper.presets
-                              .map(
-                                (color) => GestureDetector(
-                                  onTap: () {
-                                    setState(() => _readerBgColor = color);
-                                    setModalState(() {});
-                                  },
-                                  child: Container(
-                                    width: scaleW(30),
-                                    height: scaleW(30),
-                                    decoration: BoxDecoration(
-                                      color: color,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: _readerBgColor == color
-                                            ? s.accent
-                                            : s.border,
-                                        // 选中环加粗一档，未选中保持 1 逻辑像素发丝描边
+                          .map(
+                            (color) => GestureDetector(
+                              onTap: () {
+                                setState(() => _readerBgColor = color);
+                                setModalState(() {});
+                              },
+                              child: Container(
+                                width: scaleW(30),
+                                height: scaleW(30),
+                                decoration: BoxDecoration(
+                                  color: color,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: _readerBgColor == color
+                                        ? s.accent
+                                        : s.border,
+                                    // 选中环加粗一档，未选中保持 1 逻辑像素发丝描边
                                     width: _readerBgColor == color
                                         ? scaleW(2)
                                         : 1,
-                                      ),
-                                    ),
                                   ),
                                 ),
-                              )
-                              .toList(growable: false),
+                              ),
+                            ),
+                          )
+                          .toList(growable: false),
                     ),
                   ],
                 ),
@@ -419,6 +441,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                             }
                             return ReaderContent(
                               controller: controller,
+                              annotationController: annotationController,
                               backgroundColor: _readerBgColor,
                               contentPadding: _mobileReaderContentPadding(
                                 context,
@@ -705,7 +728,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
             Expanded(
               child: Column(
                 children: [
-                  ReaderToolbar(controller: controller),
+                  ReaderToolbar(
+                    controller: controller,
+                    annotationController: annotationController,
+                    onShowAnnotations: _showAnnotationPanel,
+                  ),
                   const Divider(height: 1),
                   Expanded(
                     child: Obx(() {
@@ -719,6 +746,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
                       return ReaderContent(
                         controller: controller,
+                        annotationController: annotationController,
                         backgroundColor: _readerBgColor,
                         scrollController: _desktopScrollController,
                         onProgressChanged: _handleDesktopProgress,

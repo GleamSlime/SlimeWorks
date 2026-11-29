@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,11 @@ String _longChapter(String prefix) {
   }
   return buffer.toString();
 }
+
+String _readerText(WidgetTester tester) => tester
+    .widget<SelectableText>(find.byType(SelectableText).first)
+    .textSpan!
+    .toPlainText();
 
 int _totalPages(WidgetTester tester) {
   final text = tester.widget<Text>(
@@ -136,9 +142,7 @@ void main() {
       findsOneWidget,
     );
     expect(_totalPages(tester), greaterThan(1));
-    final firstText = tester
-        .widget<SelectableText>(find.byType(SelectableText).first)
-        .data;
+    final firstText = _readerText(tester);
     expect(
       tester.getSize(find.byType(SelectableText).first).width,
       greaterThan(300),
@@ -162,9 +166,7 @@ void main() {
 
     await _tapReader(tester, _phoneSize.width * 0.9);
     expect(_currentPage(tester), 2);
-    final secondText = tester
-        .widget<SelectableText>(find.byType(SelectableText).first)
-        .data;
+    final secondText = _readerText(tester);
     expect(secondText, isNot(firstText));
 
     await tester.drag(_readerGestures, const Offset(-220, 0));
@@ -207,18 +209,13 @@ void main() {
     await _mountReader(tester);
     final totalPages = _totalPages(tester);
     final currentPage = _currentPage(tester);
-    final text = tester
-        .widget<SelectableText>(find.byType(SelectableText).first)
-        .data;
+    final text = _readerText(tester);
 
     await _tapReader(tester, _phoneSize.width / 2);
     expect(_toolbarOffsets(tester).any((offset) => offset.dy != 0), isTrue);
     expect(_totalPages(tester), totalPages);
     expect(_currentPage(tester), currentPage);
-    expect(
-      tester.widget<SelectableText>(find.byType(SelectableText).first).data,
-      text,
-    );
+    expect(_readerText(tester), text);
 
     await _tapReader(tester, _phoneSize.width / 2);
     expect(_toolbarOffsets(tester), everyElement(Offset.zero));
@@ -627,7 +624,49 @@ void main() {
     expect(find.text('已读'), findsOneWidget);
   });
 
-  testWidgets('长按正文只提供复制和全选菜单', (tester) async {
+  testWidgets('远程第二页选区按全文原始偏移保存批注', (tester) async {
+    final chapter = _longChapter('甲');
+    final service = await _mountReader(tester, firstChapter: chapter);
+    final firstPageLength = _readerText(tester).length;
+    await _tapReader(tester, _phoneSize.width * 0.9);
+    expect(_currentPage(tester), 2);
+
+    final selectable = tester.widget<SelectableText>(
+      find.byType(SelectableText).first,
+    );
+    final quote = _readerText(tester).substring(0, 5);
+    selectable.onSelectionChanged!(
+      TextSelection(baseOffset: 0, extentOffset: 5),
+      SelectionChangedCause.longPress,
+    );
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText).first,
+        matching: find.byType(EditableText),
+      ),
+    );
+    final menu = selectable.contextMenuBuilder!(
+      tester.element(find.byType(SelectableText).first),
+      editable,
+    );
+    await pumpAppPage(
+      tester,
+      Scaffold(body: menu),
+      size: _phoneSize,
+      designSize: _phoneSize,
+    );
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+
+    final saved = service.annotationUpserts.single;
+    expect(saved['quote'], quote);
+    expect(saved['start'], chapter.trim().indexOf(quote));
+    expect(saved['start'], greaterThan(firstPageLength));
+    expect(saved['novel_id'], 'raw-book');
+    await unmountPage(tester);
+  });
+
+  testWidgets('长按正文提供书签、五色划线、想法和复制菜单', (tester) async {
     await _mountReader(tester);
 
     await tester.longPress(find.byType(SelectableText).first);
@@ -636,15 +675,13 @@ void main() {
     final toolbar = tester.widget<AdaptiveTextSelectionToolbar>(
       find.byType(AdaptiveTextSelectionToolbar),
     );
-    final types = toolbar.buttonItems!.map((item) => item.type).toList();
-    expect(types, contains(ContextMenuButtonType.copy));
-    expect(types, contains(ContextMenuButtonType.selectAll));
-    expect(types, hasLength(2));
-
-    await _tapReader(tester, _phoneSize.width * 0.9);
-    expect(_currentPage(tester), 1);
-    await _tapReader(tester, _phoneSize.width * 0.9);
-    expect(_currentPage(tester), 2);
+    final labels = toolbar.buttonItems!.map((item) => item.label).toList();
+    expect(labels, contains('书签'));
+    expect(labels, contains('黄色划线'));
+    expect(labels, contains('红色划线'));
+    expect(labels, contains('写想法'));
+    expect(labels, contains('复制'));
+    expect(labels, hasLength(8));
   });
 
   testWidgets('无图片 HTML 章节转成纯文本后同样分页', (tester) async {
@@ -654,9 +691,7 @@ void main() {
     );
 
     expect(_totalPages(tester), greaterThan(1));
-    final page = tester
-        .widget<SelectableText>(find.byType(SelectableText).first)
-        .data!;
+    final page = _readerText(tester);
     expect(page, isNot(contains('<P>')));
     expect(page, contains('HTML1。'));
   });
@@ -993,6 +1028,34 @@ class _StubNodeSettingsService extends NodeSettingsService {
   final Map<int, Completer<String>> chapterOverrides =
       <int, Completer<String>>{};
   final Map<int, int> chapterFailures = <int, int>{};
+  final List<Map<String, dynamic>> annotationUpserts = <Map<String, dynamic>>[];
+  final Map<String, Map<String, dynamic>> annotations =
+      <String, Map<String, dynamic>>{};
+
+  @override
+  Future<Map<String, dynamic>> callNodeAction({
+    required String nodeId,
+    required String action,
+    Map<String, dynamic> params = const <String, dynamic>{},
+  }) async {
+    switch (action) {
+      case 'list_novel_annotations':
+        return <String, dynamic>{'data': annotations.values.toList()};
+      case 'upsert_novel_annotation':
+        final annotation = Map<String, dynamic>.from(
+          jsonDecode(params['annotation_json'] as String) as Map,
+        );
+        annotation['id'] = 'remote-annotation-${annotationUpserts.length + 1}';
+        annotationUpserts.add(annotation);
+        annotations[annotation['id'] as String] = annotation;
+        return <String, dynamic>{'data': annotation};
+      case 'delete_novel_annotation':
+        annotations.remove(params['annotation_id']);
+        return <String, dynamic>{'data': true};
+      default:
+        throw StateError('未实现的节点 action: $action');
+    }
+  }
 
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovelContent({

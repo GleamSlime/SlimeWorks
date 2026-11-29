@@ -35,6 +35,22 @@ void removeNovelWithFile({required String novelId}) => RustLib.instance.api
 void clearAllNovels() =>
     RustLib.instance.api.crateApiNovelReaderClearAllNovels();
 
+/// 列出小说正文批注，返回 JSON 数组字符串。
+String listNovelAnnotations({required String novelId}) => RustLib.instance.api
+    .crateApiNovelReaderListNovelAnnotations(novelId: novelId);
+
+/// 新建或更新小说正文批注，参数与返回值均为完整 JSON 文本。
+String upsertNovelAnnotation({required String annotationJson}) => RustLib
+    .instance
+    .api
+    .crateApiNovelReaderUpsertNovelAnnotation(annotationJson: annotationJson);
+
+/// 删除小说正文批注，返回是否确实删除。
+bool deleteNovelAnnotation({required String annotationId}) => RustLib
+    .instance
+    .api
+    .crateApiNovelReaderDeleteNovelAnnotation(annotationId: annotationId);
+
 /// 获取书籍的完整内容（包含所有章节）
 Future<NovelContent> getNovelContent({required String filePath}) =>
     RustLib.instance.api.crateApiNovelReaderGetNovelContent(filePath: filePath);

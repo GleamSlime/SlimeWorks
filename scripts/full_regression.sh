@@ -72,7 +72,7 @@ while [ $# -gt 0 ]; do
     --with-full-test) WITH_FULL_TEST=1 ;;
     --all)            WITH_APP=1; WITH_FULL_TEST=1 ;;
     --keep)           KEEP=1 ;;
-    --list)           echo "小节：A 环境自检 | B Rust 构建 | C 节点冷启动模块 | D 假成功契约 | E 条目ID稳定 | F 幽灵体积 | G 重新扫描 | H 文件上传 | I 账本口令 | J Sentry清空 | M 真实数据 | N 小说导入/进度 | O AI任务重启恢复 | K 真App | L 全量测试"; exit 0 ;;
+    --list)           echo "小节：A 环境自检 | B Rust 构建 | C 节点冷启动模块 | D 假成功契约 | E 条目ID稳定 | F 幽灵体积 | G 重新扫描 | H 文件上传 | I 账本口令 | J Sentry清空 | M 真实数据 | N 小说导入/进度/批注 | O AI任务重启恢复 | K 真App | L 全量测试"; exit 0 ;;
     --only)           shift; [ $# -gt 0 ] || { echo "--only 需要一个值，例如 --only B,E"; exit 2; }; ONLY="$1" ;;
     --only=*)         ONLY="${1#--only=}" ;;
     --port)           shift; [ $# -gt 0 ] || { echo "--port 需要一个值"; exit 2; }; PORT="$1" ;;
@@ -726,12 +726,13 @@ if want M; then
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
-# N. 小说导入 + 阅读进度（节点侧都曾是缺口）
+# N. 小说导入 + 阅读进度 + 正文批注（节点侧都曾是缺口）
 #    客户端「扫描导入」此前是纯本机 FFI：远程模式下书导进本机库，
 #    提示「已导入 N 本」但远程书库空着。阅读进度则从不保存。
+#    批注必须走真实 redb 持久化，并拒绝幽灵书籍/批注与跨书篡改。
 # ═══════════════════════════════════════════════════════════════════════════
 if want N; then
-  sec "N 小说导入 + 阅读进度"
+  sec "N 小说导入 + 阅读进度 + 正文批注"
   if start_node; then
     bdir="$WORK_DIR/n-books"; rm -rf "$bdir"; mkdir -p "$bdir"
     printf '第一章\n内容一\n' > "$bdir/回归书A.txt"
@@ -847,6 +848,124 @@ for n in json.load(sys.stdin)['data']:
         && ok "越界进度被钳制到 1.0" || bad "越界进度未钳制"
       j="$(call update_reading_progress '{"novel_id":"novel_ghost","progress":0.5}')"
       must_fail_with "$j" "不存在" && ok "幽灵书更新进度会报错" || bad "幽灵书更新进度未报错"
+
+      # 正文批注：三种类型写入后必须能按协议字段读回，不能只信 upsert 返回值。
+      ann_dir="$WORK_DIR/n-annotations"; mkdir -p "$ann_dir"
+      python3 - "$NID" "$ann_dir" <<'PY'
+import json, os, sys, uuid
+novel_id, out_dir = sys.argv[1:]
+base = {
+    "id": "", "novel_id": novel_id, "chapter_id": "chapter-0",
+    "chapter_index": 0, "start": 2, "end": 8, "quote": "正文片段",
+    "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+}
+specs = {
+    "bookmark": {"chapter_index": 1, "start": 5, "end": 5, "quote": "", "kind": "bookmark", "color": 0xFF336699, "note": None},
+    "highlight": {"start": 10, "end": 12, "kind": "highlight", "color": 0xFF66AAFF, "note": None},
+    "thought": {"kind": "thought", "color": 0xFFFFAA00, "note": "初始想法"},
+}
+for kind, fields in specs.items():
+    value = dict(base); value.update(fields)
+    with open(os.path.join(out_dir, kind + ".json"), "w", encoding="utf-8") as f:
+        json.dump(value, f, ensure_ascii=False, separators=(",", ":"))
+ghost = dict(base); ghost["novel_id"] = "novel_ghost"
+ghost.update(specs["bookmark"])
+with open(os.path.join(out_dir, "ghost.json"), "w", encoding="utf-8") as f:
+    json.dump(ghost, f, ensure_ascii=False, separators=(",", ":"))
+PY
+      AID=""; HID=""; THID=""
+      for kind in bookmark highlight thought; do
+        params="$(python3 -c 'import json,sys; print(json.dumps({"annotation_json": open(sys.argv[1], encoding="utf-8").read()}, ensure_ascii=False, separators=(",", ":")))' "$ann_dir/$kind.json")"
+        j="$(call upsert_novel_annotation "$params")"
+        aid="$(jget "$j" "d['data']['id']")"
+        case "$kind" in
+          bookmark) AID="$aid" ;;
+          highlight) HID="$aid" ;;
+          thought) THID="$aid" ;;
+        esac
+      done
+      j="$(call list_novel_annotations "{\"novel_id\":\"$NID\"}")"
+      if [ -n "$AID" ] && [ -n "$HID" ] && [ -n "$THID" ] \
+        && printf '%s' "$j" | python3 -c '
+import json, sys, uuid
+d = json.load(sys.stdin)
+assert d.get("success") is True and isinstance(d.get("data"), list), d
+items = d["data"]; by = {x["id"]: x for x in items}
+aid, hid, thid = sys.argv[1:]
+assert len(items) == 3 and set(by) == {aid, hid, thid}, items
+assert [x["id"] for x in items] == [thid, hid, aid], items
+for value in items:
+    uuid.UUID(value["id"])
+    assert value["chapter_id"] and isinstance(value["chapter_index"], int)
+    assert isinstance(value["color"], int) and 0 <= value["color"] <= 0xFFFFFFFF
+    assert value["created_at"] and value["updated_at"]
+assert by[aid]["kind"] == "bookmark" and by[aid]["quote"] == "" and by[aid]["note"] is None
+assert by[hid]["kind"] == "highlight" and by[hid]["quote"] and by[hid]["note"] is None
+assert by[thid]["kind"] == "thought" and by[thid]["quote"] and by[thid]["note"] == "初始想法"
+' "$AID" "$HID" "$THID"; then
+        ok "三类正文批注持久化并按章节/位置排序回查"
+      else
+        bad "正文批注创建或列表回查失败"
+      fi
+
+      python3 - "$ann_dir/thought.json" "$ann_dir/thought_update.json" "$THID" <<'PY'
+import json, sys
+src, dst, annotation_id = sys.argv[1:]
+with open(src, encoding="utf-8") as f: value = json.load(f)
+value.update(id=annotation_id, note="更新后的想法", color=0xFFFF0000,
+             created_at="2030-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z")
+with open(dst, "w", encoding="utf-8") as f: json.dump(value, f, ensure_ascii=False)
+PY
+      params="$(python3 -c 'import json,sys; print(json.dumps({"annotation_json": open(sys.argv[1], encoding="utf-8").read()}, ensure_ascii=False, separators=(",", ":")))' "$ann_dir/thought_update.json")"
+      j="$(call upsert_novel_annotation "$params")"
+      listed="$(call list_novel_annotations "{\"novel_id\":\"$NID\"}")"
+      if is_ok "$j" && printf '%s' "$listed" | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["data"]
+value = next(x for x in items if x["id"] == sys.argv[1])
+assert value["note"] == "更新后的想法" and value["color"] == 0xFFFF0000, value
+assert value["created_at"] == "2026-01-01T00:00:00Z", value
+assert value["updated_at"] >= "2026-01-01T00:00:00Z", value
+' "$THID"; then
+        ok "thought 正文/颜色更新持久化且保留创建时间"
+      else
+        bad "thought 批注更新未正确持久化"
+      fi
+
+      j="$(call delete_novel_annotation "{\"annotation_id\":\"$THID\"}")"
+      listed="$(call list_novel_annotations "{\"novel_id\":\"$NID\"}")"
+      if is_ok "$j" && [ "$(jget "$j" "d['data']['ok']")" = "true" ] \
+        && printf '%s' "$listed" | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["data"]
+assert len(items) == 2 and all(x["id"] != sys.argv[1] for x in items), items
+' "$THID"; then
+        ok "删除 thought 后列表确实消失"
+      else
+        bad "删除正文批注后列表未更新"
+      fi
+
+      params="$(python3 -c 'import json,sys; print(json.dumps({"annotation_json": open(sys.argv[1], encoding="utf-8").read()}, ensure_ascii=False, separators=(",", ":")))' "$ann_dir/thought_update.json")"
+      j="$(call upsert_novel_annotation "$params")"
+      listed="$(call list_novel_annotations "{\"novel_id\":\"$NID\"}")"
+      if must_fail_with "$j" "不存在" \
+        && printf '%s' "$listed" | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["data"]
+assert len(items) == 2 and all(x["id"] != sys.argv[1] for x in items), items
+' "$THID"; then
+        ok "已删除批注 ID upsert 会报错且不会复活"
+      else
+        bad "已删除批注 ID upsert 被接受或批注重新出现"
+      fi
+
+      j="$(call list_novel_annotations '{"novel_id":"novel_ghost"}')"
+      must_fail_with "$j" "不存在" && ok "幽灵小说查询批注会报错" || bad "幽灵小说查询批注未报错"
+      params="$(python3 -c 'import json,sys; print(json.dumps({"annotation_json": open(sys.argv[1], encoding="utf-8").read()}, ensure_ascii=False, separators=(",", ":")))' "$ann_dir/ghost.json")"
+      j="$(call upsert_novel_annotation "$params")"
+      must_fail_with "$j" "不存在" && ok "幽灵小说创建批注会报错" || bad "幽灵小说创建批注未报错"
+      j="$(call delete_novel_annotation '{"annotation_id":"annotation_ghost"}')"
+      must_fail_with "$j" "不存在" && ok "幽灵批注删除会报错" || bad "幽灵批注删除未报错"
     fi
   fi
 fi

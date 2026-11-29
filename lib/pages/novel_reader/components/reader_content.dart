@@ -15,6 +15,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/services/novel_annotation.dart';
+import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
+import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
 final _logger = Loggers(name: '阅读器');
 
@@ -45,6 +49,7 @@ class ReaderContent extends StatefulWidget {
   final ScrollController? scrollController;
   final VoidCallback? onSwipeToPreviousChapter;
   final VoidCallback? onSwipeToNextChapter;
+  final NovelAnnotationController? annotationController;
 
   /// 当前章内的滚动比例，用于保存和恢复阅读位置
   final ValueChanged<double>? onProgressChanged;
@@ -57,6 +62,7 @@ class ReaderContent extends StatefulWidget {
     this.scrollController,
     this.onSwipeToPreviousChapter,
     this.onSwipeToNextChapter,
+    this.annotationController,
     this.onProgressChanged,
   });
 
@@ -99,6 +105,14 @@ class _ReaderContentState extends State<ReaderContent> {
   // ever() 返回的 Worker 必须显式释放，否则 State（含 MB 级分块缓存）会随监听器泄漏
   Worker? _searchScrollWorker;
   Worker? _selectedSearchWorker;
+  Worker? _annotationWorker;
+  Worker? _annotationJumpWorker;
+  Worker? _annotationContentWorker;
+  final SelectionListenerNotifier _htmlSelectionNotifier =
+      SelectionListenerNotifier();
+
+  String _regionPlainText = '';
+  List<int> _chunkVisibleOffsets = const [0];
 
   /// 内容是否含 HTML 标签：整段正文只会检查一次，正则提前编译避免每次构建都重建
   static final RegExp _htmlTagPattern = RegExp(
@@ -134,12 +148,32 @@ class _ReaderContentState extends State<ReaderContent> {
     _selectedSearchWorker = ever(widget.controller.selectedSearchIndex, (_) {
       if (mounted) setState(() {});
     });
+    final annotationController = widget.annotationController;
+    if (annotationController != null) {
+      _annotationWorker = ever(annotationController.annotations, (_) {
+        if (mounted) setState(() {});
+      });
+      _annotationJumpWorker = ever(annotationController.jumpTarget, (_) {
+        if (mounted) _scrollToAnnotation(annotationController.jumpTarget.value);
+      });
+      _annotationContentWorker = ever(widget.controller.currentContent, (_) {
+        final target = annotationController.jumpTarget.value;
+        if (mounted && target != null) _scrollToAnnotation(target);
+      });
+      _htmlSelectionNotifier.addListener(
+        () => _handleRegionSelection(_htmlSelectionNotifier),
+      );
+    }
   }
 
   @override
   void dispose() {
     _searchScrollWorker?.dispose();
     _selectedSearchWorker?.dispose();
+    _annotationWorker?.dispose();
+    _annotationJumpWorker?.dispose();
+    _annotationContentWorker?.dispose();
+    _htmlSelectionNotifier.dispose();
     if (_ownsScrollController) _scrollController.dispose();
     super.dispose();
   }
@@ -251,6 +285,128 @@ class _ReaderContentState extends State<ReaderContent> {
     }
   }
 
+  void _refreshVisibleChunkOffsets(bool isHtml) {
+    _chunkVisibleOffsets = List<int>.filled(_contentChunks.length + 1, 0);
+    for (int i = 0; i < _contentChunks.length; i++) {
+      final int length = isHtml
+          ? readerHtmlVisibleText(_contentChunks[i]).length
+          : _contentChunks[i].length;
+      _chunkVisibleOffsets[i + 1] = _chunkVisibleOffsets[i] + length;
+    }
+  }
+
+  List<NovelAnnotation> _currentAnnotations() {
+    final controller = widget.annotationController;
+    if (controller == null) return const [];
+    return controller.forChapter(widget.controller.currentChapterIndex.value);
+  }
+
+  ReaderAnnotationSelection? _selectionFromText(
+    TextSelection selection, {
+    String? source,
+    int baseOffset = 0,
+  }) {
+    if (!selection.isValid || selection.isCollapsed) return null;
+    final start = selection.start;
+    final end = selection.end;
+    if (start < 0 || end <= start) return null;
+    final chapterIndex = widget.controller.currentChapterIndex.value;
+    if (chapterIndex < 0 || chapterIndex >= widget.controller.chapters.length) {
+      return null;
+    }
+    final text = source ?? widget.controller.currentContent.value;
+    return ReaderAnnotationSelection(
+      chapterIndex: chapterIndex,
+      chapterId: widget.controller.chapters[chapterIndex].id,
+      start: baseOffset + start,
+      end: baseOffset + end,
+      quote: text.substring(
+        start.clamp(0, text.length),
+        end.clamp(0, text.length),
+      ),
+    ).trimmed();
+  }
+
+  ReaderAnnotationSelection? _selectionFromRegion(
+    SelectedContentRange? range, {
+    String? plainText,
+  }) {
+    if (range == null ||
+        range.startOffset < 0 ||
+        range.endOffset <= range.startOffset) {
+      return null;
+    }
+    final controller = widget.controller;
+    if (controller.currentChapterIndex.value < 0 ||
+        controller.currentChapterIndex.value >= controller.chapters.length) {
+      return null;
+    }
+    final text = controller.currentContent.value;
+    final source = _htmlTagPattern.hasMatch(text.trim())
+        ? readerHtmlVisibleText(text)
+        : text;
+    final start = range.startOffset.clamp(0, source.length);
+    final end = range.endOffset.clamp(0, source.length);
+    final selected = plainText?.trim() ?? '';
+    if (end <= start ||
+        (selected.isNotEmpty &&
+            source.substring(start, end).trim() != selected)) {
+      return null;
+    }
+    return ReaderAnnotationSelection(
+      chapterIndex: controller.currentChapterIndex.value,
+      chapterId: controller.chapters[controller.currentChapterIndex.value].id,
+      start: range.startOffset,
+      end: range.endOffset,
+      quote: selected.isNotEmpty ? selected : source.substring(start, end),
+    ).trimmed();
+  }
+
+  void _updateSelection(ReaderAnnotationSelection? selection) {
+    final controller = widget.annotationController;
+    if (controller != null) controller.setSelection(selection);
+  }
+
+  Widget _textContextMenu(BuildContext context, EditableTextState state) {
+    final controller = widget.annotationController;
+    return controller == null
+        ? AdaptiveTextSelectionToolbar.editableText(editableTextState: state)
+        : readerTextContextMenu(context, state, controller);
+  }
+
+  Widget _regionContextMenu(BuildContext context, SelectableRegionState state) {
+    final controller = widget.annotationController;
+    return controller == null
+        ? AdaptiveTextSelectionToolbar.selectableRegion(
+            selectableRegionState: state,
+          )
+        : readerRegionContextMenu(context, state, controller);
+  }
+
+  SelectedContentRange? _notifierRange(SelectionListenerNotifier notifier) {
+    return notifier.registered ? notifier.selection.range : null;
+  }
+
+  void _handleRegionSelection(SelectionListenerNotifier notifier) {
+    _updateSelection(
+      _selectionFromRegion(
+        _notifierRange(notifier),
+        plainText: _regionPlainText,
+      ),
+    );
+  }
+
+  void _scrollToAnnotation(NovelAnnotation? annotation) {
+    if (annotation == null) return;
+    if (annotation.chapterIndex !=
+        widget.controller.currentChapterIndex.value) {
+      widget.controller.goToChapter(annotation.chapterIndex);
+      return;
+    }
+    _scrollToSearchResultFallback(annotation.start);
+    widget.annotationController?.jumpTarget.value = null;
+  }
+
   void _scrollToTop() {
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
@@ -288,12 +444,12 @@ class _ReaderContentState extends State<ReaderContent> {
     double fontSize,
     double lineHeight,
   ) => AppTextStyles.role(
-        context,
-        fontSize: fontSize,
+    context,
+    fontSize: fontSize,
     color: _readerForeground(context),
-        height: lineHeight,
-        letterSpacing: 0.5,
-      );
+    height: lineHeight,
+    letterSpacing: 0.5,
+  );
 
   /// 搜索命中词的标注色板：选中态压得更实，未选中态只铺一层淡底
   Color _markBg(Color base, {required bool selected}) =>
@@ -563,6 +719,7 @@ class _ReaderContentState extends State<ReaderContent> {
       // 是否包含 HTML 标签或图片（用于决定默认使用 HTML 渲染或允许切换为纯文本）
       final shouldRenderHtml = _containsHtmlTags || _hasImages;
       final hasImages = _hasImages;
+      _refreshVisibleChunkOffsets(shouldRenderHtml);
 
       // 章节索引会先于正文更新，需等对应正文完成布局后再恢复位置
       final currentIndex = controller.currentChapterIndex.value;
@@ -608,497 +765,510 @@ class _ReaderContentState extends State<ReaderContent> {
         color: widget.backgroundColor ?? s.canvas,
         child: _withDesktopScrollbar(
           NotificationListener<ScrollNotification>(
-          onNotification: _handleChapterSwipeNotification,
-          child: SingleChildScrollView(
-            controller: _scrollController,
-            padding: contentPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 章节标题
-                if (controller.chapters.isNotEmpty && !isNarrow)
-                  Container(
-                    padding: EdgeInsets.only(bottom: m.kSpace24),
-                    decoration: BoxDecoration(
-                      border: Border(bottom: BorderSide(color: s.hairline)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
+            onNotification: _handleChapterSwipeNotification,
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              padding: contentPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 章节标题
+                  if (controller.chapters.isNotEmpty && !isNarrow)
+                    Container(
+                      padding: EdgeInsets.only(bottom: m.kSpace24),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: s.hairline)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
                             controller
                                 .chapters[controller.currentChapterIndex.value]
                                 .title,
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: m.fontSize16,
+                            style: AppTextStyles.role(
+                              context,
+                              fontSize: m.fontSize16,
                               color: readerForeground,
-                            weight: FontWeight.bold,
-                            height: 1.5,
+                              weight: FontWeight.bold,
+                              height: 1.5,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: m.kSpace8),
-                        Row(
-                          children: [
-                            Text(
-                              '第 ${controller.currentChapterIndex.value + 1} / ${controller.chapters.length} 章',
+                          SizedBox(height: m.kSpace8),
+                          Row(
+                            children: [
+                              Text(
+                                '第 ${controller.currentChapterIndex.value + 1} / ${controller.chapters.length} 章',
                                 style: AppTextStyles.caption(context).copyWith(
                                   color: readerForeground.withAlpha(180),
                                 ),
-                            ),
-                            SizedBox(width: m.kSpace16),
-                            Text(
-                              '本章 ${currentContent.length} 字',
+                              ),
+                              SizedBox(width: m.kSpace16),
+                              Text(
+                                '本章 ${currentContent.length} 字',
                                 style: AppTextStyles.caption(context).copyWith(
                                   color: readerForeground.withAlpha(180),
                                 ),
-                            ),
-                            SizedBox(width: m.kSpace16),
-                            Text(
-                              '进度 ${((controller.currentChapterIndex.value + 1) * 100 / controller.chapters.length).toStringAsFixed(1)}%',
+                              ),
+                              SizedBox(width: m.kSpace16),
+                              Text(
+                                '进度 ${((controller.currentChapterIndex.value + 1) * 100 / controller.chapters.length).toStringAsFixed(1)}%',
                                 style: AppTextStyles.caption(context).copyWith(
                                   color: readerForeground.withAlpha(180),
                                 ),
-                            ),
-                          ],
-                        ),
-                      ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
 
-                SizedBox(height: isNarrow ? 0 : m.kSpace24),
+                  SizedBox(height: isNarrow ? 0 : m.kSpace24),
 
-                // 如果内容包含 HTML 图片，允许切换为纯文本模式以便选择复制文本
-                if (hasImages)
-                  Row(
-                    children: [
-                      TextButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _showPlainTextMode = !_showPlainTextMode;
-                          });
-                        },
+                  // 如果内容包含 HTML 图片，允许切换为纯文本模式以便选择复制文本
+                  if (hasImages)
+                    Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _showPlainTextMode = !_showPlainTextMode;
+                            });
+                          },
                           icon: DrawIcon(
                             _showPlainTextMode
                                 ? StrokeIcons.visibility
                                 : StrokeIcons.code,
-                      ),
+                          ),
                           label: Text(
                             _showPlainTextMode ? '显示 HTML 视图' : '显示纯文本（可选择）',
                           ),
                         ),
                         if (kDebugMode)
                           SizedBox(width: AppTheme.metrics.kSpace8),
-                      if (kDebugMode)
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _showPlainTextMode = true;
-                            });
+                        if (kDebugMode)
+                          TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _showPlainTextMode = true;
+                              });
                               _logger.info(
                                 '[Reader][PlainDebug] forced plain mode by debug button',
                               );
-                          },
-                          icon: DrawIcon(StrokeIcons.bugReport),
-                          label: const Text('强制纯文本'),
-                        ),
-                    ],
-                  ),
+                            },
+                            icon: DrawIcon(StrokeIcons.bugReport),
+                            label: const Text('强制纯文本'),
+                          ),
+                      ],
+                    ),
 
-                // 正文内容（支持搜索高亮）
-                Builder(
-                  builder: (context) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      // 如果有选中的搜索结果，滚动到该位置
-                      if (controller.selectedSearchIndex.value >= 0 &&
-                          controller.searchMatches.isNotEmpty) {
-                        final match =
+                  // 正文内容（支持搜索高亮）
+                  Builder(
+                    builder: (context) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        // 如果有选中的搜索结果，滚动到该位置
+                        if (controller.selectedSearchIndex.value >= 0 &&
+                            controller.searchMatches.isNotEmpty) {
+                          final match =
                               controller.searchMatches[controller
                                   .selectedSearchIndex
                                   .value];
                           if (match.chapterIndex.toInt() ==
                               controller.currentChapterIndex.value) {
-                          _scrollToSearchResult(match.position.toInt());
+                            _scrollToSearchResult(match.position.toInt());
+                          }
                         }
-                      }
-                    });
+                      });
 
-                    // 检查是否有搜索关键词需要高亮
-                    final hasSearch = controller.searchMatches.isNotEmpty;
+                      // 检查是否有搜索关键词需要高亮
+                      final hasSearch = controller.searchMatches.isNotEmpty;
 
-                    // 检查是否包含图片标签（epub内容）
-                    // final hasImages 已在外部计算
+                      // 检查是否包含图片标签（epub内容）
+                      // final hasImages 已在外部计算
 
-                    // 如果内容包含 HTML（或图片），使用 HTML 渲染（优先级最高）
-                    if (shouldRenderHtml) {
+                      // 如果内容包含 HTML（或图片），使用 HTML 渲染（优先级最高）
+                      if (shouldRenderHtml) {
                         final currentChapterIdx =
                             controller.currentChapterIndex.value;
                         String? cachedHtml = controller.getCachedHtml(
                           currentChapterIdx,
                         );
-                      String embeddedHtml;
+                        String embeddedHtml;
 
-                      // 先算出本章节实际生效的高亮参数，它同时作为渲染缓存键的一部分
-                      String highlightKeyword = '';
-                      int? highlightOccurrence;
-                      if (hasSearch) {
-                        final chapterMatches = controller.searchMatches
+                        // 先算出本章节实际生效的高亮参数，它同时作为渲染缓存键的一部分
+                        String highlightKeyword = '';
+                        int? highlightOccurrence;
+                        if (hasSearch) {
+                          final chapterMatches = controller.searchMatches
                               .where(
                                 (m) =>
                                     m.chapterIndex.toInt() == currentChapterIdx,
                               )
-                            .toList();
-                        if (chapterMatches.isNotEmpty) {
+                              .toList();
+                          if (chapterMatches.isNotEmpty) {
                             final selectedIndex =
                                 controller.selectedSearchIndex.value;
-                          if (selectedIndex >= 0 &&
+                            if (selectedIndex >= 0 &&
                                 selectedIndex <
                                     controller.searchMatches.length &&
                                 controller
                                         .searchMatches[selectedIndex]
                                         .chapterIndex
                                         .toInt() ==
-                                  currentChapterIdx) {
-                            // 计算选中的是本章节的第几个匹配（从0开始）
-                            int occurrenceInChapter = 0;
-                            for (int i = 0; i < selectedIndex; i++) {
+                                    currentChapterIdx) {
+                              // 计算选中的是本章节的第几个匹配（从0开始）
+                              int occurrenceInChapter = 0;
+                              for (int i = 0; i < selectedIndex; i++) {
                                 if (controller.searchMatches[i].chapterIndex
                                         .toInt() ==
-                                  currentChapterIdx) {
-                                occurrenceInChapter++;
+                                    currentChapterIdx) {
+                                  occurrenceInChapter++;
+                                }
                               }
+                              highlightOccurrence = occurrenceInChapter;
                             }
-                            highlightOccurrence = occurrenceInChapter;
-                          }
-                          // 优先使用用户原始搜索词，若为空则回退到 snippet
+                            // 优先使用用户原始搜索词，若为空则回退到 snippet
                             final query = controller.lastSearchQuery.value
                                 .trim();
-                          highlightKeyword = query.isNotEmpty
-                              ? query
-                              : chapterMatches.first.snippet.trim();
+                            highlightKeyword = query.isNotEmpty
+                                ? query
+                                : chapterMatches.first.snippet.trim();
+                          }
                         }
-                      }
 
-                      if (cachedHtml != null && highlightKeyword.isEmpty) {
-                        // 无搜索时使用 ViewModel 层的已处理 HTML 缓存
-                        embeddedHtml = cachedHtml;
+                        if (cachedHtml != null && highlightKeyword.isEmpty) {
+                          // 无搜索时使用 ViewModel 层的已处理 HTML 缓存
+                          embeddedHtml = cachedHtml;
                           _logger.info(
                             '[Reader] Using cached HTML for chapter $currentChapterIdx',
                           );
-                      } else if (highlightKeyword.isEmpty &&
-                          _processedHtml != null &&
-                          identical(_processedHtmlSource, currentContent) &&
-                          _processedHtmlChapter == currentChapterIdx) {
-                        // 命中上一帧结果：行高/主题/窗口尺寸等无关重建不再重跑正则与图片内联
-                        embeddedHtml = _processedHtml!;
-                      } else {
-                        // 处理HTML
-                        String htmlData = currentContent;
-                        if (highlightKeyword.isNotEmpty) {
-                          htmlData = _highlightHtml(
-                            htmlData,
-                            highlightKeyword,
-                            selectedOccurrence: highlightOccurrence,
-                          );
-                        }
-                        // 将本地 file:// 图片替换为 base64 data URL，以避免依赖不同版本的自定义图片 API
-                        embeddedHtml = _embedLocalImages(htmlData);
+                        } else if (highlightKeyword.isEmpty &&
+                            _processedHtml != null &&
+                            identical(_processedHtmlSource, currentContent) &&
+                            _processedHtmlChapter == currentChapterIdx) {
+                          // 命中上一帧结果：行高/主题/窗口尺寸等无关重建不再重跑正则与图片内联
+                          embeddedHtml = _processedHtml!;
+                        } else {
+                          // 处理HTML
+                          String htmlData = currentContent;
+                          if (highlightKeyword.isNotEmpty) {
+                            htmlData = _highlightHtml(
+                              htmlData,
+                              highlightKeyword,
+                              selectedOccurrence: highlightOccurrence,
+                            );
+                          }
+                          // 将本地 file:// 图片替换为 base64 data URL，以避免依赖不同版本的自定义图片 API
+                          embeddedHtml = _embedLocalImages(htmlData);
 
-                        // 如果 HTML 中没有段落/换行/div 标签，说明内容可能是带换行的纯文本。
-                        // 把连续空行转换为段落 (<p>..</p>)，并把单个换行转换为 <br/> ，以便正确渲染段落。
-                        if (!_paragraphTagPattern.hasMatch(embeddedHtml)) {
-                          try {
-                            String t = embeddedHtml.trim();
-                            // 将多个连续空行作为段落分隔
+                          // 如果 HTML 中没有段落/换行/div 标签，说明内容可能是带换行的纯文本。
+                          // 把连续空行转换为段落 (<p>..</p>)，并把单个换行转换为 <br/> ，以便正确渲染段落。
+                          if (!_paragraphTagPattern.hasMatch(embeddedHtml)) {
+                            try {
+                              String t = embeddedHtml.trim();
+                              // 将多个连续空行作为段落分隔
                               t = t.replaceAll(
                                 RegExp(r'\r?\n\s*\r?\n+'),
                                 '</p><p>',
                               );
-                            // 将剩余单个换行转为 <br/>
-                            t = t.replaceAll(RegExp(r'\r?\n'), '<br/>');
-                            embeddedHtml = '<p>$t</p>';
-                          } catch (e) {
+                              // 将剩余单个换行转为 <br/>
+                              t = t.replaceAll(RegExp(r'\r?\n'), '<br/>');
+                              embeddedHtml = '<p>$t</p>';
+                            } catch (e) {
                               _logger.error(
                                 '[Reader][HTMLTransform] failed: $e',
                               );
+                            }
                           }
-                        }
 
-                        // 仅在无高亮时留存结果，高亮版本随选中项变化不适合复用
-                        if (highlightKeyword.isEmpty) {
-                          _processedHtmlSource = currentContent;
-                          _processedHtmlChapter = currentChapterIdx;
-                          _processedHtml = embeddedHtml;
+                          // 仅在无高亮时留存结果，高亮版本随选中项变化不适合复用
+                          if (highlightKeyword.isEmpty) {
+                            _processedHtmlSource = currentContent;
+                            _processedHtmlChapter = currentChapterIdx;
+                            _processedHtml = embeddedHtml;
                             controller.cacheHtml(
                               currentChapterIdx,
                               embeddedHtml,
                             );
+                          }
                         }
-                      }
 
-                      // 提供“纯文本模式”切换：如果用户需要选择/复制文本，可切换为纯文本视图（丢失部分 HTML 格式）
-                      if (_showPlainTextMode) {
-                        String plain = embeddedHtml;
+                        // 提供“纯文本模式”切换：如果用户需要选择/复制文本，可切换为纯文本视图（丢失部分 HTML 格式）
+                        if (_showPlainTextMode) {
+                          String plain = embeddedHtml;
 
-                        // 将常见的块级或换行标签替换为换行符，保留段落分隔
-                        plain = plain.replaceAll(
+                          // 将常见的块级或换行标签替换为换行符，保留段落分隔
+                          plain = plain.replaceAll(
                             RegExp(
                               r'</p>|<br\s*/?>|</div>|</h[1-6]>',
                               caseSensitive: false,
                             ),
-                          '\n\n',
-                        );
-                        plain = plain.replaceAll(
+                            '\n\n',
+                          );
+                          plain = plain.replaceAll(
                             RegExp(
                               r'<p[^>]*>|<div[^>]*>|<h[1-6][^>]*>',
                               caseSensitive: false,
                             ),
-                          '\n\n',
-                        );
+                            '\n\n',
+                          );
 
-                        // 移除剩余的 HTML 标签
-                        plain = plain.replaceAll(RegExp(r'<[^>]+>'), '');
+                          // 移除剩余的 HTML 标签
+                          plain = plain.replaceAll(RegExp(r'<[^>]+>'), '');
 
-                        // 解码常见 HTML 实体（简单实现）
-                        plain = plain.replaceAll('&nbsp;', ' ');
-                        plain = plain.replaceAll('&amp;', '&');
-                        plain = plain.replaceAll('&lt;', '<');
-                        plain = plain.replaceAll('&gt;', '>');
-                        plain = plain.replaceAll('&quot;', '"');
-                        plain = plain.replaceAll('&apos;', "'");
+                          // 解码常见 HTML 实体（简单实现）
+                          plain = plain.replaceAll('&nbsp;', ' ');
+                          plain = plain.replaceAll('&amp;', '&');
+                          plain = plain.replaceAll('&lt;', '<');
+                          plain = plain.replaceAll('&gt;', '>');
+                          plain = plain.replaceAll('&quot;', '"');
+                          plain = plain.replaceAll('&apos;', "'");
 
-                        // 解码数字实体，如 &#1234; 或 &#x1F60A;
+                          // 解码数字实体，如 &#1234; 或 &#x1F60A;
                           plain = plain.replaceAllMapped(RegExp(r'&#(\d+);'), (
                             m,
                           ) {
-                          try {
-                            final code = int.parse(m[1]!);
-                            return String.fromCharCode(code);
-                          } catch (_) {
-                            return '';
-                          }
-                        });
+                            try {
+                              final code = int.parse(m[1]!);
+                              return String.fromCharCode(code);
+                            } catch (_) {
+                              return '';
+                            }
+                          });
                           plain = plain.replaceAllMapped(
                             RegExp(r'&#x([0-9a-fA-F]+);'),
                             (m) {
-                          try {
-                            final code = int.parse(m[1]!, radix: 16);
-                            return String.fromCharCode(code);
-                          } catch (_) {
-                            return '';
-                          }
+                              try {
+                                final code = int.parse(m[1]!, radix: 16);
+                                return String.fromCharCode(code);
+                              } catch (_) {
+                                return '';
+                              }
                             },
                           );
 
-                        // 合并连续的空白行并修剪首尾
+                          // 合并连续的空白行并修剪首尾
                           plain = plain
                               .replaceAll(RegExp(r'\n{3,}'), '\n\n')
                               .trim();
 
-                        // 调试输出：记录纯文本长度、是否包含换行，以及前 400 字符样例
-                        try {
-                          _logger.info(
-                            '[Reader][PlainDebug] length=${plain.length} containsNewline=${plain.contains('\n')}',
-                          );
-                          _logger.info(
-                            '[Reader][PlainDebug] sample=${plain.substring(0, plain.length.clamp(0, 400))}',
-                          );
-                        } catch (e) {
+                          // 调试输出：记录纯文本长度、是否包含换行，以及前 400 字符样例
+                          try {
+                            _logger.info(
+                              '[Reader][PlainDebug] length=${plain.length} containsNewline=${plain.contains('\n')}',
+                            );
+                            _logger.info(
+                              '[Reader][PlainDebug] sample=${plain.substring(0, plain.length.clamp(0, 400))}',
+                            );
+                          } catch (e) {
                             _logger.error(
                               '[Reader][PlainDebug] debug print failed: $e',
                             );
+                          }
+
+                          // 在纯文本模式下复用高亮构建逻辑
+                          return _buildHighlightedText(plain, context);
                         }
 
-                        // 在纯文本模式下复用高亮构建逻辑
-                        return _buildHighlightedText(plain, context);
-                      }
+                        // 段落/换行标签统计原先在 build 里无条件跑：4 条正则每条都要扫
+                        // 整章 HTML，release 版本同样付费。改成默认关闭的调试开关，
+                        // 只有排查「为什么没有换行」时才打开，日常渲染零开销。
+                        if (kDebugMode && _kLogHtmlDebugStats) {
+                          _logHtmlDebugStats(embeddedHtml);
+                        }
 
-                      // 段落/换行标签统计原先在 build 里无条件跑：4 条正则每条都要扫
-                      // 整章 HTML，release 版本同样付费。改成默认关闭的调试开关，
-                      // 只有排查「为什么没有换行」时才打开，日常渲染零开销。
-                      if (kDebugMode && _kLogHtmlDebugStats) {
-                        _logHtmlDebugStats(embeddedHtml);
-                      }
-
-                      return SelectionArea(
-                        child: HtmlWidget(
+                        final annotatedHtml = applyReaderAnnotationsToHtml(
                           embeddedHtml,
-                          onTapUrl: (url) {
-                            try {
-                              final uri = Uri.tryParse(url);
-                              final path = uri?.path ?? url;
-                              final basename =
-                                    path
-                                        .split('/')
-                                        .where((s) => s.isNotEmpty)
-                                        .toList()
-                                        .isNotEmpty
-                                  ? path.split('/').last
-                                  : path;
-                              final target = controller.chapters.indexWhere(
-                                (c) =>
-                                    c.id.endsWith(basename) ||
-                                    c.id.contains(basename) ||
-                                    c.title.contains(basename),
-                              );
-                              if (target != -1) {
-                                  if (target ==
-                                      controller.currentChapterIndex.value) {
-                                  _logger.info(
-                                    '[Reader] Link tapped points to current chapter: $basename',
-                                  );
-                                } else {
-                                  _logger.info(
-                                    '[Reader] Link tapped, navigating to chapter index $target (basename=$basename)',
-                                  );
-                                  controller.goToChapter(target);
-                                }
-                              } else {
-                                Get.snackbar('提示', '未找到目标章节: $url');
-                              }
-                            } catch (e) {
-                              _logger.error('[Reader] onTapUrl error: $e');
-                            }
-                            return true;
-                          },
-                          textStyle: _bodyStyle(
-                            context,
-                            controller.fontSize.value,
-                            resolvedLineHeight,
-                          ),
-                          customStylesBuilder: (element) {
-                            final tag = element.localName;
-                            switch (tag) {
-                              case 'p':
-                                return {
-                                  'display': 'block',
-                                    'line-height': resolvedLineHeight
-                                        .toStringAsFixed(2),
-                                  'margin-bottom': '16px',
-                                };
-                              case 'div':
-                                return {
-                                  'display': 'block',
-                                    'line-height': resolvedLineHeight
-                                        .toStringAsFixed(2),
-                                  'margin-bottom': '16px',
-                                };
-                              case 'mark':
-                                return _markCss(s, selected: false);
-                              case 'mark_selected':
-                                return _markCss(s, selected: true);
-                            }
-                            return null;
-                          },
-                          customWidgetBuilder: (element) {
-                            // 处理翻译后的段落（带重试按钮）
-                              if (element.attributes['data-translated'] ==
-                                  'true') {
-                                final originalText =
-                                    element.attributes['data-original-text'];
-                              if (originalText != null) {
-                                return _TranslatedParagraphWidget(
-                                  element: element,
-                                  originalText: originalText,
-                                  fontSize: controller.fontSize.value,
-                                  lineHeight: resolvedLineHeight,
-                                  onRetry: () {
-                                      controller.handleRetryFromHtml(
-                                        originalText,
-                                      );
-                                  },
-                                );
-                              }
-                            }
-
-                            // 处理选中的搜索结果高亮
-                            if (element.localName == 'mark_selected') {
-                              return Container(
-                                key: _searchTargetKey,
-                                decoration: BoxDecoration(
-                                    color: _markBg(
-                                      s.warning.color,
-                                      selected: true,
+                          _currentAnnotations(),
+                        );
+                        return SelectionArea(
+                          contextMenuBuilder: _regionContextMenu,
+                          onSelectionChanged:
+                              widget.annotationController == null
+                              ? null
+                              : (content) {
+                                  _regionPlainText = content?.plainText ?? '';
+                                  _updateSelection(
+                                    _selectionFromRegion(
+                                      _notifierRange(_htmlSelectionNotifier),
+                                      plainText: _regionPlainText,
                                     ),
-                                  borderRadius: m.radius2,
-                                ),
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: m.kSpace2,
-                                  ),
-                                child: Text(
-                                  element.text,
-                                  style: AppTextStyles.role(
-                                    context,
-                                    fontSize: controller.fontSize.value,
-                                    color: s.warning.onContainer,
-                                    weight: FontWeight.bold,
-                                  ),
-                                ),
-                              );
-                            }
-                            // 优化图片渲染（epub常见场景）
-                            if (element.localName == 'img') {
-                              final src = element.attributes['src'];
-                                if (src != null &&
-                                    src.startsWith('data:image')) {
-                                // 对于内嵌的base64图片，直接渲染
-                                return null; // 让默认处理器处理
-                              }
-                            }
-                            return null;
-                          },
-                          renderMode: RenderMode.column,
-                          enableCaching: true,
+                                  );
+                                },
+                          child: SelectionListener(
+                            selectionNotifier: _htmlSelectionNotifier,
+                            child: HtmlWidget(
+                              annotatedHtml,
+                              onTapUrl: (url) {
+                                try {
+                                  final uri = Uri.tryParse(url);
+                                  final path = uri?.path ?? url;
+                                  final basename =
+                                      path
+                                          .split('/')
+                                          .where((s) => s.isNotEmpty)
+                                          .toList()
+                                          .isNotEmpty
+                                      ? path.split('/').last
+                                      : path;
+                                  final target = controller.chapters.indexWhere(
+                                    (c) =>
+                                        c.id.endsWith(basename) ||
+                                        c.id.contains(basename) ||
+                                        c.title.contains(basename),
+                                  );
+                                  if (target != -1) {
+                                    if (target ==
+                                        controller.currentChapterIndex.value) {
+                                      _logger.info(
+                                        '[Reader] Link tapped points to current chapter: $basename',
+                                      );
+                                    } else {
+                                      _logger.info(
+                                        '[Reader] Link tapped, navigating to chapter index $target (basename=$basename)',
+                                      );
+                                      controller.goToChapter(target);
+                                    }
+                                  } else {
+                                    Get.snackbar('提示', '未找到目标章节: $url');
+                                  }
+                                } catch (e) {
+                                  _logger.error('[Reader] onTapUrl error: $e');
+                                }
+                                return true;
+                              },
+                              textStyle: _bodyStyle(
+                                context,
+                                controller.fontSize.value,
+                                resolvedLineHeight,
+                              ),
+                              customStylesBuilder: (element) {
+                                final tag = element.localName;
+                                switch (tag) {
+                                  case 'p':
+                                    return {
+                                      'display': 'block',
+                                      'line-height': resolvedLineHeight
+                                          .toStringAsFixed(2),
+                                      'margin-bottom': '16px',
+                                    };
+                                  case 'div':
+                                    return {
+                                      'display': 'block',
+                                      'line-height': resolvedLineHeight
+                                          .toStringAsFixed(2),
+                                      'margin-bottom': '16px',
+                                    };
+                                  case 'mark':
+                                    return _markCss(s, selected: false);
+                                  case 'mark_selected':
+                                    return _markCss(s, selected: true);
+                                }
+                                return null;
+                              },
+                              customWidgetBuilder: (element) {
+                                // 处理翻译后的段落（带重试按钮）
+                                if (element.attributes['data-translated'] ==
+                                    'true') {
+                                  final originalText =
+                                      element.attributes['data-original-text'];
+                                  if (originalText != null) {
+                                    return _TranslatedParagraphWidget(
+                                      element: element,
+                                      originalText: originalText,
+                                      fontSize: controller.fontSize.value,
+                                      lineHeight: resolvedLineHeight,
+                                      onRetry: () {
+                                        controller.handleRetryFromHtml(
+                                          originalText,
+                                        );
+                                      },
+                                    );
+                                  }
+                                }
+
+                                // 处理选中的搜索结果高亮
+                                if (element.localName == 'mark_selected') {
+                                  return Container(
+                                    key: _searchTargetKey,
+                                    decoration: BoxDecoration(
+                                      color: _markBg(
+                                        s.warning.color,
+                                        selected: true,
+                                      ),
+                                      borderRadius: m.radius2,
+                                    ),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: m.kSpace2,
+                                    ),
+                                    child: Text(
+                                      element.text,
+                                      style: AppTextStyles.role(
+                                        context,
+                                        fontSize: controller.fontSize.value,
+                                        color: s.warning.onContainer,
+                                        weight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                // 优化图片渲染（epub常见场景）
+                                if (element.localName == 'img') {
+                                  final src = element.attributes['src'];
+                                  if (src != null &&
+                                      src.startsWith('data:image')) {
+                                    // 对于内嵌的base64图片，直接渲染
+                                    return null; // 让默认处理器处理
+                                  }
+                                }
+                                return null;
+                              },
+                              renderMode: RenderMode.column,
+                              enableCaching: true,
+                            ),
+                          ),
+                        );
+                      }
+
+                      // 如果有搜索结果，显示高亮
+                      if (hasSearch) {
+                        return _buildHighlightedText(currentContent, context);
+                      }
+
+                      // 默认使用可选择文本
+                      return _buildSelectableText(currentContent, context);
+                    },
+                  ),
+
+                  SizedBox(height: AppTheme.metrics.kSpace48),
+
+                  // 底部导航提示
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (controller.hasPreviousChapter())
+                        TextButton.icon(
+                          onPressed: controller.previousChapter,
+                          icon: DrawIcon(StrokeIcons.chevronLeft),
+                          label: const Text('上一章'),
                         ),
-                      );
-                    }
-
-                    // 如果有搜索结果，显示高亮
-                    if (hasSearch) {
-                      return _buildHighlightedText(currentContent, context);
-                    }
-
-                    // 默认使用可选择文本
-                    return SelectableText(
-                      currentContent,
-                        style: _bodyStyle(
-                          context,
-                          controller.fontSize.value,
-                          resolvedLineHeight,
-                        ),
-                    );
-                  },
-                ),
-
-                SizedBox(height: AppTheme.metrics.kSpace48),
-
-                // 底部导航提示
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (controller.hasPreviousChapter())
-                      TextButton.icon(
-                        onPressed: controller.previousChapter,
-                        icon: DrawIcon(StrokeIcons.chevronLeft),
-                        label: const Text('上一章'),
-                      ),
                       if (controller.hasPreviousChapter() &&
                           controller.hasNextChapter())
-                      SizedBox(width: AppTheme.metrics.kSpace16),
-                    if (controller.hasNextChapter())
-                      TextButton.icon(
-                        onPressed: controller.nextChapter,
-                        icon: DrawIcon(StrokeIcons.chevronRight),
-                        label: const Text('下一章'),
-                      ),
-                  ],
-                ),
+                        SizedBox(width: AppTheme.metrics.kSpace16),
+                      if (controller.hasNextChapter())
+                        TextButton.icon(
+                          onPressed: controller.nextChapter,
+                          icon: DrawIcon(StrokeIcons.chevronRight),
+                          label: const Text('下一章'),
+                        ),
+                    ],
+                  ),
 
-                SizedBox(height: AppTheme.metrics.kSpace24),
-              ],
+                  SizedBox(height: AppTheme.metrics.kSpace24),
+                ],
+              ),
             ),
           ),
-        ),
           isNarrow,
         ),
       );
@@ -1111,6 +1281,34 @@ class _ReaderContentState extends State<ReaderContent> {
       controller: _scrollController,
       thumbVisibility: true,
       child: child,
+    );
+  }
+
+  Widget _buildSelectableText(
+    String text,
+    BuildContext context, {
+    int baseOffset = 0,
+  }) {
+    final controller = widget.controller;
+    return SelectableText(
+      text,
+      style: _bodyStyle(
+        context,
+        controller.fontSize.value,
+        controller.lineHeight.value,
+      ),
+      onSelectionChanged: widget.annotationController == null
+          ? null
+          : (selection, _) => _updateSelection(
+              _selectionFromText(
+                selection,
+                source: text,
+                baseOffset: baseOffset,
+              ),
+            ),
+      contextMenuBuilder: widget.annotationController == null
+          ? null
+          : _textContextMenu,
     );
   }
 
@@ -1136,83 +1334,83 @@ class _ReaderContentState extends State<ReaderContent> {
       color: widget.backgroundColor ?? s.canvas,
       child: _withDesktopScrollbar(
         NotificationListener<ScrollNotification>(
-        onNotification: _handleChapterSwipeNotification,
-        child: CustomScrollView(
-          controller: _scrollController,
-          slivers: [
-            // 顶部间距
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                contentPadding.left,
-                contentPadding.top,
-                contentPadding.right,
-                0,
-              ),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  // 章节标题
-                  if (controller.chapters.isNotEmpty && !isMobile)
-                    Container(
-                      padding: EdgeInsets.only(bottom: m.kSpace24),
-                      decoration: BoxDecoration(
-                        border: Border(bottom: BorderSide(color: s.hairline)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            controller.chapters[currentChapterIndex].title,
-                            style: AppTextStyles.role(
-                              context,
-                              fontSize: m.fontSize16,
+          onNotification: _handleChapterSwipeNotification,
+          child: CustomScrollView(
+            controller: _scrollController,
+            slivers: [
+              // 顶部间距
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  contentPadding.left,
+                  contentPadding.top,
+                  contentPadding.right,
+                  0,
+                ),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    // 章节标题
+                    if (controller.chapters.isNotEmpty && !isMobile)
+                      Container(
+                        padding: EdgeInsets.only(bottom: m.kSpace24),
+                        decoration: BoxDecoration(
+                          border: Border(bottom: BorderSide(color: s.hairline)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              controller.chapters[currentChapterIndex].title,
+                              style: AppTextStyles.role(
+                                context,
+                                fontSize: m.fontSize16,
                                 color: readerForeground,
-                              weight: FontWeight.bold,
-                              height: 1.5,
+                                weight: FontWeight.bold,
+                                height: 1.5,
+                              ),
                             ),
-                          ),
-                          SizedBox(height: m.kSpace8),
-                          Row(
-                            children: [
-                              Text(
-                                '第 ${currentChapterIndex + 1} / ${controller.chapters.length} 章',
+                            SizedBox(height: m.kSpace8),
+                            Row(
+                              children: [
+                                Text(
+                                  '第 ${currentChapterIndex + 1} / ${controller.chapters.length} 章',
                                   style: AppTextStyles.caption(context)
                                       .copyWith(
                                         color: readerForeground.withAlpha(180),
                                       ),
-                              ),
-                              SizedBox(width: m.kSpace16),
-                              Text(
-                                '本章 ${currentContent.length} 字',
+                                ),
+                                SizedBox(width: m.kSpace16),
+                                Text(
+                                  '本章 ${currentContent.length} 字',
                                   style: AppTextStyles.caption(context)
                                       .copyWith(
                                         color: readerForeground.withAlpha(180),
                                       ),
-                              ),
-                              SizedBox(width: m.kSpace16),
-                              Text(
-                                '进度 ${((currentChapterIndex + 1) * 100 / controller.chapters.length).toStringAsFixed(1)}%',
+                                ),
+                                SizedBox(width: m.kSpace16),
+                                Text(
+                                  '进度 ${((currentChapterIndex + 1) * 100 / controller.chapters.length).toStringAsFixed(1)}%',
                                   style: AppTextStyles.caption(context)
                                       .copyWith(
                                         color: readerForeground.withAlpha(180),
                                       ),
-                              ),
-                            ],
-                          ),
-                        ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  SizedBox(height: isMobile ? 0 : m.kSpace24),
+                    SizedBox(height: isMobile ? 0 : m.kSpace24),
 
-                  // 如果内容包含 HTML 图片，允许切换为纯文本模式
-                  if (hasImages)
-                    Row(
-                      children: [
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _showPlainTextMode = !_showPlainTextMode;
-                            });
-                          },
+                    // 如果内容包含 HTML 图片，允许切换为纯文本模式
+                    if (hasImages)
+                      Row(
+                        children: [
+                          TextButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _showPlainTextMode = !_showPlainTextMode;
+                              });
+                            },
                             icon: DrawIcon(
                               _showPlainTextMode
                                   ? StrokeIcons.visibility
@@ -1221,91 +1419,115 @@ class _ReaderContentState extends State<ReaderContent> {
                             label: Text(
                               _showPlainTextMode ? '显示 HTML 视图' : '显示纯文本（可选择）',
                             ),
-                        ),
-                      ],
-                    ),
-                ]),
+                          ),
+                        ],
+                      ),
+                  ]),
+                ),
               ),
-            ),
 
-            // 虚拟滚动的内容块
-            SliverPadding(
+              // 虚拟滚动的内容块
+              SliverPadding(
                 padding: EdgeInsets.fromLTRB(
                   contentPadding.left,
                   0,
                   contentPadding.right,
                   0,
                 ),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  final chunk = _contentChunks[index];
-                  // 根据格式决定渲染方式
-                  if (shouldRenderHtml && !_showPlainTextMode) {
-                      return _buildHtmlChunk(
-                        chunk,
-                        controller,
-                        hasSearch,
-                        context,
-                        lineHeight,
-                      );
-                  } else {
-                    // 纯文本模式或TXT格式
-                    String textChunk = chunk;
-                    if (_showPlainTextMode || !shouldRenderHtml) {
-                      textChunk = _convertHtmlToPlainText(chunk);
-                    }
-                    return _buildTextChunk(
-                      textChunk,
-                      controller,
-                      hasSearch,
-                      context,
-                      lineHeight,
-                      index,
-                    );
-                  }
-                }, childCount: _contentChunks.length),
+                sliver: _virtualSelectionArea(
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final chunk = _contentChunks[index];
+                      // 根据格式决定渲染方式
+                      if (shouldRenderHtml && !_showPlainTextMode) {
+                        return _buildHtmlChunk(
+                          chunk,
+                          controller,
+                          hasSearch,
+                          context,
+                          lineHeight,
+                          index,
+                        );
+                      } else {
+                        // 纯文本模式或TXT格式
+                        String textChunk = chunk;
+                        if (_showPlainTextMode || !shouldRenderHtml) {
+                          textChunk = _convertHtmlToPlainText(chunk);
+                        }
+                        return _buildTextChunk(
+                          textChunk,
+                          controller,
+                          hasSearch,
+                          context,
+                          lineHeight,
+                          index,
+                        );
+                      }
+                    }, childCount: _contentChunks.length),
+                  ),
+                  enabled: shouldRenderHtml && !_showPlainTextMode,
+                ),
               ),
-            ),
 
-            // 底部导航和间距
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                contentPadding.left,
-                AppTheme.metrics.kSpace24,
-                contentPadding.right,
-                contentPadding.bottom,
-              ),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  SizedBox(height: AppTheme.metrics.kSpace24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (controller.hasPreviousChapter())
-                        TextButton.icon(
-                          onPressed: controller.previousChapter,
-                          icon: DrawIcon(StrokeIcons.chevronLeft),
-                          label: const Text('上一章'),
-                        ),
+              // 底部导航和间距
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  contentPadding.left,
+                  AppTheme.metrics.kSpace24,
+                  contentPadding.right,
+                  contentPadding.bottom,
+                ),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    SizedBox(height: AppTheme.metrics.kSpace24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (controller.hasPreviousChapter())
+                          TextButton.icon(
+                            onPressed: controller.previousChapter,
+                            icon: DrawIcon(StrokeIcons.chevronLeft),
+                            label: const Text('上一章'),
+                          ),
                         if (controller.hasPreviousChapter() &&
                             controller.hasNextChapter())
-                        SizedBox(width: AppTheme.metrics.kSpace16),
-                      if (controller.hasNextChapter())
-                        TextButton.icon(
-                          onPressed: controller.nextChapter,
-                          icon: DrawIcon(StrokeIcons.chevronRight),
-                          label: const Text('下一章'),
-                        ),
-                    ],
-                  ),
-                  SizedBox(height: AppTheme.metrics.kSpace24),
-                ]),
+                          SizedBox(width: AppTheme.metrics.kSpace16),
+                        if (controller.hasNextChapter())
+                          TextButton.icon(
+                            onPressed: controller.nextChapter,
+                            icon: DrawIcon(StrokeIcons.chevronRight),
+                            label: const Text('下一章'),
+                          ),
+                      ],
+                    ),
+                    SizedBox(height: AppTheme.metrics.kSpace24),
+                  ]),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
         isNarrow,
+      ),
+    );
+  }
+
+  Widget _virtualSelectionArea(Widget child, {required bool enabled}) {
+    if (!enabled || widget.annotationController == null) return child;
+    return SelectionArea(
+      contextMenuBuilder: _regionContextMenu,
+      onSelectionChanged: (content) {
+        _regionPlainText = content?.plainText ?? '';
+        _updateSelection(
+          _selectionFromRegion(
+            _notifierRange(_htmlSelectionNotifier),
+            plainText: _regionPlainText,
+          ),
+        );
+      },
+      child: SelectionListener(
+        selectionNotifier: _htmlSelectionNotifier,
+        child: child,
       ),
     );
   }
@@ -1317,95 +1539,105 @@ class _ReaderContentState extends State<ReaderContent> {
     bool hasSearch,
     BuildContext context,
     double lineHeight,
+    int chunkIndex,
   ) {
+    final base = _chunkVisibleOffsets[chunkIndex];
+    final end = _chunkVisibleOffsets[chunkIndex + 1];
+    final annotations = _currentAnnotations()
+        .where((annotation) => annotation.start < end && annotation.end > base)
+        .map(
+          (annotation) => annotation.copyWith(
+            start: (annotation.start - base).clamp(0, end - base).toInt(),
+            end: (annotation.end - base).clamp(0, end - base).toInt(),
+          ),
+        )
+        .toList();
+    final annotatedHtml = applyReaderAnnotationsToHtml(htmlChunk, annotations);
     // HTML块已经在分块前完成了高亮和图片嵌入处理
     // 这里直接渲染即可
-    return SelectionArea(
-      child: HtmlWidget(
-        htmlChunk,
-        onTapUrl: (url) {
-          try {
-            final uri = Uri.tryParse(url);
-            final path = uri?.path ?? url;
-            final basename =
-                path.split('/').where((s) => s.isNotEmpty).toList().isNotEmpty
-                ? path.split('/').last
-                : path;
-            final target = controller.chapters.indexWhere(
-              (c) =>
-                  c.id.endsWith(basename) ||
-                  c.id.contains(basename) ||
-                  c.title.contains(basename),
-            );
-            if (target != -1 &&
-                target != controller.currentChapterIndex.value) {
-              controller.goToChapter(target);
-            }
-          } catch (e) {
-            _logger.error('[Reader] onTapUrl error: $e');
+    return HtmlWidget(
+      annotatedHtml,
+      onTapUrl: (url) {
+        try {
+          final uri = Uri.tryParse(url);
+          final path = uri?.path ?? url;
+          final basename =
+              path.split('/').where((s) => s.isNotEmpty).toList().isNotEmpty
+              ? path.split('/').last
+              : path;
+          final target = controller.chapters.indexWhere(
+            (c) =>
+                c.id.endsWith(basename) ||
+                c.id.contains(basename) ||
+                c.title.contains(basename),
+          );
+          if (target != -1 && target != controller.currentChapterIndex.value) {
+            controller.goToChapter(target);
           }
-          return true;
-        },
-        textStyle: _bodyStyle(context, controller.fontSize.value, lineHeight),
-        customStylesBuilder: (element) {
-          final s = AppSemantic.of(context);
-          final tag = element.localName;
-          switch (tag) {
-            case 'p':
-              return {
-                'display': 'block',
-                'line-height': lineHeight.toStringAsFixed(2),
-                'margin-bottom': '16px',
-              };
-            case 'div':
-              return {
-                'display': 'block',
-                'line-height': lineHeight.toStringAsFixed(2),
-                'margin-bottom': '16px',
-              };
-            case 'mark':
-              return _markCss(s, selected: false);
-            case 'mark_selected':
-              return _markCss(s, selected: true);
-          }
-          return null;
-        },
-        customWidgetBuilder: (element) {
-          final s = AppSemantic.of(context);
-          final m = AppTheme.metrics;
-          // 处理选中的搜索结果高亮
-          if (element.localName == 'mark_selected') {
-            return Container(
-              key: _searchTargetKey,
-              decoration: BoxDecoration(
-                color: _markBg(s.warning.color, selected: true),
-                borderRadius: m.radius2,
+        } catch (e) {
+          _logger.error('[Reader] onTapUrl error: $e');
+        }
+        return true;
+      },
+      textStyle: _bodyStyle(context, controller.fontSize.value, lineHeight),
+      customStylesBuilder: (element) {
+        final s = AppSemantic.of(context);
+        final tag = element.localName;
+        switch (tag) {
+          case 'p':
+            return {
+              'display': 'block',
+              'line-height': lineHeight.toStringAsFixed(2),
+              'margin-bottom': '16px',
+            };
+          case 'div':
+            return {
+              'display': 'block',
+              'line-height': lineHeight.toStringAsFixed(2),
+              'margin-bottom': '16px',
+            };
+          case 'mark':
+            return _markCss(s, selected: false);
+          case 'mark_selected':
+            return _markCss(s, selected: true);
+        }
+        return null;
+      },
+      customWidgetBuilder: (element) {
+        final s = AppSemantic.of(context);
+        final m = AppTheme.metrics;
+        // 处理选中的搜索结果高亮
+        if (element.localName == 'mark_selected') {
+          return Container(
+            key: _searchTargetKey,
+            decoration: BoxDecoration(
+              color: _markBg(s.warning.color, selected: true),
+              borderRadius: m.radius2,
+            ),
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace2),
+            child: Text(
+              element.text,
+              style: AppTextStyles.role(
+                context,
+                fontSize: controller.fontSize.value,
+                color: s.warning.onContainer,
+                weight: FontWeight.bold,
               ),
-              padding: EdgeInsets.symmetric(horizontal: m.kSpace2),
-              child: Text(
-                element.text,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: controller.fontSize.value,
-                  color: s.warning.onContainer,
-                  weight: FontWeight.bold,
-                ),
-              ),
-            );
+            ),
+          );
+        }
+        // 优化图片渲染（epub常见场景）
+        if (element.localName == 'img') {
+          final src = element.attributes['src'];
+          if (src != null && src.startsWith('data:image')) {
+            // 对于内嵌的base64图片，直接渲染
+            return null; // 让默认处理器处理
           }
-          // 优化图片渲染（epub常见场景）
-          if (element.localName == 'img') {
-            final src = element.attributes['src'];
-            if (src != null && src.startsWith('data:image')) {
-              // 对于内嵌的base64图片，直接渲染
-              return null; // 让默认处理器处理
-            }
-          }
-          return null;
-        },
-        renderMode: RenderMode.column,
-        enableCaching: true,
-      ),
+        }
+        return null;
+      },
+      renderMode: RenderMode.column,
+      enableCaching: true,
     );
   }
 
@@ -1446,14 +1678,59 @@ class _ReaderContentState extends State<ReaderContent> {
           controller,
           context,
           lineHeight,
+          _chunkVisibleOffsets[chunkIndex],
         );
       }
     }
 
     // 否则使用普通的可选择文本
-    return SelectableText(
+    return _buildSelectableText(
       textChunk,
-      style: _bodyStyle(context, controller.fontSize.value, lineHeight),
+      context,
+      baseOffset: _chunkVisibleOffsets[chunkIndex],
+    );
+  }
+
+  Widget _buildAnnotatedRichText(
+    List<TextSpan> spans,
+    String source, {
+    required int baseOffset,
+  }) {
+    final end = baseOffset + source.length;
+    final annotations = _currentAnnotations()
+        .where(
+          (annotation) => annotation.start < end && annotation.end > baseOffset,
+        )
+        .map(
+          (annotation) => annotation.copyWith(
+            start: (annotation.start - baseOffset)
+                .clamp(0, source.length)
+                .toInt(),
+            end: (annotation.end - baseOffset).clamp(0, source.length).toInt(),
+          ),
+        )
+        .toList();
+    return SelectableText.rich(
+      TextSpan(
+        children: decorateReaderTextSpans(
+          spans,
+          baseOffset: 0,
+          annotations: annotations,
+        ),
+      ),
+      textAlign: TextAlign.justify,
+      onSelectionChanged: widget.annotationController == null
+          ? null
+          : (selection, _) => _updateSelection(
+              _selectionFromText(
+                selection,
+                source: source,
+                baseOffset: baseOffset,
+              ),
+            ),
+      contextMenuBuilder: widget.annotationController == null
+          ? null
+          : _textContextMenu,
     );
   }
 
@@ -1465,6 +1742,7 @@ class _ReaderContentState extends State<ReaderContent> {
     NovelReaderViewModel controller,
     BuildContext context,
     double lineHeight,
+    int annotationBaseOffset,
   ) {
     final spans = <TextSpan>[];
     int lastEnd = 0;
@@ -1554,9 +1832,10 @@ class _ReaderContentState extends State<ReaderContent> {
       );
     }
 
-    return SelectableText.rich(
-      TextSpan(children: spans),
-      textAlign: TextAlign.justify,
+    return _buildAnnotatedRichText(
+      spans,
+      chunkContent,
+      baseOffset: annotationBaseOffset,
     );
   }
 
@@ -1651,14 +1930,7 @@ class _ReaderContentState extends State<ReaderContent> {
         .toList();
 
     if (chapterMatches.isEmpty) {
-      return SelectableText(
-        content,
-        style: _bodyStyle(
-          context,
-          controller.fontSize.value,
-          controller.lineHeight.value,
-        ),
-      );
+      return _buildSelectableText(content, context);
     }
 
     // 构建高亮文本片段
@@ -1804,10 +2076,7 @@ class _ReaderContentState extends State<ReaderContent> {
     _logger.info(
       '[Reader] built spans count=${spans.length} lastEnd=$lastEnd contentLength=${content.length} currentSelectedInChapter=$currentSelectedInChapter',
     );
-    return SelectableText.rich(
-      TextSpan(children: spans),
-      textAlign: TextAlign.justify,
-    );
+    return _buildAnnotatedRichText(spans, content, baseOffset: 0);
   }
 
   // 对HTML内容做关键词高亮（插入<mark>标签）

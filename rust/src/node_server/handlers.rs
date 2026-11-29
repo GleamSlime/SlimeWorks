@@ -1045,6 +1045,40 @@ pub async fn dispatch_action(
             Ok(json!(snapshot))
         }
 
+        // ── 小说正文批注（与本机 FFI 共用持久化实现）────────────────────────
+        "list_novel_annotations" => {
+            let novel_id = params["novel_id"].as_str().unwrap_or("").to_string();
+            require_id(&novel_id, "小说")?;
+            let raw = novel_api::list_novel_annotations(novel_id)
+                .map_err(|error| format!("列出小说批注失败: {}", error))?;
+            let annotations = serde_json::from_str::<Value>(&raw)
+                .map_err(|error| format!("解析小说批注结果失败: {}", error))?;
+            // 节点 data 直接是数组，不能把 FFI 的 JSON 字符串再包一层。
+            Ok(json!(annotations))
+        }
+
+        "upsert_novel_annotation" => {
+            let annotation_json = params["annotation_json"]
+                .as_str()
+                .ok_or_else(|| "保存小说批注失败: annotation_json 必须是字符串".to_string())?;
+            let raw = novel_api::upsert_novel_annotation(annotation_json.to_string())
+                .map_err(|error| format!("保存小说批注失败: {}", error))?;
+            let annotation = serde_json::from_str::<Value>(&raw)
+                .map_err(|error| format!("解析小说批注结果失败: {}", error))?;
+            Ok(json!(annotation))
+        }
+
+        "delete_novel_annotation" => {
+            let annotation_id = params["annotation_id"].as_str().unwrap_or("").to_string();
+            require_id(&annotation_id, "批注")?;
+            require_changed(
+                novel_api::delete_novel_annotation(annotation_id.clone()),
+                "删除小说批注",
+                format!("批注不存在 {}", annotation_id),
+            )?;
+            Ok(json!({"ok": true}))
+        }
+
         // ── 小说文件夹（本机 FFI 的小说库文件夹能力在无头模式下的镜像）──────
         // 客户端在远程模式下把文件夹操作分流到这里；合成 id
         // `remote-folder:<nodeId>:<rawFolderId>` 的 rawId 就是这里的 folder_id。
