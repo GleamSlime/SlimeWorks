@@ -51,7 +51,6 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
   late TextEditingController _editController;
   late FocusNode _editFocusNode;
 
-
   /// 九宫格单格封面：支持本地文件 / data URI / 远程按需 URL 三种来源。
   ///
   /// 存在性过滤已在 VM 的派生缓存层完成（后台批量检查），这里不再 existsSync；
@@ -147,13 +146,17 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
         GlassMenuItem<void>(
           label: '重命名',
           icon: StrokeIcons.driveFileRenameOutline,
-          onTap: () => WidgetsBinding.instance.addPostFrameCallback((_) => _showRenameDialog(ctx)),
+          onTap: () => WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _showRenameDialog(ctx),
+          ),
         ),
         GlassMenuItem<void>(
           label: '删除文件夹',
           icon: StrokeIcons.deleteOutline,
           destructive: true,
-          onTap: () => WidgetsBinding.instance.addPostFrameCallback((_) => _confirmDelete(ctx)),
+          onTap: () => WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _confirmDelete(ctx),
+          ),
         ),
       ],
     );
@@ -168,11 +171,17 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
         content: AppTextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '请输入文件夹名称', border: OutlineInputBorder()),
+          decoration: const InputDecoration(
+            hintText: '请输入文件夹名称',
+            border: OutlineInputBorder(),
+          ),
           onSubmitted: (_) => _doRename(dlgCtx, controller.text.trim()),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dlgCtx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(dlgCtx),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => _doRename(dlgCtx, controller.text.trim()),
             child: const Text('确定'),
@@ -195,7 +204,10 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
         title: const Text('删除文件夹'),
         content: const Text('是否同时删除文件夹内的所有书籍？删除后不可恢复。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dlgCtx), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(dlgCtx),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () {
               Navigator.pop(dlgCtx);
@@ -224,7 +236,9 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     final accent = s.accent;
     // 拖放目标/文件夹身份统一走 info 这一族，和拖拽浮影、幽灵占位同色
     final dropTint = s.info.color;
-    final folderBookCount = widget.viewModel.getFolderNovelCount(widget.folder.id);
+    final folderBookCount = widget.viewModel.getFolderNovelCount(
+      widget.folder.id,
+    );
 
     return GestureDetector(
       onTap: widget.isSelecting || _isEditing ? null : widget.onTap,
@@ -242,9 +256,15 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
           shape: RoundedRectangleBorder(
             borderRadius: appMetrics.radius8,
             side: widget.isSelected
-                ? BorderSide(color: accent, width: AppTheme.metrics.strokeRegular)
+                ? BorderSide(
+                    color: accent,
+                    width: AppTheme.metrics.strokeRegular,
+                  )
                 : widget.isBookHover
-                ? BorderSide(color: dropTint, width: AppTheme.metrics.strokeRegular)
+                ? BorderSide(
+                    color: dropTint,
+                    width: AppTheme.metrics.strokeRegular,
+                  )
                 : BorderSide.none,
           ),
           child: Stack(
@@ -267,7 +287,9 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                   // 存在性/派生缓存变更通知：后台批量检查完成后重建本格
                   //（coverCheckEpoch 只在 Obx 内读，勿在 initState 里读 .value）
                   widget.viewModel.coverCheckEpoch.value;
-                  final coverPaths = widget.viewModel.getFolderCovers(widget.folder.id);
+                  final coverPaths = widget.viewModel.getFolderCovers(
+                    widget.folder.id,
+                  );
                   final prefs = getIt.isRegistered<MediaPrefsService>()
                       ? getIt<MediaPrefsService>()
                       : null;
@@ -285,13 +307,20 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                                 children: List.generate(3, (col) {
                                   final idx = col;
                                   if (idx < coverPaths.length) {
-                                    final cell = _buildGridCellCover(coverPaths[idx]);
-                                    if (cell != null) return Expanded(child: cell);
+                                    final cell = _buildGridCellCover(
+                                      coverPaths[idx],
+                                    );
+                                    if (cell != null) {
+                                      return Expanded(child: cell);
+                                    }
                                   }
                                   return Expanded(
                                     child: Container(
                                       // 空位格用封面 chrome 的白洗在强调底上做混合
-                                      color: Color.alphaBlend(s.onMedia.withAlpha(200), accent),
+                                      color: Color.alphaBlend(
+                                        s.onMedia.withAlpha(200),
+                                        accent,
+                                      ),
                                     ),
                                   );
                                 }),
@@ -302,13 +331,20 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                                 children: List.generate(3, (col) {
                                   final idx = 3 + col;
                                   if (idx < coverPaths.length) {
-                                    final cell = _buildGridCellCover(coverPaths[idx]);
-                                    if (cell != null) return Expanded(child: cell);
+                                    final cell = _buildGridCellCover(
+                                      coverPaths[idx],
+                                    );
+                                    if (cell != null) {
+                                      return Expanded(child: cell);
+                                    }
                                   }
                                   return Expanded(
                                     child: Container(
                                       // 空位格用封面 chrome 的白洗在强调底上做混合
-                                      color: Color.alphaBlend(s.onMedia.withAlpha(200), accent),
+                                      color: Color.alphaBlend(
+                                        s.onMedia.withAlpha(200),
+                                        accent,
+                                      ),
                                     ),
                                   );
                                 }),
@@ -322,7 +358,10 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               // 走 scrim 的色底，两个 alpha 只是这条渐变的起收
-                              colors: [s.scrim.withAlpha(100), s.scrim.withAlpha(180)],
+                              colors: [
+                                s.scrim.withAlpha(100),
+                                s.scrim.withAlpha(180),
+                              ],
                             ),
                           ),
                         ),
@@ -350,17 +389,23 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                           children: [
                             grid,
                             BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                              filter: ImageFilter.blur(
+                                sigmaX: blurSigma,
+                                sigmaY: blurSigma,
+                              ),
                               child: Container(color: Colors.transparent),
                             ),
                             Center(
                               child: Container(
-                                padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
+                                padding: EdgeInsets.all(
+                                  AppTheme.metrics.kSpace6,
+                                ),
                                 decoration: BoxDecoration(
                                   color: s.scrim.withAlpha(120),
                                   borderRadius: AppTheme.metrics.radius999,
                                 ),
-                                child: DrawIcon(StrokeIcons.lockOutline,
+                                child: DrawIcon(
+                                  StrokeIcons.lockOutline,
                                   size: AppTheme.metrics.iconSize16,
                                   // 锁徽标压在封面 blur 上的深色圆底里，白档不随主题反转
                                   color: s.onMediaSecondary,
@@ -380,91 +425,111 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
 
               // 文件夹内容（图标+名称），使用Column居中
               Positioned.fill(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // 文件夹图标
-                    DrawIcon(StrokeIcons.folder,
-                      size: scaleW(56),
-                      // 常态白压在封面九宫格上，属媒体 chrome；悬停态仍走主题 info
-                      color: widget.isBookHover
-                          ? dropTint.withAlpha(220)
-                          : s.onMedia.withAlpha(220),
-                    ),
-                    SizedBox(height: appMetrics.kSpace8),
-                    // 文件夹名称 / 拖放提示
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: appMetrics.kSpace8),
-                      child: _isEditing
-                          ? AppTextField(
-                              controller: _editController,
-                              focusNode: _editFocusNode,
-                              textAlign: TextAlign.center,
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: appMetrics.fontSize11,
-                                weight: FontWeight.w600,
-                                // 底恒白，字就必须恒深：吃主题字色会在暗档变成白字白底
-                                color: s.onMediaInk,
-                              ),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                filled: true,
-                                // 就地改名框恒为白底（压在封面上），不随主题反转
-                                fillColor: s.onMedia,
-                                border: OutlineInputBorder(
-                                  borderRadius: appMetrics.radius4,
-                                  borderSide: BorderSide.none,
-                                ),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: appMetrics.kSpace4,
-                                  vertical: appMetrics.kSpace4,
-                                ),
-                              ),
-                              onSubmitted: (_) => _saveRename(),
-                            )
-                          : GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: widget.isSelecting || widget.isBookHover
-                                  ? null
-                                  : () {}, // 空handler阻止事件冒泡到外层
-                              onDoubleTap: widget.isSelecting || widget.isBookHover
-                                  ? null
-                                  : _startEditing,
-                              child: Text(
-                                widget.isBookHover ? '放入此文件夹' : widget.folder.name,
+                child: Obx(() {
+                  // 存在性/派生缓存变更通知：后台批量检查完成后重建本格
+                  //（coverCheckEpoch 只在 Obx 内读，勿在 initState 里读 .value）
+                  widget.viewModel.coverCheckEpoch.value;
+                  final hasCover =
+                      !widget.isBookHover &&
+                      widget.viewModel
+                          .getFolderCovers(widget.folder.id)
+                          .isNotEmpty;
+                  final foreground = widget.isBookHover
+                      ? s.info.onContainer
+                      : hasCover
+                      ? s.onMedia
+                      : s.textPrimary;
+                  final secondaryForeground = widget.isBookHover
+                      ? s.info.onContainer
+                      : hasCover
+                      ? s.onMediaSecondary
+                      : s.textSecondary;
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      // 文件夹图标：封面九宫格压在深色 scrim 上，无封面时跟随主题前景
+                      DrawIcon(
+                        StrokeIcons.folder,
+                        size: scaleW(56),
+                        color: foreground.withAlpha(220),
+                      ),
+                      SizedBox(height: appMetrics.kSpace8),
+                      // 文件夹名称 / 拖放提示
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: appMetrics.kSpace8,
+                        ),
+                        child: _isEditing
+                            ? AppTextField(
+                                controller: _editController,
+                                focusNode: _editFocusNode,
+                                textAlign: TextAlign.center,
                                 style: AppTextStyles.role(
                                   context,
                                   fontSize: appMetrics.fontSize11,
                                   weight: FontWeight.w600,
-                                  // 悬停提示走主题 info，常态名压在封面上走恒白 chrome
-                                  color: widget.isBookHover ? dropTint : s.onMedia,
+                                  // 底恒白，字就必须恒深：吃主题字色会在暗档变成白字白底
+                                  color: s.onMediaInk,
                                 ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: true,
+                                  // 就地改名框恒为白底（压在封面上），不随主题反转
+                                  fillColor: s.onMedia,
+                                  border: OutlineInputBorder(
+                                    borderRadius: appMetrics.radius4,
+                                    borderSide: BorderSide.none,
+                                  ),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: appMetrics.kSpace4,
+                                    vertical: appMetrics.kSpace4,
+                                  ),
+                                ),
+                                onSubmitted: (_) => _saveRename(),
+                              )
+                            : GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: widget.isSelecting || widget.isBookHover
+                                    ? null
+                                    : () {}, // 空handler阻止事件冒泡到外层
+                                onDoubleTap:
+                                    widget.isSelecting || widget.isBookHover
+                                    ? null
+                                    : _startEditing,
+                                child: Text(
+                                  widget.isBookHover
+                                      ? '放入此文件夹'
+                                      : widget.folder.name,
+                                  style: AppTextStyles.role(
+                                    context,
+                                    fontSize: appMetrics.fontSize11,
+                                    weight: FontWeight.w600,
+                                    color: foreground,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                ),
                               ),
-                            ),
-                    ),
-                    if (!_isEditing && !widget.isBookHover) ...[
-                      SizedBox(height: appMetrics.kSpace4),
-                      Text(
-                        '$folderBookCount 本',
-                        style: AppTextStyles.role(
-                          context,
-                          fontSize: appMetrics.fontSize9,
-                          color: s.onMedia.withAlpha(220),
-                        ),
                       ),
+                      if (!_isEditing && !widget.isBookHover) ...[
+                        SizedBox(height: appMetrics.kSpace4),
+                        Text(
+                          '$folderBookCount 本',
+                          style: AppTextStyles.role(
+                            context,
+                            fontSize: appMetrics.fontSize9,
+                            color: secondaryForeground.withAlpha(220),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
+                  );
+                }),
               ),
 
               // Hover 右上角操作按钮（非选择模式）
-              if (_hovering &&
-                  !widget.isSelecting &&
-                  !widget.isBookHover)
+              if (_hovering && !widget.isSelecting && !widget.isBookHover)
                 Positioned(
                   top: appMetrics.kSpace4,
                   right: appMetrics.kSpace4,
@@ -478,7 +543,8 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                         color: s.scrim.withAlpha(60),
                         shape: BoxShape.circle,
                       ),
-                      child: DrawIcon(StrokeIcons.moreVert,
+                      child: DrawIcon(
+                        StrokeIcons.moreVert,
                         // 圆盒是宽度族固定尺寸，符号也跟着走宽度族，否则字号滑杆一拉就顶出去
                         size: scaleW(13),
                         // 按钮底是封面之上的深色磨砂圈，图标走恒白 chrome
@@ -497,21 +563,32 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                     width: scaleW(22),
                     height: scaleW(22),
                     decoration: BoxDecoration(
-                      color: widget.isSelected ? s.accentSolid : s.scrim.withAlpha(60),
+                      color: widget.isSelected
+                          ? s.accentSolid
+                          : s.scrim.withAlpha(60),
                       shape: BoxShape.circle,
                       // 选中环压在封面 art 上，白环不随主题反转
-                      border: Border.all(color: s.onMedia, width: AppTheme.metrics.strokeRegular),
+                      border: Border.all(
+                        color: s.onMedia,
+                        width: AppTheme.metrics.strokeRegular,
+                      ),
                     ),
                     child: widget.isSelected
                         // 勾压在强调底上，明暗两档要跟着反相
-                        ? DrawIcon(StrokeIcons.check, size: scaleW(13), color: s.accentOn)
+                        ? DrawIcon(
+                            StrokeIcons.check,
+                            size: scaleW(13),
+                            color: s.accentOn,
+                          )
                         : null,
                   ),
                 ),
 
               // Hover 遮罩（封面图上的白色水洗提亮，不随主题反转）
               if (_hovering && !widget.isSelecting && !widget.isBookHover)
-                Container(decoration: BoxDecoration(color: s.onMedia.withAlpha(10))),
+                Container(
+                  decoration: BoxDecoration(color: s.onMedia.withAlpha(10)),
+                ),
 
               // 拖放入文件夹时的半透明高亮遮罩
               if (widget.isBookHover)

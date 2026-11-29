@@ -662,57 +662,100 @@ void main() {
   });
 
   group('桌面阅读交互', () {
-    testWidgets('滚轮即时翻页，小滚动累积且横向触控板同样有效', (tester) async {
+    ScrollableState desktopScroll(WidgetTester tester) =>
+        tester.state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(SingleChildScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+
+    testWidgets('滚轮连续滚动，小增量不瞬移且横向触控板同样有效', (tester) async {
       await _mountReader(tester, size: _desktopSize);
-      expect(_currentPage(tester), 1);
+      final scroll = desktopScroll(tester);
+      expect(scroll.position.pixels, 0);
+      expect(
+        find.byKey(const ValueKey<String>('remote-reader-pages')),
+        findsNothing,
+      );
 
       await _readerWheel(tester, const Offset(0, 20));
-      expect(_currentPage(tester), 1);
+      final smallOffset = scroll.position.pixels;
+      expect(smallOffset, greaterThan(0));
+      expect(smallOffset, lessThan(40));
       await _readerWheel(tester, const Offset(0, 50));
-      expect(_currentPage(tester), 2);
+      expect(scroll.position.pixels, greaterThan(smallOffset));
+      final forwardOffset = scroll.position.pixels;
 
-      await tester.pump(const Duration(milliseconds: 300));
       await _readerWheel(
         tester,
         const Offset(-80, 0),
         kind: PointerDeviceKind.trackpad,
       );
-      expect(_currentPage(tester), 3);
+      expect(scroll.position.pixels, greaterThan(forwardOffset));
+      final trackpadOffset = scroll.position.pixels;
 
-      await tester.pump(const Duration(milliseconds: 300));
       await _readerWheel(tester, const Offset(0, -80));
-      expect(_currentPage(tester), 2);
+      expect(scroll.position.pixels, lessThan(trackpadOffset));
+      expect(
+        find.byKey(const ValueKey<String>('remote-reader-pages')),
+        findsNothing,
+      );
     });
 
-    testWidgets('键盘翻页与 Home End 可用，章节边界继续导航', (tester) async {
+    testWidgets('键盘平滑翻页，Home End 与章节边界继续导航', (tester) async {
       final service = await _mountReader(tester, size: _desktopSize);
-      final pages = _totalPages(tester);
+      final scroll = desktopScroll(tester);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final animatedOffset = scroll.position.pixels;
+      expect(animatedOffset, greaterThan(0));
+      expect(
+        animatedOffset,
+        lessThan(scroll.position.viewportDimension * 0.88),
+      );
       await tester.pumpAndSettle();
-      expect(_currentPage(tester), 2);
+      final pageOffset = scroll.position.pixels;
+      expect(pageOffset, greaterThan(animatedOffset));
+
       await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
       await tester.pumpAndSettle();
-      expect(_currentPage(tester), 3);
+      expect(scroll.position.pixels, greaterThan(pageOffset));
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
-      expect(_currentPage(tester), 2);
+      expect(scroll.position.pixels, lessThan(scroll.position.maxScrollExtent));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
       await tester.pumpAndSettle();
-      expect(_currentPage(tester), 1);
+      expect(scroll.position.pixels, 0);
       await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(scroll.position.pixels, greaterThan(0));
       await tester.pumpAndSettle();
-      expect(_currentPage(tester), pages);
+      expect(
+        scroll.position.pixels,
+        closeTo(scroll.position.maxScrollExtent, 1),
+      );
 
+      expect(service.chapterRequests, <int>[0, 1]);
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final endOffset = scroll.position.pixels;
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(service.chapterRequests.last, 1);
-      expect(_currentPage(tester), 1);
+      expect(service.chapterRequests, <int>[0, 1]);
+      expect(scroll.position.pixels, endOffset);
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
-      expect(service.chapterRequests.last, 0);
-      expect(_currentPage(tester), pages);
+      expect(service.chapterRequests, <int>[0, 1]);
+      expect(scroll.position.pixels, 0);
     });
 
     testWidgets('Ctrl+滚轮与加减号调整字号', (tester) async {
@@ -759,7 +802,7 @@ void main() {
 
     testWidgets('桌面点击不隐藏工具栏，鼠标横拖不翻页', (tester) async {
       await _mountReader(tester, size: _desktopSize);
-      final page = _currentPage(tester);
+      final scroll = desktopScroll(tester);
       expect(find.byType(AnimatedSlide), findsNothing);
       expect(find.byTooltip('搜索'), findsOneWidget);
 
@@ -767,11 +810,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AnimatedSlide), findsNothing);
       expect(find.byTooltip('搜索'), findsOneWidget);
-      expect(_currentPage(tester), page);
+      expect(scroll.position.pixels, 0);
 
       await tester.drag(_readerGestures, const Offset(-220, 0));
       await tester.pumpAndSettle();
-      expect(_currentPage(tester), page);
+      expect(scroll.position.pixels, 0);
     });
 
     testWidgets('桌面正文限制为 820 宽并在阅读区居中', (tester) async {
@@ -781,7 +824,7 @@ void main() {
       expect(tester.getTopLeft(text).dx, closeTo(310, 1));
     });
 
-    testWidgets('含图片章节使用自然滚动，滚轮与 End 不误切下一章', (tester) async {
+    testWidgets('含图片章节自然滚动，End 触底后保位追加下一章', (tester) async {
       const pixel =
           'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
       final html =
@@ -805,12 +848,125 @@ void main() {
       expect(scrollable.position.pixels, greaterThan(0));
       expect(service.chapterRequests, <int>[0]);
 
+      final targetBeforeAppend = scrollable.position.maxScrollExtent;
       await tester.sendKeyEvent(LogicalKeyboardKey.end);
       await tester.pumpAndSettle();
+      expect(scrollable.position.pixels, closeTo(targetBeforeAppend, 1));
+      expect(service.chapterRequests, <int>[0, 1]);
+      expect(find.text('第二章'), findsOneWidget);
+    });
+
+    testWidgets('触底追加下一章且保留正文与滚动锚点，末章不重复请求', (tester) async {
+      final service = await _mountReader(tester, size: _desktopSize);
+      final pending = Completer<String>();
+      service.chapterOverrides[1] = pending;
+      final scroll = desktopScroll(tester);
+      final firstText = find.byType(SelectableText).first;
+      final anchorBefore =
+          tester.getTopLeft(firstText).dy + scroll.position.pixels;
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
+      expect(service.chapterRequests, <int>[0, 1]);
+      expect(find.text('第二章'), findsNothing);
+      scroll.position.notifyListeners();
+      await tester.pump();
+      scroll.position.notifyListeners();
+      await tester.pump();
+      expect(service.chapterRequests, <int>[0, 1]);
+
+      pending.complete('第二章追加正文，前一章仍然保留。');
+      await tester.pumpAndSettle();
+      expect(find.text('第二章'), findsOneWidget);
+      expect(find.text('第二章追加正文，前一章仍然保留。'), findsOneWidget);
+      expect(service.chapterRequests, <int>[0, 1]);
+      final anchorAfter =
+          tester.getTopLeft(firstText).dy + scroll.position.pixels;
+      expect(anchorAfter, closeTo(anchorBefore, 0.1));
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(service.chapterRequests, <int>[0, 1]);
+    });
+
+    testWidgets('下一章加载失败保留正文并可重试', (tester) async {
+      final service = await _mountReader(tester, size: _desktopSize);
+      service.chapterFailures[1] = 1;
+      final scroll = desktopScroll(tester);
+      scroll.position.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      expect(service.chapterRequests, <int>[0, 1]);
+      expect(find.textContaining('加载下一章失败'), findsOneWidget);
+      expect(find.byType(SelectableText), findsOneWidget);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(service.chapterRequests, <int>[0, 1, 1]);
+      expect(find.text('第二章'), findsOneWidget);
+      expect(find.textContaining('加载下一章失败'), findsNothing);
+    });
+
+    testWidgets('桌面窗口重排保留章内位置，布局切换不丢当前正文', (tester) async {
+      final service = await _mountReader(tester, size: _desktopSize);
+      final scroll = desktopScroll(tester);
+      scroll.position.jumpTo(scroll.position.maxScrollExtent * 0.45);
+      await tester.pumpAndSettle();
+      final fractionBefore =
+          scroll.position.pixels / scroll.position.maxScrollExtent;
+
+      tester.view.physicalSize = const Size(1200, 900);
+      await tester.pumpAndSettle();
+      expect(find.byType(SingleChildScrollView), findsOneWidget);
       expect(
-        scrollable.position.pixels,
-        closeTo(scrollable.position.maxScrollExtent, 1),
+        scroll.position.pixels / scroll.position.maxScrollExtent,
+        closeTo(fractionBefore, 0.03),
       );
+
+      tester.view.physicalSize = _phoneSize;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('remote-reader-pages')),
+        findsOneWidget,
+      );
+      tester.view.physicalSize = _desktopSize;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('remote-reader-pages')),
+        findsNothing,
+      );
+      expect(find.byType(SelectableText), findsOneWidget);
+      expect(scroll.position.pixels, greaterThan(0));
+      expect(service.chapterRequests, <int>[0]);
+    });
+
+    testWidgets('移动端切到第二章后放大窗口继续显示当前章', (tester) async {
+      final service = await _mountReader(tester);
+      for (var i = 0; i < 80 && service.chapterRequests.length < 2; i++) {
+        await _tapReader(tester, _phoneSize.width * 0.9);
+      }
+      expect(service.chapterRequests, <int>[0, 1]);
+
+      tester.view.physicalSize = _desktopSize;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('remote-reader-pages')),
+        findsNothing,
+      );
+      expect(find.text('第二章'), findsWidgets);
+      expect(find.text('第二章正文很短。'), findsOneWidget);
+      expect(desktopScroll(tester).position.hasContentDimensions, isTrue);
+      expect(service.chapterRequests, <int>[0, 1]);
+      await unmountPage(tester);
+    });
+
+    testWidgets('恢复章内进度时不误触发续章请求', (tester) async {
+      final service = await _mountReader(
+        tester,
+        progress: 0.45,
+        size: _desktopSize,
+      );
+      await tester.pumpAndSettle();
+      final scroll = desktopScroll(tester);
+      expect(scroll.position.pixels, greaterThan(0));
+      expect(scroll.position.pixels, lessThan(scroll.position.maxScrollExtent));
       expect(service.chapterRequests, <int>[0]);
     });
   });
@@ -836,6 +992,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
       <String, Completer<List<Map<String, dynamic>>>>{};
   final Map<int, Completer<String>> chapterOverrides =
       <int, Completer<String>>{};
+  final Map<int, int> chapterFailures = <int, int>{};
 
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovelContent({
@@ -857,6 +1014,11 @@ class _StubNodeSettingsService extends NodeSettingsService {
     chapterRequests.add(chapterIndex);
     final pending = chapterOverrides[chapterIndex];
     if (pending != null) return pending.future;
+    final failures = chapterFailures[chapterIndex] ?? 0;
+    if (failures > 0) {
+      chapterFailures[chapterIndex] = failures - 1;
+      throw StateError('合成网络故障');
+    }
     return chapterIndex == 0 ? firstChapter : secondChapter;
   }
 
