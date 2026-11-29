@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
@@ -59,6 +60,24 @@ NovelMetadata _book() => NovelMetadata(
   isFavorite: false,
   tags: const [],
 );
+
+Future<void> _selectWithKeyboard(
+  WidgetTester tester,
+  EditableTextState editable,
+  int start,
+  int length,
+) async {
+  editable.widget.controller.selection = TextSelection.collapsed(offset: start);
+  await tester.pump();
+  editable.widget.focusNode.requestFocus();
+  await tester.pump();
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+  for (var i = 0; i < length; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+  }
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+  await tester.pump();
+}
 
 NovelAnnotation _annotation({
   String id = 'a1',
@@ -245,31 +264,241 @@ void main() {
     await tester.pumpAndSettle();
 
     final selectable = find.byType(SelectableText);
-    final selectableWidget = tester.widget<SelectableText>(selectable);
-    selectableWidget.onSelectionChanged!(
-      const TextSelection(baseOffset: 6, extentOffset: 11),
-      SelectionChangedCause.longPress,
-    );
     final editable = tester.state<EditableTextState>(
       find.descendant(of: selectable, matching: find.byType(EditableText)),
     );
-    final menu = selectableWidget.contextMenuBuilder!(
-      tester.element(selectable),
-      editable,
-    );
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
 
-    await pumpAppPage(
-      tester,
-      Scaffold(body: menu),
-      size: const Size(390, 844),
-      designSize: const Size(390, 844),
-    );
+    expect(find.text('书签'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();
 
     expect(repository.items, hasLength(1));
     expect(repository.items.values.single.kind, NovelAnnotationKind.bookmark);
     expect(repository.items.values.single.quote, 'world');
+    expect(controller.pendingSelection, isNull);
+    expect(editable.textEditingValue.selection.isCollapsed, isTrue);
+    expect(find.text('书签'), findsNothing);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('选区折叠后自动气泡立即消失', (tester) async {
+    final controller = NovelAnnotationController(
+      repository: _MemoryAnnotationRepository(),
+      novelId: 'novel-annotation-test',
+    );
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value = 'Hello world!';
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, annotationController: controller),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 0, 5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('书签'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(controller.pendingSelection, isNull);
+    expect(find.text('书签'), findsNothing);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('气泡五色圆点选择后创建对应划线', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final controller = NovelAnnotationController(
+      repository: repository,
+      novelId: 'novel-annotation-test',
+    );
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value = 'Hello world!';
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, annotationController: controller),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('划线颜色').at(2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('划线'));
+    await tester.pumpAndSettle();
+    expect(repository.items.values.single.color, 0xFF478CF0);
+    expect(repository.items.values.single.quote, 'world');
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('已有划线显示删除动作并可在气泡中移除', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final controller = NovelAnnotationController(
+      repository: repository,
+      novelId: 'novel-annotation-test',
+    );
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value = 'Hello world!';
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, annotationController: controller),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('划线'));
+    await tester.pumpAndSettle();
+    expect(repository.items, hasLength(1));
+
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('删除划线'), findsOneWidget);
+    await tester.tap(find.text('删除划线'));
+    await tester.pumpAndSettle();
+    expect(repository.items, isEmpty);
+    expect(find.text('删除划线'), findsNothing);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('气泡想法对话框保存后保留原选区引用', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final controller = NovelAnnotationController(
+      repository: repository,
+      novelId: 'novel-annotation-test',
+    );
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value = 'Hello world!';
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, annotationController: controller),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('写想法'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '记住这段');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repository.items.values.single.kind, NovelAnnotationKind.thought);
+    expect(repository.items.values.single.note, '记住这段');
+    expect(repository.items.values.single.quote, 'world');
+    expect(controller.pendingSelection, isNull);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('气泡复制写入剪贴板并清除选区', (tester) async {
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final controller = NovelAnnotationController(
+      repository: _MemoryAnnotationRepository(),
+      novelId: 'novel-annotation-test',
+    );
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value = 'Hello world!';
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, annotationController: controller),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制'));
+    await tester.pumpAndSettle();
+    expect(copied, 'world');
+    expect(editable.textEditingValue.selection.isCollapsed, isTrue);
+    expect(find.text('复制'), findsNothing);
     await unmountPage(tester);
     vm.onClose();
   });
@@ -298,22 +527,63 @@ void main() {
 
     final region = tester.state<SelectionAreaState>(find.byType(SelectionArea));
     region.selectableRegion.selectAll();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    final menu = region.widget.contextMenuBuilder!(
-      tester.element(find.byType(SelectionArea)),
-      region.selectableRegion,
-    );
-    await pumpAppPage(
-      tester,
-      Scaffold(body: menu),
-      size: const Size(390, 844),
-      designSize: const Size(390, 844),
-    );
+    expect(find.text('书签'), findsOneWidget);
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();
     expect(repository.items.values.single.start, 0);
     expect(repository.items.values.single.end, 12);
     expect(repository.items.values.single.quote, 'Hello world!');
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('超长 TXT 虚拟滚动正文选区同样自动显示气泡', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final controller = NovelAnnotationController(
+      repository: repository,
+      novelId: 'novel-annotation-test',
+    );
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value = List.filled(200010, 'a').join();
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(controller: vm, annotationController: controller),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectionArea), findsOneWidget);
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText).first,
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 6, 5);
+    expect(
+      editable.textEditingValue.selection,
+      const TextSelection(baseOffset: 6, extentOffset: 11),
+    );
+    expect(controller.pendingSelection, isNotNull);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(controller.pendingSelection, isNotNull);
+    expect(find.text('书签'), findsOneWidget);
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    expect(repository.items.values.single.quote, 'aaaaa');
+    expect(repository.items.values.single.start, 6);
+    expect(repository.items.values.single.end, 11);
+    expect(controller.pendingSelection, isNull);
+    expect(find.text('书签'), findsNothing);
     await unmountPage(tester);
     vm.onClose();
   });
