@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -20,6 +21,7 @@ import 'package:slime_works/pages/collection/library/components/library_item.dar
 import 'package:slime_works/pages/collection/library/components/library_folder_breadcrumb.dart';
 import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
+import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -30,7 +32,8 @@ class CollectionLibraryScreen extends BasePage<NovelLibraryViewModel> {
   const CollectionLibraryScreen({super.key});
 
   @override
-  State<CollectionLibraryScreen> createState() => _CollectionLibraryScreenState();
+  State<CollectionLibraryScreen> createState() =>
+      _CollectionLibraryScreenState();
 }
 
 class _CollectionLibraryScreenState
@@ -58,17 +61,33 @@ class _CollectionLibraryScreenState
 
   /// 滚动控制器，用于保存和恢复滚动位置
   late final ScrollController _scrollController;
+  late final TextEditingController _librarySearchController;
+  final FocusNode _librarySearchFocus = FocusNode();
+  final Map<String, GlobalKey> _libraryItemKeys = <String, GlobalKey>{};
+  Worker? _librarySearchWorker;
 
   @override
   void initState() {
     super.initState();
+    _librarySearchController = TextEditingController(
+      text: viewModel.searchQuery.value,
+    );
+    _librarySearchWorker = ever<String>(viewModel.searchQuery, (value) {
+      if (!mounted || _librarySearchController.text == value) return;
+      _librarySearchController.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    });
 
     // 如果有保存的滚动位置，预先加载更多项目以确保能滚动到该位置
     if (viewModel.savedScrollOffset.value > 0) {
       viewModel.displayedItemCount.value = 200; // 预加载足够的项目
     }
 
-    _scrollController = ScrollController(initialScrollOffset: viewModel.savedScrollOffset.value);
+    _scrollController = ScrollController(
+      initialScrollOffset: viewModel.savedScrollOffset.value,
+    );
 
     // 添加滚动监听，接近底部时加载更多
     _scrollController.addListener(_onScroll);
@@ -84,6 +103,84 @@ class _CollectionLibraryScreenState
     if (maxScroll - currentScroll <= threshold && viewModel.canLoadMore) {
       viewModel.loadMoreItems();
     }
+  }
+
+  Widget _buildLibrarySearchToolbar() {
+    return Obx(() {
+      final active = viewModel.isLibrarySearchActive.value;
+      if (!active) {
+        return Tooltip(
+          message: '搜索书籍',
+          child: DesktopHeadToolsButton(
+            icon: DrawIcon(StrokeIcons.search),
+            size: AppTheme.metrics.kSpace40,
+            onTap: () {
+              viewModel.openLibrarySearch();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _librarySearchFocus.requestFocus();
+              });
+            },
+          ),
+        );
+      }
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: AppTheme.metrics.kSpace4,
+        children: [
+          SizedBox(
+            width: scaleW(220),
+            child: AppTextField(
+              controller: _librarySearchController,
+              focusNode: _librarySearchFocus,
+              decoration: const InputDecoration(hintText: '搜索书名'),
+              textInputAction: TextInputAction.search,
+              onChanged: viewModel.setLibrarySearchQuery,
+              onSubmitted: (_) => _submitLibrarySearch(),
+            ),
+          ),
+          Tooltip(
+            message: '清除搜索',
+            child: DesktopHeadToolsButton(
+              icon: DrawIcon(StrokeIcons.close),
+              size: AppTheme.metrics.kSpace40,
+              onTap: viewModel.closeLibrarySearch,
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  void _submitLibrarySearch() {
+    final results = viewModel.librarySearchResults;
+    if (results.isEmpty) return;
+    viewModel.selectLibrarySearchAt(0);
+    _scrollToLibrarySearchSelection();
+  }
+
+  void _scrollToLibrarySearchSelection() {
+    final id = viewModel.selectedLibrarySearchId.value;
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _libraryItemKeys[id]?.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.5,
+        duration: AppMotion.base,
+        curve: AppMotion.decelerate,
+      );
+    });
+  }
+
+  void _navigateLibrarySearch(int index) {
+    viewModel.selectLibrarySearchAt(index);
+    _scrollToLibrarySearchSelection();
+  }
+
+  void _openLibrarySearchResult(NovelMetadata metadata) {
+    unawaited(openLibraryNovel(context, viewModel, metadata));
   }
 
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
@@ -103,6 +200,7 @@ class _CollectionLibraryScreenState
               mainAxisSize: MainAxisSize.min,
               spacing: AppTheme.metrics.kSpace8,
               children: [
+                _buildLibrarySearchToolbar(),
                 DesktopHeadToolsButton(
                   icon: DrawIcon(StrokeIcons.refresh),
                   size: AppTheme.metrics.kSpace40,
@@ -115,13 +213,16 @@ class _CollectionLibraryScreenState
                 ),
                 DesktopHeadToolsButton(
                   icon: DrawIcon(
-                    isFavoritesOnly ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
+                    isFavoritesOnly
+                        ? StrokeIcons.favorite
+                        : StrokeIcons.favoriteBorder,
                     // 收藏是"选中"状态，按口径走强调色而不是 danger 红（见 DESIGN §2.5）。
                     color: isFavoritesOnly ? s.accent : null,
                   ),
                   size: AppTheme.metrics.kSpace40,
                   onTap: () {
-                    viewModel.showFavoritesOnly.value = !viewModel.showFavoritesOnly.value;
+                    viewModel.showFavoritesOnly.value =
+                        !viewModel.showFavoritesOnly.value;
                   },
                 ),
                 Stack(
@@ -129,7 +230,8 @@ class _CollectionLibraryScreenState
                   children: [
                     Builder(
                       builder: (tagBtnCtx) => DesktopHeadToolsButton(
-                        icon: DrawIcon(StrokeIcons.labelOutline,
+                        icon: DrawIcon(
+                          StrokeIcons.labelOutline,
                           color: activeTagCount > 0 ? s.accent : null,
                         ),
                         size: AppTheme.metrics.kSpace40,
@@ -206,11 +308,17 @@ class _CollectionLibraryScreenState
 
     final RenderBox button = btnCtx.findRenderObject()! as RenderBox;
     final RenderBox overlay =
-        Overlay.of(navigatorContext, rootOverlay: true).context.findRenderObject()! as RenderBox;
+        Overlay.of(
+              navigatorContext,
+              rootOverlay: true,
+            ).context.findRenderObject()!
+            as RenderBox;
 
     final Offset overlayTopLeft = overlay.localToGlobal(Offset.zero);
     final Offset buttonTopLeft = button.localToGlobal(Offset.zero);
-    final Offset buttonBottomRight = button.localToGlobal(button.size.bottomRight(Offset.zero));
+    final Offset buttonBottomRight = button.localToGlobal(
+      button.size.bottomRight(Offset.zero),
+    );
 
     final Offset topLeft = buttonTopLeft - overlayTopLeft;
     final Offset bottomRight = buttonBottomRight - overlayTopLeft;
@@ -261,7 +369,9 @@ class _CollectionLibraryScreenState
                           ),
                           if (viewModel.selectedFilterTags.isNotEmpty)
                             TextButton(
-                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
                               onPressed: () {
                                 viewModel.selectedFilterTags.clear();
                                 setMenuState(() {});
@@ -293,7 +403,8 @@ class _CollectionLibraryScreenState
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: allTags.map((tag) {
-                              final isSelected = viewModel.selectedFilterTags.contains(tag);
+                              final isSelected = viewModel.selectedFilterTags
+                                  .contains(tag);
                               final count = tagCounts[tag] ?? 0;
                               return CheckboxListTile(
                                 value: isSelected,
@@ -335,11 +446,17 @@ class _CollectionLibraryScreenState
 
     final RenderBox button = btnCtx.findRenderObject()! as RenderBox;
     final RenderBox overlay =
-        Overlay.of(navigatorContext, rootOverlay: true).context.findRenderObject()! as RenderBox;
+        Overlay.of(
+              navigatorContext,
+              rootOverlay: true,
+            ).context.findRenderObject()!
+            as RenderBox;
 
     final Offset overlayTopLeft = overlay.localToGlobal(Offset.zero);
     final Offset buttonTopLeft = button.localToGlobal(Offset.zero);
-    final Offset buttonBottomRight = button.localToGlobal(button.size.bottomRight(Offset.zero));
+    final Offset buttonBottomRight = button.localToGlobal(
+      button.size.bottomRight(Offset.zero),
+    );
 
     final Offset topLeft = buttonTopLeft - overlayTopLeft;
     final Offset bottomRight = buttonBottomRight - overlayTopLeft;
@@ -395,8 +512,10 @@ class _CollectionLibraryScreenState
                     final field = option['field']!;
                     final label = option['label']!;
                     final isCurrentField = currentField == field;
-                    final isAscendingActive = isCurrentField && currentAscending;
-                    final isDescendingActive = isCurrentField && !currentAscending;
+                    final isAscendingActive =
+                        isCurrentField && currentAscending;
+                    final isDescendingActive =
+                        isCurrentField && !currentAscending;
 
                     return Column(
                       mainAxisSize: MainAxisSize.min,
@@ -404,7 +523,8 @@ class _CollectionLibraryScreenState
                         // 升序选项
                         ListTile(
                           dense: true,
-                          leading: DrawIcon(StrokeIcons.arrowUpward,
+                          leading: DrawIcon(
+                            StrokeIcons.arrowUpward,
                             size: AppTheme.metrics.iconSize18,
                             color: isAscendingActive ? s.accent : null,
                           ),
@@ -413,25 +533,34 @@ class _CollectionLibraryScreenState
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize13,
-                              weight: isAscendingActive ? FontWeight.w600 : FontWeight.normal,
-                              color: isAscendingActive ? s.accent : s.textPrimary,
+                              weight: isAscendingActive
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: isAscendingActive
+                                  ? s.accent
+                                  : s.textPrimary,
                             ),
                           ),
                           trailing: isAscendingActive
-                              ? DrawIcon(StrokeIcons.check,
+                              ? DrawIcon(
+                                  StrokeIcons.check,
                                   size: AppTheme.metrics.iconSize18,
                                   color: s.accent,
                                 )
                               : null,
                           onTap: () {
                             viewModel.setSortOption(field, true);
-                            Navigator.of(navigatorContext, rootNavigator: true).pop();
+                            Navigator.of(
+                              navigatorContext,
+                              rootNavigator: true,
+                            ).pop();
                           },
                         ),
                         // 降序选项
                         ListTile(
                           dense: true,
-                          leading: DrawIcon(StrokeIcons.arrowDownward,
+                          leading: DrawIcon(
+                            StrokeIcons.arrowDownward,
                             size: AppTheme.metrics.iconSize18,
                             color: isDescendingActive ? s.accent : null,
                           ),
@@ -440,22 +569,31 @@ class _CollectionLibraryScreenState
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize13,
-                              weight: isDescendingActive ? FontWeight.w600 : FontWeight.normal,
-                              color: isDescendingActive ? s.accent : s.textPrimary,
+                              weight: isDescendingActive
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: isDescendingActive
+                                  ? s.accent
+                                  : s.textPrimary,
                             ),
                           ),
                           trailing: isDescendingActive
-                              ? DrawIcon(StrokeIcons.check,
+                              ? DrawIcon(
+                                  StrokeIcons.check,
                                   size: AppTheme.metrics.iconSize18,
                                   color: s.accent,
                                 )
                               : null,
                           onTap: () {
                             viewModel.setSortOption(field, false);
-                            Navigator.of(navigatorContext, rootNavigator: true).pop();
+                            Navigator.of(
+                              navigatorContext,
+                              rootNavigator: true,
+                            ).pop();
                           },
                         ),
-                        if (option != sortOptions.last) const Divider(height: 1),
+                        if (option != sortOptions.last)
+                          const Divider(height: 1),
                       ],
                     );
                   }),
@@ -491,7 +629,11 @@ class _CollectionLibraryScreenState
                 children: [
                   Text(
                     '未选择大模型检测时，导入书籍会按关键词自动添加对应标签。',
-                    style: AppTextStyles.role(context, fontSize: m.fontSize12, color: s.textSecondary),
+                    style: AppTextStyles.role(
+                      context,
+                      fontSize: m.fontSize12,
+                      color: s.textSecondary,
+                    ),
                   ),
                   SizedBox(height: AppTheme.metrics.kSpace12),
                   if (rules.isNotEmpty)
@@ -507,7 +649,10 @@ class _CollectionLibraryScreenState
                             dense: true,
                             title: Text('搜索 "$kw" → 添加标签 "$tag"'),
                             trailing: IconButton(
-                              icon: DrawIcon(StrokeIcons.deleteOutline, size: AppTheme.metrics.iconSize18),
+                              icon: DrawIcon(
+                                StrokeIcons.deleteOutline,
+                                size: AppTheme.metrics.iconSize18,
+                              ),
                               onPressed: () async {
                                 await viewModel.removeKeywordRule(i);
                                 setModalState(() {});
@@ -519,7 +664,9 @@ class _CollectionLibraryScreenState
                     )
                   else
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace8),
+                      padding: EdgeInsets.symmetric(
+                        vertical: AppTheme.metrics.kSpace8,
+                      ),
                       child: Text(
                         '暂无规则',
                         style: AppTextStyles.role(
@@ -561,7 +708,9 @@ class _CollectionLibraryScreenState
                           if (kw.isEmpty) return;
                           await viewModel.addKeywordRule(
                             kw,
-                            tagCtrl.text.trim().isEmpty ? kw : tagCtrl.text.trim(),
+                            tagCtrl.text.trim().isEmpty
+                                ? kw
+                                : tagCtrl.text.trim(),
                           );
                           keywordCtrl.clear();
                           tagCtrl.clear();
@@ -577,15 +726,22 @@ class _CollectionLibraryScreenState
               Obx(
                 () => viewModel.isScanning.value
                     ? Padding(
-                        padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: AppTheme.metrics.kSpace12,
+                        ),
                         child: SizedBox(
                           width: AppTheme.metrics.kSpace18,
                           height: AppTheme.metrics.kSpace18,
-                          child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular),
+                          child: CircularProgressIndicator(
+                            strokeWidth: AppTheme.metrics.strokeRegular,
+                          ),
                         ),
                       )
                     : TextButton.icon(
-                        icon: DrawIcon(StrokeIcons.autoAwesome, size: AppTheme.metrics.iconSize16),
+                        icon: DrawIcon(
+                          StrokeIcons.autoAwesome,
+                          size: AppTheme.metrics.iconSize16,
+                        ),
                         label: const Text('应用到所有书籍'),
                         onPressed: () async {
                           final pendingKeyword = keywordCtrl.text.trim();
@@ -611,7 +767,9 @@ class _CollectionLibraryScreenState
                 }
                 final completed = viewModel.keywordApplyCompleted.value;
                 return Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace4),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: AppTheme.metrics.kSpace4,
+                  ),
                   child: Text(
                     '$completed/$total',
                     style: AppTextStyles.role(
@@ -624,7 +782,8 @@ class _CollectionLibraryScreenState
                 );
               }),
               FilledButton(
-                onPressed: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
+                onPressed: () =>
+                    Navigator.of(dlgCtx, rootNavigator: true).pop(),
                 child: const Text('关闭'),
               ),
             ],
@@ -649,7 +808,9 @@ class _CollectionLibraryScreenState
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppSemantic.of(dlgCtx).danger.color),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppSemantic.of(dlgCtx).danger.color,
+            ),
             onPressed: () {
               Navigator.of(dlgCtx, rootNavigator: true).pop();
               viewModel.clearAllNovelsAction();
@@ -711,6 +872,10 @@ class _CollectionLibraryScreenState
       viewModel.savedScrollOffset.value = _scrollController.offset;
     }
     _scrollController.dispose();
+    _librarySearchWorker?.dispose();
+    _librarySearchWorker = null;
+    _librarySearchController.dispose();
+    _librarySearchFocus.dispose();
     super.dispose();
   }
 
@@ -733,10 +898,22 @@ class _CollectionLibraryScreenState
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent) {
             if (event.logicalKey.keyLabel == 'Escape') {
+              if (viewModel.isLibrarySearchActive.value) {
+                viewModel.closeLibrarySearch();
+                return KeyEventResult.handled;
+              }
               if (viewModel.isSelecting.value) {
                 viewModel.exitSelection();
                 return KeyEventResult.handled;
               }
+            } else if (event.logicalKey.keyLabel.toLowerCase() == 'f' &&
+                (HardwareKeyboard.instance.isControlPressed ||
+                    HardwareKeyboard.instance.isMetaPressed)) {
+              viewModel.openLibrarySearch();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _librarySearchFocus.requestFocus();
+              });
+              return KeyEventResult.handled;
             } else if (event.logicalKey.keyLabel == 'A' &&
                 (HardwareKeyboard.instance.isControlPressed ||
                     HardwareKeyboard.instance.isMetaPressed)) {
@@ -746,7 +923,8 @@ class _CollectionLibraryScreenState
               viewModel.toggleSelectAll();
               return KeyEventResult.handled;
             } else if (event.logicalKey.keyLabel == 'Delete') {
-              if (viewModel.isSelecting.value && viewModel.selectedIds.isNotEmpty) {
+              if (viewModel.isSelecting.value &&
+                  viewModel.selectedIds.isNotEmpty) {
                 _showDeleteNotImplemented(context);
                 return KeyEventResult.handled;
               }
@@ -756,7 +934,9 @@ class _CollectionLibraryScreenState
         },
         child: DropTarget(
           onDragDone: (details) {
-            viewModel.addDroppedFiles(details.files.map((f) => f.path).toList());
+            viewModel.addDroppedFiles(
+              details.files.map((f) => f.path).toList(),
+            );
             setState(() => _isExternalDropHovering = false);
           },
           onDragEntered: (_) => setState(() => _isExternalDropHovering = true),
@@ -774,8 +954,16 @@ class _CollectionLibraryScreenState
                 return Column(
                   children: [
                     if (inFolder)
-                      FolderBreadcrumb(folderName: folderName, onBack: viewModel.exitFolder),
+                      FolderBreadcrumb(
+                        folderName: folderName,
+                        onBack: viewModel.exitFolder,
+                      ),
                     LibraryImportProgressBanner(viewModel: viewModel),
+                    if (viewModel.isLibrarySearchActive.value)
+                      LibrarySearchPanel(
+                        viewModel: viewModel,
+                        onOpen: _openLibrarySearchResult,
+                      ),
                     Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: appMetrics.kSpace12,
@@ -799,6 +987,20 @@ class _CollectionLibraryScreenState
                   ],
                 );
               }),
+              Obx(() {
+                if (!viewModel.isLibrarySearchActive.value ||
+                    viewModel.searchQuery.value.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return Positioned(
+                  right: AppTheme.metrics.kSpace16,
+                  bottom: AppTheme.metrics.kSpace16,
+                  child: LibrarySearchNavigator(
+                    viewModel: viewModel,
+                    onNavigate: _navigateLibrarySearch,
+                  ),
+                );
+              }),
               if (_isExternalDropHovering)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -808,7 +1010,8 @@ class _CollectionLibraryScreenState
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            DrawIcon(StrokeIcons.fileDownload,
+                            DrawIcon(
+                              StrokeIcons.fileDownload,
                               size: scaleW(64),
                               color: s.accent,
                             ),
@@ -851,7 +1054,12 @@ class _CollectionLibraryScreenState
       builder: (dlgCtx) => AlertDialog(
         title: const Text('提示'),
         content: const Text('批量删除功能尚未实现，请单独删除书籍或文件夹。'),
-        actions: [FilledButton(onPressed: () => Navigator.pop(dlgCtx), child: const Text('确定'))],
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dlgCtx),
+            child: const Text('确定'),
+          ),
+        ],
       ),
     );
   }
@@ -898,7 +1106,13 @@ class _CollectionLibraryScreenState
           final item = items[itemIndex];
           final isSelected = viewModel.selectedIds.contains(item.id);
 
-          return _buildDraggableItem(context, itemIndex, item, isSelected, isSelecting);
+          return _buildDraggableItem(
+            context,
+            itemIndex,
+            item,
+            isSelected,
+            isSelecting,
+          );
         }, childCount: totalCount),
       );
 
@@ -953,15 +1167,44 @@ class _CollectionLibraryScreenState
     bool isSelected,
     bool isSelecting,
   ) {
+    final key = _libraryItemKeys.putIfAbsent(item.id, () => GlobalKey());
+    return KeyedSubtree(
+      key: key,
+      child: _buildDraggableItemContent(
+        ctx,
+        itemIndex,
+        item,
+        isSelected,
+        isSelecting,
+      ),
+    );
+  }
+
+  Widget _buildDraggableItemContent(
+    BuildContext ctx,
+    int itemIndex,
+    LibraryItem item,
+    bool isSelected,
+    bool isSelecting,
+  ) {
     Widget buildCard({bool isBookHover = false, bool isReorderTarget = false}) {
       // 只在需要时才应用边框装饰，避免不必要的 Container
       if (isReorderTarget) {
         return Container(
           decoration: BoxDecoration(
-            border: Border.all(color: AppSemantic.of(ctx).accent, width: AppTheme.metrics.strokeRegular),
+            border: Border.all(
+              color: AppSemantic.of(ctx).accent,
+              width: AppTheme.metrics.strokeRegular,
+            ),
             borderRadius: appMetrics.radius8,
           ),
-          child: _buildItemCard(ctx, item, isSelected, isSelecting, isBookHover),
+          child: _buildItemCard(
+            ctx,
+            item,
+            isSelected,
+            isSelecting,
+            isBookHover,
+          ),
         );
       }
       return _buildItemCard(ctx, item, isSelected, isSelecting, isBookHover);
@@ -979,21 +1222,29 @@ class _CollectionLibraryScreenState
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) {
         final movedId = details.data;
-        developer.log('onWillAccept: moved=$movedId -> target=${item.id}', name: '库-拖拽');
+        developer.log(
+          'onWillAccept: moved=$movedId -> target=${item.id}',
+          name: '库-拖拽',
+        );
         if (movedId == item.id) return false;
         final items = viewModel.filteredItems;
         final movedIndex = items.indexWhere((i) => i.id == movedId);
         if (movedIndex == -1) return false;
         final draggedItem = items[movedIndex];
         // 书拖入文件夹：不显示 ghost，只显示文件夹高亮
-        if (draggedItem is LibraryBookItem && item is LibraryFolderItem) return true;
+        if (draggedItem is LibraryBookItem && item is LibraryFolderItem) {
+          return true;
+        }
         // 同类型排序
         if (draggedItem.runtimeType == item.runtimeType) return true;
         return false;
       },
       onAcceptWithDetails: (details) {
         final movedId = details.data;
-        developer.log('onAcceptWithDetails: moved=$movedId -> target=${item.id}', name: '库-拖拽');
+        developer.log(
+          'onAcceptWithDetails: moved=$movedId -> target=${item.id}',
+          name: '库-拖拽',
+        );
         final items = viewModel.filteredItems;
         final movedIndex = items.indexWhere((i) => i.id == movedId);
         if (movedIndex == -1) return;
@@ -1006,7 +1257,9 @@ class _CollectionLibraryScreenState
       },
       builder: (ctx, candidateData, rejectedData) {
         final items = viewModel.filteredItems;
-        final candidateId = candidateData.isNotEmpty ? candidateData.first : null;
+        final candidateId = candidateData.isNotEmpty
+            ? candidateData.first
+            : null;
         final candidateIndex = candidateId == null
             ? -1
             : items.indexWhere((i) => i.id == candidateId);
@@ -1017,9 +1270,15 @@ class _CollectionLibraryScreenState
             items[candidateIndex] is LibraryBookItem;
         // 同类型排序时用边框高亮目标，ghost 在被拖拽项原位
         final movedId = candidateData.isNotEmpty ? candidateData.first : null;
-        final movedItem = movedId != null ? items.firstWhereOrNull((i) => i.id == movedId) : null;
-        final isReorderTarget = movedItem != null && movedItem.runtimeType == item.runtimeType;
-        final child = buildCard(isBookHover: isBookHover, isReorderTarget: isReorderTarget);
+        final movedItem = movedId != null
+            ? items.firstWhereOrNull((i) => i.id == movedId)
+            : null;
+        final isReorderTarget =
+            movedItem != null && movedItem.runtimeType == item.runtimeType;
+        final child = buildCard(
+          isBookHover: isBookHover,
+          isReorderTarget: isReorderTarget,
+        );
 
         if (_isDesktop) {
           return RepaintBoundary(
@@ -1029,7 +1288,10 @@ class _CollectionLibraryScreenState
               dragAnchorStrategy: pointerDragAnchorStrategy,
               maxSimultaneousDrags: 1,
               onDragStarted: () {
-                developer.log('dragStarted (desktop) id=${item.id}', name: '库-拖拽');
+                developer.log(
+                  'dragStarted (desktop) id=${item.id}',
+                  name: '库-拖拽',
+                );
               },
               feedback: _buildDragFeedback(context, item),
               childWhenDragging: Opacity(opacity: 0.3, child: child),
@@ -1044,7 +1306,10 @@ class _CollectionLibraryScreenState
               dragAnchorStrategy: pointerDragAnchorStrategy,
               hapticFeedbackOnStart: true,
               onDragStarted: () {
-                developer.log('dragStarted (mobile) id=${item.id}', name: '库-拖拽');
+                developer.log(
+                  'dragStarted (mobile) id=${item.id}',
+                  name: '库-拖拽',
+                );
                 if (!isSelecting) viewModel.enterSelection(item.id);
               },
               feedback: _buildDragFeedback(context, item),
@@ -1108,7 +1373,8 @@ class _CollectionLibraryScreenState
         // 伪封面：拖拽浮影是最容易被旁人看到的一处，同样不能带出真实封面
         cover = const FakeCover();
       } else if (dragCoverPath != null &&
-          (dragCoverPath.startsWith('http://') || dragCoverPath.startsWith('https://'))) {
+          (dragCoverPath.startsWith('http://') ||
+              dragCoverPath.startsWith('https://'))) {
         // 远程封面按需 URL：浮影同样流式取，失败回退占位
         cover = Image.network(
           dragCoverPath,
@@ -1117,7 +1383,11 @@ class _CollectionLibraryScreenState
           errorBuilder: (_, _, _) => Container(
             color: s.border,
             child: Center(
-              child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
+              child: DrawIcon(
+                StrokeIcons.book,
+                size: scaleW(28),
+                color: s.onMediaSecondary,
+              ),
             ),
           ),
         );
@@ -1129,7 +1399,11 @@ class _CollectionLibraryScreenState
             ? getIt<MediaPrefsService>().privacyBlurSigma.value
             : 15.0;
         // 拖拽反馈只有 100px 宽，按显示尺寸解码避免整张封面进内存
-        final rawCover = Image.file(File(meta.coverPath!), fit: BoxFit.cover, cacheWidth: 200);
+        final rawCover = Image.file(
+          File(meta.coverPath!),
+          fit: BoxFit.cover,
+          cacheWidth: 200,
+        );
         cover = privacyOn
             ? ClipRRect(
                 child: Stack(
@@ -1137,7 +1411,10 @@ class _CollectionLibraryScreenState
                   children: [
                     rawCover,
                     BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                      filter: ImageFilter.blur(
+                        sigmaX: blurSigma,
+                        sigmaY: blurSigma,
+                      ),
                       child: Container(color: Colors.transparent),
                     ),
                   ],
@@ -1149,7 +1426,11 @@ class _CollectionLibraryScreenState
         cover = Container(
           color: s.border,
           child: Center(
-            child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
+            child: DrawIcon(
+              StrokeIcons.book,
+              size: scaleW(28),
+              color: s.onMediaSecondary,
+            ),
           ),
         );
       }
@@ -1176,7 +1457,10 @@ class _CollectionLibraryScreenState
                     right: 0,
                     bottom: 0,
                     child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: scaleW(4), vertical: scaleW(4)),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: scaleW(4),
+                        vertical: scaleW(4),
+                      ),
                       // 封面底图上的压暗层恒为深色，白字不随主题反转
                       color: s.scrim.withAlpha(140),
                       child: Text(
@@ -1222,13 +1506,20 @@ class _CollectionLibraryScreenState
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     // 文件夹这一路的身份色统一走 info，浮影与卡片同档
-                    colors: [s.info.color.withAlpha(60), s.info.color.withAlpha(30)],
+                    colors: [
+                      s.info.color.withAlpha(60),
+                      s.info.color.withAlpha(30),
+                    ],
                   ),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    DrawIcon(StrokeIcons.folder, size: scaleW(36), color: s.info.color.withAlpha(200)),
+                    DrawIcon(
+                      StrokeIcons.folder,
+                      size: scaleW(36),
+                      color: s.info.color.withAlpha(200),
+                    ),
                     SizedBox(height: scaleW(3)),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: scaleW(6)),
@@ -1291,14 +1582,19 @@ class _CollectionLibraryScreenState
                   // 与同排卡片卡面同底，只有拖拽悬停时才抬成强调容器
                   color: isDragHovering ? s.accentContainer : s.surface,
                   border: isDragHovering
-                      ? Border.all(color: s.accent, width: AppTheme.metrics.strokeRegular)
+                      ? Border.all(
+                          color: s.accent,
+                          width: AppTheme.metrics.strokeRegular,
+                        )
                       : null,
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     DrawIcon(
-                      isDragHovering ? StrokeIcons.driveFileMoveRtl : StrokeIcons.arrowBack,
+                      isDragHovering
+                          ? StrokeIcons.driveFileMoveRtl
+                          : StrokeIcons.arrowBack,
                       size: scaleW(40),
                       color: isDragHovering ? s.accent : s.textSecondary,
                     ),
@@ -1308,14 +1604,18 @@ class _CollectionLibraryScreenState
                       style: AppTextStyles.role(
                         ctx,
                         fontSize: appMetrics.fontSize11,
-                        weight: isDragHovering ? FontWeight.w600 : FontWeight.normal,
+                        weight: isDragHovering
+                            ? FontWeight.w600
+                            : FontWeight.normal,
                         color: isDragHovering ? s.accent : s.textSecondary,
                       ),
                     ),
                     if (parentFolderName.isNotEmpty && !isDragHovering) ...[
                       SizedBox(height: appMetrics.kSpace4),
                       Padding(
-                        padding: EdgeInsets.symmetric(horizontal: appMetrics.kSpace8),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: appMetrics.kSpace8,
+                        ),
                         child: Text(
                           parentFolderName,
                           style: AppTextStyles.role(
@@ -1365,10 +1665,14 @@ class _CollectionLibraryScreenState
     if (_selectionBoxStart == null || _selectionBoxEnd == null) return;
 
     // 计算选择框的矩形区域
-    final selectionRect = Rect.fromPoints(_selectionBoxStart!, _selectionBoxEnd!);
+    final selectionRect = Rect.fromPoints(
+      _selectionBoxStart!,
+      _selectionBoxEnd!,
+    );
 
     // 获取GridView的RenderBox
-    final gridRenderBox = _gridKey.currentContext?.findRenderObject() as RenderBox?;
+    final gridRenderBox =
+        _gridKey.currentContext?.findRenderObject() as RenderBox?;
     if (gridRenderBox == null) return;
 
     // 遍历所有items,检查是否与选择框相交
@@ -1383,10 +1687,12 @@ class _CollectionLibraryScreenState
 
     // 计算每行的列数
     final gridWidth = gridRenderBox.size.width - 2 * padding;
-    final crossAxisCount = (gridWidth / (maxCrossAxisExtent + crossAxisSpacing)).floor();
+    final crossAxisCount = (gridWidth / (maxCrossAxisExtent + crossAxisSpacing))
+        .floor();
     if (crossAxisCount <= 0) return;
 
-    final itemWidth = (gridWidth - (crossAxisCount - 1) * crossAxisSpacing) / crossAxisCount;
+    final itemWidth =
+        (gridWidth - (crossAxisCount - 1) * crossAxisSpacing) / crossAxisCount;
     final itemHeight = itemWidth / 0.65; // childAspectRatio
 
     // 遍历items计算位置

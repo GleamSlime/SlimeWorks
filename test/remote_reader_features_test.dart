@@ -110,11 +110,11 @@ void main() {
         'lib/pages/collection/library/components/library_book_card.dart',
       ).readAsStringSync();
       expect(
-        cardSrc.contains('onFavoriteChanged: widget.viewModel.refreshRemoteNovels'),
+        cardSrc.contains('onFavoriteChanged: viewModel.refreshRemoteNovels'),
         isTrue,
       );
       expect(
-        cardSrc.contains('whenComplete(widget.viewModel.refreshRemoteNovels)'),
+        cardSrc.contains('whenComplete(viewModel.refreshRemoteNovels)'),
         isTrue,
       );
     });

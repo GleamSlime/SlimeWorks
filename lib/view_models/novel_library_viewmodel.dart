@@ -94,6 +94,9 @@ class NovelLibraryViewModel extends BaseViewModel {
   final searchTotal = 0.obs;
   final searchCompleted = 0.obs;
   final contentSearchResults = <NovelMetadata>[].obs;
+  final isLibrarySearchActive = false.obs;
+  final librarySearchHistory = <String>[].obs;
+  final selectedLibrarySearchId = RxnString();
   final isClearingNovels = false.obs;
 
   // 文件夹数据
@@ -512,9 +515,20 @@ class NovelLibraryViewModel extends BaseViewModel {
       } else {
         final lq = query.toLowerCase();
         final merged = <NovelMetadata>[...novels, ...remoteNovels];
-        results = merged
-            .where((n) => n.title.toLowerCase().contains(lq))
-            .toList();
+        results =
+            merged.where((n) => n.title.toLowerCase().contains(lq)).toList()
+              ..sort((a, b) {
+                final at = a.title.toLowerCase();
+                final bt = b.title.toLowerCase();
+                int rank(String title) {
+                  if (title == lq) return 0;
+                  if (title.startsWith(lq)) return 1;
+                  return 2;
+                }
+
+                final byRank = rank(at).compareTo(rank(bt));
+                return byRank != 0 ? byRank : at.compareTo(bt);
+              });
       }
       if (filterTags.isNotEmpty) {
         results = results
@@ -584,6 +598,59 @@ class NovelLibraryViewModel extends BaseViewModel {
     ];
   }
 
+  List<NovelMetadata> get librarySearchResults => filteredItems
+      .whereType<LibraryBookItem>()
+      .map((item) => item.metadata)
+      .toList(growable: false);
+
+  int get selectedLibrarySearchIndex {
+    final id = selectedLibrarySearchId.value;
+    if (id == null) return -1;
+    return librarySearchResults.indexWhere((novel) => novel.id == id);
+  }
+
+  void openLibrarySearch() {
+    isLibrarySearchActive.value = true;
+  }
+
+  void setLibrarySearchQuery(String value) {
+    final query = value.trim();
+    if (searchQuery.value == query) return;
+    searchQuery.value = query;
+    searchByContent.value = false;
+    selectedLibrarySearchId.value = null;
+    resetPagination();
+  }
+
+  void selectLibrarySearchNovel(String id) {
+    selectedLibrarySearchId.value = id;
+    final query = searchQuery.value.trim();
+    if (query.isNotEmpty) {
+      librarySearchHistory.remove(query);
+      librarySearchHistory.insert(0, query);
+      if (librarySearchHistory.length > 20) {
+        librarySearchHistory.removeRange(20, librarySearchHistory.length);
+      }
+    }
+  }
+
+  void selectLibrarySearchAt(int index) {
+    final results = librarySearchResults;
+    if (index < 0 || index >= results.length) return;
+    if (index >= displayedItemCount.value) {
+      displayedItemCount.value = index + 1;
+    }
+    selectLibrarySearchNovel(results[index].id);
+  }
+
+  void closeLibrarySearch() {
+    isLibrarySearchActive.value = false;
+    searchQuery.value = '';
+    searchByContent.value = false;
+    selectedLibrarySearchId.value = null;
+    resetPagination();
+  }
+
   /// 用于显示的项目（支持分页）
   List<LibraryItem> get displayedItems {
     final allItems = filteredItems;
@@ -627,6 +694,8 @@ class NovelLibraryViewModel extends BaseViewModel {
     selectedFilterTags.assignAll(<String>[normalized]);
     searchQuery.value = '';
     searchByContent.value = false;
+    isLibrarySearchActive.value = false;
+    selectedLibrarySearchId.value = null;
     resetPagination();
   }
 
@@ -756,6 +825,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     // 远程模式章节数只能来自节点返回的元数据，本机 JSON 里的那批属于另一份书库
     if (!nodeSettingsService.isRemoteMode) {
       await loadChapterCounts();
+      unawaited(ensureChapterCounts());
     }
     // 审计 #3：远程刷新移出首屏 await——先显示本地书，远程到货再刷新。
     // 原先 N 节点串行 × 全量封面 base64 的传输直接压在进页面链路上。

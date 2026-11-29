@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'dart:convert';
@@ -18,6 +19,59 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
+
+Future<void> openLibraryNovel(
+  BuildContext context,
+  NovelLibraryViewModel viewModel,
+  NovelMetadata metadata,
+) async {
+  if (viewModel.isRemoteNovel(metadata.id)) {
+    // 桌面端与移动端统一走**全屏页面**。
+    // 旧实现桌面端用 showDialog 弹窗，导致同一本书「本机打开是全屏阅读器、
+    // 远程打开是个弹窗」，功能与观感都不一致（用户明确要求无感）。
+    // 弹窗里还缺目录/沉浸/侧滑等能力，长期看只能废弃。
+    final nodeId = viewModel.getRemoteNodeId(metadata.id);
+    final nodeName = viewModel.getNovelNodeName(metadata.id);
+    if (nodeId == null || nodeName == null) return;
+    final s = AppSemantic.of(context);
+    await Navigator.of(context, rootNavigator: true)
+        .push(
+          PageRouteBuilder<void>(
+            // 页面转场：进场 slow、退场取相邻的 base 一档
+            transitionDuration: AppMotion.slow,
+            reverseTransitionDuration: AppMotion.base,
+            pageBuilder: (_, _, _) => RemoteNovelReaderPage(
+              metadata: metadata,
+              nodeId: nodeId,
+              nodeName: nodeName,
+              onFavoriteChanged: viewModel.refreshRemoteNovels,
+            ),
+            transitionsBuilder: (_, animation, _, child) {
+              final curved = CurvedAnimation(
+                parent: animation,
+                curve: AppMotion.decelerate,
+              );
+              return Stack(
+                children: [
+                  FadeTransition(
+                    opacity: Tween<double>(begin: 0, end: 0.22).animate(curved),
+                    child: Container(color: s.scrim),
+                  ),
+                  ScaleTransition(
+                    scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
+                    child: FadeTransition(opacity: curved, child: child),
+                  ),
+                ],
+              );
+            },
+          ),
+        )
+        .whenComplete(viewModel.refreshRemoteNovels);
+    return;
+  }
+  unawaited(NovelReaderRoute($extra: metadata).push<void>(context));
+  unawaited(viewModel.loadNovels());
+}
 
 class LibraryBookCard extends StatefulWidget {
   final NovelMetadata metadata;
@@ -51,12 +105,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       widget.viewModel.toggleSelection(widget.metadata.id);
       return;
     }
-    if (widget.viewModel.isRemoteNovel(widget.metadata.id)) {
-      _showRemoteReaderDialog(context);
-      return;
-    }
-    NovelReaderRoute($extra: widget.metadata).go(context);
-    widget.viewModel.loadNovels();
+    openLibraryNovel(context, widget.viewModel, widget.metadata);
   }
 
   void _onLongPress() {
@@ -168,7 +217,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
           },
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx2).pop(), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx2).pop(),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () async {
               final title = controller.text.trim();
@@ -238,7 +290,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       ),
     );
     if (result == null) return;
-    await vm.moveNovelToFolder(widget.metadata.id, result == '__ROOT__' ? null : result);
+    await vm.moveNovelToFolder(
+      widget.metadata.id,
+      result == '__ROOT__' ? null : result,
+    );
   }
 
   void _confirmDelete(BuildContext ctx) {
@@ -249,7 +304,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
         title: const Text('删除书籍'),
         content: Text('确定要删除《${widget.metadata.title}》吗？'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx2).pop(), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx2).pop(),
+            child: const Text('取消'),
+          ),
           TextButton(
             style: TextButton.styleFrom(
               foregroundColor: AppSemantic.of(context).danger.color,
@@ -268,7 +326,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
   // ── 编辑封面 ───────────────────────────────────────────────────────────────
 
   Future<void> _pickAndSetCover(BuildContext ctx) async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: false);
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.image,
+      allowMultiple: false,
+    );
     if (result == null || result.files.isEmpty) return;
     final path = result.files.first.path;
     if (path == null) return;
@@ -281,57 +342,11 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     if (!mounted) return;
     showDialog(
       context: context,
-      builder: (dlgCtx) =>
-          LibraryBookInfoDialog(metadata: widget.metadata, viewModel: widget.viewModel),
-    );
-  }
-
-  Future<void> _showRemoteReaderDialog(BuildContext ctx) async {
-    final nodeId = widget.viewModel.getRemoteNodeId(widget.metadata.id);
-    final nodeName = widget.viewModel.getNovelNodeName(widget.metadata.id);
-    if (nodeId == null || nodeName == null) {
-      return;
-    }
-
-    // 桌面端与移动端统一走**全屏页面**。
-    // 旧实现桌面端用 showDialog 弹窗，导致同一本书「本机打开是全屏阅读器、
-    // 远程打开是个弹窗」，功能与观感都不一致（用户明确要求无感）。
-    // 弹窗里还缺目录/沉浸/侧滑等能力，长期看只能废弃。
-    await _pushBookOpenRoute(
-      RemoteNovelReaderPage(
+      builder: (dlgCtx) => LibraryBookInfoDialog(
         metadata: widget.metadata,
-        nodeId: nodeId,
-        nodeName: nodeName,
-        onFavoriteChanged: widget.viewModel.refreshRemoteNovels,
+        viewModel: widget.viewModel,
       ),
     );
-  }
-
-  Future<void> _pushBookOpenRoute(Widget page) async {
-    final s = AppSemantic.of(context);
-    await Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder<void>(
-        // 页面转场：进场 slow、退场取相邻的 base 一档
-        transitionDuration: AppMotion.slow,
-        reverseTransitionDuration: AppMotion.base,
-        pageBuilder: (_, _, _) => page,
-        transitionsBuilder: (_, animation, _, child) {
-          final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
-          return Stack(
-            children: [
-              FadeTransition(
-                opacity: Tween<double>(begin: 0, end: 0.22).animate(curved),
-                child: Container(color: s.scrim),
-              ),
-              ScaleTransition(
-                scale: Tween<double>(begin: 0.88, end: 1.0).animate(curved),
-                child: FadeTransition(opacity: curved, child: child),
-              ),
-            ],
-          );
-        },
-      ),
-    ).whenComplete(widget.viewModel.refreshRemoteNovels);
   }
 
   // ── UI ───────────────────────────────────────────────────────────────────
@@ -352,12 +367,15 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: appMetrics.radius8,
-          side: widget.isSelected ? BorderSide(color: s.accent, width: 2) : BorderSide.none,
+          side: widget.isSelected
+              ? BorderSide(color: s.accent, width: 2)
+              : BorderSide.none,
         ),
         child: InkWell(
           onTap: _onTap,
           onLongPress: _onLongPress,
-          onSecondaryTapDown: (d) => _showContextMenu(context, d.globalPosition),
+          onSecondaryTapDown: (d) =>
+              _showContextMenu(context, d.globalPosition),
           mouseCursor: SystemMouseCursors.click,
           hoverColor: Colors.transparent,
           child: MouseRegion(
@@ -390,7 +408,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                           child: ClipRRect(
                             borderRadius: appMetrics.radius12,
                             child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+                              filter: ImageFilter.blur(
+                                sigmaX: AppGlass.blurSoft,
+                                sigmaY: AppGlass.blurSoft,
+                              ),
                               child: Row(
                                 spacing: appMetrics.kSpace2,
                                 children: [
@@ -452,11 +473,15 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                         duration: dur,
                         curve: curve,
                         child: AnimatedScale(
-                          scale: (_hovering || PlatformUtil.isMobile) ? 1.0 : 0.7,
+                          scale: (_hovering || PlatformUtil.isMobile)
+                              ? 1.0
+                              : 0.7,
                           duration: dur,
                           curve: curve,
                           child: GestureDetector(
-                            onTap: () => widget.viewModel.toggleFavorite(widget.metadata.id),
+                            onTap: () => widget.viewModel.toggleFavorite(
+                              widget.metadata.id,
+                            ),
                             child: ClipRRect(
                               borderRadius: appMetrics.radius12,
                               child: TweenAnimationBuilder<double>(
@@ -467,7 +492,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                   end: _hovering ? 0.0 : AppGlass.blurFeather,
                                 ),
                                 builder: (_, sigma, child) => BackdropFilter(
-                                  filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                                  filter: ImageFilter.blur(
+                                    sigmaX: sigma,
+                                    sigmaY: sigma,
+                                  ),
                                   child: child,
                                 ),
                                 child: Container(
@@ -514,7 +542,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                               child: ClipRRect(
                                 borderRadius: appMetrics.radius12,
                                 child: BackdropFilter(
-                                  filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+                                  filter: ImageFilter.blur(
+                                    sigmaX: AppGlass.blurSoft,
+                                    sigmaY: AppGlass.blurSoft,
+                                  ),
                                   child: Container(
                                     padding: EdgeInsets.symmetric(
                                       horizontal: scaleW(6),
@@ -526,52 +557,55 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                           : s.scrim.withAlpha(89),
                                       borderRadius: appMetrics.radius12,
                                     ),
-                                    child: Builder(
-                                      builder: (context) {
-                                        final chapterCount = widget.viewModel.getNovelChapterCount(
-                                          widget.metadata.id,
-                                        );
-                                        final displayTags = <String>[
-                                          ...widget.metadata.tags.take(3),
-                                          '章节 ${chapterCount ?? '--'}',
-                                        ];
+                                    child: Obx(() {
+                                      final chapterCount = widget.viewModel
+                                          .getNovelChapterCount(
+                                            widget.metadata.id,
+                                          );
+                                      final displayTags = <String>[
+                                        ...widget.metadata.tags.take(3),
+                                        '章节 ${chapterCount ?? '--'}',
+                                      ];
 
-                                        return Wrap(
-                                          spacing: scaleW(4),
-                                          runSpacing: scaleW(2),
-                                          alignment: WrapAlignment.end,
-                                          children: displayTags
-                                              .map(
-                                                (tag) => GestureDetector(
-                                                  onTap: tag.startsWith('章节 ')
-                                                      ? null
-                                                      : () => _onTagTap(tag),
-                                                  child: Container(
-                                                    padding: EdgeInsets.symmetric(
-                                                      horizontal: scaleW(5),
-                                                      vertical: scaleW(1),
+                                      return Wrap(
+                                        spacing: scaleW(4),
+                                        runSpacing: scaleW(2),
+                                        alignment: WrapAlignment.end,
+                                        children: displayTags
+                                            .map(
+                                              (tag) => GestureDetector(
+                                                onTap: tag.startsWith('章节 ')
+                                                    ? null
+                                                    : () => _onTagTap(tag),
+                                                child: Container(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal: scaleW(5),
+                                                    vertical: scaleW(1),
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    // 标签药丸底：封面上的白色水洗，alpha 沿用原值
+                                                    color: s.onMedia.withAlpha(
+                                                      40,
                                                     ),
-                                                    decoration: BoxDecoration(
-                                                      // 标签药丸底：封面上的白色水洗，alpha 沿用原值
-                                                      color: s.onMedia.withAlpha(40),
-                                                      borderRadius: appMetrics.radius8,
-                                                    ),
-                                                    child: Text(
-                                                      tag,
-                                                      style: AppTextStyles.role(
-                                                        context,
-                                                        fontSize: appMetrics.fontSize9,
-                                                        weight: FontWeight.w500,
-                                                        color: s.onMedia,
-                                                      ),
+                                                    borderRadius:
+                                                        appMetrics.radius8,
+                                                  ),
+                                                  child: Text(
+                                                    tag,
+                                                    style: AppTextStyles.role(
+                                                      context,
+                                                      fontSize:
+                                                          appMetrics.fontSize9,
+                                                      weight: FontWeight.w500,
+                                                      color: s.onMedia,
                                                     ),
                                                   ),
                                                 ),
-                                              )
-                                              .toList(growable: false),
-                                        );
-                                      },
-                                    ),
+                                              ),
+                                            )
+                                            .toList(growable: false),
+                                      );
+                                    }),
                                   ),
                                 ),
                               ),
@@ -590,8 +624,12 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                       duration: dur,
                       curve: curve,
                       tween: Tween(
-                        begin: _hovering ? AppGlass.blurFeather : AppGlass.blurTrace,
-                        end: _hovering ? AppGlass.blurTrace : AppGlass.blurFeather,
+                        begin: _hovering
+                            ? AppGlass.blurFeather
+                            : AppGlass.blurTrace,
+                        end: _hovering
+                            ? AppGlass.blurTrace
+                            : AppGlass.blurFeather,
                       ),
                       builder: (_, blurSigma, child) => ClipRRect(
                         borderRadius: BorderRadius.only(
@@ -599,7 +637,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                           bottomRight: appMetrics.radius8.bottomRight,
                         ),
                         child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                          filter: ImageFilter.blur(
+                            sigmaX: blurSigma,
+                            sigmaY: blurSigma,
+                          ),
                           child: child,
                         ),
                       ),
@@ -607,7 +648,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                         duration: dur,
                         curve: curve,
                         height: _hovering ? scaleW(120) : scaleW(70),
-                        color: _hovering ? s.scrim.withAlpha(120) : s.scrim.withAlpha(89),
+                        color: _hovering
+                            ? s.scrim.withAlpha(120)
+                            : s.scrim.withAlpha(89),
                         child: Stack(
                           clipBehavior: Clip.none,
                           children: [
@@ -635,7 +678,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                               left: 0,
                               right: 0,
                               child: AnimatedSlide(
-                                offset: _hovering ? Offset.zero : const Offset(0, 0.05),
+                                offset: _hovering
+                                    ? Offset.zero
+                                    : const Offset(0, 0.05),
                                 duration: dur,
                                 curve: curve,
                                 child: Padding(
@@ -645,7 +690,8 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                   ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         widget.metadata.title,
@@ -669,7 +715,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      if (widget.viewModel.isRemoteNovel(widget.metadata.id)) ...[
+                                      if (widget.viewModel.isRemoteNovel(
+                                        widget.metadata.id,
+                                      )) ...[
                                         SizedBox(height: scaleW(4)),
                                         Text(
                                           '节点: ${widget.viewModel.getNovelNodeName(widget.metadata.id) ?? '未知'}',
@@ -699,7 +747,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                 duration: dur,
                                 curve: curve,
                                 child: AnimatedSlide(
-                                  offset: _hovering ? Offset.zero : const Offset(0, 0.3),
+                                  offset: _hovering
+                                      ? Offset.zero
+                                      : const Offset(0, 0.3),
                                   duration: dur,
                                   curve: curve,
                                   child: Padding(
@@ -762,10 +812,14 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                         : s.scrim.withAlpha(60),
                                     shape: BoxShape.circle,
                                     // 选中圆点压在封面 art 上，那圈白环不随主题反转
-                                    border: Border.all(color: s.onMedia, width: AppTheme.metrics.strokeRegular),
+                                    border: Border.all(
+                                      color: s.onMedia,
+                                      width: AppTheme.metrics.strokeRegular,
+                                    ),
                                   ),
                                   child: widget.isSelected
-                                      ? DrawIcon(StrokeIcons.check,
+                                      ? DrawIcon(
+                                          StrokeIcons.check,
                                           size: scaleW(13),
                                           color: s.accentOn,
                                         )
@@ -849,7 +903,8 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
           coverWidget = _buildDefaultCover();
         }
       } else if (coverPath != null &&
-          (coverPath.startsWith('http://') || coverPath.startsWith('https://'))) {
+          (coverPath.startsWith('http://') ||
+              coverPath.startsWith('https://'))) {
         // 远程封面按需 URL（with_cover=false 后不再内嵌 base64）：
         // 流式加载，首见闪占位可接受；失败回退默认封面
         coverWidget = ClipRect(
@@ -880,7 +935,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                 tag: 'book_cover_${widget.metadata.id}',
                 child: Image.file(
                   file,
-                  key: ValueKey('${file.path}_${file.lastModifiedSync().millisecondsSinceEpoch}'),
+                  key: ValueKey(
+                    '${file.path}_${file.lastModifiedSync().millisecondsSinceEpoch}',
+                  ),
                   fit: BoxFit.cover,
                   cacheWidth: cacheWidth,
                 ),
@@ -902,7 +959,10 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
               coverWidget,
               ClipRect(
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                  filter: ImageFilter.blur(
+                    sigmaX: blurSigma,
+                    sigmaY: blurSigma,
+                  ),
                   child: Container(color: Colors.transparent),
                 ),
               ),
@@ -913,7 +973,8 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                     color: AppSemantic.of(context).scrim.withAlpha(120),
                     borderRadius: AppTheme.metrics.radius999,
                   ),
-                  child: DrawIcon(StrokeIcons.lockOutline,
+                  child: DrawIcon(
+                    StrokeIcons.lockOutline,
                     size: AppTheme.metrics.iconSize16,
                     // 隐私锁徽标压在封面 blur 之上的深色圆底里，白字档同理不反转
                     color: AppSemantic.of(context).onMediaSecondary,
@@ -932,10 +993,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
   Widget _buildDefaultCover() {
     return Hero(
       tag: 'book_cover_${widget.metadata.id}',
-      child: NovelTextCover(
-        title: widget.metadata.title,
-        fontSize: scaleW(64),
-      ),
+      child: NovelTextCover(title: widget.metadata.title, fontSize: scaleW(64)),
     );
   }
 }

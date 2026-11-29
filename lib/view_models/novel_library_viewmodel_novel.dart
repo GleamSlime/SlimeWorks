@@ -166,6 +166,16 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     }
   }
 
+  Future<void> ensureChapterCounts() async {
+    if (nodeSettingsService.isRemoteMode) return;
+    final paths = novels
+        .where((novel) => !chapterCountMap.containsKey(novel.id))
+        .map((novel) => novel.filePath)
+        .toSet()
+        .toList(growable: false);
+    await _computeChapterCountsForPaths(paths);
+  }
+
   // ─────────────────────────────────────────
   // 文件夹导航
   // ─────────────────────────────────────────

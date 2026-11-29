@@ -25,6 +25,37 @@ class NovelReaderRoute extends GoRouteData with $NovelReaderRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildFadePage(context, state, NovelReaderPage(novel: $extra));
+    if (Platform.isIOS) {
+      return AppRoutes.buildFadePage(
+        context,
+        state,
+        NovelReaderPage(novel: $extra),
+      );
+    }
+    return CustomTransitionPage<void>(
+      key: state.pageKey,
+      transitionDuration: AppMotion.slow,
+      reverseTransitionDuration: AppMotion.base,
+      child: BindingWidget(
+        child: EscapeBackBoundary(child: NovelReaderPage(novel: $extra)),
+      ),
+      transitionsBuilder: (context, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: AppMotion.decelerate,
+          reverseCurve: AppMotion.accelerate,
+        );
+        return ColoredBox(
+          color: AppSemantic.of(context).canvas,
+          child: FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
   }
 }

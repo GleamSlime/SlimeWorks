@@ -8,20 +8,26 @@
 // - 翻译管线经注册 OllamaService 桩子类驱动：translateCurrentChapter 内
 //   getIt.get<OllamaService>() 命中桩实现，可端到端验证 _cleanTranslationResult
 //   与 HTML 文本节点替换；全程不发网络。
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 // assignAll 等 Rx 集合扩展由 get 包提供（hide 避免与 dio 的同名类型冲突）
 // ignore: depend_on_referenced_packages
 import 'package:get/get.dart' hide Response, FormData, MultipartFile;
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_api;
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
@@ -438,6 +444,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(readerVm.currentChapterIndex.value, 0);
     expect(find.byType(NovelReaderPage), findsOneWidget);
+    await unmountPage(tester);
+  });
+
+  testWidgets('本机阅读路由打开与返回都有淡入缩放过渡', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/route-transition.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第一章',
+          index: BigInt.zero,
+          content: '本机路由过渡测试正文。',
+        ),
+      ],
+    );
+    final library = _StubNovelLibraryViewModel()..novels.assignAll([metadata]);
+    Get.put<NovelLibraryViewModel>(library);
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+
+    final route = NovelReaderRoute($extra: metadata);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('书库首页')),
+        ),
+        GoRoute(
+          path: route.location,
+          pageBuilder: (context, state) => route.buildPage(context, state),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(1440, 900),
+        builder: (context, _) => MaterialApp.router(
+          theme: AppTheme.lightTheme,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('书库首页'), findsOneWidget);
+
+    unawaited(router.push<void>(route.location));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final reader = find.byType(NovelReaderPage);
+    expect(reader, findsOneWidget);
+    final enterFade = tester.widget<FadeTransition>(
+      find.ancestor(of: reader, matching: find.byType(FadeTransition)).first,
+    );
+    expect(enterFade.opacity.value, greaterThan(0));
+    expect(enterFade.opacity.value, lessThan(1));
+    await tester.pumpAndSettle();
+
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final exitFade = tester.widget<FadeTransition>(
+      find.ancestor(of: reader, matching: find.byType(FadeTransition)).first,
+    );
+    expect(exitFade.opacity.value, greaterThan(0));
+    expect(exitFade.opacity.value, lessThan(1));
+    await tester.pumpAndSettle();
+    expect(find.text('书库首页'), findsOneWidget);
     await unmountPage(tester);
   });
 

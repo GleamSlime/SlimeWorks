@@ -33,6 +33,11 @@ class _StubNodeSettingsService extends NodeSettingsService {
     if (throwOnFetch) throw Exception('节点离线');
     return novelsPayload;
   }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeNovelFolders(
+    NodeEndpoint node,
+  ) async => <Map<String, dynamic>>[];
 }
 
 // ── 数据构造辅助 ─────────────────────────────────────────────────────────────
@@ -127,9 +132,7 @@ void main() {
     // flutter_test 测试区禁止 spawn isolate：把后台存在性检查注入为同步实现。
     // 被测语义（检查不在 build 期、结果经缓存 + coverCheckEpoch 通知）不变。
     NovelLibraryViewModel.coverExistenceChecker = (paths) async {
-      return <String, bool>{
-        for (final p in paths) p: File(p).existsSync(),
-      };
+      return <String, bool>{for (final p in paths) p: File(p).existsSync()};
     };
   });
 
@@ -146,7 +149,11 @@ void main() {
       ..novelsPayload = novels
       ..throwOnFetch = throwOnFetch;
     nodeService.remoteNodes.add(
-      const NodeEndpoint(id: 'node-a', name: '节点A', apiBaseUrl: 'http://127.0.0.1:17888'),
+      const NodeEndpoint(
+        id: 'node-a',
+        name: '节点A',
+        apiBaseUrl: 'http://127.0.0.1:17888',
+      ),
     );
     await vm.refreshRemoteNovels();
   }
@@ -154,22 +161,27 @@ void main() {
   // ── 远程 ID 解析 ───────────────────────────────────────────────────────────
 
   group('远程 ID 解析', () {
-    test('isRemoteNovel / getNovelNodeName / getRemoteNodeId / getRemoteRawNovelId', () async {
-      // rawId 自带冒号：合成 ID 再嵌套冒号时映射表仍取原始值
-      await mountNodeAndRefresh(novels: [payload('abc:def'), payload('plain')]);
-      const withColon = 'remote:node-a:abc:def';
-      const plain = 'remote:node-a:plain';
-      expect(vm.isRemoteNovel(withColon), isTrue);
-      expect(vm.isRemoteNovel(plain), isTrue);
-      expect(vm.isRemoteNovel('local-1'), isFalse);
-      expect(vm.getRemoteNodeId(withColon), 'node-a');
-      expect(vm.getNovelNodeName(withColon), '节点A');
-      expect(vm.getRemoteRawNovelId(withColon), 'abc:def');
-      expect(vm.getRemoteRawNovelId(plain), 'plain');
-      expect(vm.getNovelNodeName('ghost'), isNull);
-      expect(vm.getRemoteNodeId('ghost'), isNull);
-      expect(vm.getRemoteRawNovelId('ghost'), isNull);
-    });
+    test(
+      'isRemoteNovel / getNovelNodeName / getRemoteNodeId / getRemoteRawNovelId',
+      () async {
+        // rawId 自带冒号：合成 ID 再嵌套冒号时映射表仍取原始值
+        await mountNodeAndRefresh(
+          novels: [payload('abc:def'), payload('plain')],
+        );
+        const withColon = 'remote:node-a:abc:def';
+        const plain = 'remote:node-a:plain';
+        expect(vm.isRemoteNovel(withColon), isTrue);
+        expect(vm.isRemoteNovel(plain), isTrue);
+        expect(vm.isRemoteNovel('local-1'), isFalse);
+        expect(vm.getRemoteNodeId(withColon), 'node-a');
+        expect(vm.getNovelNodeName(withColon), '节点A');
+        expect(vm.getRemoteRawNovelId(withColon), 'abc:def');
+        expect(vm.getRemoteRawNovelId(plain), 'plain');
+        expect(vm.getNovelNodeName('ghost'), isNull);
+        expect(vm.getRemoteNodeId('ghost'), isNull);
+        expect(vm.getRemoteRawNovelId('ghost'), isNull);
+      },
+    );
 
     test('isRemoteFolderId 前缀判定', () {
       expect(vm.isRemoteFolderId('remote-folder:node-a:f1'), isTrue);
@@ -230,72 +242,82 @@ void main() {
   // ── refreshRemoteNovels：payload → NovelMetadata 转换 ─────────────────────
 
   group('refreshRemoteNovels 数据转换', () {
-    test('字段映射：format 兜底 / 大数与坏数 / 封面 dataURI / tags 去空白 / 严格 isFavorite', () async {
-      await mountNodeAndRefresh(
-        novels: [
-          {
-            'id': 'r1',
-            'title': '全字段书',
-            'author': '某作者',
-            'format': 'EPUB',
-            'file_size': '18446744073709551616',
-            'modified_at': '42',
-            'added_at': '7',
-            'last_read_at': '99',
-            'progress': 0.35,
-            'tags': [' 汉 ', '', '   ', '科幻'],
-            'folder_id': 'f1',
-            'cover_base64': 'AAAB',
-            'cover_ext': 'webp',
-            'custom_order': 5,
-            'is_favorite': true,
-            'notes': '备注',
-            'file_path': '/node/r1.epub',
-          },
-          {
-            'id': 'r2',
-            'format': 'pdf', // 未知格式 → txt
-            'file_size': 'abc', // BigInt 解析失败 → 0
-            'progress': '50%', // 非 num → 0
-            'custom_order': '5', // 非 int → null
-            'is_favorite': 1, // 严格 ==true 判定 → false
-            'folder_id': '', // 空串 → null 归根
-            'cover_path': '/node/r2.png', // 无 base64 时回退 cover_path
-          },
-          {'id': ''}, // 空 id → 跳过
-        ],
-      );
+    test(
+      '字段映射：format 兜底 / 大数与坏数 / 封面 dataURI / tags 去空白 / 严格 isFavorite',
+      () async {
+        await mountNodeAndRefresh(
+          novels: [
+            {
+              'id': 'r1',
+              'title': '全字段书',
+              'author': '某作者',
+              'format': 'EPUB',
+              'file_size': '18446744073709551616',
+              'modified_at': '42',
+              'added_at': '7',
+              'last_read_at': '99',
+              'progress': 0.35,
+              'tags': [' 汉 ', '', '   ', '科幻'],
+              'folder_id': 'f1',
+              'cover_base64': 'AAAB',
+              'cover_ext': 'webp',
+              'custom_order': 5,
+              'is_favorite': true,
+              'notes': '备注',
+              'file_path': '/node/r1.epub',
+            },
+            {
+              'id': 'r2',
+              'format': 'pdf', // 未知格式 → txt
+              'file_size': 'abc', // BigInt 解析失败 → 0
+              'progress': '50%', // 非 num → 0
+              'custom_order': '5', // 非 int → null
+              'is_favorite': 1, // 严格 ==true 判定 → false
+              'folder_id': '', // 空串 → null 归根
+              'cover_path': '/node/r2.png', // 无 base64 时回退 cover_path
+            },
+            {'id': ''}, // 空 id → 跳过
+          ],
+        );
 
-      expect(vm.remoteNovels.length, 2);
-      final full = vm.remoteNovels.firstWhere((n) => n.id == 'remote:node-a:r1');
-      expect(full.format, NovelFormat.epub);
-      expect(full.fileSize, BigInt.parse('18446744073709551616'));
-      expect(full.modifiedAt, 42);
-      expect(full.addedAt, 7);
-      expect(full.lastReadAt, 99);
-      expect(full.progress, 0.35);
-      expect(full.tags, [' 汉 ', '科幻']); // 只按 trim 非空过滤，不裁剪首尾空格
-      expect(full.folderId, 'f1');
-      expect(full.coverPath, 'data:image/webp;base64,AAAB');
-      expect(full.customOrder, 5);
-      expect(full.isFavorite, isTrue);
-      expect(full.author, '某作者');
-      expect(full.notes, '备注');
+        expect(vm.remoteNovels.length, 2);
+        final full = vm.remoteNovels.firstWhere(
+          (n) => n.id == 'remote:node-a:r1',
+        );
+        expect(full.format, NovelFormat.epub);
+        expect(full.fileSize, BigInt.parse('18446744073709551616'));
+        expect(full.modifiedAt, 42);
+        expect(full.addedAt, 7);
+        expect(full.lastReadAt, 99);
+        expect(full.progress, 0.35);
+        expect(full.tags, [' 汉 ', '科幻']); // 只按 trim 非空过滤，不裁剪首尾空格
+        expect(full.folderId, 'f1');
+        expect(full.coverPath, 'data:image/webp;base64,AAAB');
+        expect(full.customOrder, 5);
+        expect(full.isFavorite, isTrue);
+        expect(full.author, '某作者');
+        expect(full.notes, '备注');
 
-      final minimal = vm.remoteNovels.firstWhere((n) => n.id == 'remote:node-a:r2');
-      expect(minimal.format, NovelFormat.txt);
-      expect(minimal.fileSize, BigInt.zero);
-      expect(minimal.title, '未命名书籍'); // 缺 title 兜底
-      expect(minimal.progress, 0);
-      expect(minimal.customOrder, isNull);
-      expect(minimal.isFavorite, isFalse);
-      expect(minimal.folderId, isNull);
-      // 审计 #3：新节点（无 base64）封面改按需 URL——不再是节点侧裸路径
-      expect(minimal.coverPath, startsWith('http://127.0.0.1:17888/node/novel_cover?'));
-      expect(minimal.coverPath, contains('novel_id=r2'));
-      expect(minimal.lastReadAt, isNull);
-      expect(minimal.tags, isEmpty);
-    });
+        final minimal = vm.remoteNovels.firstWhere(
+          (n) => n.id == 'remote:node-a:r2',
+        );
+        expect(minimal.format, NovelFormat.txt);
+        expect(minimal.fileSize, BigInt.zero);
+        expect(minimal.title, '未命名书籍'); // 缺 title 兜底
+        expect(minimal.progress, 0);
+        expect(minimal.customOrder, isNull);
+        expect(minimal.isFavorite, isFalse);
+        expect(minimal.folderId, isNull);
+        // 审计 #3：新节点（无 base64）封面改按需 URL——不再是节点侧裸路径
+        expect(
+          minimal.coverPath,
+          startsWith('http://127.0.0.1:17888/node/novel_cover?'),
+        );
+        expect(minimal.coverPath, contains('novel_id=r2'));
+        expect(minimal.lastReadAt, isNull);
+        expect(minimal.tags, isEmpty);
+      },
+    );
 
     test('旧节点仍回 cover_base64 时保持 data URI（离线可显示，优先级高于按需 URL）', () async {
       await mountNodeAndRefresh(
@@ -339,23 +361,37 @@ void main() {
       expect(vm.remoteFolderDisplayNames['remote-folder:node-a:f-c'], '远程目录');
     });
 
-    test('_parseChapterCount 经 refresh 触达：多候选键 / int / num / 字符串 / 坏值', () async {
-      await mountNodeAndRefresh(
-        novels: [
-          payload('c1', chapterCount: 12),
-          payload('c2', chapterCount: '34', chapterCountKey: 'chapters_count'),
-          payload('c3', chapterCount: 5.7, chapterCountKey: 'chapterCount'),
-          payload('c4', chapterCount: 'bad', chapterCountKey: 'chaptersCount'),
-          payload('c5', chapterCount: 3, chapterCountKey: 'chapter_total'),
-        ],
-      );
-      expect(vm.getNovelChapterCount('remote:node-a:c1'), 12);
-      expect(vm.getNovelChapterCount('remote:node-a:c2'), 34);
-      expect(vm.getNovelChapterCount('remote:node-a:c3'), 5); // num → toInt 截断
-      expect(vm.getNovelChapterCount('remote:node-a:c4'), isNull); // 坏值不登记
-      expect(vm.getNovelChapterCount('remote:node-a:c5'), 3);
-      expect(vm.getNovelChapterCount('ghost'), isNull);
-    });
+    test(
+      '_parseChapterCount 经 refresh 触达：多候选键 / int / num / 字符串 / 坏值',
+      () async {
+        await mountNodeAndRefresh(
+          novels: [
+            payload('c1', chapterCount: 12),
+            payload(
+              'c2',
+              chapterCount: '34',
+              chapterCountKey: 'chapters_count',
+            ),
+            payload('c3', chapterCount: 5.7, chapterCountKey: 'chapterCount'),
+            payload(
+              'c4',
+              chapterCount: 'bad',
+              chapterCountKey: 'chaptersCount',
+            ),
+            payload('c5', chapterCount: 3, chapterCountKey: 'chapter_total'),
+          ],
+        );
+        expect(vm.getNovelChapterCount('remote:node-a:c1'), 12);
+        expect(vm.getNovelChapterCount('remote:node-a:c2'), 34);
+        expect(
+          vm.getNovelChapterCount('remote:node-a:c3'),
+          5,
+        ); // num → toInt 截断
+        expect(vm.getNovelChapterCount('remote:node-a:c4'), isNull); // 坏值不登记
+        expect(vm.getNovelChapterCount('remote:node-a:c5'), 3);
+        expect(vm.getNovelChapterCount('ghost'), isNull);
+      },
+    );
 
     test('重刷后旧远程条目章节数被清理，本地章节数保留', () async {
       vm.chapterCountMap.addAll({'local-novel': 7});
@@ -408,7 +444,9 @@ void main() {
 
     test('选中过滤标签时隐藏所有文件夹卡片', () {
       vm.folders.assignAll([dir('lf')]);
-      vm.novels.assignAll([novel('b1', folderId: null, tags: ['汉'])]);
+      vm.novels.assignAll([
+        novel('b1', folderId: null, tags: ['汉']),
+      ]);
       vm.selectedFilterTags.assignAll(['汉']);
       final items = vm.filteredItems;
       expect(items.every((i) => i is LibraryBookItem), isTrue);
@@ -416,12 +454,21 @@ void main() {
     });
 
     test('标题搜索忽略大小写并合并本地与远程；空关键词不触发搜索分支', () async {
-      vm.novels.assignAll([novel('l1', title: 'Trigger Happy'), novel('l2', title: '无关')]);
+      vm.novels.assignAll([
+        novel('l1', title: 'Trigger Happy'),
+        novel('l2', title: '无关'),
+      ]);
       await mountNodeAndRefresh(
-        novels: [payload('r1', title: 'MY trigger Book'), payload('r2', title: '别的')],
+        novels: [
+          payload('r1', title: 'MY trigger Book'),
+          payload('r2', title: '别的'),
+        ],
       );
       vm.searchQuery.value = 'TRIGGER';
-      expect(vm.filteredItems.map((i) => i.id).toSet(), {'l1', 'remote:node-a:r1'});
+      expect(vm.filteredItems.map((i) => i.id).toSet(), {
+        'l1',
+        'remote:node-a:r1',
+      });
       vm.searchQuery.value = '';
       expect(vm.filteredItems.length, greaterThanOrEqualTo(4));
     });
@@ -467,9 +514,17 @@ void main() {
 
     test('收藏书永远置顶，其余按 addedAt 升降序', () {
       vm.setSortOption('addedAt', true);
-      expect(vm.filteredNovels.map((n) => n.id).toList(), ['mid', 'early', 'late']);
+      expect(vm.filteredNovels.map((n) => n.id).toList(), [
+        'mid',
+        'early',
+        'late',
+      ]);
       vm.setSortOption('addedAt', false);
-      expect(vm.filteredNovels.map((n) => n.id).toList(), ['mid', 'late', 'early']);
+      expect(vm.filteredNovels.map((n) => n.id).toList(), [
+        'mid',
+        'late',
+        'early',
+      ]);
     });
 
     test('title 按小写比较；fileSize 按 BigInt 数值', () {
@@ -492,12 +547,21 @@ void main() {
         novel('o2tie', customOrder: 2, addedAt: 100),
       ]);
       vm.setSortOption('customOrder', true);
-      expect(vm.filteredNovels.map((n) => n.id).toList(), ['o1', 'o2tie', 'o2', 'oNone']);
+      expect(vm.filteredNovels.map((n) => n.id).toList(), [
+        'o1',
+        'o2tie',
+        'o2',
+        'oNone',
+      ]);
     });
 
     test('未知排序字段回退 addedAt', () {
       vm.setSortOption('不存在的字段', true);
-      expect(vm.filteredNovels.map((n) => n.id).toList(), ['mid', 'early', 'late']);
+      expect(vm.filteredNovels.map((n) => n.id).toList(), [
+        'mid',
+        'early',
+        'late',
+      ]);
     });
   });
 
@@ -532,7 +596,12 @@ void main() {
 
     test('enterFolder / exitFolder 都会重置分页并退出选择态', () {
       vm.folders.assignAll([dir('f1')]);
-      vm.novels.assignAll(List.generate(200, (i) => novel('n$i', folderId: i < 150 ? 'f1' : null)));
+      vm.novels.assignAll(
+        List.generate(
+          200,
+          (i) => novel('n$i', folderId: i < 150 ? 'f1' : null),
+        ),
+      );
       vm.loadMoreItems();
       vm.enterSelection('n1');
 
@@ -598,7 +667,9 @@ void main() {
         novel('b', tags: ['汉']),
         novel('c', tags: ['日漫']),
       ]);
-      vm.remoteNovels.assignAll([novel('r', tags: ['汉'])]);
+      vm.remoteNovels.assignAll([
+        novel('r', tags: ['汉']),
+      ]);
     });
 
     test('allTagCounts 合并本地与远程计数；allAvailableTags 按 codepoint 排序', () {
@@ -668,7 +739,11 @@ void main() {
 
     test('getFolderCover 返回第一本封面文件真实存在的书；全缺返回 null', () async {
       vm.novels.assignAll([
-        novel('a', folderId: 'f1', coverPath: '${tmpDir.path}/ghost.png'), // 文件不存在
+        novel(
+          'a',
+          folderId: 'f1',
+          coverPath: '${tmpDir.path}/ghost.png',
+        ), // 文件不存在
         novel('b', folderId: 'f1', coverPath: okCover),
         novel('c', folderId: 'f1'), // 无封面字段
         novel('d', folderId: 'f2', coverPath: okCover2), // 别的目录不算
@@ -720,6 +795,79 @@ void main() {
     });
   });
 
+  group('书库名称模糊搜索', () {
+    test('合并本机与远程书籍，忽略大小写并按精确、前缀、包含排序', () async {
+      vm.novels.assignAll([
+        novel('local-contain', title: '遥远 Star'),
+        novel('local-exact', title: 'Star'),
+        novel('local-prefix', title: 'STAR 航路'),
+      ]);
+      await mountNodeAndRefresh(
+        novels: [
+          payload('remote-contain', title: '银河中的 Star'),
+          payload('remote-prefix', title: 'star 观测站'),
+        ],
+      );
+
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('  star  ');
+      expect(vm.isLibrarySearchActive.value, isTrue);
+      expect(vm.searchByContent.value, isFalse);
+      expect(vm.librarySearchResults.map((book) => book.id), <String>[
+        'local-exact',
+        'local-prefix',
+        'remote:node-a:remote-prefix',
+        'local-contain',
+        'remote:node-a:remote-contain',
+      ]);
+      expect(vm.selectedLibrarySearchIndex, -1);
+    });
+
+    test('悬浮导航自动展开分页，历史去重置顶且最多二十条', () {
+      vm.novels.assignAll([
+        for (var i = 0; i < 25; i++) novel('book-$i', title: '星书 $i'),
+      ]);
+      vm.setLibrarySearchQuery('星书');
+      vm.displayedItemCount.value = 3;
+      vm.selectLibrarySearchAt(12);
+      expect(vm.displayedItemCount.value, 13);
+      expect(vm.selectedLibrarySearchId.value, vm.librarySearchResults[12].id);
+      expect(vm.selectedLibrarySearchIndex, 12);
+      expect(vm.librarySearchHistory, <String>['星书']);
+
+      for (var i = 0; i < 21; i++) {
+        vm.setLibrarySearchQuery('关键词 $i');
+        vm.selectLibrarySearchNovel('book-0');
+      }
+      expect(vm.librarySearchHistory.length, 20);
+      expect(vm.librarySearchHistory.first, '关键词 20');
+      vm.setLibrarySearchQuery('星书');
+      vm.selectLibrarySearchNovel('book-1');
+      expect(vm.librarySearchHistory.first, '星书');
+      expect(vm.librarySearchHistory.where((item) => item == '星书').length, 1);
+    });
+
+    test('关闭搜索才清空结果，普通状态变化不会抹掉返回后的搜索现场', () {
+      vm.novels.assignAll([novel('book-1', title: '星海')]);
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('星海');
+      vm.selectLibrarySearchNovel('book-1');
+      vm.currentFolderId.value = 'folder-elsewhere';
+      vm.showFavoritesOnly.value = true;
+      vm.showFavoritesOnly.value = false;
+      vm.currentFolderId.value = null;
+
+      expect(vm.searchQuery.value, '星海');
+      expect(vm.isLibrarySearchActive.value, isTrue);
+      expect(vm.selectedLibrarySearchId.value, 'book-1');
+      expect(vm.librarySearchResults.single.id, 'book-1');
+      vm.closeLibrarySearch();
+      expect(vm.searchQuery.value, isEmpty);
+      expect(vm.isLibrarySearchActive.value, isFalse);
+      expect(vm.selectedLibrarySearchId.value, isNull);
+    });
+  });
+
   // ── 关键词规则（仅守卫分支；有效路径写真实 $HOME 文件，见文件头注释） ──────
 
   group('关键词规则守卫', () {
@@ -748,7 +896,9 @@ void main() {
 
       // 书存在：searchInNovel（FRB）在测试环境必抛，被逐条吞掉，
       // 匹配集合不增长 → 不会调用 updateNovelTags（其若被调用会未捕获地炸掉本用例）
-      vm.novels.assignAll([novel('n1', tags: ['原标签'])]);
+      vm.novels.assignAll([
+        novel('n1', tags: ['原标签']),
+      ]);
       await vm.applyKeywordRulesToNovel('n1', '/lib/n1.txt');
       expect(vm.novels.single.tags, ['原标签']);
     });
