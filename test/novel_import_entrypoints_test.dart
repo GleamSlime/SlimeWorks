@@ -106,6 +106,7 @@ void main() {
     FilePicker.platform = filePicker;
     await MockMode.setRuntimeEnabled(true);
     viewModel = NovelLibraryViewModel();
+    addTearDown(viewModel.onClose);
   });
 
   tearDown(() async {
@@ -180,6 +181,9 @@ void main() {
       );
       await ollama.started.future;
     });
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
     await tester.pump();
 
     expect(ollama.calls, 1);
@@ -206,7 +210,10 @@ void main() {
       '{"genres":["科幻"],"explicit_content":false,"confidence":0.9}',
     );
     await tester.pump();
-    await tester.runAsync(() => scanning);
+    await tester.runAsync(() async {
+      await scanning;
+      await viewModel.debugWaitNovelAiTask();
+    });
     await tester.pump();
 
     expect(viewModel.isDetecting.value, isFalse);
@@ -253,6 +260,9 @@ void main() {
       importing = viewModel.addSingleNovel(detectionModel: model);
       await ollama.started.future;
     });
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
     await tester.pump();
 
     expect(viewModel.isDetecting.value, isTrue);
@@ -263,7 +273,10 @@ void main() {
       '{"genres":["科幻"],"explicit_content":false,"confidence":0.9}',
     );
     await tester.pump();
-    await tester.runAsync(() => importing);
+    await tester.runAsync(() async {
+      await importing;
+      await viewModel.debugWaitNovelAiTask();
+    });
     await tester.pump();
 
     expect(viewModel.isDetecting.value, isFalse);

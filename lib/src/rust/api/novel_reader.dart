@@ -63,6 +63,18 @@ Future<NovelDetectionDocument> sampleNovelForDetection({
   maxSamples: maxSamples,
 );
 
+/// 创建持久化小说 AI 检测任务，返回不含密钥和正文的安全快照 JSON。
+String createNovelAiTask({required String inputJson}) => RustLib.instance.api
+    .crateApiNovelReaderCreateNovelAiTask(inputJson: inputJson);
+
+/// 列出最近的小说 AI 检测任务快照 JSON。
+String listNovelAiTasks() =>
+    RustLib.instance.api.crateApiNovelReaderListNovelAiTasks();
+
+/// 获取单个小说 AI 检测任务快照 JSON。
+String getNovelAiTask({required String taskId}) =>
+    RustLib.instance.api.crateApiNovelReaderGetNovelAiTask(taskId: taskId);
+
 /// 在书籍中搜索关键词
 Future<List<SearchMatch>> searchInNovel({
   required String filePath,

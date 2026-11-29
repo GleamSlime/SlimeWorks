@@ -383,7 +383,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
             .toList();
         if (paths.isEmpty) {
           showSnack('错误', '未获取到可导入的文件路径');
-          scanStatusText.value = '';
+          if (!isDetecting.value) scanStatusText.value = '';
           return;
         }
 
@@ -402,14 +402,14 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           final imported = novels
               .where((n) => paths.contains(n.filePath))
               .toList();
-          await _detectImportedNovels(imported, detectionModel);
-          scanStatusText.value = '计算章节信息...';
+          await _detectImportedNovels(imported, detectionModel, nodeId: null);
+          if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
           await _computeChapterCountsForPaths(paths);
         } else {
           await _computeChapterCountsForPaths(paths);
           await _autoTagByPaths(paths);
         }
-        scanStatusText.value = '';
+        if (!isDetecting.value) scanStatusText.value = '';
         scanProgressText.value = '';
         showSnack('成功', '已导入 ${paths.length} 本书籍');
         return;
@@ -512,19 +512,19 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         final imported = novels
             .where((n) => allScannedPaths.contains(n.filePath))
             .toList();
-        await _detectImportedNovels(imported, detectionModel);
-        scanStatusText.value = '计算章节信息...';
+        await _detectImportedNovels(imported, detectionModel, nodeId: null);
+        if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
         await _computeChapterCountsForPaths(allScannedPaths);
       } else {
         await _computeChapterCountsForPaths(allScannedPaths);
         // 未选择大模型时，才对本次扫描中的新书籍应用关键词规则。
         await _autoTagByPaths(allScannedPaths);
       }
-      scanStatusText.value = '';
+      if (!isDetecting.value) scanStatusText.value = '';
       scanProgressText.value = '';
       showSnack('成功', '扫描完成，共找到 $totalFound 本新书籍');
     } catch (e) {
-      scanStatusText.value = '';
+      if (!isDetecting.value) scanStatusText.value = '';
       scanProgressText.value = '';
       showSnack('错误', '扫描失败: $e');
     } finally {
@@ -563,8 +563,8 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         final imported = novels
             .where((n) => paths.contains(n.filePath))
             .toList();
-        await _detectImportedNovels(imported, detectionModel);
-        scanStatusText.value = '计算章节信息...';
+        await _detectImportedNovels(imported, detectionModel, nodeId: null);
+        if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
         await _computeChapterCountsForPaths(paths);
       } else {
         await _computeChapterCountsForPaths(paths);
@@ -576,7 +576,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     } finally {
       if (started) {
         isScanning.value = false;
-        scanStatusText.value = '';
+        if (!isDetecting.value) scanStatusText.value = '';
         scanProgressText.value = '';
       }
     }
@@ -601,6 +601,9 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
             : getRemoteFolderRawId(folderId),
         preserveDirectoryStructure: preserveDirectoryStructure,
       );
+      if (!_isCurrentNovelAiNode(node.id)) {
+        throw StateError('节点已切换，扫描结果已忽略');
+      }
       await refreshRemoteNovels();
       if (detectionModel != null) {
         final ids = (result['data']?['ids'] as List? ?? const [])
@@ -611,13 +614,14 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
               .where((n) => ids.contains(getRemoteRawNovelId(n.id)))
               .toList(),
           detectionModel,
+          nodeId: node.id,
         );
       }
       final found = result['data']?['imported'] ?? 0;
       showSnack('成功', '节点扫描完成，导入 $found 本书籍');
     } finally {
       isScanning.value = false;
-      scanStatusText.value = '';
+      if (!isDetecting.value) scanStatusText.value = '';
     }
   }
 
@@ -627,12 +631,19 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   }) async {
     final node = nodeSettingsService.activeNode;
     if (node == null) throw StateError('远程节点不存在');
+    final folderId = currentFolderId.value;
+    final targetFolderId = folderId == null
+        ? null
+        : getRemoteFolderRawId(folderId);
     isScanning.value = true;
     scanStatusText.value = '上传到节点...';
     scanProgressText.value = '0/${paths.length}';
     try {
       final uploaded = <String>[];
       for (var index = 0; index < paths.length; index++) {
+        if (!_isCurrentNovelAiNode(node.id)) {
+          throw StateError('节点已切换，上传已停止');
+        }
         uploaded.add(
           await nodeSettingsService.uploadNovelToNode(
             nodeId: node.id,
@@ -646,10 +657,11 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       final result = await nodeSettingsService.importNodeNovels(
         nodeId: node.id,
         filePaths: uploaded,
-        targetFolderId: currentFolderId.value == null
-            ? null
-            : getRemoteFolderRawId(currentFolderId.value!),
+        targetFolderId: targetFolderId,
       );
+      if (!_isCurrentNovelAiNode(node.id)) {
+        throw StateError('节点已切换，导入结果已忽略');
+      }
       await refreshRemoteNovels();
       if (detectionModel != null) {
         final ids = (result['data']?['ids'] as List? ?? const [])
@@ -660,152 +672,254 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
               .where((n) => ids.contains(getRemoteRawNovelId(n.id)))
               .toList(),
           detectionModel,
+          nodeId: node.id,
         );
       }
       showSnack('成功', '已导入 ${paths.length} 本书籍到节点');
     } finally {
       isScanning.value = false;
-      scanStatusText.value = '';
+      if (!isDetecting.value) scanStatusText.value = '';
       scanProgressText.value = '';
     }
   }
 
+  bool _isCurrentNovelAiNode(String? nodeId) {
+    if (nodeId == null) return !nodeSettingsService.isRemoteMode;
+    return nodeSettingsService.isRemoteMode &&
+        nodeSettingsService.activeNodeId.value == nodeId;
+  }
+
   Future<void> _detectImportedNovels(
     List<NovelMetadata> imported,
-    OllamaModelOption model,
-  ) async {
+    OllamaModelOption model, {
+    required String? nodeId,
+  }) async {
     if (imported.isEmpty) return;
-    isDetecting.value = true;
-    detectionCompleted.value = 0;
-    detectionTotal.value = imported.length;
-    detectionFailed.value = 0;
-    detectionSampleCompleted.value = 0;
-    detectionSampleTotal.value = 0;
-    try {
-      final service = NovelDetectionService(getIt.get<OllamaService>());
-      for (final novel in imported) {
-        detectionSampleCompleted.value = 0;
-        detectionSampleTotal.value = 0;
-        scanStatusText.value = '正在抽取正文样本：${novel.title}';
-        scanProgressText.value =
-            '${detectionCompleted.value}/${detectionTotal.value}';
-        try {
-          final NovelDetectionInput input;
-          if (isRemoteNovel(novel.id)) {
-            final nodeId = getRemoteNodeId(novel.id);
-            if (nodeId == null) throw StateError('远程节点映射不存在');
-            final document = await nodeSettingsService
-                .sampleNodeNovelForDetection(
-                  nodeId: nodeId,
-                  filePath: novel.filePath,
-                  title: novel.title,
-                  author: novel.author,
-                );
-            input = NovelDetectionInput(
-              title: document['title'] as String? ?? novel.title,
-              author: document['author'] as String? ?? novel.author,
-              totalChapters: (document['total_chapters'] as num?)?.toInt() ?? 0,
-              samples: (document['samples'] as List? ?? const [])
-                  .whereType<Map>()
-                  .map(
-                    (sample) => NovelDetectionSampleInput(
-                      chapterIndex: (sample['chapter_index'] as num).toInt(),
-                      chapterTitle: sample['chapter_title'] as String? ?? '',
-                      position: sample['position'] as String? ?? '',
-                      content: sample['content'] as String? ?? '',
-                    ),
-                  )
-                  .toList(),
-            );
-          } else {
-            final document = await rust_api.sampleNovelForDetection(
-              filePath: novel.filePath,
-              title: novel.title,
-              author: novel.author,
-              maxSampleChars: BigInt.from(1200),
-              maxSamples: BigInt.from(24),
-            );
-            input = NovelDetectionInput(
-              title: document.title,
-              author: document.author,
-              totalChapters: document.totalChapters.toInt(),
-              samples: document.samples
-                  .map(
-                    (sample) => NovelDetectionSampleInput(
-                      chapterIndex: sample.chapterIndex.toInt(),
-                      chapterTitle: sample.chapterTitle,
-                      position: sample.position,
-                      content: sample.content,
-                    ),
-                  )
-                  .toList(),
-            );
-          }
-          detectionSampleTotal.value = input.samples.length;
-          scanStatusText.value = 'AI 正在解析：${novel.title}';
-          scanProgressText.value =
-              '${detectionCompleted.value}/${detectionTotal.value} · 样本 0/${input.samples.length}';
-          final detected = await service.detect(
-            input: input,
-            model: model,
-            onProgress: (completed, total) {
-              detectionSampleCompleted.value = completed;
-              scanProgressText.value =
-                  '${detectionCompleted.value}/${detectionTotal.value} · 样本 $completed/$total';
-            },
-          );
-          scanStatusText.value = '正在写入检测标签：${novel.title}';
-          final tags = novel.tags
-              .where(
-                (tag) =>
-                    tag != kNovelReviewTag &&
-                    tag != '待人工审核' &&
-                    !tag.startsWith('类型:') &&
-                    !kNovelGenres.contains(tag),
-              )
-              .toList();
-          tags.addAll(detected.tags);
-          if (isRemoteNovel(novel.id)) {
-            final nodeId = getRemoteNodeId(novel.id);
-            final rawId = getRemoteRawNovelId(novel.id);
-            if (nodeId == null || rawId == null) {
-              throw StateError('远程节点映射不存在');
-            }
-            await nodeSettingsService.updateNodeNovelInfo(
-              nodeId: nodeId,
-              novelId: rawId,
-              tags: tags,
-            );
-          } else {
-            rust_api.updateNovelInfo(novelId: novel.id, tags: tags);
-            await loadNovels();
-          }
-        } catch (error) {
-          detectionFailed.value++;
-          _logger.log('[小说检测] ${novel.title} 失败: $error');
-        }
-        detectionCompleted.value++;
-        scanProgressText.value =
-            '${detectionCompleted.value}/${detectionTotal.value}';
-      }
-      if (nodeSettingsService.isRemoteMode) {
-        await refreshRemoteNovels();
-      }
-      if (detectionFailed.value == 0) {
-        showSnack('检测完成', '已为 ${imported.length} 本书籍生成类型标签');
+    if (!_isCurrentNovelAiNode(nodeId)) {
+      throw StateError('节点已切换，未启动 AI 解析');
+    }
+    if (nodeId != null && nodeId.isEmpty) {
+      throw StateError('远程节点不存在');
+    }
+    final novelIds = <String>[];
+    for (final novel in imported) {
+      if (nodeId == null) {
+        if (isRemoteNovel(novel.id)) throw StateError('远程书籍不能在本机创建任务');
+        novelIds.add(novel.id);
       } else {
-        showSnack(
-          '检测部分失败',
-          '成功 ${imported.length - detectionFailed.value} 本，失败 ${detectionFailed.value} 本；失败书籍保留原标签',
-        );
+        final rawId = getRemoteRawNovelId(novel.id);
+        if (rawId == null || getRemoteNodeId(novel.id) != nodeId) {
+          throw StateError('书籍不属于当前远程节点');
+        }
+        novelIds.add(rawId);
       }
-    } finally {
+    }
+    await _startNovelAiTask(novelIds: novelIds, model: model, nodeId: nodeId);
+  }
+
+  Future<void> _startNovelAiTask({
+    required List<String> novelIds,
+    required OllamaModelOption model,
+    required String? nodeId,
+  }) async {
+    final generation = ++_novelAiTaskGeneration;
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
+      _novelAiTaskCompletion?.complete();
+    }
+    final config = novelAiModelConfigJson(model);
+    final NovelAiTaskSnapshot snapshot;
+    try {
+      snapshot = nodeId == null
+          ? rust_api.createNovelAiTask(novelIds: novelIds, model: config)
+          : await nodeSettingsService.createNodeNovelAiTask(
+              nodeId: nodeId,
+              novelIds: novelIds,
+              model: config,
+            );
+    } catch (_) {
+      if (generation == _novelAiTaskGeneration && !isClosed) {
+        await refreshNovelAiTasks();
+      }
+      rethrow;
+    }
+    if (generation != _novelAiTaskGeneration || isClosed) return;
+    _novelAiTaskNodeId = nodeId;
+    _novelAiTaskId = snapshot.id;
+    _novelAiTaskCompletion = Completer<void>();
+    await _applyNovelAiTaskSnapshot(snapshot);
+    if (snapshot.isActive && generation == _novelAiTaskGeneration) {
+      _novelAiTaskPollTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => unawaited(_pollNovelAiTask()),
+      );
+    }
+  }
+
+  Future<void> refreshNovelAiTasks() async {
+    if (isClosed) return;
+    final generation = ++_novelAiTaskGeneration;
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    final nodeId = nodeSettingsService.isRemoteMode
+        ? nodeSettingsService.activeNodeId.value
+        : null;
+    if (nodeId != null && nodeId.isEmpty) {
+      _novelAiTaskNodeId = nodeId;
+      _novelAiTaskId = null;
+      activeNovelAiTask.value = null;
       isDetecting.value = false;
       detectionSampleCompleted.value = 0;
       detectionSampleTotal.value = 0;
-      scanStatusText.value = '';
+      if (!isScanning.value) scanStatusText.value = '';
+      if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
+        _novelAiTaskCompletion?.complete();
+      }
+      return;
+    }
+    final nodeChanged = _novelAiTaskNodeId != nodeId;
+    _novelAiTaskNodeId = nodeId;
+    if (nodeChanged) {
+      _novelAiTaskId = null;
+      activeNovelAiTask.value = null;
+      isDetecting.value = false;
+      detectionSampleCompleted.value = 0;
+      detectionSampleTotal.value = 0;
+      if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
+        _novelAiTaskCompletion?.complete();
+      }
+    }
+    try {
+      final tasks = nodeId == null
+          ? rust_api.listNovelAiTasks()
+          : await nodeSettingsService.listNodeNovelAiTasks(nodeId: nodeId);
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      final snapshot =
+          tasks.where((task) => task.isActive).firstOrNull ?? tasks.firstOrNull;
+      _novelAiTaskId = snapshot?.id;
+      if (snapshot == null) {
+        activeNovelAiTask.value = null;
+        isDetecting.value = false;
+        detectionSampleCompleted.value = 0;
+        detectionSampleTotal.value = 0;
+        if (!isScanning.value) {
+          scanStatusText.value = '';
+          scanProgressText.value = '';
+        }
+        if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
+          _novelAiTaskCompletion?.complete();
+        }
+        return;
+      }
+      if (snapshot.isActive && (_novelAiTaskCompletion?.isCompleted ?? true)) {
+        _novelAiTaskCompletion = Completer<void>();
+      }
+      await _applyNovelAiTaskSnapshot(snapshot, notifyTerminal: false);
+      if (snapshot.isActive && generation == _novelAiTaskGeneration) {
+        _novelAiTaskPollTimer = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => unawaited(_pollNovelAiTask()),
+        );
+      }
+    } catch (error) {
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      _logger.log('[小说检测] 读取 AI 任务失败: $error');
+      if (!isScanning.value) {
+        scanStatusText.value = 'AI 任务进度暂时无法获取，正在重试';
+      }
+      _novelAiTaskPollTimer = Timer.periodic(
+        const Duration(seconds: 3),
+        (_) => unawaited(refreshNovelAiTasks()),
+      );
+    }
+  }
+
+  Future<void> _pollNovelAiTask() async {
+    if (_novelAiTaskPollInFlight || isClosed) return;
+    final taskId = _novelAiTaskId;
+    final nodeId = _novelAiTaskNodeId;
+    if (taskId == null) return;
+    final generation = _novelAiTaskGeneration;
+    _novelAiTaskPollInFlight = true;
+    try {
+      final snapshot = nodeId == null
+          ? rust_api.getNovelAiTask(taskId: taskId)
+          : await nodeSettingsService.getNodeNovelAiTask(
+              nodeId: nodeId,
+              taskId: taskId,
+            );
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      await _applyNovelAiTaskSnapshot(snapshot);
+    } catch (error) {
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      _logger.log('[小说检测] 轮询 AI 任务失败: $error');
+      if (!isScanning.value) {
+        scanStatusText.value = 'AI 任务进度暂时无法获取，正在重试';
+      }
+    } finally {
+      if (generation == _novelAiTaskGeneration) {
+        _novelAiTaskPollInFlight = false;
+      }
+    }
+  }
+
+  Future<void> _applyNovelAiTaskSnapshot(
+    NovelAiTaskSnapshot snapshot, {
+    bool notifyTerminal = true,
+  }) async {
+    final generation = _novelAiTaskGeneration;
+    final completion = _novelAiTaskCompletion;
+    activeNovelAiTask.value = snapshot;
+    detectionTotal.value = snapshot.totalBooks;
+    detectionCompleted.value = snapshot.completedBooks;
+    detectionFailed.value = snapshot.failedBooks;
+    detectionSampleTotal.value = snapshot.totalSamples;
+    detectionSampleCompleted.value = snapshot.completedSamples;
+    isDetecting.value = snapshot.isActive;
+    if (snapshot.isActive) {
+      scanStatusText.value = snapshot.currentTitle.isEmpty
+          ? 'AI 正在解析'
+          : 'AI 正在解析：${snapshot.currentTitle}';
+      scanProgressText.value =
+          '${snapshot.completedBooks}/${snapshot.totalBooks} 本 · 样本 ${snapshot.completedSamples}/${snapshot.totalSamples}';
+      return;
+    }
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    if (!isScanning.value) {
+      if (!isDetecting.value) scanStatusText.value = '';
       scanProgressText.value = '';
     }
+    try {
+      if (nodeSettingsService.isRemoteMode) {
+        await refreshRemoteNovels();
+      } else {
+        await loadNovels();
+      }
+    } catch (error) {
+      _logger.log('[小说检测] 任务完成后刷新书库失败: $error');
+    }
+    if (generation != _novelAiTaskGeneration || isClosed) return;
+    if (notifyTerminal && !_notifiedNovelAiTasks.contains(snapshot.id)) {
+      _notifiedNovelAiTasks.add(snapshot.id);
+      if (snapshot.status == 'succeeded') {
+        showSnack('检测完成', '已为 ${snapshot.totalBooks} 本书籍生成类型标签');
+      } else {
+        showSnack(
+          '检测部分失败',
+          '成功 ${snapshot.completedBooks} 本，失败 ${snapshot.failedBooks} 本；失败书籍保留原标签',
+        );
+      }
+    }
+    if (identical(completion, _novelAiTaskCompletion) &&
+        !(completion?.isCompleted ?? true)) {
+      completion?.complete();
+    }
+  }
+
+  Future<void> debugWaitNovelAiTask() async {
+    await _novelAiTaskCompletion?.future;
   }
 
   /// 删除书籍

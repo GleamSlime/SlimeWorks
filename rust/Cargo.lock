@@ -2401,6 +2401,7 @@ dependencies = [
  "md5",
  "rayon",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "slime_logger",

@@ -205,6 +205,54 @@ pub async fn sample_novel_for_detection(
     })
 }
 
+/// 创建持久化小说 AI 检测任务，返回不含密钥和正文的安全快照 JSON。
+#[frb(sync)]
+pub fn create_novel_ai_task(input_json: String) -> anyhow::Result<String> {
+    novel_reader::resume_novel_ai_tasks().map_err(|error| anyhow::anyhow!(error))?;
+    let input: serde_json::Value = serde_json::from_str(&input_json)
+        .map_err(|error| anyhow::anyhow!("小说 AI 检测任务参数 JSON 损坏: {}", error))?;
+    let novel_ids = input
+        .get("novel_ids")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("novel_ids 必须是数组"))?
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| anyhow::anyhow!("novel_ids 只能包含字符串"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let model = serde_json::from_value(
+        input
+            .get("model")
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("缺少 model 参数"))?,
+    )
+    .map_err(|error| anyhow::anyhow!("model 参数格式错误: {}", error))?;
+    let snapshot = novel_reader::create_novel_ai_task(novel_ids, model)
+        .map_err(|error| anyhow::anyhow!(error))?;
+    Ok(serde_json::to_string(&snapshot)?)
+}
+
+/// 列出最近的小说 AI 检测任务快照 JSON。
+#[frb(sync)]
+pub fn list_novel_ai_tasks() -> anyhow::Result<String> {
+    novel_reader::resume_novel_ai_tasks().map_err(|error| anyhow::anyhow!(error))?;
+    let snapshots = novel_reader::list_novel_ai_tasks(novel_reader::DEFAULT_LIST_LIMIT)
+        .map_err(|error| anyhow::anyhow!(error))?;
+    Ok(serde_json::to_string(&snapshots)?)
+}
+
+/// 获取单个小说 AI 检测任务快照 JSON。
+#[frb(sync)]
+pub fn get_novel_ai_task(task_id: String) -> anyhow::Result<String> {
+    novel_reader::resume_novel_ai_tasks().map_err(|error| anyhow::anyhow!(error))?;
+    let snapshot =
+        novel_reader::get_novel_ai_task(task_id).map_err(|error| anyhow::anyhow!(error))?;
+    Ok(serde_json::to_string(&snapshot)?)
+}
+
 /// 在书籍中搜索关键词
 pub fn search_in_novel(file_path: String, keyword: String) -> anyhow::Result<Vec<SearchMatch>> {
     let matches =

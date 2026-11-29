@@ -261,6 +261,14 @@ pub async fn dispatch_action(
     if action.starts_with("sentry_") {
         ensure_sentry_ready()?;
     }
+    // 小说 AI 任务在节点进程内恢复并执行；无头模式不依赖 Flutter 初始化。
+    if matches!(
+        action,
+        "create_novel_ai_task" | "list_novel_ai_tasks" | "get_novel_ai_task"
+    ) {
+        novel_reader::resume_novel_ai_tasks()
+            .map_err(|error| format!("恢复小说 AI 检测任务失败: {}", error))?;
+    }
     match action {
         // ── 状态查询 ─────────────────────────────────────────────────────────
         "ping" => Ok(json!({"pong": true})),
@@ -997,6 +1005,44 @@ pub async fn dispatch_action(
             .await
             .map_err(|error| format!("提取小说检测样本失败: {}", error))?;
             Ok(json!(document))
+        }
+
+        "create_novel_ai_task" => {
+            let novel_ids = params["novel_ids"]
+                .as_array()
+                .ok_or_else(|| "创建小说 AI 检测任务失败: novel_ids 必须是数组".to_string())?
+                .iter()
+                .map(|value| {
+                    value.as_str().map(str::to_string).ok_or_else(|| {
+                        "创建小说 AI 检测任务失败: novel_ids 只能包含字符串".to_string()
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let model = serde_json::from_value(params["model"].clone())
+                .map_err(|error| format!("创建小说 AI 检测任务失败: model 参数错误: {}", error))?;
+            let snapshot = novel_reader::create_novel_ai_task(novel_ids, model)
+                .map_err(|error| format!("创建小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshot))
+        }
+
+        "list_novel_ai_tasks" => {
+            let limit = params["limit"]
+                .as_u64()
+                .unwrap_or(novel_reader::DEFAULT_LIST_LIMIT as u64)
+                as usize;
+            let snapshots = novel_reader::list_novel_ai_tasks(limit)
+                .map_err(|error| format!("列出小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshots))
+        }
+
+        "get_novel_ai_task" => {
+            let task_id = params["task_id"].as_str().unwrap_or("").trim().to_string();
+            if task_id.is_empty() {
+                return Err("获取小说 AI 检测任务失败: task_id 不能为空".to_string());
+            }
+            let snapshot = novel_reader::get_novel_ai_task(task_id)
+                .map_err(|error| format!("获取小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshot))
         }
 
         // ── 小说文件夹（本机 FFI 的小说库文件夹能力在无头模式下的镜像）──────

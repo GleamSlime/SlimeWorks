@@ -17,7 +17,6 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
-import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart';
@@ -78,6 +77,15 @@ class NovelLibraryViewModel extends BaseViewModel {
   final detectionSampleTotal = 0.obs;
   final scanStatusText = ''.obs;
   final scanProgressText = ''.obs;
+  final activeNovelAiTask = Rxn<NovelAiTaskSnapshot>();
+  Timer? _novelAiTaskPollTimer;
+  Worker? _activeNodeWorker;
+  Completer<void>? _novelAiTaskCompletion;
+  String? _novelAiTaskNodeId;
+  String? _novelAiTaskId;
+  int _novelAiTaskGeneration = 0;
+  bool _novelAiTaskPollInFlight = false;
+  final _notifiedNovelAiTasks = <String>{};
   final searchQuery = ''.obs;
   final searchByContent = false.obs;
   final isSearching = false.obs;
@@ -721,6 +729,9 @@ class NovelLibraryViewModel extends BaseViewModel {
   void onInit() {
     super.onInit();
     _installDataHooks();
+    _activeNodeWorker ??= ever<String>(nodeSettingsService.activeNodeId, (_) {
+      unawaited(refreshNovelAiTasks());
+    });
   }
 
   @override
@@ -741,6 +752,7 @@ class NovelLibraryViewModel extends BaseViewModel {
       _scheduleRemoteRefreshDebounced();
     });
     await Future.wait([loadData(), loadKeywordRules()]);
+    unawaited(refreshNovelAiTasks());
     // 远程模式章节数只能来自节点返回的元数据，本机 JSON 里的那批属于另一份书库
     if (!nodeSettingsService.isRemoteMode) {
       await loadChapterCounts();
@@ -771,6 +783,12 @@ class NovelLibraryViewModel extends BaseViewModel {
     _nodeMutationWorker = null;
     _remoteRefreshDebounceTimer?.cancel();
     _remoteRefreshDebounceTimer = null;
+    _novelAiTaskPollTimer?.cancel();
+    _activeNodeWorker?.dispose();
+    _activeNodeWorker = null;
+    if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
+      _novelAiTaskCompletion?.complete();
+    }
     super.onClose();
   }
 

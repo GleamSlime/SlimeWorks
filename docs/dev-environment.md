@@ -93,7 +93,7 @@ flutter test                                   # Flutter 测试
 测试过不过」，这个验「用户在远程模式下点按钮，节点数据到底变没变」。
 
 ```bash
-bash scripts/full_regression.sh                  # 核心 12 个小节，约 40s
+bash scripts/full_regression.sh                  # 核心 13 个小节，约 40s
 bash scripts/full_regression.sh --with-app       # 追加真 macOS App 集成测试（+10min）
 bash scripts/full_regression.sh --with-full-test # 追加全量 flutter test + 基线对照（+15min）
 bash scripts/full_regression.sh --all            # 两个都加
@@ -103,7 +103,7 @@ bash scripts/full_regression.sh --keep           # 保留临时目录便于排�
 
 小节：A 环境自检 / B Rust 构建 / C 冷启动模块 / D 假成功契约 / E 条目 ID 稳定 /
 F 幽灵体积 / G 重新扫描 / H 文件上传 / I 账本口令 / J Sentry 清空 / M 真实测试数据 /
-N 小说导入与分层抽样 / K 真 App（可选）/ L 全量测试（可选）。
+N 小说导入与分层抽样 / O AI 任务重启恢复 / K 真 App（可选）/ L 全量测试（可选）。
 
 **关键设计**（都是踩过坑才这么写的，别随手改）：
 

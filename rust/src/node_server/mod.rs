@@ -1244,6 +1244,14 @@ pub fn start_node_server(
             .ok(); // 线程创建失败不影响主逻辑
     }
 
+    // 无头节点重启后续跑中断任务；恢复失败只告警，不能阻止节点提供其它服务。
+    if let Err(error) = novel_reader::resume_novel_ai_tasks() {
+        crate::api::logger::log_warn(&format!(
+            "[node-server] 恢复小说 AI 检测任务失败: {}",
+            error
+        ));
+    }
+
     *guard = Some(NodeServerHandle { running, port });
     Ok(())
 }
@@ -1309,10 +1317,23 @@ mod tests {
         let config = config_with_code("test");
         let correct = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
         assert!(is_authorized(&config, Some(correct), "POST", "/node/call"));
-        assert!(is_authorized(&config, Some(&correct.to_uppercase()), "POST", "/node/call"));
-        assert!(is_authorized(&config, Some(&format!("  {correct} ")), "POST", "/node/call"));
+        assert!(is_authorized(
+            &config,
+            Some(&correct.to_uppercase()),
+            "POST",
+            "/node/call"
+        ));
+        assert!(is_authorized(
+            &config,
+            Some(&format!("  {correct} ")),
+            "POST",
+            "/node/call"
+        ));
         // 前后空白参与明文哈希：授权码本身不会带空白
-        assert_eq!(config_with_code("  test  ").auth_code_hash, config.auth_code_hash);
+        assert_eq!(
+            config_with_code("  test  ").auth_code_hash,
+            config.auth_code_hash
+        );
     }
 
     #[test]
@@ -1405,10 +1426,14 @@ mod tests {
             "GET /node/nope HTTP/1.1\r\nHost: x\r\nx-sw-auth: {digest}\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 404"));
-        assert!(send(&format!("GET /node/nope?sw_auth={digest} HTTP/1.1\r\nHost: x\r\n\r\n"))
-            .starts_with("HTTP/1.1 404"));
-        assert!(send("GET /node/nope?sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n")
-            .starts_with("HTTP/1.1 401"));
+        assert!(send(&format!(
+            "GET /node/nope?sw_auth={digest} HTTP/1.1\r\nHost: x\r\n\r\n"
+        ))
+        .starts_with("HTTP/1.1 404"));
+        assert!(
+            send("GET /node/nope?sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n")
+                .starts_with("HTTP/1.1 401")
+        );
         // /health 免鉴权：客户端要靠它区分"不在线"和"码不对"
         assert!(send("GET /health HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 200"));
     }
@@ -1458,7 +1483,11 @@ mod tests {
         std::fs::write(&srt, payload).unwrap();
 
         let ok = media_get(srt.to_str().unwrap());
-        assert!(ok.starts_with("HTTP/1.1 20"), "实际: {}", &ok[..ok.len().min(40)]);
+        assert!(
+            ok.starts_with("HTTP/1.1 20"),
+            "实际: {}",
+            &ok[..ok.len().min(40)]
+        );
         // 字幕不是音视频：整文件一次给完，不受 2MB 切片上限约束
         assert!(ok.ends_with(payload), "字幕正文不完整");
         assert!(
@@ -1483,7 +1512,12 @@ mod tests {
         let config = config_with_code("slime-node");
         let digest = config.auth_code_hash.clone().unwrap();
         // 未授权 → 拒绝
-        assert!(!is_authorized(&config, None, "GET", "/node/novel_cover?novel_id=x"));
+        assert!(!is_authorized(
+            &config,
+            None,
+            "GET",
+            "/node/novel_cover?novel_id=x"
+        ));
         assert!(!is_authorized(
             &config,
             None,
@@ -1537,10 +1571,14 @@ mod tests {
         };
 
         // 未授权 → 401（与媒体端点同一道关卡，先于任何业务判定）
-        assert!(send("GET /node/novel_cover?novel_id=x HTTP/1.1\r\nHost: x\r\n\r\n")
-            .starts_with("HTTP/1.1 401"));
-        assert!(send("GET /node/novel_cover?novel_id=x&sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n")
-            .starts_with("HTTP/1.1 401"));
+        assert!(
+            send("GET /node/novel_cover?novel_id=x HTTP/1.1\r\nHost: x\r\n\r\n")
+                .starts_with("HTTP/1.1 401")
+        );
+        assert!(send(
+            "GET /node/novel_cover?novel_id=x&sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n"
+        )
+        .starts_with("HTTP/1.1 401"));
         // 授权通过但缺 novel_id → 400（该分支在查库之前短路，不触库）
         assert!(send(&format!(
             "GET /node/novel_cover HTTP/1.1\r\nHost: x\r\nX-SW-Auth: {digest}\r\n\r\n"
@@ -1759,7 +1797,12 @@ mod tests {
     /// 免得全同的字符串把压缩比刷成虚高。
     fn sample_json_body() -> String {
         (0..30_000)
-            .map(|i| format!("[\"media_collection_{i:016x}\",\"素材整理 {i}\",{}]", 1759000000 + i))
+            .map(|i| {
+                format!(
+                    "[\"media_collection_{i:016x}\",\"素材整理 {i}\",{}]",
+                    1759000000 + i
+                )
+            })
             .collect::<String>()
     }
 
@@ -1854,7 +1897,10 @@ mod tests {
         // 先取明文：既是对照基线，也用来确认样本确实过了压缩阈值
         let (plain_head, plain_body, _) = split_response(&send(""));
         assert!(plain_head.starts_with("http/1.1 200"), "头部: {plain_head}");
-        assert!(!plain_head.contains("content-encoding"), "头部: {plain_head}");
+        assert!(
+            !plain_head.contains("content-encoding"),
+            "头部: {plain_head}"
+        );
         assert!(
             plain_body.len() >= GZIP_MIN_BODY_BYTES,
             "样本 {}B 低于阈值，本用例证明不了任何事",
@@ -1865,7 +1911,10 @@ mod tests {
         let (gz_head, gz_body, gz_plain) =
             split_response(&send("Accept-Encoding: gzip, deflate, br\r\n"));
         assert!(gz_head.starts_with("http/1.1 200"), "头部: {gz_head}");
-        assert!(gz_head.contains("content-encoding: gzip"), "头部: {gz_head}");
+        assert!(
+            gz_head.contains("content-encoding: gzip"),
+            "头部: {gz_head}"
+        );
         assert!(gz_head.contains("vary: accept-encoding"), "头部: {gz_head}");
         assert_eq!(gz_plain, plain_body, "解压结果应与明文响应逐字节一致");
         assert!(
@@ -1876,9 +1925,11 @@ mod tests {
         );
 
         // 明确拒绝压缩的客户端必须拿明文（老节点/其它语言客户端不受影响）
-        let (reject_head, reject_body, _) =
-            split_response(&send("Accept-Encoding: gzip;q=0\r\n"));
-        assert!(!reject_head.contains("content-encoding"), "头部: {reject_head}");
+        let (reject_head, reject_body, _) = split_response(&send("Accept-Encoding: gzip;q=0\r\n"));
+        assert!(
+            !reject_head.contains("content-encoding"),
+            "头部: {reject_head}"
+        );
         assert_eq!(reject_body, plain_body);
 
         let _ = std::fs::remove_dir_all(&dir);

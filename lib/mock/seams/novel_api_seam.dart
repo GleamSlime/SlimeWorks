@@ -1,3 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/novel_detection_service.dart';
+import 'package:slime_works/core/services/ollama/ollama_models.dart';
+import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart'
@@ -458,4 +465,197 @@ Future<KeywordApplyBatchResult> applyKeywordRulesToAllNovelsBatch({
     start: start,
     batchSize: batchSize,
   );
+}
+
+final _mockNovelAiTasks = <String, Map<String, dynamic>>{};
+var _mockNovelAiTaskSequence = 0;
+
+NovelAiTaskSnapshot createNovelAiTask({
+  required List<String> novelIds,
+  required Map<String, dynamic> model,
+}) {
+  if (!MockMode.enabled) {
+    return NovelAiTaskSnapshot.fromJson(
+      jsonDecode(
+            rust.createNovelAiTask(
+              inputJson: jsonEncode(<String, dynamic>{
+                'novel_ids': novelIds,
+                'model': model,
+              }),
+            ),
+          )
+          as Map<String, dynamic>,
+    );
+  }
+  final ids = novelIds.toSet().toList();
+  final novels = ids.map(_m.byId).toList();
+  if (novels.any((novel) => novel == null)) {
+    throw StateError('小说不存在或已被删除');
+  }
+  final now = DateTime.now().toUtc();
+  final task = <String, dynamic>{
+    'id': 'mock-ai-${now.microsecondsSinceEpoch}-${++_mockNovelAiTaskSequence}',
+    'status': 'running',
+    'created_at': now.toIso8601String(),
+    'updated_at': now.toIso8601String(),
+    'total_books': novels.length,
+    'completed_books': 0,
+    'failed_books': 0,
+    'total_samples': 0,
+    'completed_samples': 0,
+    'current_title': novels.first!.title,
+    'model_label': '${model['model_name']}',
+    'items': <Map<String, dynamic>>[
+      for (final novel in novels)
+        <String, dynamic>{
+          'novel_id': novel!.id,
+          'title': novel.title,
+          'status': 'pending',
+          'total_samples': 0,
+          'completed_samples': 0,
+          'error': null,
+        },
+    ],
+  };
+  _mockNovelAiTasks[task['id'] as String] = task;
+  final snapshot = NovelAiTaskSnapshot.fromJson(<String, dynamic>{
+    'task': task,
+  });
+  unawaited(_runMockNovelAiTask(task, model));
+  return snapshot;
+}
+
+List<NovelAiTaskSnapshot> listNovelAiTasks() {
+  if (!MockMode.enabled) {
+    final decoded = jsonDecode(rust.listNovelAiTasks()) as List<dynamic>;
+    return decoded
+        .whereType<Map>()
+        .map(
+          (task) =>
+              NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(task)),
+        )
+        .toList();
+  }
+  return _mockNovelAiTasks.values
+      .map(
+        (task) => NovelAiTaskSnapshot.fromJson(<String, dynamic>{'task': task}),
+      )
+      .toList();
+}
+
+NovelAiTaskSnapshot getNovelAiTask({required String taskId}) {
+  if (!MockMode.enabled) {
+    return NovelAiTaskSnapshot.fromJson(
+      jsonDecode(rust.getNovelAiTask(taskId: taskId)) as Map<String, dynamic>,
+    );
+  }
+  final task = _mockNovelAiTasks[taskId];
+  if (task == null) throw StateError('AI 解析任务不存在');
+  return NovelAiTaskSnapshot.fromJson(<String, dynamic>{'task': task});
+}
+
+void _saveMockNovelAiTask(Map<String, dynamic> task) {
+  final items = (task['items'] as List).cast<Map<String, dynamic>>();
+  task['completed_books'] = items
+      .where((item) => item['status'] == 'succeeded')
+      .length;
+  task['failed_books'] = items
+      .where((item) => item['status'] == 'failed')
+      .length;
+  task['total_samples'] = items.fold<int>(
+    0,
+    (sum, item) => sum + (item['total_samples'] as int? ?? 0),
+  );
+  task['completed_samples'] = items.fold<int>(
+    0,
+    (sum, item) => sum + (item['completed_samples'] as int? ?? 0),
+  );
+  task['current_title'] = items
+      .where((item) => item['status'] == 'running')
+      .map((item) => item['title'] as String? ?? '')
+      .firstOrNull;
+  task['updated_at'] = DateTime.now().toUtc().toIso8601String();
+}
+
+Future<void> _runMockNovelAiTask(
+  Map<String, dynamic> task,
+  Map<String, dynamic> model,
+) async {
+  final service = NovelDetectionService(getIt.get<OllamaService>());
+  final option = OllamaModelOption(
+    model: OllamaModel(name: model['model_name'] as String),
+    server: OllamaServer(
+      url: model['server_url'] as String,
+      apiKey: model['api_key'] as String?,
+    ),
+  );
+  try {
+    for (final rawItem
+        in (task['items'] as List).cast<Map<String, dynamic>>()) {
+      final novel = _m.byId(rawItem['novel_id'] as String);
+      if (novel == null) throw StateError('小说不存在或已被删除');
+      rawItem['status'] = 'running';
+      _saveMockNovelAiTask(task);
+      try {
+        final document = await sampleNovelForDetection(
+          filePath: novel.filePath,
+          title: novel.title,
+          author: novel.author,
+          maxSampleChars: BigInt.from(1200),
+          maxSamples: BigInt.from(24),
+        );
+        final samples = document.samples;
+        rawItem['total_samples'] = samples.length;
+        rawItem['completed_samples'] = 0;
+        _saveMockNovelAiTask(task);
+        final detected = await service.detect(
+          input: NovelDetectionInput(
+            title: document.title,
+            author: document.author,
+            totalChapters: document.totalChapters.toInt(),
+            samples: samples
+                .map(
+                  (sample) => NovelDetectionSampleInput(
+                    chapterIndex: sample.chapterIndex.toInt(),
+                    chapterTitle: sample.chapterTitle,
+                    position: sample.position,
+                    content: sample.content,
+                  ),
+                )
+                .toList(),
+          ),
+          model: option,
+          onProgress: (completed, total) {
+            rawItem['completed_samples'] = completed;
+            _saveMockNovelAiTask(task);
+          },
+        );
+        final tags =
+            novel.tags
+                .where(
+                  (tag) =>
+                      tag != kNovelReviewTag &&
+                      tag != '待人工审核' &&
+                      !tag.startsWith('类型:') &&
+                      !kNovelGenres.contains(tag),
+                )
+                .toList()
+              ..addAll(detected.tags);
+        _m.updateTags(novel.id, tags);
+        rawItem['status'] = 'succeeded';
+        rawItem['completed_samples'] = samples.length;
+      } catch (error) {
+        rawItem['status'] = 'failed';
+        rawItem['error'] = error.toString();
+      }
+      _saveMockNovelAiTask(task);
+    }
+    task['status'] = (task['failed_books'] as int) == 0
+        ? 'succeeded'
+        : 'partial_failed';
+    _saveMockNovelAiTask(task);
+  } catch (error) {
+    task['status'] = 'failed';
+    _saveMockNovelAiTask(task);
+  }
 }
