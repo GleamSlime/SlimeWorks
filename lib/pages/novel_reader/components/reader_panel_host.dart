@@ -65,6 +65,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
   Widget build(BuildContext context) {
     final panel = _panel;
     if (panel == null) return const SizedBox.shrink();
+    final semantic = AppSemantic.of(context);
     final bottomBarHeight = scaleW(60) + MediaQuery.paddingOf(context).bottom;
     return PopScope(
       canPop: false,
@@ -78,9 +79,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: close,
-              child: ColoredBox(
-                color: AppSemantic.light.scrim.withValues(alpha: 0.35),
-              ),
+              child: ColoredBox(color: semantic.scrim.withValues(alpha: 0.35)),
             ),
           ),
           Positioned(

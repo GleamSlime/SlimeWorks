@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
 /// 更多面板上的单个大图标入口。
 class ReaderMoreAction {
@@ -36,23 +37,22 @@ Future<void> showReaderMorePanel(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierLabel: '关闭更多功能',
-    builder: (context) => ReaderMorePanel(
-      title: title,
-      author: author,
-      coverPath: coverPath,
-      coverFromFile: coverFromFile,
-      actions: actions,
-      onBookInfo: onBookInfo,
+    builder: (_) => ReaderPaperTheme(
       paperColor: paperColor,
+      child: ReaderMorePanel(
+        title: title,
+        author: author,
+        coverPath: coverPath,
+        coverFromFile: coverFromFile,
+        actions: actions,
+        onBookInfo: onBookInfo,
+        paperColor: paperColor,
+      ),
     ),
   );
 }
 
 class ReaderMorePanel extends StatelessWidget {
-  // 对照 RK MoreScreen 的局部尺寸，不改动全局主题比例。
-  static const _textPrimary = Color(0xFF333333);
-  static const _textSecondary = Color(0xFF999999);
-
   final String title;
   final String? author;
   final String? coverPath;
@@ -74,7 +74,7 @@ class ReaderMorePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = AppSemantic.light;
+    final semantic = AppSemantic.of(context);
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       child: ColoredBox(
@@ -87,18 +87,19 @@ class ReaderMorePanel extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _buildBookCard(context, semantic),
-                const Padding(
-                  padding: EdgeInsets.only(top: 16, bottom: 12),
+                Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 12),
                   child: Divider(
                     height: 1,
                     thickness: 0.5,
-                    color: Color(0x1A000000),
+                    color: semantic.hairline,
                   ),
                 ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    for (final action in actions) _buildAction(action),
+                    for (final action in actions)
+                      _buildAction(action, semantic),
                   ],
                 ),
               ],
@@ -120,7 +121,7 @@ class ReaderMorePanel extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: SizedBox(width: 80, height: 110, child: _buildCover()),
+              child: SizedBox(width: 80, height: 110, child: _buildCover(s)),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -131,11 +132,11 @@ class ReaderMorePanel extends StatelessWidget {
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                       height: 1.4,
-                      color: _textPrimary,
+                      color: s.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -143,7 +144,7 @@ class ReaderMorePanel extends StatelessWidget {
                     author ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: _textSecondary),
+                    style: TextStyle(fontSize: 12, color: s.textSecondary),
                   ),
                   if (onBookInfo != null) ...[
                     const SizedBox(height: 12),
@@ -166,14 +167,14 @@ class ReaderMorePanel extends StatelessWidget {
     );
   }
 
-  Widget _buildCover() {
+  Widget _buildCover(AppSemantic s) {
     final path = coverPath;
     if (path != null && path.isNotEmpty) {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         return Image.network(
           path,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _buildPlaceholder(),
+          errorBuilder: (_, _, _) => _buildPlaceholder(s),
         );
       }
       if (path.startsWith('data:image/')) {
@@ -183,10 +184,10 @@ class ReaderMorePanel extends StatelessWidget {
             return Image.memory(
               base64Decode(path.substring(separator + 1)),
               fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => _buildPlaceholder(),
+              errorBuilder: (_, _, _) => _buildPlaceholder(s),
             );
           } on FormatException {
-            return _buildPlaceholder();
+            return _buildPlaceholder(s);
           }
         }
       }
@@ -194,19 +195,19 @@ class ReaderMorePanel extends StatelessWidget {
         return Image.file(
           File(path),
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _buildPlaceholder(),
+          errorBuilder: (_, _, _) => _buildPlaceholder(s),
         );
       }
     }
-    return _buildPlaceholder();
+    return _buildPlaceholder(s);
   }
 
-  Widget _buildPlaceholder() => const ColoredBox(
-    color: Color(0xFFE8F5E9),
-    child: Center(child: Icon(Icons.book, size: 40, color: Color(0xFF81C784))),
+  Widget _buildPlaceholder(AppSemantic s) => ColoredBox(
+    color: s.surface,
+    child: Center(child: Icon(Icons.book, size: 40, color: s.textTertiary)),
   );
 
-  Widget _buildAction(ReaderMoreAction action) {
+  Widget _buildAction(ReaderMoreAction action, AppSemantic s) {
     return InkWell(
       onTap: action.onTap,
       borderRadius: BorderRadius.circular(12),
@@ -221,7 +222,7 @@ class ReaderMorePanel extends StatelessWidget {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: const Color(0x0D000000),
+                  color: s.surfaceHover,
                   borderRadius: BorderRadius.circular(32),
                 ),
                 alignment: Alignment.center,
@@ -230,7 +231,7 @@ class ReaderMorePanel extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 action.label,
-                style: const TextStyle(fontSize: 12, color: _textSecondary),
+                style: TextStyle(fontSize: 12, color: s.textSecondary),
               ),
             ],
           ),

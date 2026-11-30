@@ -557,12 +557,60 @@ class AppReaderPaper {
   /// 选择器铺的这一排，顺序即 UI 顺序
   static const List<Color> presets = [snow, parchment, mint, sky];
 
+  /// 纸张是否属于深读档（石墨）
+  static bool isDark(Color paper) => paper.computeLuminance() < 0.35;
+
   /// 按纸张亮度选择正文前景色，保证深色纸也有足够对比度。
   static Color foregroundFor(Color paper) {
-    return paper.computeLuminance() < 0.35
-        ? const Color(0xFFE8E3DA)
-        : const Color(0xFF2D2A26);
+    return isDark(paper) ? const Color(0xFFE8E3DA) : const Color(0xFF2D2A26);
   }
+
+  /// 弹窗/卡片等内容层底板：比纸张本身略深、饱和度略高，才能和白纸拉开层次。
+  /// 前四档取自 RK 的 `panelBgColor`，石墨档按同一比例推。
+  static Color panelFor(Color paper) {
+    if (paper == snow) return const Color(0xFFF3F5F7);
+    if (paper == parchment) return const Color(0xFFF2E8CD);
+    if (paper == mint) return const Color(0xFFC2E3C5);
+    if (paper == sky) return const Color(0xFFC8DCF2);
+    if (paper == graphite) return const Color(0xFF2E2E2E);
+    return isDark(paper)
+        ? Color.alphaBlend(Colors.white.withValues(alpha: 0.06), paper)
+        : Color.alphaBlend(foregroundFor(paper).withValues(alpha: 0.06), paper);
+  }
+
+  /// 搜索框等"挖进去"的内容底板，比 [panelFor] 再深一档。
+  static Color sunkenFor(Color paper) {
+    if (paper == snow) return const Color(0xFFEDF0F3);
+    if (paper == parchment) return const Color(0xFFEBDDBB);
+    if (paper == mint) return const Color(0xFFB5DBB9);
+    if (paper == sky) return const Color(0xFFB9D2EC);
+    if (paper == graphite) return const Color(0xFF262626);
+    return isDark(paper)
+        ? Color.alphaBlend(Colors.black.withValues(alpha: 0.18), paper)
+        : Color.alphaBlend(foregroundFor(paper).withValues(alpha: 0.12), paper);
+  }
+
+  /// 当前纸张的强调色：选中态、链接、进度条都用它。取值即 RK 的
+  /// `selectBorderColor`；石墨没有 RK 对照值，沿用暗色品牌蓝。
+  static Color accentFor(Color paper) {
+    if (paper == snow) return const Color(0xFF00BFA6);
+    if (paper == parchment) return const Color(0xFFE4AD20);
+    if (paper == mint) return const Color(0xFF52AA5A);
+    if (paper == sky) return const Color(0xFF46A0FF);
+    return AppBrand.accentDark;
+  }
+
+  /// 次要文字：前景色压到纸张上的实色，避免用半透明字叠出灰糊感。
+  static Color secondaryForegroundFor(Color paper) => Color.alphaBlend(
+    foregroundFor(paper).withValues(alpha: isDark(paper) ? 0.72 : 0.62),
+    paper,
+  );
+
+  /// 三级文字 / 占位符。
+  static Color tertiaryForegroundFor(Color paper) => Color.alphaBlend(
+    foregroundFor(paper).withValues(alpha: isDark(paper) ? 0.52 : 0.45),
+    paper,
+  );
 }
 
 /// 柔彩氛围层原始色板（Atmosphere Palette）

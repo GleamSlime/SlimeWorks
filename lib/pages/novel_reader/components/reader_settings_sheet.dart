@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
 class ReaderSettingsSlider extends StatefulWidget {
@@ -46,6 +47,9 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
   Widget build(BuildContext context) {
     const height = 32.0;
     const diameter = 32.0;
+    final foreground = AppReaderPaper.foregroundFor(widget.paperColor);
+    final accent = AppReaderPaper.accentFor(widget.paperColor);
+    final thumbText = AppReaderPaper.secondaryForegroundFor(widget.paperColor);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -73,7 +77,7 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                   height: height,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.05),
+                      color: foreground.withValues(alpha: 0.06),
                       borderRadius: BorderRadius.circular(20),
                     ),
                   ),
@@ -85,7 +89,7 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                   height: height,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.05),
+                      color: accent.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(20),
                     ),
                   ),
@@ -101,7 +105,7 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                         height: 4,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Colors.black.withValues(alpha: 0.1),
+                          color: foreground.withValues(alpha: 0.12),
                         ),
                       ),
                     ),
@@ -130,7 +134,7 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                       color: widget.paperColor,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: const Color(0xFFCCCCCC).withValues(alpha: 0.9),
+                        color: foreground.withValues(alpha: 0.18),
                         width: 2,
                       ),
                     ),
@@ -138,7 +142,7 @@ class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
                       widget.thumbLabel ?? '',
                       style: TextStyle(
                         fontSize: 13,
-                        color: const Color(0xFF666666),
+                        color: thumbText,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -195,6 +199,8 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final semantic = AppSemantic.of(context);
+    final accent = AppReaderPaper.accentFor(_paperColor);
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -207,7 +213,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _title('字号大小'),
+            _title('字号大小', semantic),
             SizedBox(height: scaleW(16)),
             ReaderSettingsSlider(
               value: (_fontSize - 16) / 24,
@@ -223,7 +229,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF999999),
+                      color: semantic.textTertiary,
                     ),
                   ),
                 ),
@@ -236,14 +242,14 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
-                      color: Color(0xFF999999),
+                      color: semantic.textTertiary,
                     ),
                   ),
                 ),
               ),
             ),
             SizedBox(height: scaleW(24)),
-            _title('行间距'),
+            _title('行间距', semantic),
             SizedBox(height: scaleW(16)),
             ReaderSettingsSlider(
               value: (_lineHeight - 28) / 32,
@@ -256,7 +262,10 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 child: Center(
                   child: Text(
                     '紧',
-                    style: TextStyle(fontSize: 14, color: Color(0xFF999999)),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: semantic.textTertiary,
+                    ),
                   ),
                 ),
               ),
@@ -265,13 +274,16 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 child: Center(
                   child: Text(
                     '松',
-                    style: TextStyle(fontSize: 14, color: Color(0xFF999999)),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: semantic.textTertiary,
+                    ),
                   ),
                 ),
               ),
             ),
             SizedBox(height: scaleW(24)),
-            _title('背景色'),
+            _title('背景色', semantic),
             SizedBox(height: scaleW(16)),
             Row(
               children: [
@@ -291,13 +303,8 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                           borderRadius: BorderRadius.circular(scaleW(12)),
                           border: Border.all(
                             color: _paperColor == color
-                                ? <Color, Color>{
-                                    AppReaderPaper.snow: Color(0xFF00BFA6),
-                                    AppReaderPaper.parchment: Color(0xFFE4AD20),
-                                    AppReaderPaper.mint: Color(0xFF52AA5A),
-                                    AppReaderPaper.sky: Color(0xFF46A0FF),
-                                  }[color]!
-                                : const Color(0xFFE6E6E6),
+                                ? accent
+                                : semantic.border,
                             width: _paperColor == color
                                 ? scaleW(1)
                                 : scaleW(0.5),
@@ -316,12 +323,12 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     );
   }
 
-  Widget _title(String text) => Text(
+  Widget _title(String text, AppSemantic semantic) => Text(
     text,
-    style: const TextStyle(
+    style: TextStyle(
       fontSize: 16,
       fontWeight: FontWeight.w500,
-      color: Color(0xFF333333),
+      color: semantic.textPrimary,
     ),
   );
 }

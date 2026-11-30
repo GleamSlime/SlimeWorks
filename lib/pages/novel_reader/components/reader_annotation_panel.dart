@@ -12,6 +12,7 @@ import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
 const Duration _searchDebounce = Duration(milliseconds: 500);
@@ -62,18 +63,23 @@ Future<void> showReaderAnnotationPanel(
     showDragHandle: false,
     backgroundColor: Colors.transparent,
     barrierLabel: '关闭笔记与划线',
-    builder: (context) => AnimatedPadding(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: FractionallySizedBox(
-        heightFactor: 1,
-        child: ReaderAnnotationPanel(
-          controller: controller,
-          chapterTitle: chapterTitle,
-          onJump: onJump,
-          paperColor: paperColor,
-          onClose: onClose ?? () => Navigator.of(context).pop(),
+    builder: (context) => ReaderPaperTheme(
+      paperColor: paperColor,
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: 1,
+          child: ReaderAnnotationPanel(
+            controller: controller,
+            chapterTitle: chapterTitle,
+            onJump: onJump,
+            paperColor: paperColor,
+            onClose: onClose ?? () => Navigator.of(context).pop(),
+          ),
         ),
       ),
     ),
@@ -239,7 +245,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
 
   @override
   Widget build(BuildContext context) {
-    final semantic = AppSemantic.light;
+    final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
     return ClipRRect(
       borderRadius: BorderRadius.zero,
@@ -276,7 +282,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
                   fontSize: metrics.fontSize16,
                   color: semantic.textTertiary,
                 ),
-                indicator: const _ReaderNoteIndicator(),
+                indicator: _ReaderNoteIndicator(semantic.accent),
                 indicatorSize: TabBarIndicatorSize.label,
                 padding: EdgeInsets.zero,
                 dividerColor: Colors.transparent,
@@ -1784,15 +1790,19 @@ class _HighlightedText extends StatelessWidget {
 }
 
 class _ReaderNoteIndicator extends Decoration {
-  const _ReaderNoteIndicator();
+  const _ReaderNoteIndicator(this.color);
+
+  final Color color;
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _ReaderNotePainter();
+      _ReaderNotePainter(color);
 }
 
 class _ReaderNotePainter extends BoxPainter {
-  _ReaderNotePainter();
+  _ReaderNotePainter(this.color);
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
@@ -1808,7 +1818,7 @@ class _ReaderNotePainter extends BoxPainter {
         ),
         const Radius.circular(1.5),
       ),
-      Paint()..color = const Color(0xFF00C853),
+      Paint()..color = color,
     );
   }
 }
