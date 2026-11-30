@@ -11,6 +11,7 @@ class NovelAnnotationController extends GetxController {
   final isWorking = false.obs;
   final errorMessage = ''.obs;
   final jumpTarget = Rxn<NovelAnnotation>();
+  final annotationActivation = Rxn<NovelAnnotation>();
 
   ReaderAnnotationSelection? pendingSelection;
   String? selectedAnnotationId;
@@ -54,13 +55,17 @@ class NovelAnnotationController extends GetxController {
     jumpTarget.value = annotation;
   }
 
+  void activateAnnotation(NovelAnnotation annotation) {
+    annotationActivation.value = annotation;
+  }
+
   Future<NovelAnnotation> createBookmark() async {
     final selection = pendingSelection;
     if (selection == null) throw StateError('请先选择正文');
     final annotation = await _create(
       selection: selection,
       kind: NovelAnnotationKind.bookmark,
-      color: ReaderAnnotationColors.palette.first.toARGB32(),
+      color: 0xFFBA69C0,
     );
     clearSelection();
     return annotation;

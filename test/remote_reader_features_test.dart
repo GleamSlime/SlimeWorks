@@ -32,6 +32,9 @@ void main() {
   final svcSrc = File(
     'lib/core/services/node/node_settings_service.dart',
   ).readAsStringSync();
+  final chromeSrc = File(
+    'lib/pages/novel_reader/components/reader_chrome.dart',
+  ).readAsStringSync();
 
   group('书中搜索', () {
     test('客户端必须真的调用 search_in_novel', () {
@@ -49,37 +52,60 @@ void main() {
 
     test('阅读页要有搜索入口，且搜索结果能跳到对应章节', () {
       expect(readerSrc.contains('_showInBookSearch'), isTrue);
-      expect(readerSrc.contains("tooltip: '搜索'"), isTrue);
+      expect(readerSrc.contains('ReaderTopBar('), isTrue);
+      expect(readerSrc.contains('showShare: true'), isTrue);
       expect(
-        readerSrc.contains('_jumpToSearchResult(i)'),
+        readerSrc.contains('onSharePressed: _shareCurrentChapter'),
         isTrue,
-        reason: '搜索命中项点击后应跳到那一章并定位到正文位置',
       );
+      expect(readerSrc.contains('ReaderBottomBar('), isTrue);
+      expect(readerSrc.contains('onMorePressed:'), isTrue);
+      expect(readerSrc.contains("const Text('搜索正文')"), isTrue);
+      expect(readerSrc.contains('_showInBookSearch()'), isTrue);
+      expect(readerSrc.contains('_jumpToSearchResult(i)'), isTrue);
     });
   });
 
   group('阅读页顶部/底部与桌面对齐', () {
     test('顶栏要有 章节列表 / 搜索 / 设置', () {
-      expect(readerSrc.contains("tooltip: '章节列表'"), isTrue);
-      expect(readerSrc.contains("tooltip: '搜索'"), isTrue);
-      expect(readerSrc.contains("tooltip: '设置'"), isTrue);
+      expect(readerSrc.contains('ReaderTopBar('), isTrue);
+      expect(readerSrc.contains('showShare: true'), isTrue);
+      expect(
+        readerSrc.contains('onSharePressed: _shareCurrentChapter'),
+        isTrue,
+      );
+      expect(readerSrc.contains('ReaderBottomBar('), isTrue);
+      expect(readerSrc.contains("const Text('章节列表')"), isTrue);
+      expect(readerSrc.contains("const Text('搜索正文')"), isTrue);
+      expect(readerSrc.contains('onCatalogPressed: _openCatalog'), isTrue);
+      expect(
+        readerSrc.contains('onSettingsPressed: _showReaderSettingsSheet'),
+        isTrue,
+      );
+      expect(
+        chromeSrc.contains("tooltip: isBookmarked ? '取消收藏' : '收藏'"),
+        isTrue,
+      );
+      expect(chromeSrc.contains("label: '目录'"), isTrue);
+      expect(chromeSrc.contains("label: '笔记'"), isTrue);
+      expect(chromeSrc.contains("label: '设置'"), isTrue);
     });
 
-    test('底栏要有收藏，且显示真实进度而不是硬编码「章节」', () {
+    test('顶栏要有收藏，且显示真实页码而不是硬编码「章节」', () {
+      expect(readerSrc.contains('ReaderTopBar('), isTrue);
       expect(
-        readerSrc.contains("tooltip: isFavorite ? '取消收藏' : '收藏'"),
+        chromeSrc.contains("tooltip: isBookmarked ? '取消收藏' : '收藏'"),
         isTrue,
-        reason: '远程阅读底栏应与本地一致，带收藏按钮',
       );
-      // 反例：中间那格曾经硬编码 Text('章节')
+      expect(readerSrc.contains('onBookmarkPressed: _toggleFavorite'), isTrue);
       final hardCoded = RegExp(r"child: Text\(\s*'章节'\s*,");
       expect(
         hardCoded.hasMatch(readerSrc),
         isFalse,
-        reason: '底栏中间应显示「1/12」这类真实进度，不要硬编码「章节」',
+        reason: '分页指示应显示真实页码，不要硬编码「章节」',
       );
       expect(
-        readerSrc.contains(r"'${currentIndex + 1}/$totalChapters'"),
+        readerSrc.contains(r"'${_pageIndex + 1}/${_pages.length}'"),
         isTrue,
       );
     });
@@ -102,10 +128,15 @@ void main() {
   group('远程阅读返回列表刷新', () {
     test('两个远程阅读入口都刷新节点书库，收藏与进度不滞留', () {
       expect(
-        RegExp(r'onFavoriteChanged:\s*controller\.refreshRemoteNovels').hasMatch(libPageSrc),
+        RegExp(
+          r'onFavoriteChanged:\s*controller\.refreshRemoteNovels',
+        ).hasMatch(libPageSrc),
         isTrue,
       );
-      expect(libPageSrc.contains('await controller.refreshRemoteNovels();'), isTrue);
+      expect(
+        libPageSrc.contains('await controller.refreshRemoteNovels();'),
+        isTrue,
+      );
       final cardSrc = File(
         'lib/pages/collection/library/components/library_book_card.dart',
       ).readAsStringSync();

@@ -6,6 +6,7 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 
 void main() {
@@ -101,6 +102,19 @@ void main() {
     );
     expect(pages.length, 1);
     expect(pages.first.trim(), '只有一句话。');
+  });
+
+  test('超高图片不会被截成页内假高度，后续段落仍单独成页', () {
+    const html = '<p>前文</p><img width="100" height="1000"/><p>后文</p>';
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: pageSize,
+      style: style,
+    );
+    expect(pages, hasLength(3));
+    expect(readerHtmlVisibleText(pages[1].text), isEmpty);
+    expect(readerHtmlVisibleText(pages[2].text), '后文');
+    expect(pages.last.startOffset, 2);
   });
 
   test('字号变大时页数必须变多（分页真的跟着排版走）', () {

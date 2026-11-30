@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
@@ -102,8 +105,77 @@ NovelAnnotation _annotation({
   updatedAt: updatedAt ?? DateTime.utc(2026, 1, 1),
 );
 
+Future<({NovelReaderViewModel vm, NovelAnnotationController controller})>
+_mountGestureReader(
+  WidgetTester tester,
+  Size size, {
+  bool paginated = false,
+  String content = 'Hello world!',
+  _MemoryAnnotationRepository? repository,
+  List<double>? progress,
+  bool settle = true,
+}) async {
+  final controller = NovelAnnotationController(
+    repository: repository ?? _MemoryAnnotationRepository(),
+    novelId: 'novel-annotation-test',
+  );
+  final vm = NovelReaderViewModel(_book())
+    ..chapters.addAll([
+      NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+    ])
+    ..currentContent.value = content;
+  await controller.load();
+  await pumpAppPage(
+    tester,
+    Scaffold(
+      body: ReaderContent(
+        controller: vm,
+        annotationController: controller,
+        paginated: paginated,
+        onProgressChanged: progress?.add,
+      ),
+    ),
+    size: size,
+    designSize: size,
+  );
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+  return (vm: vm, controller: controller);
+}
+
+Offset _textPoint(WidgetTester tester, int offset) {
+  final editable = tester.state<EditableTextState>(find.byType(EditableText));
+  final render = editable.renderEditable;
+  return render.localToGlobal(
+    render.getLocalRectForCaret(TextPosition(offset: offset)).center +
+        const Offset(1, 0),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('RK 顶栏分享按钮可点击并触发分享回调', (tester) async {
+    var shared = false;
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderTopBar(
+          showShare: true,
+          onSharePressed: () => shared = true,
+        ),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.tap(find.byTooltip('分享'));
+    expect(shared, isTrue);
+    await unmountPage(tester);
+  });
 
   test('批注 JSON 往返保持字段，选区裁剪同步修正偏移', () {
     final annotation = _annotation(
@@ -142,6 +214,31 @@ void main() {
     expect(readerHtmlVisibleText(html), 'a\nb');
     expect(readerHtmlVisibleText(rendered), 'a\nb');
     expect(rendered, contains('>b</span>'));
+  });
+
+  test('HTML 折叠空白映射回原始选区偏移', () {
+    const html = '<p>Hello   world</p>';
+    final map = ReaderHtmlTextMap.fromHtml(html);
+    expect(map.text, 'Hello world');
+    for (var offset = 0; offset <= map.text.length; offset++) {
+      map.sourceOffset(offset);
+    }
+    expect(map.sourceOffset(6), 8);
+    expect(map.sourceOffset(11), 13);
+    expect(readerHtmlVisibleText(html).substring(8, 13), 'world');
+  });
+
+  test('HTML 映射保留换行、实体与 pre 空白的 UTF-16 边界', () {
+    final map = ReaderHtmlTextMap.fromHtml(
+      '<p>a<br>b &amp; c</p><pre>d  e</pre>',
+    );
+    expect(map.text, 'a\nb & cd  e');
+    for (var offset = 0; offset <= map.text.length; offset++) {
+      expect(map.sourceOffset(offset), inInclusiveRange(0, map.text.length));
+    }
+    expect(map.sourceOffset(2), 2);
+    expect(map.sourceOffset(6), 6);
+    expect(map.sourceOffset(8), 8);
   });
 
   test('慢列表加载不会覆盖加载期间刚保存的批注', () async {
@@ -272,10 +369,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('书签'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
     expect(find.text('复制'), findsOneWidget);
     expect(find.text('写想法'), findsOneWidget);
-    await tester.tap(find.text('书签'));
+    await tester.tap(find.text('收藏'));
     await tester.pumpAndSettle();
 
     expect(repository.items, hasLength(1));
@@ -283,7 +380,7 @@ void main() {
     expect(repository.items.values.single.quote, 'world');
     expect(controller.pendingSelection, isNull);
     expect(editable.textEditingValue.selection.isCollapsed, isTrue);
-    expect(find.text('书签'), findsNothing);
+    expect(find.text('收藏'), findsNothing);
     await unmountPage(tester);
     vm.onClose();
   });
@@ -317,12 +414,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(find.text('书签'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(controller.pendingSelection, isNull);
-    expect(find.text('书签'), findsNothing);
+    expect(find.text('收藏'), findsNothing);
     await unmountPage(tester);
     vm.onClose();
   });
@@ -530,14 +627,59 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(find.text('书签'), findsOneWidget);
-    await tester.tap(find.text('书签'));
+    expect(find.text('收藏'), findsOneWidget);
+    await tester.tap(find.text('收藏'));
     await tester.pumpAndSettle();
     expect(repository.items.values.single.start, 0);
     expect(repository.items.values.single.end, 12);
     expect(repository.items.values.single.quote, 'Hello world!');
     await unmountPage(tester);
     vm.onClose();
+  });
+
+  testWidgets('HTML 连续空格拖选保存原始坐标而不是折叠后坐标', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(1200, 900),
+      content: '<p>Hello   world</p>',
+      repository: repository,
+    );
+    Offset worldStart() {
+      for (final render in tester.renderObjectList<RenderParagraph>(
+        find.byType(RichText),
+      )) {
+        final text = render.text.toPlainText();
+        if (!text.contains('Hello world')) continue;
+        final position = TextPosition(offset: 6);
+        return render.localToGlobal(
+          render.getOffsetForCaret(position, Rect.zero) +
+              Offset(1, render.getFullHeightForCaret(position) / 2),
+        );
+      }
+      throw StateError('未找到 HTML 正文');
+    }
+
+    final gesture = await tester.startGesture(
+      worldStart(),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryButton,
+    );
+    await gesture.moveBy(const Offset(55, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
+
+    final saved = repository.items.values.single;
+    expect(saved.quote, 'world');
+    expect(saved.start, 8);
+    expect(saved.end, 13);
+    await unmountPage(tester);
+    reader.vm.onClose();
   });
 
   testWidgets('超长 TXT 虚拟滚动正文选区同样自动显示气泡', (tester) async {
@@ -576,14 +718,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(controller.pendingSelection, isNotNull);
-    expect(find.text('书签'), findsOneWidget);
-    await tester.tap(find.text('书签'));
+    expect(find.text('收藏'), findsOneWidget);
+    await tester.tap(find.text('收藏'));
     await tester.pumpAndSettle();
     expect(repository.items.values.single.quote, 'aaaaa');
     expect(repository.items.values.single.start, 6);
     expect(repository.items.values.single.end, 11);
     expect(controller.pendingSelection, isNull);
-    expect(find.text('书签'), findsNothing);
+    expect(find.text('收藏'), findsNothing);
     await unmountPage(tester);
     vm.onClose();
   });
@@ -677,5 +819,367 @@ void main() {
     await tester.pumpAndSettle();
     expect(jumped?.id, 'thought');
     await unmountPage(tester);
+  });
+
+  testWidgets('桌面鼠标真实拖选只显示一个划线气泡', (tester) async {
+    final reader = await _mountGestureReader(tester, const Size(1200, 900));
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    final gesture = await tester.startGesture(
+      _textPoint(tester, 6),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryButton,
+    );
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(editable.textEditingValue.selection.isCollapsed, isFalse);
+    expect(reader.controller.pendingSelection?.quote, 'world');
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('移动端长按拖选只显示一个划线气泡', (tester) async {
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: 'Hello world!\n${List.filled(80, '分页正文内容足够长。').join()}',
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText),
+        matching: find.byType(EditableText),
+      ),
+    );
+    final gesture = await tester.startGesture(_textPoint(tester, 6));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(editable.textEditingValue.selection.isCollapsed, isFalse);
+    expect(reader.controller.pendingSelection?.quote, 'world');
+    expect(content.currentPage, 0);
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('点击正文划线标记会恢复原选区并重开气泡', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    await repository.upsert(_annotation());
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: 'Hello world!\n${List.filled(80, '分页正文内容足够长。').join()}',
+      repository: repository,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+
+    final point = _textPoint(tester, 10);
+    await tester.tapAt(point);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(content.currentPage, 0);
+    expect(reader.controller.pendingSelection?.quote, 'world');
+    expect(find.text('删除划线'), findsOneWidget);
+    expect(repository.items, hasLength(1));
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('点击正文想法标记打开详情并可编辑', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    await repository.upsert(
+      _annotation(kind: NovelAnnotationKind.thought, note: '旧想法'),
+    );
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: 'Hello world!\n${List.filled(80, '分页正文内容足够长。').join()}',
+      repository: repository,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+
+    final point = _textPoint(tester, 10);
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+    expect(find.text('旧想法'), findsOneWidget);
+    await tester.tap(find.text('编辑想法'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '新想法');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(repository.items.values.single.note, '新想法');
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('点击正文书签标记切换移除', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    await repository.upsert(_annotation(kind: NovelAnnotationKind.bookmark));
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: 'Hello world!\n${List.filled(80, '分页正文内容足够长。').join()}',
+      repository: repository,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+
+    final point = _textPoint(tester, 10);
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+    expect(repository.items, isEmpty);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('CRLF 移动端分页保留桌面批注的 UTF-16 坐标', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    await repository.upsert(_annotation(start: 7, end: 12));
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: 'Hello\r\nworld!\r\n${List.filled(80, '分页正文内容足够长。').join()}',
+      repository: repository,
+    );
+
+    await tester.tapAt(_textPoint(tester, 10));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(reader.controller.pendingSelection?.quote, 'world');
+    expect(reader.controller.pendingSelection?.start, 7);
+    expect(reader.controller.pendingSelection?.end, 12);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('多页章进入单页章保存章节内进度而不是下一章边界', (tester) async {
+    final progress = <double>[];
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: List.filled(400, '分页正文内容足够长。').join(),
+      progress: progress,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    final pageView = tester.widget<PageView>(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+    );
+    pageView.controller!.jumpToPage(content.pageCount - 1);
+    await tester.pumpAndSettle();
+    expect(progress.last, 1.0);
+
+    reader.vm.chapters.add(
+      NovelChapter(id: 'chapter-1', title: '短章', index: BigInt.one),
+    );
+    reader.vm.currentChapterIndex.value = 1;
+    reader.vm.currentContent.value = '短章正文';
+    await tester.pumpAndSettle();
+
+    expect(content.pageCount, 1);
+    expect(content.currentPage, 0);
+    expect(progress.last, 0.0);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('超长 HTML 虚拟滚动的正文标记仍可点击', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    await repository.upsert(
+      _annotation(
+        quote: '标记',
+        start: 3,
+        end: 5,
+        kind: NovelAnnotationKind.thought,
+        note: '虚拟正文想法',
+      ),
+    );
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(1200, 900),
+      content: '<p>abc标记${'x' * 210000}</p>',
+      repository: repository,
+      settle: false,
+    );
+
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+
+    expect(find.byType(CustomScrollView), findsOneWidget);
+    expect(find.byType(ReaderAnnotationMark), findsOneWidget);
+    await tester.tap(find.text('标记'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('虚拟正文想法'), findsOneWidget);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('相同正文的新章节按章节进度恢复而不沿用旧页码', (tester) async {
+    final text = '相同章节正文\n${List.filled(400, '分页内容足够长。').join()}';
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: text,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    final pageView = tester.widget<PageView>(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+    );
+    final previousPage = content.pageCount - 1;
+    pageView.controller!.jumpToPage(previousPage);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, previousPage);
+
+    reader.vm.chapters.add(
+      NovelChapter(id: 'chapter-1', title: '第二章', index: BigInt.one),
+    );
+    reader.vm.currentChapterFraction = 0.2;
+    reader.vm.currentChapterIndex.value = 1;
+    await tester.pumpAndSettle();
+
+    final expected = (0.2 * (content.pageCount - 1)).round();
+    expect(content.currentPage, expected);
+    expect(content.currentPage, lessThan(previousPage));
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('单个超高含图 HTML 节点通过页内滚动完整显示', (tester) async {
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content:
+          '<div>${List.filled(120, '足够长的正文。').join()}'
+          '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" style="width:100px;height:1000px"/></div>',
+    );
+    final scrollables = tester.widgetList<Scrollable>(find.byType(Scrollable));
+    expect(
+      scrollables.any((scrollable) => scrollable.axis == Axis.vertical),
+      isTrue,
+      reason: '无法拆分的超高 HTML 节点必须允许页内滚动，不能裁掉内容',
+    );
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('桌面 EPUB 批注跳转锚定真实标记而不是线性估算', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final annotation = await repository.upsert(
+      _annotation(quote: 'target', start: 0, end: 6),
+    );
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(1200, 900),
+      content:
+          '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" style="width:100px;height:1000px"/>'
+          '<p>target</p>',
+      repository: repository,
+    );
+    reader.controller.jumpTarget.value = annotation;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    final mark = find.byType(ReaderAnnotationMark);
+    expect(mark, findsOneWidget);
+    final rect = tester.getRect(mark);
+    expect(rect.top, greaterThanOrEqualTo(0));
+    expect(rect.bottom, lessThanOrEqualTo(900));
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('文本章切到含图章仍真实分页且翻页按钮不崩溃', (tester) async {
+    final text = '文本正文\n${List.filled(100, '分页内容足够长。').join()}';
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: text,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+
+    reader.vm.chapters.add(
+      NovelChapter(id: 'chapter-1', title: '图文章', index: BigInt.one),
+    );
+    reader.vm.currentChapterIndex.value = 1;
+    reader.vm.currentContent.value =
+        '${List.generate(40, (index) => '<p>图文正文${index + 1}，分页内容足够长。</p>').join()}'
+        '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="/>';
+    await tester.pumpAndSettle();
+
+    expect(content.pageCount, greaterThan(1));
+    expect(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+      findsOneWidget,
+    );
+    content.turnPage(1);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+
+    reader.vm.currentChapterIndex.value = 0;
+    reader.vm.currentChapterFraction = 0.5;
+    reader.vm.currentContent.value = text;
+    await tester.pumpAndSettle();
+    expect(content.pageCount, greaterThan(1));
+    expect(content.currentPage, (0.5 * (content.pageCount - 1)).round());
+    await unmountPage(tester);
+    reader.vm.onClose();
   });
 }

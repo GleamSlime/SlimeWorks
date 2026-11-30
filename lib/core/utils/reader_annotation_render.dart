@@ -1,4 +1,6 @@
-import 'package:flutter/painting.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:slime_works/core/services/novel_annotation.dart';
@@ -28,6 +30,129 @@ String readerHtmlVisibleText(String html) {
 
   visit(fragment);
   return buffer.toString();
+}
+
+class ReaderHtmlTextMap {
+  const ReaderHtmlTextMap(this.text, this._sourceOffsets);
+
+  factory ReaderHtmlTextMap.fromHtml(String html) {
+    final fragment = html_parser.parseFragment(html);
+    final rendered = <({int start, int end})>[];
+    final buffer = StringBuffer();
+    var sourceOffset = 0;
+    var pendingSpace = false;
+    int? pendingSpaceStart;
+    var atBlockBoundary = true;
+
+    void append(String value, int start, int end) {
+      buffer.write(value);
+      for (var index = 0; index < value.length; index++) {
+        rendered.add((start: start + index, end: start + index + 1));
+      }
+      if (value.isNotEmpty) atBlockBoundary = false;
+      if (end > start + value.length) {
+        rendered.last = (start: start, end: end);
+      }
+    }
+
+    void visit(dom.Node node, {bool preformatted = false}) {
+      if (node is dom.Element) {
+        final tag = node.localName;
+        if (tag == 'script' || tag == 'style' || tag == 'noscript') return;
+        if (tag == 'br') {
+          append('\n', sourceOffset, sourceOffset + 1);
+          sourceOffset += 1;
+          pendingSpace = false;
+          pendingSpaceStart = null;
+          atBlockBoundary = true;
+          return;
+        }
+        final block = const {
+          'p',
+          'div',
+          'h1',
+          'h2',
+          'h3',
+          'h4',
+          'h5',
+          'h6',
+          'li',
+          'blockquote',
+          'section',
+          'article',
+          'table',
+          'tr',
+        }.contains(tag);
+        if (block) {
+          pendingSpace = false;
+          pendingSpaceStart = null;
+          atBlockBoundary = true;
+        }
+        final preserve = preformatted || tag == 'pre';
+        for (final child in node.nodes) {
+          visit(child, preformatted: preserve);
+        }
+        if (block) {
+          pendingSpace = false;
+          pendingSpaceStart = null;
+          atBlockBoundary = true;
+        }
+        return;
+      }
+      if (node is! dom.Text) return;
+      final data = node.data;
+      if (preformatted) {
+        append(data, sourceOffset, sourceOffset + data.length);
+        sourceOffset += data.length;
+        return;
+      }
+      var cursor = 0;
+      while (cursor < data.length) {
+        final isWhitespace = RegExp(r'\s').hasMatch(data[cursor]);
+        if (isWhitespace) {
+          final start = cursor;
+          while (cursor < data.length && RegExp(r'\s').hasMatch(data[cursor])) {
+            cursor++;
+          }
+          if (!atBlockBoundary && rendered.isNotEmpty) {
+            pendingSpace = true;
+            pendingSpaceStart ??= sourceOffset + start;
+          }
+          continue;
+        }
+        final start = cursor;
+        while (cursor < data.length && !RegExp(r'\s').hasMatch(data[cursor])) {
+          cursor++;
+        }
+        if (pendingSpace) {
+          append(' ', pendingSpaceStart!, sourceOffset + start);
+          pendingSpace = false;
+          pendingSpaceStart = null;
+        }
+        append(
+          data.substring(start, cursor),
+          sourceOffset + start,
+          sourceOffset + cursor,
+        );
+      }
+      sourceOffset += data.length;
+    }
+
+    for (final node in fragment.nodes) {
+      visit(node);
+    }
+    final offsets = <int>[
+      if (rendered.isNotEmpty) rendered.first.start else 0,
+      for (final item in rendered) item.end,
+    ];
+    return ReaderHtmlTextMap(buffer.toString(), offsets);
+  }
+
+  final String text;
+  final List<int> _sourceOffsets;
+
+  int sourceOffset(int renderedOffset) =>
+      _sourceOffsets[renderedOffset.clamp(0, _sourceOffsets.length - 1)];
 }
 
 String applyReaderAnnotationsToHtml(
@@ -135,6 +260,8 @@ List<InlineSpan> decorateReaderTextSpans(
   List<TextSpan> spans, {
   required int baseOffset,
   required List<NovelAnnotation> annotations,
+  void Function(NovelAnnotation annotation)? onAnnotationTap,
+  TapGestureRecognizer Function()? recognizerFactory,
 }) {
   final visible = annotations
       .where((annotation) => annotation.end > annotation.start)
@@ -188,6 +315,14 @@ List<InlineSpan> decorateReaderTextSpans(
           style: active == null
               ? span.style
               : _annotatedTextStyle(span.style, active),
+          recognizer: active == null || onAnnotationTap == null
+              ? null
+              : () {
+                  final recognizer =
+                      (recognizerFactory ?? TapGestureRecognizer.new)();
+                  recognizer.onTap = () => onAnnotationTap(active);
+                  return recognizer;
+                }(),
         ),
       );
     }
@@ -201,6 +336,112 @@ List<InlineSpan> decorateReaderTextSpans(
     offset += _textLength(span);
   }
   return result;
+}
+
+class ReaderAnnotatedSelectableText extends StatefulWidget {
+  const ReaderAnnotatedSelectableText({
+    super.key,
+    required this.spans,
+    required this.annotations,
+    required this.onAnnotationTap,
+    required this.style,
+    this.textAlign,
+    this.textScaler,
+    this.onSelectionChanged,
+    this.contextMenuBuilder,
+  });
+
+  final List<TextSpan> spans;
+  final List<NovelAnnotation> annotations;
+  final ValueChanged<NovelAnnotation> onAnnotationTap;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final TextScaler? textScaler;
+  final void Function(TextSelection, SelectionChangedCause?)?
+  onSelectionChanged;
+  final Widget Function(BuildContext, EditableTextState)? contextMenuBuilder;
+
+  @override
+  State<ReaderAnnotatedSelectableText> createState() =>
+      _ReaderAnnotatedSelectableTextState();
+}
+
+class _ReaderAnnotatedSelectableTextState
+    extends State<ReaderAnnotatedSelectableText> {
+  final GlobalKey _textKey = GlobalKey();
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+  late List<InlineSpan> _spans;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildSpans();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReaderAnnotatedSelectableText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _rebuildSpans();
+  }
+
+  void _rebuildSpans() {
+    // TextSpan 不负责释放 recognizer，必须由所属 State 显式销毁。
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+    _spans = decorateReaderTextSpans(
+      widget.spans,
+      baseOffset: 0,
+      annotations: widget.annotations,
+      onAnnotationTap: widget.onAnnotationTap,
+      recognizerFactory: () {
+        final recognizer = TapGestureRecognizer();
+        _recognizers.add(recognizer);
+        return recognizer;
+      },
+    );
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    final render = _textKey.currentContext?.findRenderObject();
+    if (render is! RenderEditable) return;
+    final offset = render.getPositionForPoint(event.position).offset;
+    final onAnnotation = widget.annotations.any(
+      (annotation) =>
+          annotation.end > annotation.start &&
+          offset >= annotation.start &&
+          offset < annotation.end,
+    );
+    if (onAnnotation) {
+      ReaderAnnotationPointerNotification(event.pointer).dispatch(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handlePointerDown,
+      child: SelectableText.rich(
+        key: _textKey,
+        TextSpan(children: _spans),
+        style: widget.style,
+        textAlign: widget.textAlign ?? TextAlign.start,
+        textScaler: widget.textScaler,
+        onSelectionChanged: widget.onSelectionChanged,
+        contextMenuBuilder: widget.contextMenuBuilder,
+      ),
+    );
+  }
 }
 
 int _textLength(InlineSpan span) {
@@ -245,31 +486,87 @@ NovelAnnotation? _activeTextAnnotation(
 }
 
 String _annotationCss(NovelAnnotation annotation) {
+  if (annotation.kind == NovelAnnotationKind.thought) {
+    return 'background-color: rgba(9, 124, 246, 0.15); border-radius: 2px;';
+  }
   final color = Color(annotation.color);
   final red = color.r.round();
   final green = color.g.round();
   final blue = color.b.round();
-  final background = 'rgba($red, $green, $blue, 0.38)';
   if (annotation.kind == NovelAnnotationKind.bookmark) {
-    return 'background-color: $background; border-bottom: 2px solid rgba($red, $green, $blue, 0.95);';
+    return 'border-bottom: 2px solid rgba($red, $green, $blue, 0.95);';
   }
-  return 'background-color: $background; border-radius: 2px;';
+  return 'border-bottom: 2px solid rgba($red, $green, $blue, 0.95);';
 }
 
 TextStyle _annotatedTextStyle(TextStyle? style, NovelAnnotation annotation) {
   final base = style ?? const TextStyle();
-  final color = Color(annotation.color);
-  final background = color.withAlpha(97);
-  final mergedBackground = base.backgroundColor == null
-      ? background
-      : Color.alphaBlend(background, base.backgroundColor!);
-  if (annotation.kind == NovelAnnotationKind.bookmark) {
-    return base.copyWith(
-      backgroundColor: mergedBackground,
-      decoration: TextDecoration.underline,
-      decorationColor: color.withAlpha(220),
-      decorationThickness: 2,
-    );
+  if (annotation.kind == NovelAnnotationKind.thought) {
+    return base.copyWith(backgroundColor: const Color(0x26097CF6));
   }
-  return base.copyWith(backgroundColor: mergedBackground);
+  return base.copyWith(
+    decoration: TextDecoration.underline,
+    decorationColor: Color(annotation.color),
+    decorationThickness: 2,
+  );
+}
+
+class ReaderAnnotationPointerNotification extends Notification {
+  const ReaderAnnotationPointerNotification(this.pointer);
+
+  final int pointer;
+}
+
+class ReaderAnnotationMark extends StatefulWidget {
+  final NovelAnnotation annotation;
+  final String? text;
+  final VoidCallback onTap;
+
+  const ReaderAnnotationMark({
+    super.key,
+    required this.annotation,
+    this.text,
+    required this.onTap,
+  });
+
+  @override
+  State<ReaderAnnotationMark> createState() => _ReaderAnnotationMarkState();
+}
+
+class _ReaderAnnotationMarkState extends State<ReaderAnnotationMark> {
+  Offset? _pointerDown;
+
+  void _activateAfterPointer() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onTap();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    onTap: widget.onTap,
+    child: Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (event) {
+        _pointerDown = event.position;
+        ReaderAnnotationPointerNotification(event.pointer).dispatch(context);
+      },
+      onPointerUp: (event) {
+        final down = _pointerDown;
+        _pointerDown = null;
+        if (down != null && (event.position - down).distance <= kTouchSlop) {
+          _activateAfterPointer();
+        }
+      },
+      onPointerCancel: (_) => _pointerDown = null,
+      child: Text(
+        widget.text ?? widget.annotation.quote,
+        style: _annotatedTextStyle(
+          DefaultTextStyle.of(context).style,
+          widget.annotation,
+        ),
+      ),
+    ),
+  );
 }

@@ -8,6 +8,16 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
+Future<void> showReaderAnnotationDetail(
+  BuildContext context, {
+  required NovelAnnotation annotation,
+  required NovelAnnotationController controller,
+}) => showDialog<void>(
+  context: context,
+  builder: (context) =>
+      _AnnotationDetailDialog(annotation: annotation, controller: controller),
+);
+
 Future<void> showReaderAnnotationPanel(
   BuildContext context, {
   required NovelAnnotationController controller,
@@ -258,6 +268,126 @@ class _EditThoughtDialogState extends State<_EditThoughtDialog> {
       ],
     );
   }
+}
+
+class _AnnotationDetailDialog extends StatefulWidget {
+  final NovelAnnotation annotation;
+  final NovelAnnotationController controller;
+
+  const _AnnotationDetailDialog({
+    required this.annotation,
+    required this.controller,
+  });
+
+  @override
+  State<_AnnotationDetailDialog> createState() =>
+      _AnnotationDetailDialogState();
+}
+
+class _AnnotationDetailDialogState extends State<_AnnotationDetailDialog> {
+  late NovelAnnotation _annotation = widget.annotation;
+
+  Future<void> _edit() async {
+    final note = await showDialog<String>(
+      context: context,
+      builder: (context) => _EditThoughtDialog(note: _annotation.note ?? ''),
+    );
+    if (note == null || note.isEmpty || !mounted) return;
+    try {
+      _annotation = await widget.controller.updateThought(
+        annotationId: _annotation.id,
+        note: note,
+      );
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+      }
+    }
+  }
+
+  Future<void> _delete() async {
+    try {
+      await widget.controller.delete(_annotation.id);
+      if (mounted) Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(_annotation.kind.label),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(_annotation.quote),
+          if (_annotation.note?.trim().isNotEmpty ?? false) ...[
+            const SizedBox(height: 12),
+            Text(_annotation.note!.trim()),
+          ],
+          if (_annotation.kind != NovelAnnotationKind.bookmark) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (var i = 0; i < ReaderAnnotationColors.palette.length; i++)
+                  GestureDetector(
+                    onTap: () async {
+                      try {
+                        _annotation = await widget.controller.updateColor(
+                          annotationId: _annotation.id,
+                          color: ReaderAnnotationColors.palette[i].toARGB32(),
+                        );
+                        if (mounted) setState(() {});
+                      } catch (error) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(
+                          context,
+                        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+                      }
+                    },
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: ReaderAnnotationColors.palette[i],
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color:
+                              _annotation.color ==
+                                  ReaderAnnotationColors.palette[i].toARGB32()
+                              ? Theme.of(context).colorScheme.primary
+                              : Colors.transparent,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      if (_annotation.kind == NovelAnnotationKind.thought)
+        TextButton(onPressed: _edit, child: const Text('编辑想法')),
+      TextButton(onPressed: _delete, child: const Text('删除')),
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('关闭'),
+      ),
+    ],
+  );
 }
 
 class _AnnotationTile extends StatelessWidget {

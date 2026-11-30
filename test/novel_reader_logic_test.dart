@@ -480,8 +480,10 @@ void main() {
       designSize: const Size(390, 844),
     );
     await tester.pumpAndSettle();
-    expect(find.byTooltip('书签与批注'), findsOneWidget);
-    await tester.tap(find.byTooltip('书签与批注'));
+    expect(find.byTooltip('更多'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('书签与批注'));
     await tester.pumpAndSettle();
     expect(find.byType(ReaderAnnotationPanel), findsOneWidget);
     await unmountPage(tester);
@@ -857,5 +859,43 @@ void main() {
       expect(vm.currentContent.value, isNot(contains('修好了')));
       expect(ollama.calls.where((t) => t == 'x').length, 2); // 首轮 + 批量重试各一次
     });
+  });
+
+  testWidgets('本地移动端分页正文触控横拖跟手并吸附到下一页', (tester) async {
+    final vm = NovelReaderViewModel(book(id: 'local-paged'))
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+      ])
+      ..currentContent.value =
+          'Hello world!\n${List.filled(80, '分页正文内容足够长。').join()}';
+    await pumpAppPage(
+      tester,
+      Scaffold(body: ReaderContent(controller: vm, paginated: true)),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    final pageView = tester.widget<PageView>(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+    );
+    expect(content.pageCount, greaterThan(1));
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(ReaderContent)),
+    );
+    await gesture.moveBy(const Offset(-130, 0));
+    await tester.pump();
+    expect(pageView.controller!.page, greaterThan(0.0));
+    expect(pageView.controller!.page, lessThan(1.0));
+    await gesture.moveBy(const Offset(-130, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+    await unmountPage(tester);
+    vm.onClose();
   });
 }
