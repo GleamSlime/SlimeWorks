@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# SlimeWorks 提交前校验：analyze → 全量 test → 打包，一次跑完，只输出结论摘要。
+# SlimeWorks 提交后校验：analyze → 全量 test → 打包，一次跑完，只输出结论摘要。
+# 先提交并推送，再跑本脚本；失败就修、重新提交、重新跑，直到全绿。
 #
 # 用法：
-#   bash scripts/precommit_gate.sh                 # 完整三道门（提交前必须跑这个）
+#   bash scripts/precommit_gate.sh                 # 完整三道门（每次提交后必须跑这个）
 #   bash scripts/precommit_gate.sh --skip-package  # 临时排查：只跑分析与测试
 #   bash scripts/precommit_gate.sh --skip-test     # 临时排查：只跑分析与打包
 #   bash scripts/precommit_gate.sh --help
@@ -80,7 +81,7 @@ TOTAL=3
 if [ "$SKIP_TEST" -eq 1 ]; then TOTAL=$((TOTAL - 1)); fi
 if [ "$SKIP_PACKAGE" -eq 1 ]; then TOTAL=$((TOTAL - 1)); fi
 
-TITLE="SlimeWorks 提交前校验"
+TITLE="SlimeWorks 提交后校验"
 echo "== $TITLE =="
 echo "SDK: ${SDK_VERSION:-未知} ($FLUTTER_BIN)"
 echo "日志: $LOG_DIR"
@@ -119,7 +120,7 @@ PY
 
 # ── 2. 全量 flutter test ────────────────────────────────────────────────────
 if [ "$SKIP_TEST" -eq 1 ]; then
-  printf '[跳过] test               --skip-test（提交前必须补跑）\n'
+  printf '[跳过] test               --skip-test（收尾必须补跑）\n'
 else
   STEP=$((STEP + 1))
   START=$(now)
@@ -132,7 +133,19 @@ else
   else
     extract_failed_tests "$LOG_DIR/test.log" >"$LOG_DIR/head-fail.txt"
     BASELINE_DIR="$LOG_DIR/baseline"
+    # 提交后跑门禁：工作区干净时被测代码就是 HEAD，基线应取父提交，
+    # 否则 HEAD 会包含本次改动，基线等于自己，测试门永远查不出回归。
+    # 打包/镜像会改动这两个 lock，它们不代表还有未提交的代码改动
+    DIRTY_TRACKED="$(git status --porcelain --untracked-files=no 2>/dev/null \
+      | grep -vE '(^| )(pubspec\.lock|macos/Podfile\.lock)$' || true)"
     BASE_REV="$(git rev-parse HEAD)"
+    if [ -z "$DIRTY_TRACKED" ] \
+      && git rev-parse --verify -q HEAD^ >/dev/null 2>&1; then
+      BASE_REV="$(git rev-parse HEAD^)"
+      printf '    基线: HEAD^ %s（工作区干净，对比上一次提交）\n' "${BASE_REV:0:10}"
+    else
+      printf '    基线: HEAD %s（工作区有未提交改动，按旧行为对比 HEAD）\n' "${BASE_REV:0:10}"
+    fi
     if git worktree add --detach "$BASELINE_DIR" "$BASE_REV" >"$LOG_DIR/baseline-worktree.log" 2>&1; then
       [ ! -f .env ] || cp .env "$BASELINE_DIR/.env"
       DART_BIN="$(dirname "$FLUTTER_BIN")/dart"
@@ -163,7 +176,7 @@ fi
 
 # ── 3. 打包（本机只能验 macOS） ─────────────────────────────────────────────
 if [ "$SKIP_PACKAGE" -eq 1 ]; then
-  printf '[跳过] package            --skip-package（提交前必须补跑）\n'
+  printf '[跳过] package            --skip-package（收尾必须补跑）\n'
 else
   STEP=$((STEP + 1))
   START=$(now)
@@ -207,11 +220,11 @@ fi
 echo
 if [ "$FAILED" -eq 0 ]; then
   if [ "$SKIP_TEST" -eq 1 ] || [ "$SKIP_PACKAGE" -eq 1 ]; then
-    echo "结论: 已跑的门全部通过（有跳过项，提交前请完整跑一遍）"
+    echo "结论: 已跑的门全部通过（有跳过项，收尾请完整跑一遍）"
   else
-    echo "结论: 三道门全部通过，可以提交"
+    echo "结论: 三道门全部通过，本次提交有效"
   fi
   exit 0
 fi
-echo "结论: 校验失败，禁止提交（日志: ${LOG_DIR}）"
+echo "结论: 校验失败，修复后重新提交并重跑门禁（日志: ${LOG_DIR}）"
 exit 1
