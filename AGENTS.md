@@ -82,11 +82,15 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 ## 校验与提交（硬性门槛）
 
-任何一次 `git commit` 之前，必须先完整跑一遍校验脚本，它把三道门固定在同一套环境里（SDK 读 `.dart_tool/version`、补镜像变量、`--no-pub`、打包前清旧产物），只输出结论摘要，完整日志落在 `$TMPDIR/slime_works_gate/<时间戳>/`：
+顺序是**先提交、后门禁**：改完先提交，再跑校验脚本，有问题就修、再提交、再跑门禁，直到全绿后再推送。
 
 ```bash
-bash scripts/precommit_gate.sh
+git commit -m "..."             # 1. 先提交本次改动
+bash scripts/precommit_gate.sh  # 2. 提交后立即跑完整校验
+git push                        # 3. 三道门全绿后再推送
 ```
+
+脚本把三道门固定在同一套环境里（SDK 读 `.dart_tool/version`、补镜像变量、`--no-pub`、打包前清旧产物），只输出结论摘要，完整日志落在 `$TMPDIR/slime_works_gate/<时间戳>/`。工作区在 `HEAD` 干净状态下运行时，测试门自动拿 `HEAD^` 当基线，失败集合只要求本次提交不新增失败。
 
 脚本内部的三道门：
 
@@ -94,9 +98,9 @@ bash scripts/precommit_gate.sh
 2. **全量 `flutter test`** —— 必须是全量，不是只跑改动相关的文件。golden 基线失败属既有环境问题，判定标准是**对比基线失败集合**：用 `git worktree` 起基线 commit，两边用同一 SDK 跑全量，head 侧不得新增任何失败。
 3. **打包能过** —— `fastforge`，命令与本机姿势见 [docs/dev-environment.md](docs/dev-environment.md)。
 
-`--skip-package` / `--skip-test` 只用于临时排查，**提交前必须补跑完整的一遍**；脚本退出码非 0 即视为不通过。
+`--skip-package` / `--skip-test` 只用于临时排查，**收尾必须补跑完整的一遍**；脚本退出码非 0 即视为不通过。
 
-三道校验通过后，直接 `git commit` 并 `git push`，无需再询问。
+门禁失败时：修问题 → 提交（新 commit，不用 amend/force push）→ 重跑 `precommit_gate.sh`，循环到达标为止。三道门全绿即结束，无需再询问。
 
 **分支规则**：后续功能/修复直接在默认分支 `main` 上开发、提交和推送，不再创建功能分支。
 
