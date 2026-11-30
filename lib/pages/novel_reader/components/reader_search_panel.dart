@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
 class ReaderSearchResult {
   const ReaderSearchResult({
@@ -112,6 +114,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final semantic = AppSemantic.of(context);
     return SafeArea(
       top: false,
       child: SizedBox(
@@ -144,11 +147,18 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                       textInputAction: TextInputAction.search,
                       onChanged: _onChanged,
                       onSubmitted: _search,
-                      decoration: const InputDecoration(
+                      style: TextStyle(color: semantic.textPrimary),
+                      decoration: InputDecoration(
                         hintText: '输入关键词',
-                        prefixIcon: Icon(Icons.search),
+                        hintStyle: TextStyle(color: semantic.textTertiary),
+                        prefixIcon: Icon(
+                          Icons.search,
+                          color: semantic.textTertiary,
+                        ),
+                        filled: true,
+                        fillColor: semantic.surfaceSunken,
                         isDense: true,
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -209,9 +219,9 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     '本书包含“$_query”的搜索结果 · ${_results.length}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF999999),
+                      color: semantic.textTertiary,
                     ),
                   ),
                 ),
@@ -244,7 +254,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                             if (showChapter)
                               Container(
                                 width: double.infinity,
-                                color: widget.paperColor.withValues(alpha: 0.7),
+                                color: semantic.surface,
                                 padding: EdgeInsets.symmetric(
                                   horizontal: scaleW(16),
                                   vertical: scaleW(10),
@@ -253,10 +263,10 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                                   result.chapterTitle
                                       .replaceAll(RegExp(r'<[^>]+>'), '')
                                       .trim(),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: Color(0xFF00A344),
+                                    color: semantic.accent,
                                   ),
                                 ),
                               ),
@@ -284,6 +294,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
   }
 
   Widget _highlightedSnippet(String snippet, String query) {
+    final highlight = AppSemantic.of(context).accent;
     final lower = snippet.toLowerCase();
     final needle = query.toLowerCase();
     final spans = <TextSpan>[];
@@ -300,10 +311,7 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
       spans.add(
         TextSpan(
           text: snippet.substring(index, index + query.length),
-          style: const TextStyle(
-            color: Color(0xFF00A344),
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: highlight, fontWeight: FontWeight.bold),
         ),
       );
       start = index + query.length;
@@ -329,18 +337,24 @@ Future<void> showReaderSearchPanel({
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: paperColor,
+    backgroundColor: Colors.transparent,
     showDragHandle: true,
-    builder: (context) => ReaderSearchPanel(
-      onSearch: onSearch,
-      history: history,
+    builder: (sheetContext) => ReaderPaperTheme(
       paperColor: paperColor,
-      onSelected: (result) {
-        Navigator.of(context).pop();
-        onSelected(result);
-      },
-      initialQuery: initialQuery,
-      onSearchCompleted: onSearchCompleted,
+      child: ColoredBox(
+        color: paperColor,
+        child: ReaderSearchPanel(
+          onSearch: onSearch,
+          history: history,
+          paperColor: paperColor,
+          onSelected: (result) {
+            Navigator.of(sheetContext).pop();
+            onSelected(result);
+          },
+          initialQuery: initialQuery,
+          onSearchCompleted: onSearchCompleted,
+        ),
+      ),
     ),
   );
 }

@@ -27,6 +27,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_annotation_pane
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
@@ -2245,163 +2246,176 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     // 沉浸模式需要"滑动隐藏 + 动画"，而 Scaffold 的 appBar/bottomNav 一旦换 widget
     // 高度就会跳变，做不出平滑滑动。本地阅读器 nl_reader_page 也是这么做的，
     // 两边观感才能一致。
-    return Obx(
-      () => ReaderImmersiveSystemUi(
-        immersive: _isImmersive.value,
-        child: ScreenChrome(
-          data: ScreenChromeData.empty,
-          child: Scaffold(
-            key: _scaffoldKey,
-            backgroundColor: _readerBgColor,
-            body: Obx(() {
-              final isImmersive = _isImmersive.value;
-              final s2 = AppSemantic.of(context);
-              if (_desktopLayout) {
-                return _buildDesktopReader(context, s2);
-              }
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  return Stack(
-                    // ★ 必须 expand：Stack 默认 loose，会用「非 Positioned 子元素」定尺寸；
-                    // 一旦没有这样的子元素（本页全 Positioned），就会塌成 0 尺寸，
-                    // 表现为「文字在 widget 树里、但屏幕上一片空白」（实测正文宽度算成 0）。
-                    fit: StackFit.expand,
-                    children: [
-                      // ── 正文（最底层）───────────────────────────────────────
-                      Positioned.fill(
-                        child: _loading
-                            ? const Center(child: CircularProgressIndicator())
-                            : _error != null
-                            ? Center(child: Text('加载失败: $_error'))
-                            : _chapterLoading
-                            ? const Center(child: CircularProgressIndicator())
-                            : _chapterError != null
-                            ? Center(child: Text('加载章节失败: $_chapterError'))
-                            : Container(
-                                color: _readerBgColor,
-                                child: _buildPagedReader(context, constraints),
-                              ),
-                      ),
-
-                      // ── 顶部 AppBar 覆盖层（沉浸时上滑隐藏）─────────────────
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          ignoring: isImmersive,
-                          child: AnimatedSlide(
-                            duration: _kOverlayAnim,
-                            curve: _kOverlayCurve,
-                            offset: isImmersive
-                                ? const Offset(0, -1)
-                                : Offset.zero,
-                            child: AnimatedOpacity(
-                              opacity: isImmersive ? 0 : 1,
-                              duration: _kOverlayAnim,
-                              curve: _kOverlayCurve,
-                              child: SafeArea(
-                                bottom: false,
-                                child: ReaderTopBar(
-                                  backgroundColor: _readerBgColor,
-                                  isBookmarked: _isFavorite,
-                                  onBackPressed: () =>
-                                      Navigator.of(context).maybePop(),
-                                  onBookmarkPressed: _toggleFavorite,
-                                  onMorePressed: _showReaderMoreSheet,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      if (_activeSearchIndex >= 0 && _searchResults.isNotEmpty)
-                        Positioned(
-                          right: AppTheme.metrics.kSpace12,
-                          top: MediaQuery.sizeOf(context).height * 0.42,
-                          child: _buildSearchNavigator(s2),
-                        ),
-
-                      Positioned(
-                        right: AppTheme.metrics.kSpace16,
-                        bottom: _mobileReaderBottomBarHeight() + scaleW(8),
-                        child: IgnorePointer(
-                          ignoring: isImmersive,
-                          child: Material(
-                            color: _readerBgColor.withAlpha(220),
-                            borderRadius: BorderRadius.circular(scaleW(12)),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: '上一页',
-                                  onPressed: () => _turnPage(-1),
-                                  icon: DrawIcon(StrokeIcons.chevronLeft),
-                                ),
-                                Text(
-                                  '${_pageIndex + 1}/${_pages.length}',
-                                  key: const ValueKey<String>(
-                                    'reader-page-indicator',
+    return ReaderPaperTheme(
+      paperColor: _readerBgColor,
+      child: Builder(
+        builder: (context) => Obx(
+          () => ReaderImmersiveSystemUi(
+            immersive: _isImmersive.value,
+            child: ScreenChrome(
+              data: ScreenChromeData.empty,
+              child: Scaffold(
+                key: _scaffoldKey,
+                backgroundColor: _readerBgColor,
+                body: Obx(() {
+                  final isImmersive = _isImmersive.value;
+                  final s2 = AppSemantic.of(context);
+                  if (_desktopLayout) {
+                    return _buildDesktopReader(context, s2);
+                  }
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      return Stack(
+                        // ★ 必须 expand：Stack 默认 loose，会用「非 Positioned 子元素」定尺寸；
+                        // 一旦没有这样的子元素（本页全 Positioned），就会塌成 0 尺寸，
+                        // 表现为「文字在 widget 树里、但屏幕上一片空白」（实测正文宽度算成 0）。
+                        fit: StackFit.expand,
+                        children: [
+                          // ── 正文（最底层）───────────────────────────────────────
+                          Positioned.fill(
+                            child: _loading
+                                ? const Center(
+                                    child: CircularProgressIndicator(),
+                                  )
+                                : _error != null
+                                ? Center(child: Text('加载失败: $_error'))
+                                : _chapterLoading
+                                ? const Center(
+                                    child: CircularProgressIndicator(),
+                                  )
+                                : _chapterError != null
+                                ? Center(child: Text('加载章节失败: $_chapterError'))
+                                : Container(
+                                    color: _readerBgColor,
+                                    child: _buildPagedReader(
+                                      context,
+                                      constraints,
+                                    ),
                                   ),
-                                  style: AppTextStyles.caption(context),
-                                ),
-                                IconButton(
-                                  tooltip: '下一页',
-                                  onPressed: () => _turnPage(1),
-                                  icon: DrawIcon(StrokeIcons.chevronRight),
-                                ),
-                              ],
-                            ),
                           ),
-                        ),
-                      ),
 
-                      // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────
-                      Positioned(
-                        bottom: 0,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          ignoring: isImmersive,
-                          child: AnimatedSlide(
-                            duration: _kOverlayAnim,
-                            curve: _kOverlayCurve,
-                            offset: isImmersive
-                                ? const Offset(0, 1)
-                                : Offset.zero,
-                            child: AnimatedOpacity(
-                              opacity: isImmersive ? 0 : 1,
-                              duration: _kOverlayAnim,
-                              curve: _kOverlayCurve,
-                              child: ReaderBottomBar(
-                                backgroundColor: _readerBgColor,
-                                onCatalogPressed: _openCatalog,
-                                onNotesPressed: _showAnnotationPanel,
-                                onSettingsPressed: _showReaderSettingsSheet,
+                          // ── 顶部 AppBar 覆盖层（沉浸时上滑隐藏）─────────────────
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              ignoring: isImmersive,
+                              child: AnimatedSlide(
+                                duration: _kOverlayAnim,
+                                curve: _kOverlayCurve,
+                                offset: isImmersive
+                                    ? const Offset(0, -1)
+                                    : Offset.zero,
+                                child: AnimatedOpacity(
+                                  opacity: isImmersive ? 0 : 1,
+                                  duration: _kOverlayAnim,
+                                  curve: _kOverlayCurve,
+                                  child: SafeArea(
+                                    bottom: false,
+                                    child: ReaderTopBar(
+                                      backgroundColor: _readerBgColor,
+                                      isBookmarked: _isFavorite,
+                                      onBackPressed: () =>
+                                          Navigator.of(context).maybePop(),
+                                      onBookmarkPressed: _toggleFavorite,
+                                      onMorePressed: _showReaderMoreSheet,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      ReaderPanelHost(
-                        panelKey: _readerPanelKey,
-                        paperColor: _readerBgColor,
-                        onOpenChanged: (open) {
-                          _setImmersive(false);
-                          if (open) {
-                            _immersiveTimer?.cancel();
-                          } else {
-                            _scheduleImmersiveIdle();
-                          }
-                        },
-                        builders: _readerPanelBuilders(),
-                      ),
-                    ],
+
+                          if (_activeSearchIndex >= 0 &&
+                              _searchResults.isNotEmpty)
+                            Positioned(
+                              right: AppTheme.metrics.kSpace12,
+                              top: MediaQuery.sizeOf(context).height * 0.42,
+                              child: _buildSearchNavigator(s2),
+                            ),
+
+                          Positioned(
+                            right: AppTheme.metrics.kSpace16,
+                            bottom: _mobileReaderBottomBarHeight() + scaleW(8),
+                            child: IgnorePointer(
+                              ignoring: isImmersive,
+                              child: Material(
+                                color: _readerBgColor.withAlpha(220),
+                                borderRadius: BorderRadius.circular(scaleW(12)),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: '上一页',
+                                      onPressed: () => _turnPage(-1),
+                                      icon: DrawIcon(StrokeIcons.chevronLeft),
+                                    ),
+                                    Text(
+                                      '${_pageIndex + 1}/${_pages.length}',
+                                      key: const ValueKey<String>(
+                                        'reader-page-indicator',
+                                      ),
+                                      style: AppTextStyles.caption(context),
+                                    ),
+                                    IconButton(
+                                      tooltip: '下一页',
+                                      onPressed: () => _turnPage(1),
+                                      icon: DrawIcon(StrokeIcons.chevronRight),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────
+                          Positioned(
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            child: IgnorePointer(
+                              ignoring: isImmersive,
+                              child: AnimatedSlide(
+                                duration: _kOverlayAnim,
+                                curve: _kOverlayCurve,
+                                offset: isImmersive
+                                    ? const Offset(0, 1)
+                                    : Offset.zero,
+                                child: AnimatedOpacity(
+                                  opacity: isImmersive ? 0 : 1,
+                                  duration: _kOverlayAnim,
+                                  curve: _kOverlayCurve,
+                                  child: ReaderBottomBar(
+                                    backgroundColor: _readerBgColor,
+                                    onCatalogPressed: _openCatalog,
+                                    onNotesPressed: _showAnnotationPanel,
+                                    onSettingsPressed: _showReaderSettingsSheet,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          ReaderPanelHost(
+                            panelKey: _readerPanelKey,
+                            paperColor: _readerBgColor,
+                            onOpenChanged: (open) {
+                              _setImmersive(false);
+                              if (open) {
+                                _immersiveTimer?.cancel();
+                              } else {
+                                _scheduleImmersiveIdle();
+                              }
+                            },
+                            builders: _readerPanelBuilders(),
+                          ),
+                        ],
+                      );
+                    },
                   );
-                },
-              );
-            }),
+                }),
+              ),
+            ),
           ),
         ),
       ),

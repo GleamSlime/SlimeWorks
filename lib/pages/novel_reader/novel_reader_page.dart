@@ -23,6 +23,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart
 import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
@@ -374,11 +375,16 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       });
     }
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (node, event) =>
-          _handleReaderKeyEvent(event, isNarrow: isNarrow),
-      child: _buildContent(context, isNarrow),
+    return ReaderPaperTheme(
+      paperColor: _readerBgColor,
+      child: Builder(
+        builder: (context) => Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) =>
+              _handleReaderKeyEvent(event, isNarrow: isNarrow),
+          child: _buildContent(context, isNarrow),
+        ),
+      ),
     );
   }
 

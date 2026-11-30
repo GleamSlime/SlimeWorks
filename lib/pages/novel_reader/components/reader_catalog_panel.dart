@@ -9,6 +9,7 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 
@@ -66,13 +67,7 @@ Future<void> showReaderCatalogPanel(
     showDragHandle: false,
     backgroundColor: Colors.transparent,
     barrierLabel: '关闭目录与书签',
-    builder: (_) => Theme(
-      data: Theme.of(context).copyWith(
-        brightness: Brightness.light,
-        extensions: const <ThemeExtension<dynamic>>[AppSemantic.light],
-      ),
-      child: panel,
-    ),
+    builder: (_) => ReaderPaperTheme(paperColor: paperColor, child: panel),
   );
 }
 
@@ -132,11 +127,13 @@ class ReaderCatalogPanel extends StatefulWidget {
 class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
     with SingleTickerProviderStateMixin {
   // RK 局部尺寸集中定义，避免阅读器其他区域跟随其排版比例。
-  static const _green = Color(0xFF00C853);
-  static const _textPrimary = Color(0xFF333333);
-  static const _textSecondary = Color(0xFF999999);
   static const _cardPurple = Color(0xFFBBA8F6);
   static const _searchRadius = 22.0;
+
+  AppSemantic get _semantic => AppSemantic.of(context);
+  Color get _accent => _semantic.accent;
+  Color get _textPrimary => _semantic.textPrimary;
+  Color get _textSecondary => _semantic.textSecondary;
 
   late final TabController _tabs;
   final TextEditingController _search = TextEditingController();
@@ -308,7 +305,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
 
   @override
   Widget build(BuildContext context) {
-    final semantic = AppSemantic.light;
+    final semantic = _semantic;
     return ClipRRect(
       borderRadius: BorderRadius.zero,
       child: ColoredBox(
@@ -395,7 +392,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
       unselectedLabelColor: _textSecondary,
       labelStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       unselectedLabelStyle: const TextStyle(fontSize: 16),
-      indicator: const _RoundedGreenIndicator(),
+      indicator: _RoundedAccentIndicator(_accent),
       indicatorSize: TabBarIndicatorSize.label,
       padding: EdgeInsets.zero,
       dividerColor: Colors.transparent,
@@ -424,7 +421,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text(
               '正在阅读 · ${widget.currentPage!()}/${widget.pageCount!()} 页',
-              style: const TextStyle(fontSize: 12, color: _textSecondary),
+              style: TextStyle(fontSize: 12, color: _textSecondary),
             ),
           ),
         Align(
@@ -438,7 +435,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                 children: [
                   Text(
                     _atBottom ? '去顶部' : '去底部',
-                    style: const TextStyle(fontSize: 12, color: _textSecondary),
+                    style: TextStyle(fontSize: 12, color: _textSecondary),
                   ),
                   const SizedBox(width: 4),
                   Icon(
@@ -456,7 +453,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
               ? Center(
                   child: Text(
                     _keyword.isEmpty ? '暂无章节' : '无匹配目录',
-                    style: const TextStyle(fontSize: 16, color: _textSecondary),
+                    style: TextStyle(fontSize: 16, color: _textSecondary),
                   ),
                 )
               : ListView.builder(
@@ -483,7 +480,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                                     fontWeight: current
                                         ? FontWeight.w600
                                         : FontWeight.w400,
-                                    color: current ? _green : s.textPrimary,
+                                    color: current ? _accent : s.textPrimary,
                                   ),
                                 ),
                               ),
@@ -497,14 +494,14 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: _green.withValues(alpha: 0.1),
+                                    color: _accent.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
-                                  child: const Text(
+                                  child: Text(
                                     '已读',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      color: _green,
+                                      color: _accent,
                                     ),
                                   ),
                                 ),
@@ -528,7 +525,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
       return Center(child: Text('搜索失败：$_searchError'));
     }
     if (_searchResults.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           '无匹配正文',
           style: TextStyle(fontSize: 14, color: _textSecondary),
@@ -542,13 +539,13 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
         final result = _searchResults[index];
         return Card(
           key: ValueKey<String>('reader-catalog-result-$index'),
-          color: AppSemantic.light.surface,
+          color: s.surface,
           margin: const EdgeInsets.only(bottom: 12),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           child: ListTile(
             title: Text(
               result.chapterTitle.replaceAll(RegExp(r'<[^>]+>'), ''),
-              style: const TextStyle(fontSize: 13, color: _green),
+              style: TextStyle(fontSize: 13, color: _accent),
             ),
             subtitle: Text(
               result.snippet,
@@ -579,7 +576,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
         return Center(
           child: Text(
             _keyword.isEmpty ? '暂无书签' : '无匹配书签',
-            style: const TextStyle(fontSize: 14, color: _textSecondary),
+            style: TextStyle(fontSize: 14, color: _textSecondary),
           ),
         );
       }
@@ -593,7 +590,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
           for (final entry in groups.entries) ...[
             Text(
               widget.chapterTitle(entry.key),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
                 color: _textPrimary,
@@ -630,7 +627,7 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                               bookmark.quote,
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 height: 1.5,
                                 color: _textPrimary,
@@ -654,17 +651,21 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
       title.replaceAll(RegExp(r'<[^>]+>'), '').trim();
 }
 
-/// RK 的 24×3 绿色圆角指示器。
-class _RoundedGreenIndicator extends Decoration {
-  const _RoundedGreenIndicator();
+/// RK 的 24×3 圆角指示器，颜色跟随当前纸张强调色。
+class _RoundedAccentIndicator extends Decoration {
+  const _RoundedAccentIndicator(this.color);
+
+  final Color color;
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _RoundedGreenPainter();
+      _RoundedAccentPainter(color);
 }
 
-class _RoundedGreenPainter extends BoxPainter {
-  _RoundedGreenPainter();
+class _RoundedAccentPainter extends BoxPainter {
+  _RoundedAccentPainter(this.color);
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
@@ -680,7 +681,7 @@ class _RoundedGreenPainter extends BoxPainter {
         ),
         const Radius.circular(1.5),
       ),
-      Paint()..color = const Color(0xFF00C853),
+      Paint()..color = color,
     );
   }
 }
