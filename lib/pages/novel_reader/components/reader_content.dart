@@ -17,6 +17,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
@@ -53,6 +54,9 @@ class ReaderContent extends StatefulWidget {
 
   /// 当前章内的滚动比例，用于保存和恢复阅读位置
   final ValueChanged<double>? onProgressChanged;
+  final bool paginated;
+  final ValueChanged<int>? onPageChanged;
+  final ValueChanged<int>? onPageCountChanged;
 
   const ReaderContent({
     super.key,
@@ -64,22 +68,167 @@ class ReaderContent extends StatefulWidget {
     this.onSwipeToNextChapter,
     this.annotationController,
     this.onProgressChanged,
+    this.paginated = false,
+    this.onPageChanged,
+    this.onPageCountChanged,
   });
 
   @override
-  State<ReaderContent> createState() => _ReaderContentState();
+  State<ReaderContent> createState() => ReaderContentState();
 }
 
-class _ReaderContentState extends State<ReaderContent> {
+class ReaderContentState extends State<ReaderContent> {
+  int get pageCount => _pages.length;
+  int get currentPage => _pageIndex;
+  Offset? _pagePointerDown;
+  final ReaderPageDragTracker _pageDrag = ReaderPageDragTracker();
+  final Set<int> _annotationPointers = <int>{};
+  double _pageDragStartPixels = 0;
+
+  void _handlePagePointerDown(PointerDownEvent event) {
+    _pagePointerDown = event.localPosition;
+    _pageDragStartPixels = _pageController.hasClients
+        ? _pageController.position.pixels
+        : 0;
+    _pageDrag.onPointerDown(
+      event,
+      hasSelection: widget.annotationController?.pendingSelection != null,
+    );
+  }
+
+  void _handlePagePointerMove(PointerMoveEvent event) {
+    if (!_paginationActive ||
+        !widget.paginated ||
+        !_pageDrag.onPointerMove(event) ||
+        !_pageController.hasClients) {
+      return;
+    }
+    final delta = _pageDrag.delta!;
+    final position = _pageController.position;
+    position.moveTo(
+      (_pageDragStartPixels - delta.dx).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+    widget.annotationController?.clearSelection();
+  }
+
+  void _handlePagePointerUp(PointerUpEvent event) {
+    final down = _pagePointerDown;
+    if (_annotationPointers.remove(event.pointer)) {
+      _pagePointerDown = null;
+      _pageDrag.reset();
+      return;
+    }
+    final pageDragged = _paginationActive && _pageDrag.isActive;
+    final pageDragDelta = _pageDrag.delta;
+    _pagePointerDown = null;
+    _pageDrag.reset();
+    if (pageDragged) {
+      if (_pageController.hasClients) {
+        final threshold = MediaQuery.sizeOf(context).width * 0.15;
+        if (pageDragDelta != null &&
+            pageDragDelta.dx < -threshold &&
+            _pageIndex >= _pages.length - 1) {
+          widget.onSwipeToNextChapter?.call();
+          return;
+        }
+        if (pageDragDelta != null &&
+            pageDragDelta.dx > threshold &&
+            _pageIndex == 0) {
+          widget.onSwipeToPreviousChapter?.call();
+          return;
+        }
+        final target =
+            (_pageController.position.pixels /
+                    _pageController.position.viewportDimension)
+                .round()
+                .clamp(0, _pages.length - 1);
+        _pageController.animateToPage(
+          target,
+          duration: AppMotion.base,
+          curve: AppMotion.decelerate,
+        );
+      }
+      return;
+    }
+    if (down == null ||
+        (event.localPosition - down).distance > 12 ||
+        widget.annotationController?.pendingSelection != null) {
+      return;
+    }
+    final width = MediaQuery.sizeOf(context).width;
+    if (down.dx < width / 3) {
+      turnPage(-1);
+    } else if (down.dx > width * 2 / 3) {
+      turnPage(1);
+    }
+  }
+
+  void _handlePagePointerCancel(PointerCancelEvent event) {
+    _annotationPointers.remove(event.pointer);
+    _pagePointerDown = null;
+    _pageDrag.reset();
+  }
+
+  bool _handleAnnotationPointer(
+    ReaderAnnotationPointerNotification notification,
+  ) {
+    _annotationPointers.add(notification.pointer);
+    return false;
+  }
+
+  void turnPage(int direction) {
+    if (!_paginationActive ||
+        !widget.paginated ||
+        _pages.isEmpty ||
+        !_pageController.hasClients) {
+      return;
+    }
+    final target = _pageIndex + direction;
+    if (target < 0) {
+      widget.onSwipeToPreviousChapter?.call();
+    } else if (target >= _pages.length) {
+      widget.onSwipeToNextChapter?.call();
+    } else {
+      _pageController.animateToPage(
+        target,
+        duration: AppMotion.base,
+        curve: AppMotion.decelerate,
+      );
+    }
+  }
+
+  void _clearPagination() {
+    if (!_paginationActive && _pages.isEmpty) return;
+    _paginationActive = false;
+    _pages = const [];
+    _pageIndex = 0;
+    _paginationKey = null;
+    _paginationChapter = -1;
+    widget.onPageCountChanged?.call(0);
+  }
+
   static const double _kChapterSwipeTrigger = 72;
   static const double _maxDesktopContentWidth = 820;
 
   late final ScrollController _scrollController;
+  late final PageController _pageController;
   late final bool _ownsScrollController;
+  List<({String text, int startOffset})> _pages = const [];
+  Object? _paginationKey;
+  int _paginationChapter = -1;
+  bool _paginationActive = false;
+  int _pageIndex = 0;
   bool _showPlainTextMode = false;
   int _lastChapterIndex = -1;
   String? _lastProgressContent;
   final GlobalKey _searchTargetKey = GlobalKey();
+  final GlobalKey _annotationTargetKey = GlobalKey();
+  final Map<int, ScrollController> _htmlPageScrollControllers =
+      <int, ScrollController>{};
+  String? _pendingAnnotationAnchorId;
   double _leadingOverscroll = 0;
   double _trailingOverscroll = 0;
   bool _chapterSwipeLocked = false;
@@ -110,6 +259,8 @@ class _ReaderContentState extends State<ReaderContent> {
   Worker? _annotationContentWorker;
   final SelectionListenerNotifier _htmlSelectionNotifier =
       SelectionListenerNotifier();
+  final Map<int, SelectionListenerNotifier> _pagedHtmlSelectionNotifiers =
+      <int, SelectionListenerNotifier>{};
 
   String _regionPlainText = '';
   List<int> _chunkVisibleOffsets = const [0];
@@ -137,6 +288,7 @@ class _ReaderContentState extends State<ReaderContent> {
     super.initState();
     _ownsScrollController = widget.scrollController == null;
     _scrollController = widget.scrollController ?? ScrollController();
+    _pageController = PageController();
     // (调试临时代码已移除) 保持默认不强制纯文本，允许 HTML 渲染分支输出调试信息
 
     // 监听搜索结果滚动触发
@@ -174,6 +326,13 @@ class _ReaderContentState extends State<ReaderContent> {
     _annotationJumpWorker?.dispose();
     _annotationContentWorker?.dispose();
     _htmlSelectionNotifier.dispose();
+    for (final notifier in _pagedHtmlSelectionNotifiers.values) {
+      notifier.dispose();
+    }
+    for (final scrollController in _htmlPageScrollControllers.values) {
+      scrollController.dispose();
+    }
+    _pageController.dispose();
     if (_ownsScrollController) _scrollController.dispose();
     super.dispose();
   }
@@ -330,6 +489,8 @@ class _ReaderContentState extends State<ReaderContent> {
   ReaderAnnotationSelection? _selectionFromRegion(
     SelectedContentRange? range, {
     String? plainText,
+    int baseOffset = 0,
+    String? html,
   }) {
     if (range == null ||
         range.startOffset < 0 ||
@@ -342,27 +503,31 @@ class _ReaderContentState extends State<ReaderContent> {
       return null;
     }
     final text = controller.currentContent.value;
-    final source = _htmlTagPattern.hasMatch(text.trim())
-        ? readerHtmlVisibleText(text)
-        : text;
-    final start = range.startOffset.clamp(0, source.length);
-    final end = range.endOffset.clamp(0, source.length);
-    final selected = plainText?.trim() ?? '';
-    if (end <= start ||
-        (selected.isNotEmpty &&
-            source.substring(start, end).trim() != selected)) {
-      return null;
-    }
+    final isHtml = _htmlTagPattern.hasMatch(text.trim());
+    final source = isHtml ? readerHtmlVisibleText(text) : text;
+    final renderedMap = isHtml
+        ? ReaderHtmlTextMap.fromHtml(html ?? text)
+        : null;
+    final localStart = renderedMap == null
+        ? range.startOffset.clamp(0, source.length - baseOffset)
+        : renderedMap.sourceOffset(range.startOffset);
+    final localEnd = renderedMap == null
+        ? range.endOffset.clamp(0, source.length - baseOffset)
+        : renderedMap.sourceOffset(range.endOffset);
+    final start = (baseOffset + localStart).clamp(0, source.length);
+    final end = (baseOffset + localEnd).clamp(0, source.length);
+    if (end <= start) return null;
     return ReaderAnnotationSelection(
       chapterIndex: controller.currentChapterIndex.value,
       chapterId: controller.chapters[controller.currentChapterIndex.value].id,
-      start: range.startOffset,
-      end: range.endOffset,
-      quote: selected.isNotEmpty ? selected : source.substring(start, end),
+      start: start,
+      end: end,
+      quote: source.substring(start, end),
     ).trimmed();
   }
 
   void _updateSelection(ReaderAnnotationSelection? selection) {
+    if (_pageDrag.isActive) return;
     final controller = widget.annotationController;
     if (controller != null) controller.setSelection(selection);
   }
@@ -403,7 +568,34 @@ class _ReaderContentState extends State<ReaderContent> {
       widget.controller.goToChapter(annotation.chapterIndex);
       return;
     }
-    _scrollToSearchResultFallback(annotation.start);
+    if (widget.paginated && _pages.isNotEmpty) {
+      var target = 0;
+      for (var index = 0; index < _pages.length; index++) {
+        if (_pages[index].startOffset <= annotation.start) target = index;
+      }
+      _pageController.jumpToPage(target);
+      _pageIndex = target;
+      widget.onProgressChanged?.call(
+        _pages.length <= 1 ? 0.0 : target / (_pages.length - 1),
+      );
+    } else {
+      setState(() => _pendingAnnotationAnchorId = annotation.id);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final anchor = _annotationTargetKey.currentContext;
+        if (anchor == null) {
+          _scrollToSearchResultFallback(annotation.start);
+        } else {
+          Scrollable.ensureVisible(
+            anchor,
+            alignment: 0.2,
+            duration: AppMotion.base,
+            curve: Curves.easeOutCubic,
+          );
+        }
+        _pendingAnnotationAnchorId = null;
+      });
+    }
     widget.annotationController?.jumpTarget.value = null;
   }
 
@@ -746,6 +938,19 @@ class _ReaderContentState extends State<ReaderContent> {
         _lastChapterIndex = currentIndex;
         _lastProgressContent = currentContent;
       }
+
+      if (widget.paginated && isNarrow) {
+        _paginationActive = true;
+        return _buildPagedReader(
+          context,
+          constraints,
+          currentContent,
+          contentPadding,
+          resolvedLineHeight,
+          shouldRenderHtml,
+        );
+      }
+      _clearPagination();
 
       // 根据内容大小选择渲染策略
       if (_useVirtualScroll) {
@@ -1102,6 +1307,9 @@ class _ReaderContentState extends State<ReaderContent> {
                               selectionNotifier: _htmlSelectionNotifier,
                               child: HtmlWidget(
                                 annotatedHtml,
+                                key: ValueKey<String?>(
+                                  'reader-html-$_pendingAnnotationAnchorId',
+                                ),
                                 onTapUrl: (url) {
                                   try {
                                     final uri = Uri.tryParse(url);
@@ -1175,6 +1383,32 @@ class _ReaderContentState extends State<ReaderContent> {
                                   return null;
                                 },
                                 customWidgetBuilder: (element) {
+                                  final annotationId = element
+                                      .attributes['data-reader-annotation'];
+                                  if (annotationId != null &&
+                                      widget.annotationController != null) {
+                                    final annotation = _currentAnnotations()
+                                        .where(
+                                          (item) => item.id == annotationId,
+                                        )
+                                        .firstOrNull;
+                                    if (annotation != null) {
+                                      return InlineCustomWidget(
+                                        child: ReaderAnnotationMark(
+                                          key:
+                                              _pendingAnnotationAnchorId ==
+                                                  annotation.id
+                                              ? _annotationTargetKey
+                                              : null,
+                                          annotation: annotation,
+                                          text: element.text,
+                                          onTap: () => widget
+                                              .annotationController!
+                                              .activateAnnotation(annotation),
+                                        ),
+                                      );
+                                    }
+                                  }
                                   // 处理翻译后的段落（带重试按钮）
                                   if (element.attributes['data-translated'] ==
                                       'true') {
@@ -1284,6 +1518,282 @@ class _ReaderContentState extends State<ReaderContent> {
     });
   }
 
+  Widget _buildPagedReader(
+    BuildContext context,
+    BoxConstraints constraints,
+    String content,
+    EdgeInsets padding,
+    double lineHeight,
+    bool shouldRenderHtml,
+  ) {
+    final paginateHtml = shouldRenderHtml && _hasImages;
+    final source = shouldRenderHtml && !paginateHtml
+        ? readerHtmlVisibleText(content)
+        : content;
+    final style = _bodyStyle(
+      context,
+      widget.controller.fontSize.value,
+      lineHeight,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final pageSize = Size(
+      constraints.maxWidth - padding.horizontal,
+      constraints.maxHeight - padding.vertical,
+    );
+    final pages = paginateHtml
+        ? ReaderPaginator.paginateHtmlWithOffsets(
+            html: source,
+            size: pageSize,
+            style: style,
+            scaler: scaler,
+          )
+        : ReaderPaginator.paginateWithOffsets(
+            text: source,
+            size: pageSize,
+            style: style,
+            scaler: scaler,
+          );
+    final chapterIndex = widget.controller.currentChapterIndex.value;
+    final key = (
+      chapter: chapterIndex,
+      content,
+      constraints.maxWidth,
+      constraints.maxHeight,
+      padding,
+      style,
+      scaler.scale(style.fontSize ?? 16),
+    );
+    if (_paginationKey != key) {
+      for (final scrollController in _htmlPageScrollControllers.values) {
+        scrollController.dispose();
+      }
+      _htmlPageScrollControllers.clear();
+      final chapterChanged = _paginationChapter != chapterIndex;
+      final previousTexts = _pages.map((page) => page.text).toList();
+      int visibleLength(String text) =>
+          paginateHtml ? readerHtmlVisibleText(text).length : text.length;
+      final consumed = previousTexts
+          .take(_pageIndex)
+          .fold<int>(0, (sum, text) => sum + visibleLength(text));
+      final total = previousTexts.fold<int>(
+        0,
+        (sum, text) => sum + visibleLength(text),
+      );
+      final fraction = chapterChanged
+          ? widget.controller.currentChapterFraction.clamp(0.0, 1.0)
+          : total == 0
+          ? 0.0
+          : consumed / total;
+      _pages = pages;
+      _pageIndex = previousTexts.isEmpty && !chapterChanged
+          ? 0
+          : (fraction * (pages.length - 1)).round().clamp(0, pages.length - 1);
+      _paginationKey = key;
+      _paginationChapter = chapterIndex;
+      widget.onPageCountChanged?.call(pages.length);
+      if (pages.length == 1) widget.onProgressChanged?.call(0.0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.jumpToPage(_pageIndex);
+        }
+      });
+    }
+    return NotificationListener<ReaderAnnotationPointerNotification>(
+      onNotification: _handleAnnotationPointer,
+      child: Listener(
+        onPointerDown: _handlePagePointerDown,
+        onPointerMove: _handlePagePointerMove,
+        onPointerUp: _handlePagePointerUp,
+        onPointerCancel: _handlePagePointerCancel,
+        child: PageView.builder(
+          key: const ValueKey<String>('local-reader-pages'),
+          controller: _pageController,
+          itemCount: _pages.length,
+          onPageChanged: (index) {
+            _pageIndex = index;
+            widget.annotationController?.clearSelection();
+            final fraction = _pages.length <= 1
+                ? 0.0
+                : index / (_pages.length - 1);
+            widget.onProgressChanged?.call(fraction);
+            widget.onPageChanged?.call(index);
+          },
+          itemBuilder: (context, index) {
+            final page = _pages[index];
+            if (paginateHtml) {
+              return Padding(
+                padding: padding,
+                child: _buildPagedHtml(
+                  page.text,
+                  baseOffset: page.startOffset,
+                  lineHeight: lineHeight,
+                  pageIndex: index,
+                  scrollController: _htmlPageScrollControllers.putIfAbsent(
+                    index,
+                    ScrollController.new,
+                  ),
+                ),
+              );
+            }
+            return Padding(
+              padding: padding,
+              child: _buildAnnotatedRichText(
+                <TextSpan>[TextSpan(text: page.text)],
+                page.text,
+                baseOffset: page.startOffset,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPagedHtml(
+    String html, {
+    required int baseOffset,
+    required double lineHeight,
+    required int pageIndex,
+    required ScrollController scrollController,
+  }) {
+    final controller = widget.controller;
+    final semantic = AppSemantic.of(context);
+    final metrics = AppTheme.metrics;
+    final visible = readerHtmlVisibleText(html);
+    final annotations = _currentAnnotations()
+        .where(
+          (annotation) =>
+              annotation.end > baseOffset &&
+              annotation.start < baseOffset + visible.length,
+        )
+        .map(
+          (annotation) => annotation.copyWith(
+            start: (annotation.start - baseOffset).clamp(0, visible.length),
+            end: (annotation.end - baseOffset).clamp(0, visible.length),
+          ),
+        )
+        .toList();
+    final notifier = _pagedHtmlSelectionNotifiers.putIfAbsent(
+      pageIndex,
+      SelectionListenerNotifier.new,
+    );
+    return _withSelectionBubble(
+      (selectionKey, onActivity) => SelectionArea(
+        key: selectionKey,
+        contextMenuBuilder: _regionContextMenu,
+        onSelectionChanged: widget.annotationController == null
+            ? null
+            : (content) {
+                _updateSelection(
+                  _selectionFromRegion(
+                    _notifierRange(notifier),
+                    plainText: content?.plainText,
+                    baseOffset: baseOffset,
+                    html: html,
+                  ),
+                );
+                onActivity();
+              },
+        child: SelectionListener(
+          selectionNotifier: notifier,
+          child: SingleChildScrollView(
+            controller: scrollController,
+            physics: const ClampingScrollPhysics(),
+            child: HtmlWidget(
+              applyReaderAnnotationsToHtml(html, annotations),
+              textStyle: _bodyStyle(
+                context,
+                controller.fontSize.value,
+                lineHeight,
+              ),
+              onTapUrl: (url) {
+                final uri = Uri.tryParse(url);
+                final basename = (uri?.path ?? url).split('/').last;
+                final target = controller.chapters.indexWhere(
+                  (chapter) =>
+                      chapter.id.endsWith(basename) ||
+                      chapter.id.contains(basename) ||
+                      chapter.title.contains(basename),
+                );
+                if (target >= 0 &&
+                    target != controller.currentChapterIndex.value) {
+                  controller.goToChapter(target);
+                } else if (target < 0) {
+                  Get.snackbar('提示', '未找到目标章节: $url');
+                }
+                return true;
+              },
+              customStylesBuilder: (element) {
+                switch (element.localName) {
+                  case 'p':
+                  case 'div':
+                    return {
+                      'display': 'block',
+                      'line-height': lineHeight.toStringAsFixed(2),
+                      'margin-bottom': '16px',
+                    };
+                  case 'mark':
+                    return _markCss(semantic, selected: false);
+                  case 'mark_selected':
+                    return _markCss(semantic, selected: true);
+                }
+                return null;
+              },
+              customWidgetBuilder: (element) {
+                final annotationId =
+                    element.attributes['data-reader-annotation'];
+                if (annotationId != null &&
+                    widget.annotationController != null) {
+                  final annotation = _currentAnnotations()
+                      .where((item) => item.id == annotationId)
+                      .firstOrNull;
+                  if (annotation != null) {
+                    return InlineCustomWidget(
+                      child: ReaderAnnotationMark(
+                        key: _pendingAnnotationAnchorId == annotation.id
+                            ? _annotationTargetKey
+                            : null,
+                        annotation: annotation,
+                        text: element.text,
+                        onTap: () => widget.annotationController!
+                            .activateAnnotation(annotation),
+                      ),
+                    );
+                  }
+                }
+                if (element.localName == 'mark_selected') {
+                  return Container(
+                    key: _searchTargetKey,
+                    decoration: BoxDecoration(
+                      color: _markBg(semantic.warning.color, selected: true),
+                      borderRadius: metrics.radius2,
+                    ),
+                    padding: EdgeInsets.symmetric(horizontal: metrics.kSpace2),
+                    child: Text(
+                      element.text,
+                      style: AppTextStyles.role(
+                        context,
+                        fontSize: controller.fontSize.value,
+                        color: semantic.warning.onContainer,
+                        weight: FontWeight.bold,
+                      ),
+                    ),
+                  );
+                }
+                return null;
+              },
+              renderMode: RenderMode.column,
+              enableCaching: true,
+            ),
+          ),
+        ),
+      ),
+      ownsAnnotation: (annotation) =>
+          annotation.end > baseOffset &&
+          annotation.start < baseOffset + visible.length,
+    );
+  }
+
   Widget _withDesktopScrollbar(Widget child, bool isNarrow) {
     if (isNarrow) return child;
     return Scrollbar(
@@ -1294,13 +1804,15 @@ class _ReaderContentState extends State<ReaderContent> {
   }
 
   Widget _withSelectionBubble(
-    Widget Function(GlobalKey selectionKey, VoidCallback onActivity) builder,
-  ) {
+    Widget Function(GlobalKey selectionKey, VoidCallback onActivity) builder, {
+    bool Function(NovelAnnotation annotation)? ownsAnnotation,
+  }) {
     final controller = widget.annotationController;
     if (controller == null) return builder(GlobalKey(), () {});
     return ReaderAnnotationSelectionBubble(
       controller: controller,
       childBuilder: builder,
+      ownsAnnotation: ownsAnnotation,
     );
   }
 
@@ -1312,36 +1824,22 @@ class _ReaderContentState extends State<ReaderContent> {
     VoidCallback? onSelectionActivity,
   }) {
     final controller = widget.controller;
-    Widget buildText(GlobalKey selectionKey, VoidCallback onActivity) {
-      return SelectableText(
-        key: selectionKey,
-        text,
-        style: _bodyStyle(
-          context,
-          controller.fontSize.value,
-          controller.lineHeight.value,
+    return _buildAnnotatedRichText(
+      <TextSpan>[
+        TextSpan(
+          text: text,
+          style: _bodyStyle(
+            context,
+            controller.fontSize.value,
+            controller.lineHeight.value,
+          ),
         ),
-        onSelectionChanged: widget.annotationController == null
-            ? null
-            : (selection, _) {
-                _updateSelection(
-                  _selectionFromText(
-                    selection,
-                    source: text,
-                    baseOffset: baseOffset,
-                  ),
-                );
-                (onSelectionActivity ?? onActivity)();
-              },
-        contextMenuBuilder: widget.annotationController == null
-            ? null
-            : _textContextMenu,
-      );
-    }
-
-    return enableBubble
-        ? _withSelectionBubble(buildText)
-        : buildText(GlobalKey(), () {});
+      ],
+      text,
+      baseOffset: baseOffset,
+      enableBubble: enableBubble,
+      onSelectionActivity: onSelectionActivity,
+    );
   }
 
   /// 构建虚拟滚动视图，只渲染可见的内容块
@@ -1654,6 +2152,25 @@ class _ReaderContentState extends State<ReaderContent> {
         return null;
       },
       customWidgetBuilder: (element) {
+        final annotationId = element.attributes['data-reader-annotation'];
+        if (annotationId != null && widget.annotationController != null) {
+          final annotation = _currentAnnotations()
+              .where((item) => item.id == annotationId)
+              .firstOrNull;
+          if (annotation != null) {
+            return InlineCustomWidget(
+              child: ReaderAnnotationMark(
+                key: _pendingAnnotationAnchorId == annotation.id
+                    ? _annotationTargetKey
+                    : null,
+                annotation: annotation,
+                text: element.text,
+                onTap: () =>
+                    widget.annotationController!.activateAnnotation(annotation),
+              ),
+            );
+          }
+        }
         final s = AppSemantic.of(context);
         final m = AppTheme.metrics;
         // 处理选中的搜索结果高亮
@@ -1753,10 +2270,12 @@ class _ReaderContentState extends State<ReaderContent> {
     VoidCallback? onSelectionActivity,
   }) {
     final end = baseOffset + source.length;
-    final annotations = _currentAnnotations()
+    final originalAnnotations = _currentAnnotations()
         .where(
           (annotation) => annotation.start < end && annotation.end > baseOffset,
         )
+        .toList();
+    final annotations = originalAnnotations
         .map(
           (annotation) => annotation.copyWith(
             start: (annotation.start - baseOffset)
@@ -1767,16 +2286,23 @@ class _ReaderContentState extends State<ReaderContent> {
         )
         .toList();
     Widget buildText(GlobalKey selectionKey, VoidCallback onActivity) {
-      return SelectableText.rich(
+      return ReaderAnnotatedSelectableText(
         key: selectionKey,
-        TextSpan(
-          children: decorateReaderTextSpans(
-            spans,
-            baseOffset: 0,
-            annotations: annotations,
-          ),
+        spans: spans,
+        annotations: annotations,
+        onAnnotationTap: (local) =>
+            widget.annotationController?.activateAnnotation(
+              originalAnnotations.firstWhere(
+                (annotation) => annotation.id == local.id,
+              ),
+            ),
+        style: _bodyStyle(
+          context,
+          widget.controller.fontSize.value,
+          widget.controller.lineHeight.value,
         ),
         textAlign: TextAlign.justify,
+        textScaler: MediaQuery.textScalerOf(context),
         onSelectionChanged: widget.annotationController == null
             ? null
             : (selection, _) {
@@ -1796,7 +2322,14 @@ class _ReaderContentState extends State<ReaderContent> {
     }
 
     return enableBubble
-        ? _withSelectionBubble(buildText)
+        ? _withSelectionBubble(
+            buildText,
+            ownsAnnotation: (annotation) =>
+                annotation.chapterIndex ==
+                    widget.controller.currentChapterIndex.value &&
+                annotation.start < end &&
+                annotation.end > baseOffset,
+          )
         : buildText(GlobalKey(), () {});
   }
 

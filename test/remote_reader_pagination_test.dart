@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,8 @@ import 'helpers/page_golden.dart';
 
 const _phoneSize = Size(390, 844);
 const _desktopSize = Size(1440, 900);
+const _testPixel =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 String _longChapter(String prefix) {
   final buffer = StringBuffer();
@@ -23,6 +26,18 @@ String _longChapter(String prefix) {
     buffer.writeln('$prefix${i + 1}。山间的风把整片竹林都吹得沙沙作响，这是很久以前的故事了。');
   }
   return buffer.toString();
+}
+
+String _overflowingImageChapter({int pageCount = 4}) {
+  return List.generate(pageCount, (page) {
+    final text = List.filled(180, '第${page + 1}页图文').join();
+    return '<p>$text<img src="$_testPixel" height="80"/></p>';
+  }).join();
+}
+
+String _singleOverflowingImageChapter() {
+  final text = List.filled(180, '单页图文').join();
+  return '<div>$text<img src="$_testPixel" height="320"/></div>';
 }
 
 Future<void> _selectWithKeyboard(
@@ -52,7 +67,7 @@ int _totalPages(WidgetTester tester) {
   final text = tester.widget<Text>(
     find.byKey(const ValueKey<String>('reader-page-indicator')),
   );
-  final match = RegExp(r'\d+/(\d+) 页').firstMatch(text.data!);
+  final match = RegExp(r'\d+/(\d+)').firstMatch(text.data!);
   return int.parse(match!.group(1)!);
 }
 
@@ -60,8 +75,76 @@ int _currentPage(WidgetTester tester) {
   final text = tester.widget<Text>(
     find.byKey(const ValueKey<String>('reader-page-indicator')),
   );
-  final match = RegExp(r'(\d+)/\d+ 页').firstMatch(text.data!);
+  final match = RegExp(r'(\d+)/\d+').firstMatch(text.data!);
   return int.parse(match!.group(1)!);
+}
+
+ScrollController _imagePageController(WidgetTester tester, int page) {
+  final scrollView = tester.widget<SingleChildScrollView>(
+    find
+        .descendant(
+          of: find.byKey(ValueKey<String>('remote-reader-image-page-$page')),
+          matching: find.byType(SingleChildScrollView),
+        )
+        .first,
+  );
+  return scrollView.controller!;
+}
+
+double _scrollFraction(ScrollController controller) {
+  final position = controller.position;
+  if (position.maxScrollExtent <= 0) return 0;
+  return position.pixels / position.maxScrollExtent;
+}
+
+Offset _editableTextPoint(WidgetTester tester, int offset) {
+  final editable = tester.state<EditableTextState>(
+    find.byType(EditableText).first,
+  );
+  return editable.renderEditable.localToGlobal(
+    editable.renderEditable
+            .getLocalRectForCaret(TextPosition(offset: offset))
+            .center +
+        const Offset(1, 0),
+  );
+}
+
+Offset _paragraphTextPoint(WidgetTester tester, String paragraph, int offset) {
+  for (final render in tester.renderObjectList<RenderParagraph>(
+    find.byType(RichText),
+  )) {
+    final text = render.text.toPlainText();
+    final start = text.indexOf(paragraph);
+    if (start < 0) continue;
+    final position = TextPosition(offset: start + offset);
+    final point =
+        render.getOffsetForCaret(position, Rect.zero) +
+        Offset(1, render.getFullHeightForCaret(position) / 2);
+    return render.localToGlobal(point);
+  }
+  throw StateError('未找到正文段落：$paragraph');
+}
+
+Future<void> _selectWithPointer(
+  WidgetTester tester,
+  Offset start, {
+  required bool mouse,
+  bool longPress = false,
+}) async {
+  final gesture = await tester.startGesture(
+    start,
+    kind: mouse ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+    buttons: kPrimaryButton,
+  );
+  if (longPress) {
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+  }
+  await gesture.moveBy(const Offset(40, 0));
+  await tester.pump();
+  await gesture.up();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.pumpAndSettle();
 }
 
 Future<_StubNodeSettingsService> _mountReader(
@@ -114,6 +197,54 @@ Future<_StubNodeSettingsService> _mountReader(
   await tester.pump(const Duration(milliseconds: 300));
   await tester.pumpAndSettle();
   return service;
+}
+
+Future<void> _ensureReaderChromeVisible(WidgetTester tester) async {
+  final more = find.byTooltip('更多');
+  final viewport = tester.getSize(find.byType(RemoteNovelReaderPage));
+  if (tester.getCenter(more).dy < 0) {
+    await tester.tapAt(Offset(viewport.width / 2, viewport.height * 0.45));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+}
+
+Future<void> _openRemoteSearch(
+  WidgetTester tester, {
+  bool settle = true,
+}) async {
+  await _ensureReaderChromeVisible(tester);
+  await tester.tap(find.byTooltip('更多'));
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+  await tester.tap(find.text('搜索正文'));
+  if (settle) await tester.pumpAndSettle();
+}
+
+Future<void> _openRemoteCatalog(WidgetTester tester) async {
+  await _ensureReaderChromeVisible(tester);
+  await tester.tap(find.text('目录'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openRemoteSettings(WidgetTester tester) async {
+  await _ensureReaderChromeVisible(tester);
+  await tester.tap(find.text('设置'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _expectSelectedChapter(WidgetTester tester, String title) async {
+  await _openRemoteCatalog(tester);
+  expect(
+    tester.widget<ListTile>(find.widgetWithText(ListTile, title)).selected,
+    isTrue,
+  );
+  Navigator.of(tester.element(find.byType(Drawer))).pop();
+  await tester.pumpAndSettle();
 }
 
 Future<void> _tapReader(WidgetTester tester, double x) async {
@@ -270,13 +401,13 @@ void main() {
     await tester.drag(_readerGestures, const Offset(-140, 0));
     await tester.pumpAndSettle();
     expect(service.chapterRequests.last, 1);
-    expect(find.text('第二章'), findsOneWidget);
+    await _expectSelectedChapter(tester, '第二章');
     expect(_currentPage(tester), 1);
 
     await tester.drag(_readerGestures, const Offset(140, 0));
     await tester.pumpAndSettle();
     expect(service.chapterRequests.last, 0);
-    expect(find.text('第一章'), findsOneWidget);
+    await _expectSelectedChapter(tester, '第一章');
     expect(_currentPage(tester), pages);
   });
 
@@ -293,7 +424,7 @@ void main() {
     }
 
     expect(service.chapterRequests.last, 1);
-    expect(find.text('第二章'), findsOneWidget);
+    await _expectSelectedChapter(tester, '第二章');
     expect(_currentPage(tester), 1);
     expect(_totalPages(tester), 1);
 
@@ -312,11 +443,11 @@ void main() {
       await _tapReader(tester, _phoneSize.width * 0.9);
     }
     await _tapReader(tester, _phoneSize.width * 0.9);
-    expect(find.text('第二章'), findsOneWidget);
+    await _expectSelectedChapter(tester, '第二章');
     expect(_currentPage(tester), 1);
 
     await _tapReader(tester, _phoneSize.width * 0.1);
-    expect(find.text('第一章'), findsOneWidget);
+    await _expectSelectedChapter(tester, '第一章');
     expect(_currentPage(tester), pages);
   });
 
@@ -335,8 +466,7 @@ void main() {
 
   testWidgets('搜索历史与结果重开保留，悬浮导航可上下切换', (tester) async {
     final service = await _mountReader(tester);
-    await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await _openRemoteSearch(tester);
     await tester.enterText(find.byType(TextField), '山间');
     await tester.tap(find.text('搜索'));
     await tester.pumpAndSettle();
@@ -370,8 +500,7 @@ void main() {
     );
     expect(_currentPage(tester), greaterThan(1));
 
-    await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await _openRemoteSearch(tester);
     expect(find.text('命中一'), findsOneWidget);
     expect(find.text('命中二'), findsOneWidget);
     expect(find.widgetWithText(ActionChip, '山间'), findsOneWidget);
@@ -380,16 +509,14 @@ void main() {
 
     await unmountPage(tester);
     await _mountReader(tester, resetPreferences: false);
-    await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await _openRemoteSearch(tester);
     expect(find.widgetWithText(ActionChip, '山间'), findsOneWidget);
     expect(service.searchKeywords, <String>['山间']);
   });
 
   testWidgets('桌面端搜索结果保留悬浮上下切换导航', (tester) async {
     await _mountReader(tester, size: _desktopSize);
-    await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await _openRemoteSearch(tester);
     await tester.enterText(find.byType(TextField), '山间');
     await tester.tap(find.text('搜索'));
     await tester.pumpAndSettle();
@@ -435,8 +562,7 @@ void main() {
     service.searchOverrides['旧词'] = oldRequest;
     service.searchOverrides['新词'] = newRequest;
 
-    await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await _openRemoteSearch(tester);
     await tester.enterText(find.byType(TextField), '旧词');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
@@ -492,8 +618,7 @@ void main() {
       },
     ];
 
-    await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await _openRemoteSearch(tester);
     await tester.enterText(find.byType(TextField), '山间目标');
     await tester.tap(find.text('搜索'));
     await tester.pumpAndSettle();
@@ -522,7 +647,7 @@ void main() {
     }
 
     Future<void> openResults() async {
-      await tester.tap(find.byTooltip('搜索'));
+      await _openRemoteSearch(tester, settle: false);
       await pumpFrames();
       await tester.enterText(find.byType(TextField), '山间');
       await tester.tap(find.text('搜索'));
@@ -538,11 +663,11 @@ void main() {
 
     second.complete('第二章正文很短。');
     await pumpFrames();
-    expect(find.text('第二章'), findsOneWidget);
+    expect(_readerText(tester), '第二章正文很短。');
 
     first.complete(_longChapter('旧响应'));
     await pumpFrames();
-    expect(find.text('第二章'), findsOneWidget);
+    expect(_readerText(tester), '第二章正文很短。');
     expect(service.progressWrites, <double>[0.5]);
   });
 
@@ -596,8 +721,7 @@ void main() {
 
   testWidgets('单页章节保存章节起点，不跳到下一章', (tester) async {
     final service = await _mountReader(tester);
-    await tester.tap(find.byTooltip('章节列表'));
-    await tester.pumpAndSettle();
+    await _openRemoteCatalog(tester);
     await tester.tap(find.text('第二章'));
     await tester.pumpAndSettle();
     await unmountPage(tester);
@@ -609,8 +733,7 @@ void main() {
     final service = await _mountReader(tester);
     final initialPages = _totalPages(tester);
 
-    await tester.tap(find.byTooltip('设置'));
-    await tester.pumpAndSettle();
+    await _openRemoteSettings(tester);
     final fontSizeSlider = tester.widget<Slider>(find.byType(Slider).first);
     fontSizeSlider.onChanged!(28);
     await tester.pumpAndSettle();
@@ -618,8 +741,7 @@ void main() {
     Navigator.of(tester.element(find.byType(BottomSheet))).pop();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('章节列表'));
-    await tester.pumpAndSettle();
+    await _openRemoteCatalog(tester);
     expect(
       find.byKey(const ValueKey<String>('reader-catalog-position')),
       findsOneWidget,
@@ -633,8 +755,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.chapterRequests.last, 1);
 
-    await tester.tap(find.byTooltip('章节列表'));
-    await tester.pumpAndSettle();
+    await _openRemoteCatalog(tester);
     expect(
       find.byKey(const ValueKey<String>('reader-catalog-read-0')),
       findsOneWidget,
@@ -660,8 +781,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(find.text('书签'), findsOneWidget);
-    await tester.tap(find.text('书签'));
+    expect(find.text('收藏'), findsOneWidget);
+    await tester.tap(find.text('收藏'));
     await tester.pumpAndSettle();
 
     final saved = service.annotationUpserts.single;
@@ -685,11 +806,252 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
 
-    expect(find.text('书签'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
     expect(find.text('写想法'), findsOneWidget);
     expect(find.text('复制'), findsOneWidget);
     expect(find.byTooltip('划线颜色'), findsNWidgets(5));
     expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+  });
+
+  testWidgets('远程桌面 TXT 鼠标拖选自动显示唯一气泡', (tester) async {
+    await _mountReader(
+      tester,
+      firstChapter: 'Hello world!',
+      size: _desktopSize,
+    );
+
+    await _selectWithPointer(
+      tester,
+      _editableTextPoint(tester, 6),
+      mouse: true,
+    );
+
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端 TXT 长按拖选不翻页且只显示一个气泡', (tester) async {
+    await _mountReader(
+      tester,
+      firstChapter: 'Hello world!\n${_longChapter('分页')}',
+    );
+    final page = _currentPage(tester);
+
+    await _selectWithPointer(
+      tester,
+      _editableTextPoint(tester, 6),
+      mouse: false,
+      longPress: true,
+    );
+
+    expect(_currentPage(tester), page);
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程桌面 EPUB 鼠标拖选自动显示唯一气泡', (tester) async {
+    await _mountReader(
+      tester,
+      firstChapter: '<p>Hello <b>world</b>!</p>',
+      size: _desktopSize,
+    );
+
+    await _selectWithPointer(
+      tester,
+      _paragraphTextPoint(tester, 'Hello world!', 6),
+      mouse: true,
+    );
+
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程 EPUB 连续空格拖选保存原始 UTF-16 坐标', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>Hello   world</p>',
+      size: _desktopSize,
+    );
+    await _selectWithPointer(
+      tester,
+      _paragraphTextPoint(tester, 'Hello world', 6),
+      mouse: true,
+    );
+    await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
+    expect(service.annotationUpserts.single['quote'], 'world');
+    expect(service.annotationUpserts.single['start'], 8);
+    expect(service.annotationUpserts.single['end'], 13);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端 EPUB 长按拖选保留分页且只显示一个气泡', (tester) async {
+    await _mountReader(
+      tester,
+      firstChapter: '<p>Hello world!</p><p>${_longChapter('EPUB')}</p>',
+    );
+    final page = _currentPage(tester);
+    expect(_totalPages(tester), greaterThan(1));
+
+    await _selectWithPointer(
+      tester,
+      _editableTextPoint(tester, 6),
+      mouse: false,
+      longPress: true,
+    );
+
+    expect(_currentPage(tester), page);
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('写想法'), findsOneWidget);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端多段 HTML 批注坐标与桌面可见文本一致', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>abc</p><p>def</p><p>${_longChapter('段落')}</p>',
+    );
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText).first,
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 3, 3);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('划线'));
+    await tester.pumpAndSettle();
+
+    expect(service.annotationUpserts.single['quote'], 'def');
+    expect(service.annotationUpserts.single['start'], 3);
+    expect(service.annotationUpserts.single['end'], 6);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端含图 EPUB 按真实页布局分页', (tester) async {
+    await _mountReader(
+      tester,
+      firstChapter:
+          '${List.generate(40, (index) => '<p>远程图文${index + 1}，分页内容足够长。</p>').join()}'
+          '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="/>',
+    );
+
+    expect(_totalPages(tester), greaterThan(1));
+    expect(_currentPage(tester), 1);
+    expect(
+      find.byKey(const ValueKey<String>('remote-reader-pages')),
+      findsOneWidget,
+    );
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端含图 EPUB 各页独立滚动且重排保留比例', (tester) async {
+    await _mountReader(tester, firstChapter: _overflowingImageChapter());
+    expect(_totalPages(tester), greaterThan(1));
+
+    final firstController = _imagePageController(tester, 0);
+    expect(firstController.position.maxScrollExtent, greaterThan(0));
+    firstController.jumpTo(firstController.position.maxScrollExtent * 0.35);
+    await tester.pumpAndSettle();
+    expect(_scrollFraction(firstController), closeTo(0.35, 0.01));
+
+    await _tapReader(tester, _phoneSize.width * 0.9);
+    expect(_currentPage(tester), 2);
+    final secondController = _imagePageController(tester, 1);
+    expect(secondController, isNot(same(firstController)));
+    expect(secondController.position.pixels, 0);
+    secondController.jumpTo(secondController.position.maxScrollExtent * 0.6);
+    await tester.pumpAndSettle();
+
+    await _tapReader(tester, _phoneSize.width * 0.1);
+    expect(_currentPage(tester), 1);
+    expect(_imagePageController(tester, 0), same(firstController));
+    expect(_scrollFraction(firstController), closeTo(0.35, 0.01));
+
+    await _openRemoteSettings(tester);
+    final sliders = tester.widgetList<Slider>(find.byType(Slider)).toList();
+    sliders[0].onChanged!(28);
+    sliders[1].onChanged!(2.4);
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+    await tester.pumpAndSettle();
+
+    expect(_currentPage(tester), 1);
+    expect(
+      _scrollFraction(_imagePageController(tester, 0)),
+      closeTo(0.35, 0.03),
+    );
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端单页含图 EPUB 保存并恢复章内滚动', (tester) async {
+    final chapter = _singleOverflowingImageChapter();
+    final service = await _mountReader(tester, firstChapter: chapter);
+    expect(_totalPages(tester), 1);
+
+    final controller = _imagePageController(tester, 0);
+    expect(controller.position.maxScrollExtent, greaterThan(0));
+    controller.jumpTo(controller.position.maxScrollExtent * 0.55);
+    await tester.pumpAndSettle();
+    expect(_scrollFraction(controller), closeTo(0.55, 0.01));
+
+    await unmountPage(tester);
+    expect(service.progressWrites, isNotEmpty);
+    final saved = service.progressWrites.last;
+    expect(saved, closeTo(0.275, 0.002));
+
+    await _mountReader(
+      tester,
+      firstChapter: chapter,
+      progress: saved,
+      resetPreferences: false,
+    );
+    expect(_totalPages(tester), 1);
+    expect(
+      _scrollFraction(_imagePageController(tester, 0)),
+      closeTo(0.55, 0.02),
+    );
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程移动端右侧正文标记点击不触发翻页', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>${'x' * 40}MARK</p><p>${_longChapter('标记')}</p>',
+    );
+    final page = _currentPage(tester);
+    final editable = tester.state<EditableTextState>(
+      find.descendant(
+        of: find.byType(SelectableText).first,
+        matching: find.byType(EditableText),
+      ),
+    );
+    await _selectWithKeyboard(tester, editable, 40, 4);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
+    expect(service.annotationUpserts.single['quote'], 'MARK');
+
+    await tester.tapAt(_editableTextPoint(tester, 42));
+    await tester.pumpAndSettle();
+    expect(_currentPage(tester), page);
+    expect(service.annotations, isEmpty);
+    await unmountPage(tester);
   });
 
   testWidgets('远程 HTML 正文选区自动显示气泡并保存书签', (tester) async {
@@ -703,14 +1065,90 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(find.text('书签'), findsOneWidget);
+    expect(find.text('收藏'), findsOneWidget);
     expect(find.byTooltip('划线颜色'), findsNWidgets(5));
-    await tester.tap(find.text('书签'));
+    await tester.tap(find.text('收藏'));
     await tester.pumpAndSettle();
     expect(service.annotationUpserts.single['quote'], 'Hello world!');
     expect(service.annotationUpserts.single['start'], 0);
     expect(service.annotationUpserts.single['end'], 12);
-    expect(find.text('书签'), findsNothing);
+    expect(find.text('收藏'), findsNothing);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程 HTML 划线标记点击后重开原选区气泡', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>Hello <b>world</b>!</p>',
+      size: _desktopSize,
+    );
+    final region = tester.state<SelectionAreaState>(find.byType(SelectionArea));
+    region.selectableRegion.selectAll();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('划线'));
+    await tester.pumpAndSettle();
+    expect(service.annotationUpserts, hasLength(1));
+    final chromeOffsets = _toolbarOffsets(tester);
+
+    await tester.tap(find.text('world'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('删除划线'), findsOneWidget);
+    expect(_toolbarOffsets(tester), chromeOffsets);
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程 HTML 想法标记打开详情并可编辑', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>Hello <b>world</b>!</p>',
+      size: _desktopSize,
+    );
+    final region = tester.state<SelectionAreaState>(find.byType(SelectionArea));
+    region.selectableRegion.selectAll();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('写想法'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '远程想法');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(service.annotationUpserts, hasLength(1));
+
+    await tester.tap(find.text('world'));
+    await tester.pumpAndSettle();
+    expect(find.text('远程想法'), findsOneWidget);
+    await tester.tap(find.text('编辑想法'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '修改后的远程想法');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(service.annotationUpserts.last['note'], '修改后的远程想法');
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程 HTML 书签标记点击后切换移除', (tester) async {
+    final service = await _mountReader(
+      tester,
+      firstChapter: '<p>Hello <b>world</b>!</p>',
+      size: _desktopSize,
+    );
+    final region = tester.state<SelectionAreaState>(find.byType(SelectionArea));
+    region.selectableRegion.selectAll();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
+    expect(service.annotations, hasLength(1));
+
+    await tester.tap(find.textContaining('Hello'));
+    await tester.pumpAndSettle();
+    expect(service.annotations, isEmpty);
     await unmountPage(tester);
   });
 
@@ -865,17 +1303,21 @@ void main() {
       expect(find.byType(TextField), findsOneWidget);
     });
 
-    testWidgets('桌面点击不隐藏工具栏，鼠标横拖不翻页', (tester) async {
+    testWidgets('桌面中央点击切换沉浸，鼠标横拖不翻页', (tester) async {
       await _mountReader(tester, size: _desktopSize);
       final scroll = desktopScroll(tester);
-      expect(find.byType(AnimatedSlide), findsNothing);
-      expect(find.byTooltip('搜索'), findsOneWidget);
+      expect(_toolbarOffsets(tester), everyElement(Offset.zero));
+      expect(find.byTooltip('更多'), findsOneWidget);
 
       await tester.tapAt(tester.getCenter(_readerGestures));
       await tester.pumpAndSettle();
-      expect(find.byType(AnimatedSlide), findsNothing);
-      expect(find.byTooltip('搜索'), findsOneWidget);
+      expect(_toolbarOffsets(tester), isNot(everyElement(Offset.zero)));
+      expect(find.byTooltip('更多'), findsOneWidget);
       expect(scroll.position.pixels, 0);
+
+      await tester.tapAt(tester.getCenter(_readerGestures));
+      await tester.pumpAndSettle();
+      expect(_toolbarOffsets(tester), everyElement(Offset.zero));
 
       await tester.drag(_readerGestures, const Offset(-220, 0));
       await tester.pumpAndSettle();

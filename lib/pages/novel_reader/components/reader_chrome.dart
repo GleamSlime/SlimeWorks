@@ -1,0 +1,403 @@
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+
+/// 本地与远程阅读器共用的 RK 风格顶部导航。
+class ReaderTopBar extends StatelessWidget {
+  const ReaderTopBar({
+    super.key,
+    this.backgroundColor,
+    this.title,
+    this.onBackPressed,
+    this.onBookmarkPressed,
+    this.isBookmarked = false,
+    this.onSharePressed,
+    this.onMorePressed,
+    this.showShare = true,
+  });
+
+  final Color? backgroundColor;
+  final String? title;
+  final VoidCallback? onBackPressed;
+  final VoidCallback? onBookmarkPressed;
+  final bool isBookmarked;
+  final VoidCallback? onSharePressed;
+  final VoidCallback? onMorePressed;
+  final bool showShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = AppSemantic.of(context);
+    final metrics = AppTheme.metrics;
+
+    return Material(
+      color: backgroundColor ?? semantic.surface,
+      elevation: 0,
+      child: SizedBox(
+        height: scaleW(44),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
+          child: IconTheme(
+            data: IconTheme.of(
+              context,
+            ).copyWith(color: semantic.textPrimary, size: metrics.iconSize20),
+            child: Row(
+              children: [
+                _iconButton(
+                  icon: StrokeIcons.arrowBack,
+                  tooltip: '返回',
+                  onPressed: onBackPressed,
+                  size: metrics.kSpace44,
+                ),
+                if (title == null)
+                  const Spacer()
+                else
+                  Expanded(
+                    child: Text(
+                      title!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: semantic.textPrimary,
+                        fontSize: metrics.fontSize16,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _iconButton(
+                      icon: StrokeIcons.bookmark,
+                      tooltip: isBookmarked ? '取消收藏' : '收藏',
+                      onPressed: onBookmarkPressed,
+                      color: isBookmarked ? const Color(0xFFBA69C0) : null,
+                      iconWidget: AnimatedSwitcher(
+                        duration: AppMotion.fast,
+                        switchInCurve: AppMotion.decelerate,
+                        switchOutCurve: AppMotion.accelerate,
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(scale: animation, child: child),
+                        child: DrawIcon(
+                          StrokeIcons.bookmark,
+                          key: ValueKey<bool>(isBookmarked),
+                          color: isBookmarked ? const Color(0xFFBA69C0) : null,
+                        ),
+                      ),
+                      size: metrics.kSpace44,
+                    ),
+                    if (showShare) ...[
+                      SizedBox(width: metrics.kSpace16),
+                      _iconButton(
+                        icon: StrokeIcons.share,
+                        tooltip: '分享',
+                        onPressed: onSharePressed,
+                        size: metrics.kSpace44,
+                      ),
+                    ],
+                    SizedBox(width: metrics.kSpace16),
+                    _iconButton(
+                      icon: StrokeIcons.moreHoriz,
+                      tooltip: '更多',
+                      onPressed: onMorePressed,
+                      size: metrics.kSpace44,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _iconButton({
+    required StrokeIcon icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+    required double size,
+    Color? color,
+    Widget? iconWidget,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: size, height: size),
+      icon: iconWidget ?? DrawIcon(icon, color: color),
+    );
+  }
+}
+
+/// 本地与远程阅读器共用的 RK 风格底部导航。
+class ReaderBottomBar extends StatelessWidget {
+  const ReaderBottomBar({
+    super.key,
+    this.backgroundColor,
+    this.onCatalogPressed,
+    this.onAiPointsPressed,
+    this.onNotesPressed,
+    this.onExplainPressed,
+    this.onSettingsPressed,
+    this.selectedIndex = -1,
+  });
+
+  final Color? backgroundColor;
+  final VoidCallback? onCatalogPressed;
+  final VoidCallback? onAiPointsPressed;
+  final VoidCallback? onNotesPressed;
+
+  /// 非空时在笔记与设置之间显示“讲解”。
+  final VoidCallback? onExplainPressed;
+  final VoidCallback? onSettingsPressed;
+
+  /// 当前显示项的索引；未显示“讲解”时按四项索引传入。
+  final int selectedIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = AppSemantic.of(context);
+    final metrics = AppTheme.metrics;
+    final items = <({StrokeIcon icon, String label, VoidCallback? onTap})>[
+      (icon: StrokeIcons.menuBook, label: '目录', onTap: onCatalogPressed),
+      if (onAiPointsPressed != null)
+        (
+          icon: StrokeIcons.autoAwesome,
+          label: 'AI要点',
+          onTap: onAiPointsPressed,
+        ),
+      (icon: StrokeIcons.note, label: '笔记', onTap: onNotesPressed),
+      if (onExplainPressed != null)
+        (
+          icon: StrokeIcons.recordVoiceOver,
+          label: '讲解',
+          onTap: onExplainPressed,
+        ),
+      (icon: StrokeIcons.settings, label: '设置', onTap: onSettingsPressed),
+    ];
+
+    return Material(
+      color: backgroundColor ?? semantic.surface,
+      elevation: 0,
+      child: Container(
+        height: scaleW(60) + MediaQuery.paddingOf(context).bottom,
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).dividerColor.withValues(alpha: 0.25),
+              width: metrics.strokeUltraThin,
+            ),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var index = 0; index < items.length; index++)
+                Expanded(
+                  child: _buildMenuItem(
+                    context,
+                    items[index],
+                    selected: selectedIndex == index,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMenuItem(
+    BuildContext context,
+    ({StrokeIcon icon, String label, VoidCallback? onTap}) item, {
+    required bool selected,
+  }) {
+    final semantic = AppSemantic.of(context);
+    final metrics = AppTheme.metrics;
+    final color = selected ? semantic.accent : semantic.textPrimary;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: item.label,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: item.onTap,
+        child: Padding(
+          padding: EdgeInsets.only(top: metrics.kSpace10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DrawIcon(item.icon, size: metrics.iconSize20, color: color),
+              SizedBox(height: metrics.kSpace4),
+              Text(
+                item.label,
+                maxLines: 1,
+                style: TextStyle(
+                  color: color,
+                  fontSize: metrics.fontSize12,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 沉浸模式工具栏覆盖层：顶部上滑、底部下滑，并同步淡入淡出。
+class ReaderImmersiveOverlay extends StatelessWidget {
+  const ReaderImmersiveOverlay({
+    super.key,
+    required this.visible,
+    this.top,
+    this.bottom,
+  });
+
+  final bool visible;
+  final Widget? top;
+  final Widget? bottom;
+
+  static const _duration = Duration(milliseconds: 300);
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      excluding: !visible,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: _duration,
+          curve: AppMotion.decelerate,
+          child: SizedBox.expand(
+            child: Stack(
+              children: [
+                if (top != null)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedSlide(
+                      offset: visible ? Offset.zero : const Offset(0, -1),
+                      duration: _duration,
+                      curve: AppMotion.decelerate,
+                      child: top,
+                    ),
+                  ),
+                if (bottom != null)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: AnimatedSlide(
+                      offset: visible ? Offset.zero : const Offset(0, 1),
+                      duration: _duration,
+                      curve: AppMotion.decelerate,
+                      child: bottom,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 在内容中央 15% 高度区域监听轻点，不抢占正文的手势与文本选择。
+class ReaderCenterTapRegion extends StatefulWidget {
+  const ReaderCenterTapRegion({
+    super.key,
+    required this.child,
+    required this.onTap,
+  });
+
+  final Widget child;
+  final VoidCallback onTap;
+
+  @override
+  State<ReaderCenterTapRegion> createState() => _ReaderCenterTapRegionState();
+}
+
+class _ReaderCenterTapRegionState extends State<ReaderCenterTapRegion> {
+  static const _heightFraction = 0.15;
+
+  Offset? _downPosition;
+  final Set<int> _annotationPointers = <int>{};
+
+  bool _onAnnotationPointer(ReaderAnnotationPointerNotification notification) {
+    _annotationPointers.add(notification.pointer);
+    return false;
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _downPosition = event.localPosition;
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    if (_annotationPointers.remove(event.pointer)) return;
+    final down = _downPosition;
+    _downPosition = null;
+    if (down != null && (event.localPosition - down).distance <= kTouchSlop) {
+      widget.onTap();
+    }
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    _annotationPointers.remove(event.pointer);
+    _downPosition = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ReaderAnnotationPointerNotification>(
+      onNotification: _onAnnotationPointer,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final height = constraints.maxHeight;
+          if (!height.isFinite || height <= 0) return widget.child;
+
+          return SizedBox.expand(
+            child: Stack(
+              children: [
+                widget.child,
+                Positioned(
+                  top: height * ((1 - _heightFraction) / 2),
+                  height: height * _heightFraction,
+                  left: 0,
+                  right: 0,
+                  child: Semantics(
+                    button: true,
+                    label: '切换阅读工具栏',
+                    onTap: widget.onTap,
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: _handlePointerDown,
+                      onPointerUp: _handlePointerUp,
+                      onPointerCancel: _handlePointerCancel,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

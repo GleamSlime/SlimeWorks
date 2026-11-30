@@ -1,85 +1,28 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:get/get.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
-import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
+
+const readerBookmarkColor = 0xFFBA69C0;
 
 Widget readerTextContextMenu(
   BuildContext context,
   EditableTextState state,
   NovelAnnotationController controller,
-) {
-  return AdaptiveTextSelectionToolbar.buttonItems(
-    buttonItems: _menuItems(context, state.contextMenuButtonItems, controller),
-    anchors: state.contextMenuAnchors,
-  );
-}
+) => const SizedBox.shrink();
 
 Widget readerRegionContextMenu(
   BuildContext context,
   SelectableRegionState state,
   NovelAnnotationController controller,
-) {
-  return AdaptiveTextSelectionToolbar.buttonItems(
-    buttonItems: _menuItems(context, state.contextMenuButtonItems, controller),
-    anchors: state.contextMenuAnchors,
-  );
-}
-
-List<ContextMenuButtonItem> _menuItems(
-  BuildContext context,
-  List<ContextMenuButtonItem> defaults,
-  NovelAnnotationController controller,
-) {
-  final items = <ContextMenuButtonItem>[];
-  final selection = controller.pendingSelection;
-  if (selection != null) {
-    items.addAll(<ContextMenuButtonItem>[
-      ContextMenuButtonItem(
-        label: '书签',
-        onPressed: () => _runAction(context, controller.createBookmark),
-      ),
-      for (
-        var index = 0;
-        index < ReaderAnnotationColors.palette.length;
-        index++
-      )
-        ContextMenuButtonItem(
-          label: '${ReaderAnnotationColors.names[index]}划线',
-          onPressed: () => _runAction(
-            context,
-            () => controller.createHighlight(
-              ReaderAnnotationColors.palette[index].toARGB32(),
-            ),
-          ),
-        ),
-      ContextMenuButtonItem(
-        label: '写想法',
-        onPressed: () => unawaited(_createThought(context, controller)),
-      ),
-      ContextMenuButtonItem(
-        label: '复制',
-        onPressed: () =>
-            Clipboard.setData(ClipboardData(text: selection.quote)),
-      ),
-    ]);
-  } else {
-    items.addAll(
-      defaults.where(
-        (item) =>
-            item.type == ContextMenuButtonType.copy ||
-            item.type == ContextMenuButtonType.selectAll,
-      ),
-    );
-  }
-  return items;
-}
+) => const SizedBox.shrink();
 
 typedef ReaderAnnotationBubbleChildBuilder =
     Widget Function(GlobalKey selectionKey, VoidCallback onSelectionActivity);
@@ -92,15 +35,16 @@ const _bubbleColors = <Color>[
   Color(0xFFF6BF29),
 ];
 
-/// 自动监听正文选区活动，并在根 Overlay 中显示 RK 风格的批注气泡。
 class ReaderAnnotationSelectionBubble extends StatefulWidget {
   final NovelAnnotationController controller;
   final ReaderAnnotationBubbleChildBuilder childBuilder;
+  final bool Function(NovelAnnotation annotation)? ownsAnnotation;
 
   const ReaderAnnotationSelectionBubble({
     super.key,
     required this.controller,
     required this.childBuilder,
+    this.ownsAnnotation,
   });
 
   @override
@@ -115,24 +59,81 @@ class _ReaderAnnotationSelectionBubbleState
   final GlobalKey _selectionKey = GlobalKey();
   OverlayEntry? _entry;
   Timer? _timer;
+  Worker? _activationWorker;
   TextSelectionToolbarAnchors? _anchors;
-  int _selectedColor = ReaderAnnotationColors.palette.first.toARGB32();
+  Offset? _pointerAnchor;
+  int _selectedColor = _bubbleColors.first.toARGB32();
+
+  @override
+  void initState() {
+    super.initState();
+    _activationWorker = ever(widget.controller.annotationActivation, _activate);
+  }
+
+  void _activate(NovelAnnotation? annotation) {
+    if (annotation == null || !mounted) return;
+    if (widget.ownsAnnotation?.call(annotation) == false) return;
+    widget.controller.annotationActivation.value = null;
+    if (annotation.kind == NovelAnnotationKind.thought) {
+      unawaited(
+        showReaderAnnotationDetail(
+          context,
+          annotation: annotation,
+          controller: widget.controller,
+        ),
+      );
+      return;
+    }
+    if (annotation.kind == NovelAnnotationKind.bookmark) {
+      unawaited(_perform(() => widget.controller.delete(annotation.id)));
+      return;
+    }
+    widget.controller.setSelection(
+      ReaderAnnotationSelection(
+        chapterIndex: annotation.chapterIndex,
+        chapterId: annotation.chapterId,
+        start: annotation.start,
+        end: annotation.end,
+        quote: annotation.quote,
+      ),
+    );
+    final editable = _activeEditable();
+    if (editable != null) {
+      final start = editable.textEditingValue.text.indexOf(annotation.quote);
+      if (start >= 0) {
+        editable.widget.controller.selection = TextSelection(
+          baseOffset: start,
+          extentOffset: start + annotation.quote.length,
+        );
+      }
+    }
+    _onSelectionActivity();
+  }
 
   @override
   void didUpdateWidget(covariant ReaderAnnotationSelectionBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) _hideBubble();
+    if (oldWidget.controller != widget.controller) {
+      _activationWorker?.dispose();
+      _activationWorker = ever(
+        widget.controller.annotationActivation,
+        _activate,
+      );
+      _hideBubble();
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _activationWorker?.dispose();
     _entry?.remove();
     super.dispose();
   }
 
   void _onSelectionActivity() {
     _timer?.cancel();
+    _hideSystemToolbar();
     if (widget.controller.pendingSelection == null) {
       _hideBubble();
       return;
@@ -140,15 +141,13 @@ class _ReaderAnnotationSelectionBubbleState
     _timer = Timer(_updateDelay, _showBubble);
   }
 
-  EditableTextState? _editableTextState() {
+  List<EditableTextState> _editableStates() {
     final root = _selectionKey.currentContext;
-    if (root == null) return null;
-    EditableTextState? result;
+    if (root == null) return const [];
+    final result = <EditableTextState>[];
     void visit(Element element) {
-      if (result != null) return;
       if (element is StatefulElement && element.state is EditableTextState) {
-        result = element.state as EditableTextState;
-        return;
+        result.add(element.state as EditableTextState);
       }
       element.visitChildren(visit);
     }
@@ -157,9 +156,22 @@ class _ReaderAnnotationSelectionBubbleState
     return result;
   }
 
+  EditableTextState? _activeEditable() {
+    for (final editable in _editableStates()) {
+      final selection = editable.textEditingValue.selection;
+      if (selection.isValid && !selection.isCollapsed) return editable;
+    }
+    return null;
+  }
+
   TextSelectionToolbarAnchors? _selectionAnchors() {
-    final editableAnchors = _editableTextState()?.contextMenuAnchors;
+    final editable = _activeEditable();
+    final editableAnchors = editable?.contextMenuAnchors;
     if (editableAnchors != null) return editableAnchors;
+    final pointer = _pointerAnchor;
+    if (pointer != null) {
+      return TextSelectionToolbarAnchors(primaryAnchor: pointer);
+    }
     final state = _selectionKey.currentState;
     if (state is SelectionAreaState) {
       return state.selectableRegion.contextMenuAnchors;
@@ -167,20 +179,23 @@ class _ReaderAnnotationSelectionBubbleState
     return null;
   }
 
-  void _showBubble() {
-    final selection = widget.controller.pendingSelection;
-    if (!mounted || selection == null) return;
-    final anchors = _selectionAnchors();
-    if (anchors == null) return;
-    final editable = _editableTextState();
+  void _hideSystemToolbar() {
+    for (final editable in _editableStates()) {
+      final selection = editable.textEditingValue.selection;
+      if (selection.isValid && !selection.isCollapsed) {
+        editable.hideToolbar();
+      }
+    }
     final state = _selectionKey.currentState;
-    if (editable != null) {
-      editable.hideToolbar();
-    } else if (state is SelectionAreaState) {
+    if (state is SelectionAreaState) {
       state.selectableRegion.hideToolbar();
     }
-    _anchors = anchors;
-    final existing = widget.controller
+  }
+
+  NovelAnnotation? _existingHighlight() {
+    final selection = widget.controller.pendingSelection;
+    if (selection == null) return null;
+    return widget.controller
         .forChapter(selection.chapterIndex)
         .where(
           (annotation) =>
@@ -189,6 +204,30 @@ class _ReaderAnnotationSelectionBubbleState
               annotation.end == selection.end,
         )
         .firstOrNull;
+  }
+
+  NovelAnnotation? _existingBookmark() {
+    final selection = widget.controller.pendingSelection;
+    if (selection == null) return null;
+    return widget.controller
+        .forChapter(selection.chapterIndex)
+        .where(
+          (annotation) =>
+              annotation.kind == NovelAnnotationKind.bookmark &&
+              annotation.start == selection.start &&
+              annotation.end == selection.end,
+        )
+        .firstOrNull;
+  }
+
+  void _showBubble() {
+    final selection = widget.controller.pendingSelection;
+    if (!mounted || selection == null) return;
+    _hideSystemToolbar();
+    final anchors = _selectionAnchors();
+    if (anchors == null) return;
+    _anchors = anchors;
+    final existing = _existingHighlight();
     if (_entry == null) {
       _entry = OverlayEntry(
         builder: (context) => _ReaderBubbleOverlay(
@@ -199,7 +238,7 @@ class _ReaderAnnotationSelectionBubbleState
             _selectedColor = color;
             _entry?.markNeedsBuild();
           },
-          onBookmark: () => _perform(widget.controller.createBookmark),
+          onBookmark: _toggleBookmark,
           onCopy: _copy,
           onHighlight: _toggleHighlight,
           onThought: () => unawaited(_openThought()),
@@ -212,24 +251,24 @@ class _ReaderAnnotationSelectionBubbleState
   }
 
   void _hideBubble() {
-    _timer?.cancel();
     _entry?.remove();
     _entry = null;
     _anchors = null;
   }
 
   void _clearNativeSelection() {
-    final editable = _editableTextState();
     final state = _selectionKey.currentState;
     if (state is SelectionAreaState) {
       state.selectableRegion.clearSelection();
       state.selectableRegion.hideToolbar();
-    } else if (editable != null) {
-      final selection = editable.textEditingValue.selection;
-      editable.widget.controller.selection = TextSelection.collapsed(
-        offset: selection.baseOffset,
-      );
-      editable.hideToolbar();
+    } else {
+      final editable = _activeEditable();
+      if (editable != null) {
+        editable.widget.controller.selection = TextSelection.collapsed(
+          offset: editable.textEditingValue.selection.end,
+        );
+        editable.hideToolbar();
+      }
     }
     widget.controller.clearSelection();
     _hideBubble();
@@ -242,27 +281,27 @@ class _ReaderAnnotationSelectionBubbleState
     _clearNativeSelection();
   }
 
-  Future<void> _toggleHighlight() async {
+  Future<void> _toggleBookmark() => _perform(() async {
+    final existing = _existingBookmark();
+    if (existing != null) {
+      await widget.controller.delete(existing.id);
+    } else {
+      await widget.controller.createBookmark();
+    }
+    return null;
+  });
+
+  Future<void> _toggleHighlight() => _perform(() async {
     final selection = widget.controller.pendingSelection;
-    if (selection == null) return;
-    final existing = widget.controller
-        .forChapter(selection.chapterIndex)
-        .where(
-          (annotation) =>
-              annotation.kind == NovelAnnotationKind.highlight &&
-              annotation.start == selection.start &&
-              annotation.end == selection.end,
-        )
-        .firstOrNull;
-    await _perform(() async {
-      if (existing != null) {
-        await widget.controller.delete(existing.id);
-      } else {
-        await widget.controller.createHighlight(_selectedColor);
-      }
-      return null;
-    });
-  }
+    if (selection == null) return null;
+    final existing = _existingHighlight();
+    if (existing != null) {
+      await widget.controller.delete(existing.id);
+    } else {
+      await widget.controller.createHighlight(_selectedColor);
+    }
+    return null;
+  });
 
   Future<void> _openThought() async {
     final selection = widget.controller.pendingSelection;
@@ -296,18 +335,27 @@ class _ReaderAnnotationSelectionBubbleState
 
   @override
   Widget build(BuildContext context) {
-    return NotificationListener<ScrollNotification>(
-      onNotification: (_) {
-        if (_entry != null) {
-          final anchors = _selectionAnchors();
-          if (anchors != null) _anchors = anchors;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _entry?.markNeedsBuild();
-          });
-        }
-        return false;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) => _pointerAnchor = event.position,
+      onPointerMove: (event) => _pointerAnchor = event.position,
+      onPointerUp: (event) {
+        _pointerAnchor = event.position;
+        _onSelectionActivity();
       },
-      child: widget.childBuilder(_selectionKey, _onSelectionActivity),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (_) {
+          if (_entry != null) {
+            final anchors = _selectionAnchors();
+            if (anchors != null) _anchors = anchors;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _entry?.markNeedsBuild();
+            });
+          }
+          return false;
+        },
+        child: widget.childBuilder(_selectionKey, _onSelectionActivity),
+      ),
     );
   }
 }
@@ -353,7 +401,7 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
       final media = MediaQuery.of(context);
       final viewport = media.size;
       const edge = 8.0;
-      const distance = 10.0;
+      const distance = 11.0;
       final topSafe = media.padding.top + edge;
       final bottomSafe = viewport.height - media.padding.bottom - edge;
       final anchor = widget.anchors.primaryAnchor;
@@ -362,10 +410,10 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
           ? anchor.dy - size.height - distance
           : anchor.dy + distance;
       final top = rawTop
-          .clamp(topSafe, mathMax(bottomSafe - size.height, topSafe))
+          .clamp(topSafe, math.max(bottomSafe - size.height, topSafe))
           .toDouble();
       final left = (anchor.dx - size.width / 2)
-          .clamp(edge, mathMax(viewport.width - edge - size.width, edge))
+          .clamp(edge, math.max(viewport.width - edge - size.width, edge))
           .toDouble();
       final arrowX = (anchor.dx - left).clamp(18.0, size.width - 18).toDouble();
       if (_position != Offset(left, top) ||
@@ -399,7 +447,6 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
     final bubble = Material(
       type: MaterialType.transparency,
       child: Container(
@@ -407,67 +454,63 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width - 16,
         ),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: const Color(0xCC000000),
-          borderRadius: m.radius18,
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x55000000),
-              blurRadius: 18,
-              offset: Offset(0, 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _bubbleLayer(
+              radius: 18,
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < _bubbleColors.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    _BubbleColor(
+                      color: _bubbleColors[i],
+                      selected:
+                          _bubbleColors[i].toARGB32() == widget.selectedColor,
+                      onTap: () =>
+                          widget.onColorChanged(_bubbleColors[i].toARGB32()),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            _bubbleLayer(
+              radius: 10,
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.hasHighlight ? 0 : 16,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _BubbleAction(
+                    asset: 'assets/image/svg/bookmark-selected.svg',
+                    label: '收藏',
+                    onTap: widget.onBookmark,
+                  ),
+                  _BubbleAction(
+                    asset: 'assets/image/svg/copy.svg',
+                    label: '复制',
+                    onTap: widget.onCopy,
+                  ),
+                  _BubbleAction(
+                    asset: widget.hasHighlight
+                        ? 'assets/image/svg/delete_underline.svg'
+                        : 'assets/image/svg/underline.svg',
+                    label: widget.hasHighlight ? '删除划线' : '划线',
+                    onTap: widget.onHighlight,
+                  ),
+                  _BubbleAction(
+                    asset: 'assets/image/svg/idea.svg',
+                    label: '写想法',
+                    onTap: widget.onThought,
+                  ),
+                ],
+              ),
             ),
           ],
-        ),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Padding(
-            padding: EdgeInsets.all(m.kSpace8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final color in _bubbleColors)
-                      _BubbleColor(
-                        color: color,
-                        selected: color.toARGB32() == widget.selectedColor,
-                        onTap: () => widget.onColorChanged(color.toARGB32()),
-                      ),
-                  ],
-                ),
-                SizedBox(height: m.kSpace8),
-                Divider(color: Colors.white.withAlpha(40), height: 1),
-                SizedBox(height: m.kSpace4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _BubbleAction(
-                      icon: StrokeIcons.bookmark,
-                      label: '书签',
-                      onTap: widget.onBookmark,
-                    ),
-                    _BubbleAction(
-                      icon: StrokeIcons.contentCopy,
-                      label: '复制',
-                      onTap: widget.onCopy,
-                    ),
-                    _BubbleAction(
-                      icon: StrokeIcons.edit,
-                      label: widget.hasHighlight ? '删除划线' : '划线',
-                      onTap: widget.onHighlight,
-                    ),
-                    _BubbleAction(
-                      icon: StrokeIcons.note,
-                      label: '写想法',
-                      onTap: widget.onThought,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -486,9 +529,26 @@ class _ReaderBubbleOverlayState extends State<_ReaderBubbleOverlay> {
       ],
     );
   }
-}
 
-double mathMax(double a, double b) => a > b ? a : b;
+  Widget _bubbleLayer({
+    required double radius,
+    required EdgeInsetsGeometry padding,
+    required Widget child,
+  }) => ClipRRect(
+    borderRadius: BorderRadius.circular(radius),
+    child: BackdropFilter(
+      filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xCC000000),
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        padding: padding,
+        child: child,
+      ),
+    ),
+  );
+}
 
 class _BubbleColor extends StatelessWidget {
   final Color color;
@@ -502,81 +562,59 @@ class _BubbleColor extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return Tooltip(
-      message: '划线颜色',
-      child: Semantics(
-        button: true,
-        selected: selected,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Container(
-            width: m.kSpace24,
-            height: m.kSpace24,
-            margin: EdgeInsets.symmetric(horizontal: m.kSpace2),
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected ? Colors.white : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            child: selected
-                ? const Icon(Icons.check, size: 14, color: Colors.white)
-                : null,
-          ),
+  Widget build(BuildContext context) => Tooltip(
+    message: '划线颜色',
+    child: Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          child: selected
+              ? const Icon(Icons.check, size: 12, color: Colors.white)
+              : null,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _BubbleAction extends StatelessWidget {
-  final StrokeIcon icon;
+  final String asset;
   final String label;
   final VoidCallback onTap;
 
   const _BubbleAction({
-    required this.icon,
+    required this.asset,
     required this.label,
     required this.onTap,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return Tooltip(
-      message: label,
-      child: InkWell(
-        borderRadius: m.radius12,
-        onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace12,
-            vertical: m.kSpace8,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DrawIcon(icon, size: 18, color: Colors.white),
-              SizedBox(height: m.kSpace2),
-              Text(
-                label,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: m.fontSize11,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
+  Widget build(BuildContext context) => Tooltip(
+    message: label,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SvgPicture.asset(asset, width: 14, height: 14),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Colors.white),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _BubbleArrowPainter extends CustomPainter {
@@ -608,35 +646,6 @@ class _BubbleArrowPainter extends CustomPainter {
       oldDelegate.up != up;
 }
 
-Future<void> _createThought(
-  BuildContext context,
-  NovelAnnotationController controller,
-) async {
-  final result = await showDialog<_ThoughtResult>(
-    context: context,
-    builder: (_) => const _ThoughtDialog(),
-  );
-  if (result == null || !context.mounted) return;
-  await _runAction(
-    context,
-    () => controller.createThought(color: result.color, note: result.note),
-  );
-}
-
-Future<void> _runAction(
-  BuildContext context,
-  Future<Object?> Function() action,
-) async {
-  try {
-    await action();
-  } catch (error) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
-  }
-}
-
 class _ThoughtResult {
   final int color;
   final String note;
@@ -653,7 +662,7 @@ class _ThoughtDialog extends StatefulWidget {
 
 class _ThoughtDialogState extends State<_ThoughtDialog> {
   final TextEditingController _note = TextEditingController();
-  int _color = ReaderAnnotationColors.palette.first.toARGB32();
+  int _color = _bubbleColors.first.toARGB32();
 
   @override
   void dispose() {
@@ -662,63 +671,61 @@ class _ThoughtDialogState extends State<_ThoughtDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('写想法'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _note,
-            autofocus: true,
-            minLines: 3,
-            maxLines: 6,
-            decoration: const InputDecoration(
-              hintText: '记录选中文字的想法',
-              border: OutlineInputBorder(),
-            ),
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('写想法'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _note,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            hintText: '记录选中文字的想法',
+            border: OutlineInputBorder(),
           ),
-          SizedBox(height: AppTheme.metrics.kSpace12),
-          Wrap(
-            spacing: AppTheme.metrics.kSpace8,
-            children: [
-              for (final color in ReaderAnnotationColors.palette)
-                GestureDetector(
-                  onTap: () => setState(() => _color = color.toARGB32()),
-                  child: Container(
-                    width: AppTheme.metrics.kSpace24,
-                    height: AppTheme.metrics.kSpace24,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: _color == color.toARGB32()
-                            ? Theme.of(context).colorScheme.primary
-                            : Colors.transparent,
-                        width: 2,
-                      ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final color in _bubbleColors)
+              GestureDetector(
+                onTap: () => setState(() => _color = color.toARGB32()),
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: _color == color.toARGB32()
+                          ? Theme.of(context).colorScheme.primary
+                          : Colors.transparent,
+                      width: 2,
                     ),
                   ),
                 ),
-            ],
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final note = _note.text.trim();
-            if (note.isEmpty) return;
-            Navigator.of(context).pop(_ThoughtResult(_color, note));
-          },
-          child: const Text('保存'),
+              ),
+          ],
         ),
       ],
-    );
-  }
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () {
+          final note = _note.text.trim();
+          if (note.isEmpty) return;
+          Navigator.of(context).pop(_ThoughtResult(_color, note));
+        },
+        child: const Text('保存'),
+      ),
+    ],
+  );
 }

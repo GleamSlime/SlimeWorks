@@ -22,14 +22,14 @@ enum NovelAnnotationKind {
 
 class ReaderAnnotationColors {
   static const List<Color> palette = <Color>[
-    Color(0xFFFFE08A),
-    Color(0xFFB7E4C7),
-    Color(0xFFBBD7FF),
-    Color(0xFFD9C2FF),
-    Color(0xFFFFC2C2),
+    Color(0xFFEC5764),
+    Color(0xFF8165F5),
+    Color(0xFF478CF0),
+    Color(0xFF36CC31),
+    Color(0xFFF6BF29),
   ];
 
-  static const List<String> names = <String>['黄色', '绿色', '蓝色', '紫色', '红色'];
+  static const List<String> names = <String>['红色', '紫色', '蓝色', '绿色', '黄色'];
 
   const ReaderAnnotationColors._();
 }
