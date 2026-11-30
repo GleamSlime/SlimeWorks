@@ -53,30 +53,24 @@ void main() {
     test('阅读页要有搜索入口，且搜索结果能跳到对应章节', () {
       expect(readerSrc.contains('_showInBookSearch'), isTrue);
       expect(readerSrc.contains('ReaderTopBar('), isTrue);
-      expect(readerSrc.contains('showShare: true'), isTrue);
-      expect(
-        readerSrc.contains('onSharePressed: _shareCurrentChapter'),
-        isTrue,
-      );
+      expect(readerSrc.contains('showShare'), isFalse);
+      expect(readerSrc.contains('_shareCurrentChapter'), isFalse);
       expect(readerSrc.contains('ReaderBottomBar('), isTrue);
       expect(readerSrc.contains('onMorePressed:'), isTrue);
-      expect(readerSrc.contains("const Text('搜索正文')"), isTrue);
       expect(readerSrc.contains('_showInBookSearch()'), isTrue);
-      expect(readerSrc.contains('_jumpToSearchResult(i)'), isTrue);
+      expect(readerSrc.contains('_jumpToSearchResult('), isTrue);
     });
   });
 
   group('阅读页顶部/底部与桌面对齐', () {
     test('顶栏要有 章节列表 / 搜索 / 设置', () {
       expect(readerSrc.contains('ReaderTopBar('), isTrue);
-      expect(readerSrc.contains('showShare: true'), isTrue);
-      expect(
-        readerSrc.contains('onSharePressed: _shareCurrentChapter'),
-        isTrue,
-      );
+      expect(readerSrc.contains('showShare'), isFalse);
+      expect(readerSrc.contains('_shareCurrentChapter'), isFalse);
       expect(readerSrc.contains('ReaderBottomBar('), isTrue);
-      expect(readerSrc.contains("const Text('章节列表')"), isTrue);
-      expect(readerSrc.contains("const Text('搜索正文')"), isTrue);
+      expect(chromeSrc.contains("label: '目录'"), isTrue);
+      expect(readerSrc.contains("label: '搜索正文'"), isTrue);
+      expect(readerSrc.contains('ReaderMorePanel('), isTrue);
       expect(readerSrc.contains('onCatalogPressed: _openCatalog'), isTrue);
       expect(
         readerSrc.contains('onSettingsPressed: _showReaderSettingsSheet'),

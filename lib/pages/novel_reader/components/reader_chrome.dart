@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -18,9 +20,7 @@ class ReaderTopBar extends StatelessWidget {
     this.onBackPressed,
     this.onBookmarkPressed,
     this.isBookmarked = false,
-    this.onSharePressed,
     this.onMorePressed,
-    this.showShare = true,
   });
 
   final Color? backgroundColor;
@@ -28,9 +28,7 @@ class ReaderTopBar extends StatelessWidget {
   final VoidCallback? onBackPressed;
   final VoidCallback? onBookmarkPressed;
   final bool isBookmarked;
-  final VoidCallback? onSharePressed;
   final VoidCallback? onMorePressed;
-  final bool showShare;
 
   @override
   Widget build(BuildContext context) {
@@ -94,15 +92,6 @@ class ReaderTopBar extends StatelessWidget {
                       ),
                       size: metrics.kSpace44,
                     ),
-                    if (showShare) ...[
-                      SizedBox(width: metrics.kSpace16),
-                      _iconButton(
-                        icon: StrokeIcons.share,
-                        tooltip: '分享',
-                        onPressed: onSharePressed,
-                        size: metrics.kSpace44,
-                      ),
-                    ],
                     SizedBox(width: metrics.kSpace16),
                     _iconButton(
                       icon: StrokeIcons.moreHoriz,
@@ -258,6 +247,66 @@ class ReaderBottomBar extends StatelessWidget {
   }
 }
 
+class ReaderImmersiveSystemUi extends StatefulWidget {
+  const ReaderImmersiveSystemUi({
+    super.key,
+    required this.immersive,
+    required this.child,
+  });
+
+  final bool immersive;
+  final Widget child;
+
+  @override
+  State<ReaderImmersiveSystemUi> createState() =>
+      _ReaderImmersiveSystemUiState();
+}
+
+class _ReaderImmersiveSystemUiState extends State<ReaderImmersiveSystemUi> {
+  bool _changedSystemUi = false;
+
+  bool get _isMobile =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  @override
+  void initState() {
+    super.initState();
+    _apply(widget.immersive);
+  }
+
+  @override
+  void didUpdateWidget(ReaderImmersiveSystemUi oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.immersive != widget.immersive) {
+      _apply(widget.immersive);
+    }
+  }
+
+  void _apply(bool immersive) {
+    if (!_isMobile) return;
+    _changedSystemUi = true;
+    SystemChrome.setEnabledSystemUIMode(
+      immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      overlays: SystemUiOverlay.values,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_changedSystemUi) {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.edgeToEdge,
+        overlays: SystemUiOverlay.values,
+      );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 /// 沉浸模式工具栏覆盖层：顶部上滑、底部下滑，并同步淡入淡出。
 class ReaderImmersiveOverlay extends StatelessWidget {
   const ReaderImmersiveOverlay({
@@ -336,6 +385,7 @@ class ReaderCenterTapRegion extends StatefulWidget {
 
 class _ReaderCenterTapRegionState extends State<ReaderCenterTapRegion> {
   static const _heightFraction = 0.15;
+  static const _widthFraction = 0.15;
 
   Offset? _downPosition;
   final Set<int> _annotationPointers = <int>{};
@@ -369,6 +419,7 @@ class _ReaderCenterTapRegionState extends State<ReaderCenterTapRegion> {
       onNotification: _onAnnotationPointer,
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final width = constraints.maxWidth;
           final height = constraints.maxHeight;
           if (!height.isFinite || height <= 0) return widget.child;
 
@@ -379,8 +430,8 @@ class _ReaderCenterTapRegionState extends State<ReaderCenterTapRegion> {
                 Positioned(
                   top: height * ((1 - _heightFraction) / 2),
                   height: height * _heightFraction,
-                  left: 0,
-                  right: 0,
+                  left: width * ((1 - _widthFraction) / 2),
+                  width: width * _widthFraction,
                   child: Semantics(
                     button: true,
                     label: '切换阅读工具栏',
