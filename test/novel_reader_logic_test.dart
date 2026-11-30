@@ -34,6 +34,7 @@ import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
@@ -489,6 +490,66 @@ void main() {
     await unmountPage(tester);
   });
 
+  testWidgets('本机移动端页码箭头方向正确且末页可跨章往返', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/mobile-page-arrows.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: List.generate(2, (index) {
+        return NovelChapter(
+          id: '${metadata.id}-$index',
+          title: '第 ${index + 1} 章',
+          index: BigInt.from(index),
+          content: List.generate(
+            100,
+            (line) => '第 ${index + 1} 章第 $line 行，移动端翻页回归正文。',
+          ).join('\n'),
+        );
+      }),
+    );
+    Get.put<NovelLibraryViewModel>(
+      _StubNovelLibraryViewModel()..novels.assignAll([metadata]),
+    );
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(novel: metadata),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final readerVm = Get.find<NovelReaderViewModel>(tag: metadata.id);
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+
+    for (var i = 0; i < content.pageCount; i++) {
+      await tester.tap(find.byTooltip('下一页'));
+      await tester.pumpAndSettle();
+    }
+    expect(readerVm.currentChapterIndex.value, 1);
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    expect(readerVm.currentChapterIndex.value, 0);
+    expect(content.currentPage, content.pageCount - 1);
+    await unmountPage(tester);
+  });
+
   testWidgets('本机阅读路由打开与返回都有淡入缩放过渡', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await MockMode.setRuntimeEnabled(true);
@@ -686,6 +747,24 @@ void main() {
       expect(vm.isLoading.value, isFalse);
     });
 
+    test('相同片段的第二个结果按 position 定位而不是按文本匹配', () async {
+      vm.searchMatches.assignAll([
+        matchAt(0, position: 2),
+        matchAt(0, position: 8),
+      ]);
+      await vm.selectReaderSearchResult(
+        const ReaderSearchResult(
+          chapterIndex: 0,
+          chapterTitle: '第0章',
+          snippet: '命中片段',
+          position: 8,
+          resultIndex: 1,
+        ),
+      );
+      expect(vm.selectedSearchIndex.value, 1);
+      expect(vm.searchScrollTrigger.value, 1);
+    });
+
     test('lastSearchQuery 记录：直接赋值语义（搜索执行本身依赖 FFI，不在此覆盖）', () {
       vm.lastSearchQuery.value = '关键词';
       expect(vm.lastSearchQuery.value, '关键词');
@@ -709,24 +788,24 @@ void main() {
   // ── 字号 / 行距 / 侧栏开关 ─────────────────────────────────────────────────
 
   group('阅读偏好', () {
-    test('字号上下界：32 封顶、12 封底，步进 2', () {
+    test('字号上下界：40 封顶、16 封底，步进 2', () {
       for (var i = 0; i < 12; i++) {
         vm.increaseFontSize();
       }
-      expect(vm.fontSize.value, 32);
+      expect(vm.fontSize.value, 40);
       vm.decreaseFontSize();
-      expect(vm.fontSize.value, 30);
+      expect(vm.fontSize.value, 38);
       for (var i = 0; i < 15; i++) {
         vm.decreaseFontSize();
       }
-      expect(vm.fontSize.value, 12);
+      expect(vm.fontSize.value, 16);
     });
 
-    test('setLineHeight 夹在 1.2~2.6', () {
+    test('setLineHeight 夹在 0.7~3.75', () {
       vm.setLineHeight(0.5);
-      expect(vm.lineHeight.value, 1.2);
+      expect(vm.lineHeight.value, 0.7);
       vm.setLineHeight(9);
-      expect(vm.lineHeight.value, 2.6);
+      expect(vm.lineHeight.value, 3.75);
       vm.setLineHeight(1.9);
       expect(vm.lineHeight.value, 1.9);
     });

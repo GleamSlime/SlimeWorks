@@ -5,7 +5,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
@@ -14,11 +13,16 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
-import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
+import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
@@ -46,11 +50,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   late final NovelAnnotationController annotationController;
   final ScrollController _desktopScrollController = ScrollController();
   final GlobalKey<ReaderContentState> _mobileReaderKey = GlobalKey();
+  final GlobalKey<ReaderPanelHostState> _readerPanelKey =
+      GlobalKey<ReaderPanelHostState>();
   double _desktopProgress = 0;
   Timer? _immersiveTimer;
   // 阅读页正文背景色：由用户在阅读设置里选，属于内容主题而非界面语义色，不进 AppSemantic
   // 默认值与整排预设都收口在 AppReaderPaper（两处阅读器共用）
-  Color _readerBgColor = AppReaderPaper.parchment;
+  Color _readerBgColor = AppReaderPaper.snow;
 
   /// 本地沉浸模式状态（替代全局 DesktopScreenProvider.mobileImmersiveMode）
   final RxBool _isImmersive = false.obs;
@@ -68,6 +74,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       novelId: novel.id,
     );
     unawaited(annotationController.load().catchError((Object _) {}));
+    unawaited(_restoreReaderPaper());
     _logger.info('[阅读器] 初始化: ${novel.title} (ID: ${novel.id})');
   }
 
@@ -81,6 +88,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       Get.delete<NovelReaderViewModel>(tag: novel.id);
     } catch (_) {}
     super.dispose();
+  }
+
+  Future<void> _restoreReaderPaper() async {
+    final preferences = await ReaderPreferences.load();
+    if (!mounted) return;
+    setState(() => _readerBgColor = preferences.paperColor);
   }
 
   void _scheduleImmersiveMode() {
@@ -103,133 +116,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     _isImmersive.value = false;
   }
 
-  void _showAnnotationPanel() {
-    showReaderAnnotationPanel(
-      context,
-      controller: annotationController,
-      chapterTitle: (index) => index >= 0 && index < controller.chapters.length
-          ? controller.chapters[index].title
-          : '第 ${index + 1} 章',
-      onJump: (annotation) async =>
-          annotationController.requestJump(annotation),
-    );
-  }
+  void _showAnnotationPanel() =>
+      _readerPanelKey.currentState?.show(ReaderPanelKind.notes);
 
-  void _showReaderSettingsSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            final s = AppSemantic.of(context);
-            final m = AppTheme.metrics;
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  m.kSpace16,
-                  m.kSpace16,
-                  m.kSpace16,
-                  m.kSpace24,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('阅读设置', style: AppTextStyles.sectionTitle(context)),
-                    SizedBox(height: m.kSpace12),
-                    Row(
-                      children: [
-                        const Text('字体大小'),
-                        const Spacer(),
-                        IconButton(
-                          onPressed: () {
-                            controller.decreaseFontSize();
-                            setModalState(() {});
-                          },
-                          icon: DrawIcon(StrokeIcons.removeCircleOutline),
-                        ),
-                        Obx(
-                          () => Text(
-                            controller.fontSize.value.toStringAsFixed(0),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () {
-                            controller.increaseFontSize();
-                            setModalState(() {});
-                          },
-                          icon: DrawIcon(StrokeIcons.addCircleOutline),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: AppTheme.metrics.kSpace8),
-                    Row(
-                      children: [
-                        const Text('行间距'),
-                        const Spacer(),
-                        Obx(
-                          () => Text(
-                            controller.lineHeight.value.toStringAsFixed(1),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Obx(
-                      () => Slider(
-                        value: controller.lineHeight.value,
-                        min: 1.2,
-                        max: 2.6,
-                        divisions: 7,
-                        label: controller.lineHeight.value.toStringAsFixed(1),
-                        onChanged: (value) {
-                          controller.setLineHeight(value);
-                          setModalState(() {});
-                        },
-                      ),
-                    ),
-                    SizedBox(height: AppTheme.metrics.kSpace8),
-                    const Text('背景色'),
-                    SizedBox(height: AppTheme.metrics.kSpace8),
-                    Wrap(
-                      spacing: m.kSpace10,
-                      children: AppReaderPaper.presets
-                          .map(
-                            (color) => GestureDetector(
-                              onTap: () {
-                                setState(() => _readerBgColor = color);
-                                setModalState(() {});
-                              },
-                              child: Container(
-                                width: scaleW(30),
-                                height: scaleW(30),
-                                decoration: BoxDecoration(
-                                  color: color,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: _readerBgColor == color
-                                        ? s.accent
-                                        : s.border,
-                                    // 选中环加粗一档，未选中保持 1 逻辑像素发丝描边
-                                    width: _readerBgColor == color
-                                        ? scaleW(2)
-                                        : 1,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(growable: false),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
+  void _showReaderSettingsSheet() =>
+      _readerPanelKey.currentState?.show(ReaderPanelKind.settings);
 
   void _showBookInfoDialog() {
     final libraryVm = Get.find<NovelLibraryViewModel>();
@@ -240,55 +131,109 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     );
   }
 
-  void _showReaderMoreSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: DrawIcon(StrokeIcons.list),
-              title: const Text('章节列表'),
-              onTap: () {
-                Navigator.pop(context);
-                controller.toggleChapterList();
-              },
-            ),
-            ListTile(
-              leading: DrawIcon(StrokeIcons.search),
-              title: const Text('搜索正文'),
-              onTap: () {
-                Navigator.pop(context);
-                controller.showSearchDialog();
-              },
-            ),
-            ListTile(
-              leading: Badge(
-                isLabelVisible: annotationController.count > 0,
-                label: Text('${annotationController.count}'),
-                child: DrawIcon(StrokeIcons.bookmark),
-              ),
-              title: const Text('书签与批注'),
-              onTap: () {
-                Navigator.pop(context);
-                _showAnnotationPanel();
-              },
-            ),
-            ListTile(
-              leading: DrawIcon(StrokeIcons.infoOutline),
-              title: const Text('书籍详情'),
-              onTap: () {
-                Navigator.pop(context);
-                _showBookInfoDialog();
-              },
-            ),
-          ],
+  void _showReaderMoreSheet() =>
+      _readerPanelKey.currentState?.show(ReaderPanelKind.more);
+
+  void _showCatalogPanel() =>
+      _readerPanelKey.currentState?.show(ReaderPanelKind.catalog);
+
+  void _showSearchPanel() =>
+      _readerPanelKey.currentState?.show(ReaderPanelKind.search);
+
+  Map<ReaderPanelKind, WidgetBuilder> _readerPanelBuilders() => {
+    ReaderPanelKind.catalog: (context) => ReaderCatalogPanel.local(
+      controller: controller,
+      currentPage: () => _pageIndex + 1,
+      pageCount: () => _pageCount,
+      annotationController: annotationController,
+      paperColor: _readerBgColor,
+      onClose: () => _readerPanelKey.currentState?.close(),
+      chapterTitle: (index) => index >= 0 && index < controller.chapters.length
+          ? controller.chapters[index].title
+          : '第 ${index + 1} 章',
+      onAnnotationJump: (annotation) async =>
+          annotationController.requestJump(annotation),
+      onSearch: (keyword) async {
+        final results = await controller.searchReader(keyword);
+        if (results.isNotEmpty) await controller.completeReaderSearch(keyword);
+        return results;
+      },
+      onSearchSelected: controller.selectReaderSearchResult,
+    ),
+    ReaderPanelKind.notes: (context) => ReaderAnnotationPanel(
+      controller: annotationController,
+      paperColor: _readerBgColor,
+      onClose: () => _readerPanelKey.currentState?.close(),
+      chapterTitle: (index) => index >= 0 && index < controller.chapters.length
+          ? controller.chapters[index].title
+          : '第 ${index + 1} 章',
+      onJump: (annotation) async =>
+          annotationController.requestJump(annotation),
+    ),
+    ReaderPanelKind.settings: (context) => ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      child: ColoredBox(
+        color: _readerBgColor,
+        child: ReaderSettingsSheet(
+          fontSize: controller.fontSize.value,
+          lineHeightPixels:
+              controller.lineHeight.value * controller.fontSize.value,
+          paperColor: _readerBgColor,
+          onFontSizeChanged: controller.setFontSize,
+          onLineHeightChanged: controller.setLineHeight,
+          onPaperColorChanged: (color) {
+            setState(() => _readerBgColor = color);
+            unawaited(ReaderPreferences.savePaperColor(color));
+          },
         ),
       ),
-    );
-  }
+    ),
+    ReaderPanelKind.more: (context) => ReaderMorePanel(
+      title: novel.title,
+      author: novel.author,
+      coverPath: novel.coverPath,
+      paperColor: _readerBgColor,
+      onBookInfo: () {
+        _readerPanelKey.currentState?.close();
+        _showBookInfoDialog();
+      },
+      actions: [
+        ReaderMoreAction(
+          icon: const DrawIcon(StrokeIcons.list, size: 24),
+          label: '章节列表',
+          onTap: _showCatalogPanel,
+        ),
+        ReaderMoreAction(
+          icon: const DrawIcon(StrokeIcons.search, size: 24),
+          label: '搜索正文',
+          onTap: _showSearchPanel,
+        ),
+        ReaderMoreAction(
+          icon: Obx(
+            () => Badge(
+              isLabelVisible: annotationController.count > 0,
+              label: Text('${annotationController.count}'),
+              child: const DrawIcon(StrokeIcons.bookmark, size: 24),
+            ),
+          ),
+          label: '书签与批注',
+          onTap: _showAnnotationPanel,
+        ),
+      ],
+    ),
+    ReaderPanelKind.search: (context) => ReaderSearchPanel(
+      initialQuery: controller.lastSearchQuery.value,
+      history: controller.searchHistory.toList(),
+      paperColor: _readerBgColor,
+      onSearch: controller.searchReader,
+      onSelected: (result) {
+        _readerPanelKey.currentState?.close();
+        unawaited(controller.selectReaderSearchResult(result));
+      },
+      onSearchCompleted: (keyword, _) =>
+          unawaited(controller.completeReaderSearch(keyword)),
+    ),
+  };
 
   EdgeInsets _mobileReaderImmersivePadding() {
     return EdgeInsets.only(
@@ -390,7 +335,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         _scrollDesktopToEdge(end: true);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.search:
-        controller.showSearchDialog();
+        _showSearchPanel();
         return KeyEventResult.handled;
       case ReaderKeyboardAction.increaseFont:
         controller.increaseFontSize();
@@ -399,7 +344,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
         controller.decreaseFontSize();
         return KeyEventResult.handled;
       case ReaderKeyboardAction.escape:
-        if (controller.searchMatches.isNotEmpty) {
+        if (_readerPanelKey.currentState?.isOpen ?? false) {
+          _readerPanelKey.currentState?.close();
+        } else if (controller.searchMatches.isNotEmpty) {
           controller.clearSearch();
         } else if (context.canPop()) {
           context.pop();
@@ -410,23 +357,6 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       case ReaderKeyboardAction.none:
         return KeyEventResult.ignored;
     }
-  }
-
-  Future<void> _shareCurrentChapter() async {
-    final content = controller.currentContent.value;
-    final isHtml = RegExp(
-      r'<\s*(?:p|div|span|br|img)\b|</',
-      caseSensitive: false,
-    ).hasMatch(content.trim());
-    final text = isHtml ? readerHtmlVisibleText(content) : content;
-    final selection = annotationController.pendingSelection?.quote;
-    await SharePlus.instance.share(
-      ShareParams(
-        title: novel.title,
-        text: selection ?? text,
-        subject: novel.title,
-      ),
-    );
   }
 
   @override
@@ -457,285 +387,223 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     if (isNarrow) {
       // 移动端布局：Stack 覆盖层管理 AppBar / BottomBar，支持沉浸模式动画
       return Obx(() {
-        final showChapterList = controller.showChapterList.value;
-
-        return Scaffold(
-          body: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: _scheduleImmersiveMode,
-            child: Stack(
-              children: [
-                // ── 内容区 ──────────────────────────────────────────────────
-                AnimatedContainer(
-                  duration: AppMotion.base,
-                  color: _readerBgColor,
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: NotificationListener<UserScrollNotification>(
-                          onNotification: (notification) {
-                            if (notification.direction ==
-                                ScrollDirection.reverse) {
-                              _scheduleImmersiveMode();
-                            } else if (notification.direction ==
-                                ScrollDirection.forward) {
-                              _exitImmersiveMode();
-                            }
-                            return false;
-                          },
-                          child: Obx(() {
-                            if (controller.isLoading.value) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
-                              );
-                            }
-                            if (controller.errorMessage.value.isNotEmpty) {
-                              return _buildErrorView();
-                            }
-                            return ReaderCenterTapRegion(
-                              onTap: () =>
-                                  _setMobileImmersive(!_isImmersive.value),
-                              child: ReaderContent(
-                                key: _mobileReaderKey,
-                                controller: controller,
-                                annotationController: annotationController,
-                                backgroundColor: _readerBgColor,
-                                contentPadding: _mobileReaderContentPadding(
-                                  context,
-                                ),
-                                paginated: true,
-                                onPageCountChanged: (count) {
-                                  if (_pageCount != count) {
-                                    setState(() => _pageCount = count);
-                                  }
-                                },
-                                onPageChanged: (index) {
-                                  _pageIndex = index;
-                                  _scheduleImmersiveMode();
-                                },
-                                onProgressChanged:
-                                    controller.updateChapterFraction,
-                                onSwipeToPreviousChapter:
-                                    controller.hasPreviousChapter()
-                                    ? () {
-                                        _pageIndex = 0;
-                                        controller.previousChapter();
-                                      }
-                                    : null,
-                                onSwipeToNextChapter:
-                                    controller.hasNextChapter()
-                                    ? () {
-                                        _pageIndex = 0;
-                                        controller.nextChapter();
-                                      }
-                                    : null,
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // ── 顶部 AppBar 覆盖层（沉浸时上滑隐藏）─────────────────────
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: Obx(() {
-                    final isImmersive = _isImmersive.value;
-                    return IgnorePointer(
-                      ignoring: isImmersive,
-                      child: AnimatedSlide(
-                        duration: _kOverlayAnim,
-                        curve: AppMotion.decelerate,
-                        offset: isImmersive ? const Offset(0, -1) : Offset.zero,
-                        child: SafeArea(
-                          bottom: false,
-                          child: Obx(() {
-                            final libraryVm = Get.find<NovelLibraryViewModel>();
-                            final isFavorite =
-                                libraryVm.novels
-                                    .firstWhereOrNull(
-                                      (item) => item.id == novel.id,
-                                    )
-                                    ?.isFavorite ??
-                                false;
-                            return ReaderTopBar(
-                              backgroundColor: _readerBgColor,
-                              showShare: true,
-                              onSharePressed: _shareCurrentChapter,
-                              isBookmarked: isFavorite,
-                              onBackPressed: () {
-                                if (context.canPop()) {
-                                  context.pop();
-                                } else {
-                                  context.go('/collection/library');
-                                }
-                              },
-                              onBookmarkPressed: () =>
-                                  libraryVm.toggleFavorite(novel.id),
-                              onMorePressed: () => showModalBottomSheet<void>(
-                                context: context,
-                                builder: (context) => SafeArea(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ListTile(
-                                        leading: DrawIcon(StrokeIcons.list),
-                                        title: const Text('章节列表'),
-                                        onTap: () {
-                                          Navigator.pop(context);
-                                          controller.toggleChapterList();
-                                        },
-                                      ),
-                                      ListTile(
-                                        leading: DrawIcon(StrokeIcons.search),
-                                        title: const Text('搜索正文'),
-                                        onTap: () {
-                                          Navigator.pop(context);
-                                          controller.showSearchDialog();
-                                        },
-                                      ),
-                                      ListTile(
-                                        leading: Badge(
-                                          isLabelVisible:
-                                              annotationController.count > 0,
-                                          label: Text(
-                                            '${annotationController.count}',
-                                          ),
-                                          child: DrawIcon(StrokeIcons.bookmark),
-                                        ),
-                                        title: const Text('书签与批注'),
-                                        onTap: () {
-                                          Navigator.pop(context);
-                                          _showAnnotationPanel();
-                                        },
-                                      ),
-                                      ListTile(
-                                        leading: DrawIcon(
-                                          StrokeIcons.infoOutline,
-                                        ),
-                                        title: const Text('书籍详情'),
-                                        onTap: () {
-                                          Navigator.pop(context);
-                                          _showBookInfoDialog();
-                                        },
-                                      ),
-                                    ],
+        return ReaderImmersiveSystemUi(
+          immersive: _isImmersive.value,
+          child: Scaffold(
+            body: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _scheduleImmersiveMode,
+              child: Stack(
+                children: [
+                  // ── 内容区 ──────────────────────────────────────────────────
+                  AnimatedContainer(
+                    duration: AppMotion.base,
+                    color: _readerBgColor,
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: NotificationListener<UserScrollNotification>(
+                            onNotification: (notification) {
+                              if (notification.direction ==
+                                  ScrollDirection.reverse) {
+                                _scheduleImmersiveMode();
+                              } else if (notification.direction ==
+                                  ScrollDirection.forward) {
+                                _exitImmersiveMode();
+                              }
+                              return false;
+                            },
+                            child: Obx(() {
+                              if (controller.isLoading.value) {
+                                return const Center(
+                                  child: CircularProgressIndicator(),
+                                );
+                              }
+                              if (controller.errorMessage.value.isNotEmpty) {
+                                return _buildErrorView();
+                              }
+                              return ReaderCenterTapRegion(
+                                onTap: () =>
+                                    _setMobileImmersive(!_isImmersive.value),
+                                child: ReaderContent(
+                                  key: _mobileReaderKey,
+                                  controller: controller,
+                                  annotationController: annotationController,
+                                  backgroundColor: _readerBgColor,
+                                  contentPadding: _mobileReaderContentPadding(
+                                    context,
                                   ),
+                                  paginated: true,
+                                  onPageCountChanged: (count) {
+                                    if (_pageCount == count) return;
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                          if (!mounted || _pageCount == count) {
+                                            return;
+                                          }
+                                          setState(() => _pageCount = count);
+                                        });
+                                  },
+                                  onPageChanged: (index) {
+                                    _pageIndex = index;
+                                    _scheduleImmersiveMode();
+                                  },
+                                  onProgressChanged:
+                                      controller.updateChapterFraction,
+                                  onSwipeToPreviousChapter:
+                                      controller.hasPreviousChapter()
+                                      ? () {
+                                          _pageIndex = 0;
+                                          controller.previousChapter(
+                                            initialFraction: 1,
+                                          );
+                                        }
+                                      : null,
+                                  onSwipeToNextChapter:
+                                      controller.hasNextChapter()
+                                      ? () {
+                                          _pageIndex = 0;
+                                          controller.nextChapter();
+                                        }
+                                      : null,
                                 ),
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-
-                if (_pageCount > 0)
-                  Positioned(
-                    right: scaleW(16),
-                    bottom: _mobileReaderBottomBarHeight() + scaleW(8),
-                    child: Obx(
-                      () => IgnorePointer(
-                        ignoring: _isImmersive.value,
-                        child: Material(
-                          color: _readerBgColor.withAlpha(220),
-                          borderRadius: BorderRadius.circular(scaleW(12)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: '上一页',
-                                onPressed: () =>
-                                    _mobileReaderKey.currentState?.turnPage(-1),
-                                icon: DrawIcon(StrokeIcons.chevronLeft),
-                              ),
-                              Text(
-                                '${_pageIndex + 1}/$_pageCount',
-                                key: const ValueKey<String>(
-                                  'reader-page-indicator',
-                                ),
-                                style: AppTextStyles.caption(context),
-                              ),
-                              IconButton(
-                                tooltip: '下一页',
-                                onPressed: () =>
-                                    _mobileReaderKey.currentState?.turnPage(1),
-                                icon: DrawIcon(StrokeIcons.chevronRight),
-                              ),
-                            ],
+                              );
+                            }),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
 
-                // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────────
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: Obx(() {
-                    final isImmersive = _isImmersive.value;
-                    return IgnorePointer(
-                      ignoring: isImmersive,
-                      child: AnimatedSlide(
-                        duration: _kOverlayAnim,
-                        curve: AppMotion.decelerate,
-                        offset: isImmersive ? const Offset(0, 1) : Offset.zero,
-                        child: ReaderBottomBar(
-                          backgroundColor: _readerBgColor,
-                          onCatalogPressed: () {
-                            _exitImmersiveMode();
-                            controller.toggleChapterList();
-                          },
-                          onNotesPressed: _showAnnotationPanel,
-                          onSettingsPressed: _showReaderSettingsSheet,
+                  // ── 顶部 AppBar 覆盖层（沉浸时上滑隐藏）─────────────────────
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Obx(() {
+                      final isImmersive = _isImmersive.value;
+                      return IgnorePointer(
+                        ignoring: isImmersive,
+                        child: AnimatedSlide(
+                          duration: _kOverlayAnim,
+                          curve: AppMotion.decelerate,
+                          offset: isImmersive
+                              ? const Offset(0, -1)
+                              : Offset.zero,
+                          child: SafeArea(
+                            bottom: false,
+                            child: Obx(() {
+                              final libraryVm =
+                                  Get.find<NovelLibraryViewModel>();
+                              final isFavorite =
+                                  libraryVm.novels
+                                      .firstWhereOrNull(
+                                        (item) => item.id == novel.id,
+                                      )
+                                      ?.isFavorite ??
+                                  false;
+                              return ReaderTopBar(
+                                backgroundColor: _readerBgColor,
+                                isBookmarked: isFavorite,
+                                onBackPressed: () {
+                                  if (context.canPop()) {
+                                    context.pop();
+                                  } else {
+                                    context.go('/collection/library');
+                                  }
+                                },
+                                onBookmarkPressed: () =>
+                                    libraryVm.toggleFavorite(novel.id),
+                                onMorePressed: _showReaderMoreSheet,
+                              );
+                            }),
+                          ),
                         ),
-                      ),
-                    );
-                  }),
-                ),
+                      );
+                    }),
+                  ),
 
-                // ── 章节列表抽屉覆盖层 ────────────────────────────────────────
-                if (showChapterList)
-                  Positioned.fill(
-                    child: GestureDetector(
-                      onTap: () {
-                        _exitImmersiveMode();
-                        controller.toggleChapterList();
-                      },
-                      child: Container(
-                        color: s.scrim,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: GestureDetector(
-                            onTap: () {},
-                            child: SizedBox(
-                              width: MediaQuery.of(context).size.width * 0.75,
-                              child: Material(
-                                color: s.surface,
-                                child: Column(
-                                  children: [
-                                    Expanded(
-                                      child: ChapterList(
-                                        controller: controller,
-                                      ),
-                                    ),
-                                  ],
+                  if (_pageCount > 0)
+                    Positioned(
+                      right: scaleW(16),
+                      bottom: _mobileReaderBottomBarHeight() + scaleW(8),
+                      child: Obx(
+                        () => IgnorePointer(
+                          ignoring: _isImmersive.value,
+                          child: Material(
+                            color: _readerBgColor.withAlpha(220),
+                            borderRadius: BorderRadius.circular(scaleW(12)),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: '上一页',
+                                  onPressed: () => _mobileReaderKey.currentState
+                                      ?.turnPage(-1),
+                                  icon: DrawIcon(StrokeIcons.chevronLeft),
                                 ),
-                              ),
+                                Text(
+                                  '${_pageIndex + 1}/$_pageCount',
+                                  key: const ValueKey<String>(
+                                    'reader-page-indicator',
+                                  ),
+                                  style: AppTextStyles.caption(context),
+                                ),
+                                IconButton(
+                                  tooltip: '下一页',
+                                  onPressed: () => _mobileReaderKey.currentState
+                                      ?.turnPage(1),
+                                  icon: DrawIcon(StrokeIcons.chevronRight),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     ),
+
+                  // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────────
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: Obx(() {
+                      final isImmersive = _isImmersive.value;
+                      return IgnorePointer(
+                        ignoring: isImmersive,
+                        child: AnimatedSlide(
+                          duration: _kOverlayAnim,
+                          curve: AppMotion.decelerate,
+                          offset: isImmersive
+                              ? const Offset(0, 1)
+                              : Offset.zero,
+                          child: ReaderBottomBar(
+                            backgroundColor: _readerBgColor,
+                            onCatalogPressed: () {
+                              _exitImmersiveMode();
+                              _showCatalogPanel();
+                            },
+                            onNotesPressed: _showAnnotationPanel,
+                            onSettingsPressed: _showReaderSettingsSheet,
+                          ),
+                        ),
+                      );
+                    }),
                   ),
-              ],
+                  ReaderPanelHost(
+                    panelKey: _readerPanelKey,
+                    paperColor: _readerBgColor,
+                    onOpenChanged: (open) {
+                      if (open) {
+                        _exitImmersiveMode();
+                      } else {
+                        _scheduleImmersiveMode();
+                      }
+                    },
+                    builders: _readerPanelBuilders(),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -847,8 +715,6 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                         return ReaderTopBar(
                           title: novel.title,
                           backgroundColor: _readerBgColor,
-                          showShare: true,
-                          onSharePressed: _shareCurrentChapter,
                           isBookmarked: isFavorite,
                           onBackPressed: () {
                             if (context.canPop()) {
@@ -915,12 +781,24 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                         ),
                         ReaderBottomBar(
                           backgroundColor: _readerBgColor,
-                          onCatalogPressed: controller.toggleChapterList,
+                          onCatalogPressed: _showCatalogPanel,
                           onNotesPressed: _showAnnotationPanel,
                           onSettingsPressed: _showReaderSettingsSheet,
                         ),
                       ],
                     ),
+                  ),
+                  ReaderPanelHost(
+                    panelKey: _readerPanelKey,
+                    paperColor: _readerBgColor,
+                    onOpenChanged: (open) {
+                      if (open) {
+                        _exitImmersiveMode();
+                      } else {
+                        _scheduleImmersiveMode();
+                      }
+                    },
+                    builders: _readerPanelBuilders(),
                   ),
                 ],
               );

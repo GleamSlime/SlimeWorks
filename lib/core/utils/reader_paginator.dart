@@ -247,7 +247,7 @@ class ReaderPaginator {
     var visibleOffset = 0;
     for (final node in nodes) {
       final chunk = _serializeNode(node);
-      final visibleLength = readerHtmlVisibleText(chunk).length;
+      final visibleLength = ReaderHtmlTextMap.fromHtml(chunk).text.length;
       final height = _measureHtmlNode(
         node,
         size: size,
@@ -274,8 +274,10 @@ class ReaderPaginator {
       ));
     }
 
-    final expected = readerHtmlVisibleText(html);
-    final actual = pages.map((page) => readerHtmlVisibleText(page.text)).join();
+    final expected = ReaderHtmlTextMap.fromHtml(html).text;
+    final actual = pages
+        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
+        .join();
     if (actual != expected) {
       return <({String text, int startOffset})>[(text: html, startOffset: 0)];
     }

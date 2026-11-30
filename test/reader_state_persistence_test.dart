@@ -1,0 +1,162 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/reader_preferences.dart';
+import 'package:slime_works/core/services/reader_search_history.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  test('正文搜索历史跨书籍共享并去重保序', () async {
+    await ReaderSearchHistory.saveAndReturn(['旧书关键词', '共同关键词']);
+    await ReaderSearchHistory.saveAndReturn(['新书关键词', '共同关键词']);
+
+    final history = await ReaderSearchHistory.load(legacyKey: 'another-book');
+
+    expect(history, ['新书关键词', '共同关键词', '旧书关键词']);
+  });
+
+  test('旧版单本书搜索历史迁移到全局历史', () async {
+    SharedPreferences.setMockInitialValues({
+      'reader_search_history_global': jsonEncode(['全局关键词']),
+      'novel_search_history:node-a:book-a': jsonEncode(['本书关键词']),
+    });
+
+    final history = await ReaderSearchHistory.load(
+      legacyKey: 'novel_search_history:node-a:book-a',
+    );
+    final prefs = await SharedPreferences.getInstance();
+
+    expect(history, ['全局关键词', '本书关键词']);
+    expect(prefs.getString('novel_search_history:node-a:book-a'), isNull);
+    expect(
+      jsonDecode(prefs.getString('reader_search_history_global')!),
+      history,
+    );
+  });
+
+  test('阅读字号行距与纸色保存后重新读取', () async {
+    await ReaderPreferences.saveFontSize(24);
+    await ReaderPreferences.saveLineHeight(2.1);
+    await ReaderPreferences.savePaperColor(AppReaderPaper.graphite);
+
+    final restored = await ReaderPreferences.load();
+
+    expect(restored.fontSize, 24);
+    expect(restored.lineHeight, 2.1);
+    expect(restored.paperColor, AppReaderPaper.graphite);
+  });
+
+  test('阅读设置越界值被限制到可用范围', () async {
+    await ReaderPreferences.saveFontSize(100);
+    await ReaderPreferences.saveLineHeight(0.5);
+
+    final restored = await ReaderPreferences.load();
+
+    expect(restored.fontSize, 40);
+    expect(restored.lineHeight, 0.7);
+  });
+
+  test('阅读设置默认值与 RK 一致', () async {
+    final restored = await ReaderPreferences.load();
+    expect(restored.fontSize, 20);
+    expect(restored.lineHeight, 1.4);
+    expect(restored.paperColor, AppReaderPaper.snow);
+    expect(AppReaderPaper.presets, [
+      Color(0xFFFFFFFF),
+      Color(0xFFF7F0DE),
+      Color(0xFFD3FFD7),
+      Color(0xFFC6E2FF),
+    ]);
+  });
+
+  testWidgets('RK 字号滑块点击后吸附到最近整数档', (tester) async {
+    double? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: ReaderSettingsSlider(
+                value: 0.5,
+                divisions: 25,
+                paperColor: Colors.white,
+                thumbLabel: '28',
+                onChanged: (value) => selected = value,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final slider = find.byType(ReaderSettingsSlider);
+    final box = tester.getRect(slider);
+    await tester.tapAt(Offset(box.left + box.width * 0.62, box.center.dy));
+    await tester.pump();
+    expect(selected, isNotNull);
+    expect(
+      ((selected! * 24 + 16) - (selected! * 24 + 16).round()).abs(),
+      lessThan(0.0001),
+    );
+    expect(selected! * 24, closeTo((selected! * 24).round(), 0.0001));
+  });
+
+  testWidgets('移动端沉浸模式隐藏系统栏并在退出阅读器后恢复', (tester) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ReaderImmersiveSystemUi(
+          immersive: false,
+          child: SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ReaderImmersiveSystemUi(
+          immersive: true,
+          child: SizedBox.expand(),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.expand());
+
+    final modes = calls
+        .where((call) => call.method == 'SystemChrome.setEnabledSystemUIMode')
+        .map((call) => call.arguments as String)
+        .toList();
+    expect(modes, [
+      'SystemUiMode.edgeToEdge',
+      'SystemUiMode.immersiveSticky',
+      'SystemUiMode.edgeToEdge',
+    ]);
+  });
+}

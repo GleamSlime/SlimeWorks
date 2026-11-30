@@ -1,0 +1,327 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+
+class ReaderSettingsSlider extends StatefulWidget {
+  const ReaderSettingsSlider({
+    super.key,
+    required this.value,
+    required this.divisions,
+    required this.onChanged,
+    required this.paperColor,
+    this.leading,
+    this.trailing,
+    this.thumbLabel,
+  });
+
+  final double value;
+  final int divisions;
+  final ValueChanged<double> onChanged;
+  final Color paperColor;
+  final Widget? leading;
+  final Widget? trailing;
+  final String? thumbLabel;
+
+  @override
+  State<ReaderSettingsSlider> createState() => _ReaderSettingsSliderState();
+}
+
+class _ReaderSettingsSliderState extends State<ReaderSettingsSlider> {
+  double? _lastEmittedValue;
+
+  void _update(double localX, double start, double width) {
+    final raw = ((localX - start) / width).clamp(0.0, 1.0);
+    final step = 1.0 / (widget.divisions - 1);
+    final next = ((raw / step).round() * step).clamp(0.0, 1.0);
+    if (_lastEmittedValue == null ||
+        (next - _lastEmittedValue!).abs() > 0.0005) {
+      HapticFeedback.selectionClick();
+      _lastEmittedValue = next;
+    }
+    widget.onChanged(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const height = 32.0;
+    const diameter = 32.0;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final start = diameter / 2;
+        final trackWidth = (width - diameter).clamp(0.0, double.infinity);
+        final center = start + trackWidth * widget.value.clamp(0.0, 1.0);
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) =>
+              _update(details.localPosition.dx, start, trackWidth),
+          onHorizontalDragStart: (details) =>
+              _update(details.localPosition.dx, start, trackWidth),
+          onHorizontalDragUpdate: (details) =>
+              _update(details.localPosition.dx, start, trackWidth),
+          child: SizedBox(
+            height: height,
+            child: Stack(
+              clipBehavior: Clip.hardEdge,
+              children: [
+                Positioned(
+                  left: 0,
+                  bottom: 0,
+                  width: width,
+                  height: height,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  bottom: 0,
+                  width: (center + 12).clamp(0.0, width),
+                  height: height,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
+                ),
+                for (var i = 1; i < widget.divisions - 1; i++)
+                  if (widget.divisions <= 33 &&
+                      (i % ((widget.divisions - 1) ~/ 4) == 0))
+                    Positioned(
+                      left: width * (i / (widget.divisions - 1)) - 2,
+                      bottom: 14,
+                      child: Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.black.withValues(alpha: 0.1),
+                        ),
+                      ),
+                    ),
+                if (widget.leading != null)
+                  Positioned(
+                    left: 0,
+                    bottom: 0,
+                    height: height,
+                    child: Center(child: widget.leading),
+                  ),
+                if (widget.trailing != null)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    height: height,
+                    child: Center(child: widget.trailing),
+                  ),
+                Positioned(
+                  left: center - diameter / 2,
+                  bottom: (height - diameter) / 2,
+                  child: Container(
+                    width: diameter,
+                    height: diameter,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: widget.paperColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFFCCCCCC).withValues(alpha: 0.9),
+                        width: 2,
+                      ),
+                    ),
+                    child: Text(
+                      widget.thumbLabel ?? '',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: const Color(0xFF666666),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class ReaderSettingsSheet extends StatefulWidget {
+  const ReaderSettingsSheet({
+    super.key,
+    required this.fontSize,
+    required this.lineHeightPixels,
+    required this.paperColor,
+    required this.onFontSizeChanged,
+    required this.onLineHeightChanged,
+    required this.onPaperColorChanged,
+  });
+
+  final double fontSize;
+  final double lineHeightPixels;
+  final Color paperColor;
+  final ValueChanged<double> onFontSizeChanged;
+  final ValueChanged<double> onLineHeightChanged;
+  final ValueChanged<Color> onPaperColorChanged;
+
+  @override
+  State<ReaderSettingsSheet> createState() => _ReaderSettingsSheetState();
+}
+
+class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
+  late double _fontSize = widget.fontSize;
+  late double _lineHeight = widget.lineHeightPixels;
+  late Color _paperColor = widget.paperColor;
+
+  void _setFont(double value) {
+    final next = 16 + value * 24;
+    setState(() => _fontSize = next);
+    widget.onFontSizeChanged(next);
+    widget.onLineHeightChanged(_lineHeight / next);
+  }
+
+  void _setLine(double value) {
+    final next = 28 + value * 32;
+    setState(() => _lineHeight = next);
+    widget.onLineHeightChanged(next / _fontSize);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          scaleW(16),
+          scaleW(16),
+          scaleW(16),
+          scaleW(24),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _title('字号大小'),
+            SizedBox(height: scaleW(16)),
+            ReaderSettingsSlider(
+              value: (_fontSize - 16) / 24,
+              divisions: 25,
+              onChanged: _setFont,
+              paperColor: _paperColor,
+              thumbLabel: _fontSize.toStringAsFixed(0),
+              leading: SizedBox(
+                width: scaleW(40),
+                child: Center(
+                  child: Text(
+                    'A',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF999999),
+                    ),
+                  ),
+                ),
+              ),
+              trailing: SizedBox(
+                width: scaleW(40),
+                child: Center(
+                  child: Text(
+                    'A',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF999999),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(height: scaleW(24)),
+            _title('行间距'),
+            SizedBox(height: scaleW(16)),
+            ReaderSettingsSlider(
+              value: (_lineHeight - 28) / 32,
+              divisions: 33,
+              onChanged: _setLine,
+              paperColor: _paperColor,
+              thumbLabel: _lineHeight.toStringAsFixed(1),
+              leading: SizedBox(
+                width: scaleW(40),
+                child: Center(
+                  child: Text(
+                    '紧',
+                    style: TextStyle(fontSize: 14, color: Color(0xFF999999)),
+                  ),
+                ),
+              ),
+              trailing: SizedBox(
+                width: scaleW(40),
+                child: Center(
+                  child: Text(
+                    '松',
+                    style: TextStyle(fontSize: 14, color: Color(0xFF999999)),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(height: scaleW(24)),
+            _title('背景色'),
+            SizedBox(height: scaleW(16)),
+            Row(
+              children: [
+                for (final color in AppReaderPaper.presets) ...[
+                  if (color != AppReaderPaper.presets.first)
+                    SizedBox(width: scaleW(12)),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() => _paperColor = color);
+                        widget.onPaperColorChanged(color);
+                      },
+                      child: Container(
+                        height: scaleW(38),
+                        decoration: BoxDecoration(
+                          color: color,
+                          borderRadius: BorderRadius.circular(scaleW(12)),
+                          border: Border.all(
+                            color: _paperColor == color
+                                ? <Color, Color>{
+                                    AppReaderPaper.snow: Color(0xFF00BFA6),
+                                    AppReaderPaper.parchment: Color(0xFFE4AD20),
+                                    AppReaderPaper.mint: Color(0xFF52AA5A),
+                                    AppReaderPaper.sky: Color(0xFF46A0FF),
+                                  }[color]!
+                                : const Color(0xFFE6E6E6),
+                            width: _paperColor == color
+                                ? scaleW(1)
+                                : scaleW(0.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            SizedBox(height: scaleW(32)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _title(String text) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+      color: Color(0xFF333333),
+    ),
+  );
+}

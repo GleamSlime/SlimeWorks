@@ -86,6 +86,7 @@ class ReaderContentState extends State<ReaderContent> {
   double _pageDragStartPixels = 0;
 
   void _handlePagePointerDown(PointerDownEvent event) {
+    if (_annotationPointers.contains(event.pointer)) return;
     _pagePointerDown = event.localPosition;
     _pageDragStartPixels = _pageController.hasClients
         ? _pageController.position.pixels
@@ -97,6 +98,7 @@ class ReaderContentState extends State<ReaderContent> {
   }
 
   void _handlePagePointerMove(PointerMoveEvent event) {
+    if (_annotationPointers.contains(event.pointer)) return;
     if (!_paginationActive ||
         !widget.paginated ||
         !_pageDrag.onPointerMove(event) ||
@@ -505,17 +507,19 @@ class ReaderContentState extends State<ReaderContent> {
     final text = controller.currentContent.value;
     final isHtml = _htmlTagPattern.hasMatch(text.trim());
     final source = isHtml ? readerHtmlVisibleText(text) : text;
-    final renderedMap = isHtml
-        ? ReaderHtmlTextMap.fromHtml(html ?? text)
-        : null;
-    final localStart = renderedMap == null
-        ? range.startOffset.clamp(0, source.length - baseOffset)
-        : renderedMap.sourceOffset(range.startOffset);
-    final localEnd = renderedMap == null
-        ? range.endOffset.clamp(0, source.length - baseOffset)
-        : renderedMap.sourceOffset(range.endOffset);
-    final start = (baseOffset + localStart).clamp(0, source.length);
-    final end = (baseOffset + localEnd).clamp(0, source.length);
+    if (isHtml) {
+      final mapped = readerHtmlRangeOffsets(range, html ?? text);
+      if (mapped == null) return null;
+      return ReaderAnnotationSelection(
+        chapterIndex: controller.currentChapterIndex.value,
+        chapterId: controller.chapters[controller.currentChapterIndex.value].id,
+        start: baseOffset + mapped.start,
+        end: baseOffset + mapped.end,
+        quote: mapped.quote,
+      );
+    }
+    final start = (baseOffset + range.startOffset).clamp(0, source.length);
+    final end = (baseOffset + range.endOffset).clamp(0, source.length);
     if (end <= start) return null;
     return ReaderAnnotationSelection(
       chapterIndex: controller.currentChapterIndex.value,
@@ -1660,19 +1664,33 @@ class ReaderContentState extends State<ReaderContent> {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
     final visible = readerHtmlVisibleText(html);
-    final annotations = _currentAnnotations()
+    final visibleLength = ReaderHtmlTextMap.fromHtml(html).text.length;
+    final localAnnotations = _currentAnnotations()
         .where(
           (annotation) =>
               annotation.end > baseOffset &&
-              annotation.start < baseOffset + visible.length,
+              annotation.start < baseOffset + visibleLength,
         )
         .map(
           (annotation) => annotation.copyWith(
-            start: (annotation.start - baseOffset).clamp(0, visible.length),
-            end: (annotation.end - baseOffset).clamp(0, visible.length),
+            start: (annotation.start - baseOffset).clamp(0, visibleLength),
+            end: (annotation.end - baseOffset).clamp(0, visibleLength),
           ),
         )
         .toList();
+    final annotations =
+        readerHtmlSourceAnnotations(
+              html: controller.currentContent.value,
+              annotations: localAnnotations,
+              visibleBaseOffset: baseOffset,
+            )
+            .map(
+              (annotation) => annotation.copyWith(
+                start: annotation.start.clamp(0, visible.length),
+                end: annotation.end.clamp(0, visible.length),
+              ),
+            )
+            .toList();
     final notifier = _pagedHtmlSelectionNotifiers.putIfAbsent(
       pageIndex,
       SelectionListenerNotifier.new,
@@ -2100,7 +2118,14 @@ class ReaderContentState extends State<ReaderContent> {
           ),
         )
         .toList();
-    final annotatedHtml = applyReaderAnnotationsToHtml(htmlChunk, annotations);
+    final annotatedHtml = applyReaderAnnotationsToHtml(
+      htmlChunk,
+      readerHtmlSourceAnnotations(
+        html: controller.currentContent.value,
+        annotations: annotations,
+        visibleBaseOffset: base,
+      ),
+    );
     // HTML块已经在分块前完成了高亮和图片嵌入处理
     // 这里直接渲染即可
     return HtmlWidget(

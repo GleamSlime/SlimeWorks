@@ -13,10 +13,12 @@ import 'package:slime_works/mock/seams/novel_api_seam.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
+import 'package:slime_works/core/services/reader_preferences.dart';
+import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:html/parser.dart' as html_parser;
-import 'package:slime_works/core/widgets/app_text_field.dart';
-const Loggers _logger = Loggers(name: '书籍');
+import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 
+const Loggers _logger = Loggers(name: '书籍');
 
 /// 书籍阅读器 ViewModel
 class NovelReaderViewModel extends GetxController {
@@ -29,13 +31,15 @@ class NovelReaderViewModel extends GetxController {
   final errorMessage = ''.obs;
   final showChapterList = true.obs;
   final chapterListWidth = 280.0.obs; // 章节列表侧边栏宽度
-  final fontSize = 16.0.obs;
-  final lineHeight = 1.8.obs;
+  final fontSize = 20.0.obs;
+  final lineHeight = 1.4.obs;
   // 搜索结果状态
   final searchMatches = <SearchMatch>[].obs;
   final selectedSearchIndex = (-1).obs;
   final searchScrollTrigger = 0.obs; // 用于触发滚动到搜索结果
   final lastSearchQuery = ''.obs; // 记录最近一次搜索的原始关键词，供 UI 高亮使用
+  final searchHistory = <String>[].obs;
+  int _searchGeneration = 0;
 
   // 翻译相关状态
   final isAutoTranslateEnabled = false.obs; // 是否开启自动翻译
@@ -68,7 +72,17 @@ class NovelReaderViewModel extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    unawaited(_restoreReaderState());
     loadNovelContent();
+  }
+
+  Future<void> _restoreReaderState() async {
+    final preferences = await ReaderPreferences.load();
+    final history = await ReaderSearchHistory.load();
+    if (isClosed) return;
+    fontSize.value = preferences.fontSize;
+    lineHeight.value = preferences.lineHeight;
+    searchHistory.value = history;
   }
 
   void _showSnack(
@@ -108,9 +122,9 @@ class NovelReaderViewModel extends GetxController {
 
   void _saveProgress() {
     if (chapters.isEmpty) return;
-    final progress = ((currentChapterIndex.value + currentChapterFraction) /
-            chapters.length)
-        .clamp(0.0, 1.0);
+    final progress =
+        ((currentChapterIndex.value + currentChapterFraction) / chapters.length)
+            .clamp(0.0, 1.0);
     try {
       updateReadingProgress(novelId: novel.id, progress: progress);
     } catch (e) {
@@ -187,7 +201,10 @@ class NovelReaderViewModel extends GetxController {
     if (_processedHtmlCache.length > 3) {
       final keysToRemove = _processedHtmlCache.keys.toList()
         ..sort()
-        ..removeRange(_processedHtmlCache.length - 3, _processedHtmlCache.length);
+        ..removeRange(
+          _processedHtmlCache.length - 3,
+          _processedHtmlCache.length,
+        );
       for (final key in keysToRemove) {
         _processedHtmlCache.remove(key);
       }
@@ -205,7 +222,9 @@ class NovelReaderViewModel extends GetxController {
       _logger.info('[Novel UI] ========== Loading novel ==========');
       _logger.info('[Novel UI] Title: ${novel.title}');
       _logger.info('[Novel UI] File: ${novel.filePath}');
-      final fileSize = File(novel.filePath).existsSync() ? File(novel.filePath).lengthSync() : 0;
+      final fileSize = File(novel.filePath).existsSync()
+          ? File(novel.filePath).lengthSync()
+          : 0;
       final fileSizeMB = (fileSize / 1024 / 1024).toStringAsFixed(2);
       _logger.info('[Novel UI] File size: ${fileSizeMB}MB');
       _logger.info('[Novel UI] Start time: $startTime');
@@ -216,7 +235,9 @@ class NovelReaderViewModel extends GetxController {
       final content = await getNovelContent(filePath: novel.filePath);
       final afterRust = DateTime.now();
       final rustDuration = afterRust.difference(beforeRust);
-      _logger.info('[Novel UI] Rust getNovelContent completed in ${rustDuration.inMilliseconds}ms');
+      _logger.info(
+        '[Novel UI] Rust getNovelContent completed in ${rustDuration.inMilliseconds}ms',
+      );
 
       // 记录从调用到 Dart 层收到结果的总时长（包含 FFI + 序列化开销）
       final afterReceive = DateTime.now();
@@ -228,9 +249,13 @@ class NovelReaderViewModel extends GetxController {
       // 赋值并记录耗时
       final assignStart = DateTime.now();
       chapters.value = content.chapters;
-      final assignDuration = DateTime.now().difference(assignStart).inMilliseconds;
+      final assignDuration = DateTime.now()
+          .difference(assignStart)
+          .inMilliseconds;
       final chaptersLen = chapters.length;
-      _logger.info('[Novel UI] Loaded $chaptersLen chapters (assign took ${assignDuration}ms)');
+      _logger.info(
+        '[Novel UI] Loaded $chaptersLen chapters (assign took ${assignDuration}ms)',
+      );
 
       // TODO: 暂时注释掉章节标题翻译，避免加载时卡顿
       // if (isAutoTranslateEnabled.value && translationModel.value != null) {
@@ -257,17 +282,26 @@ class NovelReaderViewModel extends GetxController {
         );
         // 先设置索引以更新 UI 选中状态，再加载章节内容
         currentChapterIndex.value = startIndex;
-        _logger.info('[Novel UI] Set currentChapterIndex to $startIndex before loading content');
+        _logger.info(
+          '[Novel UI] Set currentChapterIndex to $startIndex before loading content',
+        );
 
         final beforeChapter = DateTime.now();
-        await loadChapterContent(startIndex, initialFraction: currentChapterFraction);
-        final chapterLoadMs = DateTime.now().difference(beforeChapter).inMilliseconds;
+        await loadChapterContent(
+          startIndex,
+          initialFraction: currentChapterFraction,
+        );
+        final chapterLoadMs = DateTime.now()
+            .difference(beforeChapter)
+            .inMilliseconds;
         _logger.info('[Novel UI] Initial chapter load took ${chapterLoadMs}ms');
       }
 
       final now = DateTime.now();
       final totalDuration = now.millisecondsSinceEpoch - startMs;
-      _logger.info('[Novel UI] ========== Total load time: ${totalDuration}ms ==========');
+      _logger.info(
+        '[Novel UI] ========== Total load time: ${totalDuration}ms ==========',
+      );
     } catch (e, stackTrace) {
       final now = DateTime.now();
       final duration = now.millisecondsSinceEpoch - startMs;
@@ -284,7 +318,10 @@ class NovelReaderViewModel extends GetxController {
   }
 
   /// 加载章节内容
-  Future<void> loadChapterContent(int index, {double initialFraction = 0}) async {
+  Future<void> loadChapterContent(
+    int index, {
+    double initialFraction = 0,
+  }) async {
     if (index < 0 || index >= chapters.length) return;
     currentChapterFraction = initialFraction.clamp(0.0, 1.0);
     final requestId = ++_chapterRequestId;
@@ -324,12 +361,16 @@ class NovelReaderViewModel extends GetxController {
 
       final now = DateTime.now();
       final totalDuration = now.millisecondsSinceEpoch - startMs;
-      _logger.info('[Novel UI] --- Chapter display ready in ${totalDuration}ms ---');
+      _logger.info(
+        '[Novel UI] --- Chapter display ready in ${totalDuration}ms ---',
+      );
     } catch (e, stackTrace) {
       if (requestId != _chapterRequestId) return;
       final now = DateTime.now();
       final duration = now.millisecondsSinceEpoch - startMs;
-      _logger.info('[Novel UI] *** ERROR loading chapter after ${duration}ms: $e ***');
+      _logger.info(
+        '[Novel UI] *** ERROR loading chapter after ${duration}ms: $e ***',
+      );
       _logger.info('[Novel UI] Stack trace: $stackTrace');
       errorMessage.value = '加载章节失败: $e';
     } finally {
@@ -354,20 +395,20 @@ class NovelReaderViewModel extends GetxController {
   }
 
   /// 上一章
-  void previousChapter() {
+  void previousChapter({double initialFraction = 0}) {
     if (hasPreviousChapter()) {
       final newIndex = currentChapterIndex.value - 1;
       currentChapterIndex.value = newIndex;
-      loadChapterContent(newIndex);
+      loadChapterContent(newIndex, initialFraction: initialFraction);
     }
   }
 
   /// 下一章
-  void nextChapter() {
+  void nextChapter({double initialFraction = 0}) {
     if (hasNextChapter()) {
       final newIndex = currentChapterIndex.value + 1;
       currentChapterIndex.value = newIndex;
-      loadChapterContent(newIndex);
+      loadChapterContent(newIndex, initialFraction: initialFraction);
     }
   }
 
@@ -388,78 +429,113 @@ class NovelReaderViewModel extends GetxController {
 
   /// 增大字体
   void increaseFontSize() {
-    if (fontSize.value < 32) {
-      fontSize.value += 2;
+    if (fontSize.value < 40) {
+      setFontSize(fontSize.value + 2);
     }
   }
 
   /// 减小字体
   void decreaseFontSize() {
-    if (fontSize.value > 12) {
-      fontSize.value -= 2;
+    if (fontSize.value > 16) {
+      setFontSize(fontSize.value - 2);
     }
   }
 
-  void setLineHeight(double value) {
-    lineHeight.value = value.clamp(1.2, 2.6);
+  void setFontSize(double value) {
+    final next = value.clamp(16.0, 40.0);
+    if (next == fontSize.value) return;
+    fontSize.value = next;
+    unawaited(ReaderPreferences.saveFontSize(next));
   }
 
-  /// 显示搜索对话框
-  void showSearchDialog() {
-    final ctx = _pageContext;
-    if (ctx == null || !ctx.mounted) return;
-    final controller = TextEditingController();
+  void setLineHeight(double value) {
+    final next = value.clamp(0.7, 3.75);
+    if (next == lineHeight.value) return;
+    lineHeight.value = next;
+    unawaited(ReaderPreferences.saveLineHeight(next));
+  }
 
-    showDialog(
-      context: ctx,
-      builder: (dlgCtx) => AlertDialog(
-        title: const Text('搜索内容'),
-        content: AppTextField(
-          autofocus: true,
-          controller: controller,
-          decoration: const InputDecoration(hintText: '输入关键词', border: OutlineInputBorder()),
-          onSubmitted: (value) {
-            Navigator.of(dlgCtx).pop();
-            if (value.isNotEmpty) searchKeyword(value);
-          },
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(dlgCtx).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              final keyword = controller.text;
-              Navigator.of(dlgCtx).pop();
-              if (keyword.isNotEmpty) searchKeyword(keyword);
-            },
-            child: const Text('搜索'),
-          ),
-        ],
-      ),
+  Future<List<ReaderSearchResult>> searchReader(String keyword) async {
+    final generation = ++_searchGeneration;
+    final matches = await searchInNovel(
+      filePath: novel.filePath,
+      keyword: keyword,
     );
+    if (isClosed || generation != _searchGeneration) return const [];
+    searchMatches.value = matches;
+    return matches
+        .asMap()
+        .entries
+        .map(
+          (entry) => ReaderSearchResult(
+            chapterIndex: entry.value.chapterIndex.toInt(),
+            chapterTitle: entry.value.chapterTitle,
+            snippet: entry.value.snippet,
+            position: entry.value.position.toInt(),
+            resultIndex: entry.key,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> selectReaderSearchResult(ReaderSearchResult selected) async {
+    final index =
+        selected.resultIndex >= 0 && selected.resultIndex < searchMatches.length
+        ? selected.resultIndex
+        : searchMatches.indexWhere(
+            (match) =>
+                match.chapterIndex.toInt() == selected.chapterIndex &&
+                match.position.toInt() == selected.position &&
+                match.snippet == selected.snippet,
+          );
+    if (index < 0) return;
+    selectedSearchIndex.value = index;
+    final chapterIndex = searchMatches[index].chapterIndex.toInt();
+    if (chapterIndex == currentChapterIndex.value) {
+      searchScrollTrigger.value++;
+    } else {
+      goToChapter(chapterIndex);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!isClosed) searchScrollTrigger.value++;
+    }
+  }
+
+  Future<void> completeReaderSearch(String keyword) async {
+    if (isClosed) return;
+    lastSearchQuery.value = keyword;
+    searchHistory.value = await ReaderSearchHistory.saveAndReturn([
+      keyword,
+      ...searchHistory,
+    ]);
   }
 
   /// 搜索关键词
   Future<void> searchKeyword(String keyword) async {
+    final query = keyword.trim();
+    if (query.isEmpty) return;
     // 记录原始搜索关键词，供 ReaderContent 优先使用以确定高亮范围
-    lastSearchQuery.value = keyword;
+    lastSearchQuery.value = query;
+    searchHistory.value = await ReaderSearchHistory.saveAndReturn([
+      query,
+      ...searchHistory,
+    ]);
     try {
-      final matches = await searchInNovel(filePath: novel.filePath, keyword: keyword);
-      searchMatches.value = matches;
-      selectedSearchIndex.value = matches.isNotEmpty ? 0 : -1;
+      final generation = _searchGeneration;
+      final results = await searchReader(query);
+      if (generation != _searchGeneration) return;
+      if (results.isEmpty) {
+        selectedSearchIndex.value = -1;
+        _showSnack('搜索', '未找到匹配内容');
+        return;
+      }
+      selectedSearchIndex.value = 0;
+      final matches = searchMatches;
       _logger.info(
         '[Novel VM] searchKeyword: matches=${matches.length} selectedIndex=${selectedSearchIndex.value}',
       );
 
-      if (matches.isEmpty) {
-        _showSnack('搜索', '未找到匹配内容');
-        return;
-      }
-
-      // 显示搜索结果并跳转到第一个结果
-      _showSearchResultsDialog(matches);
-
       // 如果第一个结果在当前章节，触发滚动
-      if (matches.isNotEmpty && matches[0].chapterIndex.toInt() == currentChapterIndex.value) {
+      if (matches[0].chapterIndex.toInt() == currentChapterIndex.value) {
         // 通知 UI 滚动到搜索结果
         searchScrollTrigger.value++;
       }
@@ -484,8 +560,11 @@ class NovelReaderViewModel extends GetxController {
             final idx = selectedSearchIndex.value;
             if (idx < 0) return;
             const itemH = 72.0;
-            final target = (idx * itemH - scrollCtrl.position.viewportDimension / 2 + itemH / 2)
-                .clamp(0.0, scrollCtrl.position.maxScrollExtent);
+            final target =
+                (idx * itemH -
+                        scrollCtrl.position.viewportDimension / 2 +
+                        itemH / 2)
+                    .clamp(0.0, scrollCtrl.position.maxScrollExtent);
             scrollCtrl.jumpTo(target);
           });
 
@@ -502,12 +581,22 @@ class NovelReaderViewModel extends GetxController {
                   final isSelected = selectedSearchIndex.value == index;
                   final semantics = AppSemantic.of(dlgCtx);
                   return Material(
-                    color: isSelected ? semantics.accentContainer : Colors.transparent,
+                    color: isSelected
+                        ? semantics.accentContainer
+                        : Colors.transparent,
                     child: ListTile(
                       selected: isSelected,
                       selectedColor: semantics.accentText,
-                      title: Text(match.chapterTitle.replaceAll(RegExp(r'<[^>]+>'), '').trim()),
-                      subtitle: Text(match.snippet, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      title: Text(
+                        match.chapterTitle
+                            .replaceAll(RegExp(r'<[^>]+>'), '')
+                            .trim(),
+                      ),
+                      subtitle: Text(
+                        match.snippet,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       onTap: () {
                         selectedSearchIndex.value = index;
                         setModalState(() {});
@@ -528,7 +617,10 @@ class NovelReaderViewModel extends GetxController {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.of(dlgCtx).pop(), child: const Text('关闭')),
+              TextButton(
+                onPressed: () => Navigator.of(dlgCtx).pop(),
+                child: const Text('关闭'),
+              ),
             ],
           );
         },
@@ -539,7 +631,8 @@ class NovelReaderViewModel extends GetxController {
   /// 切换到下一个搜索结果
   void nextSearchResult() {
     if (searchMatches.isEmpty) return;
-    selectedSearchIndex.value = (selectedSearchIndex.value + 1) % searchMatches.length;
+    selectedSearchIndex.value =
+        (selectedSearchIndex.value + 1) % searchMatches.length;
     final idx = selectedSearchIndex.value;
     final chapterIndex = searchMatches[idx].chapterIndex.toInt();
     // 如果目标在当前章节，直接触发滚动；否则切换章节后延迟触发滚动以等待加载
@@ -557,7 +650,8 @@ class NovelReaderViewModel extends GetxController {
   void previousSearchResult() {
     if (searchMatches.isEmpty) return;
     selectedSearchIndex.value =
-        (selectedSearchIndex.value - 1 + searchMatches.length) % searchMatches.length;
+        (selectedSearchIndex.value - 1 + searchMatches.length) %
+        searchMatches.length;
     final idx = selectedSearchIndex.value;
     final chapterIndex = searchMatches[idx].chapterIndex.toInt();
     if (chapterIndex == currentChapterIndex.value) {
@@ -578,6 +672,7 @@ class NovelReaderViewModel extends GetxController {
 
   /// 清除搜索结果
   void clearSearch() {
+    _searchGeneration++;
     searchMatches.clear();
     selectedSearchIndex.value = -1;
   }
@@ -592,7 +687,10 @@ class NovelReaderViewModel extends GetxController {
         title: const Text('删除书本'),
         content: Text('确定要删除《${novel.title}》吗？'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dlgCtx).pop(), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () {
               Navigator.of(dlgCtx).pop();
@@ -685,7 +783,9 @@ class NovelReaderViewModel extends GetxController {
       // 创建新的取消令牌
       _translationCancelToken = CancelToken();
 
-      _logger.info('开始翻译章节, model=$model, lang=${translationLanguagePair.value.displayName}');
+      _logger.info(
+        '开始翻译章节, model=$model, lang=${translationLanguagePair.value.displayName}',
+      );
 
       // 解析 HTML，创建可修改的 document
       final document = html_parser.parse(_originalContent);
@@ -742,13 +842,18 @@ class NovelReaderViewModel extends GetxController {
                         // 流式更新：每500ms更新一次UI，避免过于频繁
                         final now = DateTime.now();
                         if (lastStreamUpdate == null ||
-                            now.difference(lastStreamUpdate!) > const Duration(milliseconds: 500)) {
-                          textNode.text = _cleanTranslationResult(textNode.text + chunk);
+                            now.difference(lastStreamUpdate!) >
+                                const Duration(milliseconds: 500)) {
+                          textNode.text = _cleanTranslationResult(
+                            textNode.text + chunk,
+                          );
                           currentContent.value = document.outerHtml;
                           lastStreamUpdate = now;
                         } else {
                           // 仅更新文本，不触发UI
-                          textNode.text = _cleanTranslationResult(textNode.text + chunk);
+                          textNode.text = _cleanTranslationResult(
+                            textNode.text + chunk,
+                          );
                         }
                       }
                     : null,
@@ -757,8 +862,13 @@ class NovelReaderViewModel extends GetxController {
               .timeout(
                 Duration(seconds: translationTimeout.value),
                 onTimeout: () {
-                  _logger.error('翻译节点 ${i + 1} 超时 (${translationTimeout.value}秒)');
-                  throw TimeoutException('翻译超时', Duration(seconds: translationTimeout.value));
+                  _logger.error(
+                    '翻译节点 ${i + 1} 超时 (${translationTimeout.value}秒)',
+                  );
+                  throw TimeoutException(
+                    '翻译超时',
+                    Duration(seconds: translationTimeout.value),
+                  );
                 },
               );
 
@@ -897,7 +1007,9 @@ class NovelReaderViewModel extends GetxController {
         }
 
         // 如果节点有子元素节点但没有直接文本，递归处理子节点
-        final hasElementChildren = node.children.any((child) => child.nodeType == 1);
+        final hasElementChildren = node.children.any(
+          (child) => child.nodeType == 1,
+        );
         if (hasElementChildren) {
           for (final child in node.children) {
             extractFromNode(child);
@@ -945,7 +1057,8 @@ class NovelReaderViewModel extends GetxController {
 
   /// 取消正在进行的翻译
   void _cancelTranslation() {
-    if (_translationCancelToken != null && !_translationCancelToken!.isCancelled) {
+    if (_translationCancelToken != null &&
+        !_translationCancelToken!.isCancelled) {
       _logger.info('取消正在进行的翻译请求');
       _translationCancelToken!.cancel('切换章节');
     }
@@ -1042,7 +1155,10 @@ class NovelReaderViewModel extends GetxController {
           .timeout(
             Duration(seconds: translationTimeout.value),
             onTimeout: () {
-              throw TimeoutException('翻译超时', Duration(seconds: translationTimeout.value));
+              throw TimeoutException(
+                '翻译超时',
+                Duration(seconds: translationTimeout.value),
+              );
             },
           );
 

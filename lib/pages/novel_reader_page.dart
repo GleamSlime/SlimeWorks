@@ -205,7 +205,7 @@ class _ReaderToolbar extends StatelessWidget {
             return IconButton(
               icon: DrawIcon(StrokeIcons.search),
               tooltip: '搜索',
-              onPressed: controller.showSearchDialog,
+              onPressed: controller.openSearchResultsList,
             );
           }),
 

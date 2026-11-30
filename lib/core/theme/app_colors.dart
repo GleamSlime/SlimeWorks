@@ -539,23 +539,23 @@ class AppTerminalPalette {
 class AppReaderPaper {
   AppReaderPaper._();
 
-  /// 羊皮纸（默认）
-  static const Color parchment = Color(0xFFF6F0E7);
+  /// 羊皮纸
+  static const Color parchment = Color(0xFFF7F0DE);
 
   /// 雪纸
   static const Color snow = Color(0xFFFFFFFF);
 
   /// 淡薄荷
-  static const Color mint = Color(0xFFEAF4E8);
+  static const Color mint = Color(0xFFD3FFD7);
 
   /// 淡天蓝
-  static const Color sky = Color(0xFFEAF1F8);
+  static const Color sky = Color(0xFFC6E2FF);
 
   /// 石墨（深读档）
   static const Color graphite = Color(0xFF1F1F1F);
 
   /// 选择器铺的这一排，顺序即 UI 顺序
-  static const List<Color> presets = [parchment, snow, mint, sky, graphite];
+  static const List<Color> presets = [snow, parchment, mint, sky];
 
   /// 按纸张亮度选择正文前景色，保证深色纸也有足够对比度。
   static Color foregroundFor(Color paper) {
@@ -694,4 +694,3 @@ class AppAtmosphereColors {
     ),
   ];
 }
-

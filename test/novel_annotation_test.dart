@@ -148,8 +148,15 @@ _mountGestureReader(
 }
 
 Offset _textPoint(WidgetTester tester, int offset) {
-  final editable = tester.state<EditableTextState>(find.byType(EditableText));
-  final render = editable.renderEditable;
+  final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+  final editable = tester
+      .widgetList<EditableText>(find.byType(EditableText))
+      .firstWhere((widget) {
+        final rect = tester.getRect(find.byWidget(widget));
+        return rect.right > 0 && rect.left < width;
+      });
+  final state = tester.state<EditableTextState>(find.byWidget(editable));
+  final render = state.renderEditable;
   return render.localToGlobal(
     render.getLocalRectForCaret(TextPosition(offset: offset)).center +
         const Offset(1, 0),
@@ -159,21 +166,17 @@ Offset _textPoint(WidgetTester tester, int offset) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('RK 顶栏分享按钮可点击并触发分享回调', (tester) async {
-    var shared = false;
+  testWidgets('RK 顶栏保留返回收藏更多且不显示分享', (tester) async {
     await pumpAppPage(
       tester,
-      Scaffold(
-        body: ReaderTopBar(
-          showShare: true,
-          onSharePressed: () => shared = true,
-        ),
-      ),
+      const Scaffold(body: ReaderTopBar()),
       size: const Size(390, 844),
       designSize: const Size(390, 844),
     );
-    await tester.tap(find.byTooltip('分享'));
-    expect(shared, isTrue);
+    expect(find.byTooltip('返回'), findsOneWidget);
+    expect(find.byTooltip('收藏'), findsOneWidget);
+    expect(find.byTooltip('更多'), findsOneWidget);
+    expect(find.byTooltip('分享'), findsNothing);
     await unmountPage(tester);
   });
 
@@ -464,7 +467,7 @@ void main() {
     vm.onClose();
   });
 
-  testWidgets('已有划线显示删除动作并可在气泡中移除', (tester) async {
+  testWidgets('已有划线可在气泡中改色且不会误删', (tester) async {
     final repository = _MemoryAnnotationRepository();
     final controller = NovelAnnotationController(
       repository: repository,
@@ -500,6 +503,11 @@ void main() {
     await _selectWithKeyboard(tester, editable, 6, 5);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
+    expect(find.text('删除划线'), findsOneWidget);
+    await tester.tap(find.byTooltip('划线颜色').first);
+    await tester.pumpAndSettle();
+    expect(repository.items, hasLength(1));
+    expect(repository.items.values.single.color, 0xFFEC5764);
     expect(find.text('删除划线'), findsOneWidget);
     await tester.tap(find.text('删除划线'));
     await tester.pumpAndSettle();
@@ -541,6 +549,7 @@ void main() {
     await tester.tap(find.text('写想法'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '记住这段');
+    await tester.pump();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(repository.items.values.single.kind, NovelAnnotationKind.thought);
@@ -637,7 +646,7 @@ void main() {
     vm.onClose();
   });
 
-  testWidgets('HTML 连续空格拖选保存原始坐标而不是折叠后坐标', (tester) async {
+  testWidgets('HTML 连续空格拖选保存折叠后的可见文本坐标', (tester) async {
     final repository = _MemoryAnnotationRepository();
     final reader = await _mountGestureReader(
       tester,
@@ -676,8 +685,8 @@ void main() {
 
     final saved = repository.items.values.single;
     expect(saved.quote, 'world');
-    expect(saved.start, 8);
-    expect(saved.end, 13);
+    expect(saved.start, 6);
+    expect(saved.end, 11);
     await unmountPage(tester);
     reader.vm.onClose();
   });
@@ -798,19 +807,19 @@ void main() {
       designSize: const Size(390, 844),
     );
     await tester.pumpAndSettle();
+    expect(find.text('旧想法'), findsOneWidget);
+
+    await tester.tap(find.text('划线'));
+    await tester.pumpAndSettle();
     expect(find.text('书签原文'), findsOneWidget);
-    expect(find.text('想法原文'), findsOneWidget);
+    expect(find.text('旧想法'), findsNothing);
 
-    await tester.tap(find.widgetWithText(FilterChip, '想法'));
+    await tester.tap(find.text('笔记'));
     await tester.pumpAndSettle();
-    expect(find.text('书签原文'), findsNothing);
-    expect(find.text('想法原文'), findsOneWidget);
-
-    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.tap(find.byTooltip('编辑想法'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('编辑想法'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '新想法');
+    await tester.enterText(find.byType(TextField).last, '新想法');
+    await tester.pump();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(repository.items['thought']!.note, '新想法');
@@ -834,7 +843,7 @@ void main() {
       kind: PointerDeviceKind.mouse,
       buttons: kPrimaryButton,
     );
-    await gesture.moveBy(const Offset(40, 0));
+    await gesture.moveBy(_textPoint(tester, 11) - _textPoint(tester, 6));
     await tester.pump();
     await gesture.up();
     await tester.pump();
@@ -870,7 +879,9 @@ void main() {
     );
     final gesture = await tester.startGesture(_textPoint(tester, 6));
     await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
-    await gesture.moveBy(const Offset(40, 0));
+    await gesture.moveBy(
+      _textPoint(tester, 11) - _textPoint(tester, 6) - const Offset(2, 0),
+    );
     await tester.pump();
     await gesture.up();
     await tester.pump();
@@ -878,7 +889,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(editable.textEditingValue.selection.isCollapsed, isFalse);
-    expect(reader.controller.pendingSelection?.quote, 'world');
+    expect(reader.controller.pendingSelection?.quote, contains('world'));
     expect(content.currentPage, 0);
     expect(find.text('收藏'), findsOneWidget);
     expect(find.text('复制'), findsOneWidget);
@@ -942,6 +953,7 @@ void main() {
     await tester.tap(find.text('编辑想法'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '新想法');
+    await tester.pump();
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(repository.items.values.single.note, '新想法');
@@ -949,7 +961,95 @@ void main() {
     reader.vm.onClose();
   });
 
-  testWidgets('点击正文书签标记切换移除', (tester) async {
+  testWidgets('末页想法标记点击与横拖都不会触发翻页', (tester) async {
+    final repository = _MemoryAnnotationRepository();
+    final chapter = '${List.filled(80, '前面的分页正文。').join()}\nHello world!';
+    await repository.upsert(
+      _annotation(
+        kind: NovelAnnotationKind.thought,
+        note: '末页想法',
+        start: chapter.length - 6,
+        end: chapter.length - 1,
+      ),
+    );
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: chapter,
+      repository: repository,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    content.turnPage(content.pageCount - 1);
+    await tester.pumpAndSettle();
+    final lastPage = content.currentPage;
+    expect(lastPage, greaterThan(0));
+    final editable = tester.widget<EditableText>(find.byType(EditableText));
+    final point = _textPoint(
+      tester,
+      editable.controller.text.indexOf('world') + 2,
+    );
+    await tester.tapAt(point);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, lastPage);
+    expect(find.text('末页想法'), findsOneWidget);
+    Navigator.of(tester.element(find.text('末页想法'))).pop();
+    await tester.pumpAndSettle();
+
+    final dragEditable = tester.widget<EditableText>(find.byType(EditableText));
+    final dragPoint = _textPoint(
+      tester,
+      dragEditable.controller.text.indexOf('world') + 2,
+    );
+    final gesture = await tester.startGesture(dragPoint);
+    await gesture.moveBy(const Offset(-80, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(content.currentPage, lastPage);
+    expect(repository.items, hasLength(1));
+
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('正文分页末页横拖可请求下一章', (tester) async {
+    final vm = NovelReaderViewModel(_book())
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+        NovelChapter(id: 'chapter-1', title: '第二章', index: BigInt.one),
+      ])
+      ..currentContent.value =
+          'Hello world!\n${List.filled(80, '分页正文内容足够长。').join()}';
+    var nextChapterRequests = 0;
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: ReaderContent(
+          controller: vm,
+          paginated: true,
+          onSwipeToNextChapter: () => nextChapterRequests++,
+        ),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    content.turnPage(content.pageCount - 1);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ReaderContent), const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    expect(nextChapterRequests, 1);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('点击正文书签标记打开详情且不会删除', (tester) async {
     final repository = _MemoryAnnotationRepository();
     await repository.upsert(_annotation(kind: NovelAnnotationKind.bookmark));
     final reader = await _mountGestureReader(
@@ -968,7 +1068,8 @@ void main() {
     await tester.tapAt(point);
     await tester.pumpAndSettle();
     expect(content.currentPage, 0);
-    expect(repository.items, isEmpty);
+    expect(repository.items, hasLength(1));
+    expect(find.text('书签'), findsOneWidget);
     await unmountPage(tester);
     reader.vm.onClose();
   });

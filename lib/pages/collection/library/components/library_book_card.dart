@@ -69,8 +69,8 @@ Future<void> openLibraryNovel(
         .whenComplete(viewModel.refreshRemoteNovels);
     return;
   }
-  unawaited(NovelReaderRoute($extra: metadata).push<void>(context));
-  unawaited(viewModel.loadNovels());
+  await NovelReaderRoute($extra: metadata).push<void>(context);
+  await viewModel.loadNovels();
 }
 
 class LibraryBookCard extends StatefulWidget {

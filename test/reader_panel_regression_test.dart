@@ -1,0 +1,242 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/services/novel_annotation.dart';
+import 'package:slime_works/core/services/novel_annotation_repository.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
+import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_works/view_models/novel_annotation_controller.dart';
+import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
+
+import 'helpers/page_golden.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('HTML 选区使用折叠空白后的坐标并裁剪首尾空白', () {
+    const html = '<p>Hello   world</p>';
+    final mapped = readerHtmlRangeOffsets(
+      const SelectedContentRange(startOffset: 0, endOffset: 11),
+      html,
+    )!;
+    expect(mapped.quote, 'Hello world');
+    expect(mapped.start, 0);
+    expect(mapped.end, 11);
+    final annotation = NovelAnnotation(
+      id: 'a',
+      novelId: 'n',
+      chapterId: 'c',
+      chapterIndex: 0,
+      start: 6,
+      end: 11,
+      quote: 'world',
+      kind: NovelAnnotationKind.highlight,
+      color: 0xFF478CF0,
+      note: null,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    final applied = applyReaderAnnotationsToHtml(
+      html,
+      readerHtmlSourceAnnotations(
+        html: html,
+        annotations: [annotation],
+        visibleBaseOffset: 0,
+      ),
+    );
+    expect(applied, contains('data-reader-annotation="a"'));
+    expect(applied, contains('>world</span>'));
+    const firstPage = '<p>Hello</p>';
+    const secondPage = '<p>Hello   world</p>';
+    final pageApplied = applyReaderAnnotationsToHtml(
+      secondPage,
+      readerHtmlSourceAnnotations(
+        html: '$firstPage$secondPage',
+        annotations: [annotation.copyWith(start: 11, end: 16)],
+        visibleBaseOffset: 5,
+      ),
+    );
+    expect(pageApplied, contains('>world</span>'));
+  });
+
+  test('HTML 选区忽略标签与脚本并保留换行', () {
+    const html = '<p>a<br><b>b</b></p><script>ignored()</script>';
+    final mapped = readerHtmlRangeOffsets(
+      const SelectedContentRange(startOffset: 0, endOffset: 3),
+      html,
+    )!;
+    expect(mapped.quote, 'a\nb');
+    final map = ReaderHtmlTextMap.fromHtml(html);
+    expect(map.text.substring(mapped.start, mapped.end), 'a\nb');
+    expect(map.sourceOffset(1), 1);
+    expect(map.sourceOffset(3), 3);
+    expect(
+      readerHtmlRangeOffsets(
+        const SelectedContentRange(startOffset: 0, endOffset: 1),
+        '   ',
+      ),
+      isNull,
+    );
+  });
+
+  testWidgets('目录防抖搜索正文并可定位重复结果', (tester) async {
+    final vm =
+        NovelReaderViewModel(
+            NovelMetadata(
+              id: 'panel-search',
+              title: '测试书',
+              filePath: '/mock/panel.txt',
+              format: NovelFormat.txt,
+              fileSize: BigInt.one,
+              modifiedAt: 0,
+              addedAt: 0,
+              progress: 0,
+              isFavorite: false,
+              tags: const [],
+            ),
+          )
+          ..chapters.addAll(
+            List.generate(
+              20,
+              (i) => NovelChapter(
+                id: 'c$i',
+                title: '第$i章 ${List.filled(20, '长标题').join()}',
+                index: BigInt.from(i),
+              ),
+            ),
+          );
+    final annotations = NovelAnnotationController(
+      repository: const LocalNovelAnnotationRepository(),
+      novelId: 'panel-search',
+    );
+    final queries = <String>[];
+    vm.currentChapterIndex.value = 19;
+    ReaderSearchResult? selected;
+    await pumpAppPage(
+      tester,
+      ReaderCatalogPanel.local(
+        controller: vm,
+        annotationController: annotations,
+        chapterTitle: (index) => vm.chapters[index].title,
+        onAnnotationJump: (_) async {},
+        onSearch: (keyword) async {
+          queries.add(keyword);
+          return [
+            ReaderSearchResult(
+              chapterIndex: 1,
+              chapterTitle: '第一章',
+              snippet: '同一片段',
+              position: 0,
+            ),
+            ReaderSearchResult(
+              chapterIndex: 1,
+              chapterTitle: '第一章',
+              snippet: '同一片段',
+              resultIndex: 1,
+            ),
+          ];
+        },
+        onSearchSelected: (result) => selected = result,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-catalog-chapter-19')),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField), '重复');
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(queries, isEmpty);
+    await tester.pump(const Duration(milliseconds: 501));
+    await tester.pumpAndSettle();
+    expect(queries, ['重复']);
+    expect(
+      find.byKey(const ValueKey('reader-catalog-result-1')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-catalog-result-1')));
+    expect(selected?.resultIndex, 1);
+    expect(annotations.count, 0);
+  });
+
+  testWidgets('远程更多面板支持 Base64 封面', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReaderMorePanel(
+            title: '测试书',
+            coverPath:
+                'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            coverFromFile: false,
+            actions: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final image = tester.widget<Image>(find.byType(Image));
+    expect(image.image, isA<MemoryImage>());
+  });
+
+  testWidgets('面板内直接切换目录笔记设置且返回键先关闭', (tester) async {
+    final key = GlobalKey<ReaderPanelHostState>();
+    var settings = 0;
+    var notes = 0;
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderPanelHost(
+              panelKey: key,
+              paperColor: AppReaderPaper.parchment,
+              builders: {
+                ReaderPanelKind.catalog: (_) => const Text('目录面板'),
+                ReaderPanelKind.notes: (_) => Text('笔记面板 $notes'),
+                ReaderPanelKind.settings: (_) => Text('设置面板 $settings'),
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderPanelHost), findsOneWidget);
+    expect(key.currentState, isNotNull);
+    Finder bottomItem(String label) => find.descendant(
+      of: find.byType(ReaderBottomBar),
+      matching: find.text(label),
+    );
+
+    key.currentState!.open(ReaderPanelKind.catalog);
+    await tester.pump();
+    await tester.tap(bottomItem('笔记'));
+    await tester.pump();
+    expect(find.text('笔记面板 0'), findsOneWidget);
+    expect(find.text('目录面板'), findsNothing);
+    expect(
+      find.ancestor(of: find.text('笔记面板 0'), matching: find.byType(SafeArea)),
+      findsWidgets,
+    );
+    await tester.tap(bottomItem('设置'));
+    await tester.pump();
+    expect(find.text('设置面板 0'), findsOneWidget);
+    await tester.tap(bottomItem('设置'));
+    await tester.pump();
+    expect(key.currentState!.isOpen, isFalse);
+    key.currentState!.open(ReaderPanelKind.catalog);
+    await tester.pump();
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(key.currentState!.isOpen, isFalse);
+    expect(find.text('设置面板 0'), findsNothing);
+  });
+}

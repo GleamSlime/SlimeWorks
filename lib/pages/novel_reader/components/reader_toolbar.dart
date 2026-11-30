@@ -245,7 +245,7 @@ class ReaderToolbar extends StatelessWidget {
               IconButton(
                 icon: DrawIcon(StrokeIcons.search),
                 tooltip: '搜索',
-                onPressed: controller.showSearchDialog,
+                onPressed: controller.openSearchResultsList,
               ),
               if (annotationController != null)
                 Obx(
@@ -389,7 +389,7 @@ class ReaderToolbar extends StatelessWidget {
             IconButton(
               icon: DrawIcon(StrokeIcons.search),
               tooltip: '搜索',
-              onPressed: controller.showSearchDialog,
+              onPressed: controller.openSearchResultsList,
               iconSize: scaleW(20),
             ),
             if (annotationController != null)

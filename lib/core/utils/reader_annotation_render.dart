@@ -155,6 +155,46 @@ class ReaderHtmlTextMap {
       _sourceOffsets[renderedOffset.clamp(0, _sourceOffsets.length - 1)];
 }
 
+({int start, int end, String quote})? readerHtmlRangeOffsets(
+  SelectedContentRange range,
+  String html,
+) {
+  if (range.startOffset < 0 || range.endOffset <= range.startOffset) {
+    return null;
+  }
+  final map = ReaderHtmlTextMap.fromHtml(html);
+  final renderedStart = range.startOffset.clamp(0, map.text.length);
+  final renderedEnd = range.endOffset.clamp(0, map.text.length);
+  if (renderedEnd <= renderedStart) return null;
+  final quote = map.text.substring(renderedStart, renderedEnd);
+  final leading = quote.length - quote.trimLeft().length;
+  final trailing = quote.length - quote.trimRight().length;
+  if (quote.trim().isEmpty) return null;
+  return (
+    start: renderedStart + leading,
+    end: renderedEnd - trailing,
+    quote: quote.trim(),
+  );
+}
+
+// 返回当前页 HTML 节点坐标，避免跨页时混用全文可见偏移与节点偏移。
+List<NovelAnnotation> readerHtmlSourceAnnotations({
+  required String html,
+  required List<NovelAnnotation> annotations,
+  required int visibleBaseOffset,
+}) {
+  final map = ReaderHtmlTextMap.fromHtml(html);
+  final sourceBase = map.sourceOffset(visibleBaseOffset);
+  return annotations
+      .map(
+        (annotation) => annotation.copyWith(
+          start: map.sourceOffset(annotation.start) - sourceBase,
+          end: map.sourceOffset(annotation.end) - sourceBase,
+        ),
+      )
+      .toList();
+}
+
 String applyReaderAnnotationsToHtml(
   String html,
   List<NovelAnnotation> annotations,
@@ -404,15 +444,31 @@ class _ReaderAnnotatedSelectableTextState
   }
 
   void _handlePointerDown(PointerDownEvent event) {
+    RenderEditable? editable;
+    void findEditable(RenderObject render) {
+      if (render is RenderEditable) {
+        editable = render;
+        return;
+      }
+      render.visitChildren(findEditable);
+    }
+
     final render = _textKey.currentContext?.findRenderObject();
-    if (render is! RenderEditable) return;
-    final offset = render.getPositionForPoint(event.position).offset;
-    final onAnnotation = widget.annotations.any(
-      (annotation) =>
-          annotation.end > annotation.start &&
-          offset >= annotation.start &&
-          offset < annotation.end,
-    );
+    if (render != null) findEditable(render);
+    final target = editable;
+    if (target == null) return;
+    final point = target.globalToLocal(event.position);
+    final onAnnotation = widget.annotations.any((annotation) {
+      if (annotation.end <= annotation.start) return false;
+      return target
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: annotation.start,
+              extentOffset: annotation.end,
+            ),
+          )
+          .any((box) => box.toRect().inflate(2).contains(point));
+    });
     if (onAnnotation) {
       ReaderAnnotationPointerNotification(event.pointer).dispatch(context);
     }

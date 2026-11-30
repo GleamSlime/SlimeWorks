@@ -74,7 +74,8 @@ class _ReaderAnnotationSelectionBubbleState
     if (annotation == null || !mounted) return;
     if (widget.ownsAnnotation?.call(annotation) == false) return;
     widget.controller.annotationActivation.value = null;
-    if (annotation.kind == NovelAnnotationKind.thought) {
+    if (annotation.kind == NovelAnnotationKind.thought ||
+        annotation.kind == NovelAnnotationKind.bookmark) {
       unawaited(
         showReaderAnnotationDetail(
           context,
@@ -84,10 +85,7 @@ class _ReaderAnnotationSelectionBubbleState
       );
       return;
     }
-    if (annotation.kind == NovelAnnotationKind.bookmark) {
-      unawaited(_perform(() => widget.controller.delete(annotation.id)));
-      return;
-    }
+    _selectedColor = annotation.color;
     widget.controller.setSelection(
       ReaderAnnotationSelection(
         chapterIndex: annotation.chapterIndex,
@@ -234,9 +232,24 @@ class _ReaderAnnotationSelectionBubbleState
           anchors: _anchors!,
           selectedColor: _selectedColor,
           hasHighlight: existing != null,
-          onColorChanged: (color) {
+          onColorChanged: (color) async {
             _selectedColor = color;
             _entry?.markNeedsBuild();
+            final selection = widget.controller.pendingSelection;
+            final existing = _existingHighlight();
+            if (existing == null || selection == null) return;
+            try {
+              await widget.controller.updateColor(
+                annotationId: existing.id,
+                color: color,
+              );
+            } catch (error) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
+              }
+            }
           },
           onBookmark: _toggleBookmark,
           onCopy: _copy,
@@ -307,18 +320,17 @@ class _ReaderAnnotationSelectionBubbleState
     final selection = widget.controller.pendingSelection;
     if (selection == null) return;
     _hideBubble();
-    final result = await showDialog<_ThoughtResult>(
-      context: context,
-      builder: (_) => const _ThoughtDialog(),
+    final saved = await showReaderThoughtComposer(
+      context,
+      quote: selection.quote,
+      color: _selectedColor,
+      onSave: (note, color) {
+        widget.controller.setSelection(selection);
+        return widget.controller.createThought(color: color, note: note);
+      },
     );
-    if (result == null || !mounted) return;
-    widget.controller.setSelection(selection);
-    await _perform(
-      () => widget.controller.createThought(
-        color: result.color,
-        note: result.note,
-      ),
-    );
+    if (saved == null || !mounted) return;
+    _clearNativeSelection();
   }
 
   Future<void> _perform(Future<Object?> Function() action) async {
@@ -644,88 +656,4 @@ class _BubbleArrowPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _BubbleArrowPainter oldDelegate) =>
       oldDelegate.up != up;
-}
-
-class _ThoughtResult {
-  final int color;
-  final String note;
-
-  const _ThoughtResult(this.color, this.note);
-}
-
-class _ThoughtDialog extends StatefulWidget {
-  const _ThoughtDialog();
-
-  @override
-  State<_ThoughtDialog> createState() => _ThoughtDialogState();
-}
-
-class _ThoughtDialogState extends State<_ThoughtDialog> {
-  final TextEditingController _note = TextEditingController();
-  int _color = _bubbleColors.first.toARGB32();
-
-  @override
-  void dispose() {
-    _note.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('写想法'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: _note,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            hintText: '记录选中文字的想法',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final color in _bubbleColors)
-              GestureDetector(
-                onTap: () => setState(() => _color = color.toARGB32()),
-                child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: _color == color.toARGB32()
-                          ? Theme.of(context).colorScheme.primary
-                          : Colors.transparent,
-                      width: 2,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        onPressed: () {
-          final note = _note.text.trim();
-          if (note.isEmpty) return;
-          Navigator.of(context).pop(_ThoughtResult(_color, note));
-        },
-        child: const Text('保存'),
-      ),
-    ],
-  );
 }
