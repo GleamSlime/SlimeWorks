@@ -194,8 +194,8 @@ pub(crate) async fn sample_novel_for_detection_impl(
         .and_then(|value| value.to_str())
         .ok_or_else(|| "无法识别书籍格式".to_string())?
         .to_ascii_lowercase();
-    if !matches!(ext.as_str(), "txt" | "epub") {
-        return Err("仅支持 TXT 和 EPUB 书籍".to_string());
+    if !matches!(ext.as_str(), "txt" | "epub" | "docx" | "pdf") {
+        return Err("仅支持 TXT / EPUB / DOCX / PDF 书籍".to_string());
     }
 
     let max_sample_chars = max_sample_chars.clamp(400, 2400);
@@ -217,6 +217,9 @@ pub(crate) async fn sample_novel_for_detection_impl(
             .get(chapter_index)
             .ok_or_else(|| format!("章节 {} 不存在", chapter_index))?;
         let chapter_text = match chapter.content.as_deref() {
+            // docx / pdf 的正文是内联图片的 HTML，直接塞给模型既浪费上下文，
+            // 又会把 base64 当成"正文"，所以先剥成纯文本再取摘录。
+            Some(text) if matches!(ext.as_str(), "docx" | "pdf") => html_to_plain_text(text),
             Some(text) => text.to_string(),
             None if ext == "epub" => {
                 let html = crate::parser::EpubParser::get_chapter_raw_html(path, chapter.index)

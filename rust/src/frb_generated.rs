@@ -16465,6 +16465,8 @@ impl SseDecode for crate::api::novel_reader::NovelFormat {
         return match inner {
             0 => crate::api::novel_reader::NovelFormat::Txt,
             1 => crate::api::novel_reader::NovelFormat::Epub,
+            2 => crate::api::novel_reader::NovelFormat::Docx,
+            3 => crate::api::novel_reader::NovelFormat::Pdf,
             _ => unreachable!("Invalid variant for NovelFormat: {}", inner),
         };
     }
@@ -19249,6 +19251,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::novel_reader::NovelFormat {
         match self {
             Self::Txt => 0.into_dart(),
             Self::Epub => 1.into_dart(),
+            Self::Docx => 2.into_dart(),
+            Self::Pdf => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -20624,6 +20628,8 @@ impl SseEncode for crate::api::novel_reader::NovelFormat {
             match self {
                 crate::api::novel_reader::NovelFormat::Txt => 0,
                 crate::api::novel_reader::NovelFormat::Epub => 1,
+                crate::api::novel_reader::NovelFormat::Docx => 2,
+                crate::api::novel_reader::NovelFormat::Pdf => 3,
                 _ => {
                     unimplemented!("");
                 }

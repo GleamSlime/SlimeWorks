@@ -435,7 +435,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       if (Platform.isIOS || Platform.isAndroid) {
         final picked = await FilePicker.platform.pickFiles(
           type: FileType.custom,
-          allowedExtensions: ['txt', 'epub'],
+          allowedExtensions: kNovelSupportedExtensions,
           allowMultiple: true,
         );
         if (picked == null || picked.files.isEmpty) {
@@ -604,7 +604,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['txt', 'epub'],
+        allowedExtensions: kNovelSupportedExtensions,
         allowMultiple: true,
       );
       if (result == null || result.files.isEmpty) return;
@@ -1210,7 +1210,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         continue;
       }
       final lower = path.toLowerCase();
-      if (lower.endsWith('.txt') || lower.endsWith('.epub')) {
+      if (kNovelSupportedExtensions.any((e) => lower.endsWith('.$e'))) {
         supported.add(path);
       }
     }

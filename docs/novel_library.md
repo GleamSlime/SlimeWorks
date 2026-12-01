@@ -2,7 +2,7 @@
 
 ## 简介
 
-书库模块用于管理本地和远程节点上的电子书（TXT、EPUB），支持章节浏览、阅读进度记录、标签管理以及跨节点联合书库。核心解析与数据库逻辑由 Rust 的 `novel_reader` 模块实现。
+书库模块用于管理本地和远程节点上的电子书（TXT、EPUB、DOCX、PDF），支持章节浏览、阅读进度记录、标签管理以及跨节点联合书库。核心解析与数据库逻辑由 Rust 的 `novel_reader` 模块实现。
 
 ## 导入时的本地模型检测
 
@@ -89,6 +89,27 @@ Rust 与 Dart 两端同构，通过 JSON 在 FFI 边界传递。
 - 章节顺序遵循 spine 定义
 - 封面图从 `epub` 资源（`cover.jpg` 或 `metadata cover` 属性）中提取
 - Windows 特殊支持：`.epub` 目录（解压后的 epub 文件夹）
+
+### DOCX（`DocxParser`）
+
+- 直接读 zip 里的 `word/document.xml`，用手写线性标签扫描器解析，**不额外引入 XML 依赖**（保持 `slime_node` 无头包跨平台可编）
+- 分章优先用 Word 大纲：`<w:pStyle>` 命中标题样式或 `<w:outlineLvl>`，取书中最高一级作章标题；无样式时退回与 TXT 共用的标题正则
+- 正文渲染成阅读器可吃的 HTML：`<p>` 分段、`<w:br/>` → `<br/>`、`word/media/*` 按关系表内联成 `data:` 图片（仅位图/SVG，单图上限 12MB、整本图片额度 24MB，超额只留文字）
+- 修订痕迹里的 `<w:delText>`、域代码 `<w:instrText>` 不计入正文；元数据取 `docProps/core.xml` 的 `dc:title` / `dc:creator`，缺失时回退文件名
+- 与 TXT 同为**即时解析**：整本正文进 LRU 内容缓存，`get_chapter_content` 直接按章切片
+- 关键词打标签、正文存在性判断与 AI 检测抽样都会先剥掉 HTML 标签，避免 base64 图片撑爆样本或在短关键词上假命中
+
+### PDF（`PdfParser`）
+
+- 只处理**有文字层**的 PDF：`pdf-extract` 按页取文本，`lopdf` 读书签，两者都是纯 Rust
+- 段落重排按中文排版习惯：首行缩进（`　` 或两空格）视为段首，上一行写满行宽则视为被硬换行切断、与下一行接回同一段；跨页同理用「末行是否写满」判定
+- 清洗页码（`1` / `第 3 页` / `- 12 -`）与在过半页面首尾重复出现的短行（书名、站点水印）
+- 分章优先 PDF 书签（只取一级、页码需递增），无书签时退回标题正则；命中过少或占比过半都判为不可信，整本作为「全文」单章
+- 每页平均字符数低于阈值即认定为扫描版，直接报「需先 OCR 再导入」，不静默生成空书
+- 标题 metadata 一律取文件名：PDF 的 `/Title` 常是导出工具写死的绝对路径，不可信
+
+> CHM 暂不支持：没有成熟的纯 Rust LZX/ITS 读取实现，接 C 版 `chmlib` 会破坏 macOS/Windows/Linux 无头节点包。
+> 现有 CHM 书籍请用 Calibre 转成 EPUB 后导入，链路完全复用 EPUB 解析。
 
 ## 目录扫描（`DirectoryScanner`）
 
@@ -181,4 +202,6 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 | 本地扫描 | ✅ | ✅ | ✅（沙盒） | ✅ |
 | TXT 编码检测 | ✅ | ✅ | ✅ | ✅ |
 | EPUB 解析 | ✅ | ✅（含 .epub 目录） | ✅ | ✅ |
+| DOCX 解析 | ✅ | ✅ | ✅ | ✅ |
+| PDF 文字层解析 | ✅ | ✅ | ✅ | ✅ |
 | 远程节点访问 | ✅ | ✅ | ✅ | ✅ |

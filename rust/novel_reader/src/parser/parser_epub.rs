@@ -811,7 +811,7 @@ fn cache_put(epub_key: &str, resource: &str, url: String) {
 }
 
 /// 按 zip 条目名猜测图片 MIME。
-fn guess_image_mime(name_lower: &str) -> &'static str {
+pub(crate) fn guess_image_mime(name_lower: &str) -> &'static str {
     if name_lower.ends_with(".png") {
         "image/png"
     } else if name_lower.ends_with(".gif") {
@@ -1323,6 +1323,18 @@ mod tests {
         image_cache().lock().unwrap_or_else(|e| e.into_inner()).total_bytes
     }
 
+    /// 取单本书在缓存里占的字节：全局 total_bytes 会被并发跑的其它用例（别的书）
+    /// 影响，断言「拒存不该改动缓存」时只看自己这本才是可重复的判据。
+    fn cache_book_bytes(epub_key: &str) -> usize {
+        image_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .books
+            .get(epub_key)
+            .map(|queue| queue.iter().map(|(_, url)| url.len()).sum())
+            .unwrap_or(0)
+    }
+
     /// 取当前全局缓存键数量（真实状态，非 mock）
     fn cache_key_count() -> usize {
         image_cache().lock().unwrap_or_else(|e| e.into_inner()).books.len()
@@ -1571,11 +1583,15 @@ mod tests {
         assert!(cache_get(&keys[3], "img/a.png").is_none(), "未命中的书应先被逐出");
         assert!(cache_get(&keys[2], "img/a.png").is_some(), "刚命中的书不应被逐出");
 
-        // 单张超预算拒存：不得进缓存，也不得触发逐出影响其它条目
-        let before = cache_total_bytes();
+        // 单张超预算拒存：不得进缓存，也不得触发逐出影响本书其它条目
+        let before = cache_book_bytes("/global/book5.epub#1");
         cache_put("/global/book5.epub#1", "img/huge.png", "x".repeat(IMAGE_CACHE_BUDGET_BYTES + 1));
         assert!(cache_get("/global/book5.epub#1", "img/huge.png").is_none(), "单张超预算不得进缓存");
-        assert_eq!(cache_total_bytes(), before, "拒存超预算图不应改变总字节");
+        assert_eq!(
+            cache_book_bytes("/global/book5.epub#1"),
+            before,
+            "拒存超预算图不应改动本书缓存字节"
+        );
         assert!(cache_get(&keys[2], "img/a.png").is_some());
 
         // 已内嵌（已返回）的 data URL 是独立 String，后续逐出不得影响它

@@ -27,6 +27,24 @@ part 'novel_library_viewmodel_actions.dart';
 
 const Loggers _logger = Loggers(name: '书库');
 
+/// 书籍导入支持的扩展名（与 Rust NovelFormat::from_extension 保持一致）
+const List<String> kNovelSupportedExtensions = ['txt', 'epub', 'docx', 'pdf'];
+
+/// 远程格式字符串 → 枚举：节点回传的是 Rust `NovelFormat::as_str()`，
+/// 只认 epub/txt 会把 docx/pdf 静默标成 TXT，卡片徽标和后续分支都会错。
+NovelFormat _parseNovelFormat(Object? raw) {
+  switch (raw?.toString().toLowerCase()) {
+    case 'epub':
+      return NovelFormat.epub;
+    case 'docx':
+      return NovelFormat.docx;
+    case 'pdf':
+      return NovelFormat.pdf;
+    default:
+      return NovelFormat.txt;
+  }
+}
+
 /// 后台封面存在性检查的 isolate 入口（顶层函数）。
 /// ★ 闭包必须只捕获可发送的参数：捕获 VM 实例（哪怕只在 catch 里用 _logger）
 /// 会让 Isolate.run 报 object is unsendable。
@@ -1112,8 +1130,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     String syntheticId, [
     NodeEndpoint? node,
   ]) {
-    final formatRaw = (payload['format'] ?? 'txt').toString().toLowerCase();
-    final format = formatRaw == 'epub' ? NovelFormat.epub : NovelFormat.txt;
+    final format = _parseNovelFormat(payload['format']);
     final fileSize =
         BigInt.tryParse((payload['file_size'] ?? '0').toString()) ??
         BigInt.zero;
