@@ -52,6 +52,8 @@ NovelMetadata novel(
   List<String> tags = const [],
   int? customOrder,
   String? coverPath,
+  double progress = 0,
+  int? lastReadAt,
   NovelFormat format = NovelFormat.txt,
 }) {
   return NovelMetadata(
@@ -62,7 +64,8 @@ NovelMetadata novel(
     fileSize: BigInt.from(fileSize),
     modifiedAt: 0,
     addedAt: addedAt,
-    progress: 0,
+    progress: progress,
+    lastReadAt: lastReadAt,
     coverPath: coverPath,
     folderId: folderId,
     customOrder: customOrder,
@@ -876,6 +879,66 @@ void main() {
       expect(vm.searchQuery.value, isEmpty);
       expect(vm.isLibrarySearchActive.value, isFalse);
       expect(vm.selectedLibrarySearchId.value, isNull);
+    });
+  });
+
+  // ── 阅读历史 ───────────────────────────────────────────────────────────────
+
+  group('阅读历史', () {
+    test('只收录有最后阅读时间的书，本机+远程合并并按时间降序', () async {
+      await mountNodeAndRefresh(
+        novels: [
+          {
+            'id': 'r1',
+            'title': '远程旧书',
+            'last_read_at': '100',
+            'progress': 0.2,
+          },
+          {
+            'id': 'r2',
+            'title': '远程新书',
+            'last_read_at': '900',
+            'progress': 0.6,
+          },
+        ],
+      );
+      vm.novels.assignAll([
+        novel('l1', title: '没读过', progress: 0.4),
+        novel('l2', title: '本机中间', lastReadAt: 500, progress: 0.3),
+      ]);
+
+      final history = vm.readingHistory;
+      expect(history.map((n) => n.title).toList(), [
+        '远程新书',
+        '本机中间',
+        '远程旧书',
+      ]);
+      expect(history.every((n) => n.lastReadAt != null), isTrue);
+    });
+
+    test('数量上限裁剪到 readingHistoryLimit', () {
+      vm.novels.assignAll([
+        for (var i = 0; i < NovelLibraryViewModel.readingHistoryLimit + 5; i++)
+          novel('h$i', lastReadAt: 1000 + i),
+      ]);
+      expect(
+        vm.readingHistory.length,
+        NovelLibraryViewModel.readingHistoryLimit,
+      );
+      // 最新的排最前
+      expect(vm.readingHistory.first.id, 'h54');
+    });
+
+    test('兼容旧节点 RFC 文本时间戳（" UTC" 后缀）并归一为 epoch 秒', () async {
+      await mountNodeAndRefresh(
+        novels: [
+          {'id': 'legacy-ts', 'last_read_at': '2026-11-20 10:30:00 UTC'},
+        ],
+      );
+      final expected =
+          DateTime.utc(2026, 11, 20, 10, 30).millisecondsSinceEpoch ~/ 1000;
+      expect(vm.remoteNovels.single.lastReadAt, expected);
+      expect(vm.readingHistory.single.id, vm.remoteNovels.single.id);
     });
   });
 

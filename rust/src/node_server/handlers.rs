@@ -872,7 +872,9 @@ pub async fn dispatch_action(
                         "modified_at": n.modified_at.to_string(),
                         "added_at": n.added_at.to_string(),
                         "progress": n.progress,
-                        "last_read_at": n.last_read_at.map(|t| t.to_string()),
+                        // 与 FRB 本机口径一致：epoch 秒。早期直接 to_string()
+                        // 的 RFC 文本客户端解析不了，远程「上次阅读」永远为空。
+                        "last_read_at": n.last_read_at.map(|t| t.timestamp()),
                         "cover_path": n.cover_path,
                         "cover_base64": cover_base64,
                         "cover_ext": cover_ext,
@@ -2559,7 +2561,9 @@ pub fn build_novel_list_json(
                 "modified_at": n.modified_at.to_string(),
                 "added_at": n.added_at.to_string(),
                 "progress": n.progress,
-                "last_read_at": n.last_read_at.map(|t| t.to_string()),
+                // 与 FRB 本机口径一致：epoch 秒。早期直接 to_string()
+                // 的 RFC 文本客户端解析不了，远程「上次阅读」永远为空。
+                "last_read_at": n.last_read_at.map(|t| t.timestamp()),
                 "cover_path": n.cover_path,
                 "cover_base64": cover_base64,
                 "cover_ext": cover_ext,
@@ -2936,6 +2940,29 @@ mod dispatch_action_tests {
         // 字符串形式（不同客户端 JSON 习惯）
         assert!(!novels_with_cover(&json!({"with_cover": "false"})));
         assert!(novels_with_cover(&json!({"with_cover": "true"})));
+    }
+
+    #[test]
+    fn list_novels_exposes_last_read_at_as_epoch_seconds() {
+        // 客户端按 epoch 秒解析 last_read_at（与本机 FRB 口径一致）；
+        // 回 RFC 文本会导致远程书籍的「上次阅读」与阅读历史永久为空。
+        let dir = fresh_temp_dir("list_novels_last_read");
+        let mut novel = novel_with_cover(&dir);
+        let read_at = "2026-11-20T10:30:00Z"
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap();
+        novel.last_read_at = Some(read_at);
+        let folders = std::collections::HashMap::new();
+        let counts = std::collections::HashMap::new();
+
+        let json = build_novel_list_json(vec![novel], &folders, &counts, &json!({}));
+        assert_eq!(
+            json[0]["last_read_at"].as_i64(),
+            Some(read_at.timestamp()),
+            "last_read_at 必须是 epoch 秒: {}",
+            json[0]
+        );
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
