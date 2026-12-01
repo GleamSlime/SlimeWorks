@@ -2,7 +2,7 @@
 
 ## 简介
 
-音乐播放器模块用于管理和播放本地及远程节点上的音乐文件。支持播放列表管理、黑胶唱片动效、封面背景模糊（网易音乐风格）、CUE 文件解析、嵌入封面提取、均衡器、收藏、最近播放等功能。核心存储与扫描逻辑由 Rust 的 `music_player` 模块实现，节点功能支持移动端通过 HTTP 请求获取远程设备的音乐列表。
+音乐播放器模块用于管理和播放本地音乐文件。支持播放列表管理、黑胶唱片动效、封面背景模糊（网易音乐风格）、CUE 文件解析、嵌入封面提取、均衡器、收藏、最近播放等功能。核心存储与扫描逻辑由 Rust 的 `music_player` 模块实现。远程节点模式下 `/music` 入口隐藏（见 `kRemoteUnsupportedPathPrefixes`），节点侧虽保留 `music_*` action，客户端当前未接线。
 
 ## 文件位置
 
@@ -17,7 +17,6 @@
 | `lib/pages/music_player/components/player_controls.dart` | 播放控制按钮组（播放模式、上下曲、进度条） |
 | `lib/pages/music_player/components/eq_panel.dart` | 均衡器面板（10 段均衡器+预设管理） |
 | `lib/view_models/music_player_viewmodel.dart` | ViewModel（播放列表、播放状态、导入、搜索） |
-| `lib/view_models/music_player_vm_remote.dart` | 远程节点数据访问扩展 |
 | `lib/core/routes/routes/music_player_routes.dart` | GoRouter 路由定义（`/music`） |
 
 ### Rust 层
@@ -28,7 +27,7 @@
 | `rust/music_player/src/scanner.rs` | 音频文件扫描、CUE 文件解析、封面查找 |
 | `rust/music_player/src/api.rs` | CRUD API、封面缩略图生成、批量封面提取 |
 | `rust/src/api/music_player.rs` | FRB 绑定层（FFI 类型转换，i64 时间戳） |
-| `rust/src/node_server/handlers.rs` | 节点服务器 action 分发（18 个音乐播放器 action） |
+| `rust/src/node_server/handlers.rs` | 节点服务器 action 分发（20 个音乐播放器 action） |
 
 ## 数据模型
 
@@ -151,17 +150,16 @@
 
 ### 7. 节点功能（远程访问）
 
-移动端通过 `NodeSettingsService.callNodeAction` 访问远程节点的音乐数据：
+节点侧 `rust/src/node_server/handlers.rs` 目前暴露 20 个 `music_*` action，例如：
 
 | Action | 说明 |
 |--------|------|
-| `music_list_playlists` | 获取远程播放列表 |
-| `music_get_playlist_items` | 获取远程音乐列表 |
-| `music_import_folder` | 远程导入文件夹 |
-| `music_toggle_favorite` | 切换远程收藏 |
-| ... | 共 18 个 action |
+| `music_list_playlists` | 获取节点播放列表 |
+| `music_get_playlist_items` | 获取节点音乐列表 |
+| `music_import_folder` | 节点侧导入文件夹 |
+| `music_toggle_favorite` | 切换节点侧收藏 |
 
-远程播放列表 ID 以 `remote-music:` 前缀标识。
+但客户端目前**没有接线**这些 action：远程节点模式下 `/music` 已登记在 `kRemoteUnsupportedPathPrefixes` 中，侧栏与首页入口都会隐藏。恢复远程播放能力时，需要先补客户端调用链，再从该禁止清单移除。
 
 ### 8. 均衡器
 
@@ -214,8 +212,8 @@
 
 | 项目 | 状态 | 说明 |
 |------|------|------|
-| 实际音频播放 | 待实现 | 需接入 `just_audio` 或 `audioplayers` 库 |
-| 歌词显示 | 待实现 | LRC 文件解析 + 逐行高亮 |
-| 音频元数据解析 | 部分 | 当前仅从 CUE 和文件名提取，需 ffprobe 完整解析 |
-| 播放进度持久化 | 待实现 | 记忆上次播放位置 |
-| 均衡器实时调节 | 待实现 | 需实际音频播放器支持 |
+| 实际音频播放 | 已实现 | `media_kit`（mpv），播放器延迟到首次访问再创建 |
+| 歌词显示 | 部分 | 当前解析同名 `.cue` 的音轨行并支持翻译；独立 `.lrc` 文件尚未解析 |
+| 音频元数据解析 | 已实现 | Rust 侧 `lofty` 解析标签，CUE/文件名作兜底 |
+| 播放进度持久化 | 已实现 | `SharedPreferences` 键 `music_player_last_position_ms` |
+| 均衡器实时调节 | 已实现 | 通过 mpv `af` 属性下发 `equalizer` 滤镜（`applyEqBands`） |

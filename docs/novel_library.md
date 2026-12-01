@@ -22,14 +22,14 @@
 | 阅读器 | `lib/pages/novel_reader/novel_reader_page.dart` |
 | | `lib/pages/novel_reader/` (子组件) |
 | ViewModel | `lib/view_models/novel_library_viewmodel.dart` |
-| | `lib/view_models/novel_library_vm_novel.dart`（part） |
-| | `lib/view_models/novel_library_vm_actions.dart`（part） |
+| | `lib/view_models/novel_library_viewmodel_novel.dart`（part） |
+| | `lib/view_models/novel_library_viewmodel_actions.dart`（part） |
 | Rust 核心 | `rust/novel_reader/src/types.rs` |
 | | `rust/novel_reader/src/scanner.rs` |
 | | `rust/novel_reader/src/parser/parser_epub.rs` |
 | | `rust/novel_reader/src/parser/parser_txt.rs` |
 | | `rust/novel_reader/src/search.rs` |
-| | `rust/novel_reader/src/api.rs` |
+| | `rust/novel_reader/src/api/`（`mod.rs` / `api_metadata.rs` / `api_search.rs` / `api_annotations.rs`） |
 
 ## 数据模型
 
