@@ -260,13 +260,19 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     );
   }
 
-  /// 桌面分页正文留白：宽窗口收窄行宽，避免整屏一行读到眼酸。
+  /// 桌面分页正文的上下留白。
+  ///
+  /// 顶栏/底栏是覆盖层不占布局，但排版必须预留它们和窗口安全区，否则首行
+  /// 贴着窗口上沿、末行压住进度条。左右留白不在这里算：章节列表打开时可读区
+  /// 并不等于整窗宽度，交给 ReaderContent 按真实约束居中。
   EdgeInsets _desktopReaderContentPadding(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final horizontal = width > 820 + AppTheme.metrics.kSpace48 * 2
-        ? (width - 820) / 2
-        : AppTheme.metrics.kSpace48;
-    return EdgeInsets.fromLTRB(horizontal, scaleW(60), horizontal, scaleW(112));
+    final insets = MediaQuery.paddingOf(context);
+    return EdgeInsets.fromLTRB(
+      AppTheme.metrics.kSpace48,
+      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
+      AppTheme.metrics.kSpace48,
+      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
+    );
   }
 
   static const Duration _kOverlayAnim = Duration(milliseconds: 300);
