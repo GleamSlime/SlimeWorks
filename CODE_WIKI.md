@@ -1,6 +1,6 @@
 # SlimeWorks（史莱姆工坊）— Code Wiki
 
-> **版本**: v1.0.0+17 | **状态**: 开发中 | **平台**: Windows / macOS / Linux / iOS / Android
+> **版本**: v1.0.0+31 | **状态**: 开发中 | **平台**: Windows / macOS / Linux / iOS / Android
 
 ---
 
@@ -1942,18 +1942,5 @@ FFI 面以 **JSON 文本进（入参 `xxxJson`）/ JSON 文本出**为主，由 
 
 ---
 
-> 本文档由代码分析自动生成，最后更新时间：2026年5月
+> 本文档由代码分析自动生成（最后生成：2026年5月；版本号于 2026-12-01 校正）。
 
----
-
-## 附录：README.AI.md 规则与实际项目差异说明
-
-`README.AI.md` 中列出的部分 Flutter 规则为通用模板，与项目实际实现存在差异，开发时以实际项目为准：
-
-| README.AI.md 规则 | 实际项目实现 | 说明 |
-| ------------------- | ------------- | ------ |
-| 使用 ConsumerWidget + Riverpod | 使用 GetX（GetxController + Obx） | 项目统一使用 GetX 做状态管理 |
-| 或 BlocBuilder + flutter_bloc | 未使用 | 项目不使用 Bloc |
-| 使用 Either\<Failure, Success\> 模式 | 使用 Result 类型 / try-catch | Rust FFI 层返回 Result，Dart 侧用 try-catch 处理 |
-| 使用 AsyncValue 处理异步状态 | 使用 BasePageState 的 PageInitState | 项目自建页面初始化状态管理 |
-| 使用 SelectableText.rich 显示错误 | 使用 SnackBar + buildErrorPage | 项目使用 BasePage 内置错误展示 |

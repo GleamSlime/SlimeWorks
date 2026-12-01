@@ -3,8 +3,9 @@ version: beta
 name: SlimeWorks Design System
 description: 柔彩氛围底 + 玻璃层 + 渐变强调的界面语言（v2）。取色只走 AppSemantic + AppAtmosphere，尺寸只走 AppTheme.metrics 的 scaleW/scaleS 两族，动效只走 AppMotion；本文是这三者的唯一口径来源，试验田是已验收的电量统计页。
 colors:
-  # ── 已确认：值取自 `app_colors.dart`（`AppBrand`/`AppSurfaces`），角色装配见
-  # `app_semantics.dart` 的明暗两套；材质层（渐变/玻璃/涨跌）见 `app_atmosphere.dart` ──
+  # ⚠️ 调色板为 v2 存档：ink / canvas / surface / text-* / border / glass-* / atmosphere-*
+  # 已与当前代码分叉（例如画布现为 #F4F6F9 / #0F1117）。现值唯一口径：
+  # `app_colors.dart`（AppBrand/AppSurfaces）、`app_semantics.dart`、`app_atmosphere.dart`。
   ink: "#261A3A"
   ink-dark: "#F1EEFA"
   accent: "#2F65DE"

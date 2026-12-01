@@ -74,7 +74,7 @@ Capture Proxy 是一个支持 MITM（中间人）拦截的 HTTP/HTTPS 代理服�
   - 支持MITM拦截模式
   - 处理普通HTTP请求
 
-#### `system_proxy2.rs` - 系统代理
+#### `system_proxy.rs` - 系统代理
 
 - **职责**：设置和清除系统代理配置
 - **功能**：
@@ -182,7 +182,7 @@ lib.rs
 ├── cert.rs (依赖: rcgen, rustls)
 ├── mitm.rs (依赖: capture.rs)
 ├── server.rs (依赖: cert.rs, mitm.rs)
-└── system_proxy2.rs (独立)
+└── system_proxy.rs (独立)
 ```
 
 ## 注意事项

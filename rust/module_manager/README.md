@@ -334,7 +334,7 @@ for (final entry in allModules.entries) {
 
 ## 迁移指南
 
-如果你正在使用旧的 `module_api.rs`，请迁移到新的 API：
+`module_api.rs` 已拆分为 `src/api.rs`；旧的 Flutter 调用点按下面示例迁移：
 
 ```dart
 // 旧 API (已废弃)
