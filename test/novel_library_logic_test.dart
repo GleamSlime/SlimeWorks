@@ -882,6 +882,51 @@ void main() {
     });
   });
 
+  group('书库全文搜索模式', () {
+    setUp(() {
+      vm.novels.assignAll([
+        novel('a', title: '星海'),
+        novel('b', title: '银河'),
+      ]);
+    });
+
+    test('切到全文后按内容结果展示，输入新关键词保留模式但清空旧结果', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('银河');
+      vm.setLibrarySearchContentMode(true);
+      expect(vm.searchByContent.value, isTrue);
+      expect(vm.librarySearchResults, isEmpty);
+
+      vm.contentSearchResults.assignAll([novel('b', title: '银河')]);
+      expect(vm.librarySearchResults.map((n) => n.id), ['b']);
+
+      vm.setLibrarySearchQuery('星海');
+      expect(vm.searchByContent.value, isTrue, reason: '输入不应踢回书名模式');
+      expect(vm.contentSearchResults, isEmpty, reason: '旧扫描结果必须失效');
+      expect(vm.librarySearchResults, isEmpty);
+    });
+
+    test('切回书名模式立即按标题过滤并清空全文结果', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('星海');
+      vm.setLibrarySearchContentMode(true);
+      vm.contentSearchResults.assignAll([novel('b', title: '银河')]);
+      expect(vm.librarySearchResults.map((n) => n.id), ['b']);
+
+      vm.setLibrarySearchContentMode(false);
+      expect(vm.searchByContent.value, isFalse);
+      expect(vm.contentSearchResults, isEmpty);
+      expect(vm.librarySearchResults.map((n) => n.id), ['a']);
+    });
+
+    test('关闭搜索会退出全文模式', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchContentMode(true);
+      vm.closeLibrarySearch();
+      expect(vm.searchByContent.value, isFalse);
+    });
+  });
+
   // ── 阅读历史 ───────────────────────────────────────────────────────────────
 
   group('阅读历史', () {
