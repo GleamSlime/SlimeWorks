@@ -121,9 +121,9 @@ _logger.error('失败', error: e, stackTrace: st);
 ```
 
 ```rust
-// Rust
-use log::{info, warn, error};
-info!("操作完成: {}", detail);
+// Rust（slime_logger 提供的宏）
+use slime_logger::{sw_info, sw_warn, sw_error};
+sw_info!("操作完成: {}", detail);
 ```
 
 ---

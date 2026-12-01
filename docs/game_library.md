@@ -27,7 +27,7 @@ lib/
     stats/         - 统计页
     models/        - 数据模型（GameItem、PlaySession 等）
   core/services/
-    game_library_service.dart        - 业务逻辑（SharedPreferences 持久化）
+    game_library_service.dart        - 业务逻辑（Rust SQLite，经 FRB `gameLibrary*Json` 接口）
     game_library_metadata_api.dart   - 元数据 API（Steam、VNDB、Bangumi）
     game_process_tracker.dart        - 游戏进程生命周期追踪 ← 新增
   view_models/game_library/
@@ -122,7 +122,7 @@ lib/
 ## 关键服务
 
 ### GameLibraryService
-- 数据持久化：`SharedPreferences`（JSON 序列化）
+- 数据持久化：Rust `game_library` 模块的 SQLite（经 FRB `gameLibrary*Json` 接口调用）
 - 提供 `addPlaySession`、`getPlaySessionsByGameId`、`addGame`、`updateGame` 等接口
 
 ### GameLibraryMetadataApi
