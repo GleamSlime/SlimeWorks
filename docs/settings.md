@@ -9,11 +9,18 @@
 | 文件 | 说明 |
 |------|------|
 | `lib/pages/settings/settings_page.dart` | 主页面（`SettingsPage`，`TabController`） |
-| `lib/pages/settings/components/theme_settings_tab.dart` | 主题设置 Tab |
+| `lib/pages/settings/components/theme_settings_tab.dart` | 主体设置 Tab |
 | `lib/pages/settings/components/node_settings_tab.dart` | 节点设置 Tab |
-| `lib/pages/settings/components/media_settings_tab.dart` | 媒体库设置 Tab |
-| `lib/pages/settings/components/ollama_settings_tab.dart` | Ollama AI 设置 Tab |
-| `lib/pages/settings/components/settings_tab_placeholder.dart` | 占位 Tab（账户、通知、书籍） |
+| `lib/pages/settings/components/ollama_settings_tab.dart` | Ollama AI 设置 Tab（挂在节点设置下） |
+| `lib/pages/settings/components/media_settings_tab.dart` | 媒体库设置 Tab（挂在「其他设置 → 资源库」下） |
+| `lib/pages/settings/components/extract_settings_tab.dart` | 解压工具设置 Tab（桌面端本机模式） |
+| `lib/pages/settings/components/aliyun_settings_tab.dart` | 阿里云设置 Tab（桌面端） |
+| `lib/pages/settings/components/manga_settings_tab.dart` | Manga 设置 Tab（本机模式） |
+| `lib/pages/settings/components/game_settings_tab.dart` | 游戏设置 Tab（本机模式） |
+| `lib/pages/settings/components/music_player_settings_tab.dart` | 播放器设置 Tab（桌面端） |
+| `lib/pages/settings/components/sentry_settings_tab.dart` | Sentry 设置 Tab（桌面端本机模式） |
+| `lib/pages/settings/components/mock_mode_tab.dart` | Mock 演示 Tab（debug 本机模式） |
+| `lib/pages/settings/components/settings_tab_placeholder.dart` | 占位 Tab（账户、通知） |
 | `lib/core/services/node/node_settings_service.dart` | 节点配置 Service（`GetxService`） |
 | `lib/core/services/media_prefs_service.dart` | 媒体偏好 Service（`GetIt` 单例） |
 
@@ -21,15 +28,25 @@
 
 ```
 SettingsPage（TabController，6 个 Tab）
-├── 主题设置     → ThemeSettingsTab
-├── 节点设置     → NodeSettingsTab
-├── 资源库       → _ResourcesSettingsTab（嵌套 TabController）
-│   ├── 媒体设置 → MediaSettingsTab
-│   └── 书籍设置 → SettingsTabPlaceholder（待实现）
-├── Ollama 设置  → OllamaSettingsTab
-├── 账户设置     → SettingsTabPlaceholder（待实现）
-└── 通知设置     → SettingsTabPlaceholder（待实现）
+├── 主体设置 → ThemeSettingsTab
+├── 节点设置 → _NodeSettingsWrapper（嵌套 TabController）
+│   ├── 设置       → NodeSettingsTab
+│   └── Ollama 设置 → OllamaSettingsTab
+├── 账户设置 → SettingsTabPlaceholder（待实现）
+├── 通知设置 → SettingsTabPlaceholder（待实现）
+├── 工具设置（仅桌面端）→ _ToolsSettingsWrapper（嵌套 TabController）
+│   ├── 解压设置 → ExtractSettingsTab（本机模式）
+│   └── 阿里云   → AliyunSettingsTab
+└── 其他设置 → _OtherSettingsWrapper（嵌套 TabController）
+    ├── 资源库     → _ResourcesSettingsTab → MediaSettingsTab
+    ├── Manga      → MangaSettingsTab（本机模式）
+    ├── 游戏设置   → GameSettingsTab（本机模式）
+    ├── 播放器设置 → MusicPlayerSettingsTab（桌面端）
+    ├── Sentry     → SentrySettingsTab（桌面端本机模式）
+    └── Mock 演示  → MockModeTab（debug 本机模式）
 ```
+
+远程节点模式会隐藏 Manga / 游戏 / Sentry / Mock / 解压设置；移动端隐藏工具设置与播放器设置。
 
 ---
 

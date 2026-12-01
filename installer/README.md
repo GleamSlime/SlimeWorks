@@ -7,8 +7,7 @@ SlimeWorks/
 ├── installer/               # 安装包构建目录
 │   ├── build.bat           # 构建脚本
 │   ├── installer.nsi        # NSIS安装脚本
-│   ├── launcher.bat        # 应用启动器
-│   └── output/             # 输出目录
+│   └── output/             # 输出目录（构建时生成）
 │       └── SlimeWorks_Setup.exe  # 生成的安装包
 ├── lib/                    # Flutter源代码
 ├── windows/                # Windows平台代码
