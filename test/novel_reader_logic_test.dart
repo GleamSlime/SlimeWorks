@@ -350,7 +350,7 @@ void main() {
     vm.onClose();
   });
 
-  testWidgets('本机桌面整页支持滚轮、键盘、进度条与章内边界', (tester) async {
+  testWidgets('本机桌面统一翻页：按钮/键盘/进度条与章节边界', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await MockMode.setRuntimeEnabled(true);
     Get.reset();
@@ -388,41 +388,26 @@ void main() {
     await tester.pumpAndSettle();
     final readerVm = Get.find<NovelReaderViewModel>(tag: metadata.id);
     expect(readerVm.errorMessage.value, isEmpty);
+    // 桌面端不再使用自然滚动，和移动端共享同一套分页
+    expect(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey<String>('reader-progress')),
       findsOneWidget,
     );
-
-    final scrollView = find
-        .descendant(
-          of: find.byType(SingleChildScrollView),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    final scrollable = tester.state<ScrollableState>(scrollView);
-    await tester.sendEventToBinding(
-      PointerScrollEvent(
-        kind: PointerDeviceKind.mouse,
-        device: 1,
-        position: tester.getCenter(find.byType(ReaderContent)),
-        scrollDelta: const Offset(0, 160),
-      ),
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
     );
-    await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, greaterThan(0));
+    expect(content.pageCount, greaterThan(1));
+    expect(find.text('1/${content.pageCount}'), findsOneWidget);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    // 按钮翻页与页码指示
+    await tester.tap(find.byTooltip('下一页'));
     await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, closeTo(0, 1));
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, greaterThan(0));
-    await tester.sendKeyEvent(LogicalKeyboardKey.end);
-    await tester.pumpAndSettle();
-    expect(
-      scrollable.position.pixels,
-      closeTo(scrollable.position.maxScrollExtent, 1),
-    );
+    expect(content.currentPage, 1);
+    expect(find.text('2/${content.pageCount}'), findsOneWidget);
     expect(
       tester
           .widget<LinearProgressIndicator>(
@@ -431,21 +416,42 @@ void main() {
           .value,
       greaterThan(0),
     );
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
 
+    // 键盘：Home/End 跳章首/章末，PageUp/PageDown 翻页
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, content.pageCount - 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+
+    // 章末继续翻页跨章，章首回翻回到上一章末页
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(readerVm.currentChapterIndex.value, 1);
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    expect(readerVm.currentChapterIndex.value, 0);
+    expect(content.currentPage, content.pageCount - 1);
+
+    // 快捷键调字号
     final fontSize = readerVm.fontSize.value;
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.equal);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(readerVm.fontSize.value, fontSize + 2);
-
-    readerVm.goToChapter(1);
-    await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, closeTo(0, 1));
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(readerVm.currentChapterIndex.value, 0);
-    expect(find.byType(NovelReaderPage), findsOneWidget);
     await unmountPage(tester);
   });
 

@@ -32,26 +32,6 @@ NovelMetadata _book(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('阅读历史入口显示数量并触发回调', (tester) async {
-    var tapped = 0;
-    await pumpAppPage(
-      tester,
-      Scaffold(
-        body: Center(
-          child: LibraryReadingHistoryEntry(
-            count: 3,
-            onTap: () => tapped++,
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('阅读历史'), findsOneWidget);
-    expect(find.text('3'), findsOneWidget);
-    await tester.tap(find.text('阅读历史'));
-    expect(tapped, 1);
-  });
-
   testWidgets('阅读历史弹层显示进度与相对时间，点击返回所选书籍', (tester) async {
     final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final books = <NovelMetadata>[
