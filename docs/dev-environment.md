@@ -1,17 +1,17 @@
 # 开发环境与构建姿势（本机）
 
 > 本文件记录随机器/SDK 版本变化的环境事实，**按需读取**，不常驻注入上下文。
-> 最近核实：2026-11-28。
+> 最近核实：2026-12-01。
 
 ---
 
 ## SDK 布局与选择
 
-- 本机 SDK：项目内 `.fvm/flutter_sdk` → `~/fvm/versions/3.50.0`（Flutter 3.50.0 / Dart 3.14.0）。文档旧写的 `~/flutter_sdk/flutter` 在本机已不存在；**PATH 默认的 `dart`/`flutter` 可能指向旧版（如 3.47.5 系），不要直接用**。
-- **项目当前解析到哪个 SDK，唯一权威来源是 `.dart_tool/version`**（谁最后跑 pub get 就写谁的版本，`package_config.json` 同步跟着换）。`.fvm/fvm_config.json` 与 `.fvm/flutter_sdk` 软链已对齐 3.50.0（供 `.mcp.json` 取项目内 dart），但仍非权威来源——升级后先现读 `.dart_tool/version`。
+- 本机 SDK：项目内 `.fvm/flutter_sdk` → `~/fvm/versions/3.50.1`（Flutter 3.50.1 / Dart 3.14.0）。文档旧写的 `~/flutter_sdk/flutter` 在本机已不存在；**PATH 默认的 `dart`/`flutter` 可能指向旧版（如 3.47.5 系），不要直接用**。
+- **项目当前解析到哪个 SDK，唯一权威来源是 `.dart_tool/version`**（谁最后跑 pub get 就写谁的版本，`package_config.json` 同步跟着换）。`.fvm/fvm_config.json` 与 `.fvm/flutter_sdk` 软链已对齐 3.50.1（供 `.mcp.json` 取项目内 dart），但仍非权威来源——升级后先现读 `.dart_tool/version`。
 - 命令必须用与 `.dart_tool/version` 一致的 SDK 二进制。混用时 framework 源码与引擎 platform dill 分属两套 SDK，报 `HitTestResponse not found` / `displayCornerRadii` 一类类型错误。
-- CI 钉的版本见 `.github/workflows/release.yml` 的 `FLUTTER_VERSION`。
-- Flutter 3.50.0 = Dart 3.14.0（2026-11-11 发布）。
+- CI 钉的版本见 `.github/workflows/release.yml` 的 `FLUTTER_VERSION`（当前仍为 3.50.0）。
+- Flutter 3.50.1 = Dart 3.14.0（2026-11-20 发布，3.50.0 的补丁版）。
 
 ## 命令姿势
 
@@ -163,7 +163,7 @@ setUpAll(() => HttpOverrides.global = null);
 此时 `bin/cache/dart-sdk` 和 `flutter_tools.snapshot` 可能还在，看起来"没坏"，
 但引导脚本缺失就没法正常调用，且 `bin/internal` 不是 git 仓库，无法自身修复。
 
-**正确做法**：SDK 放持久位置（本机用 `~/flutter_sdk/flutter`），
+**正确做法**：SDK 放持久位置（本机用 `~/fvm/versions/<版本>`），
 `scripts/full_regression.sh` 的候选顺序已按此调整，
 `/private/tmp/fl` 只作最后兜底。
 
@@ -179,7 +179,7 @@ CFFIXED_USER_HOME=/tmp/sw_real_app_home \
 SLIME_E2E_HOME=/tmp/sw_real_app_home \
 CARGO_HOME=$HOME/.cargo RUSTUP_HOME=$HOME/.rustup \
 FLUTTER_SWIFT_PACKAGE_MANAGER=false \
-$HOME/flutter_sdk/flutter/bin/flutter test integration_test/<文件>.dart -d macos --no-pub
+.fvm/flutter_sdk/bin/flutter test integration_test/<文件>.dart -d macos --no-pub
 ```
 
 - **`CFFIXED_USER_HOME` 才是 macOS 的真隔离开关**。只设 `HOME` 时 `NSHomeDirectory()`
