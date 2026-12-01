@@ -768,6 +768,22 @@ class NovelLibraryViewModel extends BaseViewModel {
     return result;
   }
 
+  /// 阅读历史条目的最大数量
+  static const int readingHistoryLimit = 50;
+
+  /// 最近阅读的书（跨本机/远程，按最后阅读时间降序）。
+  /// 不受当前文件夹、标签筛选和搜索影响，否则“历史”会随浏览状态漂移。
+  List<NovelMetadata> get readingHistory {
+    final recent = <NovelMetadata>[
+      ...novels.where((n) => n.lastReadAt != null),
+      ...remoteNovels.where((n) => n.lastReadAt != null),
+    ]..sort(
+      (a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()),
+    );
+    if (recent.length <= readingHistoryLimit) return recent;
+    return recent.sublist(0, readingHistoryLimit);
+  }
+
   /// 数据变更挂钩是否已安装（幂等）
   bool _dataHooksInstalled = false;
 
@@ -1045,7 +1061,26 @@ class NovelLibraryViewModel extends BaseViewModel {
     return null;
   }
 
-  /// 由节点 payload 组装远程书模型。
+  /// 节点 last_read_at → 秒级时间戳。
+  ///
+  /// 新节点回 epoch 秒（与 FRB 本机口径一致）；早期无头节点直接
+  /// `DateTime::to_string()`（"2026-12-01 03:12:45.123 UTC"），
+  /// Dart 不认 " UTC" 后缀，需要归一化成 Zulu 再按 UTC 解析。
+  int? _parseLastReadAt(Object? raw) {
+    if (raw == null) return null;
+    if (raw is num) return raw.toInt();
+    final text = raw.toString().trim();
+    if (text.isEmpty) return null;
+    final asInt = int.tryParse(text);
+    if (asInt != null) return asInt;
+    final normalized = text.endsWith(' UTC')
+        ? '${text.substring(0, text.length - 4).trim()}Z'
+        : text;
+    final parsed = DateTime.tryParse(normalized);
+    if (parsed == null) return null;
+    return parsed.toUtc().millisecondsSinceEpoch ~/ 1000;
+  }
+
   ///
   /// 封面来源三级：
   /// 1. 旧节点仍回 cover_base64（不认识 with_cover=false）→ 保持 data URI（离线可显示）；
@@ -1065,10 +1100,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     final modifiedAt =
         int.tryParse((payload['modified_at'] ?? '0').toString()) ?? 0;
     final addedAt = int.tryParse((payload['added_at'] ?? '0').toString()) ?? 0;
-    final lastReadAtRaw = payload['last_read_at'];
-    final lastReadAt = lastReadAtRaw == null
-        ? null
-        : int.tryParse(lastReadAtRaw.toString());
+    final lastReadAt = _parseLastReadAt(payload['last_read_at']);
     final tags = (payload['tags'] as List<dynamic>? ?? <dynamic>[])
         .map((e) => e.toString())
         .where((e) => e.trim().isNotEmpty)

@@ -20,6 +20,7 @@ import 'package:slime_works/pages/collection/library/components/library_folder_c
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_breadcrumb.dart';
 import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
+import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -181,6 +182,15 @@ class _CollectionLibraryScreenState
 
   void _openLibrarySearchResult(NovelMetadata metadata) {
     unawaited(openLibraryNovel(context, viewModel, metadata));
+  }
+
+  Future<void> _openReadingHistory(List<NovelMetadata> history) async {
+    final picked = await showDialog<NovelMetadata>(
+      context: context,
+      builder: (_) => LibraryReadingHistoryDialog(novels: history),
+    );
+    if (picked == null || !mounted) return;
+    await openLibraryNovel(context, viewModel, picked);
   }
 
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
@@ -950,6 +960,7 @@ class _CollectionLibraryScreenState
                 final currentBookCount = viewModel.filteredItems
                     .whereType<LibraryBookItem>()
                     .length;
+                final readingHistory = viewModel.readingHistory;
 
                 return Column(
                   children: [
@@ -969,17 +980,25 @@ class _CollectionLibraryScreenState
                         horizontal: appMetrics.kSpace12,
                         vertical: appMetrics.kSpace8,
                       ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '当前书籍：$currentBookCount 本',
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: appMetrics.fontSize12,
-                            height: 1.6,
-                            color: s.textTertiary,
+                      child: Row(
+                        children: [
+                          Text(
+                            '当前书籍：$currentBookCount 本',
+                            style: AppTextStyles.role(
+                              context,
+                              fontSize: appMetrics.fontSize12,
+                              height: 1.6,
+                              color: s.textTertiary,
+                            ),
                           ),
-                        ),
+                          const Spacer(),
+                          if (readingHistory.isNotEmpty)
+                            LibraryReadingHistoryEntry(
+                              count: readingHistory.length,
+                              onTap: () =>
+                                  _openReadingHistory(readingHistory),
+                            ),
+                        ],
                       ),
                     ),
                     Expanded(child: _buildGrid(isSelecting, inFolder)),
