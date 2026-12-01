@@ -6,7 +6,20 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:slime_works/core/services/novel_annotation.dart';
 
 String readerHtmlVisibleText(String html) {
+  return _readerVisibleTextOf(html_parser.parseFragment(html));
+}
+
+/// 一次解析同时给出「保留原始空白的可见文本」与「折叠空白的可见文本映射」。
+/// 分页/块测量原来各解析一次，长章节里就是双倍开销。
+({String visibleText, ReaderHtmlTextMap map}) analyzeReaderHtml(String html) {
   final fragment = html_parser.parseFragment(html);
+  return (
+    visibleText: _readerVisibleTextOf(fragment),
+    map: ReaderHtmlTextMap.fromFragment(fragment),
+  );
+}
+
+String _readerVisibleTextOf(dom.DocumentFragment fragment) {
   final buffer = StringBuffer();
   void visit(dom.Node node) {
     if (node is dom.Element) {
@@ -36,7 +49,10 @@ class ReaderHtmlTextMap {
   const ReaderHtmlTextMap(this.text, this._segments, this._emptyOffset);
 
   factory ReaderHtmlTextMap.fromHtml(String html) {
-    final fragment = html_parser.parseFragment(html);
+    return ReaderHtmlTextMap.fromFragment(html_parser.parseFragment(html));
+  }
+
+  factory ReaderHtmlTextMap.fromFragment(dom.DocumentFragment fragment) {
     // 按「片段」记录可见文本与源码的对应关系，而不是逐字存一条记录：
     // 长章节动辄几十万字符，逐字记录会产出同量级的小对象，构造一次就是一次掉帧。
     final segments = <_HtmlTextSegment>[];
@@ -260,9 +276,9 @@ String applyReaderAnnotationsToHtml(
   String html,
   List<NovelAnnotation> annotations,
 ) {
-  // 书签只做定位入口：收藏/书签/划线是三种独立记录，书签不能像划线一样画线，
-  // 否则用户选段收藏后就会看到「划线里又套了一条收藏线」。
-  // 但它仍要保留成节点/片段，否则正文里就没有可点击的定位入口了。
+  // 收藏/书签/划线是三种独立记录：书签用点线标记自身范围，
+  // 不能套用划线的实线，否则用户会看到「划线里又套了一条收藏线」。
+  // 同时必须保留节点/片段，否则正文里就没有可点击的定位入口。
   final visible = annotations
       .where((annotation) => annotation.end > annotation.start)
       .toList();
@@ -367,7 +383,7 @@ List<InlineSpan> decorateReaderTextSpans(
   void Function(NovelAnnotation annotation)? onAnnotationTap,
   TapGestureRecognizer Function()? recognizerFactory,
 }) {
-  // 与 HTML 渲染一致：书签参与命中和跳转，但不加任何可见装饰
+  // 与 HTML 渲染一致：书签参与命中和跳转，用点线标记（区别于划线的实线）
   final visible = annotations
       .where((annotation) => annotation.end > annotation.start)
       .toList();
@@ -607,17 +623,18 @@ NovelAnnotation? _activeTextAnnotation(
 }
 
 String _annotationCss(NovelAnnotation annotation) {
-  if (annotation.kind == NovelAnnotationKind.thought) {
-    return 'background-color: rgba(9, 124, 246, 0.15); border-radius: 2px;';
-  }
-  if (annotation.kind == NovelAnnotationKind.bookmark) {
-    // 书签不上装饰，只在书签列表里做定位入口
-    return '';
-  }
   final color = Color(annotation.color);
   final red = color.r.round();
   final green = color.g.round();
   final blue = color.b.round();
+  if (annotation.kind == NovelAnnotationKind.thought) {
+    return 'background-color: rgba(9, 124, 246, 0.15); border-radius: 2px;';
+  }
+  if (annotation.kind == NovelAnnotationKind.bookmark) {
+    // 书签要有「看得见」的标记，否则用户选完文字找不到它落在哪；
+    // 但不能用划线的实线，否则和划线记录混在一起——用点线下划线区分。
+    return 'border-bottom: 2px dotted rgba($red, $green, $blue, 0.95);';
+  }
   return 'border-bottom: 2px solid rgba($red, $green, $blue, 0.95);';
 }
 
@@ -626,7 +643,15 @@ TextStyle _annotatedTextStyle(TextStyle? style, NovelAnnotation annotation) {
   if (annotation.kind == NovelAnnotationKind.thought) {
     return base.copyWith(backgroundColor: const Color(0x26097CF6));
   }
-  if (annotation.kind == NovelAnnotationKind.bookmark) return base;
+  if (annotation.kind == NovelAnnotationKind.bookmark) {
+    // 与划线同为下划线，但点线样式 + 书签固定色，视觉上能区分开
+    return base.copyWith(
+      decoration: TextDecoration.underline,
+      decorationStyle: TextDecorationStyle.dotted,
+      decorationColor: Color(annotation.color),
+      decorationThickness: 2,
+    );
+  }
   return base.copyWith(
     decoration: TextDecoration.underline,
     decorationColor: Color(annotation.color),

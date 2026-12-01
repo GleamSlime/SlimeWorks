@@ -117,6 +117,47 @@ void main() {
     expect(pages.last.startOffset, 2);
   });
 
+  test('跨窗口分页不丢字，且每页仍不超过页高', () async {
+    // 分段排版后，窗口衔接处的页不能重复/漏字，也不能把超页的字塞进一页
+    final text = makeText(900);
+    expect(text.length, greaterThan(ReaderPaginator.windowChars * 2));
+    final pages = await ReaderPaginator.paginateWithOffsetsAsync(
+      text: text,
+      size: pageSize,
+      style: style,
+    );
+    expect(pages.length, greaterThan(1));
+    final rejoined = pages.map((page) => page.text).join().replaceAll(
+      RegExp(r'\s'),
+      '',
+    );
+    expect(rejoined, text.replaceAll(RegExp(r'\s'), ''));
+
+    for (var i = 0; i < pages.length; i++) {
+      final painter = TextPainter(
+        text: TextSpan(text: pages[i].text, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: pageSize.width);
+      expect(
+        painter.height,
+        lessThanOrEqualTo(pageSize.height + 1),
+        reason: '第 ${i + 1} 页超过页高，说明窗口衔接处算错了页边界',
+      );
+      painter.dispose();
+    }
+  });
+
+  test('异步分页支持取消，取消后不再返回页面', () async {
+    final text = makeText(900);
+    final pages = await ReaderPaginator.paginateWithOffsetsAsync(
+      text: text,
+      size: pageSize,
+      style: style,
+      isCancelled: () => true,
+    );
+    expect(pages, isEmpty);
+  });
+
   test('字号变大时页数必须变多（分页真的跟着排版走）', () {
     final text = makeText(30);
     final small = ReaderPaginator.paginate(

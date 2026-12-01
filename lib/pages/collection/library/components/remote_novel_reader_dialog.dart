@@ -417,6 +417,19 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   Timer? _progressSaveTimer;
   Future<void> _progressWrites = Future<void>.value();
   Object? _paginationKey;
+
+  /// 移动端分页正文的预处理结果，按章节内容实例缓存。
+  /// 旧实现每次 build 都对整章 trim + 正则 + 视觉文本解析，几 MB 的章节
+  /// 每翻一页就要重做一遍，是远程阅读翻页卡顿的直接原因。
+  String _mobileSourceChapter = '';
+  String _mobileSourceContent = '';
+  bool _mobileSourceHasImages = false;
+
+  /// 大章节（无章节 TXT 整本即一章）分片分页时的进度状态
+  bool _paginationInProgress = false;
+  Object? _paginationPendingKey;
+  int _paginationGeneration = 0;
+  final ValueNotifier<double> _paginationProgress = ValueNotifier<double>(0);
   bool _selectionActive = false;
   // 含图 HTML 的每一页都可独立滚动，不能共用控制器继承上一页 offset。
   final Map<int, ScrollController> _imageScrollControllers =
@@ -879,12 +892,113 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     });
   }
 
+  ({String source, bool hasImages}) _mobileSourceFor(String chapterText) {
+    if (identical(chapterText, _mobileSourceChapter)) {
+      return (source: _mobileSourceContent, hasImages: _mobileSourceHasImages);
+    }
+    final trimmed = chapterText.trim();
+    final hasImages =
+        _looksLikeReaderHtml(trimmed) &&
+        RegExp(r'<img\b', caseSensitive: false).hasMatch(trimmed);
+    final source = hasImages
+        ? trimmed
+        : _readerMobileSource(trimmed);
+    _mobileSourceChapter = chapterText;
+    _mobileSourceContent = source;
+    _mobileSourceHasImages = hasImages;
+    return (source: source, hasImages: hasImages);
+  }
+
+  void _startAsyncPagination(
+    Object key, {
+    required String source,
+    required bool hasImages,
+    required Size viewport,
+    required TextStyle style,
+    required TextScaler scaler,
+  }) {
+    final generation = ++_paginationGeneration;
+    _paginationPendingKey = key;
+    _paginationInProgress = true;
+    bool cancelled() => !mounted || generation != _paginationGeneration;
+    void report(double value) {
+      // 任务在 build 期间启动，进度必须挪到帧末推，避免 build 中 markNeedsBuild
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!cancelled()) _paginationProgress.value = value;
+      });
+    }
+
+    report(0);
+    final future = (hasImages
+            ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                html: source,
+                size: viewport,
+                style: style,
+                scaler: scaler,
+                isCancelled: cancelled,
+                onProgress: report,
+              )
+            : ReaderPaginator.paginateWithOffsetsAsync(
+                text: source,
+                size: viewport,
+                style: style,
+                scaler: scaler,
+                isCancelled: cancelled,
+                onProgress: report,
+              ))
+        .then((pages) {
+          if (cancelled() || pages.isEmpty) return;
+          setState(() {
+            _syncPagination(key, pages, htmlPages: hasImages);
+          });
+        });
+    unawaited(future);
+  }
+
+  Widget _buildPaginationLoading(BuildContext context) {
+    final semantic = AppSemantic.of(context);
+    return Center(
+      child: ValueListenableBuilder<double>(
+        valueListenable: _paginationProgress,
+        builder: (context, progress, _) {
+          final percent = (progress * 100).clamp(0, 100).round();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: semantic.accent,
+                  value: percent >= 100 ? 1 : null,
+                ),
+              ),
+              SizedBox(height: appMetrics.kSpace12),
+              Text(
+                '正在分页 $percent%',
+                style: AppTextStyles.role(
+                  context,
+                  fontSize: appMetrics.fontSize12,
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _syncPagination(
     Object key,
     List<({String text, int startOffset})> nextPages, {
     required bool htmlPages,
   }) {
     if (_paginationKey == key) return;
+    _paginationGeneration++;
+    _paginationInProgress = false;
+    _paginationPendingKey = null;
 
     final hadLayout = _paginationKey != null;
     final nextTexts = nextPages.map((page) => page.text).toList();
@@ -1689,6 +1803,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       ..removeListener(_updateDesktopReadingPosition)
       ..dispose();
     _resetImagePagination();
+    _paginationGeneration++;
+    _paginationProgress.dispose();
     _pageController.dispose();
     _isImmersive.close();
     super.dispose();
@@ -1753,6 +1869,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _chapterLoading = true;
       _chapterError = null;
       _paginationKey = null;
+      _paginationGeneration++;
+      _paginationInProgress = false;
+      _paginationPendingKey = null;
       _pageIndex = 0;
       _selectionActive = false;
       _loadingNextChapter = false;
@@ -1944,25 +2063,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       height: _readerLineHeight,
       color: AppReaderPaper.foregroundFor(_readerBgColor),
     );
-    final trimmed = _chapterText.trim();
-    final looksLikeHtml = _looksLikeReaderHtml(trimmed);
-    final hasImages =
-        looksLikeHtml &&
-        RegExp(r'<img\b', caseSensitive: false).hasMatch(trimmed);
-    final source = hasImages ? trimmed : _readerMobileSource(trimmed);
-    final pages = hasImages
-        ? ReaderPaginator.paginateHtmlWithOffsets(
-            html: source,
-            size: viewport,
-            style: textStyle,
-            scaler: textScaler,
-          )
-        : ReaderPaginator.paginateWithOffsets(
-            text: source,
-            size: viewport,
-            style: textStyle,
-            scaler: textScaler,
-          );
+    final mobileSource = _mobileSourceFor(_chapterText);
+    final hasImages = mobileSource.hasImages;
+    final source = mobileSource.source;
     final paginationKey = (
       chapter: _selected,
       text: _chapterText,
@@ -1973,7 +2076,39 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       textScale: textScaler.scale(_readerFontSize),
       hasImages: hasImages,
     );
-    _syncPagination(paginationKey, pages, htmlPages: hasImages);
+    // 分页只在排版真正变化时做：旧实现在每次 build 都重排整章，
+    // 于是「翻一页」= 重新切 2600 页，翻页卡顿就是这么来的。
+    if (_paginationKey != paginationKey) {
+      if (source.length > ReaderPaginator.asyncPaginationThreshold) {
+        if (_paginationPendingKey != paginationKey) {
+          _startAsyncPagination(
+            paginationKey,
+            source: source,
+            hasImages: hasImages,
+            viewport: viewport,
+            style: textStyle,
+            scaler: textScaler,
+          );
+        }
+        return _buildPaginationLoading(context);
+      }
+      final pages = hasImages
+          ? ReaderPaginator.paginateHtmlWithOffsets(
+              html: source,
+              size: viewport,
+              style: textStyle,
+              scaler: textScaler,
+            )
+          : ReaderPaginator.paginateWithOffsets(
+              text: source,
+              size: viewport,
+              style: textStyle,
+              scaler: textScaler,
+            );
+      _syncPagination(paginationKey, pages, htmlPages: hasImages);
+    } else if (_paginationInProgress) {
+      return _buildPaginationLoading(context);
+    }
 
     return NotificationListener<ReaderAnnotationPointerNotification>(
       onNotification: _handleAnnotationPointer,
@@ -2713,6 +2848,8 @@ class _AnnotatedHtmlBodyState extends State<_AnnotatedHtmlBody> {
             }
             return null;
           },
+          renderMode: RenderMode.column,
+          enableCaching: true,
         ),
       ),
     );
@@ -2750,8 +2887,9 @@ Widget _buildChapterBody(
   Widget buildBody(GlobalKey selectionKey, VoidCallback onActivity) {
     final Widget body;
     if (_looksLikeReaderHtml(source)) {
-      final visibleText = readerHtmlVisibleText(source);
-      final visibleLength = ReaderHtmlTextMap.fromHtml(source).text.length;
+      final pageText = analyzeReaderHtml(source);
+      final visibleText = pageText.visibleText;
+      final visibleLength = pageText.map.text.length;
       final localAnnotations = annotations
           .where(
             (annotation) =>
@@ -2842,6 +2980,8 @@ Widget _buildChapterBody(
               }
               return null;
             },
+            renderMode: RenderMode.column,
+            enableCaching: true,
           ),
         );
       }

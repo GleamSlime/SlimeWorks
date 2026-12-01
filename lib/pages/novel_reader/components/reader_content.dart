@@ -10,6 +10,7 @@ import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -203,6 +204,9 @@ class ReaderContentState extends State<ReaderContent> {
   }
 
   void _clearPagination() {
+    _paginationGeneration++;
+    _paginationInProgress = false;
+    _paginationPendingKey = null;
     if (!_paginationActive && _pages.isEmpty) return;
     _paginationActive = false;
     _pages = const [];
@@ -223,6 +227,12 @@ class ReaderContentState extends State<ReaderContent> {
   int _paginationChapter = -1;
   bool _paginationActive = false;
   int _pageIndex = 0;
+
+  /// 大章节走异步分片分页，期间显示进度而不是同步卡死整帧
+  bool _paginationInProgress = false;
+  Object? _paginationPendingKey;
+  int _paginationGeneration = 0;
+  final ValueNotifier<double> _paginationProgress = ValueNotifier<double>(0);
   bool _showPlainTextMode = false;
   int _lastChapterIndex = -1;
   String? _lastProgressContent;
@@ -331,6 +341,7 @@ class ReaderContentState extends State<ReaderContent> {
 
   @override
   void dispose() {
+    _paginationGeneration++;
     _searchScrollWorker?.dispose();
     _selectedSearchWorker?.dispose();
     _annotationWorker?.dispose();
@@ -344,6 +355,7 @@ class ReaderContentState extends State<ReaderContent> {
       scrollController.dispose();
     }
     _pageController.dispose();
+    _paginationProgress.dispose();
     if (_ownsScrollController) _scrollController.dispose();
     super.dispose();
   }
@@ -1652,7 +1664,23 @@ class ReaderContentState extends State<ReaderContent> {
       scaler.scale(style.fontSize ?? 16),
     );
     if (_paginationKey != key) {
-      // 分页本身要跑一遍文本测量，只在布局真正变化时做，不做每帧重排
+      // 分页本身要跑一遍文本测量，只在布局真正变化时做，不做每帧重排。
+      // 无章节 TXT 的「一章」可能就是整本书（百万字符、几千页），
+      // 同步跑完会卡住整帧，所以大章节改成分片分页 + 进度提示。
+      if (source.length > ReaderPaginator.asyncPaginationThreshold) {
+        if (!_paginationInProgress || _paginationPendingKey != key) {
+          _startAsyncPagination(
+            key,
+            source: source,
+            paginateHtml: paginateHtml,
+            pageSize: pageSize,
+            style: style,
+            scaler: scaler,
+            chapterIndex: chapterIndex,
+          );
+        }
+        return _buildPaginationLoading(context);
+      }
       final pages = paginateHtml
           ? ReaderPaginator.paginateHtmlWithOffsets(
               html: source,
@@ -1666,39 +1694,12 @@ class ReaderContentState extends State<ReaderContent> {
               style: style,
               scaler: scaler,
             );
-      for (final scrollController in _htmlPageScrollControllers.values) {
-        scrollController.dispose();
-      }
-      _htmlPageScrollControllers.clear();
-      final chapterChanged = _paginationChapter != chapterIndex;
-      final previousTexts = _pages.map((page) => page.text).toList();
-      int visibleLength(String text) =>
-          paginateHtml ? readerHtmlVisibleText(text).length : text.length;
-      final consumed = previousTexts
-          .take(_pageIndex)
-          .fold<int>(0, (sum, text) => sum + visibleLength(text));
-      final total = previousTexts.fold<int>(
-        0,
-        (sum, text) => sum + visibleLength(text),
+      _applyPagination(
+        key,
+        pages,
+        paginateHtml: paginateHtml,
+        chapterIndex: chapterIndex,
       );
-      final fraction = chapterChanged
-          ? widget.controller.currentChapterFraction.clamp(0.0, 1.0)
-          : total == 0
-          ? 0.0
-          : consumed / total;
-      _pages = pages;
-      _pageIndex = previousTexts.isEmpty && !chapterChanged
-          ? 0
-          : (fraction * (pages.length - 1)).round().clamp(0, pages.length - 1);
-      _paginationKey = key;
-      _paginationChapter = chapterIndex;
-      widget.onPageCountChanged?.call(pages.length);
-      if (pages.length == 1) widget.onProgressChanged?.call(0.0);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _pageController.hasClients) {
-          _pageController.jumpToPage(_pageIndex);
-        }
-      });
     }
     return NotificationListener<ReaderAnnotationPointerNotification>(
       onNotification: _handleAnnotationPointer,
@@ -1754,6 +1755,140 @@ class ReaderContentState extends State<ReaderContent> {
     );
   }
 
+  void _applyPagination(
+    Object key,
+    List<({String text, int startOffset})> pages, {
+    required bool paginateHtml,
+    required int chapterIndex,
+  }) {
+    _paginationGeneration++;
+    _paginationInProgress = false;
+    _paginationPendingKey = null;
+    _pageHtmlAnalysis.clear();
+    for (final scrollController in _htmlPageScrollControllers.values) {
+      scrollController.dispose();
+    }
+    _htmlPageScrollControllers.clear();
+    final chapterChanged = _paginationChapter != chapterIndex;
+    final previousTexts = _pages.map((page) => page.text).toList();
+    int visibleLength(String text) =>
+        paginateHtml ? readerHtmlVisibleText(text).length : text.length;
+    final consumed = previousTexts
+        .take(_pageIndex)
+        .fold<int>(0, (sum, text) => sum + visibleLength(text));
+    final total = previousTexts.fold<int>(
+      0,
+      (sum, text) => sum + visibleLength(text),
+    );
+    final fraction = chapterChanged
+        ? widget.controller.currentChapterFraction.clamp(0.0, 1.0)
+        : total == 0
+        ? 0.0
+        : consumed / total;
+    _pages = pages;
+    _pageIndex = previousTexts.isEmpty && !chapterChanged
+        ? 0
+        : (fraction * (pages.length - 1)).round().clamp(0, pages.length - 1);
+    _paginationKey = key;
+    _paginationChapter = chapterIndex;
+    widget.onPageCountChanged?.call(pages.length);
+    if (pages.length == 1) widget.onProgressChanged?.call(0.0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _pageController.hasClients) {
+        _pageController.jumpToPage(_pageIndex);
+      }
+    });
+  }
+
+  void _startAsyncPagination(
+    Object key, {
+    required String source,
+    required bool paginateHtml,
+    required Size pageSize,
+    required TextStyle style,
+    required TextScaler scaler,
+    required int chapterIndex,
+  }) {
+    final generation = ++_paginationGeneration;
+    _paginationPendingKey = key;
+    _paginationInProgress = true;
+    bool cancelled() => !mounted || generation != _paginationGeneration;
+    void report(double value) {
+      // 异步任务是在 build 期间启动的，首轮进度同步写 ValueNotifier 会
+      // 触发「build 期间 markNeedsBuild」；统一放到帧末再推。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!cancelled()) _paginationProgress.value = value;
+      });
+    }
+    report(0);
+
+    final future = (paginateHtml
+            ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                html: source,
+                size: pageSize,
+                style: style,
+                scaler: scaler,
+                isCancelled: cancelled,
+                onProgress: report,
+              )
+            : ReaderPaginator.paginateWithOffsetsAsync(
+                text: source,
+                size: pageSize,
+                style: style,
+                scaler: scaler,
+                isCancelled: cancelled,
+                onProgress: report,
+              ))
+        .then((pages) {
+          if (cancelled() || pages.isEmpty) return;
+          setState(() {
+            _applyPagination(
+              key,
+              pages,
+              paginateHtml: paginateHtml,
+              chapterIndex: chapterIndex,
+            );
+          });
+        });
+    // 分页进程由 generation 控制生命周期，不需要外部等待
+    unawaited(future);
+  }
+
+  Widget _buildPaginationLoading(BuildContext context) {
+    final semantic = AppSemantic.of(context);
+    return Center(
+      child: ValueListenableBuilder<double>(
+        valueListenable: _paginationProgress,
+        builder: (context, progress, _) {
+          final percent = (progress * 100).clamp(0, 100).round();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: semantic.accent,
+                  value: percent >= 100 ? 1 : null,
+                ),
+              ),
+              SizedBox(height: AppTheme.metrics.kSpace12),
+              Text(
+                '正在分页 $percent%',
+                style: AppTextStyles.role(
+                  context,
+                  fontSize: 13,
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildPagedHtml(
     String html, {
     required int baseOffset,
@@ -1764,8 +1899,10 @@ class ReaderContentState extends State<ReaderContent> {
     final controller = widget.controller;
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    final visible = readerHtmlVisibleText(html);
-    final visibleLength = ReaderHtmlTextMap.fromHtml(html).text.length;
+    // 一次解析拿到「原始可见文本」与「折叠空白映射」，翻页时不重复解析同一页
+    final pageText = _pageHtmlAnalysisFor(html);
+    final visible = pageText.visibleText;
+    final visibleLength = pageText.map.text.length;
     final localAnnotations = _currentAnnotations()
         .where(
           (annotation) =>
@@ -1913,6 +2050,28 @@ class ReaderContentState extends State<ReaderContent> {
           annotation.end > baseOffset &&
           annotation.start < baseOffset + visible.length,
     );
+  }
+
+  /// 分页 HTML 页的解析结果缓存：PageView 会反复重建相邻页，
+  /// 每帧重新解析同一段 html 是翻页掉帧的主要来源。
+  final Map<String, ({String visibleText, ReaderHtmlTextMap map})>
+  _pageHtmlAnalysis = <String, ({String visibleText, ReaderHtmlTextMap map})>{};
+
+  ({String visibleText, ReaderHtmlTextMap map}) _pageHtmlAnalysisFor(
+    String html,
+  ) {
+    final cached = _pageHtmlAnalysis.remove(html);
+    if (cached != null) {
+      // 重新插入到末尾，保证淘汰的是最久没用到的页
+      _pageHtmlAnalysis[html] = cached;
+      return cached;
+    }
+    final analyzed = analyzeReaderHtml(html);
+    _pageHtmlAnalysis[html] = analyzed;
+    while (_pageHtmlAnalysis.length > 4) {
+      _pageHtmlAnalysis.remove(_pageHtmlAnalysis.keys.first);
+    }
+    return analyzed;
   }
 
   Widget _withDesktopScrollbar(Widget child, bool isNarrow) {

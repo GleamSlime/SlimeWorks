@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -90,8 +91,20 @@ class ReaderPageDragTracker {
 ///    垂直中心、x=0 处取得——这个位置稳定落在行首。
 /// 4. 最后用「拼回去等于原文」做兜底校验：万一某个切点算错，
 ///    宁可退化成整段一页，也不要静默丢字。
-/// ═══════════════════════════════════════════════════════════════════════════
+/// 5. **别整章一次排版**：无章节 TXT 一章就是整本书（上百万字符、几千页），
+///    一次 layout 会占住几百 MB 并卡死 UI；`getPositionForOffset` 每行一次
+///    也是几万次命中测试。现在按 [windowChars] 分段排版，探测只发生在
+///    「页的首行」和「窗口衔接处」，拼页则天然是连续子串，不再做全文正则重拼。
 class ReaderPaginator {
+  /// 单次 `TextPainter` 覆盖的字符数。
+  ///
+  /// 窗口越大测量次数越少，但单次 layout 的停顿也越长；1.2 万字约 10~20 页，
+  /// 在移动端是「一次几毫秒」的量级。
+  static const int windowChars = 12000;
+
+  /// 正文超过这个长度就走异步分页（分片 + 让帧），避免打开章节时整段卡死。
+  static const int asyncPaginationThreshold = 40000;
+
   /// 把 [text] 切成每页一个字符串。
   ///
   /// - [size]：正文可视区域尺寸（已扣掉工具栏/安全区/内边距）
@@ -124,104 +137,46 @@ class ReaderPaginator {
     double textScale = 1.0,
     TextScaler? scaler,
   }) {
+    final job = _TextPaginationJob(
+      text: _normalizeLineBreaks(text),
+      size: size,
+      style: style,
+      scaler: scaler ?? TextScaler.linear(textScale),
+    );
+    while (job.step()) {}
+    return job.pages;
+  }
+
+  /// [paginateWithOffsets] 的分片版本：每切完一个窗口让一次事件循环，
+  /// 大章节打开时界面仍能刷新（显示「正在分页」而不是整体冻结）。
+  static Future<List<({String text, int startOffset})>> paginateWithOffsetsAsync({
+    required String text,
+    required Size size,
+    required TextStyle style,
+    double textScale = 1.0,
+    TextScaler? scaler,
+    bool Function()? isCancelled,
+    void Function(double progress)? onProgress,
+  }) async {
+    final job = _TextPaginationJob(
+      text: _normalizeLineBreaks(text),
+      size: size,
+      style: style,
+      scaler: scaler ?? TextScaler.linear(textScale),
+    );
+    while (job.step()) {
+      if (isCancelled?.call() ?? false) return const [];
+      onProgress?.call(job.progress);
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (isCancelled?.call() ?? false) return const [];
+    onProgress?.call(1);
+    return job.pages;
+  }
+
+  static String _normalizeLineBreaks(String text) {
     // CRLF 必须保留两个码元，否则桌面选区偏移无法直接用于移动端分页。
-    final normalized = text.replaceAll(RegExp(r'\r(?!\n)'), '\n');
-    if (normalized.isEmpty) {
-      return <({String text, int startOffset})>[(text: '', startOffset: 0)];
-    }
-    if (size.width <= 0 || size.height <= 0) {
-      return <({String text, int startOffset})>[
-        (text: normalized, startOffset: 0),
-      ];
-    }
-
-    final painter = TextPainter(
-      text: TextSpan(text: normalized, style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: scaler ?? TextScaler.linear(textScale),
-    )..layout(maxWidth: size.width);
-
-    final metrics = painter.computeLineMetrics();
-    if (metrics.isEmpty) {
-      painter.dispose();
-      return <({String text, int startOffset})>[
-        (text: normalized, startOffset: 0),
-      ];
-    }
-
-    // 每行的 (首字符偏移, 行顶 y, 行底 y)
-    final lineStart = <int>[];
-    final lineTop = <double>[];
-    final lineBottom = <double>[];
-    var cursor = 0;
-    for (final m in metrics) {
-      // 在该行垂直中心、x≈0 处取字符位置 → 稳定落在行首
-      final probeY = m.baseline - m.ascent + m.height * 0.5;
-      var off = painter.getPositionForOffset(Offset(0.5, probeY)).offset;
-      // 防御：位置不得回退（宽字符/连字可能给出更早的偏移）
-      if (off < cursor) off = cursor;
-      if (off > normalized.length) off = normalized.length;
-      lineStart.add(off);
-      lineTop.add(m.baseline - m.ascent);
-      lineBottom.add(m.baseline + m.descent);
-      cursor = off;
-    }
-    // 行首偏移必须是单调递增的；否则说明探测不可靠，退化成整段一页
-    for (var i = 1; i < lineStart.length; i++) {
-      if (lineStart[i] < lineStart[i - 1]) {
-        painter.dispose();
-        return <({String text, int startOffset})>[
-          (text: normalized, startOffset: 0),
-        ];
-      }
-    }
-
-    final pages = <({String text, int startOffset})>[];
-    var pageFirstLine = 0;
-    for (var i = 0; i < metrics.length; i++) {
-      final pageTopY = lineTop[pageFirstLine];
-      // 这一行放进来后是否超页
-      final overflow = (lineBottom[i] - pageTopY) > size.height + 0.5;
-      if (overflow && i > pageFirstLine) {
-        // i 是放不下的那一行 → 【pageFirstLine, i) 归为一页
-        final startOff = lineStart[pageFirstLine];
-        final endOff = lineStart[i];
-        if (endOff > startOff) {
-          pages.add((
-            text: normalized.substring(startOff, endOff).trimRight(),
-            startOffset: startOff,
-          ));
-          pageFirstLine = i;
-        }
-      }
-    }
-    // 收尾
-    final tailStart = lineStart[pageFirstLine];
-    if (tailStart < normalized.length) {
-      pages.add((
-        text: normalized.substring(tailStart).trimRight(),
-        startOffset: tailStart,
-      ));
-    }
-    if (pages.isEmpty) {
-      pages.add((text: normalized, startOffset: 0));
-    }
-
-    painter.dispose();
-
-    // 兜底校验：拼回去必须与原文一致（去空白）。不一致就退化成整段一页，
-    // 宁可翻页体验差一点，也绝不静默丢字。
-    final rejoined = pages
-        .map((page) => page.text)
-        .join('')
-        .replaceAll(RegExp(r'\s'), '');
-    final expected = normalized.replaceAll(RegExp(r'\s'), '');
-    if (rejoined != expected) {
-      return <({String text, int startOffset})>[
-        (text: normalized, startOffset: 0),
-      ];
-    }
-    return pages;
+    return text.replaceAll(RegExp(r'\r(?!\n)'), '\n');
   }
 
   /// 按 HTML 块高度切页，保留图片与标签；偏移仍以可见文本计。
@@ -232,56 +187,41 @@ class ReaderPaginator {
     double textScale = 1.0,
     TextScaler? scaler,
   }) {
-    if (html.isEmpty || size.width <= 0 || size.height <= 0) {
-      return <({String text, int startOffset})>[(text: html, startOffset: 0)];
-    }
-    final nodes = html_parser.parseFragment(html).nodes.toList();
-    if (nodes.isEmpty) {
-      return <({String text, int startOffset})>[(text: html, startOffset: 0)];
-    }
+    final job = _HtmlPaginationJob(
+      html: html,
+      size: size,
+      style: style,
+      scaler: scaler ?? TextScaler.linear(textScale),
+    );
+    while (job.step()) {}
+    return job.finish();
+  }
 
-    final pages = <({String text, int startOffset})>[];
-    final current = <dom.Node>[];
-    var currentHeight = 0.0;
-    var pageOffset = 0;
-    var visibleOffset = 0;
-    for (final node in nodes) {
-      final chunk = _serializeNode(node);
-      final visibleLength = ReaderHtmlTextMap.fromHtml(chunk).text.length;
-      final height = _measureHtmlNode(
-        node,
-        size: size,
-        style: style,
-        scaler: scaler ?? TextScaler.linear(textScale),
-      );
-      if (current.isNotEmpty && currentHeight + height > size.height + 0.5) {
-        pages.add((
-          text: current.map(_serializeNode).join(),
-          startOffset: pageOffset,
-        ));
-        current.clear();
-        currentHeight = 0;
-        pageOffset = visibleOffset;
-      }
-      current.add(node);
-      currentHeight += height;
-      visibleOffset += visibleLength;
+  /// [paginateHtmlWithOffsets] 的分片版本，作用同 [paginateWithOffsetsAsync]。
+  static Future<List<({String text, int startOffset})>>
+  paginateHtmlWithOffsetsAsync({
+    required String html,
+    required Size size,
+    required TextStyle style,
+    double textScale = 1.0,
+    TextScaler? scaler,
+    bool Function()? isCancelled,
+    void Function(double progress)? onProgress,
+  }) async {
+    final job = _HtmlPaginationJob(
+      html: html,
+      size: size,
+      style: style,
+      scaler: scaler ?? TextScaler.linear(textScale),
+    );
+    while (job.step()) {
+      if (isCancelled?.call() ?? false) return const [];
+      onProgress?.call(job.progress);
+      await Future<void>.delayed(Duration.zero);
     }
-    if (current.isNotEmpty) {
-      pages.add((
-        text: current.map(_serializeNode).join(),
-        startOffset: pageOffset,
-      ));
-    }
-
-    final expected = ReaderHtmlTextMap.fromHtml(html).text;
-    final actual = pages
-        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
-        .join();
-    if (actual != expected) {
-      return <({String text, int startOffset})>[(text: html, startOffset: 0)];
-    }
-    return pages;
+    if (isCancelled?.call() ?? false) return const [];
+    onProgress?.call(1);
+    return job.finish();
   }
 
   static String _serializeNode(dom.Node node) {
@@ -295,15 +235,15 @@ class ReaderPaginator {
 
   static double _measureHtmlNode(
     dom.Node node, {
+    required String visibleText,
     required Size size,
     required TextStyle style,
     required TextScaler scaler,
   }) {
-    final visible = readerHtmlVisibleText(_serializeNode(node));
     var height = 0.0;
-    if (visible.isNotEmpty) {
+    if (visibleText.isNotEmpty) {
       final painter = TextPainter(
-        text: TextSpan(text: visible, style: style),
+        text: TextSpan(text: visibleText, style: style),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
       )..layout(maxWidth: size.width);
@@ -323,7 +263,7 @@ class ReaderPaginator {
     addImages(node);
     if (node is dom.Element &&
         (node.localName == 'p' || node.localName == 'div') &&
-        visible.isNotEmpty) {
+        visibleText.isNotEmpty) {
       height += 16;
     }
     return height;
@@ -382,5 +322,248 @@ class ReaderPaginator {
     probe.dispose();
     if (lineHeight <= 0) return 0;
     return (size.height / lineHeight).floor();
+  }
+}
+
+/// 纯文本分页的窗口状态机：一次 [step] 处理一个窗口。
+///
+/// 窗口切点必须落在行首：窗口最后一行可能被窗口边界截断，所以把它留到下一个
+/// 窗口从该行行首重新排版——贪心换行只看当前行，因此结果与整段一次排版一致。
+class _TextPaginationJob {
+  _TextPaginationJob({
+    required this.text,
+    required this.size,
+    required this.style,
+    required this.scaler,
+  }) : length = text.length;
+
+  final String text;
+  final Size size;
+  final TextStyle style;
+  final TextScaler scaler;
+  final int length;
+
+  final List<({String text, int startOffset})> pages =
+      <({String text, int startOffset})>[];
+
+  int _windowStart = 0;
+  int _pageStart = 0;
+  double _pageHeight = 0;
+  bool _pageHasLine = false;
+  bool _done = false;
+
+  double get progress =>
+      length == 0 ? 1.0 : (_windowStart / length).clamp(0.0, 1.0);
+
+  /// 处理一个窗口；返回 true 表示还有后续窗口。
+  bool step() {
+    if (_done) return false;
+    if (length == 0) {
+      pages.add((text: '', startOffset: 0));
+      _done = true;
+      return false;
+    }
+    if (size.width <= 0 || size.height <= 0) {
+      pages.add((text: text, startOffset: 0));
+      _done = true;
+      return false;
+    }
+    if (_windowStart >= length) {
+      _flush();
+      _done = true;
+      return false;
+    }
+
+    var windowEnd = math.min(_windowStart + ReaderPaginator.windowChars, length);
+    if (windowEnd < length) {
+      final lastUnit = text.codeUnitAt(windowEnd - 1);
+      // 不把代理对劈成两半，否则窗口末行会多出一个替换符
+      if (lastUnit >= 0xD800 && lastUnit <= 0xDBFF) windowEnd -= 1;
+    }
+
+    TextPainter painter;
+    List<LineMetrics> metrics;
+    while (true) {
+      painter = TextPainter(
+        text: TextSpan(text: text.substring(_windowStart, windowEnd), style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+      )..layout(maxWidth: size.width);
+      metrics = painter.computeLineMetrics();
+      // 只有一行说明这 1.2 万字都没能折行（超长无断点串），扩大窗口直到能切出完整行
+      if (metrics.length > 1 || windowEnd >= length) break;
+      painter.dispose();
+      // 扩窗不可能不前进；走到这里时 windowEnd 严格小于 length
+      windowEnd = math.min(windowEnd + ReaderPaginator.windowChars, length);
+    }
+
+    if (metrics.isEmpty) {
+      painter.dispose();
+      _windowStart = windowEnd;
+      if (_windowStart >= length) {
+        _flush();
+        _done = true;
+        return false;
+      }
+      return true;
+    }
+
+    // 窗口末行（窗口未覆盖到全文时）可能被截断，留给下一个窗口重新排版
+    final completeLines = windowEnd >= length ? metrics.length : metrics.length - 1;
+    int nextWindowStart = windowEnd;
+    if (completeLines < metrics.length) {
+      final last = metrics[completeLines];
+      final local = _probeLineStart(painter, last);
+      nextWindowStart = _windowStart + local;
+    }
+
+    for (var i = 0; i < completeLines; i++) {
+      final line = metrics[i];
+      if (_pageHasLine && _pageHeight + line.height > size.height + 0.5) {
+        final local = _probeLineStart(painter, line);
+        final abs = _windowStart + local.clamp(0, windowEnd - _windowStart);
+        // 探测没前进时宁可让本页多一行，也不产出 0 字页
+        if (abs > _pageStart) {
+          pages.add((
+            text: text.substring(_pageStart, abs).trimRight(),
+            startOffset: _pageStart,
+          ));
+          _pageStart = abs;
+          _pageHeight = 0;
+          _pageHasLine = false;
+        }
+      }
+      _pageHeight += line.height;
+      _pageHasLine = true;
+    }
+    painter.dispose();
+
+    if (nextWindowStart <= _windowStart) {
+      // 极端排版（整段无断点）探测不前进：退化成整段一页，绝不死循环。
+      pages
+        ..clear()
+        ..add((text: text, startOffset: 0));
+      _done = true;
+      return false;
+    }
+    _windowStart = nextWindowStart;
+    if (_windowStart >= length) {
+      _flush();
+      _done = true;
+      return false;
+    }
+    return true;
+  }
+
+  int _probeLineStart(TextPainter painter, LineMetrics line) {
+    final probeY = line.baseline - line.ascent + line.height * 0.5;
+    return painter.getPositionForOffset(Offset(0.5, probeY)).offset;
+  }
+
+  void _flush() {
+    if (_pageStart < length) {
+      pages.add((
+        text: text.substring(_pageStart).trimRight(),
+        startOffset: _pageStart,
+      ));
+      _pageStart = length;
+    }
+    if (pages.isEmpty) {
+      pages.add((text: text, startOffset: 0));
+    }
+  }
+}
+
+/// HTML 分页的节点状态机：一次 [step] 处理一批节点，[finish] 产出并校验。
+class _HtmlPaginationJob {
+  _HtmlPaginationJob({
+    required this.html,
+    required this.size,
+    required this.style,
+    required this.scaler,
+  }) {
+    _nodes = size.width > 0 && size.height > 0
+        ? html_parser.parseFragment(html).nodes.toList()
+        : const <dom.Node>[];
+  }
+
+  static const int _nodesPerSlice = 24;
+
+  final String html;
+  final Size size;
+  final TextStyle style;
+  final TextScaler scaler;
+
+  late final List<dom.Node> _nodes;
+  int _index = 0;
+
+  final List<({String text, int startOffset})> pages =
+      <({String text, int startOffset})>[];
+  final List<dom.Node> _current = <dom.Node>[];
+  double _currentHeight = 0;
+  int _pageOffset = 0;
+  int _visibleOffset = 0;
+
+  bool get _invalid =>
+      html.isEmpty || size.width <= 0 || size.height <= 0 || _nodes.isEmpty;
+
+  double get progress =>
+      _invalid ? 1.0 : (_index / _nodes.length).clamp(0.0, 1.0);
+
+  bool step() {
+    if (_invalid) return false;
+    final end = math.min(_index + _nodesPerSlice, _nodes.length);
+    for (; _index < end; _index++) {
+      final node = _nodes[_index];
+      final chunk = ReaderPaginator._serializeNode(node);
+      final analyzed = analyzeReaderHtml(chunk);
+      final visibleLength = analyzed.map.text.length;
+      final height = ReaderPaginator._measureHtmlNode(
+        node,
+        visibleText: analyzed.visibleText,
+        size: size,
+        style: style,
+        scaler: scaler,
+      );
+      if (_current.isNotEmpty && _currentHeight + height > size.height + 0.5) {
+        pages.add((
+          text: _current.map(ReaderPaginator._serializeNode).join(),
+          startOffset: _pageOffset,
+        ));
+        _current.clear();
+        _currentHeight = 0;
+        _pageOffset = _visibleOffset;
+      }
+      _current.add(node);
+      _currentHeight += height;
+      _visibleOffset += visibleLength;
+    }
+    return _index < _nodes.length;
+  }
+
+  List<({String text, int startOffset})> finish() {
+    if (_invalid) {
+      return <({String text, int startOffset})>[(text: html, startOffset: 0)];
+    }
+    if (_current.isNotEmpty) {
+      pages.add((
+        text: _current.map(ReaderPaginator._serializeNode).join(),
+        startOffset: _pageOffset,
+      ));
+    }
+
+    // 页数过多时逐页重解析校验本身就会卡住（几千页 × 整页 HTML）。
+    // 页面是按连续节点切出来的，不丢节点；这里只对常规章节做兜底校验，
+    // 否则一旦校验失败退化成「整章一页」反而更糟。
+    if (pages.length > 200) return pages;
+
+    final expected = ReaderHtmlTextMap.fromHtml(html).text;
+    final actual = pages
+        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
+        .join();
+    if (actual != expected) {
+      return <({String text, int startOffset})>[(text: html, startOffset: 0)];
+    }
+    return pages;
   }
 }

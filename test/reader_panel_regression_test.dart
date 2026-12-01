@@ -86,7 +86,7 @@ void main() {
     );
   });
 
-  test('书签在正文中保留定位节点但不画装饰', () {
+  test('书签在正文中有可见标记且与划线样式区分', () {
     const html = '<p>Hello world</p>';
     final bookmark = NovelAnnotation(
       id: 'b1',
@@ -105,8 +105,9 @@ void main() {
     final rendered = applyReaderAnnotationsToHtml(html, [bookmark]);
     // 仍要保留节点，否则正文里失去书签的点击定位入口
     expect(rendered, contains('data-reader-annotation="b1"'));
-    // 但不能像划线一样带下边框（收藏/书签/划线三种记录互不混淆）
-    expect(rendered, isNot(contains('border-bottom')));
+    // 用户选完文字打书签必须看得见；用点线区分划线的实线
+    expect(rendered, contains('2px dotted'));
+    expect(rendered, isNot(contains('2px solid')));
 
     final spans = decorateReaderTextSpans(
       [const TextSpan(text: 'Hello world')],
@@ -114,10 +115,14 @@ void main() {
       annotations: [bookmark],
     );
     expect(spans.map((span) => (span as TextSpan).text).join(), 'Hello world');
-    for (final span in spans.cast<TextSpan>()) {
-      expect(span.style?.decoration, isNot(TextDecoration.underline));
-      expect(span.style?.backgroundColor, isNull);
-    }
+    final marked = spans
+        .cast<TextSpan>()
+        .where((span) => span.text == 'world')
+        .single;
+    expect(marked.style?.decoration, TextDecoration.underline);
+    expect(marked.style?.decorationStyle, TextDecorationStyle.dotted);
+    expect(marked.style?.decorationColor, const Color(0xFF478CF0));
+    expect(marked.style?.backgroundColor, isNull);
   });
 
   test('整章映射可复用且与逐次解析结果一致', () {
