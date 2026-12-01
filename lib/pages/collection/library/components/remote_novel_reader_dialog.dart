@@ -2765,14 +2765,18 @@ Widget _buildChapterBody(
             ),
           )
           .toList();
-      final annotatedHtml = applyReaderAnnotationsToHtml(
-        source,
-        readerHtmlSourceAnnotations(
-          html: fullContent ?? source,
-          annotations: localAnnotations,
-          visibleBaseOffset: baseOffset,
-        ),
-      );
+      // 没有批注时别解析整章：readerHtmlSourceAnnotations 会为换算坐标
+      // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源
+      final annotatedHtml = localAnnotations.isEmpty
+          ? source
+          : applyReaderAnnotationsToHtml(
+              source,
+              readerHtmlSourceAnnotations(
+                html: fullContent ?? source,
+                annotations: localAnnotations,
+                visibleBaseOffset: baseOffset,
+              ),
+            );
       if (annotationController != null && selectionNotifier != null) {
         body = _AnnotatedHtmlBody(
           html: annotatedHtml,

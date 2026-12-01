@@ -86,6 +86,96 @@ void main() {
     );
   });
 
+  test('书签在正文中保留定位节点但不画装饰', () {
+    const html = '<p>Hello world</p>';
+    final bookmark = NovelAnnotation(
+      id: 'b1',
+      novelId: 'n',
+      chapterId: 'c',
+      chapterIndex: 0,
+      start: 6,
+      end: 11,
+      quote: 'world',
+      kind: NovelAnnotationKind.bookmark,
+      color: 0xFF478CF0,
+      note: null,
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    final rendered = applyReaderAnnotationsToHtml(html, [bookmark]);
+    // 仍要保留节点，否则正文里失去书签的点击定位入口
+    expect(rendered, contains('data-reader-annotation="b1"'));
+    // 但不能像划线一样带下边框（收藏/书签/划线三种记录互不混淆）
+    expect(rendered, isNot(contains('border-bottom')));
+
+    final spans = decorateReaderTextSpans(
+      [const TextSpan(text: 'Hello world')],
+      baseOffset: 0,
+      annotations: [bookmark],
+    );
+    expect(spans.map((span) => (span as TextSpan).text).join(), 'Hello world');
+    for (final span in spans.cast<TextSpan>()) {
+      expect(span.style?.decoration, isNot(TextDecoration.underline));
+      expect(span.style?.backgroundColor, isNull);
+    }
+  });
+
+  test('整章映射可复用且与逐次解析结果一致', () {
+    const html = '<p>Hello   <b>world</b></p><p>second<br>line</p>';
+    final annotations = [
+      NovelAnnotation(
+        id: 'h1',
+        novelId: 'n',
+        chapterId: 'c',
+        chapterIndex: 0,
+        start: 6,
+        end: 11,
+        quote: 'world',
+        kind: NovelAnnotationKind.highlight,
+        color: 0xFF478CF0,
+        note: null,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+    ];
+    final expected = readerHtmlSourceAnnotations(
+      html: html,
+      annotations: annotations,
+      visibleBaseOffset: 0,
+    );
+    final cached = readerHtmlSourceAnnotations(
+      html: html,
+      textMap: ReaderHtmlTextMap.fromHtml(html),
+      annotations: annotations,
+      visibleBaseOffset: 6,
+    );
+    expect(
+      cached.map((annotation) => annotation.start - annotation.end),
+      expected.map((annotation) => annotation.start - annotation.end),
+      reason: '复用映射只应省掉解析，换算结果必须和原路径一致',
+    );
+    expect(
+      readerHtmlSourceAnnotations(
+        html: html,
+        annotations: const [],
+        visibleBaseOffset: 0,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('可见偏移映射在段落空白折叠处保持连续', () {
+    final map = ReaderHtmlTextMap.fromHtml(
+      '<p>Hello   <b>world</b></p><p>next line</p>',
+    );
+    expect(map.text, 'Hello worldnext line');
+    // 映射坐标是「文本节点拼接坐标」：Hello(0-5) 空格(5-8) world(8-13) next line(13-22)
+    expect(map.sourceOffset(0), 0);
+    expect(map.sourceOffset(5), 5);
+    expect(map.sourceOffset(6), 8);
+    expect(map.sourceOffset(map.text.length), 22);
+  });
+
   testWidgets('目录防抖搜索正文并可定位重复结果', (tester) async {
     final vm =
         NovelReaderViewModel(

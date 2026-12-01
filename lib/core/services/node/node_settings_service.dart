@@ -3205,6 +3205,14 @@ class NodeSettingsService extends GetxService {
         receiveTimeout: const Duration(seconds: 45),
       );
     }
+    // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。
+    // 这里只放宽等待时间（节点侧已做单次开包与提前截断），避免把「慢」误报成「搜索失败」。
+    if (action == 'search_in_novel' || action == 'search_all_novels') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 90),
+      );
+    }
     if (action == 'scan_novel_folder' ||
         action == 'import_novels' ||
         action == 'sample_novel_for_detection') {

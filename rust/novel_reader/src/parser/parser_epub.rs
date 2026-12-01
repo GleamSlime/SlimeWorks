@@ -123,6 +123,25 @@ impl EpubParser {
         Ok(Self::decode_chapter_bytes(&content_bytes))
     }
 
+    /// 一次性读取全书章节原始 HTML（不含图片 base64）。
+    ///
+    /// 全文搜索要遍历整本：旧路径每章都 `EpubDoc::new` 一次，等于把 EPUB 的
+    /// 容器/OPF/中央目录重新解析 N 遍，几百章的书写真机上直接超过客户端超时。
+    /// 这里只打开一次，按 spine 顺序逐章解压。
+    pub fn read_all_chapters_raw<P: AsRef<Path>>(path: P) -> Result<Vec<String>> {
+        let mut doc = epub::doc::EpubDoc::new(path.as_ref())
+            .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
+        let mut chapters = Vec::with_capacity(doc.spine.len());
+        for index in 0..doc.spine.len() {
+            doc.set_current_chapter(index);
+            let (content_bytes, _mime) = doc
+                .get_current()
+                .ok_or_else(|| anyhow::anyhow!("Chapter {} not found", index))?;
+            chapters.push(Self::decode_chapter_bytes(&content_bytes));
+        }
+        Ok(chapters)
+    }
+
     /// 章节字节 → 字符串，遇到替换字符时按常见中文/日文编码回退。
     fn decode_chapter_bytes(content_bytes: &[u8]) -> String {
         let content = String::from_utf8_lossy(content_bytes).to_string();

@@ -78,6 +78,8 @@ void main() {
       Color(0xFFF7F0DE),
       Color(0xFFD3FFD7),
       Color(0xFFC6E2FF),
+      // 暗色深读模式：最后一位是石墨纸
+      Color(0xFF1F1F1F),
     ]);
   });
 

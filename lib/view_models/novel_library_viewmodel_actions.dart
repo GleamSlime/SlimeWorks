@@ -352,10 +352,25 @@ extension NovelLibraryActions on NovelLibraryViewModel {
   // ─────────────────────────────────────────
 
   Future<void> searchInContent(String keyword) async {
-    if (keyword.isEmpty) {
+    final query = keyword.trim();
+    if (query.isEmpty) {
       contentSearchResults.clear();
       return;
     }
+
+    // 远程节点并行取：节点各自独立扫自己的书库，串行只会把总耗时相加
+    final remoteNodes = nodeSettingsService.dataRemoteNodes;
+    Future<List<Map<String, dynamic>>> safeRemoteSearch(NodeEndpoint node) async {
+      try {
+        return await nodeSettingsService.searchNodeNovels(node, query);
+      } catch (_) {
+        return const <Map<String, dynamic>>[];
+      }
+    }
+
+    final remoteFutures = <NodeEndpoint, Future<List<Map<String, dynamic>>>>{
+      for (final node in remoteNodes) node: safeRemoteSearch(node),
+    };
 
     try {
       searchCancelled = false;
@@ -363,58 +378,66 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       isCancelling.value = false;
       searchProgress.value = 0.0;
       searchCompleted.value = 0;
-      searchTotal.value = novels.length;
+      final localBookTotal = nodeSettingsService.isRemoteMode ? 0 : novels.length;
+      searchTotal.value = localBookTotal + remoteFutures.length;
       contentSearchResults.clear();
 
       final allResults = <NovelMetadata>[];
+      var completed = 0;
+      var total = searchTotal.value;
+
+      void publishProgress() {
+        searchCompleted.value = completed;
+        searchTotal.value = total;
+        searchProgress.value = total > 0 ? completed / total : 0.0;
+        contentSearchResults.value = allResults.toList();
+      }
 
       // 远程模式下本机书库不参与搜索，只问当前节点
       final localBatches = nodeSettingsService.isRemoteMode
           ? const <SearchBatchResult>[]
-          : await searchInAllNovelsBatched(keyword: keyword, batchSize: BigInt.from(5));
+          : await searchInAllNovelsBatched(
+              keyword: query,
+              batchSize: BigInt.from(5),
+            );
 
       for (final batch in localBatches) {
-        if (searchCancelled) {
-          showSnack('搜索', '已取消搜索');
-          break;
-        }
-
+        if (searchCancelled) break;
         allResults.addAll(batch.results.map((r) => r.novel));
-
-        final completed = batch.completed.toInt();
-        final total = batch.total.toInt();
-        searchCompleted.value = completed;
-        searchTotal.value = total;
-        searchProgress.value = total > 0 ? completed / total : 0.0;
-
-        contentSearchResults.value = allResults.toList();
+        completed = batch.completed.toInt();
+        // 本机实际书数以批次回报为准（含被跳过的不可读文件口径）
+        total = batch.total.toInt() + remoteFutures.length;
+        publishProgress();
       }
 
-      for (final node in nodeSettingsService.dataRemoteNodes) {
-        try {
-          final results = await nodeSettingsService.searchNodeNovels(node, keyword);
-          for (final payload in results) {
+      await Future.wait(
+        remoteFutures.entries.map((entry) async {
+          final payloads = await entry.value;
+          if (searchCancelled) return;
+          final node = entry.key;
+          for (final payload in payloads) {
             final rawId = (payload['id'] ?? '').toString();
             if (rawId.isEmpty) continue;
             final syntheticId = 'remote:${node.id}:$rawId';
-            final existed = allResults.any((n) => n.id == syntheticId);
-            if (existed) continue;
-            allResults.add(_buildRemoteNovelModel(payload, syntheticId));
+            if (allResults.any((n) => n.id == syntheticId)) continue;
+            allResults.add(_buildRemoteNovelModel(payload, syntheticId, node));
             remoteNovelNodeId[syntheticId] = node.id;
             remoteNovelNodeName[syntheticId] = node.name;
             remoteNovelRawId[syntheticId] = rawId;
           }
-        } catch (_) {}
-      }
+          completed += 1;
+          publishProgress();
+        }),
+      );
 
       contentSearchResults.value = allResults.toList();
 
-      if (!searchCancelled) {
-        if (allResults.isEmpty) {
-          showSnack('搜索结果', '没有找到包含"$keyword"的书籍');
-        } else {
-          showSnack('搜索结果', '找到 ${allResults.length} 本包含关键词的书籍');
-        }
+      if (searchCancelled) {
+        showSnack('搜索', '已取消搜索');
+      } else if (allResults.isEmpty) {
+        showSnack('搜索结果', '没有找到包含"$query"的书籍');
+      } else {
+        showSnack('搜索结果', '找到 ${allResults.length} 本包含关键词的书籍');
       }
     } catch (e) {
       showSnack('错误', '搜索失败: $e');

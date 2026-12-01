@@ -253,6 +253,15 @@ class ReaderContentState extends State<ReaderContent> {
   String? _processedHtmlSource;
   int _processedHtmlChapter = -1;
 
+  /// 整章可见文本 ↔ 源码映射：虚拟滚动每块都要用它换算批注区间，
+  /// 按内容实例缓存，避免每个可见块都重新解析整章 HTML。
+  String _chapterTextMapHtml = '';
+  ReaderHtmlTextMap? _chapterTextMap;
+
+  /// 分页模式下整章可见文本的缓存（无图片 EPUB 需要整章转纯文本再切页）
+  String _paginationSourceHtml = '';
+  String _paginationSourceText = '';
+
   // ever() 返回的 Worker 必须显式释放，否则 State（含 MB 级分块缓存）会随监听器泄漏
   Worker? _searchScrollWorker;
   Worker? _selectedSearchWorker;
@@ -446,7 +455,15 @@ class ReaderContentState extends State<ReaderContent> {
     }
   }
 
+  List<String> _chunkVisibleOffsetChunks = const [];
+  bool? _chunkVisibleOffsetIsHtml;
+
   void _refreshVisibleChunkOffsets(bool isHtml) {
+    // 分块列表没变就不用重算：逐块解析 HTML 取可见长度，在长章节里是每帧开销
+    if (_chunkVisibleOffsetIsHtml == isHtml &&
+        identical(_contentChunks, _chunkVisibleOffsetChunks)) {
+      return;
+    }
     _chunkVisibleOffsets = List<int>.filled(_contentChunks.length + 1, 0);
     for (int i = 0; i < _contentChunks.length; i++) {
       final int length = isHtml
@@ -454,6 +471,16 @@ class ReaderContentState extends State<ReaderContent> {
           : _contentChunks[i].length;
       _chunkVisibleOffsets[i + 1] = _chunkVisibleOffsets[i] + length;
     }
+    _chunkVisibleOffsetChunks = _contentChunks;
+    _chunkVisibleOffsetIsHtml = isHtml;
+  }
+
+  ReaderHtmlTextMap _chapterTextMapFor(String html) {
+    if (!identical(html, _chapterTextMapHtml) && html != _chapterTextMapHtml) {
+      _chapterTextMap = ReaderHtmlTextMap.fromHtml(html);
+      _chapterTextMapHtml = html;
+    }
+    return _chapterTextMap!;
   }
 
   List<NovelAnnotation> _currentAnnotations() {
@@ -686,6 +713,67 @@ class ReaderContentState extends State<ReaderContent> {
     _chapterSwipeLocked = false;
   }
 
+  /// 记录滚动越界量并在越过阈值时换章（一次手势只触发一次）。
+  ///
+  /// 两种物理要一起覆盖：Clamping 会把越界量放在 OverscrollNotification 里、
+  /// pixels 停在边界；Bouncing（iOS/macOS 默认）不会发 OverscrollNotification，
+  /// 越界直接体现在 pixels 超出 min/maxScrollExtent。老实现只看前者，
+  /// 于是系统默认物理下正文首/尾怎么拉都切不了章。
+  void _trackEdgeOverscroll(ScrollMetrics metrics) {
+    if (metrics.maxScrollExtent <= 0) return;
+    if (metrics.pixels > metrics.maxScrollExtent + 0.5) {
+      _trailingOverscroll = math.max(
+        _trailingOverscroll,
+        metrics.pixels - metrics.maxScrollExtent,
+      );
+      _leadingOverscroll = 0;
+      _maybeSwitchChapter();
+    } else if (metrics.pixels < metrics.minScrollExtent - 0.5) {
+      _leadingOverscroll = math.max(
+        _leadingOverscroll,
+        metrics.minScrollExtent - metrics.pixels,
+      );
+      _trailingOverscroll = 0;
+      _maybeSwitchChapter();
+    } else {
+      _leadingOverscroll = 0;
+      _trailingOverscroll = 0;
+    }
+  }
+
+  void _maybeSwitchChapter() {
+    if (_chapterSwipeLocked) return;
+    if (_trailingOverscroll >= _kChapterSwipeTrigger &&
+        widget.onSwipeToNextChapter != null) {
+      _chapterSwipeLocked = true;
+      HapticFeedback.selectionClick();
+      widget.onSwipeToNextChapter!.call();
+      return;
+    }
+    if (_leadingOverscroll >= _kChapterSwipeTrigger &&
+        widget.onSwipeToPreviousChapter != null) {
+      _chapterSwipeLocked = true;
+      HapticFeedback.selectionClick();
+      widget.onSwipeToPreviousChapter!.call();
+    }
+  }
+
+  void _accumulateOverscrollNotification(OverscrollNotification notification) {
+    final metrics = notification.metrics;
+    if (notification.overscroll > 0 &&
+        metrics.pixels >= metrics.maxScrollExtent - 0.5) {
+      _trailingOverscroll += notification.overscroll;
+      _leadingOverscroll = 0;
+    } else if (notification.overscroll < 0 &&
+        metrics.pixels <= metrics.minScrollExtent + 0.5) {
+      _leadingOverscroll += -notification.overscroll;
+      _trailingOverscroll = 0;
+    } else {
+      return;
+    }
+    _maybeSwitchChapter();
+  }
+
   bool _handleChapterSwipeNotification(ScrollNotification notification) {
     if ((notification is ScrollEndNotification ||
             notification is UserScrollNotification &&
@@ -709,38 +797,12 @@ class ReaderContentState extends State<ReaderContent> {
     }
 
     if (notification is ScrollUpdateNotification) {
-      final metrics = notification.metrics;
-      if (metrics.pixels > metrics.minScrollExtent &&
-          metrics.pixels < metrics.maxScrollExtent) {
-        _leadingOverscroll = 0;
-        _trailingOverscroll = 0;
-      }
+      _trackEdgeOverscroll(notification.metrics);
       return false;
     }
 
-    if (notification is OverscrollNotification && !_chapterSwipeLocked) {
-      final metrics = notification.metrics;
-      if (notification.overscroll < 0 &&
-          widget.onSwipeToPreviousChapter != null &&
-          metrics.pixels <= metrics.minScrollExtent + 0.5) {
-        _leadingOverscroll += -notification.overscroll;
-        _trailingOverscroll = 0;
-        if (_leadingOverscroll >= _kChapterSwipeTrigger) {
-          _chapterSwipeLocked = true;
-          HapticFeedback.selectionClick();
-          widget.onSwipeToPreviousChapter!.call();
-        }
-      } else if (notification.overscroll > 0 &&
-          widget.onSwipeToNextChapter != null &&
-          metrics.pixels >= metrics.maxScrollExtent - 0.5) {
-        _trailingOverscroll += notification.overscroll;
-        _leadingOverscroll = 0;
-        if (_trailingOverscroll >= _kChapterSwipeTrigger) {
-          _chapterSwipeLocked = true;
-          HapticFeedback.selectionClick();
-          widget.onSwipeToNextChapter!.call();
-        }
-      }
+    if (notification is OverscrollNotification) {
+      _accumulateOverscrollNotification(notification);
       return false;
     }
 
@@ -750,6 +812,32 @@ class ReaderContentState extends State<ReaderContent> {
       _resetChapterSwipe();
     }
 
+    return false;
+  }
+
+  /// 分页模式的越界换章：PageView 同样要覆盖 bouncing/clamping 两种物理。
+  bool _handlePagedChapterSwipeNotification(ScrollNotification notification) {
+    if (widget.onSwipeToPreviousChapter == null &&
+        widget.onSwipeToNextChapter == null) {
+      return false;
+    }
+    if (notification is ScrollStartNotification) {
+      _resetChapterSwipe();
+      return false;
+    }
+    if (notification is ScrollUpdateNotification) {
+      _trackEdgeOverscroll(notification.metrics);
+      return false;
+    }
+    if (notification is OverscrollNotification) {
+      _accumulateOverscrollNotification(notification);
+      return false;
+    }
+    if (notification is ScrollEndNotification ||
+        notification is UserScrollNotification &&
+            notification.direction == ScrollDirection.idle) {
+      _resetChapterSwipe();
+    }
     return false;
   }
 
@@ -1531,9 +1619,18 @@ class ReaderContentState extends State<ReaderContent> {
     bool shouldRenderHtml,
   ) {
     final paginateHtml = shouldRenderHtml && _hasImages;
-    final source = shouldRenderHtml && !paginateHtml
-        ? readerHtmlVisibleText(content)
-        : content;
+    final String source;
+    if (shouldRenderHtml && !paginateHtml) {
+      // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
+      if (!identical(content, _paginationSourceHtml) &&
+          content != _paginationSourceHtml) {
+        _paginationSourceText = readerHtmlVisibleText(content);
+        _paginationSourceHtml = content;
+      }
+      source = _paginationSourceText;
+    } else {
+      source = content;
+    }
     final style = _bodyStyle(
       context,
       widget.controller.fontSize.value,
@@ -1544,19 +1641,6 @@ class ReaderContentState extends State<ReaderContent> {
       constraints.maxWidth - padding.horizontal,
       constraints.maxHeight - padding.vertical,
     );
-    final pages = paginateHtml
-        ? ReaderPaginator.paginateHtmlWithOffsets(
-            html: source,
-            size: pageSize,
-            style: style,
-            scaler: scaler,
-          )
-        : ReaderPaginator.paginateWithOffsets(
-            text: source,
-            size: pageSize,
-            style: style,
-            scaler: scaler,
-          );
     final chapterIndex = widget.controller.currentChapterIndex.value;
     final key = (
       chapter: chapterIndex,
@@ -1568,6 +1652,20 @@ class ReaderContentState extends State<ReaderContent> {
       scaler.scale(style.fontSize ?? 16),
     );
     if (_paginationKey != key) {
+      // 分页本身要跑一遍文本测量，只在布局真正变化时做，不做每帧重排
+      final pages = paginateHtml
+          ? ReaderPaginator.paginateHtmlWithOffsets(
+              html: source,
+              size: pageSize,
+              style: style,
+              scaler: scaler,
+            )
+          : ReaderPaginator.paginateWithOffsets(
+              text: source,
+              size: pageSize,
+              style: style,
+              scaler: scaler,
+            );
       for (final scrollController in _htmlPageScrollControllers.values) {
         scrollController.dispose();
       }
@@ -1609,45 +1707,48 @@ class ReaderContentState extends State<ReaderContent> {
         onPointerMove: _handlePagePointerMove,
         onPointerUp: _handlePagePointerUp,
         onPointerCancel: _handlePagePointerCancel,
-        child: PageView.builder(
-          key: const ValueKey<String>('local-reader-pages'),
-          controller: _pageController,
-          itemCount: _pages.length,
-          onPageChanged: (index) {
-            _pageIndex = index;
-            widget.annotationController?.clearSelection();
-            final fraction = _pages.length <= 1
-                ? 0.0
-                : index / (_pages.length - 1);
-            widget.onProgressChanged?.call(fraction);
-            widget.onPageChanged?.call(index);
-          },
-          itemBuilder: (context, index) {
-            final page = _pages[index];
-            if (paginateHtml) {
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _handlePagedChapterSwipeNotification,
+          child: PageView.builder(
+            key: const ValueKey<String>('local-reader-pages'),
+            controller: _pageController,
+            itemCount: _pages.length,
+            onPageChanged: (index) {
+              _pageIndex = index;
+              widget.annotationController?.clearSelection();
+              final fraction = _pages.length <= 1
+                  ? 0.0
+                  : index / (_pages.length - 1);
+              widget.onProgressChanged?.call(fraction);
+              widget.onPageChanged?.call(index);
+            },
+            itemBuilder: (context, index) {
+              final page = _pages[index];
+              if (paginateHtml) {
+                return Padding(
+                  padding: padding,
+                  child: _buildPagedHtml(
+                    page.text,
+                    baseOffset: page.startOffset,
+                    lineHeight: lineHeight,
+                    pageIndex: index,
+                    scrollController: _htmlPageScrollControllers.putIfAbsent(
+                      index,
+                      ScrollController.new,
+                    ),
+                  ),
+                );
+              }
               return Padding(
                 padding: padding,
-                child: _buildPagedHtml(
+                child: _buildAnnotatedRichText(
+                  <TextSpan>[TextSpan(text: page.text)],
                   page.text,
                   baseOffset: page.startOffset,
-                  lineHeight: lineHeight,
-                  pageIndex: index,
-                  scrollController: _htmlPageScrollControllers.putIfAbsent(
-                    index,
-                    ScrollController.new,
-                  ),
                 ),
               );
-            }
-            return Padding(
-              padding: padding,
-              child: _buildAnnotatedRichText(
-                <TextSpan>[TextSpan(text: page.text)],
-                page.text,
-                baseOffset: page.startOffset,
-              ),
-            );
-          },
+            },
+          ),
         ),
       ),
     );
@@ -1678,19 +1779,21 @@ class ReaderContentState extends State<ReaderContent> {
           ),
         )
         .toList();
-    final annotations =
-        readerHtmlSourceAnnotations(
-              html: controller.currentContent.value,
-              annotations: localAnnotations,
-              visibleBaseOffset: baseOffset,
-            )
-            .map(
-              (annotation) => annotation.copyWith(
-                start: annotation.start.clamp(0, visible.length),
-                end: annotation.end.clamp(0, visible.length),
-              ),
-            )
-            .toList();
+    final annotations = localAnnotations.isEmpty
+        ? const <NovelAnnotation>[]
+        : readerHtmlSourceAnnotations(
+                html: controller.currentContent.value,
+                textMap: _chapterTextMapFor(controller.currentContent.value),
+                annotations: localAnnotations,
+                visibleBaseOffset: baseOffset,
+              )
+              .map(
+                (annotation) => annotation.copyWith(
+                  start: annotation.start.clamp(0, visible.length),
+                  end: annotation.end.clamp(0, visible.length),
+                ),
+              )
+              .toList();
     final notifier = _pagedHtmlSelectionNotifiers.putIfAbsent(
       pageIndex,
       SelectionListenerNotifier.new,
@@ -2118,14 +2221,17 @@ class ReaderContentState extends State<ReaderContent> {
           ),
         )
         .toList();
-    final annotatedHtml = applyReaderAnnotationsToHtml(
-      htmlChunk,
-      readerHtmlSourceAnnotations(
-        html: controller.currentContent.value,
-        annotations: annotations,
-        visibleBaseOffset: base,
-      ),
-    );
+    final annotatedHtml = annotations.isEmpty
+        ? htmlChunk
+        : applyReaderAnnotationsToHtml(
+            htmlChunk,
+            readerHtmlSourceAnnotations(
+              html: controller.currentContent.value,
+              textMap: _chapterTextMapFor(controller.currentContent.value),
+              annotations: annotations,
+              visibleBaseOffset: base,
+            ),
+          );
     // HTML块已经在分块前完成了高亮和图片嵌入处理
     // 这里直接渲染即可
     return HtmlWidget(

@@ -33,11 +33,13 @@ String readerHtmlVisibleText(String html) {
 }
 
 class ReaderHtmlTextMap {
-  const ReaderHtmlTextMap(this.text, this._sourceOffsets);
+  const ReaderHtmlTextMap(this.text, this._segments, this._emptyOffset);
 
   factory ReaderHtmlTextMap.fromHtml(String html) {
     final fragment = html_parser.parseFragment(html);
-    final rendered = <({int start, int end})>[];
+    // 按「片段」记录可见文本与源码的对应关系，而不是逐字存一条记录：
+    // 长章节动辄几十万字符，逐字记录会产出同量级的小对象，构造一次就是一次掉帧。
+    final segments = <_HtmlTextSegment>[];
     final buffer = StringBuffer();
     var sourceOffset = 0;
     var pendingSpace = false;
@@ -45,14 +47,16 @@ class ReaderHtmlTextMap {
     var atBlockBoundary = true;
 
     void append(String value, int start, int end) {
+      segments.add(
+        _HtmlTextSegment(
+          renderedStart: buffer.length,
+          renderedLength: value.length,
+          sourceStart: start,
+          sourceEnd: end,
+        ),
+      );
       buffer.write(value);
-      for (var index = 0; index < value.length; index++) {
-        rendered.add((start: start + index, end: start + index + 1));
-      }
       if (value.isNotEmpty) atBlockBoundary = false;
-      if (end > start + value.length) {
-        rendered.last = (start: start, end: end);
-      }
     }
 
     void visit(dom.Node node, {bool preformatted = false}) {
@@ -108,20 +112,21 @@ class ReaderHtmlTextMap {
       }
       var cursor = 0;
       while (cursor < data.length) {
-        final isWhitespace = RegExp(r'\s').hasMatch(data[cursor]);
-        if (isWhitespace) {
+        if (_isWhitespaceCodeUnit(data.codeUnitAt(cursor))) {
           final start = cursor;
-          while (cursor < data.length && RegExp(r'\s').hasMatch(data[cursor])) {
+          while (cursor < data.length &&
+              _isWhitespaceCodeUnit(data.codeUnitAt(cursor))) {
             cursor++;
           }
-          if (!atBlockBoundary && rendered.isNotEmpty) {
+          if (!atBlockBoundary && segments.isNotEmpty) {
             pendingSpace = true;
             pendingSpaceStart ??= sourceOffset + start;
           }
           continue;
         }
         final start = cursor;
-        while (cursor < data.length && !RegExp(r'\s').hasMatch(data[cursor])) {
+        while (cursor < data.length &&
+            !_isWhitespaceCodeUnit(data.codeUnitAt(cursor))) {
           cursor++;
         }
         if (pendingSpace) {
@@ -141,18 +146,69 @@ class ReaderHtmlTextMap {
     for (final node in fragment.nodes) {
       visit(node);
     }
-    final offsets = <int>[
-      if (rendered.isNotEmpty) rendered.first.start else 0,
-      for (final item in rendered) item.end,
-    ];
-    return ReaderHtmlTextMap(buffer.toString(), offsets);
+    final emptyOffset = segments.isEmpty ? 0 : segments.first.sourceStart;
+    return ReaderHtmlTextMap(buffer.toString(), segments, emptyOffset);
   }
 
   final String text;
-  final List<int> _sourceOffsets;
+  final List<_HtmlTextSegment> _segments;
+  final int _emptyOffset;
 
-  int sourceOffset(int renderedOffset) =>
-      _sourceOffsets[renderedOffset.clamp(0, _sourceOffsets.length - 1)];
+  /// 可见文本偏移 → 源码偏移。
+  ///
+  /// 语义与旧实现一致：返回第 [renderedOffset] 个可见字符之前的源码边界
+  /// （即前一个字符的结束位置），越界按首/尾边界收敛。
+  int sourceOffset(int renderedOffset) {
+    final target = renderedOffset.clamp(0, text.length);
+    if (_segments.isEmpty) return _emptyOffset;
+    var low = 0;
+    var high = _segments.length - 1;
+    while (low < high) {
+      final mid = (low + high + 1) >> 1;
+      if (_segments[mid].renderedStart <= target) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    final segment = _segments[low];
+    final delta = target - segment.renderedStart;
+    if (delta >= segment.renderedLength) return segment.sourceEnd;
+    return segment.sourceStart + delta;
+  }
+}
+
+class _HtmlTextSegment {
+  const _HtmlTextSegment({
+    required this.renderedStart,
+    required this.renderedLength,
+    required this.sourceStart,
+    required this.sourceEnd,
+  });
+
+  final int renderedStart;
+  final int renderedLength;
+  final int sourceStart;
+  final int sourceEnd;
+}
+
+/// 与 ECMAScript `\s` 对齐的空白判定，避免逐字符构造正则。
+bool _isWhitespaceCodeUnit(int unit) {
+  return unit == 0x20 ||
+      unit == 0x09 ||
+      unit == 0x0A ||
+      unit == 0x0B ||
+      unit == 0x0C ||
+      unit == 0x0D ||
+      unit == 0xA0 ||
+      unit == 0x1680 ||
+      (unit >= 0x2000 && unit <= 0x200A) ||
+      unit == 0x2028 ||
+      unit == 0x2029 ||
+      unit == 0x202F ||
+      unit == 0x205F ||
+      unit == 0x3000 ||
+      unit == 0xFEFF;
 }
 
 ({int start, int end, String quote})? readerHtmlRangeOffsets(
@@ -178,12 +234,17 @@ class ReaderHtmlTextMap {
 }
 
 // 返回当前页 HTML 节点坐标，避免跨页时混用全文可见偏移与节点偏移。
+//
+// [textMap] 可传入整章预先建好的映射：虚拟滚动会把同一章切成多块，
+// 每块都重新解析整章 HTML 是长章节滚动掉帧的主因。
 List<NovelAnnotation> readerHtmlSourceAnnotations({
   required String html,
   required List<NovelAnnotation> annotations,
   required int visibleBaseOffset,
+  ReaderHtmlTextMap? textMap,
 }) {
-  final map = ReaderHtmlTextMap.fromHtml(html);
+  if (annotations.isEmpty) return const <NovelAnnotation>[];
+  final map = textMap ?? ReaderHtmlTextMap.fromHtml(html);
   final sourceBase = map.sourceOffset(visibleBaseOffset);
   return annotations
       .map(
@@ -199,6 +260,9 @@ String applyReaderAnnotationsToHtml(
   String html,
   List<NovelAnnotation> annotations,
 ) {
+  // 书签只做定位入口：收藏/书签/划线是三种独立记录，书签不能像划线一样画线，
+  // 否则用户选段收藏后就会看到「划线里又套了一条收藏线」。
+  // 但它仍要保留成节点/片段，否则正文里就没有可点击的定位入口了。
   final visible = annotations
       .where((annotation) => annotation.end > annotation.start)
       .toList();
@@ -303,6 +367,7 @@ List<InlineSpan> decorateReaderTextSpans(
   void Function(NovelAnnotation annotation)? onAnnotationTap,
   TapGestureRecognizer Function()? recognizerFactory,
 }) {
+  // 与 HTML 渲染一致：书签参与命中和跳转，但不加任何可见装饰
   final visible = annotations
       .where((annotation) => annotation.end > annotation.start)
       .toList();
@@ -545,13 +610,14 @@ String _annotationCss(NovelAnnotation annotation) {
   if (annotation.kind == NovelAnnotationKind.thought) {
     return 'background-color: rgba(9, 124, 246, 0.15); border-radius: 2px;';
   }
+  if (annotation.kind == NovelAnnotationKind.bookmark) {
+    // 书签不上装饰，只在书签列表里做定位入口
+    return '';
+  }
   final color = Color(annotation.color);
   final red = color.r.round();
   final green = color.g.round();
   final blue = color.b.round();
-  if (annotation.kind == NovelAnnotationKind.bookmark) {
-    return 'border-bottom: 2px solid rgba($red, $green, $blue, 0.95);';
-  }
   return 'border-bottom: 2px solid rgba($red, $green, $blue, 0.95);';
 }
 
@@ -560,6 +626,7 @@ TextStyle _annotatedTextStyle(TextStyle? style, NovelAnnotation annotation) {
   if (annotation.kind == NovelAnnotationKind.thought) {
     return base.copyWith(backgroundColor: const Color(0x26097CF6));
   }
+  if (annotation.kind == NovelAnnotationKind.bookmark) return base;
   return base.copyWith(
     decoration: TextDecoration.underline,
     decorationColor: Color(annotation.color),
