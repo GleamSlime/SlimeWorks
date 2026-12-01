@@ -203,6 +203,22 @@ class ReaderContentState extends State<ReaderContent> {
     }
   }
 
+  /// 跳到本章首/末页（Home/End）。分页模式跳页，滚动模式兜底滚到两端。
+  void jumpToEdge({required bool end}) {
+    if (_paginationActive &&
+        widget.paginated &&
+        _pages.isNotEmpty &&
+        _pageController.hasClients) {
+      _pageController.jumpToPage(end ? _pages.length - 1 : 0);
+      return;
+    }
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _scrollController.jumpTo(
+      end ? position.maxScrollExtent : position.minScrollExtent,
+    );
+  }
+
   void _clearPagination() {
     _paginationGeneration++;
     _paginationInProgress = false;
@@ -1043,7 +1059,8 @@ class ReaderContentState extends State<ReaderContent> {
         _lastProgressContent = currentContent;
       }
 
-      if (widget.paginated && isNarrow) {
+      // 章节交互统一为翻页：桌面端不再走自然滚动，和移动端同一套分页。
+      if (widget.paginated) {
         _paginationActive = true;
         return _buildPagedReader(
           context,

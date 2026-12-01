@@ -167,13 +167,69 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   }
 
   Future<void> ensureChapterCounts() async {
-    if (nodeSettingsService.isRemoteMode) return;
+    if (nodeSettingsService.isRemoteMode) {
+      await _ensureRemoteChapterCounts();
+      return;
+    }
     final paths = novels
         .where((novel) => !chapterCountMap.containsKey(novel.id))
         .map((novel) => novel.filePath)
         .toSet()
         .toList(growable: false);
     await _computeChapterCountsForPaths(paths);
+  }
+
+  /// 远程模式：让节点分批解析缺失章节数的书，边回填边刷新卡片。
+  ///
+  /// 节点逐本解析（TXT 分词 / EPUB 开包）比列表慢得多，所以按批调用：
+  /// 每批 [batchSize] 本，直到节点报「剩余 0」或整批都解析失败为止。
+  /// 之前远程书籍的章节数只能来自节点落盘的 chapter_counts.json，
+  /// 而节点没有任何地方写这份缓存 —— 导入后卡片永远显示「章节 --」。
+  Future<void> _ensureRemoteChapterCounts() async {
+    if (_remoteChapterCountsInFlight) return;
+    _remoteChapterCountsInFlight = true;
+    try {
+      const batchSize = 8;
+      // 兜底轮次：解析失败的书会一直算「剩余」，不能无限空转
+      const maxRounds = 500;
+      for (var round = 0; round < maxRounds; round++) {
+        if (isClosed || !nodeSettingsService.isRemoteMode) return;
+        var computedAny = false;
+        for (final node in nodeSettingsService.dataRemoteNodes) {
+          final prefix = 'remote:${node.id}:';
+          final missing = remoteNovels
+              .where((n) => n.id.startsWith(prefix))
+              .where((n) => !chapterCountMap.containsKey(n.id))
+              .length;
+          if (missing == 0) continue;
+          try {
+            final response = await nodeSettingsService.computeNodeChapterCounts(
+              nodeId: node.id,
+              limit: batchSize,
+            );
+            if (isClosed) return;
+            final data = response['data'];
+            final counts = data is Map ? data['counts'] : null;
+            if (counts is! Map || counts.isEmpty) continue;
+            counts.forEach((key, value) {
+              final rawId = key?.toString() ?? '';
+              final parsed = value is num
+                  ? value.toInt()
+                  : int.tryParse(value?.toString() ?? '');
+              if (rawId.isEmpty || parsed == null) return;
+              chapterCountMap['$prefix$rawId'] = parsed;
+              computedAny = true;
+            });
+          } catch (e) {
+            // 单节点失败不影响其它节点；失败的书下次刷新再补
+            _logger.log('[ChapterCount] 节点章节数补齐失败 ${node.id}: $e');
+          }
+        }
+        if (!computedAny) return;
+      }
+    } finally {
+      _remoteChapterCountsInFlight = false;
+    }
   }
 
   // ─────────────────────────────────────────

@@ -841,6 +841,54 @@ pub async fn dispatch_action(
             Ok(json!(result))
         }
 
+        // 章节数补齐：节点侧解析书籍并落盘 chapter_counts.json。
+        // 客户端在远程模式下按批调用（每批 limit 本），逐批回填卡片上的「章节 N」。
+        // 只补没有记录的 id；解析失败的也不写伪值，让卡片继续显示「--」留待下次重试。
+        "compute_chapter_counts" => {
+            let limit = params["limit"]
+                .as_u64()
+                .unwrap_or(10)
+                .clamp(1, 200) as usize;
+            let novels =
+                novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
+            let mut counts = load_chapter_count_map();
+            let mut computed = 0usize;
+            let mut remaining = 0usize;
+            let mut fresh = serde_json::Map::new();
+            for novel in novels {
+                if counts.contains_key(&novel.id) {
+                    continue;
+                }
+                if computed >= limit {
+                    remaining += 1;
+                    continue;
+                }
+                match novel_api::get_novel_content(novel.file_path.clone()) {
+                    Ok(content) => {
+                        let count = content.chapters.len() as i32;
+                        counts.insert(novel.id.clone(), count);
+                        fresh.insert(novel.id.clone(), json!(count));
+                        computed += 1;
+                    }
+                    Err(error) => {
+                        crate::api::logger::log_error(&format!(
+                            "解析章节数失败 {}: {}",
+                            novel.file_path, error
+                        ));
+                        remaining += 1;
+                    }
+                }
+            }
+            if computed > 0 {
+                save_chapter_count_map(&counts)?;
+            }
+            Ok(json!({
+                "computed": computed,
+                "remaining": remaining,
+                "counts": fresh,
+            }))
+        }
+
         "search_all_novels" => {
             let keyword = params["keyword"].as_str().unwrap_or("");
             if keyword.is_empty() {
@@ -2459,6 +2507,18 @@ pub fn load_chapter_count_map() -> std::collections::HashMap<String, i32> {
         }
     }
     std::collections::HashMap::new()
+}
+
+/// 写回章节计数缓存（与客户端本机 chapter_counts.json 同一口径：id → 章节数）
+pub fn save_chapter_count_map(
+    map: &std::collections::HashMap<String, i32>,
+) -> Result<(), String> {
+    let path = get_app_data_path("chapter_counts.json");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建章节数据目录失败: {}", e))?;
+    }
+    let content = serde_json::to_string(map).map_err(|e| format!("序列化章节数失败: {}", e))?;
+    fs::write(&path, content).map_err(|e| format!("写入章节数失败: {}", e))
 }
 
 /// 获取应用数据路径

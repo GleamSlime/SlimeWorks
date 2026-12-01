@@ -133,6 +133,9 @@ class NovelLibraryViewModel extends BaseViewModel {
   // 章节数量缓存（novelId -> chapterCount）
   final chapterCountMap = <String, int>{}.obs;
 
+  /// 远程章节数补齐是否在跑：刷新/导入可能并发触发，只允许一轮在途
+  bool _remoteChapterCountsInFlight = false;
+
   // 远程节点映射
   final remoteNovelNodeId = <String, String>{}.obs;
   final remoteNovelNodeName = <String, String>{}.obs;
@@ -1015,6 +1018,11 @@ class NovelLibraryViewModel extends BaseViewModel {
           !nodeIdMap.containsKey(novelId),
     );
     chapterCountMap.addAll(remoteChapterCounts);
+    // 节点只读 chapter_counts.json，自己不补：缺数的书让节点分批解析回填，
+    // 否则远程卡片永远显示「章节 --」。
+    if (nodeSettingsService.isRemoteMode) {
+      unawaited(ensureChapterCounts());
+    }
   }
 
   /// 取节点侧小说文件夹列表；旧节点没有该 action（或本次失败）时回空表。
