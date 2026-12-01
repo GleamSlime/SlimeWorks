@@ -128,12 +128,27 @@ class _CollectionLibraryScreenState
         mainAxisSize: MainAxisSize.min,
         spacing: AppTheme.metrics.kSpace4,
         children: [
+          _buildSearchScopeChip(
+            context,
+            label: '书名',
+            selected: !viewModel.searchByContent.value,
+            onTap: () => _switchLibrarySearchScope(false),
+          ),
+          _buildSearchScopeChip(
+            context,
+            label: '全文',
+            selected: viewModel.searchByContent.value,
+            onTap: () => _switchLibrarySearchScope(true),
+          ),
+          SizedBox(width: AppTheme.metrics.kSpace4),
           SizedBox(
             width: scaleW(220),
             child: AppTextField(
               controller: _librarySearchController,
               focusNode: _librarySearchFocus,
-              decoration: const InputDecoration(hintText: '搜索书名'),
+              decoration: InputDecoration(
+                hintText: viewModel.searchByContent.value ? '搜索正文，回车开始' : '搜索书名',
+              ),
               textInputAction: TextInputAction.search,
               onChanged: viewModel.setLibrarySearchQuery,
               onSubmitted: (_) => _submitLibrarySearch(),
@@ -152,7 +167,70 @@ class _CollectionLibraryScreenState
     });
   }
 
+  Widget _buildSearchScopeChip(
+    BuildContext context, {
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: m.radius8,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace8,
+            vertical: m.kSpace6,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? s.accentContainer : Colors.transparent,
+            borderRadius: m.radius8,
+          ),
+          child: Text(
+            label,
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize12,
+              color: selected ? s.accent : s.textSecondary,
+              weight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 切换搜索范围；切到全文时立即用当前关键词扫一遍正文。
+  void _switchLibrarySearchScope(bool content) {
+    final changed = viewModel.searchByContent.value != content;
+    viewModel.setLibrarySearchContentMode(content);
+    if (!changed || !content) return;
+    final query = viewModel.searchQuery.value.trim();
+    if (query.isNotEmpty) {
+      unawaited(_runContentSearchAndSelect(query));
+    }
+  }
+
+  Future<void> _runContentSearchAndSelect(String query) async {
+    await viewModel.searchInContent(query);
+    if (!mounted || viewModel.searchQuery.value.trim() != query) return;
+    if (viewModel.librarySearchResults.isEmpty) return;
+    viewModel.selectLibrarySearchAt(0);
+    _scrollToLibrarySearchSelection();
+  }
+
   void _submitLibrarySearch() {
+    if (viewModel.searchByContent.value) {
+      final query = viewModel.searchQuery.value.trim();
+      if (query.isEmpty) return;
+      unawaited(_runContentSearchAndSelect(query));
+      return;
+    }
     final results = viewModel.librarySearchResults;
     if (results.isEmpty) return;
     viewModel.selectLibrarySearchAt(0);

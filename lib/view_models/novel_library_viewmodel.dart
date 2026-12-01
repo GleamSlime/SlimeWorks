@@ -620,7 +620,19 @@ class NovelLibraryViewModel extends BaseViewModel {
     final query = value.trim();
     if (searchQuery.value == query) return;
     searchQuery.value = query;
-    searchByContent.value = false;
+    selectedLibrarySearchId.value = null;
+    // 全文模式下关键词一变，旧扫描结果全部失效；等用户回车重新扫描
+    if (searchByContent.value) {
+      contentSearchResults.clear();
+    }
+    resetPagination();
+  }
+
+  /// 切换书库搜索范围：书名（实时过滤）/ 全文（回车后扫描正文）。
+  void setLibrarySearchContentMode(bool content) {
+    if (searchByContent.value == content) return;
+    searchByContent.value = content;
+    contentSearchResults.clear();
     selectedLibrarySearchId.value = null;
     resetPagination();
   }

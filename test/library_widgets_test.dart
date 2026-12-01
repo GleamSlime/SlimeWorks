@@ -178,6 +178,59 @@ void main() {
     expect(vm.searchQuery.value, isEmpty);
   });
 
+  testWidgets('全文模式展示扫描进度、取消与未搜索空态', (tester) async {
+    vm.novels.assignAll([_book('one', '星海漫游')]);
+    vm.openLibrarySearch();
+    vm.setLibrarySearchQuery('深海');
+    vm.setLibrarySearchContentMode(true);
+    await pumpAppPage(
+      tester,
+      Scaffold(body: LibrarySearchPanel(viewModel: vm, onOpen: (_) {})),
+    );
+
+    expect(find.text('找到 0 本书籍'), findsOneWidget);
+    expect(find.text('没有找到包含关键词的书籍，按回车重新搜索'), findsOneWidget);
+
+    vm.isSearching.value = true;
+    vm.searchCompleted.value = 3;
+    vm.searchTotal.value = 10;
+    vm.searchProgress.value = 0.3;
+    await tester.pump();
+    expect(find.text('正在搜索正文... 30%（3 / 10）'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('正在逐本扫描正文，请稍候'), findsOneWidget);
+  });
+
+  testWidgets('书库搜索工具条可切换书名/全文范围', (tester) async {
+    vm.novels.assignAll([_book('one', '星海漫游')]);
+    await tester.runAsync(() => vm.onInitAsync());
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      withTopBar: true,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('搜索书籍'));
+    await tester.pumpAndSettle();
+    expect(find.text('书名'), findsOneWidget);
+    expect(find.text('全文'), findsOneWidget);
+
+    await tester.tap(find.text('全文'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == '搜索正文，回车开始',
+      ),
+      findsOneWidget,
+    );
+    expect(vm.searchByContent.value, isTrue);
+  });
+
   for (final dark in <bool>[false, true]) {
     testWidgets('无封面文件夹使用主题文字前景（${dark ? '暗色' : '亮色'}）', (tester) async {
       final folder = NovelFolder(
