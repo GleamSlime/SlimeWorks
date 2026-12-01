@@ -1353,11 +1353,81 @@ void main() {
       await unmountPage(tester);
     });
 
-    testWidgets('桌面正文限制为 820 宽并在阅读区居中', (tester) async {
+    testWidgets('桌面正文行宽随窗口铺开，顶部预留工具栏高度', (tester) async {
       await _mountReader(tester, size: _desktopSize);
       final text = find.byType(SelectableText).first;
-      expect(tester.getSize(text).width, lessThanOrEqualTo(820));
-      expect(tester.getTopLeft(text).dx, closeTo(310, 1));
+      // 左右留白按 1440×0.72≈1037 的行宽居中，不再是 820 死卡出的 310
+      expect(tester.getTopLeft(text).dx, closeTo(201.6, 2));
+      // 首行不能贴着阅读区上沿（原先只有 32 的固定留白）
+      expect(tester.getTopLeft(text).dy, greaterThan(60));
+    });
+
+    testWidgets('桌面滚轮翻页：一次滚动只翻一页，Ctrl+滚轮调字号', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      expect(_totalPages(tester), greaterThan(3));
+      double fontSize() => tester
+          .widget<SelectableText>(find.byType(SelectableText).first)
+          .style!
+          .fontSize!;
+
+      Future<void> wheel(double dy, int atMs) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            kind: PointerDeviceKind.mouse,
+            device: 1,
+            timeStamp: Duration(milliseconds: atMs),
+            position: tester.getCenter(_readerGestures),
+            scrollDelta: Offset(0, dy),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final initialFont = fontSize();
+      await wheel(240, 100);
+      expect(_currentPage(tester), 2);
+      // 冷却期内紧随其后的惯性滚动不得连翻
+      await wheel(500, 150);
+      expect(_currentPage(tester), 2);
+      await wheel(240, 700);
+      expect(_currentPage(tester), 3);
+      await wheel(-240, 1400);
+      expect(_currentPage(tester), 2);
+      expect(fontSize(), initialFont);
+
+      // Ctrl+滚轮只调字号，不翻页
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await wheel(-240, 2000);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(fontSize(), initialFont + 1);
+      expect(_currentPage(tester), 2);
+      await unmountPage(tester);
+    });
+
+    testWidgets('桌面划词后点两侧空白仍可翻页，选区随之收起', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      expect(_totalPages(tester), greaterThan(3));
+      final area = tester.getRect(
+        find.byKey(const ValueKey<String>('remote-reader-pages')),
+      );
+
+      await tester.tapAt(Offset(area.right - area.width * 0.05, area.center.dy));
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), 2);
+
+      await _selectWithPointer(
+        tester,
+        _editableTextPoint(tester, 6),
+        end: _editableTextPoint(tester, 12) - _editableTextPoint(tester, 6),
+        mouse: true,
+      );
+      expect(find.text('复制'), findsOneWidget);
+
+      await tester.tapAt(Offset(area.left + area.width * 0.05, area.center.dy));
+      await tester.pumpAndSettle();
+      expect(_currentPage(tester), 1);
+      expect(find.text('复制'), findsNothing);
+      await unmountPage(tester);
     });
 
     testWidgets('含图片章节同样分页，末页继续翻页切下一章', (tester) async {

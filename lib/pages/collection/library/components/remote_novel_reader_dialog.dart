@@ -419,6 +419,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   bool _pointerStartedWithSelection = false;
   final Set<int> _annotationPointers = <int>{};
   final ReaderPageDragTracker _pageDrag = ReaderPageDragTracker();
+  double _readerGestureWidth = 0;
+  late final ReaderWheelPageTurner _wheelPager = ReaderWheelPageTurner(
+    turnPage: (direction) => _turnPage(direction),
+  );
   double _pageDragStartPixels = 0;
   Color _readerBgColor = AppReaderPaper.snow;
   double _readerFontSize = 20;
@@ -515,18 +519,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (!_desktopLayout) {
       return _mobileReaderContentPadding(context);
     }
-    const maxTextWidth = 820.0;
-    final horizontal = math.max(
-      AppTheme.metrics.kSpace32,
-      (constraints.maxWidth - maxTextWidth) / 2,
-    );
+    final insets = MediaQuery.paddingOf(context);
+    // 左右按可读区真实宽度居中，行宽随窗口铺开；上下预留顶栏/底栏与安全区，
+    // 但绝不跟随沉浸状态变化，否则每次切沉浸都会重排、页码跳变。
+    final horizontal = desktopReaderHorizontalPadding(constraints.maxWidth);
     return EdgeInsets.fromLTRB(
       horizontal,
-      AppTheme.metrics.kSpace32,
+      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
       horizontal,
-      MediaQuery.paddingOf(context).bottom +
-          AppTheme.metrics.kSpace32 +
-          _mobileReaderBottomBarHeight(),
+      // scaleW(60) 是底栏高度，安全区已由 insets.bottom 计入
+      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
     );
   }
 
@@ -909,7 +911,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _turnPage(int direction, {bool immediate = false}) {
-    if (_chapterLoading || _selectionActive || _pages.isEmpty) return;
+    if (_chapterLoading || _pages.isEmpty) return;
+    // 有选区时不能直接吞掉翻页：否则划词之后无论点空白、滚轮还是键盘都翻不动，
+    // 只能退出阅读器重进才恢复。翻页本身就会清选区，这里先清再翻。
+    if (_selectionActive) {
+      _annotationController.clearSelection();
+      clearReaderTextSelections(context);
+      _handleReaderSelectionActiveChanged(false);
+    }
     if (!_desktopLayout) {
       HapticFeedback.selectionClick();
     }
@@ -1004,22 +1013,43 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       }
       return;
     }
-    if (down == null ||
-        startedWithSelection ||
-        _chapterLoading ||
-        _selectionActive) {
-      return;
-    }
+    if (down == null || _chapterLoading) return;
 
     // 横向拖动由浮层里的 GestureDetector 驱动，这里只处理点按。
     final delta = last - down;
     if (delta.distance > scaleW(12)) return;
-    final width = MediaQuery.sizeOf(context).width;
+    // 点按分区要按手势层自身宽度，窗口比阅读器宽（对话框/分栏）时不能用整屏宽度
+    final width = _readerGestureWidth > 0
+        ? _readerGestureWidth
+        : MediaQuery.sizeOf(context).width;
     if (width <= 0) return;
+    final hadSelection = startedWithSelection || _selectionActive;
+    void dismissSelection() {
+      if (!hadSelection) return;
+      _annotationController.clearSelection();
+      clearReaderTextSelections(context);
+      _handleReaderSelectionActiveChanged(false);
+    }
+
     if (down.dx < width / 3) {
+      // 桌面端划词后仍要能翻页，否则选区会把交互卡死到重进阅读器；
+      // 移动端保留「先收选区」的手感，避免误翻。
+      if (hadSelection && !_desktopLayout) {
+        dismissSelection();
+        return;
+      }
+      dismissSelection();
       _turnPage(-1);
     } else if (down.dx > width * 2 / 3) {
+      if (hadSelection && !_desktopLayout) {
+        dismissSelection();
+        return;
+      }
+      dismissSelection();
       _turnPage(1);
+    } else if (hadSelection) {
+      // 正文中间点按只收起选区气泡
+      dismissSelection();
     } else if (!_desktopLayout) {
       // 桌面端中央点按由外层 ReaderCenterTapRegion 负责，避免两次切换抵消
       _setImmersive(!_isImmersive.value);
@@ -1047,12 +1077,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (event is! PointerScrollEvent || !_desktopLayout) {
       return;
     }
-    // 滚轮翻页交给 PageView 的原生指针滚动；这里只接管 Ctrl+滚轮调字号。
+    // Ctrl+滚轮调字号，普通滚轮翻页：PageView 是横向的，不会消费纵向滚轮增量，
+    // 之前把翻页全交给「原生指针滚动」等于桌面端滚轮没有任何反应。
     if (HardwareKeyboard.instance.isControlPressed) {
       final delta = event.scrollDelta.dy;
       if (delta.abs() < 8) return;
       _setReaderFontSize(_readerFontSize + (delta < 0 ? 1 : -1));
+      _wheelPager.reset();
+      return;
     }
+    _wheelPager.handle(event);
   }
 
   KeyEventResult _handleDesktopKeyEvent(KeyEvent event) {
@@ -1475,6 +1509,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     _paginationGeneration++;
     _paginationProgress.dispose();
     _pageController.dispose();
+    _wheelPager.reset();
     _isImmersive.close();
     super.dispose();
   }
@@ -1570,6 +1605,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   Widget _buildPagedReader(BuildContext context, BoxConstraints constraints) {
     final contentPadding = _readerContentPadding(context, constraints);
+    if (constraints.hasBoundedWidth) {
+      // 点按分区要以手势层实际宽度为准（对话框居中时窄于整窗）
+      _readerGestureWidth = constraints.maxWidth;
+    }
     final width = constraints.maxWidth - contentPadding.horizontal;
     final height = constraints.maxHeight - contentPadding.vertical;
     final viewport = Size(width > 0 ? width : 0, height > 0 ? height : 0);

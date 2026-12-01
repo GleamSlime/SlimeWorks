@@ -860,6 +860,59 @@ void main() {
     reader.vm.onClose();
   });
 
+  testWidgets('桌面分页划词后点两侧空白仍能翻页并收起选区', (tester) async {
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(1440, 900),
+      paginated: true,
+      content:
+          'Hello world!\n${List.filled(200, '桌面分页划词后点空白必须还能继续翻页。').join()}',
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(2));
+    final area = tester.getRect(find.byType(ReaderContent));
+
+    Future<void> dragSelectWorld() async {
+      final gesture = await tester.startGesture(
+        _textPoint(tester, 6),
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryButton,
+      );
+      await gesture.moveBy(_textPoint(tester, 11) - _textPoint(tester, 6));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+    }
+
+    // 先翻到第 2 页再划词：选区存在时点左侧空白应当收起气泡并翻回上一页
+    await tester.tapAt(Offset(area.right - area.width * 0.05, area.center.dy));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+
+    await dragSelectWorld();
+    expect(reader.controller.pendingSelection, isNotNull);
+    expect(find.text('复制'), findsOneWidget);
+
+    await tester.tapAt(Offset(area.left + area.width * 0.05, area.center.dy));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+    expect(reader.controller.pendingSelection, isNull);
+    expect(find.text('复制'), findsNothing);
+
+    await dragSelectWorld();
+    expect(reader.controller.pendingSelection, isNotNull);
+    await tester.tapAt(Offset(area.right - area.width * 0.05, area.center.dy));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+    expect(reader.controller.pendingSelection, isNull);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
   testWidgets('移动端长按拖选只显示一个划线气泡', (tester) async {
     final reader = await _mountGestureReader(
       tester,
