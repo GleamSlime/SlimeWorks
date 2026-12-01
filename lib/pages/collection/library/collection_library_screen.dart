@@ -1206,7 +1206,7 @@ class _CollectionLibraryScreenState
                             ),
                             SizedBox(height: appMetrics.kSpace8),
                             Text(
-                              '支持 .txt / .epub 格式',
+                              '支持 .txt / .epub / .docx / .pdf 格式',
                               style: AppTextStyles.role(
                                 context,
                                 fontSize: appMetrics.fontSize13,

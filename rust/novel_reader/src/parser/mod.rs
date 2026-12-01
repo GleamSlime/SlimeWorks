@@ -1,7 +1,11 @@
-﻿mod parser_epub;
+﻿pub(crate) mod parser_docx;
+mod parser_epub;
+pub(crate) mod parser_pdf;
 mod parser_txt;
 
+pub use parser_docx::DocxParser;
 pub use parser_epub::EpubParser;
+pub use parser_pdf::PdfParser;
 pub use parser_txt::TxtParser;
 
 use anyhow::Result;
@@ -24,6 +28,8 @@ impl NovelParser {
         match NovelFormat::from_extension(ext) {
             Some(NovelFormat::Txt) => TxtParser::parse(path),
             Some(NovelFormat::Epub) => EpubParser::parse(path),
+            Some(NovelFormat::Docx) => DocxParser::parse(path),
+            Some(NovelFormat::Pdf) => PdfParser::parse(path),
             None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
         }
     }
@@ -39,6 +45,8 @@ impl NovelParser {
         match NovelFormat::from_extension(ext) {
             Some(NovelFormat::Txt) => TxtParser::extract_metadata(path),
             Some(NovelFormat::Epub) => EpubParser::extract_metadata(path),
+            Some(NovelFormat::Docx) => DocxParser::extract_metadata(path),
+            Some(NovelFormat::Pdf) => PdfParser::extract_metadata(path),
             None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
         }
     }

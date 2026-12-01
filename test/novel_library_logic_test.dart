@@ -271,7 +271,7 @@ void main() {
             },
             {
               'id': 'r2',
-              'format': 'pdf', // 未知格式 → txt
+              'format': 'chm', // 节点回传了本地不认的格式 → 兜底 txt
               'file_size': 'abc', // BigInt 解析失败 → 0
               'progress': '50%', // 非 num → 0
               'custom_order': '5', // 非 int → null
@@ -279,11 +279,16 @@ void main() {
               'folder_id': '', // 空串 → null 归根
               'cover_path': '/node/r2.png', // 无 base64 时回退 cover_path
             },
+            {
+              'id': 'r3',
+              'format': 'DOCX', // 新增格式必须映射对，否则卡片徽标和阅读分支都会错
+              'file_path': '/node/r3.docx',
+            },
             {'id': ''}, // 空 id → 跳过
           ],
         );
 
-        expect(vm.remoteNovels.length, 2);
+        expect(vm.remoteNovels.length, 3);
         final full = vm.remoteNovels.firstWhere(
           (n) => n.id == 'remote:node-a:r1',
         );
@@ -319,6 +324,12 @@ void main() {
         expect(minimal.coverPath, contains('novel_id=r2'));
         expect(minimal.lastReadAt, isNull);
         expect(minimal.tags, isEmpty);
+
+        // docx/pdf 是本轮新增格式：大写也一样映射，别退回 txt
+        expect(
+          vm.remoteNovels.firstWhere((n) => n.id == 'remote:node-a:r3').format,
+          NovelFormat.docx,
+        );
       },
     );
 

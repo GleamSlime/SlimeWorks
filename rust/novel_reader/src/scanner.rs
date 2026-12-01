@@ -35,7 +35,7 @@ impl DirectoryScanner {
         }
     }
 
-    /// 扫描指定目录，递归查找所有 txt 和 epub 文件
+    /// 扫描指定目录，递归查找所有受支持格式（txt/epub/docx/pdf）的书籍
     pub fn scan<P: AsRef<Path>>(&self, directory: P) -> Result<Vec<NovelMetadata>> {
         let directory = directory.as_ref();
 
@@ -286,7 +286,7 @@ mod tests {
         write_two_chapter_txt(&dir, "甲书");
         write_two_chapter_txt(&dir, "乙书");
         // 不支持的扩展名：计入 scanned 但不计入 found
-        std::fs::write(dir.join("说明.pdf"), b"%PDF-1.4").unwrap();
+        std::fs::write(dir.join("说明.doc"), b"legacy word binary").unwrap();
         // 隐藏文件同样被跳过
         std::fs::write(dir.join(".隐藏.txt"), b"hidden").unwrap();
 
@@ -362,8 +362,8 @@ mod tests {
         let good = write_two_chapter_txt(&dir, "单文件");
         let hidden = dir.join(".secret.txt");
         std::fs::write(&hidden, b"x").unwrap();
-        let unsupported = dir.join("book.pdf");
-        std::fs::write(&unsupported, b"%PDF").unwrap();
+        let unsupported = dir.join("book.doc");
+        std::fs::write(&unsupported, b"\xd0\xcf\x11\xe0").unwrap();
 
         let scanner = DirectoryScanner::new("novels".to_string());
 

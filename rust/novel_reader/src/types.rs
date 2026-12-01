@@ -2,10 +2,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// 书籍格式
+///
+/// 新增变体只能追加在末尾：FRB 侧枚举按下标编解码，且已入库的 redb 元数据
+/// 用的是 serde 变体名，插入中间会让旧书的 format 字段解不出来。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NovelFormat {
     Txt,
     Epub,
+    Docx,
+    Pdf,
 }
 
 impl NovelFormat {
@@ -13,6 +18,8 @@ impl NovelFormat {
         match ext.to_lowercase().as_str() {
             "txt" => Some(NovelFormat::Txt),
             "epub" => Some(NovelFormat::Epub),
+            "docx" => Some(NovelFormat::Docx),
+            "pdf" => Some(NovelFormat::Pdf),
             _ => None,
         }
     }
@@ -21,6 +28,8 @@ impl NovelFormat {
         match self {
             NovelFormat::Txt => "txt",
             NovelFormat::Epub => "epub",
+            NovelFormat::Docx => "docx",
+            NovelFormat::Pdf => "pdf",
         }
     }
 }
@@ -145,9 +154,19 @@ mod tests {
     }
 
     #[test]
+    fn novel_format_from_extension_docx_and_pdf() {
+        assert_eq!(NovelFormat::from_extension("docx"), Some(NovelFormat::Docx));
+        assert_eq!(NovelFormat::from_extension("DOCX"), Some(NovelFormat::Docx));
+        assert_eq!(NovelFormat::from_extension("pdf"), Some(NovelFormat::Pdf));
+        assert_eq!(NovelFormat::from_extension("PDF"), Some(NovelFormat::Pdf));
+    }
+
+    #[test]
     fn novel_format_from_extension_unknown() {
-        assert_eq!(NovelFormat::from_extension("pdf"), None);
+        // 旧版二进制 .doc 不是 docx（OLE2 容器），CHM 无纯 Rust 解析器，都要拒收
         assert_eq!(NovelFormat::from_extension("doc"), None);
+        assert_eq!(NovelFormat::from_extension("chm"), None);
+        assert_eq!(NovelFormat::from_extension("mobi"), None);
         assert_eq!(NovelFormat::from_extension(""), None);
     }
 
@@ -155,11 +174,18 @@ mod tests {
     fn novel_format_as_str() {
         assert_eq!(NovelFormat::Txt.as_str(), "txt");
         assert_eq!(NovelFormat::Epub.as_str(), "epub");
+        assert_eq!(NovelFormat::Docx.as_str(), "docx");
+        assert_eq!(NovelFormat::Pdf.as_str(), "pdf");
     }
 
     #[test]
     fn novel_format_serde_round_trip() {
-        for fmt in &[NovelFormat::Txt, NovelFormat::Epub] {
+        for fmt in &[
+            NovelFormat::Txt,
+            NovelFormat::Epub,
+            NovelFormat::Docx,
+            NovelFormat::Pdf,
+        ] {
             let json = serde_json::to_string(fmt).expect("serialize");
             let restored: NovelFormat = serde_json::from_str(&json).expect("deserialize");
             assert_eq!(&restored, fmt);
