@@ -339,13 +339,24 @@ void main() {
       expect(vm.remoteNovels.single.coverPath, isNull);
     });
 
-    test('节点拉取抛错被吞，远程列表清空', () async {
-      await mountNodeAndRefresh(novels: [payload('r1')]);
+    test('节点整轮失败时保留已有远程列表并暴露错误', () async {
+      await mountNodeAndRefresh(
+        novels: [payload('r1', folderId: 'f1', folderName: '甲目录')],
+      );
       expect(vm.remoteNovels.length, 1);
+      expect(vm.remoteErrorMessage.value, isEmpty);
+      await mountNodeAndRefresh(throwOnFetch: true);
+      // 后台刷新遇到节点短暂超时不该把用户眼前的书架抹掉（只剩文件夹会像「书全丢了」）
+      expect(vm.remoteNovels.length, 1);
+      expect(vm.remoteNovelNodeId, isNotEmpty);
+      expect(vm.remoteFolderDisplayNames, isNotEmpty);
+      expect(vm.remoteErrorMessage.value, isNotEmpty);
+    });
+
+    test('没有旧数据时整轮失败保持空列表并暴露错误', () async {
       await mountNodeAndRefresh(throwOnFetch: true);
       expect(vm.remoteNovels, isEmpty);
-      expect(vm.remoteNovelNodeId, isEmpty);
-      expect(vm.remoteFolderDisplayNames, isEmpty);
+      expect(vm.remoteErrorMessage.value, isNotEmpty);
     });
 
     test('目录显示名：folder_name 优先，folder_title 次之，均缺回退"远程目录"', () async {

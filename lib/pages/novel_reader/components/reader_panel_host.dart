@@ -79,7 +79,13 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: close,
-              child: ColoredBox(color: semantic.scrim.withValues(alpha: 0.35)),
+              // 搜索浮层是从正文直接铺开的整页，底板用纸张本身而不是半透明遮罩，
+              // 否则正文会从上面透出来，看起来像毛玻璃弹窗。
+              child: ColoredBox(
+                color: panel == ReaderPanelKind.search
+                    ? widget.paperColor
+                    : semantic.scrim.withValues(alpha: 0.35),
+              ),
             ),
           ),
           Positioned(

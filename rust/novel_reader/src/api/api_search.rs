@@ -38,12 +38,17 @@ fn get_search_cancelled() -> &'static Arc<Mutex<bool>> {
     SEARCH_CANCELLED.get_or_init(|| Arc::new(Mutex::new(false)))
 }
 
+/// 每章最多返回的匹配数：正常阅读里一个关键词在一章命中上百次已是极端，
+/// 继续收集只会放大响应体与卡片列表，拖慢整次搜索。
+const MAX_MATCHES_PER_CHAPTER: usize = 200;
+
 /// 简单地去除所有HTML标签（用于搜索）
 fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
+    use std::sync::OnceLock;
 
-    // 移除所有 HTML 标签
-    let tag_regex = Regex::new(r"<[^>]+>").unwrap();
+    static TAG_REGEX: OnceLock<Regex> = OnceLock::new();
+    let tag_regex = TAG_REGEX.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
     let result = tag_regex.replace_all(html, "");
 
     // 解码常见的 HTML 实体
@@ -72,25 +77,20 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
 
     match ext.to_lowercase().as_str() {
         "epub" => {
-            // EPUB: 按需加载每一章节内容
+            // EPUB: 整本一次性读出原始 HTML，避免每章重开一次 zip
             println!(
                 "[Search] Searching in EPUB, {} chapters",
                 content.chapters.len()
             );
+            let raw_chapters = crate::parser::EpubParser::read_all_chapters_raw(&path)
+                .map_err(|e| format!("读取 EPUB 章节失败: {}", e))?;
 
             for chapter in &content.chapters {
+                let Some(text) = raw_chapters.get(chapter.index) else {
+                    continue;
+                };
                 // 搜索只要文本：走 raw 路径，完全不碰图片 base64
-                let text =
-                    match crate::parser::EpubParser::get_chapter_raw_html(&path, chapter.index) {
-                        Ok(content) => content,
-                        Err(e) => {
-                            println!("[Search] Failed to load chapter {}: {}", chapter.index, e);
-                            continue;
-                        }
-                    };
-
-                // 去除HTML标签后再搜索
-                let clean_text = strip_all_html_tags(&text);
+                let clean_text = strip_all_html_tags(text);
                 search_in_text(&clean_text, &keyword, chapter, &mut matches);
             }
         }
@@ -116,37 +116,66 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
 }
 
 /// 在文本中搜索关键词并添加到匹配列表
+///
+/// 旧实现把正文转成 `Vec<char>` 后按字符滑窗逐个比较，长章节是 O(n·m) 的
+/// 逐位比较；这里改成对 `str::find` 的循环匹配，标准库内部走 memchr，
+/// 顺序扫描一遍即可。
 fn search_in_text(
     clean_text: &str,
     keyword: &str,
     chapter: &crate::types::NovelChapter,
     matches: &mut Vec<SearchMatch>,
 ) {
-    // 使用基于字符的搜索以避免在多字节 UTF-8 字符上按字节切片导致 panic
-    let text_chars: Vec<char> = clean_text.chars().collect();
-    let text_lower_chars: Vec<char> = clean_text.to_lowercase().chars().collect();
-    let keyword_lower_chars: Vec<char> = keyword.to_lowercase().chars().collect();
-    let kw_len = keyword_lower_chars.len();
-
-    if kw_len == 0 || text_lower_chars.len() < kw_len {
+    let keyword_lower = keyword.to_lowercase();
+    if keyword_lower.is_empty() {
+        return;
+    }
+    let text_lower = clean_text.to_lowercase();
+    if text_lower.len() < keyword_lower.len() {
         return;
     }
 
-    for i in 0..=text_lower_chars.len() - kw_len {
-        if text_lower_chars[i..i + kw_len] == keyword_lower_chars[..] {
-            // 构建片段（前后各50个字符）
-            let start_char = if i >= 50 { i - 50 } else { 0 };
-            let end_char = (i + kw_len + 50).min(text_chars.len());
-            let snippet: String = text_chars[start_char..end_char].iter().collect();
+    // 片段要按原文字符切，整章只展开一次
+    let text_chars: Vec<char> = clean_text.chars().collect();
+    let kw_chars = keyword_lower.chars().count();
+    let chapter_start = matches.len();
+    let mut search_from = 0usize;
+    // search_from 对应的原文字符偏移；小写化极少改变字符数，CJK 完全一致
+    let mut char_offset = 0usize;
 
-            matches.push(SearchMatch {
-                chapter_index: chapter.index,
-                chapter_title: chapter.title.clone(),
-                position: i, // 以字符为单位的位置
-                snippet,
-            });
+    while search_from < text_lower.len() {
+        let Some(found) = text_lower[search_from..].find(keyword_lower.as_str()) else {
+            break;
+        };
+        let match_start = search_from + found;
+        char_offset += text_lower[search_from..match_start].chars().count();
+        let char_start = char_offset;
+        let start_char = char_start.saturating_sub(50);
+        let end_char = (char_start + kw_chars + 50).min(text_chars.len());
+        let snippet: String = text_chars[start_char..end_char].iter().collect();
+
+        matches.push(SearchMatch {
+            chapter_index: chapter.index,
+            chapter_title: chapter.title.clone(),
+            position: char_start, // 以字符为单位的位置
+            snippet,
+        });
+        if matches.len() - chapter_start >= MAX_MATCHES_PER_CHAPTER {
+            break;
         }
+
+        search_from = match_start + keyword_lower.len();
+        char_offset += text_lower[match_start..search_from].chars().count();
     }
+}
+
+/// 只统计关键词出现次数（不构造片段），供书库全文搜索使用。
+fn count_matches(clean_text: &str, keyword_lower: &str) -> usize {
+    if keyword_lower.is_empty() {
+        return 0;
+    }
+    let text_lower = clean_text.to_lowercase();
+    text_lower.match_indices(keyword_lower).count()
 }
 
 /// 取消搜索
@@ -157,6 +186,38 @@ pub fn cancel_search() -> Result<(), String> {
         *flag = true;
     }
     Ok(())
+}
+
+/// 统计一本书里关键词命中次数（书库全文搜索只关心「有没有/多少次」）。
+fn count_matches_in_novel(
+    file_path: &str,
+    content: &crate::types::NovelContent,
+    keyword_lower: &str,
+) -> usize {
+    let path = std::path::PathBuf::from(file_path);
+    let is_epub = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("epub"))
+        .unwrap_or(false);
+
+    if is_epub {
+        // EPUB: 整本一次读出，避免逐章重开 zip
+        let Ok(raw_chapters) = crate::parser::EpubParser::read_all_chapters_raw(&path) else {
+            return 0;
+        };
+        raw_chapters
+            .iter()
+            .map(|text| count_matches(&strip_all_html_tags(text), keyword_lower))
+            .sum()
+    } else {
+        content
+            .chapters
+            .iter()
+            .filter_map(|chapter| chapter.content.as_deref())
+            .map(|text| count_matches(&strip_all_html_tags(text), keyword_lower))
+            .sum()
+    }
 }
 
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
@@ -181,10 +242,8 @@ pub fn search_in_all_novels_batched(
     let novels = library.clone();
     drop(library); // 释放锁
 
-    let keyword_lower_chars: Vec<char> = keyword.to_lowercase().chars().collect();
-    let kw_len = keyword_lower_chars.len();
-
-    if kw_len == 0 {
+    let keyword_lower = keyword.to_lowercase();
+    if keyword_lower.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -226,59 +285,8 @@ pub fn search_in_all_novels_batched(
             // 尝试获取书籍内容并搜索
             match get_novel_content(novel.file_path.clone()) {
                 Ok(content) => {
-                    let mut match_count = 0;
-
-                    // 判断文件类型
-                    let path = std::path::PathBuf::from(&novel.file_path);
-                    let is_epub = path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("epub"))
-                        .unwrap_or(false);
-
-                    if is_epub {
-                        // EPUB: 按需加载每一章
-                        for chapter in &content.chapters {
-                            // 搜索只要文本：走 raw 路径，完全不碰图片 base64
-                            if let Ok(text) = crate::parser::EpubParser::get_chapter_raw_html(
-                                &path,
-                                chapter.index,
-                            ) {
-                                let clean_text = strip_all_html_tags(&text);
-                                let text_lower_chars: Vec<char> =
-                                    clean_text.to_lowercase().chars().collect();
-
-                                if text_lower_chars.len() >= kw_len {
-                                    for i in 0..=text_lower_chars.len() - kw_len {
-                                        if text_lower_chars[i..i + kw_len]
-                                            == keyword_lower_chars[..]
-                                        {
-                                            match_count += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // TXT: 从缓存获取
-                        for chapter in &content.chapters {
-                            if let Some(text) = &chapter.content {
-                                let clean_text = strip_all_html_tags(text);
-                                let text_lower_chars: Vec<char> =
-                                    clean_text.to_lowercase().chars().collect();
-
-                                if text_lower_chars.len() >= kw_len {
-                                    for i in 0..=text_lower_chars.len() - kw_len {
-                                        if text_lower_chars[i..i + kw_len]
-                                            == keyword_lower_chars[..]
-                                        {
-                                            match_count += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let match_count =
+                        count_matches_in_novel(&novel.file_path, &content, &keyword_lower);
 
                     if match_count > 0 {
                         batch_results.push(NovelSearchResult {
@@ -320,10 +328,8 @@ pub fn search_in_all_novels(keyword: String) -> Result<Vec<NovelSearchResult>, S
     let novels = library.clone();
     drop(library); // 释放锁以允许并发处理
 
-    let keyword_lower_chars: Vec<char> = keyword.to_lowercase().chars().collect();
-    let kw_len = keyword_lower_chars.len();
-
-    if kw_len == 0 {
+    let keyword_lower = keyword.to_lowercase();
+    if keyword_lower.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -338,59 +344,8 @@ pub fn search_in_all_novels(keyword: String) -> Result<Vec<NovelSearchResult>, S
             // 尝试获取书籍内容并搜索
             match get_novel_content(novel.file_path.clone()) {
                 Ok(content) => {
-                    let mut match_count = 0;
-
-                    // 判断文件类型
-                    let path = std::path::PathBuf::from(&novel.file_path);
-                    let is_epub = path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("epub"))
-                        .unwrap_or(false);
-
-                    if is_epub {
-                        // EPUB: 按需加载每一章
-                        for chapter in &content.chapters {
-                            // 搜索只要文本：走 raw 路径，完全不碰图片 base64
-                            if let Ok(text) = crate::parser::EpubParser::get_chapter_raw_html(
-                                &path,
-                                chapter.index,
-                            ) {
-                                let clean_text = strip_all_html_tags(&text);
-                                let text_lower_chars: Vec<char> =
-                                    clean_text.to_lowercase().chars().collect();
-
-                                if text_lower_chars.len() >= kw_len {
-                                    for i in 0..=text_lower_chars.len() - kw_len {
-                                        if text_lower_chars[i..i + kw_len]
-                                            == keyword_lower_chars[..]
-                                        {
-                                            match_count += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // TXT: 从缓存获取
-                        for chapter in &content.chapters {
-                            if let Some(text) = &chapter.content {
-                                let clean_text = strip_all_html_tags(text);
-                                let text_lower_chars: Vec<char> =
-                                    clean_text.to_lowercase().chars().collect();
-
-                                if text_lower_chars.len() >= kw_len {
-                                    for i in 0..=text_lower_chars.len() - kw_len {
-                                        if text_lower_chars[i..i + kw_len]
-                                            == keyword_lower_chars[..]
-                                        {
-                                            match_count += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let match_count =
+                        count_matches_in_novel(&novel.file_path, &content, &keyword_lower);
 
                     if match_count > 0 {
                         Some(NovelSearchResult {

@@ -105,6 +105,45 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     );
   }
 
+  /// 搜索范围 tab：选中项用卡片底板托起，未选中融进太阳凹槽
+  Widget _buildSearchTab(
+    BuildContext context, {
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: EdgeInsets.symmetric(vertical: m.kSpace6),
+          decoration: BoxDecoration(
+            color: selected ? s.surface : Colors.transparent,
+            borderRadius: m.radius8,
+            border: Border.all(
+              color: selected ? s.border : Colors.transparent,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize13,
+                color: selected ? s.accent : s.textSecondary,
+                weight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
@@ -414,40 +453,46 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                               ],
                             ),
                             SizedBox(height: m.kSpace8),
-                            Row(
-                              children: [
-                                Text(
-                                  '搜索模式: ',
-                                  style: AppTextStyles.role(
+                            // 搜索范围 tabs：书名（实时过滤） / 全文（提交后扫描正文）
+                            Container(
+                              padding: EdgeInsets.all(m.kSpace4),
+                              decoration: BoxDecoration(
+                                color: s.surfaceSunken,
+                                borderRadius: m.radius8,
+                              ),
+                              child: Row(
+                                children: [
+                                  _buildSearchTab(
                                     context,
-                                    fontSize: m.fontSize13,
-                                    color: s.textSecondary,
-                                  ),
-                                ),
-                                ChoiceChip(
-                                  label: const Text('按名字'),
-                                  selected: !controller.searchByContent.value,
-                                  onSelected: (selected) {
-                                    if (selected) {
+                                    label: '书名',
+                                    selected: !controller.searchByContent.value,
+                                    onTap: () {
+                                      if (!controller.searchByContent.value) {
+                                        return;
+                                      }
                                       controller.searchByContent.value = false;
                                       controller.contentSearchResults.clear();
-                                    }
-                                  },
-                                ),
-                                SizedBox(width: m.kSpace8),
-                                ChoiceChip(
-                                  label: const Text('按内容'),
-                                  selected: controller.searchByContent.value,
-                                  onSelected: (selected) {
-                                    if (selected) {
-                                      controller.searchByContent.value = true;
-                                      if (controller.searchQuery.value.isNotEmpty) {
-                                        controller.searchInContent(controller.searchQuery.value);
+                                    },
+                                  ),
+                                  SizedBox(width: m.kSpace4),
+                                  _buildSearchTab(
+                                    context,
+                                    label: '全文',
+                                    selected: controller.searchByContent.value,
+                                    onTap: () {
+                                      if (controller.searchByContent.value) {
+                                        return;
                                       }
-                                    }
-                                  },
-                                ),
-                              ],
+                                      controller.searchByContent.value = true;
+                                      final query =
+                                          controller.searchQuery.value.trim();
+                                      if (query.isNotEmpty) {
+                                        controller.searchInContent(query);
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),

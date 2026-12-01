@@ -973,10 +973,15 @@ class NovelLibraryViewModel extends BaseViewModel {
       }
     });
 
-    // 全部节点都失败、且一条书都没拿到 → 把原因摆在界面上
-    remoteErrorMessage.value = (failures.isNotEmpty && allRemote.isEmpty)
-        ? failures.first
-        : '';
+    // 全部节点都失败、且一条书都没拿到 → 把原因摆在界面上。
+    // 但只有「本来就没数据可显示」时才清空：从阅读器返回会触发后台刷新，
+    // 节点短暂超时就把用户眼前的书架抹掉会表现成「书全没了只剩文件夹」。
+    final allFailed = failures.isNotEmpty && allRemote.isEmpty;
+    remoteErrorMessage.value = allFailed ? failures.first : '';
+    if (allFailed && remoteNovelNodeId.isNotEmpty) {
+      _logger.log('拉取远程节点全部失败，保留上一轮书籍列表', name: '书库');
+      return;
+    }
     remoteNovels.assignAll(allRemote);
     remoteNovelNodeId.assignAll(nodeIdMap);
     remoteNovelNodeName.assignAll(nodeNameMap);

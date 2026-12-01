@@ -554,8 +554,8 @@ class AppReaderPaper {
   /// 石墨（深读档）
   static const Color graphite = Color(0xFF1F1F1F);
 
-  /// 选择器铺的这一排，顺序即 UI 顺序
-  static const List<Color> presets = [snow, parchment, mint, sky];
+  /// 选择器铺的这一排，顺序即 UI 顺序（最后一档是暗色深读模式）
+  static const List<Color> presets = [snow, parchment, mint, sky, graphite];
 
   /// 纸张是否属于深读档（石墨）
   static bool isDark(Color paper) => paper.computeLuminance() < 0.35;

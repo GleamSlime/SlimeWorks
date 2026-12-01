@@ -48,6 +48,22 @@ class _StubNodeSettingsService extends NodeSettingsService {
       novelsPayload;
 }
 
+/// 可以在初始化成功后切到「整轮失败」的桩，用于验证缓存保留。
+class _FlakyNodeSettingsService extends _StubNodeSettingsService {
+  bool failFetches = false;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+    if (failFetches) throw StateError('节点离线');
+    return super.fetchNodeNovels(node);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeNovelFolders(
+    NodeEndpoint node,
+  ) async => const <Map<String, dynamic>>[];
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -97,6 +113,50 @@ void main() {
       2,
       reason: 'filteredItems 是页面渲染源，必须包含这 2 本',
     );
+
+    Get.delete<NovelLibraryViewModel>(force: true);
+  });
+
+  test('节点整轮拉取失败时保留上一轮书籍列表', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final stub = _FlakyNodeSettingsService()
+      ..novelsPayload = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'n1',
+          'title': '远程书一',
+          'file_path': '/node/books/1.txt',
+          'format': 'txt',
+          'progress': 0.0,
+        },
+        <String, dynamic>{
+          'id': 'n2',
+          'title': '远程书二',
+          'file_path': '/node/books/2.txt',
+          'format': 'txt',
+          'progress': 0.3,
+        },
+      ];
+    // 上个用例留下的桩要先撤掉，GetIt 不允许重复注册同一类型
+    if (getIt.isRegistered<NodeSettingsService>()) {
+      getIt.unregister<NodeSettingsService>();
+    }
+    getIt.registerSingleton<NodeSettingsService>(stub);
+    final vm = Get.put(NovelLibraryViewModel());
+
+    await vm.onInitAsync();
+    await vm.debugWaitRemoteRefresh();
+    expect(vm.remoteNovels.length, 2);
+    expect(vm.remoteErrorMessage.value, isEmpty);
+
+    stub.failFetches = true;
+    await vm.refreshRemoteNovels();
+
+    // 节点短暂失败不能把用户眼前的书架抹掉（只剩文件夹会像「书全丢了」）
+    expect(
+      vm.remoteNovels.map((novel) => novel.title).toSet(),
+      <String>{'远程书一', '远程书二'},
+    );
+    expect(vm.remoteErrorMessage.value, isNotEmpty);
 
     Get.delete<NovelLibraryViewModel>(force: true);
   });
