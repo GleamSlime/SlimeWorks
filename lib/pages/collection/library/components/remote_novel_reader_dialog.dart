@@ -425,6 +425,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   String _mobileSourceContent = '';
   bool _mobileSourceHasImages = false;
 
+  /// 整章 HTML → 可见文本映射，按章节内容实例缓存。
+  /// 有批注时每页都要把页面内坐标换算回整章源码坐标，
+  /// 不缓存就得逐页重建整章映射，几千页的章节翻一页卡一次。
+  String _chapterMapSource = '';
+  ReaderHtmlTextMap? _chapterMap;
+
   /// 大章节（无章节 TXT 整本即一章）分片分页时的进度状态
   bool _paginationInProgress = false;
   Object? _paginationPendingKey;
@@ -907,6 +913,17 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     _mobileSourceContent = source;
     _mobileSourceHasImages = hasImages;
     return (source: source, hasImages: hasImages);
+  }
+
+  ReaderHtmlTextMap _chapterMapFor(String chapterText) {
+    final cached = _chapterMap;
+    if (cached != null && identical(chapterText, _chapterMapSource)) {
+      return cached;
+    }
+    final map = ReaderHtmlTextMap.fromHtml(chapterText);
+    _chapterMap = map;
+    _chapterMapSource = chapterText;
+    return map;
   }
 
   void _startAsyncPagination(
@@ -2178,6 +2195,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                     alignTopLeft: true,
                     preserveWhitespace: true,
                     fullContent: _chapterText,
+                    fullContentMap: () => _chapterMapFor(_chapterText),
                     annotations: _annotationController.forChapter(_selected),
                     annotationController: _annotationController,
                     chapterIndex: _selected,
@@ -2867,6 +2885,7 @@ Widget _buildChapterBody(
   bool alignTopLeft = false,
   bool preserveWhitespace = false,
   String? fullContent,
+  ReaderHtmlTextMap Function()? fullContentMap,
   List<NovelAnnotation> annotations = const <NovelAnnotation>[],
   NovelAnnotationController? annotationController,
   int? chapterIndex,
@@ -2911,6 +2930,7 @@ Widget _buildChapterBody(
               source,
               readerHtmlSourceAnnotations(
                 html: fullContent ?? source,
+                textMap: fullContentMap?.call(),
                 annotations: localAnnotations,
                 visibleBaseOffset: baseOffset,
               ),
