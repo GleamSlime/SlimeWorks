@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
@@ -51,32 +52,68 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
   late TextEditingController _editController;
   late FocusNode _editFocusNode;
 
+  /// data:image 解码缓存：悬停/父级重建时同一张内嵌封面不必反复 base64 解码；
+  /// 复用同一份字节也让 Flutter 图片缓存命中（不再每次换新 key 重新解码）。
+  String? _dataImagePath;
+  Uint8List? _dataImageBytes;
+
   /// 九宫格单格封面：支持本地文件 / data URI / 远程按需 URL 三种来源。
   ///
   /// 存在性过滤已在 VM 的派生缓存层完成（后台批量检查），这里不再 existsSync；
-  /// 解码/加载失败回退 null（该格显示空位底色）。每格只有几十像素宽，按显示尺寸解码。
-  Widget? _buildGridCellCover(String path) {
+  /// 解码/加载失败回退 null（该格显示空位底色）。每格只有几十像素宽，
+  /// [cacheWidth] 按实际显示像素宽传入，不再写死 200。
+  Widget? _buildGridCellCover(String path, int cacheWidth) {
     try {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         // 远程封面按需 URL：首见闪占位可接受，失败由 errorBuilder 回退空位
         return Image.network(
           path,
           fit: BoxFit.cover,
-          cacheWidth: 200,
+          cacheWidth: cacheWidth,
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         );
       }
       if (path.startsWith('data:image/')) {
         // 旧节点内嵌 base64（with_cover 缺省路径），保持离线可显示
-        final commaIndex = path.indexOf(',');
-        if (commaIndex <= 0 || commaIndex >= path.length - 1) return null;
-        final bytes = base64Decode(path.substring(commaIndex + 1));
-        return Image.memory(bytes, fit: BoxFit.cover, cacheWidth: 200);
+        final bytes = _decodeDataImage(path);
+        if (bytes == null) return null;
+        return Image.memory(bytes, fit: BoxFit.cover, cacheWidth: cacheWidth);
       }
-      return Image.file(File(path), fit: BoxFit.cover, cacheWidth: 200);
+      return Image.file(File(path), fit: BoxFit.cover, cacheWidth: cacheWidth);
     } catch (_) {
       return null;
     }
+  }
+
+  /// 解码并缓存 data:image 的字节（解析失败返回 null）。
+  Uint8List? _decodeDataImage(String path) {
+    if (_dataImagePath == path) return _dataImageBytes;
+    final commaIndex = path.indexOf(',');
+    if (commaIndex <= 0 || commaIndex >= path.length - 1) return null;
+    try {
+      final bytes = base64Decode(path.substring(commaIndex + 1));
+      _dataImagePath = path;
+      _dataImageBytes = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 九宫格单格的解码宽度：按实际显示像素宽（逻辑宽 × DPR）计算，
+  /// 再受用户配置的预览宽度上限约束（<=0 表示不限制）。
+  int _gridCellCacheWidth(
+    BuildContext context,
+    double cellLogicalWidth,
+    num previewWidth,
+  ) {
+    final fallback = previewWidth > 0 ? previewWidth.round() : 200;
+    if (cellLogicalWidth <= 0 || !cellLogicalWidth.isFinite) return fallback;
+    var px = (cellLogicalWidth * MediaQuery.devicePixelRatioOf(context)).ceil();
+    // 过小会糊；上限是预览宽度
+    if (px < 48) px = 48;
+    if (previewWidth > 0 && px > previewWidth) px = previewWidth.round();
+    return px;
   }
 
   @override
@@ -296,130 +333,146 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                   final fakeOn = prefs?.fakeCover.value ?? false;
                   final privacyOn = prefs?.privacyMode.value ?? false;
                   final blurSigma = prefs?.privacyBlurSigma.value ?? 15.0;
-                  if (hasCover) {
-                    final grid = Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Column(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                children: List.generate(3, (col) {
-                                  final idx = col;
-                                  if (idx < coverPaths.length) {
-                                    final cell = _buildGridCellCover(
-                                      coverPaths[idx],
-                                    );
-                                    if (cell != null) {
-                                      return Expanded(child: cell);
-                                    }
-                                  }
-                                  return Expanded(
-                                    child: Container(
-                                      // 空位格用封面 chrome 的白洗在强调底上做混合
-                                      color: Color.alphaBlend(
-                                        s.onMedia.withAlpha(200),
-                                        accent,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ),
-                            Expanded(
-                              child: Row(
-                                children: List.generate(3, (col) {
-                                  final idx = 3 + col;
-                                  if (idx < coverPaths.length) {
-                                    final cell = _buildGridCellCover(
-                                      coverPaths[idx],
-                                    );
-                                    if (cell != null) {
-                                      return Expanded(child: cell);
-                                    }
-                                  }
-                                  return Expanded(
-                                    child: Container(
-                                      // 空位格用封面 chrome 的白洗在强调底上做混合
-                                      color: Color.alphaBlend(
-                                        s.onMedia.withAlpha(200),
-                                        accent,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              // 走 scrim 的色底，两个 alpha 只是这条渐变的起收
-                              colors: [
-                                s.scrim.withAlpha(100),
-                                s.scrim.withAlpha(180),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                    if (widget.isLost) {
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          grid,
-                          Positioned(
-                            left: AppTheme.metrics.kSpace8,
-                            top: AppTheme.metrics.kSpace8,
-                            child: LostBadge(),
-                          ),
-                        ],
+                  final previewWidth = prefs?.localPreviewWidth.value ?? 480;
+                  // 九宫格每格只有卡片宽度的 1/3：固定 200 会让每格多解码
+                  // 2~4 倍像素，展开多个目录后显存占用与解码排队直接顶满帧预算。
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cacheWidth = _gridCellCacheWidth(
+                        context,
+                        constraints.hasBoundedWidth
+                            ? constraints.maxWidth / 3
+                            : 0,
+                        previewWidth,
                       );
-                    }
-                    // 伪封面：整块九宫格换成那张无害图片，真实封面连解码都不参与
-                    if (fakeOn) return const FakeCover();
-                    if (privacyOn) {
-                      return ClipRect(
-                        child: Stack(
+                      if (hasCover) {
+                        final grid = Stack(
                           fit: StackFit.expand,
                           children: [
-                            grid,
-                            BackdropFilter(
-                              filter: ImageFilter.blur(
-                                sigmaX: blurSigma,
-                                sigmaY: blurSigma,
-                              ),
-                              child: Container(color: Colors.transparent),
+                            Column(
+                              children: [
+                                Expanded(
+                                  child: Row(
+                                    children: List.generate(3, (col) {
+                                      final idx = col;
+                                      if (idx < coverPaths.length) {
+                                        final cell = _buildGridCellCover(
+                                          coverPaths[idx],
+                                          cacheWidth,
+                                        );
+                                        if (cell != null) {
+                                          return Expanded(child: cell);
+                                        }
+                                      }
+                                      return Expanded(
+                                        child: Container(
+                                          // 空位格用封面 chrome 的白洗在强调底上做混合
+                                          color: Color.alphaBlend(
+                                            s.onMedia.withAlpha(200),
+                                            accent,
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Row(
+                                    children: List.generate(3, (col) {
+                                      final idx = 3 + col;
+                                      if (idx < coverPaths.length) {
+                                        final cell = _buildGridCellCover(
+                                          coverPaths[idx],
+                                          cacheWidth,
+                                        );
+                                        if (cell != null) {
+                                          return Expanded(child: cell);
+                                        }
+                                      }
+                                      return Expanded(
+                                        child: Container(
+                                          // 空位格用封面 chrome 的白洗在强调底上做混合
+                                          color: Color.alphaBlend(
+                                            s.onMedia.withAlpha(200),
+                                            accent,
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ),
+                                ),
+                              ],
                             ),
-                            Center(
-                              child: Container(
-                                padding: EdgeInsets.all(
-                                  AppTheme.metrics.kSpace6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: s.scrim.withAlpha(120),
-                                  borderRadius: AppTheme.metrics.radius999,
-                                ),
-                                child: DrawIcon(
-                                  StrokeIcons.lockOutline,
-                                  size: AppTheme.metrics.iconSize16,
-                                  // 锁徽标压在封面 blur 上的深色圆底里，白档不随主题反转
-                                  color: s.onMediaSecondary,
+                            Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  // 走 scrim 的色底，两个 alpha 只是这条渐变的起收
+                                  colors: [
+                                    s.scrim.withAlpha(100),
+                                    s.scrim.withAlpha(180),
+                                  ],
                                 ),
                               ),
                             ),
                           ],
-                        ),
-                      );
-                    }
-                    return grid;
-                  }
-                  // Obx 的构建器必须返回 Widget，原来 IIFE 返回 null 的位置换成空占位
-                  return const SizedBox.shrink();
+                        );
+                        if (widget.isLost) {
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              grid,
+                              Positioned(
+                                left: AppTheme.metrics.kSpace8,
+                                top: AppTheme.metrics.kSpace8,
+                                child: LostBadge(),
+                              ),
+                            ],
+                          );
+                        }
+                        // 伪封面：整块九宫格换成那张无害图片，真实封面连解码都不参与
+                        if (fakeOn) return const FakeCover();
+                        if (privacyOn) {
+                          return ClipRect(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                grid,
+                                BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: blurSigma,
+                                    sigmaY: blurSigma,
+                                  ),
+                                  child: Container(color: Colors.transparent),
+                                ),
+                                Center(
+                                  child: Container(
+                                    padding: EdgeInsets.all(
+                                      AppTheme.metrics.kSpace6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: s.scrim.withAlpha(120),
+                                      borderRadius: AppTheme.metrics.radius999,
+                                    ),
+                                    child: DrawIcon(
+                                      StrokeIcons.lockOutline,
+                                      size: AppTheme.metrics.iconSize16,
+                                      // 锁徽标压在封面 blur 上的深色圆底里，白档不随主题反转
+                                      color: s.onMediaSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                        return grid;
+                      }
+                      // Obx 的构建器必须返回 Widget，原来 IIFE 返回 null 的位置换成空占位
+                      return const SizedBox.shrink();
+                    },
+                  );
                 }),
               ),
 

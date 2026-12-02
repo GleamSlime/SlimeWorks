@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -107,6 +108,25 @@ class LibraryBookCard extends StatefulWidget {
 
 class _LibraryBookCardState extends State<LibraryBookCard> {
   bool _hovering = false;
+
+  /// data:image 解码缓存：父级重建/悬停切换时避免重复 base64 解码；
+  /// 复用同一份字节才能让 Flutter 图片缓存命中（否则每次都是新 key 重解码）。
+  String? _dataImagePath;
+  Uint8List? _dataImageBytes;
+
+  Uint8List? _decodeDataImage(String coverPath) {
+    if (_dataImagePath == coverPath) return _dataImageBytes;
+    final commaIndex = coverPath.indexOf(',');
+    if (commaIndex <= 0 || commaIndex >= coverPath.length - 1) return null;
+    try {
+      final bytes = base64Decode(coverPath.substring(commaIndex + 1));
+      _dataImagePath = coverPath;
+      _dataImageBytes = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
 
   void _onTagTap(String tag) {
     widget.viewModel.filterBySingleTag(tag);
@@ -870,10 +890,8 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       final coverPath = widget.metadata.coverPath;
       Widget coverWidget;
       if (coverPath != null && coverPath.startsWith('data:image/')) {
-        final commaIndex = coverPath.indexOf(',');
-        if (commaIndex > 0 && commaIndex < coverPath.length - 1) {
-          final encoded = coverPath.substring(commaIndex + 1);
-          final bytes = base64Decode(encoded);
+        final bytes = _decodeDataImage(coverPath);
+        if (bytes != null) {
           coverWidget = ClipRect(
             child: AnimatedScale(
               scale: _hovering ? 1.08 : 1.0,
