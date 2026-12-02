@@ -74,8 +74,10 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
 
   void _switchScope(bool content) {
     if (_contentSearch.value == content) return;
-    _contentSearch.value = content;
-    _contentScanned.value = false;
+    setState(() {
+      _contentSearch.value = content;
+      _contentScanned.value = false;
+    });
   }
 
   void _useHistory(String keyword) {
