@@ -221,18 +221,60 @@ class NovelLibraryViewModel extends BaseViewModel {
     return covers;
   }
 
-  /// 文件夹书量（含全部子孙夹）——O(1) 读派生缓存
+  /// 文件夹书量（含全部子孙夹）——无筛选时 O(1) 读派生缓存
   ///
   /// 只放子夹的父夹此前恒显示「0 本」，看不出下面有书；封面预览同口径。
   /// 进入文件夹后的列表仍只显示直属书籍 + 子夹，不跟着合并。
+  /// ★ 标签筛选生效时只统计命中标签的书籍，卡片数字与列表口径保持一致。
   int getFolderNovelCount(String folderId) {
     _ensureFolderBooksCache();
+    final filterTags = _activeFilterTags;
+    if (filterTags.isNotEmpty) {
+      return _filteredFolderBooks(folderId, filterTags).length;
+    }
     var count = 0;
     for (final id in _folderScopeIds(folderId)) {
       count += _folderBooksCache[id]?.length ?? 0;
     }
     return count;
   }
+
+  /// 当前标签筛选集合（空集表示不筛选）
+  Set<String> get _activeFilterTags => selectedFilterTags.toSet();
+
+  bool _bookMatchesFilterTags(NovelMetadata book, Set<String> filterTags) =>
+      filterTags.isEmpty || book.tags.any(filterTags.contains);
+
+  /// 标签筛选缓存键：folderId + 排序后的标签集合
+  String _filterCacheKey(String folderId, Set<String> filterTags) {
+    final tags = filterTags.toList()..sort();
+    return '$folderId\u0001${tags.join('\u0001')}';
+  }
+
+  /// 文件夹子树内命中当前标签筛选的书籍。
+  ///
+  /// 文件夹卡片（计数/封面）与根层文件夹可见性共用这一口径：
+  /// 夹里有命中书籍就保留，否则整张卡隐藏；筛选只剔除不匹配的书。
+  List<NovelMetadata> _filteredFolderBooks(
+    String folderId,
+    Set<String> filterTags,
+  ) {
+    _ensureFolderBooksCache();
+    final key = _filterCacheKey(folderId, filterTags);
+    final cached = _filteredFolderBooksCache[key];
+    if (cached != null) return cached;
+    final result = <NovelMetadata>[];
+    for (final id in _folderScopeIds(folderId)) {
+      for (final book in _folderBooksCache[id] ?? const <NovelMetadata>[]) {
+        if (_bookMatchesFilterTags(book, filterTags)) result.add(book);
+      }
+    }
+    _filteredFolderBooksCache[key] = result;
+    return result;
+  }
+
+  bool _folderHasFilteredBooks(String folderId, Set<String> filterTags) =>
+      _filteredFolderBooks(folderId, filterTags).isNotEmpty;
 
   /// 卡片最多需要的封面候选数（6 格 × 3 倍冗余，用于跳过丢失封面）
   static const int _folderCoverCandidateLimit = 18;
@@ -241,20 +283,43 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 保留书籍顺序、跳过空封面字段；data URI 与 http(s) URL 不做本地存在性检查。
   ///
   /// 按夹缓存前 [limit] 个候选，重复 build（悬停/父级重建/epoch 刷新）
-  /// 不再重新扫描整棵子树。
+  /// 不再重新扫描整棵子树。标签筛选生效时缓存键带上标签，只取命中书籍的封面。
   List<String> _folderCoverCandidates(
     String folderId, {
     int limit = _folderCoverCandidateLimit,
   }) {
     _ensureFolderBooksCache();
     final need = limit > 0 ? limit : _folderCoverCandidateLimit;
-    var entry = _folderCoverCandidatesCache[folderId];
+    final filterTags = _activeFilterTags;
+    final cacheKey = filterTags.isEmpty
+        ? folderId
+        : _filterCacheKey(folderId, filterTags);
+    var entry = _folderCoverCandidatesCache[cacheKey];
     if (entry == null || (!entry.complete && entry.paths.length < need)) {
-      entry = _collectFolderCoverCandidates(folderId, need);
-      _folderCoverCandidatesCache[folderId] = entry;
+      entry = filterTags.isEmpty
+          ? _collectFolderCoverCandidates(folderId, need)
+          : _collectFilteredCoverCandidates(folderId, filterTags, need);
+      _folderCoverCandidatesCache[cacheKey] = entry;
     }
     final paths = entry.paths;
     return paths.length <= need ? paths : paths.sublist(0, need);
+  }
+
+  /// 标签筛选下的封面候选：只从命中筛选的书籍里取
+  _FolderCoverCandidates _collectFilteredCoverCandidates(
+    String folderId,
+    Set<String> filterTags,
+    int need,
+  ) {
+    final result = <String>[];
+    for (final book in _filteredFolderBooks(folderId, filterTags)) {
+      final p = book.coverPath;
+      if (p == null || p.isEmpty) continue;
+      result.add(p);
+      if (result.length >= need) break;
+    }
+    // 命中书籍列表已整体物化，前缀取完即可视为完整
+    return _FolderCoverCandidates(result, complete: true);
   }
 
   _FolderCoverCandidates _collectFolderCoverCandidates(
@@ -358,6 +423,10 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 随分组索引重建时一起清空。
   final Map<String, _FolderCoverCandidates> _folderCoverCandidatesCache = {};
 
+  /// 标签筛选下的 folderId → 命中书籍列表（键含标签集合，见 [_filterCacheKey]）。
+  /// 只在 selectedFilterTags 非空时使用，随分组索引重建一起清空。
+  final Map<String, List<NovelMetadata>> _filteredFolderBooksCache = {};
+
   /// 远程虚拟目录树缓存（节点目录表 + 书籍反推合并结果）。
   /// filteredItems 每次 build 都会调它，几百个目录 + 数万本书反推时
   /// 每帧都要全量扫描并重排序，是展开几个目录后卡顿的另一处来源。
@@ -447,6 +516,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     }
     _folderBooksCache = map;
     _folderCoverCandidatesCache.clear();
+    _filteredFolderBooksCache.clear();
     _rebuildFolderSubtrees();
     _folderBooksCacheDirty = false;
   }
@@ -706,11 +776,14 @@ class NovelLibraryViewModel extends BaseViewModel {
       }
       _sortBooks(folderBooks);
       // 远程夹里的子夹也要能进（节点支持父子层级；本地夹走 folders 表那一套）
-      final childFolders = filterTags.isEmpty
-          ? _buildRemoteVirtualFolders()
-                .where((f) => f.parentId == fid)
-                .toList()
-          : <NovelFolder>[];
+      // 标签筛选只剔除不匹配的书，子树里还有命中书籍的子夹继续展示
+      final childFolders = _buildRemoteVirtualFolders()
+          .where((f) => f.parentId == fid)
+          .where(
+            (f) =>
+                filterTags.isEmpty || _folderHasFilteredBooks(f.id, filterTags),
+          )
+          .toList();
       return [
         ...childFolders.map<LibraryItem>((f) => LibraryFolderItem(f)),
         ...folderBooks.map<LibraryItem>((n) => LibraryBookItem(n)),
@@ -743,10 +816,18 @@ class NovelLibraryViewModel extends BaseViewModel {
     _sortBooks(rootBooks);
 
     return [
-      if (filterTags.isEmpty)
-        ...sortedFolders.map<LibraryItem>((f) => LibraryFolderItem(f)),
-      if (filterTags.isEmpty)
-        ...remoteFolders.map<LibraryItem>((f) => LibraryFolderItem(f)),
+      ...sortedFolders
+          .where(
+            (f) =>
+                filterTags.isEmpty || _folderHasFilteredBooks(f.id, filterTags),
+          )
+          .map<LibraryItem>((f) => LibraryFolderItem(f)),
+      ...remoteFolders
+          .where(
+            (f) =>
+                filterTags.isEmpty || _folderHasFilteredBooks(f.id, filterTags),
+          )
+          .map<LibraryItem>((f) => LibraryFolderItem(f)),
       ...rootBooks.map<LibraryItem>((n) => LibraryBookItem(n)),
     ];
   }
