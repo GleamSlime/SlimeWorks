@@ -80,7 +80,7 @@ class ReaderContent extends StatefulWidget {
 }
 
 class ReaderContentState extends State<ReaderContent> {
-  int get pageCount => _pages.length;
+  int get pageCount => _screenCount;
   int get currentPage => _pageIndex;
   Offset? _pagePointerDown;
   final ReaderPageDragTracker _pageDrag = ReaderPageDragTracker();
@@ -139,7 +139,7 @@ class ReaderContentState extends State<ReaderContent> {
         final threshold = MediaQuery.sizeOf(context).width * 0.15;
         if (pageDragDelta != null &&
             pageDragDelta.dx < -threshold &&
-            _pageIndex >= _pages.length - 1) {
+            _pageIndex >= _screenCount - 1) {
           widget.onSwipeToNextChapter?.call();
           return;
         }
@@ -153,7 +153,7 @@ class ReaderContentState extends State<ReaderContent> {
             (_pageController.position.pixels /
                     _pageController.position.viewportDimension)
                 .round()
-                .clamp(0, _pages.length - 1);
+                .clamp(0, _screenCount - 1);
         _pageController.animateToPage(
           target,
           duration: AppMotion.base,
@@ -195,9 +195,8 @@ class ReaderContentState extends State<ReaderContent> {
     void visit(Element element) {
       if (expanded) return;
       if (element is StatefulElement && element.state is EditableTextState) {
-        final selection = (element.state as EditableTextState)
-            .textEditingValue
-            .selection;
+        final selection =
+            (element.state as EditableTextState).textEditingValue.selection;
         if (selection.isValid && !selection.isCollapsed) expanded = true;
       }
       element.visitChildren(visit);
@@ -253,7 +252,7 @@ class ReaderContentState extends State<ReaderContent> {
     final target = _pageIndex + direction;
     if (target < 0) {
       widget.onSwipeToPreviousChapter?.call();
-    } else if (target >= _pages.length) {
+    } else if (target >= _screenCount) {
       widget.onSwipeToNextChapter?.call();
     } else {
       _pageController.animateToPage(
@@ -270,7 +269,7 @@ class ReaderContentState extends State<ReaderContent> {
         widget.paginated &&
         _pages.isNotEmpty &&
         _pageController.hasClients) {
-      _pageController.jumpToPage(end ? _pages.length - 1 : 0);
+      _pageController.jumpToPage(end ? _screenCount - 1 : 0);
       return;
     }
     if (!_scrollController.hasClients) return;
@@ -288,6 +287,7 @@ class ReaderContentState extends State<ReaderContent> {
     _paginationActive = false;
     _pages = const [];
     _pageIndex = 0;
+    _columns = 1;
     _paginationKey = null;
     _paginationChapter = -1;
     _wheelPager.reset();
@@ -304,6 +304,13 @@ class ReaderContentState extends State<ReaderContent> {
   int _paginationChapter = -1;
   bool _paginationActive = false;
   int _pageIndex = 0;
+
+  /// 当前布局的栏数。分页结果始终按「单栏」产出，双栏时两栏共享一屏。
+  int _columns = 1;
+
+  int get _screenCount => _columns <= 1
+      ? _pages.length
+      : (_pages.length + _columns - 1) ~/ _columns;
 
   /// 大章节走异步分片分页，期间显示进度而不是同步卡死整帧
   bool _paginationInProgress = false;
@@ -689,14 +696,15 @@ class ReaderContentState extends State<ReaderContent> {
       return;
     }
     if (widget.paginated && _pages.isNotEmpty) {
-      var target = 0;
+      var targetColumn = 0;
       for (var index = 0; index < _pages.length; index++) {
-        if (_pages[index].startOffset <= annotation.start) target = index;
+        if (_pages[index].startOffset <= annotation.start) targetColumn = index;
       }
-      _pageController.jumpToPage(target);
-      _pageIndex = target;
+      final targetScreen = targetColumn ~/ _columns;
+      _pageController.jumpToPage(targetScreen);
+      _pageIndex = targetScreen;
       widget.onProgressChanged?.call(
-        _pages.length <= 1 ? 0.0 : target / (_pages.length - 1),
+        _pages.length <= 1 ? 0.0 : targetColumn / (_pages.length - 1),
       );
     } else {
       setState(() => _pendingAnnotationAnchorId = annotation.id);
@@ -731,11 +739,25 @@ class ReaderContentState extends State<ReaderContent> {
     }
   }
 
-  EdgeInsets _resolvedContentPadding(bool isNarrow, double availableWidth) {
+  /// 桌面宽屏双栏：每栏至少要有 ~440px 的阅读宽度，留出栏距后低于 1000px
+  /// 就退回单栏；窗口再窄到手机比例时由外层切移动布局（isNarrow）。
+  int _resolveColumnCount(bool isNarrow, double availableWidth) {
+    if (isNarrow || !availableWidth.isFinite) return 1;
+    return availableWidth >= 1000 ? 2 : 1;
+  }
+
+  EdgeInsets _resolvedContentPadding(
+    bool isNarrow,
+    double availableWidth, {
+    int columns = 1,
+  }) {
     final m = AppTheme.metrics;
     final provided = widget.contentPadding;
     if (isNarrow) return provided ?? EdgeInsets.all(m.kSpace16);
-    final horizontal = desktopReaderHorizontalPadding(availableWidth);
+    final horizontal = desktopReaderHorizontalPadding(
+      availableWidth,
+      twoColumns: columns > 1,
+    );
     // 左右留白按可读区真实宽度算（章节列表会占掉窗口一侧），上下由页面
     // 依据顶栏/底栏与安全区给出。
     if (provided != null) {
@@ -1025,9 +1047,14 @@ class ReaderContentState extends State<ReaderContent> {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final isNarrow = MediaQuery.of(context).size.width <= 600;
+    // 双栏只作用于分页正文；自然滚动模式仍保持单栏行宽。
+    final columns = widget.paginated
+        ? _resolveColumnCount(isNarrow, constraints.maxWidth)
+        : 1;
     final contentPadding = _resolvedContentPadding(
       isNarrow,
       constraints.maxWidth,
+      columns: columns,
     );
     final readerForeground = _readerForeground(context);
 
@@ -1137,6 +1164,7 @@ class ReaderContentState extends State<ReaderContent> {
           contentPadding,
           resolvedLineHeight,
           shouldRenderHtml,
+          columns: columns,
         );
       }
       _clearPagination();
@@ -1713,9 +1741,12 @@ class ReaderContentState extends State<ReaderContent> {
     String content,
     EdgeInsets padding,
     double lineHeight,
-    bool shouldRenderHtml,
-  ) {
+    bool shouldRenderHtml, {
+    int columns = 1,
+  }) {
     final paginateHtml = shouldRenderHtml && _hasImages;
+    final m = AppTheme.metrics;
+    final gutter = m.kSpace40;
     final String source;
     if (shouldRenderHtml && !paginateHtml) {
       // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
@@ -1734,8 +1765,12 @@ class ReaderContentState extends State<ReaderContent> {
       lineHeight,
     );
     final scaler = MediaQuery.textScalerOf(context);
+    final contentWidth = constraints.maxWidth - padding.horizontal;
+    final columnWidth = columns > 1
+        ? (contentWidth - gutter * (columns - 1)) / columns
+        : contentWidth;
     final pageSize = Size(
-      constraints.maxWidth - padding.horizontal,
+      columnWidth,
       constraints.maxHeight - padding.vertical,
     );
     final chapterIndex = widget.controller.currentChapterIndex.value;
@@ -1747,6 +1782,7 @@ class ReaderContentState extends State<ReaderContent> {
       padding,
       style,
       scaler.scale(style.fontSize ?? 16),
+      columns,
     );
     if (_paginationKey != key) {
       // 分页本身要跑一遍文本测量，只在布局真正变化时做，不做每帧重排。
@@ -1762,6 +1798,7 @@ class ReaderContentState extends State<ReaderContent> {
             style: style,
             scaler: scaler,
             chapterIndex: chapterIndex,
+            columns: columns,
           );
         }
         return _buildPaginationLoading(context);
@@ -1784,6 +1821,7 @@ class ReaderContentState extends State<ReaderContent> {
         pages,
         paginateHtml: paginateHtml,
         chapterIndex: chapterIndex,
+        columns: columns,
       );
     }
     return NotificationListener<ReaderAnnotationPointerNotification>(
@@ -1801,39 +1839,60 @@ class ReaderContentState extends State<ReaderContent> {
           child: PageView.builder(
             key: const ValueKey<String>('local-reader-pages'),
             controller: _pageController,
-            itemCount: _pages.length,
+            itemCount: _screenCount,
             onPageChanged: (index) {
               _pageIndex = index;
               widget.annotationController?.clearSelection();
-              final fraction = _pages.length <= 1
-                  ? 0.0
-                  : index / (_pages.length - 1);
-              widget.onProgressChanged?.call(fraction);
+              final double fraction;
+              if (_screenCount <= 1) {
+                fraction = 0.0;
+              } else if (index >= _screenCount - 1) {
+                fraction = 1.0;
+              } else {
+                fraction = (index * columns) / (_pages.length - 1);
+              }
+              widget.onProgressChanged?.call(fraction.clamp(0.0, 1.0));
               widget.onPageChanged?.call(index);
             },
             itemBuilder: (context, index) {
-              final page = _pages[index];
-              if (paginateHtml) {
-                return Padding(
-                  padding: padding,
-                  child: _buildPagedHtml(
+              Widget buildColumn(int pageIndex) {
+                if (pageIndex < 0 || pageIndex >= _pages.length) {
+                  return const SizedBox.shrink();
+                }
+                final page = _pages[pageIndex];
+                if (paginateHtml) {
+                  return _buildPagedHtml(
                     page.text,
                     baseOffset: page.startOffset,
                     lineHeight: lineHeight,
-                    pageIndex: index,
+                    pageIndex: pageIndex,
                     scrollController: _htmlPageScrollControllers.putIfAbsent(
-                      index,
+                      pageIndex,
                       ScrollController.new,
                     ),
-                  ),
-                );
-              }
-              return Padding(
-                padding: padding,
-                child: _buildAnnotatedRichText(
+                  );
+                }
+                return _buildAnnotatedRichText(
                   <TextSpan>[TextSpan(text: page.text)],
                   page.text,
                   baseOffset: page.startOffset,
+                );
+              }
+
+              if (columns <= 1) {
+                return Padding(padding: padding, child: buildColumn(index));
+              }
+              final first = index * columns;
+              return Padding(
+                padding: padding,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var c = 0; c < columns; c++) ...[
+                      if (c > 0) SizedBox(width: gutter),
+                      Expanded(child: buildColumn(first + c)),
+                    ],
+                  ],
                 ),
               );
             },
@@ -1848,6 +1907,7 @@ class ReaderContentState extends State<ReaderContent> {
     List<({String text, int startOffset})> pages, {
     required bool paginateHtml,
     required int chapterIndex,
+    required int columns,
   }) {
     _paginationGeneration++;
     _paginationInProgress = false;
@@ -1861,8 +1921,14 @@ class ReaderContentState extends State<ReaderContent> {
     final previousTexts = _pages.map((page) => page.text).toList();
     int visibleLength(String text) =>
         paginateHtml ? readerHtmlVisibleText(text).length : text.length;
+    // 旧布局每屏可能有 2 栏：先换算成「已消费的列数」，再按字符数取比例。
+    final previousColumns = _columns;
+    final consumedColumns = (_pageIndex * previousColumns).clamp(
+      0,
+      previousTexts.length,
+    );
     final consumed = previousTexts
-        .take(_pageIndex)
+        .take(consumedColumns)
         .fold<int>(0, (sum, text) => sum + visibleLength(text));
     final total = previousTexts.fold<int>(
       0,
@@ -1874,13 +1940,15 @@ class ReaderContentState extends State<ReaderContent> {
         ? 0.0
         : consumed / total;
     _pages = pages;
+    _columns = columns;
+    final screenCount = _screenCount;
     _pageIndex = previousTexts.isEmpty && !chapterChanged
         ? 0
-        : (fraction * (pages.length - 1)).round().clamp(0, pages.length - 1);
+        : (fraction * (screenCount - 1)).round().clamp(0, screenCount - 1);
     _paginationKey = key;
     _paginationChapter = chapterIndex;
-    widget.onPageCountChanged?.call(pages.length);
-    if (pages.length == 1) widget.onProgressChanged?.call(0.0);
+    widget.onPageCountChanged?.call(screenCount);
+    if (screenCount == 1) widget.onProgressChanged?.call(0.0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _pageController.hasClients) {
         _pageController.jumpToPage(_pageIndex);
@@ -1896,6 +1964,7 @@ class ReaderContentState extends State<ReaderContent> {
     required TextStyle style,
     required TextScaler scaler,
     required int chapterIndex,
+    required int columns,
   }) {
     final generation = ++_paginationGeneration;
     _paginationPendingKey = key;
@@ -1908,36 +1977,39 @@ class ReaderContentState extends State<ReaderContent> {
         if (!cancelled()) _paginationProgress.value = value;
       });
     }
+
     report(0);
 
-    final future = (paginateHtml
-            ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
-                html: source,
-                size: pageSize,
-                style: style,
-                scaler: scaler,
-                isCancelled: cancelled,
-                onProgress: report,
-              )
-            : ReaderPaginator.paginateWithOffsetsAsync(
-                text: source,
-                size: pageSize,
-                style: style,
-                scaler: scaler,
-                isCancelled: cancelled,
-                onProgress: report,
-              ))
-        .then((pages) {
-          if (cancelled() || pages.isEmpty) return;
-          setState(() {
-            _applyPagination(
-              key,
-              pages,
-              paginateHtml: paginateHtml,
-              chapterIndex: chapterIndex,
-            );
-          });
-        });
+    final future =
+        (paginateHtml
+                ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                    html: source,
+                    size: pageSize,
+                    style: style,
+                    scaler: scaler,
+                    isCancelled: cancelled,
+                    onProgress: report,
+                  )
+                : ReaderPaginator.paginateWithOffsetsAsync(
+                    text: source,
+                    size: pageSize,
+                    style: style,
+                    scaler: scaler,
+                    isCancelled: cancelled,
+                    onProgress: report,
+                  ))
+            .then((pages) {
+              if (cancelled() || pages.isEmpty) return;
+              setState(() {
+                _applyPagination(
+                  key,
+                  pages,
+                  paginateHtml: paginateHtml,
+                  chapterIndex: chapterIndex,
+                  columns: columns,
+                );
+              });
+            });
     // 分页进程由 generation 控制生命周期，不需要外部等待
     unawaited(future);
   }

@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'dart:developer' as developer;
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -19,10 +18,11 @@ import 'package:slime_works/pages/collection/library/components/library_book_app
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
+import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
 import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
 import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
-import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
+import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -62,24 +62,19 @@ class _CollectionLibraryScreenState
 
   /// 滚动控制器，用于保存和恢复滚动位置
   late final ScrollController _scrollController;
-  late final TextEditingController _librarySearchController;
-  final FocusNode _librarySearchFocus = FocusNode();
   final Map<String, GlobalKey> _libraryItemKeys = <String, GlobalKey>{};
-  Worker? _librarySearchWorker;
+  late final LibraryPerfMonitor _perfMonitor = LibraryPerfMonitor(
+    totalItems: () =>
+        viewModel.novels.length +
+        viewModel.remoteNovels.length +
+        viewModel.folders.length,
+    displayedItems: () => viewModel.displayedItemCount.value,
+  );
 
   @override
   void initState() {
     super.initState();
-    _librarySearchController = TextEditingController(
-      text: viewModel.searchQuery.value,
-    );
-    _librarySearchWorker = ever<String>(viewModel.searchQuery, (value) {
-      if (!mounted || _librarySearchController.text == value) return;
-      _librarySearchController.value = TextEditingValue(
-        text: value,
-        selection: TextSelection.collapsed(offset: value.length),
-      );
-    });
+    _perfMonitor.start();
 
     // 如果有保存的滚动位置，预先加载更多项目以确保能滚动到该位置
     if (viewModel.savedScrollOffset.value > 0) {
@@ -107,159 +102,24 @@ class _CollectionLibraryScreenState
   }
 
   Widget _buildLibrarySearchToolbar() {
-    return Obx(() {
-      final active = viewModel.isLibrarySearchActive.value;
-      if (!active) {
-        return Tooltip(
-          message: '搜索书籍',
-          child: DesktopHeadToolsButton(
-            icon: DrawIcon(StrokeIcons.search),
-            size: AppTheme.metrics.kSpace40,
-            onTap: () {
-              viewModel.openLibrarySearch();
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _librarySearchFocus.requestFocus();
-              });
-            },
-          ),
-        );
-      }
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: AppTheme.metrics.kSpace4,
-        children: [
-          _buildSearchScopeChip(
-            context,
-            label: '书名',
-            selected: !viewModel.searchByContent.value,
-            onTap: () => _switchLibrarySearchScope(false),
-          ),
-          _buildSearchScopeChip(
-            context,
-            label: '全文',
-            selected: viewModel.searchByContent.value,
-            onTap: () => _switchLibrarySearchScope(true),
-          ),
-          SizedBox(width: AppTheme.metrics.kSpace4),
-          SizedBox(
-            width: scaleW(220),
-            child: AppTextField(
-              controller: _librarySearchController,
-              focusNode: _librarySearchFocus,
-              decoration: InputDecoration(
-                hintText: viewModel.searchByContent.value ? '搜索正文，回车开始' : '搜索书名',
-              ),
-              textInputAction: TextInputAction.search,
-              onChanged: viewModel.setLibrarySearchQuery,
-              onSubmitted: (_) => _submitLibrarySearch(),
-            ),
-          ),
-          Tooltip(
-            message: '清除搜索',
-            child: DesktopHeadToolsButton(
-              icon: DrawIcon(StrokeIcons.close),
-              size: AppTheme.metrics.kSpace40,
-              onTap: viewModel.closeLibrarySearch,
-            ),
-          ),
-        ],
-      );
-    });
-  }
-
-  Widget _buildSearchScopeChip(
-    BuildContext context, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: m.radius8,
-        child: AnimatedContainer(
-          duration: AppMotion.fast,
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace8,
-            vertical: m.kSpace6,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? s.accentContainer : Colors.transparent,
-            borderRadius: m.radius8,
-          ),
-          child: Text(
-            label,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize12,
-              color: selected ? s.accent : s.textSecondary,
-              weight: selected ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
+    return Tooltip(
+      message: '搜索书籍',
+      child: DesktopHeadToolsButton(
+        icon: DrawIcon(StrokeIcons.search),
+        size: AppTheme.metrics.kSpace40,
+        onTap: _openLibrarySearchPage,
       ),
     );
   }
 
-  /// 切换搜索范围；切到全文时立即用当前关键词扫一遍正文。
-  void _switchLibrarySearchScope(bool content) {
-    final changed = viewModel.searchByContent.value != content;
-    viewModel.setLibrarySearchContentMode(content);
-    if (!changed || !content) return;
-    final query = viewModel.searchQuery.value.trim();
-    if (query.isNotEmpty) {
-      unawaited(_runContentSearchAndSelect(query));
-    }
-  }
-
-  Future<void> _runContentSearchAndSelect(String query) async {
-    await viewModel.searchInContent(query);
-    if (!mounted || viewModel.searchQuery.value.trim() != query) return;
-    if (viewModel.librarySearchResults.isEmpty) return;
-    viewModel.selectLibrarySearchAt(0);
-    _scrollToLibrarySearchSelection();
-  }
-
-  void _submitLibrarySearch() {
-    if (viewModel.searchByContent.value) {
-      final query = viewModel.searchQuery.value.trim();
-      if (query.isEmpty) return;
-      unawaited(_runContentSearchAndSelect(query));
-      return;
-    }
-    final results = viewModel.librarySearchResults;
-    if (results.isEmpty) return;
-    viewModel.selectLibrarySearchAt(0);
-    _scrollToLibrarySearchSelection();
-  }
-
-  void _scrollToLibrarySearchSelection() {
-    final id = viewModel.selectedLibrarySearchId.value;
-    if (id == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final target = _libraryItemKeys[id]?.currentContext;
-      if (target == null) return;
-      Scrollable.ensureVisible(
-        target,
-        alignment: 0.5,
-        duration: AppMotion.base,
-        curve: AppMotion.decelerate,
-      );
-    });
-  }
-
-  void _navigateLibrarySearch(int index) {
-    viewModel.selectLibrarySearchAt(index);
-    _scrollToLibrarySearchSelection();
-  }
-
-  void _openLibrarySearchResult(NovelMetadata metadata) {
-    unawaited(openLibraryNovel(context, viewModel, metadata));
+  /// 打开独立搜索页（书名/全文范围都在搜索页内切换）。
+  Future<void> _openLibrarySearchPage() async {
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const LibrarySearchScreen(),
+        fullscreenDialog: false,
+      ),
+    );
   }
 
   Future<void> _openReadingHistory(List<NovelMetadata> history) async {
@@ -1076,10 +936,7 @@ class _CollectionLibraryScreenState
       viewModel.savedScrollOffset.value = _scrollController.offset;
     }
     _scrollController.dispose();
-    _librarySearchWorker?.dispose();
-    _librarySearchWorker = null;
-    _librarySearchController.dispose();
-    _librarySearchFocus.dispose();
+    _perfMonitor.stop();
     super.dispose();
   }
 
@@ -1102,10 +959,6 @@ class _CollectionLibraryScreenState
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent) {
             if (event.logicalKey.keyLabel == 'Escape') {
-              if (viewModel.isLibrarySearchActive.value) {
-                viewModel.closeLibrarySearch();
-                return KeyEventResult.handled;
-              }
               if (viewModel.isSelecting.value) {
                 viewModel.exitSelection();
                 return KeyEventResult.handled;
@@ -1113,10 +966,7 @@ class _CollectionLibraryScreenState
             } else if (event.logicalKey.keyLabel.toLowerCase() == 'f' &&
                 (HardwareKeyboard.instance.isControlPressed ||
                     HardwareKeyboard.instance.isMetaPressed)) {
-              viewModel.openLibrarySearch();
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _librarySearchFocus.requestFocus();
-              });
+              unawaited(_openLibrarySearchPage());
               return KeyEventResult.handled;
             } else if (event.logicalKey.keyLabel == 'A' &&
                 (HardwareKeyboard.instance.isControlPressed ||
@@ -1154,30 +1004,11 @@ class _CollectionLibraryScreenState
                 return Column(
                   children: [
                     LibraryImportProgressBanner(viewModel: viewModel),
-                    if (viewModel.isLibrarySearchActive.value)
-                      LibrarySearchPanel(
-                        viewModel: viewModel,
-                        onOpen: _openLibrarySearchResult,
-                      ),
                     // 书籍数量与阅读历史入口都搬去了顶栏，这里只留一条呼吸间距
                     SizedBox(height: appMetrics.kSpace8),
                     Expanded(child: _buildGrid(isSelecting, inFolder)),
                     if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
                   ],
-                );
-              }),
-              Obx(() {
-                if (!viewModel.isLibrarySearchActive.value ||
-                    viewModel.searchQuery.value.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                return Positioned(
-                  right: AppTheme.metrics.kSpace16,
-                  bottom: AppTheme.metrics.kSpace16,
-                  child: LibrarySearchNavigator(
-                    viewModel: viewModel,
-                    onNavigate: _navigateLibrarySearch,
-                  ),
                 );
               }),
               if (_isExternalDropHovering)
@@ -1250,15 +1081,20 @@ class _CollectionLibraryScreenState
       viewModel.coverCheckEpoch.value;
       // ignore: unused_local_variable
       final selectedCount = viewModel.selectedIds.length;
-      final items = viewModel.displayedItems; // 使用分页后的项目
-      final hasBackButton = inFolder;
+      // 一次性取全量列表，避免每个卡片各自再算一遍 filteredItems（旧实现
+      // 在 DragTarget.builder 里逐个重算，书籍上千时是 O(n²)）。
+      final allItems = viewModel.filteredItems;
+      final maxCount = viewModel.displayedItemCount.value;
+      final items = allItems.length <= maxCount
+          ? allItems
+          : allItems.sublist(0, maxCount);
+      final itemIndexById = <String, int>{
+        for (var i = 0; i < allItems.length; i++) allItems[i].id: i,
+      };
 
-      if (items.isEmpty && !hasBackButton) {
+      if (items.isEmpty) {
         return _buildEmptyState(inFolder);
       }
-
-      // 计算总条目数：返回按钮（如果有）+ 实际条目
-      final totalCount = (hasBackButton ? 1 : 0) + items.length;
 
       // 使用 GridView.custom 恢复之前的实现以改善滚动流畅度
       final gridView = GridView.custom(
@@ -1275,24 +1111,19 @@ class _CollectionLibraryScreenState
           crossAxisSpacing: AppTheme.metrics.kSpace12,
         ),
         childrenDelegate: SliverChildBuilderDelegate((context, index) {
-          // 如果有返回按钮且是第一个索引，显示返回按钮
-          if (hasBackButton && index == 0) {
-            return _buildBackButton();
-          }
-
-          // 调整实际条目索引
-          final itemIndex = hasBackButton ? index - 1 : index;
-          final item = items[itemIndex];
+          final item = items[index];
           final isSelected = viewModel.selectedIds.contains(item.id);
 
           return _buildDraggableItem(
             context,
-            itemIndex,
+            index,
             item,
             isSelected,
             isSelecting,
+            allItems,
+            itemIndexById,
           );
-        }, childCount: totalCount),
+        }, childCount: items.length),
       );
 
       if (!_isDesktop) {
@@ -1345,7 +1176,10 @@ class _CollectionLibraryScreenState
     LibraryItem item,
     bool isSelected,
     bool isSelecting,
+    List<LibraryItem> allItems,
+    Map<String, int> itemIndexById,
   ) {
+    _perfMonitor.onItemBuild();
     final key = _libraryItemKeys.putIfAbsent(item.id, () => GlobalKey());
     return KeyedSubtree(
       key: key,
@@ -1355,6 +1189,8 @@ class _CollectionLibraryScreenState
         item,
         isSelected,
         isSelecting,
+        allItems,
+        itemIndexById,
       ),
     );
   }
@@ -1365,6 +1201,8 @@ class _CollectionLibraryScreenState
     LibraryItem item,
     bool isSelected,
     bool isSelecting,
+    List<LibraryItem> allItems,
+    Map<String, int> itemIndexById,
   ) {
     Widget buildCard({bool isBookHover = false, bool isReorderTarget = false}) {
       // 只在需要时才应用边框装饰，避免不必要的 Container
@@ -1401,15 +1239,10 @@ class _CollectionLibraryScreenState
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) {
         final movedId = details.data;
-        developer.log(
-          'onWillAccept: moved=$movedId -> target=${item.id}',
-          name: '库-拖拽',
-        );
         if (movedId == item.id) return false;
-        final items = viewModel.filteredItems;
-        final movedIndex = items.indexWhere((i) => i.id == movedId);
-        if (movedIndex == -1) return false;
-        final draggedItem = items[movedIndex];
+        final movedIndex = itemIndexById[movedId];
+        if (movedIndex == null) return false;
+        final draggedItem = allItems[movedIndex];
         // 书拖入文件夹：不显示 ghost，只显示文件夹高亮
         if (draggedItem is LibraryBookItem && item is LibraryFolderItem) {
           return true;
@@ -1420,14 +1253,9 @@ class _CollectionLibraryScreenState
       },
       onAcceptWithDetails: (details) {
         final movedId = details.data;
-        developer.log(
-          'onAcceptWithDetails: moved=$movedId -> target=${item.id}',
-          name: '库-拖拽',
-        );
-        final items = viewModel.filteredItems;
-        final movedIndex = items.indexWhere((i) => i.id == movedId);
-        if (movedIndex == -1) return;
-        final draggedItem = items[movedIndex];
+        final movedIndex = itemIndexById[movedId];
+        if (movedIndex == null) return;
+        final draggedItem = allItems[movedIndex];
         if (draggedItem is LibraryBookItem && item is LibraryFolderItem) {
           viewModel.moveNovelToFolder(draggedItem.metadata.id, item.folder.id);
         } else {
@@ -1435,23 +1263,21 @@ class _CollectionLibraryScreenState
         }
       },
       builder: (ctx, candidateData, rejectedData) {
-        final items = viewModel.filteredItems;
         final candidateId = candidateData.isNotEmpty
             ? candidateData.first
             : null;
         final candidateIndex = candidateId == null
-            ? -1
-            : items.indexWhere((i) => i.id == candidateId);
+            ? null
+            : itemIndexById[candidateId];
         final isBookHover =
             candidateId != null &&
             item is LibraryFolderItem &&
-            candidateIndex != -1 &&
-            items[candidateIndex] is LibraryBookItem;
+            candidateIndex != null &&
+            allItems[candidateIndex] is LibraryBookItem;
         // 同类型排序时用边框高亮目标，ghost 在被拖拽项原位
         final movedId = candidateData.isNotEmpty ? candidateData.first : null;
-        final movedItem = movedId != null
-            ? items.firstWhereOrNull((i) => i.id == movedId)
-            : null;
+        final movedIndex = movedId == null ? null : itemIndexById[movedId];
+        final movedItem = movedIndex == null ? null : allItems[movedIndex];
         final isReorderTarget =
             movedItem != null && movedItem.runtimeType == item.runtimeType;
         final child = buildCard(
@@ -1466,12 +1292,6 @@ class _CollectionLibraryScreenState
               data: item.id,
               dragAnchorStrategy: pointerDragAnchorStrategy,
               maxSimultaneousDrags: 1,
-              onDragStarted: () {
-                developer.log(
-                  'dragStarted (desktop) id=${item.id}',
-                  name: '库-拖拽',
-                );
-              },
               feedback: _buildDragFeedback(context, item),
               childWhenDragging: Opacity(opacity: 0.3, child: child),
               child: child,
@@ -1485,10 +1305,6 @@ class _CollectionLibraryScreenState
               dragAnchorStrategy: pointerDragAnchorStrategy,
               hapticFeedbackOnStart: true,
               onDragStarted: () {
-                developer.log(
-                  'dragStarted (mobile) id=${item.id}',
-                  name: '库-拖拽',
-                );
                 if (!isSelecting) viewModel.enterSelection(item.id);
               },
               feedback: _buildDragFeedback(context, item),
@@ -1725,97 +1541,6 @@ class _CollectionLibraryScreenState
     }
 
     return const SizedBox.shrink();
-  }
-
-  Widget _buildBackButton() {
-    return DragTarget<String>(
-      onWillAcceptWithDetails: (details) {
-        final items = viewModel.filteredItems;
-        final idx = items.indexWhere((i) => i.id == details.data);
-        if (idx == -1) return false;
-        return items[idx] is LibraryBookItem;
-      },
-      onAcceptWithDetails: (details) {
-        final items = viewModel.filteredItems;
-        final idx = items.indexWhere((i) => i.id == details.data);
-        if (idx == -1) return;
-        final item = items[idx];
-        if (item is LibraryBookItem) {
-          viewModel.moveNovelToParentFolder(item.metadata.id);
-        }
-      },
-      builder: (ctx, candidateData, _) {
-        final isDragHovering = candidateData.isNotEmpty;
-        final parentFolderName = viewModel.currentFolderName;
-        final s = AppSemantic.of(ctx);
-        return MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: viewModel.exitFolder,
-            child: Card(
-              elevation: 0,
-              clipBehavior: Clip.antiAlias,
-              child: AnimatedContainer(
-                duration: AppMotion.fast,
-                decoration: BoxDecoration(
-                  // 与同排卡片卡面同底，只有拖拽悬停时才抬成强调容器
-                  color: isDragHovering ? s.accentContainer : s.surface,
-                  border: isDragHovering
-                      ? Border.all(
-                          color: s.accent,
-                          width: AppTheme.metrics.strokeRegular,
-                        )
-                      : null,
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    DrawIcon(
-                      isDragHovering
-                          ? StrokeIcons.driveFileMoveRtl
-                          : StrokeIcons.arrowBack,
-                      size: scaleW(40),
-                      color: isDragHovering ? s.accent : s.textSecondary,
-                    ),
-                    SizedBox(height: appMetrics.kSpace8),
-                    Text(
-                      isDragHovering ? '移至上级' : '返回',
-                      style: AppTextStyles.role(
-                        ctx,
-                        fontSize: appMetrics.fontSize11,
-                        weight: isDragHovering
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                        color: isDragHovering ? s.accent : s.textSecondary,
-                      ),
-                    ),
-                    if (parentFolderName.isNotEmpty && !isDragHovering) ...[
-                      SizedBox(height: appMetrics.kSpace4),
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: appMetrics.kSpace8,
-                        ),
-                        child: Text(
-                          parentFolderName,
-                          style: AppTextStyles.role(
-                            ctx,
-                            fontSize: appMetrics.fontSize9,
-                            color: s.textTertiary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Widget _buildEmptyState(bool inFolder) {

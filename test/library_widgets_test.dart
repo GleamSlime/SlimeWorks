@@ -185,7 +185,9 @@ void main() {
     vm.setLibrarySearchContentMode(true);
     await pumpAppPage(
       tester,
-      Scaffold(body: LibrarySearchPanel(viewModel: vm, onOpen: (_) {})),
+      Scaffold(
+        body: LibrarySearchPanel(viewModel: vm, onOpen: (_) {}),
+      ),
     );
 
     expect(find.text('找到 0 本书籍'), findsOneWidget);
@@ -215,6 +217,7 @@ void main() {
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
+    // 搜索改成独立页面，页内仍提供书名/全文范围切换
     expect(find.text('书名'), findsOneWidget);
     expect(find.text('全文'), findsOneWidget);
 
@@ -223,12 +226,10 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (widget) =>
-            widget is TextField &&
-            widget.decoration?.hintText == '搜索正文，回车开始',
+            widget is TextField && widget.decoration?.hintText == '搜索正文，回车开始',
       ),
       findsOneWidget,
     );
-    expect(vm.searchByContent.value, isTrue);
   });
 
   for (final dark in <bool>[false, true]) {
@@ -266,8 +267,9 @@ void main() {
     });
   }
 
-  testWidgets('搜索打开有过渡动画，返回后查询、面板和选中结果仍在', (tester) async {
+  testWidgets('搜索页打开结果有过渡动画，返回后关键词与结果仍在', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
+    vm.librarySearchHistory.clear();
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
     nodeService.remoteNodes.add(
@@ -295,9 +297,8 @@ void main() {
       '星海',
     );
     await tester.pumpAndSettle();
-    final panel = find.byKey(const ValueKey<String>('library-search-panel'));
-    expect(panel, findsOneWidget);
-    await tester.tap(find.descendant(of: panel, matching: find.text('星海远航')));
+    expect(find.text('找到 1 本书籍'), findsOneWidget);
+    await tester.tap(find.text('星海远航'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     final reader = find.byType(RemoteNovelReaderPage);
@@ -319,15 +320,9 @@ void main() {
     expect(exitFade.opacity.value, lessThan(1));
     await tester.pumpAndSettle();
 
-    expect(vm.isLibrarySearchActive.value, isTrue);
-    expect(vm.searchQuery.value, '星海');
-    expect(vm.selectedLibrarySearchId.value, 'remote:node-a:remote-book');
-    expect(
-      find.byKey(const ValueKey<String>('library-search-panel')),
-      findsOneWidget,
-    );
-    expect(find.text('星海远航'), findsWidgets);
-    expect(find.text('1/1'), findsOneWidget);
+    // 返回搜索页：关键词与结果都还在，历史也已记录
+    expect(find.text('星海远航'), findsOneWidget);
+    expect(vm.librarySearchHistory, contains('星海'));
     expect(
       tester
           .widget<TextField>(

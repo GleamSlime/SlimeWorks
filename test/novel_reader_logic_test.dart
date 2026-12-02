@@ -992,7 +992,7 @@ void main() {
       ])
       ..currentContent.value =
           'Hello world!\n'
-          '${List.filled(200, '桌面滚轮要能像电子书一样一页一页翻过去。').join()}';
+          '${List.filled(600, '桌面滚轮要能像电子书一样一页一页翻过去。').join()}';
     await pumpAppPage(
       tester,
       Scaffold(body: ReaderContent(controller: vm, paginated: true)),
@@ -1006,11 +1006,15 @@ void main() {
     expect(content.pageCount, greaterThan(2));
     expect(content.currentPage, 0);
 
-    // 16:9 宽窗口不能再被 820 卡死，两侧各留一大片空白
+    // 宽窗口走双栏：单栏宽度应明显小于整块正文区，而不是被 820 卡死
     final areaWidth = tester.getSize(find.byType(ReaderContent)).width;
     final textWidth = tester.getSize(find.byType(EditableText).first).width;
-    expect(textWidth, greaterThan(areaWidth * 0.65));
-    expect(tester.getTopLeft(find.byType(EditableText).first).dx, greaterThan(0));
+    expect(textWidth, greaterThan(areaWidth * 0.35));
+    expect(textWidth, lessThan(areaWidth * 0.6));
+    expect(
+      tester.getTopLeft(find.byType(EditableText).first).dx,
+      greaterThan(0),
+    );
 
     Future<void> wheel(double dy, int atMs) async {
       await tester.sendEventToBinding(

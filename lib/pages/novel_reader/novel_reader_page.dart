@@ -98,9 +98,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
 
   void _scheduleImmersiveMode() {
     _immersiveTimer?.cancel();
+    // 报错时正文没有可交互区域，再自动隐藏顶栏会让用户连返回都点不到。
+    if (controller.errorMessage.value.isNotEmpty) return;
     // 空闲计时（非动画），时长不参与动效档位
     _immersiveTimer = Timer(const Duration(seconds: 3), () {
-      if (!mounted) return;
+      if (!mounted || controller.errorMessage.value.isNotEmpty) return;
       _isImmersive.value = true;
     });
   }
@@ -330,14 +332,29 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           _readerPanelKey.currentState?.close();
         } else if (controller.searchMatches.isNotEmpty) {
           controller.clearSearch();
-        } else if (context.canPop()) {
-          context.pop();
         } else {
-          context.go('/collection/library');
+          _leaveReader(context);
         }
         return KeyEventResult.handled;
       case ReaderKeyboardAction.none:
         return KeyEventResult.ignored;
+    }
+  }
+
+  /// 退出阅读器：优先用所在 Navigator 出栈。
+  ///
+  /// 阅读器既可能由 GoRoute 打开，也可能被搜索页等手动 push 到根 Navigator 上；
+  /// 只用 `context.pop()` 会在后一种情况下绕过手动路由。先问 Navigator 最稳。
+  void _leaveReader(BuildContext ctx) {
+    final navigator = Navigator.of(ctx);
+    if (navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
+    if (ctx.canPop()) {
+      ctx.pop();
+    } else {
+      ctx.go('/collection/library');
     }
   }
 
@@ -468,7 +485,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     left: 0,
                     right: 0,
                     child: Obx(() {
-                      final isImmersive = _isImmersive.value;
+                      // 报错时强制显示顶栏，保证永远有返回入口
+                      final isImmersive =
+                          _isImmersive.value &&
+                          controller.errorMessage.value.isEmpty;
                       return IgnorePointer(
                         ignoring: isImmersive,
                         child: AnimatedSlide(
@@ -492,13 +512,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               return ReaderTopBar(
                                 backgroundColor: _readerBgColor,
                                 isBookmarked: isFavorite,
-                                onBackPressed: () {
-                                  if (context.canPop()) {
-                                    context.pop();
-                                  } else {
-                                    context.go('/collection/library');
-                                  }
-                                },
+                                onBackPressed: () => _leaveReader(context),
                                 onBookmarkPressed: () =>
                                     libraryVm.toggleFavorite(novel.id),
                                 onMorePressed: _showReaderMoreSheet,
@@ -516,7 +530,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                       bottom: _mobileReaderBottomBarHeight() + scaleW(8),
                       child: Obx(
                         () => IgnorePointer(
-                          ignoring: _isImmersive.value,
+                          ignoring:
+                              _isImmersive.value &&
+                              controller.errorMessage.value.isEmpty,
                           child: Material(
                             color: _readerBgColor.withAlpha(220),
                             borderRadius: BorderRadius.circular(scaleW(12)),
@@ -555,7 +571,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     left: 0,
                     right: 0,
                     child: Obx(() {
-                      final isImmersive = _isImmersive.value;
+                      final isImmersive =
+                          _isImmersive.value &&
+                          controller.errorMessage.value.isEmpty;
                       return IgnorePointer(
                         ignoring: isImmersive,
                         child: AnimatedSlide(
@@ -682,7 +700,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               paginated: true,
                               onPageCountChanged: (count) {
                                 if (_pageCount == count) return;
-                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
                                   if (!mounted || _pageCount == count) return;
                                   setState(() => _pageCount = count);
                                 });
@@ -698,8 +718,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                       );
                                     }
                                   : null,
-                              onSwipeToNextChapter:
-                                  controller.hasNextChapter()
+                              onSwipeToNextChapter: controller.hasNextChapter()
                                   ? () {
                                       _pageIndex = 0;
                                       controller.nextChapter();
@@ -712,7 +731,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     ),
                   ),
                   ReaderImmersiveOverlay(
-                    visible: !immersive,
+                    // 报错时保持顶栏/底栏可见，避免沉浸态下无返回按钮可点
+                    visible:
+                        !immersive || controller.errorMessage.value.isNotEmpty,
                     top: SafeArea(
                       bottom: false,
                       child: Obx(() {
@@ -726,13 +747,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                           title: novel.title,
                           backgroundColor: _readerBgColor,
                           isBookmarked: isFavorite,
-                          onBackPressed: () {
-                            if (context.canPop()) {
-                              context.pop();
-                            } else {
-                              context.go('/collection/library');
-                            }
-                          },
+                          onBackPressed: () => _leaveReader(context),
                           onBookmarkPressed: () =>
                               libraryVm.toggleFavorite(novel.id),
                           onMorePressed: _showReaderMoreSheet,
@@ -845,10 +860,24 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
             textAlign: TextAlign.center,
           ),
           SizedBox(height: m.kSpace16),
-          ElevatedButton.icon(
-            onPressed: () => controller.loadNovelContent(),
-            icon: DrawIcon(StrokeIcons.refresh),
-            label: const Text('重试'),
+          Wrap(
+            spacing: m.kSpace12,
+            runSpacing: m.kSpace8,
+            alignment: WrapAlignment.center,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () => controller.loadNovelContent(),
+                icon: DrawIcon(StrokeIcons.refresh),
+                label: const Text('重试'),
+              ),
+              // 报错页必须自带返回：沉浸层即使因为异常状态没恢复，
+              // 用户也不至于只能强行关闭应用。
+              OutlinedButton.icon(
+                onPressed: () => _leaveReader(context),
+                icon: DrawIcon(StrokeIcons.arrowBack),
+                label: const Text('返回书库'),
+              ),
+            ],
           ),
         ],
       ),

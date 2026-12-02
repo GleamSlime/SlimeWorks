@@ -11,10 +11,10 @@ bool isMobile = Platform.isAndroid || Platform.isIOS;
 
 abstract class DesktopScreenProvider {
   /// 最小宽度
-  double minWidth = 1280;
+  double minWidth = 360;
 
   /// 最小高度
-  double minHeight = 720;
+  double minHeight = 480;
 
   /// 窗口尺寸
   Rx<Size> get size => Rx<Size>(
@@ -45,10 +45,9 @@ abstract class DesktopScreenProvider {
   /// 是否为桌面端
   RxBool get isDesktop => isDesktopObs;
   final RxBool isDesktopObs =
-      (double.parse(dotenv.env['APP_SIZE_WIDTH'] ?? "1520") > 600 ||
-              Platform.isWindows ||
-              Platform.isLinux ||
-              Platform.isMacOS)
+      (double.parse(dotenv.env['APP_SIZE_WIDTH'] ?? "1520") > 600 &&
+              !Platform.isAndroid &&
+              !Platform.isIOS)
           .obs;
 
   /// 是否为移动端
