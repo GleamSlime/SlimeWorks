@@ -468,7 +468,7 @@ mod tests {
         let first = test_env::add_single_novel(&dir.join("删除书.txt"));
         upsert_novel_annotation(serde_json::to_string(&sample("highlight", &first.id)).unwrap())
             .unwrap();
-        super::super::clear_all_novels().unwrap();
+        super::super::clear_all_novels(false).unwrap();
         assert!(
             test_env::db_rows(ANNOTATION_TABLE).is_empty(),
             "清空书库应清空批注"

@@ -1078,7 +1078,8 @@ pub async fn dispatch_action(
                 .collect::<Result<Vec<_>, _>>()?;
             let model = serde_json::from_value(params["model"].clone())
                 .map_err(|error| format!("创建小说 AI 检测任务失败: model 参数错误: {}", error))?;
-            let snapshot = novel_reader::create_novel_ai_task(novel_ids, model)
+            let ignore_cache = params["ignore_cache"].as_bool().unwrap_or(false);
+            let snapshot = novel_reader::create_novel_ai_task(novel_ids, model, ignore_cache)
                 .map_err(|error| format!("创建小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
@@ -1266,6 +1267,21 @@ pub async fn dispatch_action(
             novel_api::batch_update_folder_orders(folder_ids)
                 .map_err(|e| format!("排序小说文件夹失败: {}", e))?;
             Ok(json!({"ok": true}))
+        }
+
+        "clear_all_novels" => {
+            let clear_ai_cache = params["clear_ai_cache"]
+                .as_bool()
+                .unwrap_or(false);
+            let cleared = novel_api::get_all_novels()
+                .map_err(|e| format!("清空小说库失败: {}", e))?
+                .len();
+            novel_api::clear_all_novels(clear_ai_cache)
+                .map_err(|e| format!("清空小说库失败: {}", e))?;
+            Ok(json!({
+                "cleared": cleared.to_string(),
+                "ai_cache_cleared": clear_ai_cache,
+            }))
         }
 
         "delete_novel" => {

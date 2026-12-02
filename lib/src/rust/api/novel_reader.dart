@@ -32,8 +32,8 @@ void removeNovelWithFile({required String novelId}) => RustLib.instance.api
     .crateApiNovelReaderRemoveNovelWithFile(novelId: novelId);
 
 /// 清空所有书籍
-void clearAllNovels() =>
-    RustLib.instance.api.crateApiNovelReaderClearAllNovels();
+void clearAllNovels({required bool clearAiCache}) => RustLib.instance.api
+    .crateApiNovelReaderClearAllNovels(clearAiCache: clearAiCache);
 
 /// 列出小说正文批注，返回 JSON 数组字符串。
 String listNovelAnnotations({required String novelId}) => RustLib.instance.api

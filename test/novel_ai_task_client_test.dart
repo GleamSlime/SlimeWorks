@@ -40,6 +40,7 @@ class _TaskNodeSettingsService extends NodeSettingsService {
   int createCalls = 0;
   int pauseCalls = 0;
   int resumeCalls = 0;
+  bool? lastCreateIgnoredCache;
   NovelAiTaskSnapshot? nextGetSnapshot;
 
   @override
@@ -72,8 +73,10 @@ class _TaskNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required List<String> novelIds,
     required Map<String, dynamic> model,
+    bool ignoreCache = false,
   }) async {
     createCalls++;
+    lastCreateIgnoredCache = ignoreCache;
     return _task('created-$nodeId', nodeId);
   }
 

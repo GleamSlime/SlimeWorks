@@ -1715,10 +1715,11 @@ fn wire__crate__api__novel_reader__clear_all_novels_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_clear_ai_cache = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                 (move || {
-                    let output_ok = crate::api::novel_reader::clear_all_novels()?;
+                    let output_ok = crate::api::novel_reader::clear_all_novels(api_clear_ai_cache)?;
                     Ok(output_ok)
                 })(),
             )

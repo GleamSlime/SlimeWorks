@@ -161,8 +161,8 @@ pub fn remove_novel_with_file(novel_id: String) -> anyhow::Result<()> {
 
 /// 清空所有书籍
 #[frb(sync)]
-pub fn clear_all_novels() -> anyhow::Result<()> {
-    novel_reader::clear_all_novels().map_err(|e| anyhow::anyhow!(e))?;
+pub fn clear_all_novels(clear_ai_cache: bool) -> anyhow::Result<()> {
+    novel_reader::clear_all_novels(clear_ai_cache).map_err(|e| anyhow::anyhow!(e))?;
     Ok(())
 }
 
@@ -255,8 +255,15 @@ pub fn create_novel_ai_task(input_json: String) -> anyhow::Result<String> {
             .ok_or_else(|| anyhow::anyhow!("缺少 model 参数"))?,
     )
     .map_err(|error| anyhow::anyhow!("model 参数格式错误: {}", error))?;
-    let snapshot = novel_reader::create_novel_ai_task(novel_ids, model)
-        .map_err(|error| anyhow::anyhow!(error))?;
+    let snapshot = novel_reader::create_novel_ai_task(
+        novel_ids,
+        model,
+        input
+            .get("ignore_cache")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+    )
+    .map_err(|error| anyhow::anyhow!(error))?;
     Ok(serde_json::to_string(&snapshot)?)
 }
 

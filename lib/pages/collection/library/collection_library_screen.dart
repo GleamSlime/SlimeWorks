@@ -16,6 +16,7 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_append.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
@@ -865,31 +866,10 @@ class _CollectionLibraryScreenState
 
   /// Tag 多选筛选弹窗
 
-  void _confirmClearAll(BuildContext ctx) {
-    showDialog<void>(
-      context: ctx,
-      useRootNavigator: true,
-      builder: (dlgCtx) => AlertDialog(
-        title: const Text('清空书籍？'),
-        content: const Text('确定要清空所有书籍吗？此操作不可撤销，所有书籍及阅读记录将被删除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppSemantic.of(dlgCtx).danger.color,
-            ),
-            onPressed: () {
-              Navigator.of(dlgCtx, rootNavigator: true).pop();
-              viewModel.clearAllNovelsAction();
-            },
-            child: const Text('确认清空'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _confirmClearAll(BuildContext ctx) async {
+    final result = await showClearLibraryConfirmDialog(ctx);
+    if (result == null) return;
+    await viewModel.clearAllNovelsAction(clearAiCache: result.clearAiCache);
   }
 
   void _showCreateFolderDialog(BuildContext ctx) {
