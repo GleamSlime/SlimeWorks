@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::Semaphore;
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -20,13 +21,30 @@ use crate::types::NovelMetadata;
 
 const TASK_TABLE: &str = "novel_ai_tasks";
 const MAX_SAMPLE_CHARS: usize = 1200;
-const MAX_SAMPLES: usize = 24;
+/// 同一任务内一批并发处理的书数（批间串行，便于按批合并写回任务记录）。
+/// 实测 M2 + 9B Q5 本地服务：1 发 23s、3 发共 29s、6 发共 48s ——
+/// 服务端能吃 3 路并行，再多就开始退化。
+const BOOK_CONCURRENCY: usize = 3;
+/// worker 同时在跑的任务数。队列严格串行时，排在几万本大任务后面的新任务
+/// 几天都拿不到执行机会，进度永远停在 0。
+const TASK_CONCURRENCY: usize = 2;
+/// 单本最多样本数 = 单本模型请求数。样本只是"任一样本命中即打标"的抽样证据，
+/// 24 个样本对类型判定的边际收益远小于成本：实测平均每本 3.7 个样本、单请求约 5 秒，
+/// 卡在 24 的重书目录一本就要 2 分钟，所以压到 8，覆盖率仍保持首/中/尾分层。
+const MAX_SAMPLES: usize = 8;
 pub const DEFAULT_LIST_LIMIT: usize = 20;
 
 static TASK_LOCK: Mutex<()> = Mutex::new(());
 // 恢复与 worker 启动必须互斥，避免请求线程把正在处理的任务误判为僵尸任务。
 static WORKER_LOCK: Mutex<()> = Mutex::new(());
 static WORKER_RUNNING: AtomicBool = AtomicBool::new(false);
+/// 全局书籍并发预算：多任务并行时总共仍只有 BOOK_CONCURRENCY 本在打模型，
+/// 否则任务数会把并发量叠加上去，把本地推理服务压成排队。
+static BOOK_PERMITS: OnceLock<Semaphore> = OnceLock::new();
+
+fn book_permits() -> &'static Semaphore {
+    BOOK_PERMITS.get_or_init(|| Semaphore::new(BOOK_CONCURRENCY))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -157,6 +175,11 @@ impl TaskItem {
     }
 
     fn completed_samples(&self) -> usize {
+        // 成功条目不再保留逐样本结果（任务记录会随书籍数膨胀到几十 MB），
+        // 但样本进度要按满额计入，否则总进度条会倒退。
+        if self.status == NovelAiItemStatus::Succeeded {
+            return self.total_samples;
+        }
         self.classification_results.len().min(self.total_samples)
     }
 
@@ -492,7 +515,7 @@ fn has_queued_tasks() -> Result<bool, String> {
         .any(|task| task.status == NovelAiTaskStatus::Queued))
 }
 
-fn next_queued_task() -> Result<Option<String>, String> {
+fn next_queued_tasks(limit: usize) -> Result<Vec<String>, String> {
     let mut tasks = all_tasks()?;
     tasks.sort_by(|a, b| {
         a.created_at
@@ -501,8 +524,10 @@ fn next_queued_task() -> Result<Option<String>, String> {
     });
     Ok(tasks
         .into_iter()
-        .find(|task| task.status == NovelAiTaskStatus::Queued)
-        .map(|task| task.id))
+        .filter(|task| task.status == NovelAiTaskStatus::Queued)
+        .take(limit)
+        .map(|task| task.id)
+        .collect())
 }
 
 fn ensure_worker_started() -> Result<(), String> {
@@ -542,13 +567,25 @@ fn ensure_worker_started() -> Result<(), String> {
 
 async fn worker_loop() {
     loop {
-        match next_queued_task() {
-            Ok(Some(task_id)) => {
-                if let Err(error) = run_task(&task_id).await {
-                    sw_warn!("[novel-ai] 任务 {} 执行失败: {}", task_id, error);
+        match next_queued_tasks(TASK_CONCURRENCY) {
+            Ok(task_ids) if !task_ids.is_empty() => {
+                let mut tasks = tokio::task::JoinSet::new();
+                for task_id in task_ids {
+                    tasks.spawn(async move {
+                        if let Err(error) = run_task(&task_id).await {
+                            sw_warn!("[novel-ai] 任务 {} 执行失败: {}", task_id, error);
+                        }
+                    });
+                }
+                // run_task 出错时任务停在 Running，不会被重新取走造成空转；
+                // 下次启动或新建任务时 recover_persisted_tasks 会把它重新排队。
+                while let Some(joined) = tasks.join_next().await {
+                    if let Err(error) = joined {
+                        sw_warn!("[novel-ai] 任务分支异常退出: {}", error);
+                    }
                 }
             }
-            Ok(None) => {
+            Ok(_) => {
                 let start_guard = lock_or_recover(&WORKER_LOCK);
                 // 与创建任务重新竞争一次，消除“扫描队列后才置 false”的丢任务窗口。
                 match has_queued_tasks() {
@@ -581,38 +618,43 @@ async fn run_task(task_id: &str) -> Result<(), String> {
     if initial.status != NovelAiTaskStatus::Queued {
         return Ok(());
     }
+    let model = initial.model.clone();
     mutate_task(task_id, |task| {
         task.status = NovelAiTaskStatus::Running;
     })?;
 
-    for index in 0..initial.items.len() {
-        let item = load_task(task_id)?.items[index].clone();
-        if matches!(
-            item.status,
-            NovelAiItemStatus::Succeeded | NovelAiItemStatus::Failed
-        ) {
-            continue;
-        }
+    // 静态字段一次性取到内存：整任务记录有几万条目（实测 52k 条目 ≈11MB），
+    // 每本书处理中都回读一次会把 IO 变成主要瓶颈。
+    let targets: Vec<(usize, TaskItem)> = initial
+        .items
+        .iter()
+        .enumerate()
+        // Running 是上次崩溃留下的，和 Pending 一样重跑
+        .filter(|(_, item)| {
+            matches!(
+                item.status,
+                NovelAiItemStatus::Pending | NovelAiItemStatus::Running
+            )
+        })
+        .map(|(index, item)| (index, item.clone()))
+        .collect();
+
+    for chunk in targets.chunks(BOOK_CONCURRENCY) {
+        let indices: Vec<usize> = chunk.iter().map(|(index, _)| *index).collect();
+        // 先标 Running，横幅显示的"正在解析"才和真正在跑的书一致
         mutate_task(task_id, |task| {
-            let item = &mut task.items[index];
-            item.status = NovelAiItemStatus::Running;
-            item.error = None;
+            for index in &indices {
+                task.items[*index].status = NovelAiItemStatus::Running;
+            }
         })?;
-        if let Err(error) = process_item(task_id, index).await {
-            mutate_task(task_id, |task| {
-                let item = &mut task.items[index];
-                item.status = NovelAiItemStatus::Failed;
-                item.error = Some(error.clone());
-                // 失败后不再长期保存正文；已完成的分类结果保留用于进度展示。
-                item.samples.clear();
-            })?;
-            sw_warn!(
-                "[novel-ai] 任务 {} 的书籍《{}》检测失败: {}",
-                task_id,
-                item.title,
-                error
-            );
-        }
+
+        let mut pending = process_chunk(&model, chunk).await;
+        mutate_task(task_id, |task| {
+            while let Some(outcome) = pending.pop() {
+                let index = outcome.index;
+                outcome.apply(&mut task.items[index]);
+            }
+        })?;
     }
 
     let task = load_task(task_id)?;
@@ -637,9 +679,103 @@ async fn run_task(task_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn process_item(task_id: &str, index: usize) -> Result<(), String> {
-    let mut item = load_task(task_id)?.items[index].clone();
-    if item.total_samples == 0 {
+/// 一本书的处理结果，攒够一批才写回任务记录
+struct BookOutcome {
+    index: usize,
+    total_chapters: usize,
+    total_samples: usize,
+    results: Vec<NovelClassification>,
+    summary: Option<NovelDetectionSummary>,
+    error: Option<String>,
+}
+
+impl BookOutcome {
+    fn apply(self, item: &mut TaskItem) {
+        item.total_chapters = self.total_chapters;
+        item.total_samples = self.total_samples;
+        item.classification_results = self.results;
+        // 正文样本不长期保留：断点续跑靠的是状态，不是原文
+        item.samples.clear();
+        match (self.summary, self.error) {
+            (Some(summary), None) => {
+                item.summary = Some(summary);
+                item.error = None;
+                item.status = NovelAiItemStatus::Succeeded;
+                // 逐样本结论只服务于断点续跑，成功后丢弃：保留它会让任务记录
+                // 随书籍数线性膨胀，而每次写回都是整条记录重写。
+                item.classification_results.clear();
+            }
+            (_, Some(error)) => {
+                // 失败书丢掉半成品结果，重跑时重新抽样，避免续跑撞上样本错位
+                item.classification_results.clear();
+                item.total_samples = 0;
+                item.summary = None;
+                item.error = Some(error);
+                item.status = NovelAiItemStatus::Failed;
+            }
+            (None, None) => {
+                item.error = Some("检测未产生结果".to_string());
+                item.status = NovelAiItemStatus::Failed;
+            }
+        }
+    }
+}
+
+/// 一批书并发跑（批内并发、批间串行），单本内部样本仍按序请求，
+/// 这样同时在途的模型请求数就等于 BOOK_CONCURRENCY，不会压垮本地服务。
+async fn process_chunk(model: &NovelAiModel, chunk: &[(usize, TaskItem)]) -> Vec<BookOutcome> {
+    let mut tasks = tokio::task::JoinSet::new();
+    for (index, item) in chunk {
+        let model = model.clone();
+        let item = item.clone();
+        let index = *index;
+        tasks.spawn(async move {
+            // 全局并发预算：多任务同时在跑时也不会超出本地模型的承载
+            let _permit = book_permits().acquire().await.ok();
+            detect_book(&model, index, item).await
+        });
+    }
+    let mut outcomes = Vec::with_capacity(chunk.len());
+    while let Some(joined) = tasks.join_next().await {
+        match joined {
+            Ok(outcome) => outcomes.push(outcome),
+            Err(error) => sw_warn!("[novel-ai] 书籍检测分支异常退出: {}", error),
+        }
+    }
+    outcomes.sort_by_key(|outcome| outcome.index);
+    outcomes
+}
+
+async fn detect_book(model: &NovelAiModel, index: usize, mut item: TaskItem) -> BookOutcome {
+    match classify_book(model, &mut item).await {
+        Ok(summary) => BookOutcome {
+            index,
+            total_chapters: item.total_chapters,
+            total_samples: item.total_samples,
+            results: item.classification_results,
+            summary: Some(summary),
+            error: None,
+        },
+        Err(error) => {
+            sw_warn!(
+                "[novel-ai] 任务内书籍《{}》检测失败: {}",
+                item.title,
+                error
+            );
+            BookOutcome {
+                index,
+                total_chapters: item.total_chapters,
+                total_samples: item.total_samples,
+                results: item.classification_results,
+                summary: None,
+                error: Some(error),
+            }
+        }
+    }
+}
+
+async fn classify_book(model: &NovelAiModel, item: &mut TaskItem) -> Result<NovelDetectionSummary, String> {
+    if item.samples.is_empty() || item.total_samples == 0 {
         let document = sample_novel_for_detection_impl(
             item.file_path.clone(),
             item.title.clone(),
@@ -648,51 +784,32 @@ async fn process_item(task_id: &str, index: usize) -> Result<(), String> {
             MAX_SAMPLES,
         )
         .await?;
-        let samples = document
+        item.total_chapters = document.total_chapters;
+        item.samples = document
             .samples
             .into_iter()
             .map(TaskSample::from)
-            .collect::<Vec<_>>();
-        let total_samples = samples.len();
-        let total_chapters = document.total_chapters;
-        mutate_task(task_id, |task| {
-            let item = &mut task.items[index];
-            item.total_chapters = total_chapters;
-            item.total_samples = total_samples;
-            item.samples = samples;
-        })?;
-        item = load_task(task_id)?.items[index].clone();
+            .collect();
+        item.total_samples = item.samples.len();
+    }
+    if item.samples.is_empty() {
+        return Err("书籍没有可检测的正文".to_string());
     }
 
-    if item.samples.is_empty() && item.completed_samples() < item.total_samples {
-        return Err("检测样本数据不完整，无法断点续跑".to_string());
+    // 断点续跑：崩溃/重启前已问过的样本不重复问模型
+    let start = item.classification_results.len().min(item.samples.len());
+    let mut results = item.classification_results.clone();
+    for sample in item.samples[start..].to_vec() {
+        results.push(request_classification(model, item, &sample.to_detection_sample()).await?);
     }
-    for sample_index in item.classification_results.len()..item.samples.len() {
-        let sample = item.samples[sample_index].to_detection_sample();
-        let model = load_task(task_id)?.model;
-        let classification = request_classification(&model, &item, &sample).await?;
-        mutate_task(task_id, |task| {
-            task.items[index]
-                .classification_results
-                .push(classification)
-        })?;
-    }
-
-    let completed = load_task(task_id)?.items[index].clone();
-    if completed.classification_results.len() < completed.total_samples {
+    if results.len() < item.total_samples {
         return Err("模型分类结果数量不足".to_string());
     }
-    let summary = aggregate_classifications(&completed.classification_results)?;
-    // 标签写回成功后才允许提交 item succeeded；中途崩溃只会导致幂等重试。
-    write_detection_tags(&completed.novel_id, &summary)?;
-    mutate_task(task_id, |task| {
-        let item = &mut task.items[index];
-        item.status = NovelAiItemStatus::Succeeded;
-        item.summary = Some(summary);
-        item.error = None;
-        item.samples.clear();
-    })?;
-    Ok(())
+    let summary = aggregate_classifications(&results)?;
+    // 标签先写回、批次状态后提交：中途崩溃只会幂等重试，不会漏标
+    write_detection_tags(&item.novel_id, &summary)?;
+    item.classification_results = results;
+    Ok(summary)
 }
 
 fn model_chat_url(model: &NovelAiModel) -> Result<String, String> {
@@ -702,17 +819,31 @@ fn model_chat_url(model: &NovelAiModel) -> Result<String, String> {
     Ok(endpoint)
 }
 
+/// 进程内共享的模型请求客户端；构建失败时保持 None，由调用方按请求报错。
+static MODEL_CLIENT: OnceLock<Option<Client>> = OnceLock::new();
+
+fn model_client() -> Option<&'static Client> {
+    MODEL_CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(5))
+                .pool_max_idle_per_host(BOOK_CONCURRENCY)
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
 async fn request_classification(
     model: &NovelAiModel,
     item: &TaskItem,
     sample: &NovelDetectionSample,
 ) -> Result<NovelClassification, String> {
     let endpoint = model_chat_url(model)?;
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .build()
-        .map_err(|error| format!("创建模型 HTTP 客户端失败: {}", error))?;
+    // 全任务复用同一个客户端：每条样本都重建 Client 等于每次重新建连接池，
+    // 在几万条请求面前是纯开销。
+    let client = model_client().ok_or("创建模型 HTTP 客户端失败")?;
     let mut request = client
         .post(endpoint)
         .json(&json!({
@@ -944,6 +1075,7 @@ mod tests {
     };
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
 
     fn classification(genres: &[&str], explicit: bool, confidence: f64) -> NovelClassification {
@@ -1260,7 +1392,9 @@ mod tests {
         assert_eq!(terminal.completed_samples, 2);
         assert_eq!(requests.lock().unwrap().len(), 1, "已完成样本不得重复请求");
         let stored = load_task(&task.id).unwrap();
-        assert_eq!(stored.items[0].classification_results.len(), 2);
+        // 成功后逐样本结论丢弃，进度靠 status + total_samples 表示
+        assert!(stored.items[0].classification_results.is_empty());
+        assert_eq!(stored.items[0].completed_samples(), 2);
         assert!(stored.items[0].samples.is_empty());
     }
 
@@ -1329,6 +1463,37 @@ mod tests {
         ])
     }
 
+    /// 按提示词关键字派发响应：书与书之间现在是并发的，到达顺序不再固定，
+    /// 只有按书名匹配才能让"谁成功谁失败"的断言可复现。最后一条建议用 "" 兜底。
+    fn fake_ollama_by_key(
+        routes: Vec<(&'static str, &'static str)>,
+    ) -> (String, Arc<Mutex<Vec<(String, Value)>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&requests);
+        std::thread::spawn(move || {
+            while let Ok((mut stream, _)) = listener.accept() {
+                let request = read_http_request(&mut stream);
+                let prompt = serde_json::to_string(&request.1).unwrap_or_default();
+                captured.lock().unwrap().push(request);
+                let content = routes
+                    .iter()
+                    .find(|(key, _)| prompt.contains(key))
+                    .map(|(_, content)| *content)
+                    .unwrap_or("not-json");
+                let body = json!({"message": {"content": content}, "done": true}).to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+            }
+        });
+        (format!("http://{}", address), requests)
+    }
+
     #[test]
     fn one_failed_book_does_not_stop_later_books() {
         let _serial = lock_db_test_serial();
@@ -1352,9 +1517,12 @@ mod tests {
             vec!["类型:旧".to_string(), "待人工审核".to_string()],
         )
         .unwrap();
-        let (url, requests) = fake_ollama_with_responses(vec![
-            "not-json",
-            r#"{"genres":["玄幻"],"explicit_content":false,"confidence":0.9}"#,
+        let (url, requests) = fake_ollama_by_key(vec![
+            ("失败书", "not-json"),
+            (
+                "继续书",
+                r#"{"genres":["玄幻"],"explicit_content":false,"confidence":0.9}"#,
+            ),
         ]);
         let snapshot = create_novel_ai_task(vec![first.id, second.id.clone()], model(url)).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
@@ -1370,6 +1538,66 @@ mod tests {
         let library = lock_or_recover(crate::api::get_library());
         let updated = library.iter().find(|book| book.id == second.id).unwrap();
         assert_eq!(updated.tags, vec!["玄幻"]);
+    }
+
+    /// 书与书之间必须真的并发：串行时一个几万本的任务能把后续任务压死
+    #[test]
+    fn books_are_detected_concurrently() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        let dir = case_dir("ai_concurrent");
+        let ids = (0..BOOK_CONCURRENCY)
+            .map(|slot| {
+                let path = write_plain_txt(
+                    &dir,
+                    &format!("并发书{}", slot),
+                    &format!(
+                        "这是第 {} 本完全虚构的测试小说，主人公在山门前停下脚步，远处传来晨钟的声音。",
+                        slot
+                    ),
+                );
+                add_single_novel(&path).id
+            })
+            .collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let peak_observer = Arc::clone(&peak);
+        std::thread::spawn(move || {
+            while let Ok((mut stream, _)) = listener.accept() {
+                let flight_handle = Arc::clone(&in_flight);
+                let peak_handle = Arc::clone(&peak);
+                std::thread::spawn(move || {
+                    let current = flight_handle.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak_handle.fetch_max(current, Ordering::SeqCst);
+                    let _ = read_http_request(&mut stream);
+                    // 服务端故意慢响应，串行客户端就不会出现并发峰值
+                    std::thread::sleep(Duration::from_millis(150));
+                    let body = json!({
+                        "message": {"content": r#"{"genres":["玄幻"],"explicit_content":false,"confidence":0.9}"#},
+                        "done": true
+                    })
+                    .to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    flight_handle.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        let snapshot = create_novel_ai_task(ids, model(format!("http://{}", address))).unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(terminal.completed_books, BOOK_CONCURRENCY);
+        assert!(
+            peak_observer.load(Ordering::SeqCst) > 1,
+            "书籍检测应并发执行，实测同时在途 {}",
+            peak_observer.load(Ordering::SeqCst)
+        );
     }
 
     #[test]
@@ -1407,7 +1635,16 @@ mod tests {
         let stored = load_task(&snapshot.id).unwrap();
         assert!(stored.model.api_key.is_none(), "终态任务必须清除模型凭据");
         assert!(stored.items[0].samples.is_empty(), "完成后必须清空正文样本");
-        assert_eq!(stored.items[0].classification_results.len(), 2);
+        assert!(
+            stored.items[0].classification_results.is_empty(),
+            "完成后不再保留逐样本结论，任务记录才不会随书籍数膨胀"
+        );
+        let summary = stored.items[0]
+            .summary
+            .clone()
+            .expect("成功条目必须有汇总结果");
+        assert!(summary.explicit_content);
+        assert_eq!(summary.genres, vec!["玄幻".to_string(), "武侠".to_string()]);
         let actual_tags = {
             let library = lock_or_recover(crate::api::get_library());
             library

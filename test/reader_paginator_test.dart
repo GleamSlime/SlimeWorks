@@ -3,6 +3,7 @@
 // 分页是「微信读书式左右翻页」的地基：切错页会直接表现成
 // 「翻页后重复一段字」或「漏字」。这里用可判定的性质来验证，
 // 不依赖具体字号/机型的像素值。
+import 'package:flutter/gestures.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -175,5 +176,41 @@ void main() {
       greaterThan(small.length),
       reason: '字号调大后每页能放的字变少，页数必须增加',
     );
+  });
+
+  test('桌面行宽随窗口铺开，既不顶边也不铺满整屏', () {
+    // 1440 宽窗口：820 死卡会留出 310 的空白，改成按比例铺开后是 201.6
+    expect(desktopReaderMaxContentWidth(1440), closeTo(1036.8, 0.1));
+    expect(desktopReaderHorizontalPadding(1440), closeTo(201.6, 0.1));
+    // 1920 宽窗口仍有行长上限，避免整屏一行读到眼酸
+    expect(desktopReaderMaxContentWidth(1920), 1320);
+    expect(desktopReaderHorizontalPadding(1920), closeTo(300, 0.1));
+    // 窄窗口保持基础行宽，但两侧至少各留 56 的呼吸，不会把正文顶到边
+    expect(desktopReaderMaxContentWidth(900), closeTo(788, 0.1));
+    expect(desktopReaderHorizontalPadding(900), closeTo(56, 0.1));
+    expect(desktopReaderMaxContentWidth(600), lessThan(600));
+  });
+
+  test('滚轮翻页：阈值累积、方向翻转与冷却期不连翻', () {
+    final turns = <int>[];
+    final pager = ReaderWheelPageTurner(turnPage: turns.add);
+    void scroll(double dy, int atMs) => pager.handle(
+      PointerScrollEvent(
+        timeStamp: Duration(milliseconds: atMs),
+        scrollDelta: Offset(0, dy),
+      ),
+    );
+
+    scroll(40, 0); // 未达阈值，不翻页
+    expect(turns, isEmpty);
+    scroll(40, 20); // 累积过阈值 → 翻一页
+    expect(turns, <int>[1]);
+    scroll(300, 60); // 紧随其后的惯性滚动落在冷却期内
+    expect(turns, <int>[1]);
+    scroll(300, 500); // 冷却结束，继续滚继续翻
+    expect(turns, <int>[1, 1]);
+    scroll(-300, 1000); // 反向滚动回上一页
+    expect(turns, <int>[1, 1, -1]);
+    pager.reset();
   });
 }

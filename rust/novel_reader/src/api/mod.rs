@@ -369,64 +369,57 @@ fn load_tag_keyword_rules() -> HashMap<String, Vec<String>> {
     }
 }
 
-/// 读取文件全文（转小写，用于关键词匹配）。支持 TXT 与 EPUB。
+/// 读取文件全文（转小写，用于关键词匹配）。走统一解析器，支持 TXT/EPUB/DOCX/PDF。
 fn sample_file_raw(file_path: &str) -> String {
     use std::io::Read;
     let p = PathBuf::from(file_path);
-    let ext = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_lowercase());
 
-    match ext.as_deref() {
-        Some("txt") => {
-            // 使用 TxtParser 解析 TXT（内置 chardetng 编码检测，正确处理 GBK/GB18030 等中文编码）
-            match crate::parser::TxtParser::parse(&p) {
-                Ok(content) => {
-                    let mut acc = String::new();
-                    for ch in content.chapters.iter() {
-                        if let Some(c) = &ch.content {
-                            acc.push_str(c);
-                            acc.push('\n');
-                        }
-                    }
-                    println!("[Tag] txt sample_len={} for {}", acc.len(), file_path);
-                    acc.to_lowercase()
-                }
-                Err(e) => {
-                    println!("[Tag] TxtParser failed for {}: {}", file_path, e);
-                    String::new()
+    let extracted = crate::parser::NovelParser::parse(&p)
+        .ok()
+        .map(|content| {
+            let mut acc = String::new();
+            for ch in content.chapters.iter() {
+                if let Some(c) = &ch.content {
+                    // docx/pdf 正文是内联图片的 HTML，base64 会把关键词样本撑爆，
+                    // 也会让短关键词在编码串里假命中，先剥成纯文本再拼接。
+                    acc.push_str(&api_search::strip_all_html_tags(c));
+                    acc.push('\n');
                 }
             }
+            acc
+        });
+    // EPUB 的 parse 只给章节目录（正文按需加载），关键词要的是全文，单独取一次。
+    let text = match extracted {
+        Some(text) if !text.trim().is_empty() => text,
+        _ if p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("epub"))
+            .unwrap_or(false) =>
+        {
+            api_search::strip_all_html_tags(
+                &crate::parser::EpubParser::read_all_chapters_raw(&p)
+                    .unwrap_or_default()
+                    .join("\n"),
+            )
         }
-        Some("epub") => {
-            // 对 EPUB 使用解析器提取所有章节文本
-            match crate::parser::EpubParser::parse(&p) {
-                Ok(content) => {
-                    let mut acc = String::new();
-                    for ch in content.chapters.iter() {
-                        if let Some(c) = &ch.content {
-                            acc.push_str(c);
-                            acc.push('\n');
-                        }
-                    }
-                    acc.to_lowercase()
-                }
-                Err(_) => String::new(),
+        _ => String::new(),
+    };
+
+    if !text.trim().is_empty() {
+        println!("[Tag] parsed sample_len={} for {}", text.len(), file_path);
+        return text.to_lowercase();
+    }
+
+    // 解析失败或非书籍格式：尝试读成 UTF-8 文本，再回退到整份二进制 lossy 转换
+    match std::fs::read_to_string(&p) {
+        Ok(s) => s.to_lowercase(),
+        Err(_) => {
+            let mut buf = Vec::new();
+            if let Ok(mut f) = std::fs::File::open(&p) {
+                let _ = f.read_to_end(&mut buf);
             }
-        }
-        _ => {
-            // 其它格式：尝试读取为 UTF-8 文本，回退到读取前 1MB 的二进制并尝试转换
-            match std::fs::read_to_string(&p) {
-                Ok(s) => s.to_lowercase(),
-                Err(_) => {
-                    let mut buf = Vec::new();
-                    if let Ok(mut f) = std::fs::File::open(&p) {
-                        let _ = f.read_to_end(&mut buf);
-                    }
-                    String::from_utf8_lossy(&buf).to_lowercase()
-                }
-            }
+            String::from_utf8_lossy(&buf).to_lowercase()
         }
     }
 }
@@ -682,26 +675,16 @@ pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
 
     println!("[Novel] Parsing {} file...", ext);
     let parse_start = Instant::now();
+    // TXT/DOCX/PDF 都是整本一次性解析（正文随 chapters 返回），EPUB 只出章节目录
     let content = match ext.to_lowercase().as_str() {
-        "txt" => {
-            let result = crate::parser::TxtParser::parse(&path).map_err(|e: anyhow::Error| {
-                println!("[Novel] TXT parse failed: {}", e);
+        "txt" | "epub" | "docx" | "pdf" => {
+            let result = crate::parser::NovelParser::parse(&path).map_err(|e: anyhow::Error| {
+                println!("[Novel] {} parse failed: {}", ext, e);
                 e.to_string()
             })?;
             println!(
-                "[Novel] TXT parsed in {:?}, chapters: {}",
-                parse_start.elapsed(),
-                result.chapters.len(),
-            );
-            result
-        }
-        "epub" => {
-            let result = crate::parser::EpubParser::parse(&path).map_err(|e: anyhow::Error| {
-                println!("[Novel] EPUB parse failed: {}", e);
-                e.to_string()
-            })?;
-            println!(
-                "[Novel] EPUB parsed in {:?}, chapters: {}",
+                "[Novel] {} parsed in {:?}, chapters: {}",
+                ext.to_uppercase(),
                 parse_start.elapsed(),
                 result.chapters.len(),
             );
@@ -758,9 +741,9 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
             );
             Ok(result)
         }
-        "txt" => {
-            // TXT: 从缓存中获取（已在parse时全部加载）
-            println!("[Novel] Loading TXT chapter {} from cache", chapter_index);
+        "txt" | "docx" | "pdf" => {
+            // 整本载入型格式（TXT/DOCX/PDF）：parse 时正文已全部读出，这里只从缓存切片
+            println!("[Novel] Loading {} chapter {} from cache", ext, chapter_index);
 
             // 快路径：缓存命中且未过期时，直接在锁内按章切片 clone 一章返回。
             // 原先走 get_novel_content 会把整本书（网文常见 5~20MB）clone 一份再取
@@ -786,7 +769,8 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
                                 format!("Chapter {} not found or has no content", chapter_index)
                             })?;
                         println!(
-                            "[Novel] TXT chapter {} loaded from cache slice, length: {} chars",
+                            "[Novel] {} chapter {} loaded from cache slice, length: {} chars",
+                            ext,
                             chapter_index,
                             result.len(),
                         );
@@ -812,7 +796,8 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
                 })?;
 
             println!(
-                "[Novel] TXT chapter {} loaded, length: {} chars",
+                "[Novel] {} chapter {} loaded, length: {} chars",
+                ext,
                 chapter_index,
                 result.len(),
             );
@@ -903,7 +888,11 @@ fn content_contains_keyword(content: &crate::types::NovelContent, keyword_lower:
 
     for chapter in &content.chapters {
         if let Some(text) = &chapter.content {
-            if text.to_lowercase().contains(keyword_lower) {
+            // 与搜索口径一致：剥掉标签，避免 docx 的 base64 图片串造成假命中
+            if api_search::strip_all_html_tags(text)
+                .to_lowercase()
+                .contains(keyword_lower)
+            {
                 return true;
             }
         }
@@ -1458,11 +1447,11 @@ mod tests {
             "刀光过后，长街归寂。",
         );
         write_novel_txt(&dir.join("sub"), "嵌套书", "山一程。", "水一程。");
-        write_text(&dir.join("说明.pdf"), "%PDF-1.4 伪装文件");
+        write_text(&dir.join("说明.doc"), "旧版 word 二进制不在支持范围");
         write_text(&dir.join(".隐藏.txt"), "隐藏文件应被跳过");
 
         let novels = scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
-        assert_eq!(novels.len(), 2, "只应收录 txt/epub（含递归子目录）");
+        assert_eq!(novels.len(), 2, "只应收录受支持格式（含递归子目录）");
 
         // 内存库 + DB 双落地
         let lib = get_all_novels().unwrap();
@@ -1483,6 +1472,115 @@ mod tests {
             "重复扫描不应产生重复条目"
         );
         assert_eq!(db_rows("novels").len(), 2);
+    }
+
+    /// DOCX 是新增格式：扫描收录 → 元数据 → 分章 → 单章取正文 → 正文检索，
+    /// 每一环都走独立的扩展名分支，必须整链路验证，不能只测解析器。
+    #[test]
+    fn docx_book_flows_through_scan_content_and_search() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        use crate::parser::parser_docx::tests::{build_docx, para, styled_para};
+        let dir = case_dir("docx_flow");
+        let docx = build_docx(
+            &dir,
+            "新书.docx",
+            &format!(
+                "{}{}{}{}",
+                styled_para("Heading1", "第一章 起风"),
+                para("少年踏入山城，雨落无声。"),
+                styled_para("Heading1", "第二章 承情"),
+                para("刀光过后，长街归寂。"),
+            ),
+            None,
+        );
+
+        let novels = scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(novels.len(), 1, "docx 应被扫描收录");
+        assert_eq!(novels[0].format, NovelFormat::Docx);
+        assert_eq!(novels[0].title, "元数据标题", "docx 标题应取 core.xml 的 dc:title");
+
+        let path = docx.to_string_lossy().into_owned();
+        let content = get_novel_content(path.clone()).unwrap();
+        assert_eq!(content.chapters.len(), 2, "docx 应按标题样式分章");
+
+        let second = get_chapter_content(path.clone(), 1).unwrap();
+        assert!(
+            second.contains("长街归寂"),
+            "docx 单章正文应可单独取回: {second}"
+        );
+
+        let hits = search_in_novel(path, "雨落无声".to_string()).unwrap();
+        assert_eq!(hits.len(), 1, "docx 应支持正文检索");
+        assert_eq!(hits[0].chapter_index, 0);
+    }
+
+    /// 关键词样本要的是正文：内联图片的 base64 既撑大样本，也会让短关键词假命中
+    #[test]
+    fn keyword_sample_strips_inline_image_markup() {
+        use crate::parser::parser_docx::tests::{build_docx_with_image, para, IMAGE_PARA};
+        let dir = case_dir("docx_sample_strip");
+        let docx = build_docx_with_image(
+            &dir,
+            "插图.docx",
+            &format!("{}{}", para("少年踏入山城，雨落无声。"), IMAGE_PARA),
+        );
+
+        let sample = sample_file_raw(&docx.to_string_lossy());
+        assert!(
+            sample.contains("雨落无声"),
+            "正文应留在关键词样本里: {sample}"
+        );
+        assert!(!sample.contains("base64"), "base64 图片不应进样本");
+        assert!(!sample.contains("<img"), "标签不应进样本");
+    }
+
+    /// PDF 同上：文字层抽取 → 分章 → 单章 → 检索（正文用 ASCII，中文排版另有单测）
+    #[test]
+    fn pdf_book_flows_through_scan_content_and_search() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        use crate::parser::parser_pdf::tests::write_pdf;
+        let dir = case_dir("pdf_flow");
+        let pdf = write_pdf(
+            &dir,
+            "book.pdf",
+            &[
+                vec![
+                    "Chapter 1 The Wind",
+                    "That was a restless era and the wind came off the sea, carrying salt and",
+                    "wet air against his face. He stood there for a long time before leaving.",
+                ],
+                vec![
+                    "Chapter 2 The Traveler",
+                    "He stayed in the town for three days and met many interesting people",
+                    "before heading north and he never looked back after that winter.",
+                ],
+            ],
+        );
+
+        let novels = scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(novels.len(), 1, "pdf 应被扫描收录");
+        assert_eq!(novels[0].format, NovelFormat::Pdf);
+        assert_eq!(novels[0].title, "book", "pdf 标题取文件名更稳");
+
+        let path = pdf.to_string_lossy().into_owned();
+        let content = get_novel_content(path.clone()).unwrap();
+        assert_eq!(content.chapters.len(), 2, "pdf 应按标题分章");
+
+        let second = get_chapter_content(path.clone(), 1).unwrap();
+        assert!(
+            second.contains("never looked back"),
+            "pdf 单章正文应可单独取回: {second}"
+        );
+
+        let hits = search_in_novel(path, "restless".to_string()).unwrap();
+        assert_eq!(hits.len(), 1, "pdf 应支持正文检索");
+        assert_eq!(hits[0].chapter_index, 0);
     }
 
     #[test]
@@ -1744,9 +1842,9 @@ mod tests {
             "错误信息应说明读元数据失败: {err}"
         );
         // 2) 不支持的扩展名
-        let pdf = dir.join("假书.pdf");
-        write_text(&pdf, "%PDF-1.4");
-        let err = get_novel_content(pdf.to_string_lossy().into_owned()).unwrap_err();
+        let chm = dir.join("假书.chm");
+        write_text(&chm, "ITSF 伪装文件");
+        let err = get_novel_content(chm.to_string_lossy().into_owned()).unwrap_err();
         assert!(
             err.contains("Unsupported file format"),
             "应报不支持格式: {err}"
@@ -1772,7 +1870,7 @@ mod tests {
         let err = get_chapter_content(p.to_string_lossy().into_owned(), 99).unwrap_err();
         assert!(err.contains("not found"), "越界章节应报未找到: {err}");
         // 不支持的扩展名（扩展名检查发生在读文件之前）
-        assert!(get_chapter_content("/tmp/某书.pdf".to_string(), 0)
+        assert!(get_chapter_content("/tmp/某书.chm".to_string(), 0)
             .unwrap_err()
             .contains("Unsupported file format"));
         // 无扩展名

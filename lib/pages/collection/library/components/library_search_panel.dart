@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -59,8 +61,15 @@ class LibrarySearchPanel extends StatelessWidget {
                           for (final keyword in viewModel.librarySearchHistory)
                             ActionChip(
                               label: Text(keyword),
-                              onPressed: () =>
-                                  viewModel.setLibrarySearchQuery(keyword),
+                              onPressed: () {
+                                viewModel.setLibrarySearchQuery(keyword);
+                                // 全文模式下点历史词应与回车一致，直接重扫
+                                if (viewModel.searchByContent.value) {
+                                  unawaited(
+                                    viewModel.searchInContent(keyword),
+                                  );
+                                }
+                              },
                             ),
                         ],
                       ),
@@ -72,6 +81,17 @@ class LibrarySearchPanel extends StatelessWidget {
 
       final results = viewModel.librarySearchResults;
       final selectedId = viewModel.selectedLibrarySearchId.value;
+      final contentMode = viewModel.searchByContent.value;
+      final searching = viewModel.isSearching.value;
+      final progress = viewModel.searchProgress.value;
+      final completed = viewModel.searchCompleted.value;
+      final total = viewModel.searchTotal.value;
+      final resultLabel = contentMode && searching
+          ? '正在搜索正文... ${(progress * 100).toStringAsFixed(0)}%（$completed / $total）'
+          : '找到 ${results.length} 本书籍';
+      final emptyLabel = contentMode
+          ? (searching ? '正在逐本扫描正文，请稍候' : '没有找到包含关键词的书籍，按回车重新搜索')
+          : '没有找到匹配书籍';
       return Material(
         key: const ValueKey<String>('library-search-panel'),
         color: s.surface,
@@ -88,21 +108,33 @@ class LibrarySearchPanel extends StatelessWidget {
                 AppTheme.metrics.kSpace16,
                 AppTheme.metrics.kSpace4,
               ),
-              child: Text(
-                '找到 ${results.length} 本书籍',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: appMetrics.fontSize12,
-                  weight: FontWeight.w600,
-                  color: s.textSecondary,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      resultLabel,
+                      key: const ValueKey<String>('library-search-result-count'),
+                      style: AppTextStyles.role(
+                        context,
+                        fontSize: appMetrics.fontSize12,
+                        weight: FontWeight.w600,
+                        color: s.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (searching)
+                    TextButton(
+                      onPressed: viewModel.cancelSearch,
+                      child: const Text('取消'),
+                    ),
+                ],
               ),
             ),
             if (results.isEmpty)
               Padding(
                 padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
                 child: Text(
-                  '没有找到匹配书籍',
+                  emptyLabel,
                   textAlign: TextAlign.center,
                   style: AppTextStyles.role(
                     context,

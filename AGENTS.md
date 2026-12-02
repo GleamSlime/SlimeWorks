@@ -104,6 +104,27 @@ git push                        # 3. 三道门全绿后再推送
 
 **分支规则**：后续功能/修复直接在默认分支 `main` 上开发、提交和推送，不再创建功能分支。
 
+## 提交/推送结果必须回读校验（硬性）
+
+**禁止凭记忆、凭计划、凭"命令应该成功了"宣称已提交或已推送。** 每说一句"已提交/已推送"，之前必须有一条真实回读命令的输出作证据，且报告时引用该证据（提交短 sha）。历史多次出现"声称已提交、本地 HEAD 根本没动"，这条用于杜绝它。
+
+```bash
+git add <显式文件路径>            # 不用 git add -A / .
+git commit -m "..."
+git log -1 --oneline              # 4. 回读：HEAD 必须是本次新提交
+git status --porcelain -uno       # 5. 回读：已跟踪改动应为空
+git push
+git log origin/main..HEAD --oneline  # 6. 回读：应为空，否则就是没推上去
+```
+
+判定口径：
+
+- `git commit` 退出码非 0（钩子拦截、`nothing to commit`、身份/索引锁问题）→ **未提交**，修完重新 `git commit`（新 commit，不 amend），不得对外称已提交。
+- pre-commit / commit-msg 钩子失败时提交根本没发生，必须先看 `git log -1` 确认。
+- 只 `git add` 不 commit、或 commit 后没回读，一律按"未提交"处理。
+- 推送成功以 `origin/main..HEAD` 为空为准，而不是以 `git push` 无报错为准（远端拒绝、非快进、网络中断都可能静默失败）。
+- 一次汇报多个提交时逐条列 sha，不要笼统说"以上改动已提交"。
+
 ---
 
 ## 开工前必读

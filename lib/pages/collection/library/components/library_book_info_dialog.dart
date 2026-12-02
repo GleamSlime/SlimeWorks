@@ -310,7 +310,7 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
                           // 格式 / 大小
                           Row(
                             children: [
-                              _formatBadge(context, m.format == NovelFormat.epub ? 'EPUB' : 'TXT'),
+                              _formatBadge(context, _formatLabel(m.format)),
                               SizedBox(width: AppTheme.metrics.kSpace8),
                               Text(
                                 _formatSize(m.fileSize),
@@ -483,6 +483,14 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [_editField('标签（逗号分隔）', _tagsCtrl), _editField('备注', _notesCtrl, maxLines: 4)],
     );
+  }
+
+  /// 格式徽标文字：跟着 NovelFormat 枚举补全，不要把新格式一律显示成 TXT
+  String _formatLabel(NovelFormat format) {
+    if (format == NovelFormat.epub) return 'EPUB';
+    if (format == NovelFormat.docx) return 'DOCX';
+    if (format == NovelFormat.pdf) return 'PDF';
+    return 'TXT';
   }
 
   Widget _formatBadge(BuildContext context, String text) {

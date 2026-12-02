@@ -5,6 +5,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 import 'package:flutter/foundation.dart';
@@ -86,6 +87,11 @@ class ReaderContentState extends State<ReaderContent> {
   final Set<int> _annotationPointers = <int>{};
   double _pageDragStartPixels = 0;
 
+  /// 桌面滚轮翻页：PageView 是横向的，纵向滚轮不会被它消费，必须自己接管。
+  late final ReaderWheelPageTurner _wheelPager = ReaderWheelPageTurner(
+    turnPage: (direction) => turnPage(direction),
+  );
+
   void _handlePagePointerDown(PointerDownEvent event) {
     if (_annotationPointers.contains(event.pointer)) return;
     _pagePointerDown = event.localPosition;
@@ -156,17 +162,70 @@ class ReaderContentState extends State<ReaderContent> {
       }
       return;
     }
-    if (down == null ||
-        (event.localPosition - down).distance > 12 ||
-        widget.annotationController?.pendingSelection != null) {
-      return;
-    }
-    final width = MediaQuery.sizeOf(context).width;
+    if (down == null || (event.localPosition - down).distance > 12) return;
+    final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
+    final hasSelection =
+        widget.annotationController?.pendingSelection != null ||
+        _hasExpandedTextSelection();
+    final isDesktop = MediaQuery.sizeOf(context).width > 600;
     if (down.dx < width / 3) {
+      // 划词后点空白必须还能翻页：早退会让选区永远卡在屏幕上，
+      // 用户只能退出阅读器重进才能恢复。
+      if (hasSelection && !isDesktop) {
+        _dismissSelection();
+        return;
+      }
+      if (hasSelection) _dismissSelection();
       turnPage(-1);
     } else if (down.dx > width * 2 / 3) {
+      if (hasSelection && !isDesktop) {
+        _dismissSelection();
+        return;
+      }
+      if (hasSelection) _dismissSelection();
       turnPage(1);
+    } else if (hasSelection) {
+      // 正文中间点按只收起选区气泡，不翻页
+      _dismissSelection();
     }
+  }
+
+  bool _hasExpandedTextSelection() {
+    var expanded = false;
+    void visit(Element element) {
+      if (expanded) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        final selection = (element.state as EditableTextState)
+            .textEditingValue
+            .selection;
+        if (selection.isValid && !selection.isCollapsed) expanded = true;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return expanded;
+  }
+
+  /// 收起选区：控制器里的待批注选区和 EditableText 的真实选区都要清掉。
+  void _dismissSelection() {
+    widget.annotationController?.clearSelection();
+    clearReaderTextSelections(context);
+  }
+
+  void _handlePagePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !widget.paginated) return;
+    if (HardwareKeyboard.instance.isControlPressed) {
+      if (event.scrollDelta.dy.abs() < 8) return;
+      if (event.scrollDelta.dy < 0) {
+        widget.controller.increaseFontSize();
+      } else {
+        widget.controller.decreaseFontSize();
+      }
+      _wheelPager.reset();
+      return;
+    }
+    _wheelPager.handle(event);
   }
 
   void _handlePagePointerCancel(PointerCancelEvent event) {
@@ -189,6 +248,8 @@ class ReaderContentState extends State<ReaderContent> {
         !_pageController.hasClients) {
       return;
     }
+    // 按钮/键盘/滚轮/点空白都要能翻出去：选区留着会让人以为翻页失效
+    _dismissSelection();
     final target = _pageIndex + direction;
     if (target < 0) {
       widget.onSwipeToPreviousChapter?.call();
@@ -203,6 +264,22 @@ class ReaderContentState extends State<ReaderContent> {
     }
   }
 
+  /// 跳到本章首/末页（Home/End）。分页模式跳页，滚动模式兜底滚到两端。
+  void jumpToEdge({required bool end}) {
+    if (_paginationActive &&
+        widget.paginated &&
+        _pages.isNotEmpty &&
+        _pageController.hasClients) {
+      _pageController.jumpToPage(end ? _pages.length - 1 : 0);
+      return;
+    }
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    _scrollController.jumpTo(
+      end ? position.maxScrollExtent : position.minScrollExtent,
+    );
+  }
+
   void _clearPagination() {
     _paginationGeneration++;
     _paginationInProgress = false;
@@ -213,11 +290,11 @@ class ReaderContentState extends State<ReaderContent> {
     _pageIndex = 0;
     _paginationKey = null;
     _paginationChapter = -1;
+    _wheelPager.reset();
     widget.onPageCountChanged?.call(0);
   }
 
   static const double _kChapterSwipeTrigger = 72;
-  static const double _maxDesktopContentWidth = 820;
 
   late final ScrollController _scrollController;
   late final PageController _pageController;
@@ -656,12 +733,19 @@ class ReaderContentState extends State<ReaderContent> {
 
   EdgeInsets _resolvedContentPadding(bool isNarrow, double availableWidth) {
     final m = AppTheme.metrics;
-    if (widget.contentPadding != null) return widget.contentPadding!;
-    if (isNarrow) return EdgeInsets.all(m.kSpace16);
-    final horizontal = math.max(
-      m.kSpace48,
-      (availableWidth - _maxDesktopContentWidth) / 2,
-    );
+    final provided = widget.contentPadding;
+    if (isNarrow) return provided ?? EdgeInsets.all(m.kSpace16);
+    final horizontal = desktopReaderHorizontalPadding(availableWidth);
+    // 左右留白按可读区真实宽度算（章节列表会占掉窗口一侧），上下由页面
+    // 依据顶栏/底栏与安全区给出。
+    if (provided != null) {
+      return EdgeInsets.fromLTRB(
+        horizontal,
+        provided.top,
+        horizontal,
+        provided.bottom,
+      );
+    }
     return EdgeInsets.symmetric(horizontal: horizontal, vertical: m.kSpace32);
   }
 
@@ -1043,7 +1127,8 @@ class ReaderContentState extends State<ReaderContent> {
         _lastProgressContent = currentContent;
       }
 
-      if (widget.paginated && isNarrow) {
+      // 章节交互统一为翻页：桌面端不再走自然滚动，和移动端同一套分页。
+      if (widget.paginated) {
         _paginationActive = true;
         return _buildPagedReader(
           context,
@@ -1704,10 +1789,13 @@ class ReaderContentState extends State<ReaderContent> {
     return NotificationListener<ReaderAnnotationPointerNotification>(
       onNotification: _handleAnnotationPointer,
       child: Listener(
+        // translucent：空白边距下没有子级命中，点按/滚轮也得落到翻页层
+        behavior: HitTestBehavior.translucent,
         onPointerDown: _handlePagePointerDown,
         onPointerMove: _handlePagePointerMove,
         onPointerUp: _handlePagePointerUp,
         onPointerCancel: _handlePagePointerCancel,
+        onPointerSignal: _handlePagePointerSignal,
         child: NotificationListener<ScrollNotification>(
           onNotification: _handlePagedChapterSwipeNotification,
           child: PageView.builder(

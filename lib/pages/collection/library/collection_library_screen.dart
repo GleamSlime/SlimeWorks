@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/window_drag_region.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -18,8 +19,8 @@ import 'package:slime_works/pages/collection/library/components/library_book_app
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
-import 'package:slime_works/pages/collection/library/components/library_folder_breadcrumb.dart';
 import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
+import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -127,12 +128,27 @@ class _CollectionLibraryScreenState
         mainAxisSize: MainAxisSize.min,
         spacing: AppTheme.metrics.kSpace4,
         children: [
+          _buildSearchScopeChip(
+            context,
+            label: '书名',
+            selected: !viewModel.searchByContent.value,
+            onTap: () => _switchLibrarySearchScope(false),
+          ),
+          _buildSearchScopeChip(
+            context,
+            label: '全文',
+            selected: viewModel.searchByContent.value,
+            onTap: () => _switchLibrarySearchScope(true),
+          ),
+          SizedBox(width: AppTheme.metrics.kSpace4),
           SizedBox(
             width: scaleW(220),
             child: AppTextField(
               controller: _librarySearchController,
               focusNode: _librarySearchFocus,
-              decoration: const InputDecoration(hintText: '搜索书名'),
+              decoration: InputDecoration(
+                hintText: viewModel.searchByContent.value ? '搜索正文，回车开始' : '搜索书名',
+              ),
               textInputAction: TextInputAction.search,
               onChanged: viewModel.setLibrarySearchQuery,
               onSubmitted: (_) => _submitLibrarySearch(),
@@ -151,7 +167,70 @@ class _CollectionLibraryScreenState
     });
   }
 
+  Widget _buildSearchScopeChip(
+    BuildContext context, {
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: m.radius8,
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace8,
+            vertical: m.kSpace6,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? s.accentContainer : Colors.transparent,
+            borderRadius: m.radius8,
+          ),
+          child: Text(
+            label,
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize12,
+              color: selected ? s.accent : s.textSecondary,
+              weight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 切换搜索范围；切到全文时立即用当前关键词扫一遍正文。
+  void _switchLibrarySearchScope(bool content) {
+    final changed = viewModel.searchByContent.value != content;
+    viewModel.setLibrarySearchContentMode(content);
+    if (!changed || !content) return;
+    final query = viewModel.searchQuery.value.trim();
+    if (query.isNotEmpty) {
+      unawaited(_runContentSearchAndSelect(query));
+    }
+  }
+
+  Future<void> _runContentSearchAndSelect(String query) async {
+    await viewModel.searchInContent(query);
+    if (!mounted || viewModel.searchQuery.value.trim() != query) return;
+    if (viewModel.librarySearchResults.isEmpty) return;
+    viewModel.selectLibrarySearchAt(0);
+    _scrollToLibrarySearchSelection();
+  }
+
   void _submitLibrarySearch() {
+    if (viewModel.searchByContent.value) {
+      final query = viewModel.searchQuery.value.trim();
+      if (query.isEmpty) return;
+      unawaited(_runContentSearchAndSelect(query));
+      return;
+    }
     final results = viewModel.librarySearchResults;
     if (results.isEmpty) return;
     viewModel.selectLibrarySearchAt(0);
@@ -183,14 +262,129 @@ class _CollectionLibraryScreenState
     unawaited(openLibraryNovel(context, viewModel, metadata));
   }
 
+  Future<void> _openReadingHistory(List<NovelMetadata> history) async {
+    final picked = await showDialog<NovelMetadata>(
+      context: context,
+      builder: (_) => LibraryReadingHistoryDialog(novels: history),
+    );
+    if (picked == null || !mounted) return;
+    await openLibraryNovel(context, viewModel, picked);
+  }
+
+  /// 标题格：根目录显示「书库」；文件夹内显示「‹ 返回 + 文件夹名」，
+  /// 返回键与侧栏同款水洗药丸。原先行内那条 FolderBreadcrumb 整个退休。
+  Widget _buildLibraryTitleWidget(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Obx(() {
+      final folderId = viewModel.currentFolderId.value;
+      if (folderId == null) {
+        // 根目录标题仍是纯文字：包一层拖拽区，Windows 上抓标题拖窗口照旧
+        return WindowDragRegion(
+          doubleTapToMaximize: true,
+          child: Text(
+            '书库',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.role(
+              context,
+              fontSize: AppTheme.metrics.fontSize14,
+              weight: FontWeight.w500,
+              color: s.textPrimary,
+            ),
+          ),
+        );
+      }
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FolderBackPill(onTap: viewModel.exitFolder),
+          SizedBox(width: AppTheme.metrics.kSpace8),
+          Flexible(
+            child: Text(
+              viewModel.currentFolderName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.role(
+                context,
+                fontSize: AppTheme.metrics.fontSize14,
+                weight: FontWeight.w600,
+                color: s.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  /// 阅读历史入口（搜索按钮左侧的图标）：有记录才带数量徽标，
+  /// 没记录时点一下给提示，而不是让入口消失（用户先要的正是这个入口）。
+  Widget _buildReadingHistoryButton() {
+    return Obx(() {
+      final history = viewModel.readingHistory;
+      final s = AppSemantic.of(context);
+      return Tooltip(
+        message: '阅读历史',
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            DesktopHeadToolsButton(
+              icon: DrawIcon(StrokeIcons.history),
+              size: AppTheme.metrics.kSpace40,
+              onTap: () {
+                if (history.isEmpty) {
+                  viewModel.showSnack('提示', '还没有阅读记录');
+                  return;
+                }
+                _openReadingHistory(history);
+              },
+            ),
+            if (history.isNotEmpty)
+              Positioned(
+                right: 0,
+                top: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    padding: EdgeInsets.all(AppTheme.metrics.kSpace3),
+                    decoration: BoxDecoration(
+                      color: s.accentSolid,
+                      borderRadius: AppTheme.metrics.radius10,
+                    ),
+                    constraints: BoxConstraints(
+                      minWidth: AppTheme.metrics.kSpace16,
+                      minHeight: AppTheme.metrics.kSpace16,
+                    ),
+                    child: Text(
+                      '${history.length}',
+                      style: AppTextStyles.role(
+                        context,
+                        fontSize: AppTheme.metrics.fontSize10,
+                        weight: FontWeight.bold,
+                        color: s.accentOn,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
     final s = AppSemantic.of(context);
     return ScreenChromeData(
       title: '书库',
+      titleWidget: _buildLibraryTitleWidget(context),
       toolbarHeight: AppTheme.metrics.kSpace48,
       toolbar: Obx(() {
         final activeTagCount = viewModel.selectedFilterTags.length;
         final isFavoritesOnly = viewModel.showFavoritesOnly.value;
+        final currentBookCount = viewModel.filteredItems
+            .whereType<LibraryBookItem>()
+            .length;
         return Align(
           alignment: Alignment.centerRight,
           child: SingleChildScrollView(
@@ -200,6 +394,16 @@ class _CollectionLibraryScreenState
               mainAxisSize: MainAxisSize.min,
               spacing: AppTheme.metrics.kSpace8,
               children: [
+                Text(
+                  '当前书籍：$currentBookCount 本',
+                  style: AppTextStyles.role(
+                    context,
+                    fontSize: appMetrics.fontSize12,
+                    color: s.textTertiary,
+                  ),
+                ),
+                SizedBox(width: AppTheme.metrics.kSpace4),
+                _buildReadingHistoryButton(),
                 _buildLibrarySearchToolbar(),
                 DesktopHeadToolsButton(
                   icon: DrawIcon(StrokeIcons.refresh),
@@ -946,42 +1150,17 @@ class _CollectionLibraryScreenState
               Obx(() {
                 final isSelecting = viewModel.isSelecting.value;
                 final inFolder = viewModel.currentFolderId.value != null;
-                final folderName = viewModel.currentFolderName;
-                final currentBookCount = viewModel.filteredItems
-                    .whereType<LibraryBookItem>()
-                    .length;
 
                 return Column(
                   children: [
-                    if (inFolder)
-                      FolderBreadcrumb(
-                        folderName: folderName,
-                        onBack: viewModel.exitFolder,
-                      ),
                     LibraryImportProgressBanner(viewModel: viewModel),
                     if (viewModel.isLibrarySearchActive.value)
                       LibrarySearchPanel(
                         viewModel: viewModel,
                         onOpen: _openLibrarySearchResult,
                       ),
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: appMetrics.kSpace12,
-                        vertical: appMetrics.kSpace8,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '当前书籍：$currentBookCount 本',
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: appMetrics.fontSize12,
-                            height: 1.6,
-                            color: s.textTertiary,
-                          ),
-                        ),
-                      ),
-                    ),
+                    // 书籍数量与阅读历史入口都搬去了顶栏，这里只留一条呼吸间距
+                    SizedBox(height: appMetrics.kSpace8),
                     Expanded(child: _buildGrid(isSelecting, inFolder)),
                     if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
                   ],
@@ -1027,7 +1206,7 @@ class _CollectionLibraryScreenState
                             ),
                             SizedBox(height: appMetrics.kSpace8),
                             Text(
-                              '支持 .txt / .epub 格式',
+                              '支持 .txt / .epub / .docx / .pdf 格式',
                               style: AppTextStyles.role(
                                 context,
                                 fontSize: appMetrics.fontSize13,
@@ -1762,5 +1941,77 @@ class _SelectionBoxPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SelectionBoxPainter oldDelegate) {
     return oldDelegate.start != start || oldDelegate.end != end;
+  }
+}
+
+/// 文件夹内的返回键：chevronLeft + 「返回」，悬停整颗药丸换底色，
+/// 与面包屑/侧栏菜单同一套水洗反馈（不叠描边不叠投影）。
+class _FolderBackPill extends StatefulWidget {
+  const _FolderBackPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_FolderBackPill> createState() => _FolderBackPillState();
+}
+
+class _FolderBackPillState extends State<_FolderBackPill> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final bg = _pressed
+        ? s.surfaceActive
+        : _hovered
+        ? s.surfaceHover
+        : Colors.transparent;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.standard,
+          padding: EdgeInsets.symmetric(
+            horizontal: AppTheme.metrics.kSpace6,
+            vertical: AppTheme.metrics.kSpace2,
+          ),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: AppTheme.metrics.radiusControl,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DrawIcon(
+                StrokeIcons.chevronLeft,
+                size: AppTheme.metrics.fontSize18,
+                color: s.accent,
+              ),
+              Text(
+                '返回',
+                style: AppTextStyles.role(
+                  context,
+                  fontSize: AppTheme.metrics.fontSize13,
+                  color: s.accent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -27,6 +27,24 @@ part 'novel_library_viewmodel_actions.dart';
 
 const Loggers _logger = Loggers(name: '书库');
 
+/// 书籍导入支持的扩展名（与 Rust NovelFormat::from_extension 保持一致）
+const List<String> kNovelSupportedExtensions = ['txt', 'epub', 'docx', 'pdf'];
+
+/// 远程格式字符串 → 枚举：节点回传的是 Rust `NovelFormat::as_str()`，
+/// 只认 epub/txt 会把 docx/pdf 静默标成 TXT，卡片徽标和后续分支都会错。
+NovelFormat _parseNovelFormat(Object? raw) {
+  switch (raw?.toString().toLowerCase()) {
+    case 'epub':
+      return NovelFormat.epub;
+    case 'docx':
+      return NovelFormat.docx;
+    case 'pdf':
+      return NovelFormat.pdf;
+    default:
+      return NovelFormat.txt;
+  }
+}
+
 /// 后台封面存在性检查的 isolate 入口（顶层函数）。
 /// ★ 闭包必须只捕获可发送的参数：捕获 VM 实例（哪怕只在 catch 里用 _logger）
 /// 会让 Isolate.run 报 object is unsendable。
@@ -133,6 +151,9 @@ class NovelLibraryViewModel extends BaseViewModel {
   // 章节数量缓存（novelId -> chapterCount）
   final chapterCountMap = <String, int>{}.obs;
 
+  /// 远程章节数补齐是否在跑：刷新/导入可能并发触发，只允许一轮在途
+  bool _remoteChapterCountsInFlight = false;
+
   // 远程节点映射
   final remoteNovelNodeId = <String, String>{}.obs;
   final remoteNovelNodeName = <String, String>{}.obs;
@@ -179,7 +200,7 @@ class NovelLibraryViewModel extends BaseViewModel {
   ///
   /// 与 getFolderCover 同一口径：候选来自派生缓存，存在性只读后台检查结果。
   List<String> getFolderCovers(String folderId, {int maxCount = 6}) {
-    final candidates = _folderCoverCandidates(folderId);
+    final candidates = _folderCoverCandidates(folderId, limit: maxCount * 3);
     final covers = <String>[];
     for (final path in candidates) {
       if (covers.length >= maxCount) break;
@@ -189,21 +210,31 @@ class NovelLibraryViewModel extends BaseViewModel {
     return covers;
   }
 
-  /// 获取文件夹直属书籍数量（不包含子文件夹）——O(1) 读派生缓存
+  /// 文件夹书量（含全部子孙夹）——O(1) 读派生缓存
+  ///
+  /// 只放子夹的父夹此前恒显示「0 本」，看不出下面有书；封面预览同口径。
+  /// 进入文件夹后的列表仍只显示直属书籍 + 子夹，不跟着合并。
   int getFolderNovelCount(String folderId) {
     _ensureFolderBooksCache();
-    return _folderBooksCache[folderId]?.length ?? 0;
+    var count = 0;
+    for (final id in _folderScopeIds(folderId)) {
+      count += _folderBooksCache[id]?.length ?? 0;
+    }
+    return count;
   }
 
   /// 文件夹封面候选（未做存在性过滤）：来自派生缓存的书籍列表，
   /// 保留书籍顺序、跳过空封面字段；data URI 与 http(s) URL 不做本地存在性检查。
-  List<String> _folderCoverCandidates(String folderId) {
+  List<String> _folderCoverCandidates(String folderId, {int limit = 18}) {
     _ensureFolderBooksCache();
-    final books = _folderBooksCache[folderId] ?? const <NovelMetadata>[];
     final result = <String>[];
-    for (final book in books) {
-      final p = book.coverPath;
-      if (p != null && p.isNotEmpty) result.add(p);
+    for (final id in _folderScopeIds(folderId)) {
+      for (final book in _folderBooksCache[id] ?? const <NovelMetadata>[]) {
+        final p = book.coverPath;
+        if (p != null && p.isNotEmpty) result.add(p);
+        // 卡片最多 6 格，按上限截断，避免大子树每轮 build 全量扫一遍；limit<=0 表示不截断
+        if (limit > 0 && result.length >= limit) return result;
+      }
     }
     return result;
   }
@@ -282,6 +313,45 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// folderId（含 remote-folder: 合成 ID）→ 直属书籍列表
   Map<String, List<NovelMetadata>> _folderBooksCache = {};
 
+  /// folderId → 自身 + 全部子孙夹 ID。文件夹卡片按整棵子树统计书量与取封面，
+  /// 否则「夹里全是夹」的父夹恒显示 0 本。
+  Map<String, List<String>> _folderSubtreeCache = const {};
+
+  /// 卡片统计口径的文件夹范围：不在目录表里的 ID（旧节点没给父子关系、
+  /// 或刚建还没入库）退化为只看自己，保持原有的直属语义
+  List<String> _folderScopeIds(String folderId) =>
+      _folderSubtreeCache[folderId] ?? <String>[folderId];
+
+  /// 由本地 folders 表 + 远程虚拟目录树重建各夹的子树 ID 列表
+  void _rebuildFolderSubtrees() {
+    final children = <String, List<String>>{};
+    final known = <String>{};
+    for (final folder in <NovelFolder>[
+      ...folders,
+      ..._buildRemoteVirtualFolders(),
+    ]) {
+      known.add(folder.id);
+      final parentId = folder.parentId;
+      if (parentId == null || parentId.isEmpty || parentId == folder.id) continue;
+      (children[parentId] ??= <String>[]).add(folder.id);
+    }
+    final result = <String, List<String>>{};
+    for (final id in known) {
+      final subtree = <String>[];
+      final seen = <String>{};
+      final stack = <String>[id];
+      while (stack.isNotEmpty) {
+        final current = stack.removeLast();
+        // 脏数据成环时靠 seen 止损，不会无限展开
+        if (!seen.add(current)) continue;
+        subtree.add(current);
+        stack.addAll(children[current] ?? const <String>[]);
+      }
+      result[id] = subtree;
+    }
+    _folderSubtreeCache = result;
+  }
+
   /// 缓存失效通知：Obx 里读它即可在数据/存在性变化后重建。
   /// ★ 只允许在 build/Obx 中读取；勿在 initState 里读 .value
   ///（GetX 4.7.3 会把父 Obx 注册成依赖导致整树反复重建）。
@@ -310,6 +380,7 @@ class NovelLibraryViewModel extends BaseViewModel {
       (map[syntheticId] ??= <NovelMetadata>[]).add(n);
     }
     _folderBooksCache = map;
+    _rebuildFolderSubtrees();
     _folderBooksCacheDirty = false;
   }
 
@@ -352,7 +423,8 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 无封面候选不算丢失；远程虚拟夹不检查本地盘）。
   bool isFolderCoverLost(String folderId) {
     if (isRemoteFolderId(folderId)) return false;
-    final candidates = _folderCoverCandidates(folderId);
+    // 判定"全部候选封面都丢了"必须看完整候选，不能被卡片预览的截断上限误导
+    final candidates = _folderCoverCandidates(folderId, limit: 0);
     if (candidates.isEmpty) return false;
     _scheduleCoverExistenceCheck();
     return candidates.every(_isCoverConfirmedMissing);
@@ -617,7 +689,19 @@ class NovelLibraryViewModel extends BaseViewModel {
     final query = value.trim();
     if (searchQuery.value == query) return;
     searchQuery.value = query;
-    searchByContent.value = false;
+    selectedLibrarySearchId.value = null;
+    // 全文模式下关键词一变，旧扫描结果全部失效；等用户回车重新扫描
+    if (searchByContent.value) {
+      contentSearchResults.clear();
+    }
+    resetPagination();
+  }
+
+  /// 切换书库搜索范围：书名（实时过滤）/ 全文（回车后扫描正文）。
+  void setLibrarySearchContentMode(bool content) {
+    if (searchByContent.value == content) return;
+    searchByContent.value = content;
+    contentSearchResults.clear();
     selectedLibrarySearchId.value = null;
     resetPagination();
   }
@@ -768,6 +852,22 @@ class NovelLibraryViewModel extends BaseViewModel {
     return result;
   }
 
+  /// 阅读历史条目的最大数量
+  static const int readingHistoryLimit = 50;
+
+  /// 最近阅读的书（跨本机/远程，按最后阅读时间降序）。
+  /// 不受当前文件夹、标签筛选和搜索影响，否则“历史”会随浏览状态漂移。
+  List<NovelMetadata> get readingHistory {
+    final recent = <NovelMetadata>[
+      ...novels.where((n) => n.lastReadAt != null),
+      ...remoteNovels.where((n) => n.lastReadAt != null),
+    ]..sort(
+      (a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()),
+    );
+    if (recent.length <= readingHistoryLimit) return recent;
+    return recent.sublist(0, readingHistoryLimit);
+  }
+
   /// 数据变更挂钩是否已安装（幂等）
   bool _dataHooksInstalled = false;
 
@@ -788,6 +888,12 @@ class NovelLibraryViewModel extends BaseViewModel {
     );
     ever<Map<String, String>>(
       remoteNovelNodeId,
+      (_) => _invalidateFolderDerivedCache(),
+    );
+    // 目录树本身变了（新建/删除/移动文件夹）也要重算子树，否则父夹数量停在旧值
+    ever<List<NovelFolder>>(folders, (_) => _invalidateFolderDerivedCache());
+    ever<Map<String, Map<String, dynamic>>>(
+      remoteFolderRows,
       (_) => _invalidateFolderDerivedCache(),
     );
     // 本地书列表变更时安排一轮后台封面存在性检查（existsSync 不进 build）
@@ -999,6 +1105,11 @@ class NovelLibraryViewModel extends BaseViewModel {
           !nodeIdMap.containsKey(novelId),
     );
     chapterCountMap.addAll(remoteChapterCounts);
+    // 节点只读 chapter_counts.json，自己不补：缺数的书让节点分批解析回填，
+    // 否则远程卡片永远显示「章节 --」。
+    if (nodeSettingsService.isRemoteMode) {
+      unawaited(ensureChapterCounts());
+    }
   }
 
   /// 取节点侧小说文件夹列表；旧节点没有该 action（或本次失败）时回空表。
@@ -1045,7 +1156,26 @@ class NovelLibraryViewModel extends BaseViewModel {
     return null;
   }
 
-  /// 由节点 payload 组装远程书模型。
+  /// 节点 last_read_at → 秒级时间戳。
+  ///
+  /// 新节点回 epoch 秒（与 FRB 本机口径一致）；早期无头节点直接
+  /// `DateTime::to_string()`（"2026-12-01 03:12:45.123 UTC"），
+  /// Dart 不认 " UTC" 后缀，需要归一化成 Zulu 再按 UTC 解析。
+  int? _parseLastReadAt(Object? raw) {
+    if (raw == null) return null;
+    if (raw is num) return raw.toInt();
+    final text = raw.toString().trim();
+    if (text.isEmpty) return null;
+    final asInt = int.tryParse(text);
+    if (asInt != null) return asInt;
+    final normalized = text.endsWith(' UTC')
+        ? '${text.substring(0, text.length - 4).trim()}Z'
+        : text;
+    final parsed = DateTime.tryParse(normalized);
+    if (parsed == null) return null;
+    return parsed.toUtc().millisecondsSinceEpoch ~/ 1000;
+  }
+
   ///
   /// 封面来源三级：
   /// 1. 旧节点仍回 cover_base64（不认识 with_cover=false）→ 保持 data URI（离线可显示）；
@@ -1057,18 +1187,14 @@ class NovelLibraryViewModel extends BaseViewModel {
     String syntheticId, [
     NodeEndpoint? node,
   ]) {
-    final formatRaw = (payload['format'] ?? 'txt').toString().toLowerCase();
-    final format = formatRaw == 'epub' ? NovelFormat.epub : NovelFormat.txt;
+    final format = _parseNovelFormat(payload['format']);
     final fileSize =
         BigInt.tryParse((payload['file_size'] ?? '0').toString()) ??
         BigInt.zero;
     final modifiedAt =
         int.tryParse((payload['modified_at'] ?? '0').toString()) ?? 0;
     final addedAt = int.tryParse((payload['added_at'] ?? '0').toString()) ?? 0;
-    final lastReadAtRaw = payload['last_read_at'];
-    final lastReadAt = lastReadAtRaw == null
-        ? null
-        : int.tryParse(lastReadAtRaw.toString());
+    final lastReadAt = _parseLastReadAt(payload['last_read_at']);
     final tags = (payload['tags'] as List<dynamic>? ?? <dynamic>[])
         .map((e) => e.toString())
         .where((e) => e.trim().isNotEmpty)

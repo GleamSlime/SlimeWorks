@@ -1420,6 +1420,21 @@ class NodeSettingsService extends GetxService {
     );
   }
 
+  /// 让节点补齐章节数：节点解析缺失的书籍并落盘，返回本批 counts 与剩余数量。
+  /// 远程书架卡片上的「章节 N」必须来自节点，客户端本机 JSON 对远程书籍无效。
+  Future<Map<String, dynamic>> computeNodeChapterCounts({
+    required String nodeId,
+    int limit = 10,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    return _callNode(
+      node: node,
+      action: 'compute_chapter_counts',
+      params: <String, dynamic>{'limit': limit},
+    );
+  }
+
   Future<String> uploadNovelToNode({
     required String nodeId,
     required String localPath,
@@ -3219,6 +3234,14 @@ class NodeSettingsService extends GetxService {
       return Options(
         sendTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(minutes: 10),
+      );
+    }
+    // 章节数补齐：节点要逐本解析书籍（TXT 分词/EPUB 开包），比列表慢得多。
+    // 批大小由调用方控制，这里只放宽等待，避免慢盘大书被误判成节点失败。
+    if (action == 'compute_chapter_counts') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 2),
       );
     }
     if (action.startsWith('manga_')) {

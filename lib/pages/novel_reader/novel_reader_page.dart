@@ -49,8 +49,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   late final NovelMetadata novel;
   late final NovelReaderViewModel controller;
   late final NovelAnnotationController annotationController;
-  final ScrollController _desktopScrollController = ScrollController();
   final GlobalKey<ReaderContentState> _mobileReaderKey = GlobalKey();
+  final GlobalKey<ReaderContentState> _desktopReaderKey = GlobalKey();
   final GlobalKey<ReaderPanelHostState> _readerPanelKey =
       GlobalKey<ReaderPanelHostState>();
   double _desktopProgress = 0;
@@ -82,7 +82,6 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   void dispose() {
     _immersiveTimer?.cancel();
-    _desktopScrollController.dispose();
     _isImmersive.close();
     annotationController.onClose();
     try {
@@ -261,6 +260,21 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     );
   }
 
+  /// 桌面分页正文的上下留白。
+  ///
+  /// 顶栏/底栏是覆盖层不占布局，但排版必须预留它们和窗口安全区，否则首行
+  /// 贴着窗口上沿、末行压住进度条。左右留白不在这里算：章节列表打开时可读区
+  /// 并不等于整窗宽度，交给 ReaderContent 按真实约束居中。
+  EdgeInsets _desktopReaderContentPadding(BuildContext context) {
+    final insets = MediaQuery.paddingOf(context);
+    return EdgeInsets.fromLTRB(
+      AppTheme.metrics.kSpace48,
+      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
+      AppTheme.metrics.kSpace48,
+      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
+    );
+  }
+
   static const Duration _kOverlayAnim = Duration(milliseconds: 300);
 
   void _handleDesktopProgress(double fraction) {
@@ -270,46 +284,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   void _turnDesktopPage(int direction) {
-    if (!_desktopScrollController.hasClients || controller.isLoading.value) {
-      return;
-    }
-    final position = _desktopScrollController.position;
-    if (position.maxScrollExtent <= 1) {
-      if (direction > 0) {
-        controller.nextChapter();
-      } else {
-        controller.previousChapter();
-      }
-      return;
-    }
-    if (direction > 0 && position.pixels >= position.maxScrollExtent - 1) {
-      controller.nextChapter();
-      return;
-    }
-    if (direction < 0 && position.pixels <= position.minScrollExtent + 1) {
-      controller.previousChapter();
-      return;
-    }
-    final target =
-        (position.pixels + direction * position.viewportDimension * 0.88).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        );
-    _desktopScrollController.animateTo(
-      target,
-      duration: AppMotion.base,
-      curve: AppMotion.decelerate,
-    );
+    if (controller.isLoading.value) return;
+    _desktopReaderKey.currentState?.turnPage(direction);
   }
 
   void _scrollDesktopToEdge({required bool end}) {
-    if (!_desktopScrollController.hasClients) return;
-    final position = _desktopScrollController.position;
-    _desktopScrollController.animateTo(
-      end ? position.maxScrollExtent : position.minScrollExtent,
-      duration: AppMotion.slow,
-      curve: AppMotion.decelerate,
-    );
+    if (controller.isLoading.value) return;
+    _desktopReaderKey.currentState?.jumpToEdge(end: end);
   }
 
   KeyEventResult _handleReaderKeyEvent(
@@ -690,17 +671,40 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               return _buildErrorView();
                             }
                             return ReaderContent(
+                              key: _desktopReaderKey,
                               controller: controller,
                               annotationController: annotationController,
                               backgroundColor: _readerBgColor,
-                              contentPadding: EdgeInsets.fromLTRB(
-                                AppTheme.metrics.kSpace48,
-                                scaleW(60),
-                                AppTheme.metrics.kSpace48,
-                                scaleW(112),
+                              contentPadding: _desktopReaderContentPadding(
+                                context,
                               ),
-                              scrollController: _desktopScrollController,
+                              // 桌面端与移动端统一走分页，上下滚动的自然流不再保留
+                              paginated: true,
+                              onPageCountChanged: (count) {
+                                if (_pageCount == count) return;
+                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                  if (!mounted || _pageCount == count) return;
+                                  setState(() => _pageCount = count);
+                                });
+                              },
+                              onPageChanged: (index) => _pageIndex = index,
                               onProgressChanged: _handleDesktopProgress,
+                              onSwipeToPreviousChapter:
+                                  controller.hasPreviousChapter()
+                                  ? () {
+                                      _pageIndex = 0;
+                                      controller.previousChapter(
+                                        initialFraction: 1,
+                                      );
+                                    }
+                                  : null,
+                              onSwipeToNextChapter:
+                                  controller.hasNextChapter()
+                                  ? () {
+                                      _pageIndex = 0;
+                                      controller.nextChapter();
+                                    }
+                                  : null,
                             );
                           }),
                         ),
@@ -769,7 +773,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                 ),
                                 SizedBox(width: AppTheme.metrics.kSpace12),
                                 Text(
-                                  '${(_desktopProgress * 100).toStringAsFixed(0)}%',
+                                  // 分页后优先显示页码；页码尚未就绪时退回章节内百分比
+                                  _pageCount > 0
+                                      ? '${_pageIndex + 1}/$_pageCount'
+                                      : '${(_desktopProgress * 100).toStringAsFixed(0)}%',
                                   key: const ValueKey<String>(
                                     'reader-page-indicator',
                                   ),
