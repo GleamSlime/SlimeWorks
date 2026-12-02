@@ -2,6 +2,7 @@
 //!
 //! 一条 redb 记录保存完整任务；样本抽取、每个分类结果和进度都在同一次
 //! `db_set` 事务中提交。标签先写回书籍库，任务状态后提交，崩溃重试时标签合并幂等。
+//! 解析结论另按文件内容 MD5 缓存在 `novel_ai_tag_cache`，清空书库后重新导入同一份文件不再打模型。
 
 use regex::Regex;
 use reqwest::{Client, Url};
@@ -20,6 +21,7 @@ use crate::detection::{sample_novel_for_detection_impl, NovelDetectionSample, NO
 use crate::types::NovelMetadata;
 
 const TASK_TABLE: &str = "novel_ai_tasks";
+const TAG_CACHE_TABLE: &str = "novel_ai_tag_cache";
 const MAX_SAMPLE_CHARS: usize = 1200;
 /// 同一任务内一批并发处理的书数（批间串行，便于按批合并写回任务记录）。
 /// 实测 M2 + 9B Q5 本地服务：1 发 23s、3 发共 29s、6 发共 48s ——
@@ -224,6 +226,9 @@ struct PersistedTask {
     created_at: i64,
     updated_at: i64,
     model: NovelAiModel,
+    /// true 时即使内容 MD5 命中标签缓存也重新问模型（用户换了模型想刷新结论）
+    #[serde(default)]
+    ignore_cache: bool,
     items: Vec<TaskItem>,
 }
 
@@ -419,9 +424,12 @@ fn validate_model(model: &NovelAiModel) -> Result<String, String> {
 }
 
 /// 创建任务并自动启动后台 worker。重复或幽灵书籍 ID 会在落库前拒绝。
+///
+/// `ignore_cache` 为 true 时跳过标签缓存，逐本重新请求模型（结果仍会刷新缓存）。
 pub fn create_novel_ai_task(
     novel_ids: Vec<String>,
     model: NovelAiModel,
+    ignore_cache: bool,
 ) -> Result<NovelAiTaskSnapshot, String> {
     if novel_ids.is_empty() {
         return Err("小说 AI 检测任务至少需要一本书".to_string());
@@ -458,6 +466,7 @@ pub fn create_novel_ai_task(
             server_url: normalized_url,
             ..model
         },
+        ignore_cache,
         items,
     };
     {
@@ -686,6 +695,11 @@ async fn run_task(task_id: &str) -> Result<(), String> {
     }
     let run_epoch = pause_epoch(task_id);
     let model = initial.model.clone();
+    let ignore_cache = initial.ignore_cache;
+    // 缓存表只在任务级绑定一次：逐本书绑会把 redb 打开/注册开销摊到每本上
+    if let Err(error) = ensure_tag_cache_store() {
+        sw_warn!("[novel-ai] {}", error);
+    }
     // 条件置 Running：load 之后、置位之前可能已被用户暂停，不能把 Paused 覆盖回 Running。
     let started = mutate_task(task_id, |task| {
         if task.status == NovelAiTaskStatus::Queued {
@@ -732,7 +746,7 @@ async fn run_task(task_id: &str) -> Result<(), String> {
             return Ok(());
         }
 
-        let outcomes = process_chunk(task_id, run_epoch, &model, chunk).await;
+        let outcomes = process_chunk(task_id, run_epoch, &model, chunk, ignore_cache).await;
         let aborted = outcomes.iter().any(|outcome| outcome.aborted);
         let completed = outcomes
             .into_iter()
@@ -840,6 +854,7 @@ async fn process_chunk(
     run_epoch: u64,
     model: &NovelAiModel,
     chunk: &[(usize, TaskItem)],
+    ignore_cache: bool,
 ) -> Vec<BookOutcome> {
     let mut tasks = tokio::task::JoinSet::new();
     for (index, item) in chunk {
@@ -850,7 +865,7 @@ async fn process_chunk(
         tasks.spawn(async move {
             // 全局并发预算：多任务同时在跑时也不会超出本地模型的承载
             let _permit = book_permits().acquire().await.ok();
-            detect_book(&task_id, run_epoch, &model, index, item).await
+            detect_book(&task_id, run_epoch, &model, index, item, ignore_cache).await
         });
     }
     let mut outcomes = Vec::with_capacity(chunk.len());
@@ -876,8 +891,9 @@ async fn detect_book(
     model: &NovelAiModel,
     index: usize,
     mut item: TaskItem,
+    ignore_cache: bool,
 ) -> BookOutcome {
-    match classify_book(task_id, run_epoch, model, &mut item).await {
+    match classify_book(task_id, run_epoch, model, &mut item, ignore_cache).await {
         Ok(summary) => BookOutcome {
             index,
             aborted: false,
@@ -926,7 +942,21 @@ async fn classify_book(
     run_epoch: u64,
     model: &NovelAiModel,
     item: &mut TaskItem,
+    ignore_cache: bool,
 ) -> Result<NovelDetectionSummary, ClassifyFailure> {
+    // 内容 MD5 无论是否用缓存都要算：新解析出的结论要靠它回写缓存
+    let content_hash = file_content_hash(&item.file_path).await;
+    if !ignore_cache {
+        if let Some(hash) = content_hash.as_deref() {
+            if let Some(summary) = lookup_cached_tags(hash) {
+                // 命中缓存：把标签写回书籍库即可，整本书的模型请求全部省掉
+                sw_info!("[novel-ai] 《{}》命中标签缓存，跳过模型解析", item.title);
+                write_detection_tags(&item.novel_id, &summary)
+                    .map_err(ClassifyFailure::Error)?;
+                return Ok(summary);
+            }
+        }
+    }
     if item.samples.is_empty() || item.total_samples == 0 {
         let document = sample_novel_for_detection_impl(
             item.file_path.clone(),
@@ -971,6 +1001,9 @@ async fn classify_book(
     let summary = aggregate_classifications(&results).map_err(ClassifyFailure::Error)?;
     // 标签先写回、批次状态后提交：中途崩溃只会幂等重试，不会漏标
     write_detection_tags(&item.novel_id, &summary).map_err(ClassifyFailure::Error)?;
+    if let Some(hash) = content_hash.as_deref() {
+        store_cached_tags(hash, &summary, model, &item.title);
+    }
     item.classification_results = results;
     Ok(summary)
 }
@@ -1229,6 +1262,118 @@ fn merge_tag_vec(existing: Vec<String>, summary: &NovelDetectionSummary) -> Vec<
     tags
 }
 
+/// 按文件内容 MD5 缓存 AI 解析出的类型标签。
+///
+/// 键是内容哈希而不是书籍 ID（书籍 ID 是路径哈希）：清空书库、换目录重新导入同一份文件时，
+/// 旧缓存仍能命中，不必再花一次模型。缓存条目独立于 `novels` 表，删书单本不会丢历史结论。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedNovelTags {
+    genres: Vec<String>,
+    explicit_content: bool,
+    /// 仅用于排查结论来源，复用判定不看这两个字段
+    model_name: String,
+    title: String,
+    updated_at: i64,
+}
+
+fn ensure_tag_cache_store() -> Result<(), String> {
+    let db_path = crate::api::bind_novel_tables();
+    db_module::db_bind_table(TAG_CACHE_TABLE.to_string(), db_path)
+        .map_err(|error| format!("绑定小说 AI 标签缓存表失败: {}", error))
+}
+
+fn is_missing_tag_cache_table(error: &str) -> bool {
+    error.contains(&format!("Table '{}' does not exist", TAG_CACHE_TABLE))
+}
+
+/// 流式计算文件内容 MD5；读不到文件时返回 None，由调用方按「无缓存」处理。
+fn content_md5(file_path: &str) -> Option<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(file_path).ok()?;
+    let mut context = md5::Context::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => context.consume(&buffer[..read]),
+            Err(_) => return None,
+        }
+    }
+    Some(format!("{:x}", context.compute()))
+}
+
+/// 书籍文件内容的 MD5，可能落在慢盘上，放到 blocking 线程池里算。
+async fn file_content_hash(file_path: &str) -> Option<String> {
+    let path = file_path.to_string();
+    tokio::task::spawn_blocking(move || content_md5(&path))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn lookup_cached_tags(content_hash: &str) -> Option<NovelDetectionSummary> {
+    let raw = match db_module::db_get(TAG_CACHE_TABLE.to_string(), content_hash.to_string()) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return None,
+        Err(error) if is_missing_tag_cache_table(&error) => return None,
+        Err(error) => {
+            sw_warn!("[novel-ai] 读取标签缓存失败: {}", error);
+            return None;
+        }
+    };
+    match serde_json::from_str::<CachedNovelTags>(&raw) {
+        Ok(cached) => Some(NovelDetectionSummary {
+            genres: cached.genres,
+            explicit_content: cached.explicit_content,
+        }),
+        Err(error) => {
+            sw_warn!("[novel-ai] 标签缓存 {} 已损坏，忽略: {}", content_hash, error);
+            None
+        }
+    }
+}
+
+/// 写缓存失败不影响本次解析结果落库，只记一条告警。
+fn store_cached_tags(
+    content_hash: &str,
+    summary: &NovelDetectionSummary,
+    model: &NovelAiModel,
+    title: &str,
+) {
+    let entry = CachedNovelTags {
+        genres: summary.genres.clone(),
+        explicit_content: summary.explicit_content,
+        model_name: model.model_name.clone(),
+        title: title.to_string(),
+        updated_at: unix_now(),
+    };
+    let raw = match serde_json::to_string(&entry) {
+        Ok(raw) => raw,
+        Err(error) => {
+            sw_warn!("[novel-ai] 序列化标签缓存失败: {}", error);
+            return;
+        }
+    };
+    if let Err(error) =
+        db_module::db_set(TAG_CACHE_TABLE.to_string(), content_hash.to_string(), raw)
+    {
+        sw_warn!("[novel-ai] 写入标签缓存失败: {}", error);
+    }
+}
+
+/// 清空 AI 标签缓存；表还没物理存在时算作已清空。
+pub fn clear_novel_ai_tag_cache() -> Result<(), String> {
+    ensure_tag_cache_store()?;
+    match db_module::db_clear_table(TAG_CACHE_TABLE.to_string()) {
+        Ok(()) => {
+            sw_info!("[novel-ai] 已清空 AI 标签缓存");
+            Ok(())
+        }
+        Err(error) if is_missing_tag_cache_table(&error) => Ok(()),
+        Err(error) => Err(format!("清空小说 AI 标签缓存失败: {}", error)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1436,14 +1581,14 @@ mod tests {
         drop(reserved);
         let config = model(format!("http://127.0.0.1:{}", port));
 
-        assert!(create_novel_ai_task(Vec::new(), config.clone()).is_err());
-        assert!(create_novel_ai_task(vec!["幽灵-ID".to_string()], config.clone()).is_err());
+        assert!(create_novel_ai_task(Vec::new(), config.clone(), false).is_err());
+        assert!(create_novel_ai_task(vec!["幽灵-ID".to_string()], config.clone(), false).is_err());
         assert!(
-            create_novel_ai_task(vec![novel.id.clone(), novel.id.clone()], config.clone()).is_err()
+            create_novel_ai_task(vec![novel.id.clone(), novel.id.clone()], config.clone(), false).is_err()
         );
         assert!(db_rows(TASK_TABLE).is_empty(), "拒绝输入不得落库");
 
-        let snapshot = create_novel_ai_task(vec![novel.id.clone()], config.clone()).unwrap();
+        let snapshot = create_novel_ai_task(vec![novel.id.clone()], config.clone(), false).unwrap();
         assert_eq!(snapshot.total_books, 1);
         assert!(
             db_row(TASK_TABLE, &snapshot.id).is_some(),
@@ -1471,6 +1616,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             model: model("http://127.0.0.1:9".to_string()),
+            ignore_cache: false,
             items: vec![TaskItem {
                 status: NovelAiItemStatus::Running,
                 total_samples: 2,
@@ -1522,6 +1668,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             model: model(url),
+            ignore_cache: false,
             items: vec![TaskItem {
                 status: NovelAiItemStatus::Running,
                 total_chapters: 2,
@@ -1580,6 +1727,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             model: model(url),
+            ignore_cache: false,
             items: vec![TaskItem {
                 status: NovelAiItemStatus::Pending,
                 total_chapters: 2,
@@ -1750,7 +1898,7 @@ mod tests {
                 r#"{"genres":["玄幻"],"explicit_content":false,"confidence":0.9}"#,
             ),
         ]);
-        let snapshot = create_novel_ai_task(vec![first.id, second.id.clone()], model(url)).unwrap();
+        let snapshot = create_novel_ai_task(vec![first.id, second.id.clone()], model(url), false).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
         assert_eq!(terminal.status, NovelAiTaskStatus::PartialFailed);
         assert_eq!(terminal.failed_books, 1);
@@ -1816,7 +1964,7 @@ mod tests {
                 });
             }
         });
-        let snapshot = create_novel_ai_task(ids, model(format!("http://{}", address))).unwrap();
+        let snapshot = create_novel_ai_task(ids, model(format!("http://{}", address)), false).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
         assert_eq!(terminal.completed_books, BOOK_CONCURRENCY);
         assert!(
@@ -1851,7 +1999,7 @@ mod tests {
         )
         .unwrap();
         let (url, requests) = fake_ollama();
-        let snapshot = create_novel_ai_task(vec![novel.id.clone()], model(url)).unwrap();
+        let snapshot = create_novel_ai_task(vec![novel.id.clone()], model(url), false).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
         assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
         assert_eq!(terminal.total_samples, 2);
@@ -1912,5 +2060,123 @@ mod tests {
         let safe_json = serde_json::to_string(&terminal).unwrap();
         assert!(!safe_json.contains("unit-test-secret"));
         assert!(!safe_json.contains("novel_excerpt"));
+    }
+
+    /// 解析结论按文件内容 MD5 落缓存；清库不勾缓存时重新导入同一份文件不再问模型。
+    #[test]
+    fn tag_cache_hit_reuses_tags_without_model_request() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        let dir = case_dir("ai_tag_cache");
+        let path = write_novel_txt(
+            &dir,
+            "缓存复用书",
+            "少年踏入山门，剑光起于袖中，云海在脚下翻涌不休。",
+            "长老抚须而笑，丹炉轰然开盖，九天之上有雷劫缓缓凝聚。",
+        );
+        let novel = add_single_novel(&path);
+        let (url, requests) = fake_ollama_with_responses(vec![
+            r#"{"genres":["仙侠"],"explicit_content":false,"confidence":0.9}"#,
+            r#"{"genres":["仙侠"],"explicit_content":false,"confidence":0.8}"#,
+        ]);
+        let snapshot = create_novel_ai_task(vec![novel.id.clone()], model(url), false).unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
+        assert!(
+            !requests.lock().unwrap().is_empty(),
+            "首次解析必须真正问模型"
+        );
+
+        let hash = content_md5(&path.to_string_lossy()).expect("内容 MD5 计算失败");
+        assert_ne!(hash, novel.id, "缓存键必须是文件内容哈希，不是路径哈希 ID");
+        assert!(
+            db_row("novel_ai_tag_cache", &hash).is_some(),
+            "解析结论必须写入标签缓存"
+        );
+
+        // 清空书库但保留缓存 → 重新导入同一份文件，直接复用标签
+        crate::api::clear_all_novels(false).unwrap();
+        let reimported = add_single_novel(&path);
+        assert!(reimported.tags.is_empty(), "重新导入的书不带历史标签");
+        // 指向一个无人监听的端口：真发生模型请求就会失败，任务不可能 Succeeded
+        let snapshot = create_novel_ai_task(
+            vec![reimported.id.clone()],
+            model("http://127.0.0.1:1".to_string()),
+            false,
+        )
+        .unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(
+            terminal.status,
+            NovelAiTaskStatus::Succeeded,
+            "缓存命中应在不发模型请求的情况下直接完成"
+        );
+        let tags = {
+            let library = lock_or_recover(crate::api::get_library());
+            library
+                .iter()
+                .find(|book| book.id == reimported.id)
+                .unwrap()
+                .tags
+                .clone()
+        };
+        assert_eq!(tags, vec!["仙侠".to_string()], "缓存标签必须原样复用");
+    }
+
+    /// 勾选「忽略缓存」时仍走模型，并用新结论覆盖缓存。
+    #[test]
+    fn tag_cache_is_refreshed_when_ignore_cache_requested() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        let dir = case_dir("ai_tag_cache_force");
+        let path = write_novel_txt(
+            &dir,
+            "强制重解析书",
+            "霓虹灯下的代码在深夜滚动，他盯着屏幕上跳动的股价与告警。",
+            "天亮时这座城市换了主人，他把辞职信留在共享办公的第三层。",
+        );
+        let novel = add_single_novel(&path);
+        let hash = content_md5(&path.to_string_lossy()).unwrap();
+        db_module::db_set(
+            "novel_ai_tag_cache".to_string(),
+            hash.clone(),
+            r#"{"genres":["玄幻"],"explicit_content":false,"model_name":"旧模型","title":"强制重解析书","updated_at":1}"#
+                .to_string(),
+        )
+        .unwrap();
+
+        let (url, requests) = fake_ollama_with_responses(vec![
+            r#"{"genres":["都市"],"explicit_content":false,"confidence":0.9}"#,
+            r#"{"genres":["都市"],"explicit_content":false,"confidence":0.9}"#,
+        ]);
+        let snapshot =
+            create_novel_ai_task(vec![novel.id.clone()], model(url), true).unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
+        assert_eq!(requests.lock().unwrap().len(), 2, "忽略缓存必须逐样本问模型");
+        let tags = {
+            let library = lock_or_recover(crate::api::get_library());
+            library
+                .iter()
+                .find(|book| book.id == novel.id)
+                .unwrap()
+                .tags
+                .clone()
+        };
+        assert_eq!(tags, vec!["都市".to_string()], "新结论必须覆盖缓存标签");
+        let cached = db_row("novel_ai_tag_cache", &hash).expect("缓存条目应存在");
+        assert!(cached.contains("都市"), "缓存内容必须被本次结果刷新");
+        assert!(cached.contains("fake-model"), "缓存需记录来源模型");
+    }
+
+    /// 历史上落库的任务记录没有 ignore_cache 字段，必须仍能解析续跑。
+    #[test]
+    fn persisted_task_without_ignore_cache_field_parses() {
+        let raw = r#"{"id":"t1","status":"queued","created_at":1,"updated_at":2,
+            "model":{"server_url":"http://127.0.0.1:9","model_name":"m","api_key":null},"items":[]}"#;
+        let task = parse_task(raw).expect("旧任务记录必须能解析");
+        assert!(!task.ignore_cache);
     }
 }

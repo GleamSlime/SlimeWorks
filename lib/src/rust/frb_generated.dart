@@ -266,7 +266,7 @@ abstract class RustLibApi extends BaseApi {
     required bool clearResourceThumbnailCache,
   });
 
-  void crateApiNovelReaderClearAllNovels();
+  void crateApiNovelReaderClearAllNovels({required bool clearAiCache});
 
   void crateApiCaptureClearCapturedData({String? installDir});
 
@@ -3010,11 +3010,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  void crateApiNovelReaderClearAllNovels() {
+  void crateApiNovelReaderClearAllNovels({required bool clearAiCache}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(clearAiCache, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 48)!;
         },
         codec: SseCodec(
@@ -3022,14 +3023,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNovelReaderClearAllNovelsConstMeta,
-        argValues: [],
+        argValues: [clearAiCache],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiNovelReaderClearAllNovelsConstMeta =>
-      const TaskConstMeta(debugName: "clear_all_novels", argNames: []);
+      const TaskConstMeta(
+        debugName: "clear_all_novels",
+        argNames: ["clearAiCache"],
+      );
 
   @override
   void crateApiCaptureClearCapturedData({String? installDir}) {

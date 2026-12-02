@@ -416,6 +416,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     String? remoteFolderPath,
     String? localFolderPath,
     bool preserveDirectoryStructure = true,
+    bool ignoreTagCache = false,
   }) async {
     try {
       if (nodeSettingsService.isRemoteMode) {
@@ -423,6 +424,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           folderPath: remoteFolderPath ?? '',
           detectionModel: detectionModel,
           preserveDirectoryStructure: preserveDirectoryStructure,
+          ignoreTagCache: ignoreTagCache,
         );
         return;
       }
@@ -468,7 +470,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           final imported = novels
               .where((n) => paths.contains(n.filePath))
               .toList();
-          await _detectImportedNovels(imported, detectionModel, nodeId: null);
+          await _detectImportedNovels(
+            imported,
+            detectionModel,
+            nodeId: null,
+            ignoreTagCache: ignoreTagCache,
+          );
           if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
           await _computeChapterCountsForPaths(paths);
         } else {
@@ -578,7 +585,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         final imported = novels
             .where((n) => allScannedPaths.contains(n.filePath))
             .toList();
-        await _detectImportedNovels(imported, detectionModel, nodeId: null);
+        await _detectImportedNovels(
+          imported,
+          detectionModel,
+          nodeId: null,
+          ignoreTagCache: ignoreTagCache,
+        );
         if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
         await _computeChapterCountsForPaths(allScannedPaths);
       } else {
@@ -599,7 +611,10 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   }
 
   /// 添加单个书籍。如果当前在文件夹内，自动将导入的书籍归入该文件夹
-  Future<void> addSingleNovel({OllamaModelOption? detectionModel}) async {
+  Future<void> addSingleNovel({
+    OllamaModelOption? detectionModel,
+    bool ignoreTagCache = false,
+  }) async {
     var started = false;
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -610,7 +625,11 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       if (result == null || result.files.isEmpty) return;
       final paths = result.files.map((f) => f.path!).toList();
       if (nodeSettingsService.isRemoteMode) {
-        await _importRemoteFiles(paths, detectionModel: detectionModel);
+        await _importRemoteFiles(
+          paths,
+          detectionModel: detectionModel,
+          ignoreTagCache: ignoreTagCache,
+        );
         return;
       }
 
@@ -629,7 +648,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         final imported = novels
             .where((n) => paths.contains(n.filePath))
             .toList();
-        await _detectImportedNovels(imported, detectionModel, nodeId: null);
+        await _detectImportedNovels(
+          imported,
+          detectionModel,
+          nodeId: null,
+          ignoreTagCache: ignoreTagCache,
+        );
         if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
         await _computeChapterCountsForPaths(paths);
       } else {
@@ -652,6 +676,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     required String folderPath,
     OllamaModelOption? detectionModel,
     bool preserveDirectoryStructure = true,
+    bool ignoreTagCache = false,
   }) async {
     final node = nodeSettingsService.activeNode;
     if (node == null) throw StateError('远程节点不存在');
@@ -681,6 +706,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
               .toList(),
           detectionModel,
           nodeId: node.id,
+          ignoreTagCache: ignoreTagCache,
         );
       }
       final found = result['data']?['imported'] ?? 0;
@@ -694,6 +720,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   Future<void> _importRemoteFiles(
     List<String> paths, {
     OllamaModelOption? detectionModel,
+    bool ignoreTagCache = false,
   }) async {
     final node = nodeSettingsService.activeNode;
     if (node == null) throw StateError('远程节点不存在');
@@ -739,6 +766,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
               .toList(),
           detectionModel,
           nodeId: node.id,
+          ignoreTagCache: ignoreTagCache,
         );
       }
       showSnack('成功', '已导入 ${paths.length} 本书籍到节点');
@@ -759,6 +787,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     List<NovelMetadata> imported,
     OllamaModelOption model, {
     required String? nodeId,
+    bool ignoreTagCache = false,
   }) async {
     if (imported.isEmpty) return;
     if (!_isCurrentNovelAiNode(nodeId)) {
@@ -780,13 +809,19 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         novelIds.add(rawId);
       }
     }
-    await _startNovelAiTask(novelIds: novelIds, model: model, nodeId: nodeId);
+    await _startNovelAiTask(
+      novelIds: novelIds,
+      model: model,
+      nodeId: nodeId,
+      ignoreTagCache: ignoreTagCache,
+    );
   }
 
   Future<void> _startNovelAiTask({
     required List<String> novelIds,
     required OllamaModelOption model,
     required String? nodeId,
+    bool ignoreTagCache = false,
   }) async {
     final generation = ++_novelAiTaskGeneration;
     _novelAiTaskPollTimer?.cancel();
@@ -798,11 +833,16 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     final NovelAiTaskSnapshot snapshot;
     try {
       snapshot = nodeId == null
-          ? rust_api.createNovelAiTask(novelIds: novelIds, model: config)
+          ? rust_api.createNovelAiTask(
+              novelIds: novelIds,
+              model: config,
+              ignoreCache: ignoreTagCache,
+            )
           : await nodeSettingsService.createNodeNovelAiTask(
               nodeId: nodeId,
               novelIds: novelIds,
               model: config,
+              ignoreCache: ignoreTagCache,
             );
     } catch (_) {
       if (generation == _novelAiTaskGeneration && !isClosed) {
@@ -1096,12 +1136,28 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   }
 
   /// 清空所有书籍（由界面层完成二次确认后调用）
-  Future<void> clearAllNovelsAction() async {
+  ///
+  /// [clearAiCache] 对应弹窗里的勾选项：不勾选时保留 AI 标签缓存，
+  /// 重新导入同一份文件按内容 MD5 直接复用已解析的标签，不再重复打模型。
+  Future<void> clearAllNovelsAction({required bool clearAiCache}) async {
     try {
       isClearingNovels.value = true;
-      clearAllNovels();
-      await Future.delayed(const Duration(milliseconds: 100));
-      await loadData();
+      if (nodeSettingsService.isRemoteMode) {
+        // 远程模式只清节点，绝不静默回退本机
+        final nodeId = nodeSettingsService.activeNodeId.value;
+        if (nodeId.isEmpty) {
+          throw StateError('未选择远程节点，已取消清空');
+        }
+        await nodeSettingsService.clearNodeNovels(
+          nodeId: nodeId,
+          clearAiCache: clearAiCache,
+        );
+        await refreshRemoteNovels();
+      } else {
+        clearAllNovels(clearAiCache: clearAiCache);
+        await Future.delayed(const Duration(milliseconds: 100));
+        await loadData();
+      }
       chapterCountMap.clear();
       await saveChapterCounts();
       showSnack('成功', '已清空所有书籍');

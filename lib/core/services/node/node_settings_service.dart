@@ -1342,13 +1342,18 @@ class NodeSettingsService extends GetxService {
     required String nodeId,
     required List<String> novelIds,
     required Map<String, dynamic> model,
+    bool ignoreCache = false,
   }) async {
     final node = getNodeById(nodeId);
     if (node == null) throw StateError('节点不存在: $nodeId');
     final response = await _callNode(
       node: node,
       action: 'create_novel_ai_task',
-      params: <String, dynamic>{'novel_ids': novelIds, 'model': model},
+      params: <String, dynamic>{
+        'novel_ids': novelIds,
+        'model': model,
+        'ignore_cache': ignoreCache,
+      },
     );
     final data = response['data'];
     if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
@@ -2374,6 +2379,24 @@ class NodeSettingsService extends GetxService {
       node: node,
       action: 'delete_novel',
       params: <String, dynamic>{'novel_id': novelId},
+    );
+  }
+
+  /// 清空节点上的全部小说。`clearAiCache` 为 false 时保留 AI 标签缓存，
+  /// 重新导入同一份文件仍能按内容 MD5 直接复用已解析的标签。
+  Future<void> clearNodeNovels({
+    required String nodeId,
+    required bool clearAiCache,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+
+    await _callNode(
+      node: node,
+      action: 'clear_all_novels',
+      params: <String, dynamic>{'clear_ai_cache': clearAiCache},
     );
   }
 

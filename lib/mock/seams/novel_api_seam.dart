@@ -85,12 +85,14 @@ void removeNovelWithFile({required String novelId}) {
   rust.removeNovelWithFile(novelId: novelId);
 }
 
-void clearAllNovels() {
+/// 清空书库。[clearAiCache] 为 false 时保留 AI 标签缓存，
+/// 重新导入同一份文件（按内容 MD5）能直接复用已解析好的类型标签。
+void clearAllNovels({required bool clearAiCache}) {
   if (MockMode.enabled) {
     _m.novels.clear();
     return;
   }
-  rust.clearAllNovels();
+  rust.clearAllNovels(clearAiCache: clearAiCache);
 }
 
 Future<NovelContent> getNovelContent({required String filePath}) async {
@@ -500,6 +502,7 @@ var _mockNovelAiTaskSequence = 0;
 NovelAiTaskSnapshot createNovelAiTask({
   required List<String> novelIds,
   required Map<String, dynamic> model,
+  bool ignoreCache = false,
 }) {
   if (!MockMode.enabled) {
     return NovelAiTaskSnapshot.fromJson(
@@ -508,6 +511,7 @@ NovelAiTaskSnapshot createNovelAiTask({
               inputJson: jsonEncode(<String, dynamic>{
                 'novel_ids': novelIds,
                 'model': model,
+                'ignore_cache': ignoreCache,
               }),
             ),
           )

@@ -114,6 +114,51 @@ void main() {
     expect(find.text('按原目录创建文件夹'), findsNothing);
   });
 
+  testWidgets('选中模型后可勾选忽略标签缓存重新解析', (tester) async {
+    settings.options = <OllamaModelOption>[
+      OllamaModelOption(
+        model: OllamaModel(name: 'model-a'),
+        server: OllamaServer(url: 'http://host-a:11434'),
+      ),
+    ];
+    NovelImportDialogResult? result;
+    await open(tester, onResult: (value) => result = value);
+
+    expect(find.text('忽略标签缓存，重新解析'), findsNothing);
+    await tester.tap(find.text('使用大模型检测书籍（可选）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('model-a (host-a)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('忽略标签缓存，重新解析'), findsOneWidget);
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+      isFalse,
+      reason: '默认复用缓存，避免重复消耗模型',
+    );
+    await tester.tap(find.text('忽略标签缓存，重新解析'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择文件'));
+    await tester.pumpAndSettle();
+    expect(result?.ignoreTagCache, isTrue);
+  });
+
+  testWidgets('未选模型时不展示忽略缓存选项', (tester) async {
+    settings.options = <OllamaModelOption>[
+      OllamaModelOption(
+        model: OllamaModel(name: 'model-a'),
+        server: OllamaServer(url: 'http://host-a:11434'),
+      ),
+    ];
+    NovelImportDialogResult? result;
+    await open(tester, onResult: (value) => result = value);
+    await tester.tap(find.text('选择文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('忽略标签缓存，重新解析'), findsNothing);
+    expect(result?.model, isNull);
+    expect(result?.ignoreTagCache, isFalse);
+  });
+
   testWidgets('模型读取失败时仍可继续普通导入', (tester) async {
     settings.error = Exception('离线');
 

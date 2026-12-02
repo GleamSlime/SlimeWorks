@@ -10,10 +10,14 @@ class NovelImportDialogResult {
   final OllamaModelOption? model;
   final bool preserveDirectoryStructure;
 
+  /// 勾选后本次导入即使书籍内容指纹命中 AI 标签缓存也重新问模型
+  final bool ignoreTagCache;
+
   const NovelImportDialogResult({
     required this.scanFolder,
     this.model,
     this.preserveDirectoryStructure = true,
+    this.ignoreTagCache = false,
   });
 }
 
@@ -49,6 +53,7 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
   final List<OllamaModelOption> _models = <OllamaModelOption>[];
   String? _selectedModelId;
   bool _preserveDirectoryStructure = true;
+  bool _ignoreTagCache = false;
   bool _loading = true;
   String? _error;
 
@@ -127,6 +132,20 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
                     ? null
                     : (value) => setState(() => _selectedModelId = value),
               ),
+              if (selected != null)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text('忽略标签缓存，重新解析', style: AppTextStyles.body(context)),
+                  subtitle: Text(
+                    '默认按书籍文件内容指纹复用已解析过的标签；换了模型或想刷新结论时勾选本项。',
+                    style: AppTextStyles.caption(context),
+                  ),
+                  value: _ignoreTagCache,
+                  onChanged: (value) =>
+                      setState(() => _ignoreTagCache = value ?? false),
+                ),
               if (widget.scanFolder && widget.supportsDirectoryStructure)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -206,6 +225,7 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
                     scanFolder: widget.scanFolder,
                     model: selected,
                     preserveDirectoryStructure: _preserveDirectoryStructure,
+                    ignoreTagCache: selected != null && _ignoreTagCache,
                   ),
                 ),
           child: Text(widget.scanFolder ? '选择文件夹' : '选择文件'),

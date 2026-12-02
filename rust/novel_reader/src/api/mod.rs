@@ -201,6 +201,8 @@ pub(crate) fn bind_novel_tables() -> String {
         "novel_annotations".to_string(),
         // AI 检测任务：每条记录是一个完整任务，样本进度与结果一起原子落盘
         "novel_ai_tasks".to_string(),
+        // AI 标签缓存：key=书籍文件内容 md5，value=已解析出的类型标签，跨清库复用
+        "novel_ai_tag_cache".to_string(),
     ] {
         let _ = db_module::db_bind_table(table, db_path_str.clone());
     }
@@ -632,8 +634,10 @@ pub fn remove_novel_with_file(novel_id: String) -> Result<bool, String> {
 }
 
 /// 清空所有书籍
+///
+/// `clear_ai_cache` 为 false 时保留 AI 标签缓存，重新导入同一本书能按内容 md5 直接复用标签。
 #[frb(sync)]
-pub fn clear_all_novels() -> Result<(), String> {
+pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
     api_annotations::clear_all_annotations()?;
     for novel in library.iter() {
@@ -641,6 +645,10 @@ pub fn clear_all_novels() -> Result<(), String> {
             .map_err(|e| format!("删除小说记录失败: {}", e))?;
     }
     library.clear();
+    drop(library);
+    if clear_ai_cache {
+        crate::ai_tasks::clear_novel_ai_tag_cache()?;
+    }
     Ok(())
 }
 
@@ -1416,12 +1424,14 @@ pub(crate) mod test_env {
         for folder in get_all_folders().unwrap_or_default() {
             let _ = delete_folder(folder.id);
         }
-        clear_all_novels().expect("清空书籍库失败");
+        clear_all_novels(false).expect("清空书籍库失败");
         // 兜底：确保隔离库两张表彻底为空（用例断言依赖干净起点）
         let _ = db_module::db_clear_table("novels".to_string());
         let _ = db_module::db_clear_table("novel_folders".to_string());
         let _ = db_module::db_clear_table("novel_annotations".to_string());
         let _ = db_module::db_clear_table("novel_ai_tasks".to_string());
+        // AI 标签缓存跨用例残留会让「本该问模型」的用例直接命中缓存
+        let _ = db_module::db_clear_table("novel_ai_tag_cache".to_string());
         assert!(get_all_novels_is_empty_after_reset(), "复位后内存库应为空");
     }
 
@@ -2147,11 +2157,40 @@ mod tests {
         scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
         assert_eq!(get_all_novels().unwrap().len(), 2);
 
-        clear_all_novels().unwrap();
+        clear_all_novels(false).unwrap();
         assert!(get_all_novels().unwrap().is_empty());
         assert!(db_rows("novels").is_empty(), "清空后表内不应残留记录");
         // 空库再次清空仍成功
-        clear_all_novels().unwrap();
+        clear_all_novels(false).unwrap();
+    }
+
+    #[test]
+    fn clear_all_novels_only_wipes_ai_cache_when_asked() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        let dir = case_dir("clear_cache");
+        write_novel_txt(&dir, "带缓存的书", "甲。", "乙。");
+        scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
+        let cache_key = "d41d8cd98f00b204e9800998ecf8427e";
+        db_module::db_set(
+            "novel_ai_tag_cache".to_string(),
+            cache_key.to_string(),
+            r#"{"genres":["玄幻"],"explicit_content":false,"model_name":"m","title":"带缓存的书","updated_at":1}"#
+                .to_string(),
+        )
+        .unwrap();
+
+        // 不勾选：清书籍但缓存留着，下次导入同一份文件仍能不花钱
+        clear_all_novels(false).unwrap();
+        assert!(get_all_novels().unwrap().is_empty());
+        assert!(db_row("novel_ai_tag_cache", cache_key).is_some());
+
+        // 勾选：缓存一并清空
+        clear_all_novels(true).unwrap();
+        assert!(db_row("novel_ai_tag_cache", cache_key).is_none());
+        assert!(db_rows("novel_ai_tag_cache").is_empty());
     }
 
     // ── move_novel_to_folder ───────────────────────────────────────────────
