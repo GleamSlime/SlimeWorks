@@ -1162,26 +1162,77 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     }
   }
 
+  /// 复制一本书并替换收藏标记（NovelMetadata 不可变，只能整份重建）
+  NovelMetadata _novelWithFavorite(NovelMetadata novel, bool isFavorite) {
+    return NovelMetadata(
+      id: novel.id,
+      title: novel.title,
+      author: novel.author,
+      filePath: novel.filePath,
+      format: novel.format,
+      fileSize: novel.fileSize,
+      modifiedAt: novel.modifiedAt,
+      addedAt: novel.addedAt,
+      progress: novel.progress,
+      lastReadAt: novel.lastReadAt,
+      coverPath: novel.coverPath,
+      folderId: novel.folderId,
+      customOrder: novel.customOrder,
+      isFavorite: isFavorite,
+      tags: novel.tags,
+      notes: novel.notes,
+    );
+  }
+
+  /// 把远程书在列表里的收藏标记改回 [isFavorite]（刷新后按下标重新定位）
+  void _restoreRemoteFavorite(String novelId, bool isFavorite) {
+    final index = remoteNovels.indexWhere((n) => n.id == novelId);
+    if (index < 0) return;
+    if (remoteNovels[index].isFavorite == isFavorite) return;
+    remoteNovels[index] = _novelWithFavorite(remoteNovels[index], isFavorite);
+  }
+
   /// 切换书籍收藏状态
   Future<void> toggleFavorite(String novelId) async {
-    try {
-      if (isRemoteNovel(novelId)) {
-        final nodeId = getRemoteNodeId(novelId);
-        final rawId = getRemoteRawNovelId(novelId);
-        final novel = remoteNovels.firstWhereOrNull((n) => n.id == novelId);
-        if (nodeId == null || rawId == null || novel == null) {
-          throw StateError('远程节点映射不存在');
-        }
+    if (isRemoteNovel(novelId)) {
+      // 远程收藏不能等「节点往返 + 整轮书库刷新」回来再翻图标：NAS 上这两步
+      // 往往是秒级，用户点完看不到任何变化就会以为按钮坏了（本 bug 的现场）。
+      // 先本地乐观更新，让图标立刻响应；节点写失败或被节点静默忽略时再回滚。
+      final nodeId = getRemoteNodeId(novelId);
+      final rawId = getRemoteRawNovelId(novelId);
+      final index = remoteNovels.indexWhere((n) => n.id == novelId);
+      if (nodeId == null || rawId == null || index < 0) {
+        showSnack('错误', '收藏操作失败: 远程节点映射不存在');
+        return;
+      }
+      final previous = remoteNovels[index].isFavorite;
+      final next = !previous;
+      remoteNovels[index] = _novelWithFavorite(remoteNovels[index], next);
+      try {
         await nodeSettingsService.setNodeNovelFavorite(
           nodeId: nodeId,
           novelId: rawId,
-          isFavorite: !novel.isFavorite,
+          isFavorite: next,
         );
         await refreshRemoteNovels();
-        showSnack('成功', novel.isFavorite ? '已取消收藏' : '已添加到收藏');
-        return;
+        // 回查节点真实值：旧节点/降级链路可能回 success 却没落库，不能报假成功
+        final persisted = remoteNovels
+            .firstWhereOrNull((n) => n.id == novelId)
+            ?.isFavorite;
+        if (persisted != null && persisted != next) {
+          _restoreRemoteFavorite(novelId, previous);
+          showSnack('错误', '收藏未生效：节点没有保存这次修改');
+          return;
+        }
+        showSnack('成功', next ? '已添加到收藏' : '已取消收藏');
+      } catch (e) {
+        _restoreRemoteFavorite(novelId, previous);
+        showSnack('错误', '收藏操作失败: $e');
       }
+      return;
+    }
 
+    try {
       final novel = novels.firstWhereOrNull((n) => n.id == novelId);
       if (novel == null) return;
       rust_api.setNovelFavorite(

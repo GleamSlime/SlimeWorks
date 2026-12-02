@@ -187,4 +187,90 @@ void main() {
       reason: '页面的 initState 必须调用 onInitAsync()（原 bug 就是漏了这一步）',
     );
   });
+
+  group('远程收藏', () {
+    late _FavoriteNodeSettingsService stub;
+    late NovelLibraryViewModel vm;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await getIt.reset();
+      stub = _FavoriteNodeSettingsService();
+      getIt.registerSingleton<NodeSettingsService>(stub);
+      vm = Get.put(NovelLibraryViewModel());
+      await vm.onInitAsync();
+      await vm.debugWaitRemoteRefresh();
+      expect(vm.remoteNovels, hasLength(1));
+    });
+
+    tearDown(() async {
+      Get.delete<NovelLibraryViewModel>(force: true);
+      await getIt.reset();
+    });
+
+    test('点击收藏立刻翻转图标，不等节点往返', () async {
+      final id = vm.remoteNovels.single.id;
+      expect(vm.remoteNovels.single.isFavorite, isFalse);
+
+      // 不 await：模拟用户点下按钮的那一帧。节点往返 + 整轮刷新在 NAS 上
+      // 往往是秒级，图标必须在这里就已经变了（否则就是用户看到的「没反应」）。
+      final pending = vm.toggleFavorite(id);
+      expect(
+        vm.remoteNovels.single.isFavorite,
+        isTrue,
+        reason: '远程收藏必须先乐观更新，否则点击后长时间没有任何反馈',
+      );
+
+      await pending;
+      expect(stub.favoriteWrites, 1);
+      expect(vm.remoteNovels.single.isFavorite, isTrue);
+    });
+
+    test('节点回 success 但没真正保存收藏时必须回滚，不能假成功', () async {
+      stub.ignoreWrites = true;
+      final id = vm.remoteNovels.single.id;
+
+      await vm.toggleFavorite(id);
+
+      expect(stub.favoriteWrites, 1);
+      expect(
+        vm.remoteNovels.single.isFavorite,
+        isFalse,
+        reason: '节点没保存这次收藏，列表不能停在「已收藏」',
+      );
+    });
+  });
+}
+
+/// 带收藏落库状态的节点桩：可以模拟「节点回 success 但没写库」。
+class _FavoriteNodeSettingsService extends _StubNodeSettingsService {
+  bool persistedFavorite = false;
+
+  /// true 时 setNodeNovelFavorite 只回成功、不改状态（旧节点静默忽略的场景）。
+  bool ignoreWrites = false;
+  int favoriteWrites = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
+    return <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'n1',
+        'title': '远程书一',
+        'file_path': '/node/books/1.txt',
+        'format': 'txt',
+        'progress': 0.0,
+        'is_favorite': persistedFavorite,
+      },
+    ];
+  }
+
+  @override
+  Future<void> setNodeNovelFavorite({
+    required String nodeId,
+    required String novelId,
+    required bool isFavorite,
+  }) async {
+    favoriteWrites++;
+    if (!ignoreWrites) persistedFavorite = isFavorite;
+  }
 }
