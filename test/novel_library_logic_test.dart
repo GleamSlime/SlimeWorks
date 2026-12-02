@@ -26,6 +26,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 /// 桩节点服务：远程书架取数走内存桩，节点列表/启用过滤保留真实实现。
 class _StubNodeSettingsService extends NodeSettingsService {
   List<Map<String, dynamic>> novelsPayload = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> foldersPayload = <Map<String, dynamic>>[];
   bool throwOnFetch = false;
 
   @override
@@ -37,7 +38,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovelFolders(
     NodeEndpoint node,
-  ) async => <Map<String, dynamic>>[];
+  ) async => foldersPayload;
 }
 
 // ── 数据构造辅助 ─────────────────────────────────────────────────────────────
@@ -88,6 +89,23 @@ NovelFolder dir(
     order: order,
     parentId: parentId,
   );
+}
+
+/// 节点侧文件夹行（list_novel_folders 的原始 payload 形状）
+Map<String, dynamic> folderRow(
+  String id, {
+  String? name,
+  String? parentId,
+  int order = 0,
+  int createdAt = 0,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'name': name ?? id,
+    'parent_id': parentId,
+    'order': order,
+    'created_at': createdAt,
+  };
 }
 
 Map<String, dynamic> payload(
@@ -146,10 +164,12 @@ void main() {
   /// 挂载一个测试节点并用桩 payload 刷新远程书架（不发真实 HTTP）。
   Future<void> mountNodeAndRefresh({
     List<Map<String, dynamic>> novels = const [],
+    List<Map<String, dynamic>> folders = const [],
     bool throwOnFetch = false,
   }) async {
     nodeService
       ..novelsPayload = novels
+      ..foldersPayload = folders
       ..throwOnFetch = throwOnFetch;
     nodeService.remoteNodes.add(
       const NodeEndpoint(
@@ -817,6 +837,54 @@ void main() {
       expect(vm.getFolderNovelCount('f1'), 1);
       await vm.debugWaitCoverCheck();
       expect(vm.getFolderCovers('f1'), [okCover2]);
+    });
+
+    test('父夹里全是子夹时按整棵子树计数并取封面，不再显示 0 本', () {
+      vm.folders.assignAll([
+        dir('root'),
+        dir('mid', parentId: 'root'),
+        dir('leaf', parentId: 'mid'),
+        dir('other'),
+      ]);
+      vm.novels.assignAll([
+        novel('in-leaf', folderId: 'leaf', coverPath: okCover),
+        novel('in-mid', folderId: 'mid', coverPath: okCover2),
+        novel('in-other', folderId: 'other'),
+      ]);
+      expect(vm.getFolderNovelCount('root'), 2);
+      expect(vm.getFolderNovelCount('mid'), 2);
+      expect(vm.getFolderNovelCount('leaf'), 1);
+      expect(vm.getFolderNovelCount('other'), 1);
+      // 封面同样向下取，父夹的六宫格不再空着
+      expect(vm.getFolderCovers('root'), containsAll(<String>[okCover, okCover2]));
+
+      // 目录树变了要重算：把 mid 从 root 下摘走，root 只剩 leaf 那条链
+      vm.folders.assignAll([
+        dir('root'),
+        dir('mid'),
+        dir('leaf', parentId: 'mid'),
+        dir('other'),
+      ]);
+      expect(vm.getFolderNovelCount('root'), 0);
+      expect(vm.getFolderNovelCount('mid'), 2);
+    });
+
+    test('远程嵌套目录的父夹也按子树计数', () async {
+      await mountNodeAndRefresh(
+        folders: [
+          folderRow('top', name: '顶层'),
+          folderRow('mid', name: '中层', parentId: 'top'),
+          folderRow('leaf', name: '底层', parentId: 'mid'),
+        ],
+        novels: [
+          payload('n1', folderId: 'leaf'),
+          payload('n2', folderId: 'mid'),
+          payload('n3', folderId: 'leaf'),
+        ],
+      );
+      expect(vm.getFolderNovelCount('remote-folder:node-a:leaf'), 2);
+      expect(vm.getFolderNovelCount('remote-folder:node-a:mid'), 3);
+      expect(vm.getFolderNovelCount('remote-folder:node-a:top'), 3);
     });
   });
 
