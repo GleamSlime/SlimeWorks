@@ -25,7 +25,14 @@ class ReaderPanelHost extends StatefulWidget {
 
 class ReaderPanelHostState extends State<ReaderPanelHost> {
   ReaderPanelKind? _panel;
-  double _dragOffset = 0;
+  // 用 notifier 而不是 setState：下拉时只平移面板，避免整块目录列表逐帧重建。
+  final ValueNotifier<double> _dragOffset = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _dragOffset.dispose();
+    super.dispose();
+  }
 
   bool get isOpen => _panel != null;
 
@@ -39,7 +46,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
     if (!mounted) return;
     setState(() {
       _panel = panel;
-      _dragOffset = 0;
+      _dragOffset.value = 0;
     });
     widget.onOpenChanged?.call(isOpen);
   }
@@ -48,7 +55,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
     if (mounted && _panel != null) {
       setState(() {
         _panel = null;
-        _dragOffset = 0;
+        _dragOffset.value = 0;
       });
       widget.onOpenChanged?.call(false);
     }
@@ -56,24 +63,23 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
 
   void _onDragUpdate(DragUpdateDetails details) {
     // 只累计向下拖动；向上拖动不做处理，避免和面板内部滚动冲突。
-    final next = _dragOffset + details.delta.dy;
+    final next = _dragOffset.value + details.delta.dy;
     final clamped = next < 0 ? 0.0 : next;
-    if (clamped == _dragOffset) return;
-    setState(() => _dragOffset = clamped);
+    if (clamped == _dragOffset.value) return;
+    _dragOffset.value = clamped;
   }
 
   void _onDragEnd(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
-    if (_dragOffset > scaleW(48) || velocity > 600) {
+    if (_dragOffset.value > scaleW(48) || velocity > 600) {
       close();
       return;
     }
-    setState(() => _dragOffset = 0);
+    _dragOffset.value = 0;
   }
 
   void _onDragCancel() {
-    if (_dragOffset == 0) return;
-    setState(() => _dragOffset = 0);
+    _dragOffset.value = 0;
   }
 
   void _select(ReaderPanelKind panel) {
@@ -167,9 +173,13 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
             bottom: false,
             child: Align(
               alignment: Alignment.bottomCenter,
-              child: Transform.translate(
-                offset: Offset(0, _dragOffset.clamp(0, scaleW(120))),
+              child: ValueListenableBuilder<double>(
+                valueListenable: _dragOffset,
                 child: panelBody,
+                builder: (context, offset, child) => Transform.translate(
+                  offset: Offset(0, offset.clamp(0, scaleW(120))),
+                  child: child,
+                ),
               ),
             ),
           ),
