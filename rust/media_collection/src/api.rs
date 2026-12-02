@@ -5353,13 +5353,28 @@ mod tests {
         );
 
         assert!(delete_media_item_file(target.clone()).unwrap());
-        // 集合数不变（pages/deep 不得变成新集合），条目数减一
+        // 集合数不变（pages/deep 不得变成新集合），条目数减一。
+        // 单测共享同一个测试库：只统计本用例根目录下的集合，否则其他用例
+        // 留下的记录会让「集合数」断言随执行顺序/并行度变化而失败。
+        // 注意：要比较规范化后的路径（macOS 上 /tmp 会解析成 /private/tmp）。
+        let own_root = normalize_folder_path(&root).unwrap();
+        let own_prefix = format!("{own_root}{}", std::path::MAIN_SEPARATOR);
         let all = get_collections().lock().unwrap().clone();
-        assert_eq!(all.len(), 1, "不得产生幽灵集合，实际: {:?}", all.iter().map(|c| &c.folder_path).collect::<Vec<_>>());
+        let own: Vec<_> = all
+            .iter()
+            .filter(|c| c.folder_path == own_root || c.folder_path.starts_with(&own_prefix))
+            .collect();
+        assert_eq!(
+            own.len(),
+            1,
+            "不得产生幽灵集合，实际: {:?}",
+            own.iter().map(|c| &c.folder_path).collect::<Vec<_>>()
+        );
         let items = get_media_collection_items(collection.id.clone()).unwrap();
         assert_eq!(items.len(), 1);
         assert!(items[0].file_path.ends_with("keep.bmp"));
 
+        let _ = delete_media_collection(collection.id.clone());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -5374,7 +5389,7 @@ mod tests {
         std::fs::create_dir_all(&backup).unwrap();
         write_test_image(&album.join("x.bmp"));
         write_test_image(&backup.join("y.bmp"));
-        import_media_folder(album.to_string_lossy().into_owned()).unwrap();
+        let album_collection = import_media_folder(album.to_string_lossy().into_owned()).unwrap();
 
         // album_backup 里的文件不属于 album 集合
         let target = backup.join("y.bmp").to_string_lossy().into_owned();
@@ -5384,6 +5399,8 @@ mod tests {
             "album_backup 不该被当成 album 的子路径，实际: {owner:?}"
         );
 
+        // 清场：共享测试库，别把 album 集合留给后续断言
+        let _ = delete_media_collection(album_collection.id.clone());
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -5418,6 +5435,9 @@ mod tests {
         );
         assert!(inner_items.is_empty(), "内层集合应被清空");
 
+        // 清场：共享测试库，两个集合都要收干净
+        let _ = delete_media_collection(outer.id.clone());
+        let _ = delete_media_collection(inner.id.clone());
         let _ = std::fs::remove_dir_all(&root);
     }
 
