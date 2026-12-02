@@ -111,6 +111,43 @@ void main() {
       expect(script, contains('Remove-Item'));
     });
 
+    test('就地安装：/DIR 锁定当前安装目录，并显式关闭占用文件的进程', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r"C:\Temp\SlimeWorksUpdate\update_setup.exe",
+        currentExe:
+            r"C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe",
+        mainPid: 4321,
+      );
+      // 安装目录必须由当前 exe 推导，而不是依赖 Inno 的默认目录：
+      // 装到别的目录会出现「重启后跑的还是旧 exe」
+      expect(script, contains(r'$InstallDir = Split-Path -Parent $Exe'));
+      expect(script, contains(r'/DIR=`"$InstallDir`"'));
+      // 静默模式下必须显式开启关停占用文件的进程，否则 0 退出码也可能是没替换
+      expect(script, contains('/CLOSEAPPLICATIONS'));
+      expect(script, contains('/FORCECLOSEAPPLICATIONS'));
+      // 重启只由本脚本负责，避免 Inno 再拉起一份重复实例
+      expect(script, contains('/NORESTARTAPPLICATIONS'));
+      // 保留 Inno 安装日志，失败后能回查是哪一步被跳过
+      expect(script, contains('/LOG='));
+    });
+
+    test('安装后校验构建号前进，未生效时重启旧版本而不是留下空窗', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe:
+            r'C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+      );
+      expect(script, contains(r'function Get-ExeBuild'));
+      expect(script, contains(r'$OldBuild = Get-ExeBuild $Exe'));
+      expect(script, contains(r'$NewBuild = Get-ExeBuild $Exe'));
+      // 构建号没有前进 = 安装未生效，必须拉起旧版本并记失败
+      expect(script, contains(r'$NewBuild -le $OldBuild'));
+      expect(script, contains('安装未生效'));
+      // 安装器返回非 0 时同样要恢复旧版本，避免应用直接消失
+      expect(script, contains('安装失败，保持原版本'));
+    });
+
     test('路径含单引号时按 PowerShell 规则转义，不破坏脚本', () {
       final script = WindowsUpdateInstaller.buildInstallerScript(
         setupPath: r"C:\o'brien\update_setup.exe",
