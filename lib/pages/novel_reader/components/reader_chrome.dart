@@ -368,6 +368,57 @@ class ReaderImmersiveOverlay extends StatelessWidget {
   }
 }
 
+/// 右上角边缘返回手势。
+///
+/// 阅读页本身占满了页面并拦截了水平拖拽（翻页），系统级边缘返回在部分平台
+/// 会被吞掉。这里在右上角留一个很小的手势区：从该区域向左滑动即可退出阅读。
+class ReaderTopRightBackGesture extends StatefulWidget {
+  const ReaderTopRightBackGesture({
+    super.key,
+    required this.onBack,
+    this.zone = 150,
+  });
+
+  final VoidCallback onBack;
+  final double zone;
+
+  @override
+  State<ReaderTopRightBackGesture> createState() =>
+      _ReaderTopRightBackGestureState();
+}
+
+class _ReaderTopRightBackGestureState extends State<ReaderTopRightBackGesture> {
+  double _dragDx = 0;
+
+  void _reset() {
+    _dragDx = 0;
+  }
+
+  bool _shouldGoBack(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    return _dragDx < -scaleW(36) || velocity < -500;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = scaleW(widget.zone);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _reset(),
+        onHorizontalDragUpdate: (details) => _dragDx += details.delta.dx,
+        onHorizontalDragEnd: (details) {
+          if (_shouldGoBack(details)) widget.onBack();
+          _reset();
+        },
+        onHorizontalDragCancel: _reset,
+      ),
+    );
+  }
+}
+
 /// 在内容中央 15% 高度区域监听轻点，不抢占正文的手势与文本选择。
 class ReaderCenterTapRegion extends StatefulWidget {
   const ReaderCenterTapRegion({

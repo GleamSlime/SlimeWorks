@@ -334,4 +334,65 @@ void main() {
     expect(key.currentState!.isOpen, isFalse);
     expect(find.text('设置面板 0'), findsNothing);
   });
+
+  testWidgets('面板顶部下拉可关闭', (tester) async {
+    final key = GlobalKey<ReaderPanelHostState>();
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderPanelHost(
+              panelKey: key,
+              paperColor: AppReaderPaper.parchment,
+              builders: {
+                ReaderPanelKind.catalog: (_) => const Text('目录面板'),
+                ReaderPanelKind.notes: (_) => const Text('笔记面板'),
+                ReaderPanelKind.settings: (_) => const Text('设置面板'),
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    key.currentState!.show(ReaderPanelKind.catalog);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.isOpen, isTrue);
+
+    await tester.drag(
+      find.byKey(const ValueKey<String>('reader-panel-drag-handle')),
+      const Offset(0, 160),
+    );
+    await tester.pumpAndSettle();
+    expect(key.currentState!.isOpen, isFalse);
+  });
+
+  testWidgets('右上角边缘左滑触发返回', (tester) async {
+    var backs = 0;
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: ReaderTopRightBackGesture(onBack: () => backs++),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.drag(
+      find.byType(ReaderTopRightBackGesture),
+      const Offset(-100, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(backs, 1);
+  });
 }
