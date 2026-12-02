@@ -38,6 +38,8 @@ class _TaskNodeSettingsService extends NodeSettingsService {
   int getCalls = 0;
   int scanCalls = 0;
   int createCalls = 0;
+  int pauseCalls = 0;
+  int resumeCalls = 0;
   NovelAiTaskSnapshot? nextGetSnapshot;
 
   @override
@@ -84,6 +86,24 @@ class _TaskNodeSettingsService extends NodeSettingsService {
   }) {
     scanCalls++;
     return delayedScan.future;
+  }
+
+  @override
+  Future<NovelAiTaskSnapshot> pauseNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    pauseCalls++;
+    return _task(taskId, nodeId, status: 'paused');
+  }
+
+  @override
+  Future<NovelAiTaskSnapshot> resumeNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    resumeCalls++;
+    return _task(taskId, nodeId);
   }
 }
 
@@ -165,6 +185,29 @@ void main() {
     await tester.pump();
     expect(service.listCalls, 2);
     expect(viewModel.activeNovelAiTask.value?.id, 'task-node-a');
+    expect(viewModel.isDetecting.value, isTrue);
+  });
+
+  testWidgets('暂停后保留任务并显示继续入口，继续后恢复轮询', (tester) async {
+    final service = _TaskNodeSettingsService();
+    service.activeNodeId.value = 'node-a';
+    getIt.registerSingleton<NodeSettingsService>(service);
+    final viewModel = NovelLibraryViewModel()..onInit();
+    addTearDown(viewModel.onClose);
+
+    await viewModel.refreshNovelAiTasks();
+    expect(viewModel.isDetecting.value, isTrue);
+
+    await viewModel.pauseActiveNovelAiTask();
+    expect(service.pauseCalls, 1);
+    expect(viewModel.isDetecting.value, isFalse);
+    expect(viewModel.isAiTaskPaused.value, isTrue);
+    expect(viewModel.activeNovelAiTask.value?.status, 'paused');
+    expect(viewModel.scanStatusText.value, contains('暂停'));
+
+    await viewModel.resumeActiveNovelAiTask();
+    expect(service.resumeCalls, 1);
+    expect(viewModel.isAiTaskPaused.value, isFalse);
     expect(viewModel.isDetecting.value, isTrue);
   });
 

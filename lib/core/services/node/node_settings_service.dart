@@ -1384,6 +1384,38 @@ class NodeSettingsService extends GetxService {
     return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
   }
 
+  Future<NovelAiTaskSnapshot> pauseNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'pause_novel_ai_task',
+      params: <String, dynamic>{'task_id': taskId},
+    );
+    final data = response['data'];
+    if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
+    return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<NovelAiTaskSnapshot> resumeNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'resume_novel_ai_task',
+      params: <String, dynamic>{'task_id': taskId},
+    );
+    final data = response['data'];
+    if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
+    return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
+  }
+
   Future<Map<String, dynamic>> scanNodeNovelFolder({
     required String nodeId,
     required String folderPath,
