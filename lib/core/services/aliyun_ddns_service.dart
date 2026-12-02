@@ -238,10 +238,13 @@ class AliyunDdnsService extends GetxService {
   Future<void> updateConfig() async {
     try {
       rust_api.aliyunDdnsUpdateConfig(configJson: _buildConfigJson());
+      // Rust 写成功后再落 SharedPreferences；失败时不写，保留可重试状态。
       await _savePrefs();
       _logger.info('阿里云DDNS配置已更新');
     } catch (e) {
       _logger.error('阿里云DDNS配置更新失败: $e');
+      // 不再吞掉：调用方需要知道保存失败并提示用户。
+      rethrow;
     }
   }
 

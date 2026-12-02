@@ -40,11 +40,14 @@ pub fn update_novel_order(novel_id: String, order: i32) -> Result<bool, String> 
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
 
     if let Some(novel) = library.iter_mut().find(|n| n.id == novel_id) {
+        let previous = novel.custom_order;
         novel.custom_order = Some(order);
 
-        // 持久化
-        if let Ok(json) = serde_json::to_string(&novel) {
-            let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
+        // 持久化失败时回滚内存，不能出现「界面排序变了、重启又变回去」。
+        let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
+        if let Err(e) = db_module::db_set("novels".to_string(), novel.id.clone(), json) {
+            novel.custom_order = previous;
+            return Err(format!("保存书籍排序失败: {}", e));
         }
 
         Ok(true)
@@ -92,10 +95,10 @@ pub fn batch_update_novel_orders(novel_ids: Vec<String>) -> Result<(), String> {
         if let Some(novel) = library.iter_mut().find(|n| n.id == *novel_id) {
             novel.custom_order = Some(index as i32);
 
-            // 持久化
-            if let Ok(json) = serde_json::to_string(&novel) {
-                let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
-            }
+            // 持久化失败必须让调用方知道：批量排序不能静默半成功。
+            let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
+            db_module::db_set("novels".to_string(), novel.id.clone(), json)
+                .map_err(|e| format!("保存书籍排序失败({}): {}", novel_id, e))?;
         }
     }
 
@@ -123,12 +126,31 @@ pub fn update_novel_cover(novel_id: String, image_path: String) -> Result<(), St
     use image::imageops::FilterType;
     use std::path::Path;
 
+    // novel_id 只允许安全字符：它会被直接拼进封面文件名，
+    // 未校验时 `../` 可以把封面写到 covers 目录之外。
+    if novel_id.is_empty()
+        || novel_id.len() > 128
+        || !novel_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(format!("非法的 novel_id: {}", novel_id));
+    }
+    // 先确认书存在再落盘：否则会给幽灵 id 写出一份永远不会被引用的封面。
+    {
+        let library = get_library().lock().map_err(|e| e.to_string())?;
+        if !library.iter().any(|n| n.id == novel_id) {
+            return Err(format!("小说不存在: {}", novel_id));
+        }
+    }
+
     let src_path = Path::new(&image_path);
     let ext = src_path
         .extension()
         .and_then(|e| e.to_str())
-        .unwrap_or("jpg")
-        .to_lowercase();
+        .map(|e| e.to_lowercase())
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or_else(|| "jpg".to_string());
 
     // 目标目录（使用应用数据目录而非临时目录）
     let dst_dir = get_app_data_dir().join("covers");
@@ -245,12 +267,11 @@ pub fn create_folder(name: String) -> Result<NovelFolder, String> {
         parent_id: None,
     };
 
+    // 持久化成功后才算创建成功；失败时回滚内存并报错。
+    let json = serde_json::to_string(&folder).map_err(|e| e.to_string())?;
+    db_module::db_set("novel_folders".to_string(), folder.id.clone(), json)
+        .map_err(|e| format!("保存文件夹失败: {}", e))?;
     folders.push(folder.clone());
-
-    // 持久化
-    if let Ok(json) = serde_json::to_string(&folder) {
-        let _ = db_module::db_set("novel_folders".to_string(), folder.id.clone(), json);
-    }
 
     Ok(folder)
 }
@@ -273,16 +294,17 @@ pub fn delete_folder(folder_id: String) -> Result<bool, String> {
     let removed = folders.len() < initial_len;
 
     if removed {
-        let _ = db_module::db_delete("novel_folders".to_string(), folder_id.clone());
+        db_module::db_delete("novel_folders".to_string(), folder_id.clone())
+            .map_err(|e| format!("删除文件夹失败: {}", e))?;
 
         // 将该文件夹下的书籍移到根目录
         let mut library = get_library().lock().map_err(|e| e.to_string())?;
         for novel in library.iter_mut() {
             if novel.folder_id.as_ref() == Some(&folder_id) {
                 novel.folder_id = None;
-                if let Ok(json) = serde_json::to_string(&novel) {
-                    let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
-                }
+                let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
+                db_module::db_set("novels".to_string(), novel.id.clone(), json)
+                    .map_err(|e| format!("更新书籍文件夹失败({}): {}", novel.id, e))?;
             }
         }
     }
@@ -295,9 +317,12 @@ pub fn delete_folder(folder_id: String) -> Result<bool, String> {
 pub fn rename_folder(folder_id: String, name: String) -> Result<bool, String> {
     let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
     if let Some(folder) = folders.iter_mut().find(|f| f.id == folder_id) {
+        let previous = std::mem::take(&mut folder.name);
         folder.name = name;
-        if let Ok(json) = serde_json::to_string(&folder) {
-            let _ = db_module::db_set("novel_folders".to_string(), folder.id.clone(), json);
+        let json = serde_json::to_string(&folder).map_err(|e| e.to_string())?;
+        if let Err(e) = db_module::db_set("novel_folders".to_string(), folder.id.clone(), json) {
+            folder.name = previous;
+            return Err(format!("保存文件夹名称失败: {}", e));
         }
         Ok(true)
     } else {
@@ -312,9 +337,9 @@ pub fn batch_update_folder_orders(folder_ids: Vec<String>) -> Result<(), String>
     for (index, folder_id) in folder_ids.iter().enumerate() {
         if let Some(folder) = folders.iter_mut().find(|f| f.id == *folder_id) {
             folder.order = index as i32;
-            if let Ok(json) = serde_json::to_string(&folder) {
-                let _ = db_module::db_set("novel_folders".to_string(), folder.id.clone(), json);
-            }
+            let json = serde_json::to_string(&folder).map_err(|e| e.to_string())?;
+            db_module::db_set("novel_folders".to_string(), folder.id.clone(), json)
+                .map_err(|e| format!("保存文件夹排序失败({}): {}", folder_id, e))?;
         }
     }
     Ok(())
@@ -338,7 +363,8 @@ pub fn delete_folder_with_novels(folder_id: String) -> Result<(), String> {
     // 再删除文件夹本身（此处不把书移回根目录，因为已经删了）
     let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
     folders.retain(|f| f.id != folder_id);
-    let _ = db_module::db_delete("novel_folders".to_string(), folder_id);
+    db_module::db_delete("novel_folders".to_string(), folder_id)
+        .map_err(|e| format!("删除文件夹失败: {}", e))?;
     Ok(())
 }
 
@@ -358,10 +384,10 @@ pub fn create_child_folder(name: String, parent_id: String) -> Result<NovelFolde
         parent_id: Some(parent_id),
     };
 
+    let json = serde_json::to_string(&folder).map_err(|e| e.to_string())?;
+    db_module::db_set("novel_folders".to_string(), folder.id.clone(), json)
+        .map_err(|e| format!("保存子文件夹失败: {}", e))?;
     folders.push(folder.clone());
-    if let Ok(json) = serde_json::to_string(&folder) {
-        let _ = db_module::db_set("novel_folders".to_string(), folder.id.clone(), json);
-    }
     Ok(folder)
 }
 
@@ -774,9 +800,16 @@ mod tests {
         let cover = stored_novel(&novel.id).cover_path.expect("复制回退也应写回路径");
         assert!(std::path::Path::new(&cover).exists());
 
-        // 未知 novel id → Ok 但不写任何书记录（封面文件仍会生成，留档实际行为）
+        // 未知/非法 novel id → 必须报错且不生成封面文件：
+        // id 会被拼进文件名，静默接受会给幽灵 id 写出一份永远没人引用的封面。
         let before = db_rows("novels").len();
-        update_novel_cover("未知id".to_string(), fake.to_string_lossy().into_owned()).unwrap();
+        assert!(
+            update_novel_cover("未知id".to_string(), fake.to_string_lossy().into_owned()).is_err()
+        );
+        assert!(
+            update_novel_cover("../escape".to_string(), fake.to_string_lossy().into_owned())
+                .is_err()
+        );
         assert_eq!(db_rows("novels").len(), before);
         assert!(find_in_lib(&novel.id).unwrap().cover_path == Some(cover));
     }

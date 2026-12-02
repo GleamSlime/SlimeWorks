@@ -1259,9 +1259,13 @@ class NodeSettingsService extends GetxService {
     }
 
     try {
-      // 调用 Rust 启动节点服务器（授权码明文交给 Rust，Rust 只保存其 sha256 摘要）
+      // 调用 Rust 启动节点服务器（授权码明文交给 Rust，Rust 只保存其 sha256 摘要）。
+      // 没有授权码时只监听回环：不能把「无鉴权的 0.0.0.0」暴露到局域网。
+      final host = localNodeAuthCode.value.trim().isEmpty
+          ? '127.0.0.1'
+          : '0.0.0.0';
       http_bridge_api.startNodeServer(
-        host: '0.0.0.0',
+        host: host,
         port: localNodePort.value,
         name: localNodeName.value,
         authCode: localNodeAuthCode.value,
@@ -2256,17 +2260,52 @@ class NodeSettingsService extends GetxService {
   }
 
   /// 从节点下载单个文件到本地指定路径。
+  ///
+  /// 节点的音视频接口对**不带 Range** 的请求只回首个 2 MiB 分片（206），
+  /// 不能像普通静态文件那样一次 `download()` 就当整份文件——旧实现正是这样，
+  /// 结果大视频只落了 2 MiB 却报成功。这里按 `Content-Range` 的总长度循环
+  /// 续拉，直到收满为止。
   Future<void> downloadNodeFileTo({
     required String nodeId,
     required String filePath,
     required String savePath,
   }) async {
     final url = buildNodeMediaUrl(nodeId: nodeId, filePath: filePath);
-    await _dio.download(
-      url,
-      savePath,
-      options: Options(receiveTimeout: const Duration(minutes: 10)),
-    );
+    final file = File(savePath);
+    await file.parent.create(recursive: true);
+    final raf = await file.open(mode: FileMode.write);
+    var offset = 0;
+    try {
+      while (true) {
+        final response = await _dio.get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: <String, dynamic>{'Range': 'bytes=$offset-'},
+            receiveTimeout: const Duration(minutes: 10),
+          ),
+        );
+        final bytes = response.data;
+        if (bytes == null || bytes.isEmpty) break;
+        await raf.writeFrom(bytes);
+        offset += bytes.length;
+
+        // 服务端回 200 表示整份文件已经给完。
+        if (response.statusCode == 200) break;
+        final contentRange = response.headers.value('content-range');
+        if (contentRange == null) {
+          // 没有总长度就无法判断是否收满；宁可保留已收到的部分，也不无限重试。
+          break;
+        }
+        final slash = contentRange.lastIndexOf('/');
+        final total = slash >= 0
+            ? int.tryParse(contentRange.substring(slash + 1).trim())
+            : null;
+        if (total == null || offset >= total) break;
+      }
+    } finally {
+      await raf.close();
+    }
   }
 
   Future<List<Map<String, dynamic>>> searchNodeNovels(
@@ -2492,6 +2531,23 @@ class NodeSettingsService extends GetxService {
       node: node,
       action: 'update_reading_progress',
       params: <String, dynamic>{'novel_id': novelId, 'progress': progress},
+    );
+  }
+
+  /// 把远程书的 custom_order 写回节点（远程书库拖拽排序）。
+  Future<void> updateNodeNovelOrder({
+    required String nodeId,
+    required String novelId,
+    required int order,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+    await _callNode(
+      node: node,
+      action: 'update_novel_order',
+      params: <String, dynamic>{'novel_id': novelId, 'order': order},
     );
   }
 
@@ -2837,10 +2893,11 @@ class NodeSettingsService extends GetxService {
     if (error is! DioException) {
       return false;
     }
+    // 只对「连接还没建立」的失败换地址重试。
+    // receiveTimeout / sendTimeout 表示请求可能已经被对端收下并执行，
+    // 写操作（导入、删除、排序）重放到另一个地址会造成重复提交。
     return error.type == DioExceptionType.connectionError ||
-        error.type == DioExceptionType.connectionTimeout ||
-        error.type == DioExceptionType.receiveTimeout ||
-        error.type == DioExceptionType.sendTimeout;
+        error.type == DioExceptionType.connectionTimeout;
   }
 
   /// 节点在说「我忙」（并发打满时回 503，限流回 429）：连接是通的，节点也是活的。

@@ -35,6 +35,16 @@ pub async fn set_proxy(host: &str, port: u16, _network: Option<&str>) -> io::Res
                 "[系统代理] networksetup 错误: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
+            if !out.status.success() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    format!(
+                        "设置 HTTPS 代理失败({}): {}",
+                        net,
+                        String::from_utf8_lossy(&out.stderr)
+                    ),
+                ));
+            }
             let out2 = Command::new("networksetup")
                 .arg("-setwebproxy")
                 .arg(&net)
@@ -49,6 +59,16 @@ pub async fn set_proxy(host: &str, port: u16, _network: Option<&str>) -> io::Res
                 "[系统代理] networksetup 错误: {}",
                 String::from_utf8_lossy(&out2.stderr)
             );
+            if !out2.status.success() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    format!(
+                        "设置 HTTP 代理失败({}): {}",
+                        net,
+                        String::from_utf8_lossy(&out2.stderr)
+                    ),
+                ));
+            }
         }
         return Ok(());
     }
@@ -78,6 +98,12 @@ pub async fn set_proxy(host: &str, port: u16, _network: Option<&str>) -> io::Res
         if !stderr_text.trim().is_empty() {
             println!("[系统代理] 注册表错误: {}", stderr_text);
         }
+        if !out.status.success() {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!("写入 ProxyServer 失败: {}", stderr_text),
+            ));
+        }
         let out2 = Command::new("reg")
             .args(&[
                 "add",
@@ -99,6 +125,12 @@ pub async fn set_proxy(host: &str, port: u16, _network: Option<&str>) -> io::Res
         if !stderr_text2.trim().is_empty() {
             println!("[系统代理] 注册表错误: {}", stderr_text2);
         }
+        if !out2.status.success() {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!("启用系统代理失败: {}", stderr_text2),
+            ));
+        }
         return Ok(());
     }
 
@@ -114,23 +146,43 @@ pub async fn close_proxy() -> io::Result<()> {
     {
         let nets = get_mac_available_networks().await?;
         for net in nets {
-            let _ = Command::new("networksetup")
+            let https = Command::new("networksetup")
                 .arg("-setsecurewebproxystate")
                 .arg(&net)
                 .arg("off")
-                .status()?;
-            let _ = Command::new("networksetup")
+                .output()?;
+            if !https.status.success() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    format!(
+                        "关闭 HTTPS 代理失败({}): {}",
+                        net,
+                        String::from_utf8_lossy(&https.stderr)
+                    ),
+                ));
+            }
+            let http = Command::new("networksetup")
                 .arg("-setwebproxystate")
                 .arg(&net)
                 .arg("off")
-                .status()?;
+                .output()?;
+            if !http.status.success() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Other,
+                    format!(
+                        "关闭 HTTP 代理失败({}): {}",
+                        net,
+                        String::from_utf8_lossy(&http.stderr)
+                    ),
+                ));
+            }
         }
         return Ok(());
     }
 
     #[cfg(target_os = "windows")]
     {
-        let _ = Command::new("reg")
+        let out = Command::new("reg")
             .args(&[
                 "add",
                 "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings",
@@ -142,7 +194,13 @@ pub async fn close_proxy() -> io::Result<()> {
                 "0",
                 "/f",
             ])
-            .status()?;
+            .output()?;
+        if !out.status.success() {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!("关闭系统代理失败: {}", decode_gbk(&out.stderr)),
+            ));
+        }
         return Ok(());
     }
 

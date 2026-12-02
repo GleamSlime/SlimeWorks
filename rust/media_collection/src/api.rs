@@ -1908,10 +1908,16 @@ pub fn initialize_db() -> Result<(), String> {
             sw_info!("[media_db] DB initialized successfully");
             // 将媒体库全部表绑定到 media.db，避免历史上多模块共享全局单例
             // 时因初始化顺序不同导致数据写入错误文件的问题
+            let mut bind_failed: Option<String> = None;
             for table in media_table_names() {
                 if let Err(e) = db_module::db_bind_table(table.clone(), path.clone()) {
                     sw_warn!("[media_db] 绑定表 {} 失败: {}", table, e);
+                    bind_failed = Some(format!("{}: {}", table, e));
                 }
+            }
+            // 绑定失败不能写初始化标记：否则所有读写会静默落到未绑定的表上。
+            if let Some(err) = bind_failed {
+                return Err(format!("初始化媒体数据库失败，绑定表失败: {err}"));
             }
             migrate_scattered_media_data(&path);
             // 仅在成功时写入标记；失败不缓存，下次调用可重试
@@ -1947,6 +1953,7 @@ fn migrate_scattered_media_data(media_db_path: &str) {
         .and_then(|m| m.modified())
         .ok();
 
+    let mut failed = false;
     for candidate in &candidates {
         let src = candidate.to_string_lossy().into_owned();
         if src == media_db_path || !candidate.exists() {
@@ -1961,7 +1968,11 @@ fn migrate_scattered_media_data(media_db_path: &str) {
         ) {
             Ok(n) if n > 0 => sw_info!("[media_db] 从 {} 合并散落记录 {} 条", src, n),
             Ok(_) => {}
-            Err(e) => sw_warn!("[media_db] 合并 {} 失败: {}", src, e),
+            Err(e) => {
+                // 失败不写完成标记，下次启动继续尝试，避免数据永久漏迁。
+                failed = true;
+                sw_warn!("[media_db] 合并 {} 失败: {}", src, e);
+            }
         }
         // 收藏/排序：若候选文件比 media.db 更新，说明最近会话写在了候选文件，
         // 用候选文件的收藏与排序覆盖（取最新状态）
@@ -1984,16 +1995,21 @@ fn migrate_scattered_media_data(media_db_path: &str) {
                         sw_info!("[media_db] 从 {} 覆盖合并 {} {} 条", src, table, n)
                     }
                     Ok(_) => {}
-                    Err(e) => sw_warn!("[media_db] 覆盖合并 {} 失败: {}", table, e),
+                    Err(e) => {
+                        failed = true;
+                        sw_warn!("[media_db] 覆盖合并 {} 失败: {}", table, e);
+                    }
                 }
             }
         }
     }
-    let _ = db_module::db_set(
-        meta_table_name(),
-        "scatter_merged_v1".to_string(),
-        "1".to_string(),
-    );
+    if !failed {
+        let _ = db_module::db_set(
+            meta_table_name(),
+            "scatter_merged_v1".to_string(),
+            "1".to_string(),
+        );
+    }
 }
 
 /// Ensures the DB is initialized (idempotent, no-op after first call).
@@ -2814,6 +2830,7 @@ fn upsert_collection_from_folder(
 }
 
 pub fn get_all_media_folders() -> Result<Vec<MediaFolder>, String> {
+    initialize_db()?;
     let folders = get_folders().lock().map_err(|error| error.to_string())?;
     let mut result = folders.clone();
     result.sort_by(|left, right| {
@@ -2825,6 +2842,7 @@ pub fn get_all_media_folders() -> Result<Vec<MediaFolder>, String> {
 }
 
 pub fn get_child_media_folders(parent_id: String) -> Result<Vec<MediaFolder>, String> {
+    initialize_db()?;
     let folders = get_folders().lock().map_err(|error| error.to_string())?;
     let mut result = folders
         .iter()
@@ -2959,6 +2977,8 @@ pub fn move_media_collection_to_folder(
 }
 
 pub fn get_all_media_collections() -> Result<Vec<MediaCollection>, String> {
+    // 初始化失败必须是错误，不能返回共享空集合让上层把「读失败」当「库里没数据」。
+    initialize_db()?;
     let collections = get_collections()
         .lock()
         .map_err(|error| error.to_string())?;
@@ -4748,20 +4768,22 @@ fn favorites_table_name() -> String {
 
 /// 获取收藏集合 ID 列表。
 pub fn get_favorite_collection_ids() -> Result<Vec<String>, String> {
-    ensure_db_initialized();
+    initialize_db()?;
     let _ = db_module::db_register_table(favorites_table_name());
     match db_module::db_get(favorites_table_name(), "favorites".to_string()) {
         Ok(Some(json)) => {
             let ids: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
             Ok(ids)
         }
-        _ => Ok(Vec::new()),
+        Ok(None) => Ok(Vec::new()),
+        // 读失败不能当「没有收藏」：否则远程列表会静默清空收藏标记。
+        Err(e) => Err(format!("读取收藏失败: {}", e)),
     }
 }
 
 /// 保存收藏集合 ID 列表。
 pub fn save_favorite_collection_ids(ids: Vec<String>) -> Result<(), String> {
-    ensure_db_initialized();
+    initialize_db()?;
     let _ = db_module::db_register_table(favorites_table_name());
     if ids.is_empty() {
         let _ = db_module::db_delete(favorites_table_name(), "favorites".to_string());

@@ -1,4 +1,4 @@
-use slime_logger::sw_info;
+use slime_logger::{sw_info, sw_warn};
 mod api_annotations;
 mod api_metadata;
 mod api_search;
@@ -238,6 +238,7 @@ fn migrate_scattered_novel_data(db_path: &str) {
         candidates.push(base.join("music_player.db"));
     }
 
+    let mut failed = false;
     for candidate in &candidates {
         let src = candidate.to_string_lossy().into_owned();
         if src == db_path || !candidate.exists() {
@@ -251,14 +252,20 @@ fn migrate_scattered_novel_data(db_path: &str) {
         ) {
             Ok(n) if n > 0 => sw_info!("[novel_db] 从 {} 合并散落记录 {} 条", src, n),
             Ok(_) => {}
-            Err(e) => sw_info!("[novel_db] 合并 {} 失败: {}", src, e),
+            Err(e) => {
+                // 迁移失败不能写完成标记，否则下次启动会直接跳过、数据永久漏迁。
+                failed = true;
+                sw_warn!("[novel_db] 合并 {} 失败: {}", src, e);
+            }
         }
     }
-    let _ = db_module::db_set(
-        "novel_meta".to_string(),
-        "scatter_merged_v1".to_string(),
-        "1".to_string(),
-    );
+    if !failed {
+        let _ = db_module::db_set(
+            "novel_meta".to_string(),
+            "scatter_merged_v1".to_string(),
+            "1".to_string(),
+        );
+    }
 }
 
 pub(crate) fn get_library() -> &'static Arc<Mutex<Vec<NovelMetadata>>> {
@@ -486,16 +493,23 @@ pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, Str
 
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
     for novel in &novels {
-        let stored = if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
+        if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
+            let previous = existing.clone();
             let merged = merge_parsed_novel(existing, novel.clone());
             *existing = merged.clone();
-            merged
+            let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
+            if let Err(e) = db_module::db_set("novels".to_string(), merged.id.clone(), json) {
+                // 持久化失败回滚内存，避免「这次扫描看着成功、重启后书又没了」
+                if let Some(slot) = library.iter_mut().find(|n| n.id == novel.id) {
+                    *slot = previous;
+                }
+                return Err(format!("保存扫描结果失败({}): {}", novel.id, e));
+            }
         } else {
+            let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
+            db_module::db_set("novels".to_string(), novel.id.clone(), json)
+                .map_err(|e| format!("保存扫描结果失败({}): {}", novel.id, e))?;
             library.push(novel.clone());
-            novel.clone()
-        };
-        if let Ok(json) = serde_json::to_string(&stored) {
-            let _ = db_module::db_set("novels".to_string(), stored.id.clone(), json);
         }
     }
 
@@ -524,17 +538,23 @@ pub fn add_novel(file_paths: Vec<String>) -> Result<Vec<NovelMetadata>, String> 
                 apply_tag_keywords(&mut novel);
 
                 if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
+                    let previous = existing.clone();
                     let merged = merge_parsed_novel(existing, novel);
                     *existing = merged.clone();
-                    if let Ok(json) = serde_json::to_string(&merged) {
-                        let _ = db_module::db_set("novels".to_string(), merged.id.clone(), json);
+                    let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
+                    if let Err(e) = db_module::db_set("novels".to_string(), merged.id.clone(), json)
+                    {
+                        if let Some(slot) = library.iter_mut().find(|n| n.id == merged.id) {
+                            *slot = previous;
+                        }
+                        return Err(format!("保存小说失败({}): {}", merged.id, e));
                     }
                     added.push(merged);
                 } else {
+                    let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
+                    db_module::db_set("novels".to_string(), novel.id.clone(), json)
+                        .map_err(|e| format!("保存小说失败({}): {}", novel.id, e))?;
                     library.push(novel.clone());
-                    if let Ok(json) = serde_json::to_string(&novel) {
-                        let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
-                    }
                     added.push(novel);
                 }
             }
@@ -828,9 +848,12 @@ pub fn move_novel_to_folder(novel_id: String, folder_id: Option<String>) -> Resu
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
 
     if let Some(novel) = library.iter_mut().find(|n| n.id == novel_id) {
+        let previous = novel.folder_id.take();
         novel.folder_id = folder_id;
-        if let Ok(json) = serde_json::to_string(&novel) {
-            let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
+        let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
+        if let Err(e) = db_module::db_set("novels".to_string(), novel.id.clone(), json) {
+            novel.folder_id = previous;
+            return Err(format!("移动书籍失败: {}", e));
         }
         Ok(true)
     } else {
@@ -1004,9 +1027,9 @@ pub fn apply_keyword_rules_to_all_novels_batch(
                         novel.tags.push(tag);
                     }
                 }
-                if let Ok(json) = serde_json::to_string(novel) {
-                    let _ = db_module::db_set("novels".to_string(), novel.id.clone(), json);
-                }
+                let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
+                db_module::db_set("novels".to_string(), novel.id.clone(), json)
+                    .map_err(|e| format!("保存标签失败({}): {}", novel.id, e))?;
             }
         }
     }
@@ -1069,8 +1092,17 @@ pub fn scan_novels_folder_batched(
                 library.push(novel.clone());
                 novel
             };
-            if let Ok(json) = serde_json::to_string(&stored) {
-                let _ = db_module::db_set("novels".to_string(), stored.id.clone(), json);
+            match serde_json::to_string(&stored) {
+                Ok(json) => {
+                    if let Err(e) =
+                        db_module::db_set("novels".to_string(), stored.id.clone(), json)
+                    {
+                        // 批量扫描接口返回结构体而非 Result，至少留下错误日志，
+                        // 不能继续静默当作已保存。
+                        sw_warn!("[novel_db] 保存扫描结果 {} 失败: {}", stored.id, e);
+                    }
+                }
+                Err(e) => sw_warn!("[novel_db] 序列化扫描结果 {} 失败: {}", stored.id, e),
             }
             novels.push(stored);
         }

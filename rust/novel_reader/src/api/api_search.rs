@@ -42,6 +42,19 @@ fn get_search_cancelled() -> &'static Arc<Mutex<bool>> {
 /// 继续收集只会放大响应体与卡片列表，拖慢整次搜索。
 const MAX_MATCHES_PER_CHAPTER: usize = 200;
 
+/// 单次搜索最多返回的匹配总数。
+///
+/// 只限「每章」挡不住一本几百章的书：全命中最坏会生成几万个片段，
+/// 响应体过大导致客户端 12s 超时，节点还会把 CPU 全耗在这次请求上。
+const MAX_TOTAL_MATCHES: usize = 2000;
+
+fn is_search_cancelled() -> bool {
+    get_search_cancelled()
+        .lock()
+        .map(|flag| *flag)
+        .unwrap_or(false)
+}
+
 /// 简单地去除所有HTML标签（用于搜索）
 pub(crate) fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
@@ -74,6 +87,10 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
 
     let content = get_novel_content(file_path.clone())?;
     let mut matches = Vec::new();
+    // 每次新搜索都清掉上一次的取消标志，避免一次取消把所有后续搜索都拦掉。
+    if let Ok(mut flag) = get_search_cancelled().lock() {
+        *flag = false;
+    }
 
     match ext.to_lowercase().as_str() {
         "epub" => {
@@ -86,6 +103,9 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
                 .map_err(|e| format!("读取 EPUB 章节失败: {}", e))?;
 
             for chapter in &content.chapters {
+                if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
+                    break;
+                }
                 let Some(text) = raw_chapters.get(chapter.index) else {
                     continue;
                 };
@@ -103,6 +123,9 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
             );
 
             for chapter in &content.chapters {
+                if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
+                    break;
+                }
                 if let Some(text) = &chapter.content {
                     // 去除HTML标签后再搜索
                     let clean_text = strip_all_html_tags(text);
@@ -144,7 +167,17 @@ fn search_in_text(
     // search_from 对应的原文字符偏移；小写化极少改变字符数，CJK 完全一致
     let mut char_offset = 0usize;
 
+    let mut scanned = 0usize;
     while search_from < text_lower.len() {
+        // 单次搜索要能被「取消」和「总量上限」及时打断：
+        // 否则整本书扫完才返回，客户端早就 12s 超时了。
+        if matches.len() >= MAX_TOTAL_MATCHES {
+            return;
+        }
+        scanned += 1;
+        if scanned % 64 == 0 && is_search_cancelled() {
+            return;
+        }
         let Some(found) = text_lower[search_from..].find(keyword_lower.as_str()) else {
             break;
         };

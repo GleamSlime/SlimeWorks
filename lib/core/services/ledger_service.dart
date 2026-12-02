@@ -154,7 +154,15 @@ class LedgerService extends GetxService {
     }
     if (!RustLib.instance.initialized) await RustLib.init();
     if (rust_api.ledgerIsReady()) {
+      // Rust 已就绪不等于运行时已就绪：应用重启后账本可能已被别处打开，
+      // 但口令预热与调度器还没跑。这里必须补齐，否则后台收信永远不触发。
       ready.value = true;
+      final rules = await listRules();
+      await _warmRuleSecrets(rules);
+      if (autoOpenScheduler &&
+          rules.any((r) => r.enabled && r.protocolSupported)) {
+        await startScheduler();
+      }
       return;
     }
     final dir = await getApplicationSupportDirectory();

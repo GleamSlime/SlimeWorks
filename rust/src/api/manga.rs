@@ -259,23 +259,30 @@ fn migrate_scattered_manga_history(db_path: &str) {
         candidates.push(base.join("media.db"));
         candidates.push(base.join("music_player.db"));
     }
+    let mut failed = false;
     for candidate in &candidates {
         let src = candidate.to_string_lossy().into_owned();
         if src == db_path || !candidate.exists() {
             continue;
         }
-        let _ = db_module::db_merge_tables(
-            src,
+        if let Err(e) = db_module::db_merge_tables(
+            src.clone(),
             db_path.to_string(),
             vec![MANGA_HISTORY_TABLE.to_string()],
             false,
+        ) {
+            // 迁移失败不写完成标记，下次启动继续尝试。
+            failed = true;
+            println!("[manga_db] 合并 {} 失败: {}", src, e);
+        }
+    }
+    if !failed {
+        let _ = db_module::db_set(
+            "manga_meta".to_string(),
+            "scatter_merged_v1".to_string(),
+            "1".to_string(),
         );
     }
-    let _ = db_module::db_set(
-        "manga_meta".to_string(),
-        "scatter_merged_v1".to_string(),
-        "1".to_string(),
-    );
 }
 
 /// 读取所有历史记录，返回 JSON 字符串（未初始化或无数据时返回空字符串）

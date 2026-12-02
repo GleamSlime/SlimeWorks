@@ -213,6 +213,8 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
       }
     }
 
+    // await 期间页面可能已经销毁：此时再订阅会留下无人取消的 StreamSubscription。
+    if (!mounted) return;
     _connectivitySub = _connectivity.onConnectivityChanged.listen((results) {
       final isConnected = _isConnected(results);
       if (kDebugMode) {
