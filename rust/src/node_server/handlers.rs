@@ -264,7 +264,11 @@ pub async fn dispatch_action(
     // 小说 AI 任务在节点进程内恢复并执行；无头模式不依赖 Flutter 初始化。
     if matches!(
         action,
-        "create_novel_ai_task" | "list_novel_ai_tasks" | "get_novel_ai_task"
+        "create_novel_ai_task"
+            | "list_novel_ai_tasks"
+            | "get_novel_ai_task"
+            | "pause_novel_ai_task"
+            | "resume_novel_ai_task"
     ) {
         novel_reader::resume_novel_ai_tasks()
             .map_err(|error| format!("恢复小说 AI 检测任务失败: {}", error))?;
@@ -1092,6 +1096,26 @@ pub async fn dispatch_action(
             }
             let snapshot = novel_reader::get_novel_ai_task(task_id)
                 .map_err(|error| format!("获取小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshot))
+        }
+
+        "pause_novel_ai_task" => {
+            let task_id = params["task_id"].as_str().unwrap_or("").trim().to_string();
+            if task_id.is_empty() {
+                return Err("暂停小说 AI 检测任务失败: task_id 不能为空".to_string());
+            }
+            let snapshot = novel_reader::pause_novel_ai_task(task_id)
+                .map_err(|error| format!("暂停小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshot))
+        }
+
+        "resume_novel_ai_task" => {
+            let task_id = params["task_id"].as_str().unwrap_or("").trim().to_string();
+            if task_id.is_empty() {
+                return Err("继续小说 AI 检测任务失败: task_id 不能为空".to_string());
+            }
+            let snapshot = novel_reader::resume_novel_ai_task(task_id)
+                .map_err(|error| format!("继续小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
 

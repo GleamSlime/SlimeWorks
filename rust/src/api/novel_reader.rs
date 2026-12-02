@@ -278,6 +278,22 @@ pub fn get_novel_ai_task(task_id: String) -> anyhow::Result<String> {
     Ok(serde_json::to_string(&snapshot)?)
 }
 
+/// 暂停小说 AI 检测任务，返回最新快照 JSON。
+#[frb(sync)]
+pub fn pause_novel_ai_task(task_id: String) -> anyhow::Result<String> {
+    let snapshot =
+        novel_reader::pause_novel_ai_task(task_id).map_err(|error| anyhow::anyhow!(error))?;
+    Ok(serde_json::to_string(&snapshot)?)
+}
+
+/// 继续已暂停的小说 AI 检测任务，返回最新快照 JSON。
+#[frb(sync)]
+pub fn resume_novel_ai_task(task_id: String) -> anyhow::Result<String> {
+    let snapshot =
+        novel_reader::resume_novel_ai_task(task_id).map_err(|error| anyhow::anyhow!(error))?;
+    Ok(serde_json::to_string(&snapshot)?)
+}
+
 /// 在书籍中搜索关键词
 pub fn search_in_novel(file_path: String, keyword: String) -> anyhow::Result<Vec<SearchMatch>> {
     let matches =

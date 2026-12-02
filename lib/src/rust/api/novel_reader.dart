@@ -91,6 +91,14 @@ String listNovelAiTasks() =>
 String getNovelAiTask({required String taskId}) =>
     RustLib.instance.api.crateApiNovelReaderGetNovelAiTask(taskId: taskId);
 
+/// 暂停小说 AI 检测任务，返回最新快照 JSON。
+String pauseNovelAiTask({required String taskId}) =>
+    RustLib.instance.api.crateApiNovelReaderPauseNovelAiTask(taskId: taskId);
+
+/// 继续已暂停的小说 AI 检测任务，返回最新快照 JSON。
+String resumeNovelAiTask({required String taskId}) =>
+    RustLib.instance.api.crateApiNovelReaderResumeNovelAiTask(taskId: taskId);
+
 /// 在书籍中搜索关键词
 Future<List<SearchMatch>> searchInNovel({
   required String filePath,

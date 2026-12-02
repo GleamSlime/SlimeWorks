@@ -88,6 +88,9 @@ class NovelLibraryViewModel extends BaseViewModel {
   final RxString remoteErrorMessage = ''.obs;
   final isScanning = false.obs;
   final isDetecting = false.obs;
+
+  /// AI 任务被用户暂停：仍占用横幅展示与完成进度，等待「继续」。
+  final isAiTaskPaused = false.obs;
   final detectionCompleted = 0.obs;
   final detectionTotal = 0.obs;
   final detectionFailed = 0.obs;

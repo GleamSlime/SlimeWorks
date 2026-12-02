@@ -13,8 +13,9 @@ class LibraryImportProgressBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(() {
       final detecting = viewModel.isDetecting.value;
+      final paused = viewModel.isAiTaskPaused.value;
       final scanning = viewModel.isScanning.value;
-      if (!detecting && !scanning) return const SizedBox.shrink();
+      if (!detecting && !paused && !scanning) return const SizedBox.shrink();
 
       final m = AppTheme.metrics;
       final s = AppSemantic.of(context);
@@ -23,14 +24,17 @@ class LibraryImportProgressBanner extends StatelessWidget {
       final total = viewModel.detectionTotal.value;
       final sampleCompleted = viewModel.detectionSampleCompleted.value;
       final sampleTotal = viewModel.detectionSampleTotal.value;
-      final bookProgress = '$completed/$total 本';
       final task = viewModel.activeNovelAiTask.value;
-      final detail = detecting
-          ? '${task == null ? bookProgress : '${task.completedBooks}/${task.totalBooks} 本'}'
-                '${sampleTotal > 0 ? ' · 样本 $sampleCompleted/$sampleTotal' : ' · 正在准备样本'}'
-                '${task?.modelLabel.isNotEmpty == true ? ' · ${task!.modelLabel}' : ''}'
+      final showPauseAction =
+          !scanning && task != null && (detecting || paused);
+      final detail = detecting || paused
+          ? task == null
+                ? '$completed/$total 本'
+                : '${task.completedBooks}/${task.totalBooks} 本'
+                      '${sampleTotal > 0 ? ' · 样本 $sampleCompleted/$sampleTotal' : ' · 正在准备样本'}'
+                      '${task.modelLabel.isNotEmpty ? ' · ${task.modelLabel}' : ''}'
           : viewModel.scanProgressText.value;
-      final progress = detecting
+      final progress = detecting || paused
           ? task?.progress ??
                 (total > 0
                     ? sampleTotal > 0
@@ -61,10 +65,16 @@ class LibraryImportProgressBanner extends StatelessWidget {
                 children: [
                   SizedBox.square(
                     dimension: m.kSpace16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: m.strokeRegular,
-                      valueColor: AlwaysStoppedAnimation<Color>(s.accent),
-                    ),
+                    child: paused
+                        ? Icon(
+                            Icons.pause_circle_outline,
+                            size: m.kSpace16,
+                            color: s.accent,
+                          )
+                        : CircularProgressIndicator(
+                            strokeWidth: m.strokeRegular,
+                            valueColor: AlwaysStoppedAnimation<Color>(s.accent),
+                          ),
                   ),
                   SizedBox(width: m.kSpace12),
                   Expanded(
@@ -73,7 +83,11 @@ class LibraryImportProgressBanner extends StatelessWidget {
                       children: [
                         Text(
                           status.isEmpty
-                              ? (detecting ? 'AI 正在解析' : '正在导入')
+                              ? (detecting
+                                    ? 'AI 正在解析'
+                                    : paused
+                                    ? 'AI 解析已暂停'
+                                    : '正在导入')
                               : status,
                           style: AppTextStyles.role(
                             context,
@@ -96,6 +110,29 @@ class LibraryImportProgressBanner extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (showPauseAction)
+                    TextButton(
+                      onPressed: paused
+                          ? viewModel.resumeActiveNovelAiTask
+                          : viewModel.pauseActiveNovelAiTask,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: m.kSpace8,
+                          vertical: m.kSpace4,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        paused ? '继续' : '暂停',
+                        style: AppTextStyles.role(
+                          context,
+                          fontSize: m.fontSize13,
+                          weight: FontWeight.w600,
+                          color: s.accent,
+                        ),
+                      ),
+                    ),
                 ],
               ),
               SizedBox(height: m.kSpace8),

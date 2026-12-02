@@ -836,6 +836,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       _novelAiTaskId = null;
       activeNovelAiTask.value = null;
       isDetecting.value = false;
+      isAiTaskPaused.value = false;
       detectionSampleCompleted.value = 0;
       detectionSampleTotal.value = 0;
       if (!isScanning.value) scanStatusText.value = '';
@@ -850,6 +851,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       _novelAiTaskId = null;
       activeNovelAiTask.value = null;
       isDetecting.value = false;
+      isAiTaskPaused.value = false;
       detectionSampleCompleted.value = 0;
       detectionSampleTotal.value = 0;
       if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
@@ -861,12 +863,17 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           ? rust_api.listNovelAiTasks()
           : await nodeSettingsService.listNodeNovelAiTasks(nodeId: nodeId);
       if (generation != _novelAiTaskGeneration || isClosed) return;
+      // 暂停的任务既不是终态也不会自己推进，但必须优先于历史任务展示出来，
+      // 否则用户暂停后重进页面就找不到「继续」入口。
       final snapshot =
-          tasks.where((task) => task.isActive).firstOrNull ?? tasks.firstOrNull;
+          tasks.where((task) => task.isActive).firstOrNull ??
+          tasks.where((task) => task.isPaused).firstOrNull ??
+          tasks.firstOrNull;
       _novelAiTaskId = snapshot?.id;
       if (snapshot == null) {
         activeNovelAiTask.value = null;
         isDetecting.value = false;
+        isAiTaskPaused.value = false;
         detectionSampleCompleted.value = 0;
         detectionSampleTotal.value = 0;
         if (!isScanning.value) {
@@ -943,12 +950,23 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     detectionSampleTotal.value = snapshot.totalSamples;
     detectionSampleCompleted.value = snapshot.completedSamples;
     isDetecting.value = snapshot.isActive;
+    isAiTaskPaused.value = snapshot.isPaused;
     if (snapshot.isActive) {
       scanStatusText.value = snapshot.currentTitle.isEmpty
           ? 'AI 正在解析'
           : 'AI 正在解析：${snapshot.currentTitle}';
       scanProgressText.value =
           '${snapshot.completedBooks}/${snapshot.totalBooks} 本 · 样本 ${snapshot.completedSamples}/${snapshot.totalSamples}';
+      return;
+    }
+    if (snapshot.isPaused) {
+      _novelAiTaskPollTimer?.cancel();
+      _novelAiTaskPollInFlight = false;
+      if (!isScanning.value) {
+        scanStatusText.value = 'AI 解析已暂停';
+        scanProgressText.value =
+            '${snapshot.completedBooks}/${snapshot.totalBooks} 本 · 样本 ${snapshot.completedSamples}/${snapshot.totalSamples}';
+      }
       return;
     }
     _novelAiTaskPollTimer?.cancel();
@@ -981,6 +999,67 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     if (identical(completion, _novelAiTaskCompletion) &&
         !(completion?.isCompleted ?? true)) {
       completion?.complete();
+    }
+  }
+
+  /// 暂停当前 AI 解析任务；正在处理的样本会在下一个检查点停下。
+  Future<void> pauseActiveNovelAiTask() async {
+    final task = activeNovelAiTask.value;
+    if (task == null || !task.isActive) return;
+    final nodeId = _novelAiTaskNodeId;
+    final generation = ++_novelAiTaskGeneration;
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    try {
+      final snapshot = nodeId == null
+          ? rust_api.pauseNovelAiTask(taskId: task.id)
+          : await nodeSettingsService.pauseNodeNovelAiTask(
+              nodeId: nodeId,
+              taskId: task.id,
+            );
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      await _applyNovelAiTaskSnapshot(snapshot, notifyTerminal: false);
+    } catch (error) {
+      _logger.log('[小说检测] 暂停 AI 任务失败: $error');
+      if (generation == _novelAiTaskGeneration && !isClosed) {
+        unawaited(refreshNovelAiTasks());
+        showSnack('暂停失败', '$error');
+      }
+    }
+  }
+
+  /// 继续已暂停的 AI 解析任务。
+  Future<void> resumeActiveNovelAiTask() async {
+    final task = activeNovelAiTask.value;
+    if (task == null || !task.isPaused) return;
+    final nodeId = _novelAiTaskNodeId;
+    final generation = ++_novelAiTaskGeneration;
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    try {
+      final snapshot = nodeId == null
+          ? rust_api.resumeNovelAiTask(taskId: task.id)
+          : await nodeSettingsService.resumeNodeNovelAiTask(
+              nodeId: nodeId,
+              taskId: task.id,
+            );
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      if (snapshot.isActive && (_novelAiTaskCompletion?.isCompleted ?? true)) {
+        _novelAiTaskCompletion = Completer<void>();
+      }
+      await _applyNovelAiTaskSnapshot(snapshot);
+      if (snapshot.isActive && generation == _novelAiTaskGeneration) {
+        _novelAiTaskPollTimer = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => unawaited(_pollNovelAiTask()),
+        );
+      }
+    } catch (error) {
+      _logger.log('[小说检测] 继续 AI 任务失败: $error');
+      if (generation == _novelAiTaskGeneration && !isClosed) {
+        unawaited(refreshNovelAiTasks());
+        showSnack('继续失败', '$error');
+      }
     }
   }
 

@@ -494,6 +494,7 @@ Future<KeywordApplyBatchResult> applyKeywordRulesToAllNovelsBatch({
 }
 
 final _mockNovelAiTasks = <String, Map<String, dynamic>>{};
+final _mockNovelAiModels = <String, Map<String, dynamic>>{};
 var _mockNovelAiTaskSequence = 0;
 
 NovelAiTaskSnapshot createNovelAiTask({
@@ -544,6 +545,7 @@ NovelAiTaskSnapshot createNovelAiTask({
     ],
   };
   _mockNovelAiTasks[task['id'] as String] = task;
+  _mockNovelAiModels[task['id'] as String] = model;
   final snapshot = NovelAiTaskSnapshot.fromJson(<String, dynamic>{
     'task': task,
   });
@@ -577,6 +579,42 @@ NovelAiTaskSnapshot getNovelAiTask({required String taskId}) {
   }
   final task = _mockNovelAiTasks[taskId];
   if (task == null) throw StateError('AI 解析任务不存在');
+  return NovelAiTaskSnapshot.fromJson(<String, dynamic>{'task': task});
+}
+
+NovelAiTaskSnapshot pauseNovelAiTask({required String taskId}) {
+  if (!MockMode.enabled) {
+    return NovelAiTaskSnapshot.fromJson(
+      jsonDecode(rust.pauseNovelAiTask(taskId: taskId)) as Map<String, dynamic>,
+    );
+  }
+  final task = _mockNovelAiTasks[taskId];
+  if (task == null) throw StateError('AI 解析任务不存在');
+  if (task['status'] == 'queued' || task['status'] == 'running') {
+    task['status'] = 'paused';
+    for (final item in (task['items'] as List).cast<Map<String, dynamic>>()) {
+      if (item['status'] == 'running') item['status'] = 'pending';
+    }
+    _saveMockNovelAiTask(task);
+  }
+  return NovelAiTaskSnapshot.fromJson(<String, dynamic>{'task': task});
+}
+
+NovelAiTaskSnapshot resumeNovelAiTask({required String taskId}) {
+  if (!MockMode.enabled) {
+    return NovelAiTaskSnapshot.fromJson(
+      jsonDecode(rust.resumeNovelAiTask(taskId: taskId))
+          as Map<String, dynamic>,
+    );
+  }
+  final task = _mockNovelAiTasks[taskId];
+  if (task == null) throw StateError('AI 解析任务不存在');
+  if (task['status'] == 'paused') {
+    task['status'] = 'running';
+    _saveMockNovelAiTask(task);
+    final model = _mockNovelAiModels[taskId];
+    if (model != null) unawaited(_runMockNovelAiTask(task, model));
+  }
   return NovelAiTaskSnapshot.fromJson(<String, dynamic>{'task': task});
 }
 
@@ -618,6 +656,8 @@ Future<void> _runMockNovelAiTask(
   try {
     for (final rawItem
         in (task['items'] as List).cast<Map<String, dynamic>>()) {
+      if (task['status'] == 'paused') return;
+      if (rawItem['status'] == 'succeeded') continue;
       final novel = _m.byId(rawItem['novel_id'] as String);
       if (novel == null) throw StateError('小说不存在或已被删除');
       rawItem['status'] = 'running';
@@ -676,6 +716,7 @@ Future<void> _runMockNovelAiTask(
       }
       _saveMockNovelAiTask(task);
     }
+    if (task['status'] == 'paused') return;
     task['status'] = (task['failed_books'] as int) == 0
         ? 'succeeded'
         : 'partial_failed';
