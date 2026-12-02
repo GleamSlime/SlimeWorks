@@ -1439,7 +1439,7 @@ mod tests {
     /// 走真 socket 的握手测试：请求头是手写解析（`line[10..]` 这类切片），
     /// 只用纯函数断言证明不了它切对了。
     #[test]
-    fn socket_handshake_accepts_header_and_query_digest() {
+    fn socket_handshake_accepts_header_digest_and_rejects_query_on_api() {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
 
@@ -1477,10 +1477,14 @@ mod tests {
             "GET /node/nope HTTP/1.1\r\nHost: x\r\nx-sw-auth: {digest}\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 404"));
+        // 只有媒体类 GET（/node/media、/node/novel_cover、/manga/img）允许
+        // ?sw_auth 查询鉴权；写 API / 普通路由带摘要也必须拒绝，避免摘要被写进
+        // URL 日志后复用。媒体端点的 query 鉴权由上面的纯函数用例与
+        // novel_cover 的 socket 用例覆盖。
         assert!(send(&format!(
             "GET /node/nope?sw_auth={digest} HTTP/1.1\r\nHost: x\r\n\r\n"
         ))
-        .starts_with("HTTP/1.1 404"));
+        .starts_with("HTTP/1.1 401"));
         assert!(
             send("GET /node/nope?sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n")
                 .starts_with("HTTP/1.1 401")
