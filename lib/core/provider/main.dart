@@ -10,6 +10,7 @@ import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/game_library_service.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
 import 'package:slime_works/core/services/manga_service.dart';
@@ -64,6 +65,10 @@ void getItInit() {
 
   // 节点设置服务
   getIt.registerLazySingleton<NodeSettingsService>(() => NodeSettingsService());
+  // iOS 主屏长按快捷菜单（设备唤醒列表 + 媒体库 / 书库 / 电力统计）
+  getIt.registerLazySingleton<IosQuickActionsService>(
+    () => IosQuickActionsService(getIt<NodeSettingsService>()),
+  );
   // 客户端日志上报：远程节点模式下出错时把现场推给节点（见 NodeLogReporter 注释）
   getIt.registerLazySingleton<NodeLogReporter>(
     () => NodeLogReporter(getIt<NodeSettingsService>()),

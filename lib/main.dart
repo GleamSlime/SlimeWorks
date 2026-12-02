@@ -18,6 +18,7 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
@@ -126,6 +127,11 @@ Future<void> main() async {
 
   // 运行应用
   runApp(const MyApp());
+
+  // iOS 主屏长按快捷菜单：设备项依赖已加载的唤醒设备列表，启动后再同步
+  if (Platform.isIOS) {
+    unawaited(getIt<IosQuickActionsService>().init());
+  }
 
   unawaited(_postAppInit(desktopTest));
 }
