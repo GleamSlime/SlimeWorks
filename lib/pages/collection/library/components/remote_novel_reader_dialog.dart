@@ -66,6 +66,11 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
   bool _chapterLoading = false;
   String? _chapterError;
   String _chapterText = '';
+  /// 最近一次「加载成功」的章节；进度只按它保存。
+  /// 直接按 _selected 存会把「点开但加载失败」的那一章也记成已读。
+  int _lastSuccessfulIndex = 0;
+  /// 章节请求代际：快速切章时旧请求晚回来不能覆盖新章正文。
+  int _chapterRequestId = 0;
 
   @override
   void initState() {
@@ -111,6 +116,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
   /// payload 里的 content，导致 **EPUB 书正文永远空白**（TXT 内联全文所以看不出来）。
   Future<void> _loadChapter(int index) async {
     if (index < 0 || index >= _chapters.length) return;
+    final requestId = ++_chapterRequestId;
     setState(() {
       _selected = index;
       _chapterLoading = true;
@@ -122,13 +128,17 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
         filePath: widget.metadata.filePath,
         chapterIndex: index,
       );
-      if (!mounted) return;
+      // 旧请求晚回来：丢掉，不能把新章正文覆盖成上一章。
+      if (!mounted || requestId != _chapterRequestId) return;
       setState(() {
         _chapterText = content;
         _chapterLoading = false;
       });
+      _lastSuccessfulIndex = index;
+      // 章节真正加载成功后才保存进度；失败只保留上一次成功位置。
+      await _persistProgress();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _chapterRequestId) return;
       setState(() {
         _chapterText = '';
         _chapterError = e.toString();
@@ -140,7 +150,12 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
   /// 把 0~1 的进度换算成章节下标（夹在合法范围内）。
   int _chapterIndexForProgress(int count, double progress) {
     if (count <= 0) return 0;
-    final raw = (progress.clamp(0.0, 1.0) * count).floor();
+    final p = progress.clamp(0.0, 1.0);
+    if (p <= 0) return 0;
+    // 保存侧是 (index + 1) / count（写成「读到第几章末」），
+    // 恢复必须用 ceil(p*count)-1 才是它的逆运算。
+    // 以前用 floor：10 章、progress=0.1 会落到第 2 章，每次都往后偏一章。
+    final raw = (p * count).ceil() - 1;
     return raw.clamp(0, count - 1);
   }
 
@@ -149,7 +164,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
   /// 只在「章节真的切过」或关闭时保存——翻页（同一章内滚动）不必每次写节点。
   Future<void> _persistProgress() async {
     if (_chapters.isEmpty) return;
-    final progress = (_selected + 1) / _chapters.length;
+    final progress = (_lastSuccessfulIndex + 1) / _chapters.length;
     // ★ 必须用节点侧的原始 id。
     // `metadata.id` 是客户端合成的 `remote:<nodeId>:<rawId>`，直接发过去节点
     // 按 id 精确查库必然查不到 → require_changed 报错 → 被 catch 吞掉 →
@@ -255,10 +270,9 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
                                   // 必须走 _loadChapter：它负责取正文 + 置加载态。
                                   // 旧实现只 setState(_selected)，正文压根不跟着变
                                   // （EPUB 尤其明显：content 恒 null，永远是空白）
+                                  // 保存进度由 _loadChapter 在成功后退完成，
+                                  // 这里同步保存会在加载失败时把进度写错。
                                   _loadChapter(index);
-                                  // 切章即保存：用户读完一章往往直接关掉，
-                                  // 只在 dispose 存会让「读完没关」那一下丢失
-                                  _persistProgress();
                                 },
                               );
                             },

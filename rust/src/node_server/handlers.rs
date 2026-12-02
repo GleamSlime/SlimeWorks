@@ -386,11 +386,14 @@ pub async fn dispatch_action(
                             media_api::invalidate_node_thumbnail(cover.clone(), width);
                         }
                     }
-                    if let Ok(items) = media_api::get_media_collection_items(collection.id.clone())
-                    {
-                        for item in items {
-                            media_api::invalidate_node_thumbnail(item.file_path, width);
-                        }
+                    // 读取失败不能当成「集合没有资源」静默跳过：否则覆盖重扫会
+                    // 报成功，但实际上一半集合的旧缩略图根本没作废。
+                    let items = media_api::get_media_collection_items(collection.id.clone())
+                        .map_err(|e| {
+                            format!("读取集合 {} 的资源失败: {}", collection.id, e)
+                        })?;
+                    for item in items {
+                        media_api::invalidate_node_thumbnail(item.file_path, width);
                     }
                 }
             }
@@ -793,16 +796,15 @@ pub async fn dispatch_action(
             let path = params["path"].as_str().unwrap_or("/");
             let dir_path = Path::new(path);
             if !dir_path.exists() {
-                return Ok(json!([]));
+                return Err(format!("目录不存在: {}", path));
             }
-            let mut entries: Vec<String> = fs::read_dir(dir_path)
-                .map(|rd| {
-                    rd.filter_map(|e| e.ok())
-                        .filter(|e| e.path().is_dir())
-                        .map(|e| e.path().to_string_lossy().to_string())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let rd = fs::read_dir(dir_path)
+                .map_err(|e| format!("读取目录失败 {}: {}", path, e))?;
+            let mut entries: Vec<String> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.path().to_string_lossy().to_string())
+                .collect();
             entries.sort();
             Ok(json!(entries))
         }
@@ -834,7 +836,8 @@ pub async fn dispatch_action(
             // 传输是远程书架首屏卡顿的主因；封面改由 GET /node/novel_cover 按需流式取。
             let novels =
                 novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-            let folders = novel_api::get_all_folders().unwrap_or_default();
+            let folders = novel_api::get_all_folders()
+                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
             let folder_map: std::collections::HashMap<_, _> = folders
                 .into_iter()
                 .map(|f| (f.id.clone(), f.name))
@@ -900,7 +903,8 @@ pub async fn dispatch_action(
             }
             let results = novel_api::search_in_all_novels(keyword.to_string())
                 .map_err(|e| format!("搜索小说失败: {}", e))?;
-            let folders = novel_api::get_all_folders().unwrap_or_default();
+            let folders = novel_api::get_all_folders()
+                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
             let folder_map: std::collections::HashMap<_, _> = folders
                 .into_iter()
                 .map(|f| (f.id.clone(), f.name))
@@ -1454,6 +1458,18 @@ pub async fn dispatch_action(
             Ok(json!({"ok": true, "progress": progress}))
         }
 
+        // 远程书库拖拽排序：把新的 custom_order 写回节点。
+        "update_novel_order" => {
+            let novel_id = params["novel_id"].as_str().unwrap_or("").to_string();
+            let order = params["order"].as_i64().unwrap_or(0) as i32;
+            require_changed(
+                novel_api::update_novel_order(novel_id.clone(), order),
+                "更新书籍排序",
+                format!("小说不存在 {}", novel_id),
+            )?;
+            Ok(json!({"ok": true, "order": order}))
+        }
+
         "set_novel_favorite" => {
             let novel_id = params["novel_id"].as_str().unwrap_or("").to_string();
             let is_favorite = params["is_favorite"].as_bool().unwrap_or(false);
@@ -1482,13 +1498,15 @@ pub async fn dispatch_action(
 
             // 先查存在性：update_novel_info 本身返回 Result<()>，对不存在的 id
             // 是静默 no-op，不先判就会把「书不存在」当成功回给客户端。
-            let novel_exists = novel_api::get_all_novels()
+            // 同时记录原收藏状态，用于第二步失败时回滚。
+            let previous_favorite = novel_api::get_all_novels()
                 .map_err(|e| format!("更新小说信息失败: {}", e))?
                 .iter()
-                .any(|novel| novel.id == novel_id);
-            if !novel_exists {
+                .find(|novel| novel.id == novel_id)
+                .map(|novel| novel.is_favorite);
+            let Some(previous_favorite) = previous_favorite else {
                 return Err(format!("更新小说信息失败: 小说不存在 {}", novel_id));
-            }
+            };
 
             // 如果有 is_favorite 字段则先更新收藏状态
             if let Some(is_favorite) = params.get("is_favorite").and_then(|v| v.as_bool()) {
@@ -1500,8 +1518,15 @@ pub async fn dispatch_action(
                 )?;
             }
 
-            novel_api::update_novel_info(novel_id.clone(), title, author, notes, tags)
-                .map_err(|e| format!("更新小说信息失败: {}", e))?;
+            if let Err(e) =
+                novel_api::update_novel_info(novel_id.clone(), title, author, notes, tags)
+            {
+                // 收藏已写入但元数据失败：回滚收藏，避免「收藏变了、标题没变」的半提交状态。
+                if params.get("is_favorite").and_then(|v| v.as_bool()).is_some() {
+                    let _ = novel_api::set_novel_favorite(novel_id.clone(), previous_favorite);
+                }
+                return Err(format!("更新小说信息失败: {}", e));
+            }
             Ok(json!({"ok": true}))
         }
 
@@ -2500,11 +2525,21 @@ fn spawn_import_thumbnail_generation(
                 files.push(cover.clone());
             }
         }
-        if let Ok(items) = media_api::get_media_collection_items(collection.id.clone()) {
-            for item in items {
-                if seen.insert(item.file_path.clone()) {
-                    files.push(item.file_path);
+        // 预生成是后台任务，单个集合读取失败不应中断其它集合；
+        // 但必须留下日志，不能当作「该集合没有资源」静默当作成功。
+        match media_api::get_media_collection_items(collection.id.clone()) {
+            Ok(items) => {
+                for item in items {
+                    if seen.insert(item.file_path.clone()) {
+                        files.push(item.file_path);
+                    }
                 }
+            }
+            Err(e) => {
+                crate::api::logger::log_warn(&format!(
+                    "[缩略图] 读取集合 {} 的资源失败: {}",
+                    collection.id, e
+                ));
             }
         }
     }

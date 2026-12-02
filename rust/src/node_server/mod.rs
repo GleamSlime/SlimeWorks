@@ -68,7 +68,8 @@ pub struct NodeServerConfig {
 impl Default for NodeServerConfig {
     fn default() -> Self {
         Self {
-            host: "0.0.0.0".to_string(),
+            // 默认只监听回环；对外监听必须由调用方显式配置，并应同时启用授权码。
+            host: "127.0.0.1".to_string(),
             port: 17888,
             name: "本机节点".to_string(),
             auth_code_hash: None,
@@ -130,7 +131,17 @@ fn is_authorized(
     if route == "/health" || method.eq_ignore_ascii_case("OPTIONS") {
         return true;
     }
-    let provided = header_value.or_else(|| query_value(path, AUTH_QUERY_PARAM));
+    // 只有图片/视频这类由 <img>/播放器直接发起的 GET 才允许 query 鉴权：
+    // 写 API 必须带 X-SW-Auth 请求头，避免授权摘要被写进 URL 日志后被用来改数据。
+    let query_auth_allowed = method.eq_ignore_ascii_case("GET")
+        && matches!(route, "/node/media" | "/node/novel_cover" | "/manga/img");
+    let provided = header_value.or_else(|| {
+        if query_auth_allowed {
+            query_value(path, AUTH_QUERY_PARAM)
+        } else {
+            None
+        }
+    });
     match (&config.auth_code_hash, provided) {
         // 节点未配置授权码：保持旧行为，不校验
         (None, _) => true,
@@ -201,11 +212,47 @@ fn reject_busy(stream: &mut TcpStream) {
 
 // ── 辅助 ─────────────────────────────────────────────────────────────────────
 
-/// 尝试清理占用端口的旧进程。
+/// 判断某个 PID 是否是 `slime_node` 进程。
 ///
-/// unix 用 lsof + kill -9；Windows 用 netstat 定位占用端口的 PID 后 taskkill /F 强杀。
-/// 两端都属"激进清理"：残留的旧节点进程若仍占着端口，bind 必然失败（Windows 上是
-/// os error 10048「每个套接字地址只允许使用一次」），此时直接把占用者杀掉再重绑。
+/// 端口被占用时只清理「上一次留下的 slime_node」，绝不碰用户其它程序：
+/// 之前无条件 `kill -9` / `taskkill /F` 会把恰好用同一端口的任意进程强杀。
+fn is_slime_node_process(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        let out = std::process::Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "command="])
+            .output();
+        match out {
+            Ok(out) => String::from_utf8_lossy(&out.stdout)
+                .to_ascii_lowercase()
+                .contains("slime_node"),
+            Err(_) => false,
+        }
+    }
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {}", pid), "/FO", "CSV", "/NH"])
+            .output();
+        match out {
+            Ok(out) => String::from_utf8_lossy(&out.stdout)
+                .to_ascii_lowercase()
+                .contains("slime_node"),
+            Err(_) => false,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+/// 尝试清理占用端口的旧 `slime_node` 进程。
+///
+/// unix 用 lsof + kill -9；Windows 用 netstat 定位占用端口的 PID 后 taskkill /F。
+/// **只清理能确认是 slime_node 的 PID**；被其它程序占用时保持不动，让 bind 失败
+/// 并把真实错误抛给调用方，而不是替用户强杀无关进程。
 fn kill_process_on_port(#[cfg_attr(not(any(unix, windows)), allow(unused_variables))] port: u16) {
     #[cfg(unix)]
     {
@@ -220,7 +267,7 @@ fn kill_process_on_port(#[cfg_attr(not(any(unix, windows)), allow(unused_variabl
         {
             for line in String::from_utf8_lossy(&out.stdout).lines() {
                 if let Ok(pid) = line.trim().parse::<u32>() {
-                    if pid == 0 || pid == self_pid {
+                    if pid == 0 || pid == self_pid || !is_slime_node_process(pid) {
                         continue;
                     }
                     let _ = std::process::Command::new("kill")
@@ -254,8 +301,12 @@ fn kill_process_on_port(#[cfg_attr(not(any(unix, windows)), allow(unused_variabl
                     continue;
                 }
                 if let Ok(pid) = cols[4].parse::<u32>() {
-                    // 跳过自己与 PID 0（系统保留），其余占用者一律强杀
-                    if pid != 0 && pid != self_pid && !targets.contains(&pid) {
+                    // 跳过自己与 PID 0（系统保留），且只清理确认是 slime_node 的进程
+                    if pid != 0
+                        && pid != self_pid
+                        && !targets.contains(&pid)
+                        && is_slime_node_process(pid)
+                    {
                         targets.push(pid);
                     }
                 }

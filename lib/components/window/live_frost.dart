@@ -205,15 +205,20 @@ class LiveFrost {
     if (_busy || !running.value) {
       return;
     }
-    // 心跳自己问矩形，不依赖 window_manager 的移动/缩放事件（实测这些事件在本机
-    // 不触发，磨砂会永远停在启动那一帧的位置，窗口一动就错位、像放大）。
-    final Rect now = await windowManager.getBounds();
-    // 矩形和上次成功抓帧时一样 → 窗口底下的桌面没变，直接返回，静止时零抓帧。
-    if (_capturedRect == now) {
-      return;
-    }
+    // 先占位再 await：否则两个心跳会在 getBounds 的等待窗口里同时进入，
+    // 关闭磨砂后仍在途的抓帧也会继续 publish。
     _busy = true;
     try {
+      // 心跳自己问矩形，不依赖 window_manager 的移动/缩放事件（实测这些事件在本机
+      // 不触发，磨砂会永远停在启动那一帧的位置，窗口一动就错位、像放大）。
+      final Rect now = await windowManager.getBounds();
+      if (!running.value) {
+        return;
+      }
+      // 矩形和上次成功抓帧时一样 → 窗口底下的桌面没变，直接返回，静止时零抓帧。
+      if (_capturedRect == now) {
+        return;
+      }
       // 开一场「跟帧会话」：排除捕获在整个跟帧期间保持开启，每帧就只剩
       // BitBlt + 解码 + 模糊的成本——不用每帧切两次捕获归属、也不用每帧等
       // grace，帧率直接翻倍。代价是拖拽全程本窗口从第三方录屏里消失（换
@@ -332,6 +337,11 @@ class LiveFrost {
       final double pr = (shot['padRight'] as int? ?? 0) / _downscale;
       final double pb = (shot['padBottom'] as int? ?? 0) / _downscale;
       final ui.Image image = await _decodeRgba(bytes, width, height);
+      // 解码期间用户可能已关闭磨砂：此时不能再把这一帧发布出去。
+      if (!running.value) {
+        image.dispose();
+        return false;
+      }
       frameInner = Rect.fromLTRB(
           pl.clamp(0, width.toDouble()),
           pt.clamp(0, height.toDouble()),

@@ -44,6 +44,9 @@ mkdir -p "$LOG_DIR"
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 export PUB_HOSTED_URL="${PUB_HOSTED_URL:-https://pub.flutter-io.cn}"
 export FLUTTER_STORAGE_BASE_URL="${FLUTTER_STORAGE_BASE_URL:-https://storage.flutter-io.cn}"
+# iOS/macOS 钉死 CocoaPods：Flutter 3.50 起 SPM 默认开启，不关闭会让打包门走另一条
+# 依赖解析路线（且部分插件不支持 SPM），与 docs/dev-environment.md 的记录不一致。
+export FLUTTER_SWIFT_PACKAGE_MANAGER=false
 if command -v xcode-select >/dev/null 2>&1; then
   XCODE_DEV="$(xcode-select -p 2>/dev/null)"
   export LIBCLANG_PATH="${LIBCLANG_PATH:-$XCODE_DEV/Toolchains/XcodeDefault.xctoolchain/usr/lib}"

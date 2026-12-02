@@ -672,10 +672,10 @@ class _CollectionLibraryScreenState
   }
 
   /// 关键词自动打标规则管理弹窗
-  void _showKeywordRulesDialog() {
+  Future<void> _showKeywordRulesDialog() async {
     final keywordCtrl = TextEditingController();
     final tagCtrl = TextEditingController();
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       useRootNavigator: true,
       builder: (dlgCtx) => StatefulBuilder(
@@ -776,6 +776,8 @@ class _CollectionLibraryScreenState
                                 ? kw
                                 : tagCtrl.text.trim(),
                           );
+                          // 等待期间弹窗可能已被关闭，Controller 也已 dispose。
+                          if (!dlgCtx.mounted) return;
                           keywordCtrl.clear();
                           tagCtrl.clear();
                           setModalState(() {});
@@ -815,6 +817,7 @@ class _CollectionLibraryScreenState
                               pendingKeyword,
                               pendingTag.isEmpty ? pendingKeyword : pendingTag,
                             );
+                            if (!dlgCtx.mounted) return;
                             keywordCtrl.clear();
                             tagCtrl.clear();
                           }
@@ -855,6 +858,9 @@ class _CollectionLibraryScreenState
         },
       ),
     );
+    // 弹窗关闭后再释放：否则每次打开都会泄漏两个 TextEditingController。
+    keywordCtrl.dispose();
+    tagCtrl.dispose();
   }
 
   /// Tag 多选筛选弹窗

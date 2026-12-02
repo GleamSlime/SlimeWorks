@@ -59,6 +59,7 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _viewModel.refreshAll();
       _entranceController.forward();
     });
@@ -645,7 +646,22 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
             ElevatedButton(
               onPressed: () {
-                _viewModel.removeWatchDomain(index);
+                // 弹窗打开期间列表可能刷新过，旧下标会删错记录；
+                // 先按域名+记录类型重新定位，找不到就不动。
+                final list = _viewModel.watchDomains;
+                var target = index;
+                if (target >= list.length ||
+                    list[target].fullDomain != domain.fullDomain ||
+                    list[target].recordType != domain.recordType) {
+                  target = list.indexWhere(
+                    (d) =>
+                        d.fullDomain == domain.fullDomain &&
+                        d.recordType == domain.recordType,
+                  );
+                }
+                if (target >= 0) {
+                  _viewModel.removeWatchDomain(target);
+                }
                 Navigator.pop(ctx);
               },
               style: ElevatedButton.styleFrom(

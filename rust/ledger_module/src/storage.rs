@@ -434,7 +434,7 @@ pub fn find_account_by_last4(last4: &str) -> Result<Option<Account>> {
 pub fn upsert_account(account: &Account) -> Result<i64> {
     with_db(|conn| {
         if account.id > 0 {
-            conn.execute(
+            let affected = conn.execute(
                 "UPDATE accounts SET name=?1, type=?2, last4=?3, currency=?4, credit_limit=?5, balance=?6, sort_order=?7, enabled=?8 WHERE id=?9",
                 params![
                     account.name,
@@ -448,6 +448,9 @@ pub fn upsert_account(account: &Account) -> Result<i64> {
                     account.id
                 ],
             )?;
+            if affected == 0 {
+                return Err(anyhow!("账户不存在: {}", account.id));
+            }
             Ok(account.id)
         } else {
             conn.execute(
@@ -1274,7 +1277,7 @@ pub fn get_email_rule(id: i64) -> Result<Option<EmailRule>> {
 pub fn upsert_email_rule(rule: &EmailRule) -> Result<i64> {
     with_db(|conn| {
         if rule.id > 0 {
-            conn.execute(
+            let affected = conn.execute(
                 "UPDATE email_rules SET name=?1, enabled=?2, protocol=?3, host=?4, port=?5, use_ssl=?6, username=?7, \
                  mailbox=?8, sender_match=?9, subject_match=?10, match_is_regex=?11, template_id=?12, \
                  template_config=?13, interval_minutes=?14, daily_time=?15, default_account_id=?16, auto_apply=?17, \
@@ -1301,6 +1304,9 @@ pub fn upsert_email_rule(rule: &EmailRule) -> Result<i64> {
                     rule.id
                 ],
             )?;
+            if affected == 0 {
+                return Err(anyhow!("收信规则不存在: {}", rule.id));
+            }
             Ok(rule.id)
         } else {
             conn.execute(

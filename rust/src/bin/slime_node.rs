@@ -70,7 +70,7 @@ SlimeWorks 无头节点
 
 选项:
   --config <path>     JSON 配置文件路径
-  --host <addr>       监听地址（默认 0.0.0.0）
+  --host <addr>       监听地址（默认 127.0.0.1；对外监听必须同时配置授权码）
   --port <port>       监听端口（默认 17888）
   --name <name>       节点显示名称（默认 本机节点）
   --auth <code>       授权码；留空表示不校验
@@ -131,7 +131,7 @@ fn main() -> ExitCode {
 
     // ── 解析最终配置 ─────────────────────────────────────────────────────
     let host = pick_string(cli.host, "SLIME_NODE_HOST", file.host)
-        .unwrap_or_else(|| "0.0.0.0".to_string());
+        .unwrap_or_else(|| "127.0.0.1".to_string());
     let port = cli
         .port
         .or_else(|| env_parse::<u16>("SLIME_NODE_PORT"))
@@ -221,6 +221,19 @@ fn main() -> ExitCode {
         "[slime_node] 授权校验 {}",
         if auth.trim().is_empty() { "关闭" } else { "开启" }
     );
+    // 对外监听必须配授权码：否则同网段任何设备都能读写节点数据。
+    let loopback = matches!(
+        host.trim(),
+        "127.0.0.1" | "localhost" | "::1" | "[::1]"
+    );
+    if !loopback && auth.trim().is_empty() {
+        eprintln!(
+            "拒绝启动：监听地址 {} 不是回环地址，但未配置授权码（--auth 或 SLIME_NODE_AUTH）。\
+             请改用 127.0.0.1，或为对外监听配置授权码。",
+            host
+        );
+        return ExitCode::FAILURE;
+    }
     println!(
         "[slime_node] 自更新 {}",
         if auto_update {

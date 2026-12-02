@@ -7,8 +7,12 @@
 
 use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// 同进程内并发上传的临时文件名序号，避免两个同名上传共用同一个 `.part`。
+static UPLOAD_PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 单次归档上传的体积上限。给的是家庭媒体库一个目录的量级，
 /// 超过就拒绝——上限存在的意义是拒绝，不是提示。
@@ -129,11 +133,10 @@ fn safe_file_name(raw: &str) -> Result<String, String> {
     Ok(leaf.to_string())
 }
 
-/// 在 `dir` 下为 `name` 找一个不冲突的文件名：`a.png` → `a (2).png` → `a (3).png` …
-fn unique_target_path(dir: &Path, name: &str) -> std::path::PathBuf {
-    let candidate = dir.join(name);
-    if !candidate.exists() {
-        return candidate;
+/// 为目标文件名生成第 `seq` 个候选：`a.png` → `a (2).png` → `a (3).png` …
+fn target_candidate(dir: &Path, name: &str, seq: u32) -> PathBuf {
+    if seq <= 1 {
+        return dir.join(name);
     }
     let path = Path::new(name);
     let stem = path
@@ -141,22 +144,67 @@ fn unique_target_path(dir: &Path, name: &str) -> std::path::PathBuf {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| name.to_string());
     let ext = path.extension().map(|e| e.to_string_lossy().to_string());
-    for seq in 2..10_000u32 {
-        let file_name = match &ext {
-            Some(ext) => format!("{stem} ({seq}).{ext}"),
-            None => format!("{stem} ({seq})"),
-        };
-        let c = dir.join(file_name);
-        if !c.exists() {
-            return c;
+    let file_name = match &ext {
+        Some(ext) => format!("{stem} ({seq}).{ext}"),
+        None => format!("{stem} ({seq})"),
+    };
+    dir.join(file_name)
+}
+
+/// 把已收完的 `.part` 文件原子地落到一个不冲突的最终路径。
+///
+/// 关键点：不再「先 exists 再 rename」——两个并发同名上传会同时看到空位，
+/// 后一个 rename 会把前一个文件覆盖掉。这里用 `hard_link`（目标已存在时必定
+/// 返回 `AlreadyExists`）逐个候选占位，失败再试下一个；不支持硬链接的文件系统
+/// 退化为「确认不存在后 rename」。
+fn commit_part(part: &Path, dir: &Path, name: &str) -> Result<PathBuf, String> {
+    for seq in 1..10_000u32 {
+        let candidate = target_candidate(dir, name, seq);
+        match std::fs::hard_link(part, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => {
+                // 部分文件系统（FAT/exFAT 等）不支持硬链接，退化为 rename。
+                if candidate.exists() {
+                    continue;
+                }
+                match std::fs::rename(part, &candidate) {
+                    Ok(()) => return Ok(candidate),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(format!("保存文件失败: {e}")),
+                }
+            }
         }
     }
-    // 一万个同名还没找到空位：退化成唯一后缀，宁可名字怪也不能覆盖
+    // 一万个同名还没找到空位：退化成带时间戳的唯一名，宁可名字怪也不能覆盖
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    dir.join(format!("{stem}_{millis}"))
+    let fallback = dir.join(format!("{name}.{millis}"));
+    std::fs::hard_link(part, &fallback)
+        .or_else(|_| std::fs::rename(part, &fallback))
+        .map_err(|e| format!("保存文件失败: {e}"))?;
+    Ok(fallback)
+}
+
+/// 为本次上传创建独占的 `.part` 文件，文件名带进程号与原子序号。
+fn create_part_file(dir: &Path, name: &str) -> Result<(PathBuf, std::fs::File), String> {
+    let pid = std::process::id();
+    for _ in 0..100u32 {
+        let seq = UPLOAD_PART_SEQ.fetch_add(1, Ordering::Relaxed);
+        let part_path = dir.join(format!("{name}.{pid}.{seq}.part"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+        {
+            Ok(f) => return Ok((part_path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("创建文件失败: {e}")),
+        }
+    }
+    Err("创建临时文件失败: 文件名冲突过多".to_string())
 }
 
 fn receive_file<R: Read>(
@@ -187,26 +235,12 @@ fn receive_file<R: Read>(
     }
 
     let dir = Path::new(&dest);
-    let target = unique_target_path(dir, &name);
-    let final_path = target.to_string_lossy().to_string();
 
-    // 先写同目录下的 .part 临时文件：同目录 → 改名是原子的；
-    // 写跨盘临时目录再 rename 会退化成拷贝，还可能跨设备失败。
-    let mut part_name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| name.clone());
-    part_name.push_str(".part");
-    let part_path = dir.join(part_name);
-
-    let mut file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&part_path)
-    {
-        Ok(f) => f,
-        Err(e) => return fail(500, format!("创建文件失败: {e}"), dest),
+    // 先写同目录下的独占 .part 临时文件：同目录 → 落盘后改名是原子的；
+    // 文件名带进程号+原子序号，两个并发同名上传不会共用同一个 .part。
+    let (part_path, mut file) = match create_part_file(dir, &name) {
+        Ok(v) => v,
+        Err(e) => return fail(500, e, dest),
     };
 
     let copied = match take_body(reader, content_length as u64, &mut file) {
@@ -234,10 +268,17 @@ fn receive_file<R: Read>(
         );
     }
 
-    if let Err(e) = std::fs::rename(&part_path, &target) {
-        let _ = std::fs::remove_file(&part_path);
-        return fail(500, format!("保存文件失败: {e}"), dest);
-    }
+    // 原子占位：并发同名上传会各自拿到不同的最终文件名，不会互相覆盖。
+    let target = match commit_part(&part_path, dir, &name) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = std::fs::remove_file(&part_path);
+            return fail(500, e, dest);
+        }
+    };
+    // hard_link 成功后 .part 仍然存在；rename 成功后它已经不存在。统一清理。
+    let _ = std::fs::remove_file(&part_path);
+    let final_path = target.to_string_lossy().to_string();
 
     UploadOutcome {
         status: 200,

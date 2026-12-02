@@ -1,8 +1,8 @@
 # 节点服务（Node Server）安全加固方案
 
-> 状态：**设计文档，未实施**。本文只给出方案与落地顺序，不含代码改动。
-> 前提：SlimeWorks 当前只在个人/局域网环境使用、不分发公网，因此本节所有条目均为
-> 「需要知道 + 择机加固」，而不是「立即修复」。请不要把本文中的条目当作已实现能力。
+> 状态：**设计文档 + 已落地记录**。§6（授权码）与 §7（归档上传）已实施；
+> §1 是编写时的现状快照，部分条目已随后续改动失效（监听默认值、上传端点、鉴权、证书安装命令行）。
+> 阅读时以当前代码为准，本文只保留方案与取舍说明。
 
 ---
 
@@ -10,20 +10,20 @@
 
 | 项 | 现状 | 位置 |
 |----|------|------|
-| 监听地址 | 硬编码 `0.0.0.0`（IPv4 全网卡），端口用户可配 | `lib/core/services/node/node_settings_service.dart:277` |
+| 监听地址 | `slime_node` 与 `NodeServerConfig::default` 默认 `127.0.0.1`；对外监听必须显式配置，且无授权码时 `slime_node` 拒绝启动 | `rust/src/bin/slime_node.rs`、`rust/src/node_server/mod.rs` |
 | 服务端实现 | 手写 raw TCP HTTP/1.1 服务器，线程模型为「一连接一线程」，上限 30 | `rust/src/node_server/mod.rs:83`、`:660`、`:680` |
-| 鉴权 | **完全没有**：无 token、无配对、无来源校验 | `rust/src/node_server/mod.rs:163-560` 路由表 |
+| 鉴权 | 已落地共享授权码：请求头 `X-SW-Auth`；仅图片/视频 GET 允许 `?sw_auth=`（写 API 不接受 query 鉴权）。细节见 §6 | `rust/src/node_server/mod.rs` `is_authorized` |
 | CORS | 所有响应固定 `Access-Control-Allow-Origin: *`，OPTIONS 预检允许 GET/POST/DELETE | `mod.rs:220`、`:564`、`:577` |
 | 本地文件读取 | `GET /node/media?path=...` 直接对参数路径 `File::open`，无根目录白名单 | `rust/src/node_server/media_handler.rs:79`、`serve_media_file_with_range()` |
 | 凭据回显 | `GET /manga/token` 无鉴权返回 PC 侧 Manga 登录态 | `rust/src/node_server/mod.rs:274` |
 | 写操作 | `POST /node/call` 按 `action` 分发到各模块（含删除、导入、重命名等写路径） | `rust/src/node_server/mod.rs:171` → `handlers::dispatch_action` |
 | 日志面 | `/sentry/events/delete_batch`、`/sentry/projects/rename`、`/sentry/export` 均无鉴权 | `rust/src/node_server/mod.rs:455/473/495` |
 | 请求体读取 | 有 10 秒读超时，但 **没有 Content-Length 上限**：`vec![0u8; content_length]` 直接按客户端声明的头部值分配 | `mod.rs:106`、`:135-156` |
-| 上传 | `POST /node/upload` 是**未实现的桩**，固定返回错误（因此当前不构成写盘面） | `rust/src/node_server/handlers.rs:1074` |
+| 上传 | `POST /node/upload` 已实现流式落盘：临时 `.part` 独占命名 + 原子占位，同名文件不会互相覆盖；归档上传见 §7 | `rust/src/node_server/upload_handler.rs` |
 | TLS | 明文 HTTP；移动端通过 HTTP 中转 PC 节点 | 同上 |
 | 证书校验关闭 | `danger_accept_invalid_certs(true)` | `rust/manga_module/src/client.rs:973`、`rust/power_stats/src/client.rs:18`（`rust/game_library/src/api.rs:1408` 已显式为 `false`） |
 | iOS ATS | `NSAllowsArbitraryLoads` 开启，允许任意 http 明文 | `ios/Runner/Info.plist:87` |
-| 根证书安装 | capture_proxy 用 `echo '<pwd>' \| /usr/bin/sudo -S security add-trusted-cert ...` 拼 shell 串 | `rust/capture_proxy/src/cert.rs:283` |
+| 根证书安装 | 已改为直接 `sudo` argv 调用，密码经 stdin 传入，不再拼 shell 串 | `rust/capture_proxy/src/cert.rs` |
 | `.env` | 被列进 `pubspec.yaml` assets 随包分发；**内容仅含窗口尺寸与 ffmpeg 下载 URL，无凭据**，且已 gitignore | `pubspec.yaml:139`、`.gitignore:50` |
 | CI 密钥 | PGYER key 走 `${{ secrets.* }}`（正确），但以 `-F "_api_key=..."` 形式出现在命令行，构建机上 `ps` 可见 | `.github/workflows/release.yml:415-427` |
 
@@ -178,7 +178,8 @@ L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共�
 
 1. `dest` 仍是**调用方给的绝对路径**：拿到授权码 = 能往节点机器上任意已存在目录写文件，
    没有"只能写进媒体库根目录之下"的白名单（对应 §3 L3）。
-2. 落点存在性检查与写入之间有 TOCTOU 窗口；解压本身也会覆盖同名文件。
+2. 落点存在性检查与写入之间仍有 TOCTOU 窗口；单文件上传已用原子占位避免覆盖，
+   解压路径现在也会跳过已存在的同名文件（单文件压缩包改名为 `stem (2)`），不再静默覆盖。
 3. 只有单次体积上限，没有按节点/按天的存储配额，也没有速率限制。
 4. 请求体按嗅探出的格式分派（zip/7z/tar…），非 zip 格式的穿越防护依赖各 crate 的默认行为。
 

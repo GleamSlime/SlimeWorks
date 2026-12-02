@@ -134,15 +134,28 @@ class LedgerStatsViewModel extends BaseViewModel {
     super.onInitAsync();
   }
 
+  /// 区间/方向切换自增；旧请求回来时对不上就丢弃，避免两次查询的结果混在一起。
+  int _reloadGeneration = 0;
+
   Future<void> reload() async {
+    final generation = ++_reloadGeneration;
     setLoading(true);
     try {
-      await Future.wait([_loadRange(), _loadTrend(), _loadAsset()]);
+      await Future.wait([
+        _loadRange(generation),
+        _loadTrend(generation),
+        _loadAsset(generation),
+      ]);
+      if (generation != _reloadGeneration) return;
       clearError();
     } catch (e) {
-      setError('读取统计失败: $e');
+      if (generation == _reloadGeneration) {
+        setError('读取统计失败: $e');
+      }
     } finally {
-      setLoading(false);
+      if (generation == _reloadGeneration) {
+        setLoading(false);
+      }
     }
   }
 
@@ -153,18 +166,31 @@ class LedgerStatsViewModel extends BaseViewModel {
     status: kLedgerStatusPosted,
   );
 
-  Future<void> _loadRange() async {
+  Future<void> _loadRange(int generation) async {
     // 汇总卡不看方向游标：收入和支出同时给，才看得出这个区间是结余还是透支
-    summary.value = await _service.statsSummary(_rangeFilter());
-    categoryRows.assignAll(await _service.statsByCategory(_rangeFilter(withDirection: direction.value)));
-    merchantRows.assignAll(
-      await _service.statsByMerchant(_rangeFilter(withDirection: direction.value), top: 10),
+    final summaryValue = await _service.statsSummary(_rangeFilter());
+    if (generation != _reloadGeneration) return;
+    final categories = await _service.statsByCategory(
+      _rangeFilter(withDirection: direction.value),
     );
+    if (generation != _reloadGeneration) return;
+    final merchants = await _service.statsByMerchant(
+      _rangeFilter(withDirection: direction.value),
+      top: 10,
+    );
+    if (generation != _reloadGeneration) return;
+    summary.value = summaryValue;
+    categoryRows.assignAll(categories);
+    merchantRows.assignAll(merchants);
   }
 
-  Future<void> _loadTrend() async {
+  Future<void> _loadTrend(int generation) async {
     // 按日行是唯一一份既能带方向又能自己折的原料，趋势不再单独查按月接口
-    dayRows.assignAll(await _service.statsByDay(_rangeFilter(withDirection: direction.value)));
+    final rows = await _service.statsByDay(
+      _rangeFilter(withDirection: direction.value),
+    );
+    if (generation != _reloadGeneration) return;
+    dayRows.assignAll(rows);
     _rebuildAxis();
   }
 
@@ -189,8 +215,9 @@ class LedgerStatsViewModel extends BaseViewModel {
   }
 
   /// 净资产曲线：从当前余额往回倒推每个月末的点位
-  Future<void> _loadAsset() async {
+  Future<void> _loadAsset(int generation) async {
     final rows = await _service.statsByMonth(months: assetMonths);
+    if (generation != _reloadGeneration) return;
     if (rows.isEmpty) {
       assetPoints.clear();
       return;
