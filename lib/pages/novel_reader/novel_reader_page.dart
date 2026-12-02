@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -27,7 +29,6 @@ import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/src/rust/api/novel_reader.dart';
-import 'package:slime_works/pages/novel_reader/components/chapter_list.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -64,11 +65,16 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   int _pageIndex = 0;
   int _pageCount = 1;
 
+  /// 进入阅读器前的外壳沉浸态。阅读页是 ShellRoute 内页，若不隐藏外壳，
+  /// 会出现「书库顶栏 + 阅读器顶栏」两个 AppBar、两个标题、两个返回。
+  bool? _previousDesktopImmersive;
+
   @override
   void initState() {
     super.initState();
     // 优先使用传入的 novel，如果没有则尝试从 Get.arguments 获取（兼容旧代码）
     novel = widget.novel ?? Get.arguments as NovelMetadata;
+    _enterReaderImmersiveShell();
     controller = Get.put(NovelReaderViewModel(novel), tag: novel.id);
     annotationController = NovelAnnotationController(
       repository: LocalNovelAnnotationRepository(),
@@ -82,12 +88,30 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   void dispose() {
     _immersiveTimer?.cancel();
+    _exitReaderImmersiveShell();
     _isImmersive.close();
     annotationController.onClose();
     try {
       Get.delete<NovelReaderViewModel>(tag: novel.id);
     } catch (_) {}
     super.dispose();
+  }
+
+  /// 隐藏书库外壳（侧栏 + 顶栏），只保留阅读器自己的 AppBar。
+  void _enterReaderImmersiveShell() {
+    if (!getIt.isRegistered<DesktopScreenProvider>()) return;
+    final provider = getIt<DesktopScreenProvider>();
+    if (provider.isMobile.value) return;
+    _previousDesktopImmersive = provider.desktopImmersiveMode.value;
+    provider.desktopImmersiveMode.value = true;
+  }
+
+  void _exitReaderImmersiveShell() {
+    final previous = _previousDesktopImmersive;
+    if (previous == null) return;
+    _previousDesktopImmersive = null;
+    if (!getIt.isRegistered<DesktopScreenProvider>()) return;
+    getIt<DesktopScreenProvider>().desktopImmersiveMode.value = previous;
   }
 
   Future<void> _restoreReaderPaper() async {
@@ -387,7 +411,6 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   Widget _buildContent(BuildContext context, bool isNarrow) {
-    final s = AppSemantic.of(context);
     if (isNarrow) {
       // 移动端布局：Stack 覆盖层管理 AppBar / BottomBar，支持沉浸模式动画
       return Obx(() {
@@ -615,48 +638,12 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       });
     }
 
-    // 桌面端布局
+    // 桌面端布局：底部导航「目录」已经能打开章节目录面板，
+    // 不再额外占一条左侧栏，正文可以铺满整个内容区。
     return Scaffold(
       backgroundColor: _readerBgColor,
       body: Row(
         children: [
-          Obx(() {
-            final showList = controller.showChapterList.value;
-            final width = controller.chapterListWidth.value;
-            return AnimatedContainer(
-              duration: AppMotion.base,
-              width: showList ? width : 0,
-              child: showList
-                  ? Row(
-                      children: [
-                        Expanded(child: ChapterList(controller: controller)),
-                        MouseRegion(
-                          cursor: SystemMouseCursors.resizeColumn,
-                          child: GestureDetector(
-                            onHorizontalDragUpdate: (details) {
-                              controller.chapterListWidth.value =
-                                  (width + details.delta.dx).clamp(
-                                    200.0,
-                                    600.0,
-                                  );
-                            },
-                            child: Container(
-                              width: AppTheme.metrics.kSpace8,
-                              color: Colors.transparent,
-                              child: Center(
-                                child: Container(
-                                  width: scaleW(2),
-                                  color: s.border,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : null,
-            );
-          }),
           Expanded(
             child: Obx(() {
               final immersive = _isImmersive.value;
