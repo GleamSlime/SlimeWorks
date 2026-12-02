@@ -63,15 +63,21 @@ class ReaderTopBar extends StatelessWidget {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: onTitlePressed,
-                      child: Text(
-                        title!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: semantic.textPrimary,
-                          fontSize: metrics.fontSize16,
-                          fontWeight: FontWeight.w500,
+                      // 热区必须铺满 AppBar 剩余高度：只包 Text 时，
+                      // 用户点在标题上方/下方 10px 都会被判为没点中。
+                      child: SizedBox.expand(
+                        child: Center(
+                          child: Text(
+                            title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: semantic.textPrimary,
+                              fontSize: metrics.fontSize16,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -374,52 +380,53 @@ class ReaderImmersiveOverlay extends StatelessWidget {
   }
 }
 
-/// 右上角边缘返回手势。
+/// 阅读页左右边缘返回手势。
 ///
 /// 阅读页本身占满了页面并拦截了水平拖拽（翻页），系统级边缘返回在部分平台
-/// 会被吞掉。这里在右上角留一个很小的手势区：从该区域向左滑动即可退出阅读。
-class ReaderTopRightBackGesture extends StatefulWidget {
-  const ReaderTopRightBackGesture({
+/// 会被吞掉。这里在左右两侧各留一条竖直手势带：
+/// - 左边缘向右滑；
+/// - 右边缘向左滑；
+/// 任一方向超过阈值都会退出阅读、回到书库列表。
+class ReaderEdgeBackGesture extends StatefulWidget {
+  const ReaderEdgeBackGesture({
     super.key,
     required this.onBack,
-    this.zone = 150,
+    required this.fromLeft,
+    this.width = 28,
   });
 
   final VoidCallback onBack;
-  final double zone;
+  final bool fromLeft;
+  final double width;
 
   @override
-  State<ReaderTopRightBackGesture> createState() =>
-      _ReaderTopRightBackGestureState();
+  State<ReaderEdgeBackGesture> createState() => _ReaderEdgeBackGestureState();
 }
 
-class _ReaderTopRightBackGestureState extends State<ReaderTopRightBackGesture> {
+class _ReaderEdgeBackGestureState extends State<ReaderEdgeBackGesture> {
   double _dragDx = 0;
-
-  void _reset() {
-    _dragDx = 0;
-  }
 
   bool _shouldGoBack(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
-    return _dragDx < -scaleW(36) || velocity < -500;
+    final travel = widget.fromLeft ? _dragDx : -_dragDx;
+    final velocityToEdge = widget.fromLeft ? velocity : -velocity;
+    return travel > scaleW(36) || velocityToEdge > 500;
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = scaleW(widget.zone);
     return SizedBox(
-      width: size,
-      height: size,
+      width: scaleW(widget.width),
+      height: double.infinity,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) => _reset(),
+        onHorizontalDragStart: (_) => _dragDx = 0,
         onHorizontalDragUpdate: (details) => _dragDx += details.delta.dx,
         onHorizontalDragEnd: (details) {
           if (_shouldGoBack(details)) widget.onBack();
-          _reset();
+          _dragDx = 0;
         },
-        onHorizontalDragCancel: _reset,
+        onHorizontalDragCancel: () => _dragDx = 0,
       ),
     );
   }

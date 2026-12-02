@@ -25,6 +25,8 @@ import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_api;
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -553,6 +555,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(readerVm.currentChapterIndex.value, 0);
     expect(content.currentPage, content.pageCount - 1);
+    await unmountPage(tester);
+  });
+
+  testWidgets('移动端标题切换侧栏展开状态且真正推到屏内', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    // 侧栏的渲染分支看 provider.isMobile：真实窄窗由 setWidth 同步，这里手动对齐一次
+    getIt<DesktopScreenProvider>().setWidth(390);
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/mobile-sidebar-toggle.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第一章',
+          index: BigInt.zero,
+          content: '移动端标题切换侧栏回归正文。',
+        ),
+      ],
+    );
+    Get.put<NovelLibraryViewModel>(
+      _StubNovelLibraryViewModel()..novels.assignAll([metadata]),
+    );
+    final sidebar = Get.put(SidebarController());
+    sidebar.initMobileMode();
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(novel: metadata),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    expect(sidebar.isExpanded.value, isFalse);
+    AnimatedPositioned drawer() =>
+        tester.widget<AnimatedPositioned>(find.byType(AnimatedPositioned));
+    expect(drawer().left, lessThan(0), reason: '收起时侧栏应停在屏幕左侧外');
+
+    // 点标题（不是返回/更多按钮）就该展开侧栏
+    await tester.tap(find.text(metadata.title));
+    await tester.pumpAndSettle();
+    expect(sidebar.isExpanded.value, isTrue);
+    expect(drawer().left, 0, reason: '展开状态必须真的把侧栏推到屏内');
+
+    // 点遮罩收起，展开态同步回落
+    await tester.tapAt(const Offset(350, 420));
+    await tester.pumpAndSettle();
+    expect(sidebar.isExpanded.value, isFalse);
+    expect(drawer().left, lessThan(0));
+
     await unmountPage(tester);
   });
 
