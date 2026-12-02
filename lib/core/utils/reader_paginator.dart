@@ -69,6 +69,76 @@ class ReaderPageDragTracker {
   }
 }
 
+/// 桌面正文可读行宽。
+///
+/// 不能再死守 820：16:9 的宽窗口下两侧会各留出半屏空白，所以按窗口宽度
+/// 铺开一档，同时保留行长上限，避免「整屏一行读到眼酸」。
+double desktopReaderMaxContentWidth(double availableWidth) {
+  if (!availableWidth.isFinite || availableWidth <= 0) return 820;
+  final desired = availableWidth <= 1180 ? 820.0 : availableWidth * 0.72;
+  // 窄窗口不能把行宽顶到边，至少留两侧各 56 的呼吸。
+  final widest = math.max(availableWidth - 112, 320);
+  return math.min(desired, widest).clamp(320.0, 1320.0).toDouble();
+}
+
+/// 桌面分页正文的左右留白：按可读区真实宽度居中，不用整窗宽度。
+double desktopReaderHorizontalPadding(double availableWidth) {
+  final maxTextWidth = desktopReaderMaxContentWidth(availableWidth);
+  return math.max(32, (availableWidth - maxTextWidth) / 2);
+}
+
+/// 桌面滚轮翻页：把纵向滚轮增量累积成一页，并给触控板惯性留冷却。
+///
+/// PageView 是横向的，`Scrollable` 只消费 `scrollDelta.dx`，鼠标滚轮的
+/// `dy` 会被整条链路丢掉，所以必须自己接管；页面里若还有可纵向滚动的
+/// 子级（长图），它会先在 PointerSignalResolver 里吃掉事件，翻不动是预期。
+/// 一次物理滚动只该翻一页，否则手指轻轻一划就连翻好几页。
+class ReaderWheelPageTurner {
+  ReaderWheelPageTurner({
+    required this.turnPage,
+    this.threshold = 60,
+    this.turnCooldown = const Duration(milliseconds: 280),
+    this.idleReset = const Duration(milliseconds: 180),
+  });
+
+  /// direction > 0 向后翻，< 0 向前翻。
+  final void Function(int direction) turnPage;
+  final double threshold;
+  final Duration turnCooldown;
+  final Duration idleReset;
+
+  double _accum = 0;
+  int? _lastTurnMs;
+  Timer? _resetTimer;
+
+  void handle(PointerScrollEvent event) {
+    final horizontal = event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs();
+    final delta = horizontal ? -event.scrollDelta.dx : event.scrollDelta.dy;
+    if (delta == 0) return;
+    final now = event.timeStamp.inMilliseconds;
+    if (_lastTurnMs != null && now - _lastTurnMs! < turnCooldown.inMilliseconds) {
+      _accum = 0;
+      return;
+    }
+    if (_accum != 0 && _accum.sign != delta.sign) _accum = 0;
+    _accum += delta;
+    _resetTimer?.cancel();
+    _resetTimer = Timer(idleReset, () => _accum = 0);
+    if (_accum.abs() < threshold) return;
+    final direction = _accum > 0 ? 1 : -1;
+    _accum = 0;
+    _lastTurnMs = now;
+    turnPage(direction);
+  }
+
+  void reset() {
+    _resetTimer?.cancel();
+    _resetTimer = null;
+    _accum = 0;
+    _lastTurnMs = null;
+  }
+}
+
 /// 把一段长正文按「可视区域 + 排版样式」切成若干页。
 ///
 /// ═══════════════════════════════════════════════════════════════════════════

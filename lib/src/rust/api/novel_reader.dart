@@ -483,7 +483,10 @@ class NovelFolder {
           parentId == other.parentId;
 }
 
-enum NovelFormat { txt, epub }
+/// 书籍格式（与 novel_reader::types::NovelFormat 一一对应）
+///
+/// 新格式只能追加在末尾：FRB 枚举按下标编解码，插中间会让旧数据错位。
+enum NovelFormat { txt, epub, docx, pdf }
 
 class NovelMetadata {
   final String id;

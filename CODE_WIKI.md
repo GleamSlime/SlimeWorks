@@ -54,7 +54,7 @@
 | 特性 | 说明 |
 | ------ | ------ |
 | 媒体集合管理 | 本地图片/视频/音频的目录扫描、缩略图生成、文件夹分组 |
-| 小说阅读器 | 支持 TXT/EPUB 格式，章节解析、全文搜索、阅读进度、AI 翻译 |
+| 小说阅读器 | 支持 TXT/EPUB/DOCX/PDF 格式，章节解析、全文搜索、阅读进度、AI 翻译 |
 | 游戏库 | 视觉小说/游戏管理，时长追踪，元数据抓取（萌娘百科/2DFan） |
 | Manga 漫画 | 漫画浏览/搜索/下载/离线阅读，7 种分流模式 |
 | 局域网传输 | mDNS 设备发现，文件/文本传输，信任设备管理 |
@@ -778,9 +778,11 @@ dart_output: lib/src/rust
 
 | 项目 | 说明 |
 | ------ | ------ |
-| 格式 | TXT / EPUB |
+| 格式 | TXT / EPUB / DOCX / PDF（CHM 需先转 EPUB） |
 | 功能 | 书籍 CRUD、文件夹管理、全文搜索、阅读进度、关键词自动打标签 |
 | EPUB | 按需加载章节，封面提取与压缩 |
+| DOCX | 手写标签扫描 `word/document.xml`，按大纲级别分章，图片内联 data URI |
+| PDF | `pdf-extract` 抽文字层，缩进+行宽重排段落，扫描版直接拒绝（需 OCR） |
 | 编码检测 | chardetng + encoding_rs 自动检测与转换 |
 | 并行 | rayon 并行扫描与搜索 |
 | 依赖 | db_module + http_bridge |
@@ -1074,8 +1076,8 @@ PC 端运行的 HTTP 服务器，为移动端提供中转服务：
 
 **关键功能**:
 
-- TXT/EPUB 文件扫描与导入（支持批量扫描 `scanNovelsFolderBatched`）
-- 章节自动解析（TXT 按正则分割，EPUB 按 spine 解析）
+- TXT/EPUB/DOCX/PDF 文件扫描与导入（支持批量扫描 `scanNovelsFolderBatched`）
+- 章节自动解析（TXT 按正则分割，EPUB 按 spine 解析，DOCX 按大纲样式，PDF 按书签/标题正则）
 - 阅读进度持久化
 - 全文搜索（支持批量搜索与取消 `searchInAllNovelsBatched`）
 - 关键词自动打标签（`applyKeywordRulesToAllNovelsBatch`）

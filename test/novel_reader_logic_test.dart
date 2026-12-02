@@ -269,7 +269,7 @@ void main() {
     vm.onClose();
   });
 
-  testWidgets('桌面正文限宽居中、滚轮自然滚动且使用外部控制器', (tester) async {
+  testWidgets('桌面正文行宽随窗口铺开、滚轮自然滚动且使用外部控制器', (tester) async {
     vm.chapters.assignAll([chapter(0)]);
     vm.currentContent.value = List.generate(
       400,
@@ -293,8 +293,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final text = find.byType(SelectableText).first;
-    expect(tester.getSize(text).width, lessThanOrEqualTo(820));
-    expect(tester.getTopLeft(text).dx, closeTo(310, 1));
+    // 左右留白由 820 固定行宽改为按窗口铺开：1440 下约 201.6，不再空出 310
+    expect(tester.getTopLeft(text).dx, closeTo(201.6, 2));
     final foreground = tester.widget<SelectableText>(text).style!.color!;
     _expectReadableContrast(foreground, AppReaderPaper.graphite);
     expect(scrollController.hasClients, isTrue);
@@ -350,7 +350,7 @@ void main() {
     vm.onClose();
   });
 
-  testWidgets('本机桌面整页支持滚轮、键盘、进度条与章内边界', (tester) async {
+  testWidgets('本机桌面统一翻页：按钮/键盘/进度条与章节边界', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await MockMode.setRuntimeEnabled(true);
     Get.reset();
@@ -388,41 +388,26 @@ void main() {
     await tester.pumpAndSettle();
     final readerVm = Get.find<NovelReaderViewModel>(tag: metadata.id);
     expect(readerVm.errorMessage.value, isEmpty);
+    // 桌面端不再使用自然滚动，和移动端共享同一套分页
+    expect(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey<String>('reader-progress')),
       findsOneWidget,
     );
-
-    final scrollView = find
-        .descendant(
-          of: find.byType(SingleChildScrollView),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    final scrollable = tester.state<ScrollableState>(scrollView);
-    await tester.sendEventToBinding(
-      PointerScrollEvent(
-        kind: PointerDeviceKind.mouse,
-        device: 1,
-        position: tester.getCenter(find.byType(ReaderContent)),
-        scrollDelta: const Offset(0, 160),
-      ),
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
     );
-    await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, greaterThan(0));
+    expect(content.pageCount, greaterThan(1));
+    expect(find.text('1/${content.pageCount}'), findsOneWidget);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    // 按钮翻页与页码指示
+    await tester.tap(find.byTooltip('下一页'));
     await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, closeTo(0, 1));
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, greaterThan(0));
-    await tester.sendKeyEvent(LogicalKeyboardKey.end);
-    await tester.pumpAndSettle();
-    expect(
-      scrollable.position.pixels,
-      closeTo(scrollable.position.maxScrollExtent, 1),
-    );
+    expect(content.currentPage, 1);
+    expect(find.text('2/${content.pageCount}'), findsOneWidget);
     expect(
       tester
           .widget<LinearProgressIndicator>(
@@ -431,21 +416,42 @@ void main() {
           .value,
       greaterThan(0),
     );
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
 
+    // 键盘：Home/End 跳章首/章末，PageUp/PageDown 翻页
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, content.pageCount - 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.pumpAndSettle();
+    expect(content.currentPage, 0);
+
+    // 章末继续翻页跨章，章首回翻回到上一章末页
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(readerVm.currentChapterIndex.value, 1);
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.pumpAndSettle();
+    expect(readerVm.currentChapterIndex.value, 0);
+    expect(content.currentPage, content.pageCount - 1);
+
+    // 快捷键调字号
     final fontSize = readerVm.fontSize.value;
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.equal);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(readerVm.fontSize.value, fontSize + 2);
-
-    readerVm.goToChapter(1);
-    await tester.pumpAndSettle();
-    expect(scrollable.position.pixels, closeTo(0, 1));
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(readerVm.currentChapterIndex.value, 0);
-    expect(find.byType(NovelReaderPage), findsOneWidget);
     await unmountPage(tester);
   });
 
@@ -973,6 +979,70 @@ void main() {
     await tester.pump();
     await gesture.up();
     await tester.pumpAndSettle();
+    expect(content.currentPage, 1);
+    await unmountPage(tester);
+    vm.onClose();
+  });
+
+  testWidgets('桌面分页行宽随窗口铺开，滚轮一次只翻一页', (tester) async {
+    final vm = NovelReaderViewModel(book(id: 'local-desktop-wheel'))
+      ..chapters.addAll([
+        NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
+        NovelChapter(id: 'chapter-1', title: '第二章', index: BigInt.one),
+      ])
+      ..currentContent.value =
+          'Hello world!\n'
+          '${List.filled(200, '桌面滚轮要能像电子书一样一页一页翻过去。').join()}';
+    await pumpAppPage(
+      tester,
+      Scaffold(body: ReaderContent(controller: vm, paginated: true)),
+      size: const Size(1440, 900),
+      designSize: const Size(1440, 900),
+    );
+    await tester.pumpAndSettle();
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(2));
+    expect(content.currentPage, 0);
+
+    // 16:9 宽窗口不能再被 820 卡死，两侧各留一大片空白
+    final areaWidth = tester.getSize(find.byType(ReaderContent)).width;
+    final textWidth = tester.getSize(find.byType(EditableText).first).width;
+    expect(textWidth, greaterThan(areaWidth * 0.65));
+    expect(tester.getTopLeft(find.byType(EditableText).first).dx, greaterThan(0));
+
+    Future<void> wheel(double dy, int atMs) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          kind: PointerDeviceKind.mouse,
+          device: 1,
+          timeStamp: Duration(milliseconds: atMs),
+          position: tester.getCenter(find.byType(ReaderContent)),
+          scrollDelta: Offset(0, dy),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // 一次滚轮动作 = 一页，紧随其后的惯性滚动不得连翻
+    await wheel(240, 100);
+    expect(content.currentPage, 1);
+    await wheel(400, 150);
+    expect(content.currentPage, 1);
+    // 冷却结束后继续滚动再翻一页
+    await wheel(240, 700);
+    expect(content.currentPage, 2);
+    // 反向滚动回到上一页
+    await wheel(-240, 1400);
+    expect(content.currentPage, 1);
+
+    // Ctrl+滚轮调字号而不是翻页
+    final fontSize = vm.fontSize.value;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await wheel(-240, 2000);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(vm.fontSize.value, fontSize + 2);
     expect(content.currentPage, 1);
     await unmountPage(tester);
     vm.onClose();

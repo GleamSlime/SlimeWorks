@@ -9,6 +9,31 @@ String readerHtmlVisibleText(String html) {
   return _readerVisibleTextOf(html_parser.parseFragment(html));
 }
 
+/// 折叠阅读器子树里所有仍然展开的文本选区。
+///
+/// 只清 `NovelAnnotationController.pendingSelection` 是不够的：划线气泡是按
+/// EditableText 的真实选区判断的，选区不收，气泡就一直留在屏幕上，用户看到的
+/// 就是「点了空白没反应、翻页也翻不动」，只能退出阅读器才能恢复。
+void clearReaderTextSelections(BuildContext root) {
+  void visit(Element element) {
+    if (element is StatefulElement && element.state is EditableTextState) {
+      final state = element.state as EditableTextState;
+      final selection = state.textEditingValue.selection;
+      if (selection.isValid && !selection.isCollapsed) {
+        state.userUpdateTextEditingValue(
+          state.textEditingValue.copyWith(
+            selection: TextSelection.collapsed(offset: selection.baseOffset),
+          ),
+          SelectionChangedCause.tap,
+        );
+      }
+    }
+    element.visitChildren(visit);
+  }
+
+  root.visitChildElements(visit);
+}
+
 /// 一次解析同时给出「保留原始空白的可见文本」与「折叠空白的可见文本映射」。
 /// 分页/块测量原来各解析一次，长章节里就是双倍开销。
 ({String visibleText, ReaderHtmlTextMap map}) analyzeReaderHtml(String html) {

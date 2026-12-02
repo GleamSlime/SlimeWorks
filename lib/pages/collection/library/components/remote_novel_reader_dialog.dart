@@ -38,13 +38,6 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 bool _usesDesktopReaderLayout(BuildContext context) =>
     MediaQuery.sizeOf(context).width > 600 && !PlatformUtil.isMobile;
 
-class _RemoteReaderChapter {
-  const _RemoteReaderChapter({required this.index, required this.content});
-
-  final int index;
-  final String content;
-}
-
 class RemoteNovelReaderDialog extends StatefulWidget {
   final NovelMetadata metadata;
   final String nodeId;
@@ -319,8 +312,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   late final NovelAnnotationController _annotationController;
   Worker? _annotationWorker;
   Worker? _annotationJumpWorker;
-  final Map<int, SelectionListenerNotifier> _desktopSelectionNotifiers =
-      <int, SelectionListenerNotifier>{};
   final Map<int, SelectionListenerNotifier> _mobileSelectionNotifiers =
       <int, SelectionListenerNotifier>{};
 
@@ -339,39 +330,22 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final layoutChanged = desktop != _desktopLayout;
     final reflowed =
         !layoutChanged &&
-        desktop &&
-        _desktopChapters.isNotEmpty &&
         (width != _readerLayoutWidth || textScale != _readerTextScale);
     if (layoutChanged) {
-      _layoutChapterFraction = _desktopLayout
-          ? _desktopChapterFraction
-          : _pages.length <= 1
+      _layoutChapterFraction = _pages.length <= 1
           ? 0
           : _pageIndex / (_pages.length - 1);
-      ++_nextChapterRequestId;
-      _loadingNextChapter = false;
-      _nextChapterFailed = false;
-      _nextChapterError = null;
-      _desktopChapters.clear();
-      _desktopChapterKeys.clear();
-      _pendingDesktopFraction = null;
       _reloadChapterAfterLayoutChange = _chapterLoading;
       if (_chapterLoading) {
         ++_chapterRequestId;
         _chapterLoading = false;
         _chapterText = '';
       }
-      if (desktop && _chapterText.isNotEmpty) {
-        _desktopChapters.add(
-          _RemoteReaderChapter(index: _selected, content: _chapterText),
-        );
-        _desktopChapterKeys[_selected] = GlobalKey();
-        _pendingDesktopFraction = _layoutChapterFraction;
-      } else if (!desktop && _chapterText.isNotEmpty) {
+      if (_chapterText.isNotEmpty) {
         _pendingPageFraction = _layoutChapterFraction;
       }
     } else if (reflowed) {
-      _pendingDesktopFraction = _desktopChapterFraction;
+      _pendingPageFraction = _mobilePageFraction();
     }
     _desktopLayout = desktop;
     _readerLayoutWidth = width;
@@ -384,8 +358,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
           unawaited(
             _loadChapter(_selected, pageFraction: _layoutChapterFraction),
           );
-        } else if (_desktopLayout && _chapterText.isNotEmpty) {
-          _scheduleDesktopRestore();
         }
       });
     }
@@ -441,23 +413,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   final Map<int, ScrollController> _imageScrollControllers =
       <int, ScrollController>{};
   final Map<int, double> _imagePageFractions = <int, double>{};
-  final ScrollController _desktopScrollController = ScrollController();
-  final GlobalKey _desktopScrollKey = GlobalKey();
-  final List<_RemoteReaderChapter> _desktopChapters = <_RemoteReaderChapter>[];
-  final Map<int, GlobalKey> _desktopChapterKeys = <int, GlobalKey>{};
-  bool _loadingNextChapter = false;
-  bool _nextChapterFailed = false;
-  String? _nextChapterError;
-  int _nextChapterRequestId = 0;
-  double _desktopChapterFraction = 0;
-  double? _pendingDesktopFraction;
-  bool _programmaticScroll = false;
   int? _pointerId;
   Offset? _pointerDown;
   Offset? _pointerLast;
   bool _pointerStartedWithSelection = false;
   final Set<int> _annotationPointers = <int>{};
   final ReaderPageDragTracker _pageDrag = ReaderPageDragTracker();
+  double _readerGestureWidth = 0;
+  late final ReaderWheelPageTurner _wheelPager = ReaderWheelPageTurner(
+    turnPage: (direction) => _turnPage(direction),
+  );
   double _pageDragStartPixels = 0;
   Color _readerBgColor = AppReaderPaper.snow;
   double _readerFontSize = 20;
@@ -510,7 +475,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       }
     });
     unawaited(_annotationController.load().catchError((Object _) {}));
-    _desktopScrollController.addListener(_updateDesktopReadingPosition);
     _loadSearchHistory();
     _load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -555,18 +519,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (!_desktopLayout) {
       return _mobileReaderContentPadding(context);
     }
-    const maxTextWidth = 820.0;
-    final horizontal = math.max(
-      AppTheme.metrics.kSpace32,
-      (constraints.maxWidth - maxTextWidth) / 2,
-    );
+    final insets = MediaQuery.paddingOf(context);
+    // 左右按可读区真实宽度居中，行宽随窗口铺开；上下预留顶栏/底栏与安全区，
+    // 但绝不跟随沉浸状态变化，否则每次切沉浸都会重排、页码跳变。
+    final horizontal = desktopReaderHorizontalPadding(constraints.maxWidth);
     return EdgeInsets.fromLTRB(
       horizontal,
-      AppTheme.metrics.kSpace32,
+      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
       horizontal,
-      MediaQuery.paddingOf(context).bottom +
-          AppTheme.metrics.kSpace32 +
-          _mobileReaderBottomBarHeight(),
+      // scaleW(60) 是底栏高度，安全区已由 insets.bottom 计入
+      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
     );
   }
 
@@ -588,200 +550,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     });
   }
 
-  double _desktopChapterTop(int chapterIndex) {
-    final key = _desktopChapterKeys[chapterIndex];
-    final chapterBox = key?.currentContext?.findRenderObject();
-    final viewportBox = _desktopScrollKey.currentContext?.findRenderObject();
-    if (chapterBox is! RenderBox || viewportBox is! RenderBox) return 0;
-    if (!_desktopScrollController.hasClients) return 0;
-    return (chapterBox.localToGlobal(Offset.zero).dy -
-            viewportBox.localToGlobal(Offset.zero).dy) +
-        _desktopScrollController.position.pixels;
-  }
-
-  void _updateDesktopReadingPosition({bool allowAutoLoad = true}) {
-    if (!_desktopLayout ||
-        !_desktopScrollController.hasClients ||
-        _desktopChapters.isEmpty) {
-      return;
-    }
-    final position = _desktopScrollController.position;
-    var active = _selected;
-    for (final chapter in _desktopChapters) {
-      if (_desktopChapterTop(chapter.index) <= position.pixels + 1) {
-        active = chapter.index;
-      } else {
-        break;
-      }
-    }
-    final activeTop = _desktopChapterTop(active);
-    final next = _desktopChapters.where((chapter) => chapter.index > active);
-    final nextTop = next.isEmpty
-        ? position.maxScrollExtent
-        : _desktopChapterTop(next.first.index);
-    final span = math.max(1.0, nextTop - activeTop);
-    final fraction = ((position.pixels - activeTop) / span).clamp(0.0, 1.0);
-    final activeContent = _desktopChapters
-        .firstWhere((chapter) => chapter.index == active)
-        .content;
-    final activeChanged = active != _selected;
-    final fractionChanged = (fraction - _desktopChapterFraction).abs() > 0.002;
-    _desktopChapterFraction = fraction;
-    if (activeChanged || fractionChanged) {
-      setState(() {
-        _selected = active;
-        _chapterText = activeContent;
-        if (active > _furthestChapterReached) {
-          _furthestChapterReached = active;
-        }
-      });
-      _scheduleProgressSave();
-    }
-    if (allowAutoLoad &&
-        !_programmaticScroll &&
-        !_loadingNextChapter &&
-        !_nextChapterFailed &&
-        active < _chapters.length - 1 &&
-        position.extentAfter <= position.viewportDimension * 0.75) {
-      unawaited(_appendNextChapter());
-    }
-  }
-
-  Future<void> _appendNextChapter() async {
-    if (!_desktopLayout || _loadingNextChapter || _desktopChapters.isEmpty) {
-      return;
-    }
-    final nextIndex = _desktopChapters.last.index + 1;
-    if (nextIndex >= _chapters.length) return;
-    final requestId = ++_nextChapterRequestId;
-    final chapterGeneration = _chapterRequestId;
-    final anchorPixels = _desktopScrollController.position.pixels;
-    void restoreBottomAnchor({bool stickToBottom = false}) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            requestId != _nextChapterRequestId ||
-            chapterGeneration != _chapterRequestId ||
-            !_desktopScrollController.hasClients) {
-          return;
-        }
-        final position = _desktopScrollController.position;
-        if (stickToBottom) {
-          position.jumpTo(position.maxScrollExtent);
-        } else if (position.extentAfter <= 1 &&
-            position.pixels != anchorPixels) {
-          position.jumpTo(
-            anchorPixels.clamp(
-              position.minScrollExtent,
-              position.maxScrollExtent,
-            ),
-          );
-        }
-      });
-    }
-
-    setState(() {
-      _loadingNextChapter = true;
-      _nextChapterFailed = false;
-      _nextChapterError = null;
-    });
-    restoreBottomAnchor();
-    try {
-      final content = await _service.fetchNodeChapterContent(
-        nodeId: widget.nodeId,
-        filePath: widget.metadata.filePath,
-        chapterIndex: nextIndex,
-      );
-      if (!mounted ||
-          requestId != _nextChapterRequestId ||
-          chapterGeneration != _chapterRequestId ||
-          _desktopChapters.last.index >= nextIndex) {
-        return;
-      }
-      setState(() {
-        _desktopChapters.add(
-          _RemoteReaderChapter(index: nextIndex, content: content),
-        );
-        _desktopChapterKeys[nextIndex] = GlobalKey();
-        _loadingNextChapter = false;
-      });
-      restoreBottomAnchor();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_desktopScrollController.hasClients) return;
-        _updateDesktopReadingPosition();
-      });
-    } catch (e) {
-      if (!mounted ||
-          requestId != _nextChapterRequestId ||
-          chapterGeneration != _chapterRequestId) {
-        return;
-      }
-      setState(() {
-        _loadingNextChapter = false;
-        _nextChapterFailed = true;
-        _nextChapterError = e.toString();
-      });
-      restoreBottomAnchor(stickToBottom: true);
-    }
-  }
-
-  void _retryNextChapter() {
-    _nextChapterFailed = false;
-    _nextChapterError = null;
-    unawaited(_appendNextChapter());
-  }
-
-  void _scheduleDesktopRestore() {
-    final fraction = _pendingDesktopFraction;
-    if (fraction == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_desktopLayout || !_desktopScrollController.hasClients) {
-        return;
-      }
-      final position = _desktopScrollController.position;
-      final top = _desktopChapterTop(_selected);
-      final next = _desktopChapters.where(
-        (chapter) => chapter.index > _selected,
-      );
-      final end = next.isEmpty
-          ? position.maxScrollExtent
-          : _desktopChapterTop(next.first.index);
-      final target = fraction <= 0.0
-          ? position.minScrollExtent
-          : fraction >= 1.0
-          ? end
-          : top + (end - top) * fraction.clamp(0.0, 1.0);
-      _pendingDesktopFraction = null;
-      _programmaticScroll = true;
-      _desktopScrollController.jumpTo(
-        target.clamp(position.minScrollExtent, position.maxScrollExtent),
-      );
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _programmaticScroll = false;
-        _updateDesktopReadingPosition(allowAutoLoad: false);
-      });
-    });
-  }
-
   void _setReaderFontSize(double value) {
     final next = value.clamp(16.0, 40.0);
     if (next == _readerFontSize) return;
-    if (_desktopLayout) {
-      _pendingDesktopFraction = _desktopChapterFraction;
-    }
+    _pendingPageFraction = _mobilePageFraction();
     setState(() => _readerFontSize = next);
     unawaited(ReaderPreferences.saveFontSize(next));
-    _scheduleDesktopRestore();
   }
 
   void _setReaderLineHeight(double value) {
     final next = value.clamp(0.7, 3.75);
     if (next == _readerLineHeight) return;
-    if (_desktopLayout) {
-      _pendingDesktopFraction = _desktopChapterFraction;
-    }
+    _pendingPageFraction = _mobilePageFraction();
     setState(() => _readerLineHeight = next);
     unawaited(ReaderPreferences.saveLineHeight(next));
-    _scheduleDesktopRestore();
   }
 
   ScrollController _imageScrollControllerFor(int pageIndex) {
@@ -802,10 +584,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       if (previous != null && (previous - fraction).abs() < 0.001) return;
       _imagePageFractions[pageIndex] = fraction;
       // 单页含图章没有页码可存，只能把章内滚动比例编码进现有远程进度。
-      if (_pages.length == 1 &&
-          pageIndex == _pageIndex &&
-          !_chapterLoading &&
-          !_desktopLayout) {
+      if (_pages.length == 1 && pageIndex == _pageIndex && !_chapterLoading) {
         _scheduleProgressSave();
       }
     });
@@ -1132,7 +911,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _turnPage(int direction, {bool immediate = false}) {
-    if (_chapterLoading || _selectionActive || _pages.isEmpty) return;
+    if (_chapterLoading || _pages.isEmpty) return;
+    // 有选区时不能直接吞掉翻页：否则划词之后无论点空白、滚轮还是键盘都翻不动，
+    // 只能退出阅读器重进才恢复。翻页本身就会清选区，这里先清再翻。
+    if (_selectionActive) {
+      _annotationController.clearSelection();
+      clearReaderTextSelections(context);
+      _handleReaderSelectionActiveChanged(false);
+    }
     if (!_desktopLayout) {
       HapticFeedback.selectionClick();
     }
@@ -1202,7 +988,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final pageDragDelta = _pageDrag.delta;
     _pageDrag.reset();
     _pointerStartedWithSelection = false;
-    if (_desktopLayout) return;
     if (pageDragged) {
       if (_pageController.hasClients) {
         final position = _pageController.position;
@@ -1228,23 +1013,45 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       }
       return;
     }
-    if (down == null ||
-        startedWithSelection ||
-        _chapterLoading ||
-        _selectionActive) {
-      return;
-    }
+    if (down == null || _chapterLoading) return;
 
     // 横向拖动由浮层里的 GestureDetector 驱动，这里只处理点按。
     final delta = last - down;
     if (delta.distance > scaleW(12)) return;
-    final width = MediaQuery.sizeOf(context).width;
+    // 点按分区要按手势层自身宽度，窗口比阅读器宽（对话框/分栏）时不能用整屏宽度
+    final width = _readerGestureWidth > 0
+        ? _readerGestureWidth
+        : MediaQuery.sizeOf(context).width;
     if (width <= 0) return;
+    final hadSelection = startedWithSelection || _selectionActive;
+    void dismissSelection() {
+      if (!hadSelection) return;
+      _annotationController.clearSelection();
+      clearReaderTextSelections(context);
+      _handleReaderSelectionActiveChanged(false);
+    }
+
     if (down.dx < width / 3) {
+      // 桌面端划词后仍要能翻页，否则选区会把交互卡死到重进阅读器；
+      // 移动端保留「先收选区」的手感，避免误翻。
+      if (hadSelection && !_desktopLayout) {
+        dismissSelection();
+        return;
+      }
+      dismissSelection();
       _turnPage(-1);
     } else if (down.dx > width * 2 / 3) {
+      if (hadSelection && !_desktopLayout) {
+        dismissSelection();
+        return;
+      }
+      dismissSelection();
       _turnPage(1);
-    } else {
+    } else if (hadSelection) {
+      // 正文中间点按只收起选区气泡
+      dismissSelection();
+    } else if (!_desktopLayout) {
+      // 桌面端中央点按由外层 ReaderCenterTapRegion 负责，避免两次切换抵消
       _setImmersive(!_isImmersive.value);
     }
   }
@@ -1270,90 +1077,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (event is! PointerScrollEvent || !_desktopLayout) {
       return;
     }
+    // Ctrl+滚轮调字号，普通滚轮翻页：PageView 是横向的，不会消费纵向滚轮增量，
+    // 之前把翻页全交给「原生指针滚动」等于桌面端滚轮没有任何反应。
     if (HardwareKeyboard.instance.isControlPressed) {
       final delta = event.scrollDelta.dy;
       if (delta.abs() < 8) return;
       _setReaderFontSize(_readerFontSize + (delta < 0 ? 1 : -1));
+      _wheelPager.reset();
       return;
     }
-    if (_selectionActive) return;
-    final delta = event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs()
-        ? -event.scrollDelta.dx
-        : event.scrollDelta.dy;
-    // 纵向滚轮交给 SingleChildScrollView 原生处理；横向触控板增量补成连续纵向位移。
-    if (event.scrollDelta.dx.abs() > event.scrollDelta.dy.abs() &&
-        delta != 0 &&
-        _desktopScrollController.hasClients) {
-      final position = _desktopScrollController.position;
-      _desktopScrollController.jumpTo(
-        (position.pixels + delta).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        ),
-      );
-    }
-  }
-
-  void _animateDesktopScroll(double target, {Duration? duration}) {
-    if (!_desktopScrollController.hasClients) return;
-    final position = _desktopScrollController.position;
-    _programmaticScroll = true;
-    _desktopScrollController
-        .animateTo(
-          target.clamp(position.minScrollExtent, position.maxScrollExtent),
-          duration: duration ?? AppMotion.base,
-          curve: AppMotion.decelerate,
-        )
-        .whenComplete(() {
-          _programmaticScroll = false;
-          _updateDesktopReadingPosition();
-        });
-  }
-
-  void _turnDesktopPage(int direction) {
-    if (!_desktopScrollController.hasClients) return;
-    final position = _desktopScrollController.position;
-    if (direction > 0 && position.pixels >= position.maxScrollExtent - 1) {
-      if (_loadingNextChapter || _nextChapterFailed) return;
-      final next = _desktopChapters.where(
-        (chapter) => chapter.index > _selected,
-      );
-      if (next.isNotEmpty) {
-        _persistProgress();
-        _animateDesktopScroll(_desktopChapterTop(next.first.index));
-      } else if (_selected < _chapters.length - 1) {
-        _persistProgress();
-        _loadChapter(_selected + 1);
-      }
-      return;
-    }
-    if (direction < 0 && position.pixels <= position.minScrollExtent + 1) {
-      if (_selected == 0) return;
-      final previous = _desktopChapters.where(
-        (chapter) => chapter.index < _selected,
-      );
-      if (previous.isNotEmpty) {
-        _persistProgress();
-        _animateDesktopScroll(_desktopChapterTop(_selected) - 1);
-      } else {
-        _persistProgress();
-        _loadChapter(_selected - 1, pageFraction: 1.0);
-      }
-      return;
-    }
-    _animateDesktopScroll(
-      position.pixels + direction * position.viewportDimension * 0.88,
-    );
-  }
-
-  void _scrollDesktopToEdge({required bool end}) {
-    if (!_desktopScrollController.hasClients) return;
-    _animateDesktopScroll(
-      end
-          ? _desktopScrollController.position.maxScrollExtent
-          : _desktopScrollController.position.minScrollExtent,
-      duration: AppMotion.slow,
-    );
+    _wheelPager.handle(event);
   }
 
   KeyEventResult _handleDesktopKeyEvent(KeyEvent event) {
@@ -1366,16 +1099,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     );
     switch (action) {
       case ReaderKeyboardAction.previousPage:
-        _turnDesktopPage(-1);
+        _turnPage(-1);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.nextPage:
-        _turnDesktopPage(1);
+        _turnPage(1);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.chapterStart:
-        _scrollDesktopToEdge(end: false);
+        _goToPage(0, immediate: true);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.chapterEnd:
-        _scrollDesktopToEdge(end: true);
+        _goToPage(_pages.length - 1, immediate: true);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.search:
         _showInBookSearch();
@@ -1485,31 +1218,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     _setImmersive(false);
     _annotationController.clearSelection();
 
-    if (_desktopLayout) {
-      final loaded = _desktopChapters.where(
-        (chapter) => chapter.index == chapterIndex,
-      );
-      if (loaded.isNotEmpty && !_chapterLoading) {
-        final content = loaded.first.content;
-        setState(() {
-          _selected = chapterIndex;
-          _chapterText = content;
-          _pendingDesktopFraction = _annotationFraction(annotation, content);
-        });
-        _scheduleDesktopRestore();
-        _scheduleProgressSave();
-        return;
-      }
-      final loadedChapter = await _loadChapter(chapterIndex);
-      if (!mounted || !loadedChapter || _selected != chapterIndex) return;
-      setState(() {
-        _pendingDesktopFraction = _annotationFraction(annotation, _chapterText);
-      });
-      _scheduleDesktopRestore();
-      _scheduleProgressSave();
-      return;
-    }
-
     if (!_chapterLoading && _selected == chapterIndex) {
       _restoreMobileAnnotationPosition(annotation);
       _scheduleProgressSave();
@@ -1526,9 +1234,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   double _annotationFraction(NovelAnnotation annotation, String content) {
-    final source = _desktopLayout
-        ? _readerVisibleText(content)
-        : _readerMobileSource(content);
+    final source = _readerMobileSource(content);
     return annotation.start / math.max(1, source.length);
   }
 
@@ -1714,18 +1420,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final position = int.tryParse('${result['position'] ?? 0}') ?? 0;
     setState(() => _activeSearchIndex = index);
     _setImmersive(false);
-    if (_desktopLayout) {
-      await _loadChapter(chapter);
-      if (!mounted || _selected != chapter) return;
-      final searchText = _readerSearchText(_chapterText);
-      final fraction = searchText.isEmpty || position <= 0
-          ? 0.0
-          : position / searchText.runes.length;
-      _pendingDesktopFraction = fraction.clamp(0.0, 1.0);
-      _scheduleDesktopRestore();
-      _scheduleProgressSave();
-      return;
-    }
     final loaded = await _loadChapter(chapter);
     if (!mounted || !loaded || _selected != chapter) return;
     final searchText = _readerSearchText(_chapterText);
@@ -1779,9 +1473,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   Future<void> _persistProgress() {
     _progressSaveTimer?.cancel();
     if (_chapters.isEmpty || _chapterLoading) return Future<void>.value();
-    final pageFraction = _desktopLayout
-        ? _desktopChapterFraction
-        : _mobilePageFraction();
+    final pageFraction = _mobilePageFraction();
     final progress = ((_selected + pageFraction) / _chapters.length).clamp(
       0.0,
       1.0,
@@ -1808,21 +1500,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     _immersiveTimer?.cancel();
     _annotationWorker?.dispose();
     _annotationJumpWorker?.dispose();
-    for (final notifier in _desktopSelectionNotifiers.values) {
-      notifier.dispose();
-    }
     for (final notifier in _mobileSelectionNotifiers.values) {
       notifier.dispose();
     }
     _annotationController.onClose();
     _desktopReaderFocus.dispose();
-    _desktopScrollController
-      ..removeListener(_updateDesktopReadingPosition)
-      ..dispose();
     _resetImagePagination();
     _paginationGeneration++;
     _paginationProgress.dispose();
     _pageController.dispose();
+    _wheelPager.reset();
     _isImmersive.close();
     super.dispose();
   }
@@ -1874,8 +1561,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     }
 
     final requestId = ++_chapterRequestId;
-    ++_nextChapterRequestId;
-    final desktop = _desktopLayout;
     _annotationController.clearSelection();
     _resetImagePagination();
     setState(() {
@@ -1891,17 +1576,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _paginationPendingKey = null;
       _pageIndex = 0;
       _selectionActive = false;
-      _loadingNextChapter = false;
-      _nextChapterFailed = false;
-      _nextChapterError = null;
       _pendingPageTarget = initialPage;
       _pendingPageFraction = pageFraction;
-      if (desktop) {
-        _desktopChapters.clear();
-        _desktopChapterKeys.clear();
-        _desktopChapterFraction = 0;
-        _pendingDesktopFraction = pageFraction;
-      }
     });
 
     try {
@@ -1913,25 +1589,13 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       if (!mounted || requestId != _chapterRequestId) return false;
       setState(() {
         _chapterText = content;
-        if (desktop) {
-          _desktopChapters.add(
-            _RemoteReaderChapter(index: index, content: content),
-          );
-          _desktopChapterKeys[index] = GlobalKey();
-        }
         _chapterLoading = false;
       });
-      if (desktop) _scheduleDesktopRestore();
       return true;
     } catch (e) {
       if (!mounted || requestId != _chapterRequestId) return false;
       setState(() {
         _chapterText = '';
-        if (desktop) {
-          _desktopChapters.clear();
-          _desktopChapterKeys.clear();
-          _pendingDesktopFraction = null;
-        }
         _chapterError = e.toString();
         _chapterLoading = false;
       });
@@ -1939,138 +1603,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     }
   }
 
-  Widget _buildDesktopContinuousReader(
-    BuildContext context,
-    BoxConstraints constraints,
-  ) {
-    final contentPadding = _readerContentPadding(context, constraints);
-    final textColor = AppReaderPaper.foregroundFor(_readerBgColor);
-    return Listener(
-      key: const ValueKey<String>('remote-reader-gestures'),
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: _handleReaderPointerDown,
-      onPointerMove: _handleReaderPointerMove,
-      onPointerUp: _handleReaderPointerUp,
-      onPointerCancel: _handleReaderPointerCancel,
-      onPointerSignal: _handleReaderPointerSignal,
-      child: Scrollbar(
-        controller: _desktopScrollController,
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          key: _desktopScrollKey,
-          controller: _desktopScrollController,
-          padding: contentPadding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final chapter in _desktopChapters) ...[
-                Container(
-                  key: _desktopChapterKeys[chapter.index],
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          _chapterTitleAt(chapter.index),
-                          style: AppTextStyles.sectionTitle(
-                            context,
-                          ).copyWith(color: textColor),
-                        ),
-                      ),
-                      SizedBox(height: AppTheme.metrics.kSpace16),
-                      _buildChapterBody(
-                        context,
-                        chapter.content,
-                        fontSize: _readerFontSize,
-                        lineHeight: _readerLineHeight,
-                        textColor: textColor,
-                        annotations: _annotationController.forChapter(
-                          chapter.index,
-                        ),
-                        annotationController: _annotationController,
-                        chapterIndex: chapter.index,
-                        chapterId: _chapterIdAt(chapter.index),
-                        selectionNotifier: _desktopSelectionNotifiers
-                            .putIfAbsent(
-                              chapter.index,
-                              SelectionListenerNotifier.new,
-                            ),
-                        onSelectionChanged: _handleReaderSelectionChanged,
-                        onSelectionActiveChanged:
-                            _handleReaderSelectionActiveChanged,
-                      ),
-                    ],
-                  ),
-                ),
-                if (chapter.index != _desktopChapters.last.index)
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: AppTheme.metrics.kSpace32,
-                    ),
-                    child: Divider(color: textColor.withAlpha(40)),
-                  ),
-              ],
-              if (_loadingNextChapter)
-                Padding(
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
-                  child: Center(
-                    child: SizedBox(
-                      width: AppTheme.metrics.iconSize20,
-                      height: AppTheme.metrics.iconSize20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  ),
-                ),
-              if (_nextChapterFailed)
-                Padding(
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
-                  child: Column(
-                    children: [
-                      Text(
-                        '加载下一章失败: $_nextChapterError',
-                        textAlign: TextAlign.center,
-                        style: AppTextStyles.role(
-                          context,
-                          fontSize: appMetrics.fontSize12,
-                          color: AppSemantic.of(context).danger.color,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _retryNextChapter,
-                        child: const Text('重试'),
-                      ),
-                    ],
-                  ),
-                ),
-              if (!_loadingNextChapter &&
-                  !_nextChapterFailed &&
-                  _desktopChapters.isNotEmpty &&
-                  _desktopChapters.last.index == _chapters.length - 1)
-                Padding(
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
-                  child: Text(
-                    '已读完',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: appMetrics.fontSize12,
-                      color: textColor.withAlpha(120),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildPagedReader(BuildContext context, BoxConstraints constraints) {
-    if (_desktopLayout) {
-      return _buildDesktopContinuousReader(context, constraints);
-    }
     final contentPadding = _readerContentPadding(context, constraints);
+    if (constraints.hasBoundedWidth) {
+      // 点按分区要以手势层实际宽度为准（对话框居中时窄于整窗）
+      _readerGestureWidth = constraints.maxWidth;
+    }
     final width = constraints.maxWidth - contentPadding.horizontal;
     final height = constraints.maxHeight - contentPadding.vertical;
     final viewport = Size(width > 0 ? width : 0, height > 0 ? height : 0);
@@ -2333,7 +1871,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                         children: [
                           IconButton(
                             tooltip: '上一页',
-                            onPressed: () => _turnDesktopPage(-1),
+                            onPressed: () => _turnPage(-1),
                             icon: DrawIcon(StrokeIcons.chevronLeft),
                           ),
                           Expanded(
@@ -2341,7 +1879,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                               key: const ValueKey<String>('reader-progress'),
                               value: _chapters.isEmpty
                                   ? 0
-                                  : ((_selected + _desktopChapterFraction) /
+                                  : ((_selected + _mobilePageFraction()) /
                                             _chapters.length)
                                         .clamp(0.0, 1.0),
                               minHeight: scaleW(3),
@@ -2349,7 +1887,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           ),
                           SizedBox(width: AppTheme.metrics.kSpace12),
                           Text(
-                            '${(_desktopChapterFraction * 100).toStringAsFixed(0)}%',
+                            '${_pageIndex + 1}/${_pages.length}',
                             key: const ValueKey<String>(
                               'reader-page-indicator',
                             ),
@@ -2358,7 +1896,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           SizedBox(width: AppTheme.metrics.kSpace12),
                           IconButton(
                             tooltip: '下一页',
-                            onPressed: () => _turnDesktopPage(1),
+                            onPressed: () => _turnPage(1),
                             icon: DrawIcon(StrokeIcons.chevronRight),
                           ),
                         ],
@@ -2587,13 +2125,6 @@ String _readerSearchText(String html) {
   return _readerDecodeEntities(
     html.replaceAll(RegExp(r'<[^>]+>', dotAll: true), ''),
   );
-}
-
-String _readerVisibleText(String content) {
-  final trimmed = content.trim();
-  return _looksLikeReaderHtml(trimmed)
-      ? readerHtmlVisibleText(trimmed)
-      : trimmed;
 }
 
 String _readerMobileSource(String content) {

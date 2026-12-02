@@ -43,7 +43,7 @@ fn get_search_cancelled() -> &'static Arc<Mutex<bool>> {
 const MAX_MATCHES_PER_CHAPTER: usize = 200;
 
 /// 简单地去除所有HTML标签（用于搜索）
-fn strip_all_html_tags(html: &str) -> String {
+pub(crate) fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
 
@@ -94,10 +94,11 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
                 search_in_text(&clean_text, &keyword, chapter, &mut matches);
             }
         }
-        "txt" => {
-            // TXT: 从缓存中获取（已在parse时全部加载）
+        "txt" | "docx" | "pdf" => {
+            // 整本载入型格式：正文已随 parse 全部进入缓存
             println!(
-                "[Search] Searching in TXT, {} chapters",
+                "[Search] Searching in {}, {} chapters",
+                ext.to_uppercase(),
                 content.chapters.len()
             );
 
@@ -463,9 +464,9 @@ mod tests {
             "Invalid file extension"
         );
         // 不支持的扩展名（内容读取阶段就会失败）
-        let pdf = dir.join("假书.pdf");
-        write_text(&pdf, "%PDF-1.4");
-        assert!(search_in_novel(pdf.to_string_lossy().into_owned(), "词".to_string()).is_err());
+        let chm = dir.join("假书.chm");
+        write_text(&chm, "ITSF 伪装文件");
+        assert!(search_in_novel(chm.to_string_lossy().into_owned(), "词".to_string()).is_err());
     }
 
     #[test]

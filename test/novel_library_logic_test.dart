@@ -26,6 +26,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 /// 桩节点服务：远程书架取数走内存桩，节点列表/启用过滤保留真实实现。
 class _StubNodeSettingsService extends NodeSettingsService {
   List<Map<String, dynamic>> novelsPayload = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> foldersPayload = <Map<String, dynamic>>[];
   bool throwOnFetch = false;
 
   @override
@@ -37,7 +38,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovelFolders(
     NodeEndpoint node,
-  ) async => <Map<String, dynamic>>[];
+  ) async => foldersPayload;
 }
 
 // ── 数据构造辅助 ─────────────────────────────────────────────────────────────
@@ -52,6 +53,8 @@ NovelMetadata novel(
   List<String> tags = const [],
   int? customOrder,
   String? coverPath,
+  double progress = 0,
+  int? lastReadAt,
   NovelFormat format = NovelFormat.txt,
 }) {
   return NovelMetadata(
@@ -62,7 +65,8 @@ NovelMetadata novel(
     fileSize: BigInt.from(fileSize),
     modifiedAt: 0,
     addedAt: addedAt,
-    progress: 0,
+    progress: progress,
+    lastReadAt: lastReadAt,
     coverPath: coverPath,
     folderId: folderId,
     customOrder: customOrder,
@@ -85,6 +89,23 @@ NovelFolder dir(
     order: order,
     parentId: parentId,
   );
+}
+
+/// 节点侧文件夹行（list_novel_folders 的原始 payload 形状）
+Map<String, dynamic> folderRow(
+  String id, {
+  String? name,
+  String? parentId,
+  int order = 0,
+  int createdAt = 0,
+}) {
+  return <String, dynamic>{
+    'id': id,
+    'name': name ?? id,
+    'parent_id': parentId,
+    'order': order,
+    'created_at': createdAt,
+  };
 }
 
 Map<String, dynamic> payload(
@@ -143,10 +164,12 @@ void main() {
   /// 挂载一个测试节点并用桩 payload 刷新远程书架（不发真实 HTTP）。
   Future<void> mountNodeAndRefresh({
     List<Map<String, dynamic>> novels = const [],
+    List<Map<String, dynamic>> folders = const [],
     bool throwOnFetch = false,
   }) async {
     nodeService
       ..novelsPayload = novels
+      ..foldersPayload = folders
       ..throwOnFetch = throwOnFetch;
     nodeService.remoteNodes.add(
       const NodeEndpoint(
@@ -268,7 +291,7 @@ void main() {
             },
             {
               'id': 'r2',
-              'format': 'pdf', // 未知格式 → txt
+              'format': 'chm', // 节点回传了本地不认的格式 → 兜底 txt
               'file_size': 'abc', // BigInt 解析失败 → 0
               'progress': '50%', // 非 num → 0
               'custom_order': '5', // 非 int → null
@@ -276,11 +299,16 @@ void main() {
               'folder_id': '', // 空串 → null 归根
               'cover_path': '/node/r2.png', // 无 base64 时回退 cover_path
             },
+            {
+              'id': 'r3',
+              'format': 'DOCX', // 新增格式必须映射对，否则卡片徽标和阅读分支都会错
+              'file_path': '/node/r3.docx',
+            },
             {'id': ''}, // 空 id → 跳过
           ],
         );
 
-        expect(vm.remoteNovels.length, 2);
+        expect(vm.remoteNovels.length, 3);
         final full = vm.remoteNovels.firstWhere(
           (n) => n.id == 'remote:node-a:r1',
         );
@@ -316,6 +344,12 @@ void main() {
         expect(minimal.coverPath, contains('novel_id=r2'));
         expect(minimal.lastReadAt, isNull);
         expect(minimal.tags, isEmpty);
+
+        // docx/pdf 是本轮新增格式：大写也一样映射，别退回 txt
+        expect(
+          vm.remoteNovels.firstWhere((n) => n.id == 'remote:node-a:r3').format,
+          NovelFormat.docx,
+        );
       },
     );
 
@@ -804,6 +838,54 @@ void main() {
       await vm.debugWaitCoverCheck();
       expect(vm.getFolderCovers('f1'), [okCover2]);
     });
+
+    test('父夹里全是子夹时按整棵子树计数并取封面，不再显示 0 本', () {
+      vm.folders.assignAll([
+        dir('root'),
+        dir('mid', parentId: 'root'),
+        dir('leaf', parentId: 'mid'),
+        dir('other'),
+      ]);
+      vm.novels.assignAll([
+        novel('in-leaf', folderId: 'leaf', coverPath: okCover),
+        novel('in-mid', folderId: 'mid', coverPath: okCover2),
+        novel('in-other', folderId: 'other'),
+      ]);
+      expect(vm.getFolderNovelCount('root'), 2);
+      expect(vm.getFolderNovelCount('mid'), 2);
+      expect(vm.getFolderNovelCount('leaf'), 1);
+      expect(vm.getFolderNovelCount('other'), 1);
+      // 封面同样向下取，父夹的六宫格不再空着
+      expect(vm.getFolderCovers('root'), containsAll(<String>[okCover, okCover2]));
+
+      // 目录树变了要重算：把 mid 从 root 下摘走，root 只剩 leaf 那条链
+      vm.folders.assignAll([
+        dir('root'),
+        dir('mid'),
+        dir('leaf', parentId: 'mid'),
+        dir('other'),
+      ]);
+      expect(vm.getFolderNovelCount('root'), 0);
+      expect(vm.getFolderNovelCount('mid'), 2);
+    });
+
+    test('远程嵌套目录的父夹也按子树计数', () async {
+      await mountNodeAndRefresh(
+        folders: [
+          folderRow('top', name: '顶层'),
+          folderRow('mid', name: '中层', parentId: 'top'),
+          folderRow('leaf', name: '底层', parentId: 'mid'),
+        ],
+        novels: [
+          payload('n1', folderId: 'leaf'),
+          payload('n2', folderId: 'mid'),
+          payload('n3', folderId: 'leaf'),
+        ],
+      );
+      expect(vm.getFolderNovelCount('remote-folder:node-a:leaf'), 2);
+      expect(vm.getFolderNovelCount('remote-folder:node-a:mid'), 3);
+      expect(vm.getFolderNovelCount('remote-folder:node-a:top'), 3);
+    });
   });
 
   group('书库名称模糊搜索', () {
@@ -876,6 +958,111 @@ void main() {
       expect(vm.searchQuery.value, isEmpty);
       expect(vm.isLibrarySearchActive.value, isFalse);
       expect(vm.selectedLibrarySearchId.value, isNull);
+    });
+  });
+
+  group('书库全文搜索模式', () {
+    setUp(() {
+      vm.novels.assignAll([
+        novel('a', title: '星海'),
+        novel('b', title: '银河'),
+      ]);
+    });
+
+    test('切到全文后按内容结果展示，输入新关键词保留模式但清空旧结果', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('银河');
+      vm.setLibrarySearchContentMode(true);
+      expect(vm.searchByContent.value, isTrue);
+      expect(vm.librarySearchResults, isEmpty);
+
+      vm.contentSearchResults.assignAll([novel('b', title: '银河')]);
+      expect(vm.librarySearchResults.map((n) => n.id), ['b']);
+
+      vm.setLibrarySearchQuery('星海');
+      expect(vm.searchByContent.value, isTrue, reason: '输入不应踢回书名模式');
+      expect(vm.contentSearchResults, isEmpty, reason: '旧扫描结果必须失效');
+      expect(vm.librarySearchResults, isEmpty);
+    });
+
+    test('切回书名模式立即按标题过滤并清空全文结果', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('星海');
+      vm.setLibrarySearchContentMode(true);
+      vm.contentSearchResults.assignAll([novel('b', title: '银河')]);
+      expect(vm.librarySearchResults.map((n) => n.id), ['b']);
+
+      vm.setLibrarySearchContentMode(false);
+      expect(vm.searchByContent.value, isFalse);
+      expect(vm.contentSearchResults, isEmpty);
+      expect(vm.librarySearchResults.map((n) => n.id), ['a']);
+    });
+
+    test('关闭搜索会退出全文模式', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchContentMode(true);
+      vm.closeLibrarySearch();
+      expect(vm.searchByContent.value, isFalse);
+    });
+  });
+
+  // ── 阅读历史 ───────────────────────────────────────────────────────────────
+
+  group('阅读历史', () {
+    test('只收录有最后阅读时间的书，本机+远程合并并按时间降序', () async {
+      await mountNodeAndRefresh(
+        novels: [
+          {
+            'id': 'r1',
+            'title': '远程旧书',
+            'last_read_at': '100',
+            'progress': 0.2,
+          },
+          {
+            'id': 'r2',
+            'title': '远程新书',
+            'last_read_at': '900',
+            'progress': 0.6,
+          },
+        ],
+      );
+      vm.novels.assignAll([
+        novel('l1', title: '没读过', progress: 0.4),
+        novel('l2', title: '本机中间', lastReadAt: 500, progress: 0.3),
+      ]);
+
+      final history = vm.readingHistory;
+      expect(history.map((n) => n.title).toList(), [
+        '远程新书',
+        '本机中间',
+        '远程旧书',
+      ]);
+      expect(history.every((n) => n.lastReadAt != null), isTrue);
+    });
+
+    test('数量上限裁剪到 readingHistoryLimit', () {
+      vm.novels.assignAll([
+        for (var i = 0; i < NovelLibraryViewModel.readingHistoryLimit + 5; i++)
+          novel('h$i', lastReadAt: 1000 + i),
+      ]);
+      expect(
+        vm.readingHistory.length,
+        NovelLibraryViewModel.readingHistoryLimit,
+      );
+      // 最新的排最前
+      expect(vm.readingHistory.first.id, 'h54');
+    });
+
+    test('兼容旧节点 RFC 文本时间戳（" UTC" 后缀）并归一为 epoch 秒', () async {
+      await mountNodeAndRefresh(
+        novels: [
+          {'id': 'legacy-ts', 'last_read_at': '2026-11-20 10:30:00 UTC'},
+        ],
+      );
+      final expected =
+          DateTime.utc(2026, 11, 20, 10, 30).millisecondsSinceEpoch ~/ 1000;
+      expect(vm.remoteNovels.single.lastReadAt, expected);
+      expect(vm.readingHistory.single.id, vm.remoteNovels.single.id);
     });
   });
 

@@ -22,10 +22,15 @@ pub struct NovelMetadata {
     pub notes: Option<String>,
 }
 
+/// 书籍格式（与 novel_reader::types::NovelFormat 一一对应）
+///
+/// 新格式只能追加在末尾：FRB 枚举按下标编解码，插中间会让旧数据错位。
 #[derive(Debug, Clone)]
 pub enum NovelFormat {
     Txt,
     Epub,
+    Docx,
+    Pdf,
 }
 
 #[derive(Debug, Clone)]
@@ -77,6 +82,8 @@ fn convert_metadata(meta: novel_reader::types::NovelMetadata) -> NovelMetadata {
         format: match meta.format {
             novel_reader::types::NovelFormat::Txt => NovelFormat::Txt,
             novel_reader::types::NovelFormat::Epub => NovelFormat::Epub,
+            novel_reader::types::NovelFormat::Docx => NovelFormat::Docx,
+            novel_reader::types::NovelFormat::Pdf => NovelFormat::Pdf,
         },
         file_size: meta.file_size,
         modified_at: meta.modified_at.timestamp(),
