@@ -129,7 +129,11 @@ class LedgerViewModel extends BaseViewModel {
 
   Future<bool> deleteTx(int id) async {
     try {
-      await _service.deleteTransaction(id);
+      final deleted = await _service.deleteTransaction(id);
+      if (!deleted) {
+        setError('删除失败：流水不存在或已被删除');
+        return false;
+      }
       await reload();
       return true;
     } catch (e) {

@@ -123,27 +123,31 @@ class AppLogViewModel extends GetxController {
           }
         });
       }
-    } catch (_) {}
+    } catch (e) {
+      // 轮询失败也要显式暴露，不能静默保留旧日志让人以为监控正常。
+      logger.error('轮询应用日志失败: $e');
+      errorMessage.value = '加载数据失败: $e';
+    }
   }
 
   Future<List<String>> _loadRustLogs() async {
-    try {
-      final logDir = await getLogDir();
-      if (logDir == null || logDir.isEmpty) return [];
-
-      final date = DateTime.now();
-      final dateStr =
-          '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-      final filePath = '$logDir/slime_works_$dateStr.log';
-
-      final file = File(filePath);
-      if (!await file.exists()) return [];
-
-      final content = await file.readAsString();
-      return content.split('\n').where((line) => line.trim().isNotEmpty).toList();
-    } catch (_) {
-      return [];
+    final logDir = await getLogDir();
+    if (logDir == null || logDir.isEmpty) {
+      // 目录不可用属于读取失败，不能伪装成「今天没有日志」。
+      throw StateError('日志目录不可用');
     }
+
+    final date = DateTime.now();
+    final dateStr =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final filePath = '$logDir/slime_works_$dateStr.log';
+
+    final file = File(filePath);
+    // 当天日志文件还没生成 = 真实查询成功且结果为空，可以正常返回空列表。
+    if (!await file.exists()) return [];
+
+    final content = await file.readAsString();
+    return content.split('\n').where((line) => line.trim().isNotEmpty).toList();
   }
 
   AppLogEntry _parseLine(String line, {required String source}) {
