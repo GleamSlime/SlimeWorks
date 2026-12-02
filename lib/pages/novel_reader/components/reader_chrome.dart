@@ -17,6 +17,7 @@ class ReaderTopBar extends StatelessWidget {
     super.key,
     this.backgroundColor,
     this.title,
+    this.onTitlePressed,
     this.onBackPressed,
     this.onBookmarkPressed,
     this.isBookmarked = false,
@@ -25,6 +26,7 @@ class ReaderTopBar extends StatelessWidget {
 
   final Color? backgroundColor;
   final String? title;
+  final VoidCallback? onTitlePressed;
   final VoidCallback? onBackPressed;
   final VoidCallback? onBookmarkPressed;
   final bool isBookmarked;
@@ -58,15 +60,19 @@ class ReaderTopBar extends StatelessWidget {
                   const Spacer()
                 else
                   Expanded(
-                    child: Text(
-                      title!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: semantic.textPrimary,
-                        fontSize: metrics.fontSize16,
-                        fontWeight: FontWeight.w500,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onTitlePressed,
+                      child: Text(
+                        title!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: semantic.textPrimary,
+                          fontSize: metrics.fontSize16,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),

@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
@@ -366,6 +367,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     }
   }
 
+  /// 移动端点标题切换侧边栏；桌面端阅读器已经隐藏外壳侧栏，不响应。
+  void _toggleSidebarFromTitle() {
+    if (!Get.isRegistered<SidebarController>()) return;
+    _isImmersive.value = false;
+    Get.find<SidebarController>().toggleSidebar();
+  }
+
   /// 退出阅读器：优先用所在 Navigator 出栈。
   ///
   /// 阅读器既可能由 GoRoute 打开，也可能被搜索页等手动 push 到根 Navigator 上；
@@ -543,8 +551,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                       ?.isFavorite ??
                                   false;
                               return ReaderTopBar(
+                                title: novel.title,
                                 backgroundColor: _readerBgColor,
                                 isBookmarked: isFavorite,
+                                onTitlePressed: _toggleSidebarFromTitle,
                                 onBackPressed: () => _leaveReader(context),
                                 onBookmarkPressed: () =>
                                     libraryVm.toggleFavorite(novel.id),
