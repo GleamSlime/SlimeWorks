@@ -112,16 +112,23 @@ jobs:
           fi
           exit $status
 
-  # ===== test-rust：Rust 单元测试，暂只观测不拦门 =====
+  # ===== test-rust：Rust 单元测试，只拦发布、不拦各平台打包 =====
   # whisper-rs-sys 的 build script 用 bindgen，必须能拿到 libclang；cargokit 只在
-  # Windows 桌面构建时注入 LIBCLANG_PATH，所以裸跑 cargo test 要自己解析并导出。
-  # 路径不能写死（runner 上 Xcode 目录带版本号），从 xcode-select -p 现取。
-  # 这套用例仍未拿到 CI 跑通的实证，所以先不放进 needs 链里，
-  # 免得一条没验证过的测试线把全平台出包堵死。连续绿了再改成拦门。
+  # Windows 桌面构建时注入 LIBCLANG_PATH，所以裸跑 cargo test 要自己装好 clang。
+  # 跑在 ubuntu（与 build-headless-linux 同源依赖）而不是 macOS：macOS runner
+  # 单价是 ubuntu 的 10 倍，而这条测试只是代码门禁，和平台打包无关。
+  # 它只进 release 的 needs：Rust 测试失败会阻止发布，但不会拖慢/堵住打包链路
+  # （测试 ~2-4 分钟结束，远早于 25 分钟的打包）。
   test-rust:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake clang libclang-dev pkg-config perl
 
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
@@ -135,27 +142,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
-
-      - name: 定位 libclang（bindgen 依赖）
-        run: |
-          CANDIDATES=()
-          if DEV_DIR=$(xcode-select -p 2>/dev/null); then
-            CANDIDATES+=("$DEV_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib")
-          fi
-          CANDIDATES+=("/Library/Developer/CommandLineTools/usr/lib")
-          FOUND=""
-          for d in "${CANDIDATES[@]}"; do
-            if ls "$d"/libclang*.dylib >/dev/null 2>&1; then FOUND="$d"; break; fi
-          done
-          if [ -z "$FOUND" ]; then
-            echo "❌ 未找到 libclang.dylib"
-            ls -d /Applications/Xcode*.app 2>/dev/null || echo "(无 Xcode.app)"
-            exit 1
-          fi
-          echo "LIBCLANG_PATH=$FOUND" >> "$GITHUB_ENV"
-          echo "✅ LIBCLANG_PATH=$FOUND"
+          key: ${{ runner.os }}-cargo-test-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-test-
 
       - name: cargo test --workspace
         working-directory: rust
@@ -1424,7 +1412,7 @@ jobs:
   # 而 AGP 9.3 的 lint 需 JDK 21、desktop_drop 等老插件挂 kotlin-android 与内置 Kotlin 冲突，
   # 迁移完成前先停掉；恢复时从 git 历史找回 build-android / publish-pgyer 两个 job。
   release:
-    needs: [detect-version, test, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
+    needs: [detect-version, test, test-rust, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1441,6 +1429,30 @@ jobs:
 
       - name: 列出产物
         run: find dist/ -type f | head -20
+
+      # GitHub Release 一旦发布，客户端 `/releases/latest` 就会把它当成新版本；
+      # 而本 job 的 needs 只覆盖部分子流程（如 build-ios 失败不阻塞桌面发布），
+      # 下载产物又是 best-effort。必须在创建 Release 前硬校验一遍需要随 Release
+      # 分发的包，缺任何一项直接失败，避免「打包没成功却冒出」的幽灵更新。
+      - name: 校验发布资产齐全
+        run: |
+          missing=0
+          require_file() {
+            if [ -z "$(find dist -type f -name "$1" -print -quit)" ]; then
+              echo "::error::缺少发布资产：$2（匹配 name=$1）"
+              missing=1
+            fi
+          }
+          require_file '*.dmg' 'macOS DMG'
+          require_file '*windows*.exe' 'Windows 安装包'
+          require_file 'slime_node-*-macos-arm64.tar.gz' '无头节点 macOS 包'
+          require_file 'slime_node-*-linux-x86_64.tar.gz' '无头节点 Linux 包'
+          require_file 'slime_node-*-windows-x86_64.zip' '无头节点 Windows 包'
+          if [ ! -s dist/sparkle_ed_signature.txt ]; then
+            echo "::error::缺少发布资产：Sparkle EdDSA 签名（dist/sparkle_ed_signature.txt 为空或不存在）"
+            missing=1
+          fi
+          exit "$missing"
 
       - name: 获取 DMG 文件信息
         id: dmg-info

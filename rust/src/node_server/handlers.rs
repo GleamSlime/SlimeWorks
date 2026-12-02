@@ -2979,14 +2979,15 @@ mod dispatch_action_tests {
     // ── list_directories：纯文件系统分支（不查库） ─────────────────────────
 
     #[test]
-    fn list_directories_nonexistent_path_returns_empty_array() {
-        // 不存在的路径短路返回空数组（Ok 包装而非 Err）
-        let result = call(
+    fn list_directories_nonexistent_path_returns_error() {
+        // 5a76787 起不再静默返回空数组：路径不存在必须报错，否则前端会把
+        // 「路径写错 / 盘没挂上」当成「空文件夹」继续在错误目录里操作。
+        let err = call(
             "list_directories",
             json!({"path": "/definitely/not/exist/slime_works_test"}),
         )
-        .expect("不存在路径应返回 Ok 空数组");
-        assert_eq!(result, json!([]));
+        .expect_err("不存在路径应返回错误");
+        assert!(err.contains("目录不存在"), "实际: {}", err);
     }
 
     #[test]
