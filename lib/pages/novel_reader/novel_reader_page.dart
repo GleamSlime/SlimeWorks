@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
+import 'package:slime_works/components/window/desktop_layout.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
@@ -89,6 +91,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   @override
   void dispose() {
     _immersiveTimer?.cancel();
+    _closeSidebarOnExit();
     _exitReaderImmersiveShell();
     _isImmersive.close();
     annotationController.onClose();
@@ -370,8 +373,48 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   /// 移动端点标题切换侧边栏；桌面端阅读器已经隐藏外壳侧栏，不响应。
   void _toggleSidebarFromTitle() {
     if (!Get.isRegistered<SidebarController>()) return;
+    final sidebar = Get.find<SidebarController>();
     _isImmersive.value = false;
-    Get.find<SidebarController>().toggleSidebar();
+    // `/novel-reader` 是「默认隐藏侧栏」的页面，路由会先把 isHidden 置位；
+    // 此时只翻 isExpanded 栏宽仍然是 0，看上去就是点了没反应。
+    sidebar.initMobileMode();
+    if (sidebar.isHidden.value) {
+      sidebar.cycleVisibility();
+    } else {
+      sidebar.toggleSidebar();
+    }
+    _logger.info('[阅读器] 标题切换侧边栏: expanded=${sidebar.isExpanded.value}');
+  }
+
+  /// 阅读页自己的移动端侧栏浮层。
+  ///
+  /// `/novel-reader` 是顶层路由，外壳的 `DesktopLayout` 不在树上，光改
+  /// `SidebarController` 没有任何组件会响应。这里在阅读页再挂一层同样的
+  /// 浮动侧栏，展开状态仍由全局同一个控制器驱动，两边才是真正联动的。
+  /// 收起时整层禁用手势：否则它自带的左缘拖拽条会抢走「左缘右滑返回书库」。
+  Widget _buildMobileSidebarOverlay() {
+    if (!Get.isRegistered<SidebarController>()) {
+      return const SizedBox.shrink();
+    }
+    final sidebar = Get.find<SidebarController>();
+    return Obx(() {
+      return IgnorePointer(
+        ignoring: !sidebar.isExpanded.value,
+        child: CollapsibleSidebar(
+          groups: DesktopLayout.getDefaultSidebarGroups(
+            remoteMode: getIt<NodeSettingsService>().isRemoteMode,
+          ),
+        ),
+      );
+    });
+  }
+
+  /// 离开阅读页时收起侧栏：阅读页的浮层随页面销毁，展开态要是留着，
+  /// 回到书库会看到侧栏自己弹出来。
+  void _closeSidebarOnExit() {
+    if (!Get.isRegistered<SidebarController>()) return;
+    final sidebar = Get.find<SidebarController>();
+    if (sidebar.isExpanded.value) sidebar.closeSidebar();
   }
 
   /// 退出阅读器：优先用所在 Navigator 出栈。
@@ -406,7 +449,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       });
     }
 
-    return ReaderPaperTheme(
+    final reader = ReaderPaperTheme(
       paperColor: _readerBgColor,
       child: Builder(
         builder: (context) => Focus(
@@ -416,6 +459,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           child: _buildContent(context, isNarrow),
         ),
       ),
+    );
+    if (!isNarrow) return reader;
+    // 移动端阅读页是顶层路由，外壳侧栏不在树上：标题点按后要能看到侧栏，
+    // 就在页面最外层补一层浮动侧栏，盖在阅读器自己的 Scaffold 之上。
+    return Stack(
+      fit: StackFit.expand,
+      children: [reader, _buildMobileSidebarOverlay()],
     );
   }
 
@@ -511,11 +561,22 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     ),
                   ),
 
-                  // ── 右上角边缘返回：向左轻扫退出阅读 ─────────────────────
+                  // ── 左右边缘返回：左缘右滑 / 右缘左滑退出阅读 ───────────────
                   Positioned(
+                    left: 0,
                     top: 0,
+                    bottom: 0,
+                    child: ReaderEdgeBackGesture(
+                      fromLeft: true,
+                      onBack: () => _leaveReader(context),
+                    ),
+                  ),
+                  Positioned(
                     right: 0,
-                    child: ReaderTopRightBackGesture(
+                    top: 0,
+                    bottom: 0,
+                    child: ReaderEdgeBackGesture(
+                      fromLeft: false,
                       onBack: () => _leaveReader(context),
                     ),
                   ),
@@ -738,9 +799,20 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     ),
                   ),
                   Positioned(
+                    left: 0,
                     top: 0,
+                    bottom: 0,
+                    child: ReaderEdgeBackGesture(
+                      fromLeft: true,
+                      onBack: () => _leaveReader(context),
+                    ),
+                  ),
+                  Positioned(
                     right: 0,
-                    child: ReaderTopRightBackGesture(
+                    top: 0,
+                    bottom: 0,
+                    child: ReaderEdgeBackGesture(
+                      fromLeft: false,
                       onBack: () => _leaveReader(context),
                     ),
                   ),

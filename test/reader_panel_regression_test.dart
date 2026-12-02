@@ -368,7 +368,7 @@ void main() {
     expect(key.currentState!.isOpen, isFalse);
   });
 
-  testWidgets('右上角边缘左滑触发返回', (tester) async {
+  testWidgets('左右边缘滑动都能触发返回', (tester) async {
     var backs = 0;
     await tester.pumpWidget(
       ScreenUtilInit(
@@ -378,9 +378,22 @@ void main() {
             body: Stack(
               children: [
                 Positioned(
+                  left: 0,
                   top: 0,
+                  bottom: 0,
+                  child: ReaderEdgeBackGesture(
+                    fromLeft: true,
+                    onBack: () => backs++,
+                  ),
+                ),
+                Positioned(
                   right: 0,
-                  child: ReaderTopRightBackGesture(onBack: () => backs++),
+                  top: 0,
+                  bottom: 0,
+                  child: ReaderEdgeBackGesture(
+                    fromLeft: false,
+                    onBack: () => backs++,
+                  ),
                 ),
               ],
             ),
@@ -388,11 +401,32 @@ void main() {
         ),
       ),
     );
-    await tester.drag(
-      find.byType(ReaderTopRightBackGesture),
-      const Offset(-100, 0),
-    );
+    await tester.dragFrom(const Offset(4, 300), const Offset(100, 0));
     await tester.pumpAndSettle();
     expect(backs, 1);
+    // 右缘位置按真实画布宽算：测试默认窗口不是设计稿的 390 宽
+    final width = tester.getSize(find.byType(Scaffold)).width;
+    await tester.dragFrom(Offset(width - 4, 300), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(backs, 2);
+  });
+
+  testWidgets('标题整块热区都能触发点击', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderTopBar(title: '测试书名', onTitlePressed: () => taps++),
+          ),
+        ),
+      ),
+    );
+    final rect = tester.getRect(find.byType(ReaderTopBar));
+    // 点标题文字上方的留白区域，验证热区铺满了 AppBar 高度
+    await tester.tapAt(Offset(rect.center.dx, rect.top + 4));
+    await tester.pumpAndSettle();
+    expect(taps, 1);
   });
 }
