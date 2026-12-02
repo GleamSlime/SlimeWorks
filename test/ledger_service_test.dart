@@ -923,13 +923,16 @@ void main() {
   // ══════════════════════════════════════════════════════════════════════════
 
   group('ensureInitialized', () {
+    // Rust 已就绪的分支现在也会拉规则：预热口令 + 按需启动调度器。
+    // 下面几条只关心 ready/幂等/节点切换，规则给空列表即可。
     test('Rust 侧已就绪时只置位 ready，不再建库', () async {
       mock.stubBool('ledgerIsReady', true);
+      mock.stubString('ledgerListRules', '[]');
       await service.ensureInitialized();
       expect(service.ready.value, isTrue);
       expect(service.isInitialized, isTrue);
       expect(mock.callsOf('ledgerInit'), isEmpty);
-      expect(mock.callsOf('ledgerListRules'), isEmpty);
+      expect(mock.callCount('ledgerListRules'), 1);
     });
 
     test('未就绪时按 support 目录推导 dbPath 并建库', () async {
@@ -1039,6 +1042,7 @@ void main() {
 
     test('setAutoOpenScheduler 落盘后可被下一次初始化读回', () async {
       mock.stubBool('ledgerIsReady', true);
+      mock.stubString('ledgerListRules', '[]');
       await service.ensureInitialized();
       await service.setAutoOpenScheduler(false);
       final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -1050,6 +1054,7 @@ void main() {
 
     test('ensureInitialized 幂等：第二次不再发任何 FFI', () async {
       mock.stubBool('ledgerIsReady', true);
+      mock.stubString('ledgerListRules', '[]');
       await service.ensureInitialized();
       final int before = mock.calls.length;
       await service.ensureInitialized();
@@ -1124,6 +1129,7 @@ void main() {
 
     test('setSelectedNodeId 切回本地并落盘', () async {
       mock.stubBool('ledgerIsReady', true);
+      mock.stubString('ledgerListRules', '[]');
       await service.ensureInitialized();
       await service.setSelectedNodeId('node-a');
       expect(service.isLocal, isFalse);
