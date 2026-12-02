@@ -1088,8 +1088,10 @@ class _CollectionLibraryScreenState
       final items = allItems.length <= maxCount
           ? allItems
           : allItems.sublist(0, maxCount);
+      // 只给本次真正显示的条目建索引：全量数万条建 Map 每帧都在白做，
+      // 而拖拽源/目标必然都在可见集合内（items 是 allItems 的前缀）。
       final itemIndexById = <String, int>{
-        for (var i = 0; i < allItems.length; i++) allItems[i].id: i,
+        for (var i = 0; i < items.length; i++) items[i].id: i,
       };
 
       if (items.isEmpty) {
@@ -1120,7 +1122,7 @@ class _CollectionLibraryScreenState
             item,
             isSelected,
             isSelecting,
-            allItems,
+            items,
             itemIndexById,
           );
         }, childCount: items.length),
@@ -1176,7 +1178,7 @@ class _CollectionLibraryScreenState
     LibraryItem item,
     bool isSelected,
     bool isSelecting,
-    List<LibraryItem> allItems,
+    List<LibraryItem> visibleItems,
     Map<String, int> itemIndexById,
   ) {
     _perfMonitor.onItemBuild();
@@ -1189,7 +1191,7 @@ class _CollectionLibraryScreenState
         item,
         isSelected,
         isSelecting,
-        allItems,
+        visibleItems,
         itemIndexById,
       ),
     );
@@ -1201,7 +1203,7 @@ class _CollectionLibraryScreenState
     LibraryItem item,
     bool isSelected,
     bool isSelecting,
-    List<LibraryItem> allItems,
+    List<LibraryItem> visibleItems,
     Map<String, int> itemIndexById,
   ) {
     Widget buildCard({bool isBookHover = false, bool isReorderTarget = false}) {
@@ -1242,7 +1244,7 @@ class _CollectionLibraryScreenState
         if (movedId == item.id) return false;
         final movedIndex = itemIndexById[movedId];
         if (movedIndex == null) return false;
-        final draggedItem = allItems[movedIndex];
+        final draggedItem = visibleItems[movedIndex];
         // 书拖入文件夹：不显示 ghost，只显示文件夹高亮
         if (draggedItem is LibraryBookItem && item is LibraryFolderItem) {
           return true;
@@ -1255,7 +1257,7 @@ class _CollectionLibraryScreenState
         final movedId = details.data;
         final movedIndex = itemIndexById[movedId];
         if (movedIndex == null) return;
-        final draggedItem = allItems[movedIndex];
+        final draggedItem = visibleItems[movedIndex];
         if (draggedItem is LibraryBookItem && item is LibraryFolderItem) {
           viewModel.moveNovelToFolder(draggedItem.metadata.id, item.folder.id);
         } else {
@@ -1273,11 +1275,11 @@ class _CollectionLibraryScreenState
             candidateId != null &&
             item is LibraryFolderItem &&
             candidateIndex != null &&
-            allItems[candidateIndex] is LibraryBookItem;
+            visibleItems[candidateIndex] is LibraryBookItem;
         // 同类型排序时用边框高亮目标，ghost 在被拖拽项原位
         final movedId = candidateData.isNotEmpty ? candidateData.first : null;
         final movedIndex = movedId == null ? null : itemIndexById[movedId];
-        final movedItem = movedIndex == null ? null : allItems[movedIndex];
+        final movedItem = movedIndex == null ? null : visibleItems[movedIndex];
         final isReorderTarget =
             movedItem != null && movedItem.runtimeType == item.runtimeType;
         final child = buildCard(
