@@ -332,7 +332,9 @@ class NovelLibraryViewModel extends BaseViewModel {
     ]) {
       known.add(folder.id);
       final parentId = folder.parentId;
-      if (parentId == null || parentId.isEmpty || parentId == folder.id) continue;
+      if (parentId == null || parentId.isEmpty || parentId == folder.id) {
+        continue;
+      }
       (children[parentId] ??= <String>[]).add(folder.id);
     }
     final result = <String, List<String>>{};
@@ -563,7 +565,6 @@ class NovelLibraryViewModel extends BaseViewModel {
 
     final list = map.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    _logger.log('[RemoteDebug] 构建远程目录卡片数: ${list.length}', name: '书库');
     return list;
   }
 
@@ -675,6 +676,40 @@ class NovelLibraryViewModel extends BaseViewModel {
       .map((item) => item.metadata)
       .toList(growable: false);
 
+  /// 按书名搜索（不写入任何 Rx 搜索状态）。
+  ///
+  /// 独立搜索页用它实时出结果，避免把 [searchQuery] 写进主列表的过滤条件——
+  /// 搜索页盖在列表上时，下层网格不应跟着每次键入重建。
+  List<NovelMetadata> searchNovelsByTitle(String value) {
+    final query = value.trim().toLowerCase();
+    if (query.isEmpty) return const <NovelMetadata>[];
+    final merged = <NovelMetadata>[...novels, ...remoteNovels];
+    return merged.where((n) => n.title.toLowerCase().contains(query)).toList()
+      ..sort((a, b) {
+        final at = a.title.toLowerCase();
+        final bt = b.title.toLowerCase();
+        int rank(String title) {
+          if (title == query) return 0;
+          if (title.startsWith(query)) return 1;
+          return 2;
+        }
+
+        final byRank = rank(at).compareTo(rank(bt));
+        return byRank != 0 ? byRank : at.compareTo(bt);
+      });
+  }
+
+  /// 把关键词写入搜索历史（搜索页提交/打开结果时调用）。
+  void recordLibrarySearchHistory(String value) {
+    final query = value.trim();
+    if (query.isEmpty) return;
+    librarySearchHistory.remove(query);
+    librarySearchHistory.insert(0, query);
+    if (librarySearchHistory.length > 20) {
+      librarySearchHistory.removeRange(20, librarySearchHistory.length);
+    }
+  }
+
   int get selectedLibrarySearchIndex {
     final id = selectedLibrarySearchId.value;
     if (id == null) return -1;
@@ -710,11 +745,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     selectedLibrarySearchId.value = id;
     final query = searchQuery.value.trim();
     if (query.isNotEmpty) {
-      librarySearchHistory.remove(query);
-      librarySearchHistory.insert(0, query);
-      if (librarySearchHistory.length > 20) {
-        librarySearchHistory.removeRange(20, librarySearchHistory.length);
-      }
+      recordLibrarySearchHistory(query);
     }
   }
 
@@ -861,9 +892,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     final recent = <NovelMetadata>[
       ...novels.where((n) => n.lastReadAt != null),
       ...remoteNovels.where((n) => n.lastReadAt != null),
-    ]..sort(
-      (a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()),
-    );
+    ]..sort((a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()));
     if (recent.length <= readingHistoryLimit) return recent;
     return recent.sublist(0, readingHistoryLimit);
   }
