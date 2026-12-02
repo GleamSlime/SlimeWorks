@@ -258,6 +258,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       },
       onSearchCompleted: (keyword, _) =>
           unawaited(controller.completeReaderSearch(keyword)),
+      onClose: () => _readerPanelKey.currentState?.close(),
     ),
   };
 
@@ -502,6 +503,15 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     ),
                   ),
 
+                  // ── 右上角边缘返回：向左轻扫退出阅读 ─────────────────────
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: ReaderTopRightBackGesture(
+                      onBack: () => _leaveReader(context),
+                    ),
+                  ),
+
                   // ── 顶部 AppBar 覆盖层（沉浸时上滑隐藏）─────────────────────
                   Positioned(
                     top: 0,
@@ -715,6 +725,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                           }),
                         ),
                       ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: ReaderTopRightBackGesture(
+                      onBack: () => _leaveReader(context),
                     ),
                   ),
                   ReaderImmersiveOverlay(

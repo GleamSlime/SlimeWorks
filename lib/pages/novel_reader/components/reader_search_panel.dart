@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
@@ -30,6 +32,7 @@ class ReaderSearchPanel extends StatefulWidget {
     required this.onSelected,
     this.initialQuery = '',
     this.onSearchCompleted,
+    this.onClose,
   });
 
   final Future<List<ReaderSearchResult>> Function(String keyword) onSearch;
@@ -39,6 +42,7 @@ class ReaderSearchPanel extends StatefulWidget {
   final String initialQuery;
   final void Function(String keyword, List<ReaderSearchResult> results)?
   onSearchCompleted;
+  final VoidCallback? onClose;
 
   @override
   State<ReaderSearchPanel> createState() => _ReaderSearchPanelState();
@@ -128,12 +132,24 @@ class _ReaderSearchPanelState extends State<ReaderSearchPanel> {
                 scaleW(16),
                 scaleW(8),
               ),
-              child: Text(
-                '在本书中搜索',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '在本书中搜索',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (widget.onClose != null)
+                    IconButton(
+                      tooltip: '关闭搜索',
+                      onPressed: widget.onClose,
+                      icon: DrawIcon(StrokeIcons.close),
+                    ),
+                ],
               ),
             ),
             Padding(
