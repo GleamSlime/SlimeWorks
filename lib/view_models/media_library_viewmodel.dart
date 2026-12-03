@@ -277,6 +277,9 @@ class MediaLibraryViewModel extends BaseViewModel {
   /// 资源标签加载代数：切集合后旧请求返回直接丢弃。
   int _itemTagsGeneration = 0;
 
+  /// 不支持标签 action 的节点（旧版节点）：本会话不再重复探测
+  final Set<String> _itemTagsUnsupportedNodes = <String>{};
+
   /// 是否仅显示收藏集合（仅在浏览层生效）。
   final showFavoritesOnly = false.obs;
 

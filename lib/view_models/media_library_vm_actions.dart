@@ -279,9 +279,12 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
       if (isRemoteCollection(collectionId)) {
         final nodeId = getRemoteNodeId(collectionId);
         if (nodeId == null) return;
+        if (_itemTagsUnsupportedNodes.contains(nodeId)) return;
         final response = await nodeSettingsService.callNodeAction(
           nodeId: nodeId,
           action: 'get_media_item_tags',
+          // 标签是可选增强：旧节点没有这个 action，失败不能影响节点在线状态
+          silent: true,
         );
         final raw = response['data']?['entries'] ?? response['entries'];
         entries = <(String, List<String>)>[];
@@ -301,7 +304,12 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
         entries = await media_api.getAllMediaItemTags();
       }
     } catch (e) {
-      _logger.error('[ItemTags] 加载资源标签失败: $e');
+      // 旧节点不支持就本会话不再探测；网络抖动也一并跳过，标签不值得反复重试
+      if (isRemoteCollection(collectionId)) {
+        final nodeId = getRemoteNodeId(collectionId);
+        if (nodeId != null) _itemTagsUnsupportedNodes.add(nodeId);
+      }
+      _logger.info('[ItemTags] 加载资源标签失败（可选功能，已跳过）: $e');
       return;
     }
     if (generation != _itemTagsGeneration ||
@@ -342,6 +350,7 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
             'collection_id': rawId,
             'tags': cleaned,
           },
+          silent: true,
         );
       } else {
         await media_api.setMediaItemTags(

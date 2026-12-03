@@ -2710,18 +2710,25 @@ class NodeSettingsService extends GetxService {
     required String nodeId,
     required String action,
     Map<String, dynamic> params = const {},
+    bool silent = false,
   }) async {
     final node = getNodeById(nodeId);
     if (node == null) {
       throw StateError('节点不存在: $nodeId');
     }
-    return _callNode(node: node, action: action, params: params);
+    return _callNode(
+      node: node,
+      action: action,
+      params: params,
+      silent: silent,
+    );
   }
 
   Future<Map<String, dynamic>> _callNode({
     required NodeEndpoint node,
     required String action,
     required Map<String, dynamic> params,
+    bool silent = false,
   }) async {
     // 熔断检查：本次运行期间不再自动请求已熔断节点
     await _ensureNodeReachable(node);
@@ -2740,6 +2747,7 @@ class NodeSettingsService extends GetxService {
       node: node,
       action: action,
       requestPayload: requestPayload,
+      silent: silent,
     );
     _inFlightNodeCalls[callKey] = future;
     future.whenComplete(() {
@@ -2755,6 +2763,7 @@ class NodeSettingsService extends GetxService {
     required String action,
     required Map<String, dynamic> requestPayload,
     ProgressCallback? onReceiveProgress,
+    bool silent = false,
   }) async {
     final candidateUrls = _nodeCallCandidateUrls(node);
     final txBytes = _estimatePayloadBytes(requestPayload);
@@ -2826,6 +2835,12 @@ class NodeSettingsService extends GetxService {
     final error = rawError is DioException
         ? (_nodeBusinessError(rawError) ?? rawError)
         : rawError;
+    if (silent) {
+      // 可选功能探测（如资源标签）：旧节点不支持时不能让整个节点背上错误态，
+      // 否则节点选择器会把它当成不可用，书库/媒体库一起打不开。
+      _logger.info('节点可选调用失败（已忽略）: ${node.name} $action | $error');
+      throw error;
+    }
     nodeConnectivityError[node.id] = _isUnauthorizedError(rawError)
         ? '授权码错误，请核对节点授权码'
         : error.toString();
