@@ -205,6 +205,14 @@ class _VideoPreviewState extends State<_VideoPreview> {
   /// 截取封面中：避免连点重复跑 ffmpeg
   bool _capturingCover = false;
 
+  /// 当前持有原生 PiP 通道的预览器（同屏可能有多个 Video 状态实例）
+  static _VideoPreviewState? _pipOwner;
+
+  /// iOS 已进入系统画中画（原生 AVPlayer 在播，media_kit 已暂停）
+  bool _pipActive = false;
+  Duration _pipPausePosition = Duration.zero;
+  bool _pipWasPlaying = false;
+
   /// 续播：等待时长就绪后 seek 一次即退订
   StreamSubscription<Duration>? _resumeSub;
 
@@ -298,7 +306,62 @@ class _VideoPreviewState extends State<_VideoPreview> {
     super.initState();
     // 振幅进度条开关：跨会话沿用持久化偏好
     _waveMode = getIt<MediaPrefsService>().videoWaveformSeek.value;
-    if (widget.isActive) _initPlayer();
+    if (widget.isActive) {
+      _claimPipChannel();
+      _initPlayer();
+    }
+  }
+
+  /// 抢占原生 PiP 事件通道：只有当前活跃的预览器需要处理 pipStopped/pipFailed。
+  void _claimPipChannel() {
+    _pipOwner = this;
+    _mediaChannel.setMethodCallHandler(_handleNativeMediaCall);
+  }
+
+  void _releasePipChannel() {
+    if (identical(_pipOwner, this)) {
+      _pipOwner = null;
+      _mediaChannel.setMethodCallHandler(null);
+    }
+  }
+
+  Future<dynamic> _handleNativeMediaCall(MethodCall call) async {
+    if (call.method == 'pipStopped') {
+      final args = call.arguments is Map ? call.arguments as Map : null;
+      final ms =
+          (args?['position_ms'] as num?)?.toInt() ??
+          _pipPausePosition.inMilliseconds;
+      final shouldPlay =
+          args?['playing'] as bool? ?? _pipWasPlaying;
+      _pipActive = false;
+      final player = _player;
+      if (player != null) {
+        await player.seek(Duration(milliseconds: ms));
+        if (shouldPlay) {
+          await player.play();
+        } else {
+          await player.pause();
+        }
+      }
+      return null;
+    }
+    if (call.method == 'pipFailed') {
+      _pipActive = false;
+      final player = _player;
+      if (player != null) {
+        await player.seek(_pipPausePosition);
+        if (_pipWasPlaying) await player.play();
+        // 原生解码不了该格式时退回应用内小窗，至少还能看
+        if (mounted && !_miniMode) {
+          setState(() {
+            _miniController = VideoController(player);
+            _miniMode = true;
+          });
+        }
+      }
+      return null;
+    }
+    return null;
   }
 
   void _initPlayer() {
@@ -365,10 +428,17 @@ class _VideoPreviewState extends State<_VideoPreview> {
     super.didUpdateWidget(oldWidget);
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
+      _claimPipChannel();
       _initPlayer();
       return;
     }
     if (!widget.isActive && oldWidget.isActive) {
+      if (_pipActive) {
+        _pipActive = false;
+        unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
+      }
+      _releasePipChannel();
+      _readySub?.cancel();
       _readySub?.cancel();
       _audioReadySub?.cancel();
       _audioReadySub = null;
@@ -422,6 +492,12 @@ class _VideoPreviewState extends State<_VideoPreview> {
 
   @override
   void dispose() {
+    // 原生 PiP 与本组件生命周期绑定：页面销毁时一并停掉
+    if (_pipActive) {
+      _pipActive = false;
+      unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
+    }
+    _releasePipChannel();
     // 退出预览时若全屏是本页开的，必须还回去：否则回到列表会看到侧栏和顶栏消失。
     // 只还原自己开的那一份，别动用户从别处（音乐播放器沉浸模式等）带来的状态。
     if (_ownFullscreen) {
@@ -482,8 +558,9 @@ class _VideoPreviewState extends State<_VideoPreview> {
 
   /// 切换画中画。
   ///
-  /// Android 直接进系统 PiP（Activity 整体缩窗，Flutter 画面随之显示，回桌面也不中断）；
-  /// 其余平台退回应用内迷你悬浮窗：media_kit 走 Flutter 纹理，没有系统级 PiP 通路。
+  /// Android：Activity 整体缩窗，Flutter 画面随之显示。
+  /// iOS：media_kit 走纹理无法直接进 PiP，原生另起 AVPlayer 接同一媒体地址播放，
+  /// 退出时把进度回传给 media_kit 续播；原生解不了的格式再退回应用内小窗。
   Future<void> _toggleMini() async {
     final player = _player;
     if (player == null) return;
@@ -497,6 +574,42 @@ class _VideoPreviewState extends State<_VideoPreview> {
         }
       } catch (_) {
         // 进 PiP 失败就退回应用内小窗，别让按钮变成死键
+      }
+    }
+    if (Platform.isIOS) {
+      final source = widget.source;
+      if (source != null && source.isNotEmpty) {
+        try {
+          final supported =
+              await _mediaChannel.invokeMethod<bool>('isPipSupported') ?? false;
+          if (supported) {
+            final position = player.state.position;
+            final wasPlaying = player.state.playing;
+            _pipPausePosition = position;
+            _pipWasPlaying = wasPlaying;
+            // 先停 media_kit，避免和原生 PiP 两路声音叠在一起
+            await player.pause();
+            try {
+              final started =
+                  await _mediaChannel.invokeMethod<bool>('enterPip', {
+                    'url': source,
+                    'position_ms': position.inMilliseconds,
+                    'playing': wasPlaying,
+                  }) ??
+                  false;
+              if (started) {
+                _pipActive = true;
+                return;
+              }
+            } catch (_) {
+              // 落到下面恢复播放并退回应用内小窗
+            }
+            await player.seek(position);
+            if (wasPlaying) await player.play();
+          }
+        } catch (_) {
+          // 原生通道异常时继续走应用内小窗
+        }
       }
     }
     if (!mounted) return;
