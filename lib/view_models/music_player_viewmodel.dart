@@ -17,6 +17,7 @@ import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
 import 'package:slime_works/core/services/transcription_task_queue.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/system_proxy.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/src/rust/api/music_player.dart' as music_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -867,8 +868,8 @@ class MusicPlayerViewModel extends BaseViewModel {
     return null;
   }
 
-  /// 创建跳过 SSL 证书验证并使用系统代理的 Dio 实例
-  Dio _createInsecureDio() {
+  /// 创建走系统代理、且只对本地/内网放宽证书校验的 Dio 实例
+  Dio _createNetworkDio() {
     final proxy = _getSystemProxy();
     final dio = Dio(
       BaseOptions(
@@ -879,14 +880,7 @@ class MusicPlayerViewModel extends BaseViewModel {
       ),
     );
     dio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () {
-        final client = HttpClient();
-        client.badCertificateCallback = (_, _, _) => true;
-        if (proxy != null) {
-          client.findProxy = (uri) => proxy;
-        }
-        return client;
-      },
+      createHttpClient: () => SystemProxy.createClient(proxyRule: proxy),
     );
     return dio;
   }
@@ -937,7 +931,7 @@ class MusicPlayerViewModel extends BaseViewModel {
         return null;
       }
       final apiId = _workCodeToApiId(workCode)!;
-      final dio = _createInsecureDio();
+      final dio = _createNetworkDio();
 
       // Step1: guest 登录
       final loginResp = await dio.post<dynamic>(
@@ -1173,7 +1167,7 @@ class MusicPlayerViewModel extends BaseViewModel {
     return '${(bytes / 1024 / 1024).toStringAsFixed(1)}MB';
   }
 
-  /// 流式下载文件（走系统代理 + 跳过证书校验，支持基于 Range 的断点续传），
+  /// 流式下载文件（走系统代理 + 本地/内网才放宽证书校验，支持基于 Range 的断点续传），
   /// 通过 [onProgress] 回调已接收字节数
   Future<void> _streamDownload(
     String url,
@@ -1182,9 +1176,7 @@ class MusicPlayerViewModel extends BaseViewModel {
     void Function(int received) onProgress,
   ) async {
     final proxy = _getSystemProxy();
-    final client = HttpClient();
-    client.badCertificateCallback = (_, _, _) => true;
-    if (proxy != null) client.findProxy = (uri) => proxy;
+    final client = SystemProxy.createClient(proxyRule: proxy);
     try {
       final file = File(savePath);
       var exist = file.existsSync() ? file.lengthSync() : 0;

@@ -68,7 +68,7 @@ class SystemProxy {
     dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
         final client = HttpClient();
-        client.findProxy = (uri) => bypassed(uri) ? 'DIRECT' : rule;
+        client.findProxy = (uri) => proxyRuleFor(rule, uri);
         return client;
       },
     );
@@ -82,6 +82,70 @@ class SystemProxy {
         host == '127.0.0.1' ||
         host == '::1' ||
         host.endsWith('.local');
+  }
+
+  /// 本机/内网主机——只有它们允许放宽证书校验。
+  ///
+  /// 自签证书的合法场景基本都是这一类：局域网 NAS、本地联调服务、`.local` 主机名。
+  /// 普通域名一律按公网处理，宁可握手失败也不要静默接受任意证书。
+  static bool isLocalOrPrivateHost(String host) {
+    final name = host.trim().toLowerCase();
+    if (name.isEmpty) return false;
+    final bare =
+        name.startsWith('[') && name.endsWith(']') ? name.substring(1, name.length - 1) : name;
+    if (bare == 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local')) {
+      return true;
+    }
+    final ip = InternetAddress.tryParse(bare);
+    if (ip == null) return false;
+    if (ip.type == InternetAddressType.unix) return false;
+    if (ip.isLoopback) return true;
+
+    var bytes = ip.rawAddress;
+    // ::ffff:a.b.c.d —— 先剥掉映射前缀再按 IPv4 私网判定
+    if (bytes.length == 16 &&
+        bytes.sublist(0, 10).every((b) => b == 0) &&
+        bytes[10] == 0xff &&
+        bytes[11] == 0xff) {
+      bytes = bytes.sublist(12);
+    }
+    if (bytes.length == 4) {
+      final first = bytes[0];
+      final second = bytes[1];
+      return first == 10 ||
+          (first == 172 && second >= 16 && second <= 31) ||
+          (first == 192 && second == 168) ||
+          (first == 169 && second == 254);
+    }
+    if (bytes.length == 16) {
+      // fc00::/7 唯一本地地址、fe80::/10 链路本地
+      if ((bytes[0] & 0xfe) == 0xfc) return true;
+      return bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
+    }
+    return false;
+  }
+
+  /// findProxy 规则串：本机/环回直连，其余走代理。
+  /// 拆成纯函数是因为 HttpClient 的 findProxy / badCertificateCallback **只有 setter**，
+  /// 挂上去之后读不回来，只能让判定本身可测。
+  static String proxyRuleFor(String rule, Uri uri) => bypassed(uri) ? 'DIRECT' : rule;
+
+  /// 证书校验放宽判定：cert 不参与判定，所以单测可以直接传 null 调用。
+  static bool acceptsInvalidCert(X509Certificate? cert, String host, int port) =>
+      isLocalOrPrivateHost(host);
+
+  /// 造一个「走系统代理 + 只对本地/内网放宽证书」的 HttpClient。
+  ///
+  /// 代理不等于要关证书校验：HTTP CONNECT / SOCKS 只是隧道，源站证书原样透传。
+  /// 代理真开了 MITM，正确做法是把它的根证书装进系统信任链，而不是让整条链路
+  /// 对任意自签证书放行——那等于任何人都能冒充目标站点。
+  static HttpClient createClient({String? proxyRule}) {
+    final client = HttpClient();
+    if (proxyRule != null) {
+      client.findProxy = (uri) => proxyRuleFor(proxyRule, uri);
+    }
+    client.badCertificateCallback = acceptsInvalidCert;
+    return client;
   }
 
   // ───────────────────────── 探测实现 ─────────────────────────
