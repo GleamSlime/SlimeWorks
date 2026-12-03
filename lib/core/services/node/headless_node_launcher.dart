@@ -88,7 +88,7 @@ class HeadlessNodeLauncher {
     return null;
   }
 
-  /// 组装命令行参数。
+  /// 组装命令行参数（**不含授权码**，授权码见 [buildEnvironment]）。
   ///
   /// 走命令行而不是 JSON 配置文件：这些值本来就是设置页里的当前状态，
   /// 临时文件还要考虑权限与清理，命令行最直接。
@@ -99,17 +99,29 @@ class HeadlessNodeLauncher {
     String? dataDir,
     String? logDir,
   }) {
+    final hasAuth = authCode.trim().isNotEmpty;
     return <String>[
+      // 没有授权码时只监听回环：节点侧「非回环 + 无授权码」是直接拒绝启动的，
+      // 传 0.0.0.0 只会让用户看到一句「未能就绪」，不如本机模式一开始就不开端口。
       '--host',
-      '0.0.0.0',
+      hasAuth ? '0.0.0.0' : '127.0.0.1',
       '--port',
       '$port',
       '--name',
       name.trim().isEmpty ? '本机节点' : name.trim(),
-      if (authCode.trim().isNotEmpty) ...<String>['--auth', authCode.trim()],
       if (dataDir != null && dataDir.trim().isNotEmpty) ...<String>['--data-dir', dataDir.trim()],
       if (logDir != null && logDir.trim().isNotEmpty) ...<String>['--log-dir', logDir.trim()],
     ];
+  }
+
+  /// 授权码只经环境变量 `SLIME_NODE_AUTH` 交给子进程。
+  ///
+  /// 命令行参数对本机任意进程可见（`ps -ef` / 进程列表 / Windows 的 WMI），
+  /// 把口令放 argv 等于把节点通行证摊给同机上的所有用户；
+  /// 环境变量只有自己和被显式传下去的子进程能看到（slime_node 已支持该变量）。
+  static Map<String, String> buildEnvironment(String authCode) {
+    final code = authCode.trim();
+    return code.isEmpty ? const <String, String>{} : <String, String>{'SLIME_NODE_AUTH': code};
   }
 
   /// 切换并等待就绪。失败时会把内置节点服务重新拉起来，界面保持可用。
@@ -127,10 +139,11 @@ class HeadlessNodeLauncher {
     }
 
     final port = _nodeService.localNodePort.value;
+    final authCode = _nodeService.localNodeAuthCode.value;
     final args = buildArguments(
       port: port,
       name: _nodeService.localNodeName.value,
-      authCode: _nodeService.localNodeAuthCode.value,
+      authCode: authCode,
       dataDir: dataDir,
       logDir: logDir,
     );
@@ -143,6 +156,8 @@ class HeadlessNodeLauncher {
       process = await Process.start(
         binary,
         args,
+        // 只叠加授权码，其余变量继续继承客户端环境（数据目录推导依赖它）
+        environment: buildEnvironment(authCode),
         mode: ProcessStartMode.detached,
         workingDirectory: File(binary).parent.path,
       );

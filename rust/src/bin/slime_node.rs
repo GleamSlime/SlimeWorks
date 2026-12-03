@@ -73,7 +73,8 @@ SlimeWorks 无头节点
   --host <addr>       监听地址（默认 127.0.0.1；对外监听必须同时配置授权码）
   --port <port>       监听端口（默认 17888）
   --name <name>       节点显示名称（默认 本机节点）
-  --auth <code>       授权码；留空表示不校验
+  --auth <code>       授权码；留空表示不校验（同机任意进程能看到 argv，
+                      常驻服务改用环境变量 SLIME_NODE_AUTH）
   --data-dir <dir>    数据目录（数据库、日志、缩略图都落在这里）
   --ffmpeg <path>     ffmpeg 可执行文件路径，缺省走 PATH
   --ffprobe <path>    ffprobe 可执行文件路径，缺省走 PATH
