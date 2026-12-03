@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `category_to_json`, `game_to_json`, `json_to_category`, `json_to_game`, `json_to_progress`, `json_to_session`, `ms_to_sec_opt`, `ms_to_sec`, `progress_to_json`, `session_to_json`, `sv`, `svs`

@@ -20,6 +20,7 @@ import 'package:slime_works/core/services/manga_download_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
+import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
@@ -207,6 +208,13 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   unawaited(
     getIt<PowerStatsService>().warmUpAfterLaunch().catchError((Object e) {
       // 服务层已记日志；进电力页面时 ensureInitialized 会再走一遍。
+    }),
+  );
+
+  // 米家：登录态存过就在后台把插座轮询拉起来，统计不用等人先进页面。
+  unawaited(
+    getIt<MijiaService>().warmUpAfterLaunch().catchError((Object e) {
+      // 同上：服务层已记日志，进米家页面时 ensureInitialized 会再走一遍。
     }),
   );
 

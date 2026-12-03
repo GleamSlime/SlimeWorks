@@ -24,11 +24,29 @@ class $AssetsImageGen {
 class $AssetsImageSvgGen {
   const $AssetsImageSvgGen();
 
+  /// File path: assets/image/svg/bookmark-selected.svg
+  String get bookmarkSelected => 'assets/image/svg/bookmark-selected.svg';
+
+  /// File path: assets/image/svg/bookmark-unselected.svg
+  String get bookmarkUnselected => 'assets/image/svg/bookmark-unselected.svg';
+
+  /// File path: assets/image/svg/copy.svg
+  String get copy => 'assets/image/svg/copy.svg';
+
+  /// File path: assets/image/svg/delete_underline.svg
+  String get deleteUnderline => 'assets/image/svg/delete_underline.svg';
+
+  /// File path: assets/image/svg/idea.svg
+  String get idea => 'assets/image/svg/idea.svg';
+
   /// File path: assets/image/svg/top_bar_logo.svg
   String get topBarLogo => 'assets/image/svg/top_bar_logo.svg';
 
+  /// File path: assets/image/svg/underline.svg
+  String get underline => 'assets/image/svg/underline.svg';
+
   /// List of all assets
-  List<String> get values => [topBarLogo];
+  List<String> get values => [bookmarkSelected, bookmarkUnselected, copy, deleteUnderline, idea, topBarLogo, underline];
 }
 
 class $AssetsImageTrayGen {

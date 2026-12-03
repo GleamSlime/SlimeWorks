@@ -37,6 +37,7 @@ enum Permission {
   accessAliyunDdns,
   accessPowerStats,
   accessDeviceWake,
+  accessMijia,
 }
 
 class RoleManager {
@@ -63,6 +64,7 @@ class RoleManager {
       Permission.accessAliyunDdns,
       Permission.accessPowerStats,
       Permission.accessDeviceWake,
+      Permission.accessMijia,
     ],
     UserRole.editor: [
       Permission.viewDashboard,

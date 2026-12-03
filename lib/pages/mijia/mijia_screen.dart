@@ -1,0 +1,701 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
+import 'package:slime_works/components/common/error_banner.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/theme/app_viz.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/pages/mijia/mijia_shared.dart';
+import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
+import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
+import 'package:slime_works/view_models/mijia_viewmodel.dart';
+
+/// 米家设备列表页
+///
+/// 版式沿用电力统计的「柔彩底 + 玻璃卡」。设备顺序就是米家 App 里的顺序
+/// （position 来自云端家庭列表），不做二次排序。
+/// 未登录时整页收成一张登录卡；口令只进系统安全存储或节点内存。
+class MijiaScreen extends StatefulWidget {
+  const MijiaScreen({super.key});
+
+  @override
+  State<MijiaScreen> createState() => _MijiaScreenState();
+}
+
+class _MijiaScreenState extends State<MijiaScreen>
+    with SingleTickerProviderStateMixin {
+  late MijiaViewModel _viewModel;
+  late AnimationController _entranceController;
+  late Animation<double> _entranceAnimation;
+  NodeSettingsService? _nodeService;
+
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  bool _obscurePassword = true;
+  bool _submitting = false;
+
+  StreamSubscription? _nodeListSub;
+  StreamSubscription? _nodeConnectivitySub;
+  StreamSubscription? _currentNodeSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _viewModel = Get.put(MijiaViewModel());
+    _nodeService = GetIt.instance.get<NodeSettingsService>();
+
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: AppMotion.entrance,
+    );
+    _entranceAnimation = CurvedAnimation(
+      parent: _entranceController,
+      curve: AppMotion.decelerate,
+    );
+
+    _nodeListSub = _nodeService!.remoteNodes.listen((_) {
+      if (mounted) setState(() {});
+    });
+    _nodeConnectivitySub = _nodeService!.nodeConnectivity.listen((_) {
+      if (mounted) setState(() {});
+    });
+    _currentNodeSub = _viewModel.currentNodeId.listen((_) {
+      if (mounted) setState(() {});
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _viewModel.refreshAll();
+      _entranceController.forward();
+      _usernameController.text = _viewModel.username.value;
+    });
+  }
+
+  @override
+  void dispose() {
+    _nodeListSub?.cancel();
+    _nodeConnectivitySub?.cancel();
+    _currentNodeSub?.cancel();
+    _entranceController.dispose();
+    _usernameController.dispose();
+    _passwordController.dispose();
+    try {
+      Get.delete<MijiaViewModel>(force: true);
+    } catch (_) {}
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final isNarrow =
+        PlatformUtil.isMobile || MediaQuery.of(context).size.width < 720;
+
+    return ScreenChrome(
+      data: ScreenChromeData(
+        title: '米家',
+        actions: [
+          _buildNodeSwitcher(context),
+          SizedBox(width: m.kSpace8),
+          _buildFetchButton(context),
+          SizedBox(width: m.kSpace8),
+        ],
+      ),
+      // 氛围底由外壳统一铺，页面不再自铺（同电力统计）
+      child: FadeTransition(
+        opacity: _entranceAnimation,
+        child: Obx(() {
+          if (!_viewModel.isLoaded.value) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(m.kSpace16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ErrorBanner(
+                  message: _viewModel.errorMessage.value,
+                  onRetry: () => _viewModel.refreshAll(),
+                ),
+                if (!_viewModel.loggedIn.value)
+                  PsStagger(index: 0, child: _buildLoginCard(context, m))
+                else ...[
+                  PsStagger(index: 0, child: _buildStatusStrip(m, isNarrow)),
+                  SizedBox(height: m.kSpace12),
+                  PsStagger(index: 1, child: _buildDeviceList(m)),
+                  SizedBox(height: m.kSpace12),
+                  PsStagger(index: 2, child: _buildConfigCard(context, m, isNarrow)),
+                  SizedBox(height: m.kSpace12),
+                  PsStagger(index: 3, child: _buildLogCard(context, m)),
+                ],
+                SizedBox(height: m.kSpace8),
+              ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  // ── 顶栏动作 ─────────────────────────────────────────────────────────────
+
+  Widget _buildNodeSwitcher(BuildContext context) {
+    if (_nodeService == null) return const SizedBox.shrink();
+    // 全局远程节点模式下本页节点由侧栏统一控制
+    return Obx(() {
+      if (_nodeService!.isRemoteMode) return const SizedBox.shrink();
+      return NodeSwitcherButton(
+        nodeService: _nodeService!,
+        currentNodeId: _viewModel.displayNodeId,
+        availabilityChecker: _viewModel.checkNodeMijiaAvailable,
+        onNodeSelected: (nodeId) => _viewModel.switchNode(nodeId),
+      );
+    });
+  }
+
+  Widget _buildFetchButton(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Obx(
+      () => Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: m.radius20,
+          onTap: !_viewModel.loggedIn.value || _viewModel.isFetching.value
+              ? null
+              : () => _viewModel.fetchOnce(),
+          child: Container(
+            height: m.kSpace32,
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace12),
+            decoration: BoxDecoration(
+              color: s.warning.color.withAlpha(30),
+              borderRadius: m.radius20,
+              border: Border.all(
+                color: s.warning.color.withAlpha(80),
+                width: AppTheme.metrics.strokeHairline,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _viewModel.isFetching.value
+                    ? SizedBox(
+                        width: m.iconSize14,
+                        height: m.iconSize14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: AppTheme.metrics.strokeRegular,
+                        ),
+                      )
+                    : DrawIcon(StrokeIcons.bolt, size: m.iconSize14, color: s.warning.color),
+                SizedBox(width: m.kSpace6),
+                Text(
+                  '抓取',
+                  style: TextStyle(
+                    fontSize: m.fontSize12,
+                    fontWeight: FontWeight.w600,
+                    color: s.warning.onContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── 登录卡 ───────────────────────────────────────────────────────────────
+
+  Widget _buildLoginCard(BuildContext context, ThemeMetrics m) {
+    final s = AppSemantic.of(context);
+    final p = PowerStatsPalette.of(context);
+    return PsGlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.violet),
+              SizedBox(width: m.kSpace8),
+              Text(
+                '登录小米云',
+                style: TextStyle(
+                  fontSize: m.fontSize15,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: m.kSpace12),
+          Text(
+            _viewModel.isLocal
+                ? '用手机账号登录后，插座电量会在本机定时抓取并持久化；'
+                    '口令只写入系统安全存储，不进日志。'
+                : '远程节点模式：口令只随请求发到节点、留在节点内存，'
+                    '抓取与持久化都由节点完成。',
+            style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
+          ),
+          SizedBox(height: m.kSpace12),
+          AppTextField(
+            controller: _usernameController,
+            decoration: InputDecoration(
+              labelText: '小米账号',
+              hintText: '手机号 / 邮箱 / User ID',
+              isDense: true,
+              prefixIcon: DrawIcon(StrokeIcons.devices, size: m.iconSize16),
+            ),
+            style: TextStyle(fontSize: m.fontSize13),
+          ),
+          SizedBox(height: m.kSpace10),
+          AppTextField(
+            controller: _passwordController,
+            obscureText: _obscurePassword,
+            decoration: InputDecoration(
+              labelText: '密码',
+              isDense: true,
+              prefixIcon: DrawIcon(StrokeIcons.timer, size: m.iconSize16),
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  size: m.iconSize16,
+                ),
+                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+              ),
+            ),
+            style: TextStyle(fontSize: m.fontSize13),
+          ),
+          SizedBox(height: m.kSpace12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _submitting ? null : () => _doLogin(),
+                  icon: _submitting
+                      ? SizedBox(
+                          width: m.iconSize14,
+                          height: m.iconSize14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: AppTheme.metrics.strokeRegular,
+                          ),
+                        )
+                      : DrawIcon(StrokeIcons.electricBolt, size: m.iconSize14),
+                  label: Text(_submitting ? '登录中…' : '登录'),
+                ),
+              ),
+              if (_viewModel.username.value.isNotEmpty && !_viewModel.loggedIn.value) ...[
+                SizedBox(width: m.kSpace8),
+                OutlinedButton(
+                  onPressed: _submitting ? null : () => _viewModel.reloginWithSavedPassword(),
+                  child: const Text('用已存口令重登'),
+                ),
+              ],
+            ],
+          ),
+          // 会话过期是常态（小米侧会踢），给一句人话解释而不是静默空列表
+          if (_viewModel.lastResult.value.contains('会话'))
+            Padding(
+              padding: EdgeInsets.only(top: m.kSpace8),
+              child: Text(
+                '上次抓取提示会话已过期，重新登录即可恢复。',
+                style: TextStyle(fontSize: m.fontSize11, color: s.danger.color),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _doLogin() async {
+    final user = _usernameController.text.trim();
+    final pass = _passwordController.text;
+    if (user.isEmpty || pass.isEmpty) {
+      setState(() => _viewModel.errorMessage.value = '请输入账号和密码');
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      await _viewModel.login(user, pass);
+      _passwordController.clear();
+    } catch (_) {
+      // 失败原因已进 errorMessage，由 ErrorBanner 呈现
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  // ── 状态条 ───────────────────────────────────────────────────────────────
+
+  Widget _buildStatusStrip(ThemeMetrics m, bool isNarrow) {
+    final viz = AppVizSet.of(context);
+    final p = PowerStatsPalette.of(context);
+    return Obx(() {
+      final desc = _viewModel.isLocal
+          ? (_viewModel.enabled.value
+                ? '本机采集 · 每${_viewModel.intervalSecs.value}秒抓一轮，数据存手机本地'
+                : '本机模式 · 采集开关未开，可手动抓取')
+          : '远程节点模式 · 抓取与存储都在节点上';
+      final items = <Widget>[
+        _miniStat(m, StrokeIcons.devices, '设备', _viewModel.deviceCount.toDouble(), '台', viz.sky.base),
+        _miniStat(m, StrokeIcons.bolt, '可采电量', _viewModel.supportedCount.toDouble(), '台', viz.amber.base),
+        _miniStat(
+          m,
+          StrokeIcons.timer,
+          '上次抓取',
+          0,
+          _viewModel.lastFetch.value.isEmpty
+              ? '未抓取'
+              : _viewModel.lastFetch.value.split(' ').lastOrNull ?? '',
+          viz.mint.base,
+          textValue: true,
+        ),
+      ];
+      return PsGlassCard(
+        padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace12),
+        child: isNarrow
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    desc,
+                    style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
+                  ),
+                  SizedBox(height: m.kSpace10),
+                  Wrap(spacing: m.kSpace14, runSpacing: m.kSpace8, children: items),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      desc,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
+                    ),
+                  ),
+                  SizedBox(width: m.kSpace14),
+                  ...items,
+                ],
+              ),
+      );
+    });
+  }
+
+  Widget _miniStat(
+    ThemeMetrics m,
+    StrokeIcon icon,
+    String label,
+    double value,
+    String unitOrText,
+    Color color, {
+    bool textValue = false,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        DrawIcon(icon, size: m.iconSize12, color: color),
+        SizedBox(width: m.kSpace6),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PsSectionLabel(label, color: color.withAlpha(200)),
+            SizedBox(height: m.kSpace2),
+            Text(
+              textValue ? unitOrText : '${value.toStringAsFixed(0)} $unitOrText',
+              style: TextStyle(
+                fontSize: m.fontSize16,
+                fontWeight: FontWeight.w700,
+                color: color,
+                height: 1.1,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── 设备列表 ─────────────────────────────────────────────────────────────
+
+  Widget _buildDeviceList(ThemeMetrics m) {
+    return Obx(() {
+      final cards = _viewModel.cards;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(left: m.kSpace4, bottom: m.kSpace8),
+            child: PsSectionLabel('设备（按米家排序）', color: PowerStatsPalette.of(context).ink.withAlpha(180)),
+          ),
+          if (cards.isEmpty)
+            PsGlassCard(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: m.kSpace24),
+                  child: Text(
+                    '还没有拉到设备，可点右上角「抓取」旁刷新或下拉重试',
+                    style: TextStyle(
+                      fontSize: m.fontSize12,
+                      color: PowerStatsPalette.of(context).ink.withAlpha(110),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            for (final card in cards) ...[
+              MijiaDeviceTile(
+                key: ValueKey(card.did),
+                card: card,
+                onTap: () => MijiaDeviceRoute(did: card.did).push<void>(context),
+              ),
+              SizedBox(height: m.kSpace10),
+            ],
+        ],
+      );
+    });
+  }
+
+  // ── 采集配置 ─────────────────────────────────────────────────────────────
+
+  Widget _buildConfigCard(BuildContext context, ThemeMetrics m, bool isNarrow) {
+    final s = AppSemantic.of(context);
+    final p = PowerStatsPalette.of(context);
+    return Obx(() {
+      final enabled = _viewModel.enabled.value;
+      return PsGlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: m.kSpace24,
+                  height: m.kSpace24,
+                  decoration: BoxDecoration(
+                    color: enabled ? s.warning.color.withAlpha(30) : p.ink.withAlpha(10),
+                    borderRadius: m.radius6,
+                  ),
+                  child: DrawIcon(
+                    StrokeIcons.electricBolt,
+                    size: m.iconSize12,
+                    color: enabled ? s.warning.color : p.ink.withAlpha(80),
+                  ),
+                ),
+                SizedBox(width: m.kSpace8),
+                Text(
+                  '采集配置',
+                  style: TextStyle(
+                    fontSize: m.fontSize15,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
+                  ),
+                ),
+                const Spacer(),
+                Switch(
+                  value: enabled,
+                  onChanged: (v) => _viewModel.toggleEnabled(v),
+                  activeThumbColor: s.warning.color,
+                ),
+              ],
+            ),
+            SizedBox(height: m.kSpace6),
+            Text(
+              '间隔越短曲线越细，也更费云侧配额；一般 5 分钟够用。',
+              style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
+            ),
+            if (_viewModel.isLocal) ...[
+              SizedBox(height: m.kSpace8),
+              Row(
+                children: [
+                  Text(
+                    '轮询间隔',
+                    style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
+                  ),
+                  SizedBox(width: m.kSpace12),
+                  Expanded(
+                    child: Slider(
+                      value: _viewModel.intervalSecs.value.toDouble().clamp(60, 1800),
+                      min: 60,
+                      max: 1800,
+                      divisions: 29,
+                      label: '${_viewModel.intervalSecs.value}s',
+                      onChanged: (v) => _viewModel.intervalSecs.value = v.round(),
+                      onChangeEnd: (v) => _viewModel.saveIntervalSecs(v.round()),
+                    ),
+                  ),
+                  SizedBox(
+                    width: m.kSpace48,
+                    child: Text(
+                      '${_viewModel.intervalSecs.value}s',
+                      style: TextStyle(
+                        fontSize: m.fontSize12,
+                        fontWeight: FontWeight.w600,
+                        color: p.accent,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            SizedBox(height: m.kSpace8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _viewModel.isPolling.value
+                        ? _viewModel.stopPolling()
+                        : _viewModel.startPolling(),
+                    icon: DrawIcon(
+                      _viewModel.isPolling.value ? StrokeIcons.stopCircle : StrokeIcons.playCircleOutline,
+                      size: m.iconSize14,
+                    ),
+                    label: Text(_viewModel.isPolling.value ? '停止轮询' : '启动轮询'),
+                  ),
+                ),
+                SizedBox(width: m.kSpace8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _viewModel.refreshDevices(),
+                    icon: DrawIcon(StrokeIcons.history, size: m.iconSize14),
+                    label: const Text('重拉设备'),
+                  ),
+                ),
+                SizedBox(width: m.kSpace8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => confirmAndLogout(context, _viewModel),
+                    icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize14),
+                    label: const Text('退出登录'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  // ── 日志 ─────────────────────────────────────────────────────────────────
+
+  Widget _buildLogCard(BuildContext context, ThemeMetrics m) {
+    final s = AppSemantic.of(context);
+    final p = PowerStatsPalette.of(context);
+    return Obx(() {
+      final logs = _viewModel.logs;
+      return PsGlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.violet),
+                SizedBox(width: m.kSpace8),
+                Text(
+                  '抓取日志',
+                  style: TextStyle(
+                    fontSize: m.fontSize15,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: logs.isEmpty ? null : () => _viewModel.clearLogs(),
+                  child: const Text('清空'),
+                ),
+              ],
+            ),
+            if (logs.isEmpty)
+              Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: m.kSpace24),
+                  child: Text(
+                    '暂无日志',
+                    style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(100)),
+                  ),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.30,
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: logs.length,
+                  separatorBuilder: (context, index) =>
+                      Divider(height: 1, color: p.ink.withAlpha(20)),
+                  itemBuilder: (context, i) {
+                    final log = logs[i];
+                    final success = log['success'] as bool? ?? false;
+                    final ts = (log['timestamp'] as String? ?? '').split(' ').lastOrNull ?? '';
+                    final msg = log['message'] as String? ?? '';
+                    final isLatest = i == logs.length - 1;
+                    return Padding(
+                      padding: EdgeInsets.symmetric(vertical: m.kSpace6),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: m.kSpace6,
+                            height: m.kSpace6,
+                            decoration: BoxDecoration(
+                              color: success ? s.success.color : s.danger.color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          SizedBox(width: m.kSpace8),
+                          SizedBox(
+                            width: m.kSpace80,
+                            child: Text(
+                              ts,
+                              style: TextStyle(
+                                fontSize: m.fontSize11,
+                                color: p.ink.withAlpha(isLatest ? 190 : 110),
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: m.kSpace8),
+                          Expanded(
+                            child: Text(
+                              msg,
+                              style: TextStyle(
+                                fontSize: m.fontSize12,
+                                color: success
+                                    ? p.ink.withAlpha(isLatest ? 230 : 170)
+                                    : s.danger.color,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+}
