@@ -35,24 +35,46 @@ fn query_param(query: &str, key: &str) -> Option<String> {
         .map(|(_, v)| v)
 }
 
-/// 校验目标目录：必须是绝对路径、已存在、且是目录。
+/// 校验目标目录：必须是绝对路径、已存在、是目录，且落在节点允许的写入根之内。
 ///
 /// 刻意不接受不存在的目录——节点不能因为一个请求就在磁盘上凭空建目录树。
-fn validate_dest(raw: &str) -> Result<(), String> {
+///
+/// **为什么要白名单**：过去只判「绝对路径 + 是目录」，拿到授权码就能往
+/// `~/.ssh/`（authorized_keys）、`~/Library/LaunchAgents/`（开机自启）这类
+/// 位置落文件，等于把授权码升级成节点机器上的任意写。写入根只有两类：
+/// 已登记集合的目录（及其父目录，归档上传的落点就是父目录）和小说中转目录。
+///
+/// 返回 canonical 路径：`..` 与符号链接在判定那一刻就被展开，落盘/解压用的
+/// 是同一个已核对过的路径，不存在「校验一个路径、写另一个路径」的错位。
+///
+/// 状态码分语义：传错/目录不存在是 400，越界是 403——混成一个数字时
+/// 客户端和用户都看不出「节点主动拒绝」和「我路径写错了」的区别。
+fn validate_dest(raw: &str) -> Result<PathBuf, (u16, String)> {
     if raw.is_empty() {
-        return Err("缺少 dest 参数".to_string());
+        return Err((400, "缺少 dest 参数".to_string()));
     }
     if raw.contains('\0') {
-        return Err("dest 含非法字符".to_string());
+        return Err((400, "dest 含非法字符".to_string()));
     }
-    let path = Path::new(raw);
-    if !path.is_absolute() {
-        return Err("dest 必须是绝对路径".to_string());
+    if !Path::new(raw).is_absolute() {
+        return Err((400, "dest 必须是绝对路径".to_string()));
     }
-    if !path.is_dir() {
-        return Err(format!("目标目录不存在: {raw}"));
+    let roots = super::path_guard::upload_dest_roots();
+    let real = super::path_guard::resolve_within(raw, &roots).map_err(|deny| match deny {
+        super::path_guard::PathDeny::Outside => (
+            403,
+            format!("dest 超出节点允许的写入范围（媒体库目录及其上层）: {raw}"),
+        ),
+        super::path_guard::PathDeny::NotFound => {
+            (400, format!("目标目录不存在: {raw}"))
+        }
+        super::path_guard::PathDeny::Missing => (400, "缺少 dest 参数".to_string()),
+        super::path_guard::PathDeny::Invalid => (400, "dest 必须是绝对路径".to_string()),
+    })?;
+    if !real.is_dir() {
+        return Err((400, format!("目标目录不存在: {raw}")));
     }
-    Ok(())
+    Ok(real)
 }
 
 static UPLOAD_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -213,9 +235,10 @@ fn receive_file<R: Read>(
     content_length: usize,
 ) -> UploadOutcome {
     let dest = query_param(query, "dest").unwrap_or_default();
-    if let Err(e) = validate_dest(&dest) {
-        return fail(400, e, dest);
-    }
+    let dest_dir = match validate_dest(&dest) {
+        Ok(dir) => dir,
+        Err((status, message)) => return fail(status, message, dest),
+    };
     let name = match safe_file_name(&query_param(query, "filename").unwrap_or_default()) {
         Ok(n) => n,
         Err(e) => return fail(400, e, dest),
@@ -234,7 +257,7 @@ fn receive_file<R: Read>(
         );
     }
 
-    let dir = Path::new(&dest);
+    let dir = dest_dir.as_path();
 
     // 先写同目录下的独占 .part 临时文件：同目录 → 落盘后改名是原子的；
     // 文件名带进程号+原子序号，两个并发同名上传不会共用同一个 .part。
@@ -352,9 +375,10 @@ fn receive_and_extract<R: Read>(
     content_length: usize,
 ) -> UploadOutcome {
     let dest = query_param(query, "dest").unwrap_or_default();
-    if let Err(e) = validate_dest(&dest) {
-        return fail(400, e, dest);
-    }
+    let dest_dir = match validate_dest(&dest) {
+        Ok(dir) => dir,
+        Err((status, message)) => return fail(status, message, dest),
+    };
     if content_length == 0 {
         return fail(400, "空的上传请求体".to_string(), dest);
     }
@@ -398,7 +422,14 @@ fn receive_and_extract<R: Read>(
     }
 
     let tmp_str = tmp.to_string_lossy().to_string();
-    let extract_result = extract_module::extractor::extract_archive(&tmp_str, &dest, None, &|_| {});
+    // 解压基准目录用校验后的 canonical 路径：与「白名单是在哪个路径上判的」保持一致，
+    // 不留「按原始串校验、按另一个串写」的错位空间。
+    let extract_result = extract_module::extractor::extract_archive(
+        &tmp_str,
+        &dest_dir.to_string_lossy(),
+        None,
+        &|_| {},
+    );
     // 无论解压成败，临时 zip 都不该留在节点上
     let _ = std::fs::remove_file(&tmp);
 
@@ -406,7 +437,7 @@ fn receive_and_extract<R: Read>(
         Ok(_) => UploadOutcome {
             status: 200,
             message: "归档已解压".to_string(),
-            dest,
+            dest: dest_dir.to_string_lossy().to_string(),
             bytes: copied,
         },
         Err(e) => fail(500, format!("解压失败: {e}"), dest),
@@ -429,12 +460,32 @@ mod tests {
 
     #[test]
     fn dest_must_be_existing_absolute_dir() {
+        super::super::path_guard::allow_temp_dir_for_test();
         assert!(validate_dest("").is_err());
         assert!(validate_dest("relative/path").is_err());
         assert!(validate_dest("/no/such/dir/at/all").is_err());
         assert!(validate_dest("/tmp\0evil").is_err());
         // 存在的目录才放行
         assert!(validate_dest(std::env::temp_dir().to_str().unwrap()).is_ok());
+    }
+
+    /// 落点必须落在节点允许的写入根之内：只判「绝对 + 存在」时，拿到授权码
+    /// 就能往 `~/.ssh/`、`~/Library/LaunchAgents/` 落文件，等于任意写。
+    /// 越界回 403（节点主动拒绝），与「目录不存在」的 400 分档。
+    #[cfg(unix)]
+    #[test]
+    fn dest_outside_upload_roots_is_rejected_with_403() {
+        let (status, message) = validate_dest("/etc").unwrap_err();
+        assert_eq!(status, 403, "got: {status} {message}");
+        assert!(message.contains("超出节点允许的写入范围"), "got: {message}");
+
+        // 单文件与归档两条路径共用同一把尺子
+        let mut reader = Cursor::new(Vec::<u8>::new());
+        assert_eq!(
+            receive_and_extract(&mut reader, "dest=/etc", 1024).status,
+            403
+        );
+        assert_eq!(receive_file(&mut reader, "dest=/etc&filename=x.png", 1024).status, 403);
     }
 
     #[test]
@@ -446,6 +497,7 @@ mod tests {
 
     #[test]
     fn oversized_or_empty_body_rejected_before_write() {
+        super::super::path_guard::allow_temp_dir_for_test();
         let dest = std::env::temp_dir().to_str().unwrap().to_string();
         let query = format!("dest={dest}");
         let mut reader = Cursor::new(Vec::<u8>::new());
@@ -475,6 +527,7 @@ mod tests {
     /// 端到端：客户端打包用的 zip → 本端点接收 → 解压到目标目录。
     #[test]
     fn archive_upload_extracts_into_dest() {
+        super::super::path_guard::allow_temp_dir_for_test();
         let work = std::env::temp_dir().join(format!(
             "sw_upload_test_{}",
             std::process::id()

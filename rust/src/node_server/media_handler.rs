@@ -3,7 +3,7 @@ use media_collection::api as media_api;
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -103,6 +103,8 @@ pub enum MediaPathError {
     Invalid,
     /// 路径不存在，或存在但不是普通文件
     NotFound,
+    /// 存在，但不在节点登记的库目录之内
+    Denied,
 }
 
 impl MediaPathError {
@@ -111,8 +113,21 @@ impl MediaPathError {
             MediaPathError::Missing => "missing path".to_string(),
             MediaPathError::Invalid => "path must be absolute without NUL".to_string(),
             MediaPathError::NotFound => "file not found".to_string(),
+            MediaPathError::Denied => OUTSIDE_ROOTS_MESSAGE.to_string(),
         }
     }
+}
+
+/// 「路径落在库外」的错误文案。
+///
+/// 原生 TCP 分支只拿得到错误字符串，`mod.rs` 靠这个常量把它映射成 403：
+/// 越界是**节点主动拒绝**，和「文件不存在」的 404 混成一个码，客户端就会
+/// 对着一堆本可成功的请求做无意义的重试与降级。
+const OUTSIDE_ROOTS_MESSAGE: &str = "path is outside the registered library roots";
+
+/// 错误文案是否属于「路径越界」。
+pub fn is_outside_roots_error(message: &str) -> bool {
+    message == OUTSIDE_ROOTS_MESSAGE
 }
 
 /// 媒体路径的唯一校验口。
@@ -122,28 +137,39 @@ impl MediaPathError {
 /// （`handle_media_query_blocking`）——两套实现各写一份的结果就是
 /// 「修在了没人走的路上，真在跑的路径照样不校验」。
 ///
-/// 三道检查缺一不可：
+/// 四道检查缺一不可：
 /// 1. NUL——`Path::new` 收 NUL 后到系统调用才报错，报错位置更靠近 IO 层，
 ///    不利于回一个干净 400；
 /// 2. 绝对路径——相对路径会按节点进程的 CWD 解析，等于让调用方借节点的工作目录
 ///    猜文件位置；
-/// 3. 存在且是普通文件——目录也能通过 `exists()`，但后续 `fs::read` 会失败，
+/// 3. 落在库目录内——授权码只回答「你是谁」，不回答「你能碰哪些路径」。
+///    缺这一条时拿到授权码等于能读走节点机器上的任意文件（`~/.ssh/id_rsa`）；
+/// 4. 存在且是普通文件——目录也能通过 `exists()`，但后续 `fs::read` 会失败，
 ///    提前判掉能让错误语义准确（404 而不是 500）。
-pub fn validate_media_path(raw: &str) -> Result<&Path, MediaPathError> {
+///
+/// 返回 canonical 路径：后续 IO 走它，调用方不必再担心 `..`/软链被改写。
+/// `roots` 由调用方从 `path_guard::read_roots()` 取一次快照传入，让同一请求内
+/// 的多次判定口径一致，也让单测能注入目录而不必造全局状态。
+pub fn validate_media_path(raw: &str, roots: &[PathBuf]) -> Result<PathBuf, MediaPathError> {
     if raw.is_empty() {
         return Err(MediaPathError::Missing);
     }
     if raw.contains('\0') {
         return Err(MediaPathError::Invalid);
     }
-    let path = Path::new(raw);
-    if !path.is_absolute() {
+    if !Path::new(raw).is_absolute() {
         return Err(MediaPathError::Invalid);
     }
-    if !path.is_file() {
+    let real = super::path_guard::resolve_within(raw, roots).map_err(|deny| match deny {
+        super::path_guard::PathDeny::Missing => MediaPathError::Missing,
+        super::path_guard::PathDeny::Invalid => MediaPathError::Invalid,
+        super::path_guard::PathDeny::NotFound => MediaPathError::NotFound,
+        super::path_guard::PathDeny::Outside => MediaPathError::Denied,
+    })?;
+    if !real.is_file() {
         return Err(MediaPathError::NotFound);
     }
-    Ok(path)
+    Ok(real)
 }
 
 /// 处理媒体文件请求 GET /node/media
@@ -156,18 +182,20 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
 
     let file_path = params.get("path").cloned().unwrap_or_default();
 
-    let path = match validate_media_path(&file_path) {
+    let roots = super::path_guard::read_roots();
+    let path = match validate_media_path(&file_path, &roots) {
         Ok(p) => p,
         Err(e) => {
             let status = match e {
                 MediaPathError::Missing | MediaPathError::Invalid => StatusCode::BAD_REQUEST,
                 MediaPathError::NotFound => StatusCode::NOT_FOUND,
+                MediaPathError::Denied => StatusCode::FORBIDDEN,
             };
             return Ok(error_plain(status, &e.message()));
         }
     };
 
-    let metadata = match fs::metadata(path) {
+    let metadata = match fs::metadata(&path) {
         Ok(m) => m,
         Err(_) => {
             return Ok(error_plain(
@@ -203,7 +231,7 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
 
     // 处理 Range 请求（视频/音频流式切片）
     if let Some(ref range) = range_header {
-        return serve_range_request(path, range, total_length, &content_type);
+        return serve_range_request(&path, range, total_length, &content_type);
     }
 
     // 视频/音频文件：无 Range 请求时主动返回 206 首切片（促使客户端改用 Range 请求）
@@ -211,7 +239,7 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
     if is_video_file(&file_path) || is_audio_file(&file_path) {
         let end = (VIDEO_CHUNK_SIZE - 1).min(total_length.saturating_sub(1));
         return serve_range_request(
-            path,
+            &path,
             &format!("bytes=0-{}", end),
             total_length,
             &content_type,
@@ -562,7 +590,8 @@ fn handle_media_query_blocking(
     // 生产路径的入口校验：与 hyper 分支共用同一个判定函数。
     // 历史上这段逻辑只写在 hyper 分支，而真实请求走的是这里，
     // 等于「校验写在没人走的路上」——详见 validate_media_path 的注释。
-    let path = validate_media_path(file_path).map_err(|e| e.message())?;
+    let roots = super::path_guard::read_roots();
+    let path = validate_media_path(file_path, &roots).map_err(|e| e.message())?;
 
     if is_cover_mode || is_image_file(file_path) {
         let width = requested_width.unwrap_or(if is_cover_mode { 240 } else { 0 });
@@ -580,14 +609,14 @@ fn handle_media_query_blocking(
     // 回退读原图前先卡体积：整文件读进内存是这条路径唯一的无界分配点。
     // 超限交给调用方回 413（mod.rs 按错误文案前缀分流），
     // 与 hyper 分支的 MAX_DIRECT_READ_BYTES 保持同一个阈值。
-    let file_size = std::fs::metadata(path)
+    let file_size = std::fs::metadata(&path)
         .map_err(|e| format!("metadata error: {}", e))?
         .len();
     if file_size > MAX_DIRECT_READ_BYTES {
         return Err(payload_too_large_message(file_size));
     }
 
-    std::fs::read(path).map_err(|e| format!("read file failed: {}", e))
+    std::fs::read(&path).map_err(|e| format!("read file failed: {}", e))
 }
 
 /// 内部整文件读取的体积上限（50 MiB）。
@@ -631,9 +660,10 @@ pub fn serve_media_file_with_range(
     use std::io::{Read, Seek, SeekFrom};
 
     // 与出图分支共用同一个入口校验：这条路径是真正的文件流服务，
-    // 同样不能接受相对路径/NUL/目录。
-    let path = validate_media_path(file_path).map_err(|e| e.message())?;
-    let metadata = std::fs::metadata(path).map_err(|e| format!("metadata error: {}", e))?;
+    // 同样不能接受相对路径/NUL/目录，且必须落在节点登记的库目录之内。
+    let roots = super::path_guard::read_roots();
+    let path = validate_media_path(file_path, &roots).map_err(|e| e.message())?;
+    let metadata = std::fs::metadata(&path).map_err(|e| format!("metadata error: {}", e))?;
     let total_length = metadata.len();
     let content_type = guess_media_content_type(file_path);
 
@@ -678,7 +708,7 @@ pub fn serve_media_file_with_range(
     };
     let range_length = (capped_end - start + 1) as usize;
 
-    let mut file = std::fs::File::open(path).map_err(|e| format!("open file failed: {}", e))?;
+    let mut file = std::fs::File::open(&path).map_err(|e| format!("open file failed: {}", e))?;
     file.seek(SeekFrom::Start(start))
         .map_err(|e| format!("seek failed: {}", e))?;
     let mut buffer = vec![0u8; range_length];
@@ -722,6 +752,9 @@ mod tests {
     /// 构造带唯一后缀的临时媒体目录（与 handlers.rs 测试同一套路：
     /// 纯文件级依赖，不碰 db_module 全局绑定）
     fn test_dir(label: &str) -> std::path::PathBuf {
+        // 生产白名单只认集合目录与数据目录，用例的临时目录必须显式登记进来
+        // （登记函数只在 cfg(test) 里存在，发布产物不受影响）。
+        super::super::path_guard::allow_temp_dir_for_test();
         let dir = std::env::temp_dir().join(format!(
             "sw_media_{}_{}",
             std::process::id(),
@@ -983,37 +1016,65 @@ mod tests {
         let dir = test_dir("validate");
         let file = dir.join("ok.txt");
         fs::write(&file, b"hi").unwrap();
+        let roots = vec![dir.canonicalize().unwrap()];
 
         // 正常绝对路径 + 普通文件
-        assert!(validate_media_path(file.to_str().unwrap()).is_ok());
+        assert_eq!(
+            validate_media_path(file.to_str().unwrap(), &roots).ok(),
+            Some(file.canonicalize().unwrap())
+        );
 
         // 缺参数
-        assert_eq!(validate_media_path("").unwrap_err(), MediaPathError::Missing);
+        assert_eq!(
+            validate_media_path("", &roots).unwrap_err(),
+            MediaPathError::Missing
+        );
 
         // 相对路径：会按节点进程 CWD 解析，必须拒绝
-        assert_eq!(validate_media_path("a.txt").unwrap_err(), MediaPathError::Invalid);
         assert_eq!(
-            validate_media_path("./a.txt").unwrap_err(),
+            validate_media_path("a.txt", &roots).unwrap_err(),
+            MediaPathError::Invalid
+        );
+        assert_eq!(
+            validate_media_path("./a.txt", &roots).unwrap_err(),
             MediaPathError::Invalid
         );
 
         // 含 NUL：到系统调用才报错，提前拦下换干净的 400
         let nul = format!("{}\0hack", dir.display());
-        assert_eq!(validate_media_path(&nul).unwrap_err(), MediaPathError::Invalid);
+        assert_eq!(
+            validate_media_path(&nul, &roots).unwrap_err(),
+            MediaPathError::Invalid
+        );
 
         // 目录能过 exists() 但不是普通文件：要判 404 而不是让后面 fs::read 报 500
         assert_eq!(
-            validate_media_path(dir.to_str().unwrap()).unwrap_err(),
+            validate_media_path(dir.to_str().unwrap(), &roots).unwrap_err(),
             MediaPathError::NotFound
         );
 
         // 不存在的绝对路径
         assert_eq!(
-            validate_media_path("/tmp/sw_no_such_validate_file.txt").unwrap_err(),
+            validate_media_path("/tmp/sw_no_such_validate_file.txt", &roots).unwrap_err(),
             MediaPathError::NotFound
         );
 
+        // 存在、但不在允许根之内 → 越界（403 语义，不能和 404 混）
+        let outside = test_dir("validate_outside");
+        let secret = outside.join("id_rsa");
+        fs::write(&secret, b"secret").unwrap();
+        assert_eq!(
+            validate_media_path(secret.to_str().unwrap(), &roots).unwrap_err(),
+            MediaPathError::Denied
+        );
+        // 空允许根时一切都算越界，绝不退化成「谁都能读」
+        assert_eq!(
+            validate_media_path(file.to_str().unwrap(), &[]).unwrap_err(),
+            MediaPathError::Denied
+        );
+
         let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
     }
 
     /// 生产路径（handle_media_query / serve_media_file_with_range）必须同享校验，
@@ -1031,6 +1092,23 @@ mod tests {
         let err = block_on(handle_media_query(&path_query(dir.to_str().unwrap()))).unwrap_err();
         assert!(err.contains("file not found"), "got: {err}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 库外的绝对路径必须判「越界」而不是放行：这条白名单存在的理由就是
+    /// 过去「绝对路径 + 存在」一律接受，拿到授权码等于能读走节点机器上任意文件。
+    #[cfg(unix)]
+    #[test]
+    fn path_outside_library_roots_is_denied() {
+        let root = test_dir("outside_check").canonicalize().unwrap();
+        let err = validate_media_path("/etc/hosts", &[root]).unwrap_err();
+        assert_eq!(err, MediaPathError::Denied);
+        assert!(is_outside_roots_error(&err.message()));
+
+        // 生产两条出流路径共用同一个拒绝，不只是 hyper 分支
+        let query_err = block_on(handle_media_query(&path_query("/etc/hosts"))).unwrap_err();
+        assert!(is_outside_roots_error(&query_err), "got: {query_err}");
+        let range_err = serve_media_file_with_range("/etc/hosts", None).unwrap_err();
+        assert!(is_outside_roots_error(&range_err), "got: {range_err}");
     }
 
     // ── 非音视频文件不带 Range 时整份返回，不再被截到 2MB ─────────────────

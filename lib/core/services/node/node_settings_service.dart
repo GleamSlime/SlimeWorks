@@ -1476,6 +1476,24 @@ class NodeSettingsService extends GetxService {
     );
   }
 
+  /// 问节点要小说上传的落点目录（节点自建并确保存在）。
+  ///
+  /// 过去客户端硬传 `dest=/`：非 root 起的节点必然写失败，root 起的节点
+  /// 把文件留在系统根目录。落点由节点自报后，路径才既持久、又在节点的
+  /// 上传白名单之内。
+  Future<String> nodeNovelUploadDir({required String nodeId}) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'novel_upload_dir',
+      params: <String, dynamic>{},
+    );
+    final dir = (response['data']?['dir'] ?? '').toString();
+    if (dir.isEmpty) throw StateError('节点未返回小说上传目录');
+    return dir;
+  }
+
   Future<String> uploadNovelToNode({
     required String nodeId,
     required String localPath,

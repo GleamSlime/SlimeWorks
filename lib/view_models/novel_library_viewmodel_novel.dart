@@ -733,6 +733,10 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     scanProgressText.value = '0/${paths.length}';
     try {
       final uploaded = <String>[];
+      // 落点由节点自报（旧值 '/' 会往节点机器根目录写文件）
+      final destDir = await nodeSettingsService.nodeNovelUploadDir(
+        nodeId: node.id,
+      );
       for (var index = 0; index < paths.length; index++) {
         if (!_isCurrentNovelAiNode(node.id)) {
           throw StateError('节点已切换，上传已停止');
@@ -741,7 +745,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           await nodeSettingsService.uploadNovelToNode(
             nodeId: node.id,
             localPath: paths[index],
-            destDir: '/',
+            destDir: destDir,
           ),
         );
         scanProgressText.value = '${index + 1}/${paths.length}';

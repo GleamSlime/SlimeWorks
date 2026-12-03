@@ -2976,6 +2976,30 @@ pub fn move_media_collection_to_folder(
     }
 }
 
+/// 集合登记过的磁盘目录（去重、保持出现顺序）。
+///
+/// 只拷字符串、不克隆整个结构体也不排序：节点侧每个媒体请求都要拿它判断
+/// 「路径是否落在库内」，走 `get_all_media_collections` 等于为几个字符串
+/// 付掉全量克隆 + O(n log n) 排序。
+/// 读不到内存表时返回空表——调用方据此一律拒绝，宁可让节点暂时读不了文件，
+/// 也不要在拿不到登记信息时放开任意路径。
+pub fn list_collection_folder_paths() -> Vec<String> {
+    let Ok(collections) = get_collections().lock() else {
+        return Vec::new();
+    };
+    let mut paths: Vec<String> = Vec::with_capacity(collections.len());
+    for collection in collections.iter() {
+        let trimmed = collection.folder_path.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !paths.iter().any(|existing| existing == trimmed) {
+            paths.push(trimmed.to_string());
+        }
+    }
+    paths
+}
+
 pub fn get_all_media_collections() -> Result<Vec<MediaCollection>, String> {
     // 初始化失败必须是错误，不能返回共享空集合让上层把「读失败」当「库里没数据」。
     initialize_db()?;

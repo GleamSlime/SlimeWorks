@@ -1,5 +1,6 @@
 mod handlers;
 mod media_handler;
+mod path_guard;
 /// 节点服务器模块
 ///
 /// 提供本地节点 HTTP 服务，支持以下路由：
@@ -718,12 +719,15 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                         return;
                     }
                     Err(e) => {
-                        // 出图失败的语义分三档，客户端据此决定下一步：
+                        // 出图失败的语义分四档，客户端据此决定下一步：
                         // - 体积超限 → 413（客户端应改带 width 走缩略图，不必重试原图）
                         // - 路径非法 → 400（调用方拼错了 URL，重试无意义）
+                        // - 路径越界 → 403（节点拒绝，重试同样无意义）
                         // - 其余（文件缺失、无内嵌封面）→ 404
                         let status_line = if media_handler::is_payload_too_large_error(&e) {
                             "413 Payload Too Large"
+                        } else if media_handler::is_outside_roots_error(&e) {
+                            "403 Forbidden"
                         } else if e.starts_with("path must be absolute") || e == "missing path" {
                             "400 Bad Request"
                         } else {
@@ -767,8 +771,11 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     // 文件不存在必须是 404（与 hyper 路径 handle_media_request 对齐）：
                     // 客户端靠它区分「这个字幕文件没有」与「节点出错了」，
                     // 统一回 500 会让逐候选探测字幕的逻辑在第一候选就中断。
+                    // 路径越界另算 403：它是节点的主动拒绝，不是资源缺失。
                     let status_line = if e.starts_with("file not found") {
                         "404 Not Found"
+                    } else if media_handler::is_outside_roots_error(&e) {
+                        "403 Forbidden"
                     } else {
                         "500 Internal Server Error"
                     };
@@ -1837,6 +1844,8 @@ mod tests {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
 
+        // 用例的临时目录要显式登记进读取白名单（登记只在 cfg(test) 生效）
+        path_guard::allow_temp_dir_for_test();
         let config = Arc::new(config_with_code("slime-node"));
         let digest = config.auth_code_hash.clone().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -1892,6 +1901,19 @@ mod tests {
             miss.starts_with("HTTP/1.1 404"),
             "不存在的字幕必须 404，实际: {}",
             &miss[..miss.len().min(40)]
+        );
+
+        // 存在但不在库内 → 403，不能被 404 掩盖：那是节点主动拒绝，
+        // 与「这个字幕没有」的语义完全不同（前者重试无意义、要报警）。
+        #[cfg(unix)]
+        let outside = "/etc/hosts";
+        #[cfg(windows)]
+        let outside = r"C:\Windows\System32\drivers\etc\hosts";
+        let denied = media_get(outside);
+        assert!(
+            denied.starts_with("HTTP/1.1 403"),
+            "库外路径必须 403，实际: {}",
+            &denied[..denied.len().min(60)]
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
