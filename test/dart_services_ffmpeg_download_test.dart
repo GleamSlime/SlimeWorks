@@ -56,4 +56,47 @@ void main() {
       expect(cmd, contains('Invoke-WebRequest '));
     });
   });
+
+  // ffprobe 下完就 chmod +x 执行：传输层和落地摘要两头都得卡住，
+  // 否则改一行 .env 或网络中间一跳就能把用户机器上的可执行文件换掉。
+  group('ffprobe 下载传输要求', () {
+    test('https 放行，非环回 http 拒绝', () {
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('https://github.com/o/r/dl/ffprobe'), isTrue);
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('  https://mirror.example.com/ffprobe '), isTrue);
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('http://mirror.example.com/ffprobe'), isFalse);
+    });
+
+    test('环回例外只认本机地址', () {
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('http://localhost:8080/ffprobe'), isTrue);
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('http://127.0.0.1:8080/ffprobe'), isTrue);
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('http://[::1]:8080/ffprobe'), isTrue);
+      // 前缀伪装成环回的普通域名：DNS 由攻击者控制，不能算例外
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('http://127.0.0.1.evil.com/ffprobe'), isFalse);
+      expect(RustFFmpeg.isTrustworthyDownloadUrl('http://10.0.0.5/ffprobe'), isFalse);
+    });
+
+    test('非 http(s) 协议一律拒绝', () {
+      for (final url in ['file:///etc/passwd', 'ftp://h/ffprobe', '/Users/me/ffprobe', '']) {
+        expect(RustFFmpeg.isTrustworthyDownloadUrl(url), isFalse, reason: url);
+      }
+    });
+  });
+
+  group('ffprobe 摘要固定', () {
+    test('裸 hex 与 sha256: 前缀都接受，大小写不敏感', () {
+      final hex = 'a' * 64;
+      expect(RustFFmpeg.normalizePinnedDigest(hex), hex);
+      expect(RustFFmpeg.normalizePinnedDigest('sha256:$hex'), hex);
+      expect(RustFFmpeg.normalizePinnedDigest('  SHA256:  ${hex.toUpperCase()} '), hex);
+    });
+
+    test('写法不对等于没配，绝不降级成跳过校验', () {
+      expect(RustFFmpeg.normalizePinnedDigest(null), isNull);
+      expect(RustFFmpeg.normalizePinnedDigest(''), isNull);
+      expect(RustFFmpeg.normalizePinnedDigest('sha256:'), isNull);
+      expect(RustFFmpeg.normalizePinnedDigest('a' * 63), isNull);
+      expect(RustFFmpeg.normalizePinnedDigest('${'a' * 63}z'), isNull);
+      expect(RustFFmpeg.normalizePinnedDigest('md5:${'a' * 32}'), isNull);
+    });
+  });
 }
