@@ -22,11 +22,7 @@ use hyper_util::{
 };
 use parking_lot::{Mutex, RwLock};
 use reqwest::{Client, Url};
-use rustls::{
-    client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    pki_types::{CertificateDer, ServerName, UnixTime},
-    ClientConfig, DigitallySignedStruct, Error as RustlsError, SignatureScheme,
-};
+use rustls::pki_types::ServerName;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::error::Error as StdError;
@@ -553,17 +549,15 @@ impl MangaClient {
             .map_err(|e| MangaError::Network(format!("无效请求URL '{}': {}", url, e)))?;
         let sni_hostname = Self::sni_hostname_for_url(url).to_string();
 
-        let tls = ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
-            .with_no_client_auth();
-
         let mut http = HttpConnector::new_with_resolver(FixedResolver { addr });
         http.enforce_http(false);
         http.set_connect_timeout(Some(Duration::from_secs(5)));
 
+        // 分流只替换 DNS 解析，不改变信任模型：证书仍按系统根证书链校验，
+        // 且必须匹配 SNI 域名。关掉校验等于让任何拿到分流 IP 的人冒充整个站点。
         let https = HttpsConnectorBuilder::new()
-            .with_tls_config(tls)
+            .with_native_roots()
+            .map_err(|e| MangaError::Network(format!("加载系统根证书失败: {}", e)))?
             .https_only()
             .with_server_name_resolver(FixedServerNameResolver::new(
                 ServerName::try_from(sni_hostname)
@@ -644,17 +638,14 @@ impl MangaClient {
             })?;
             let sni_hostname = Self::sni_hostname_for_url(current_url.as_str()).to_string();
 
-            let tls = ClientConfig::builder()
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
-                .with_no_client_auth();
-
+            // 图片分流同样按系统根证书链校验，理由与 API 分流一致。
             let mut http = HttpConnector::new_with_resolver(FixedResolver { addr });
             http.enforce_http(false);
             http.set_connect_timeout(Some(Duration::from_secs(8)));
 
             let https = HttpsConnectorBuilder::new()
-                .with_tls_config(tls)
+                .with_native_roots()
+                .map_err(|e| MangaError::Network(format!("加载系统根证书失败: {}", e)))?
                 .https_only()
                 .with_server_name_resolver(FixedServerNameResolver::new(
                     ServerName::try_from(sni_hostname)
@@ -950,8 +941,9 @@ impl MangaClient {
             .timeout(Duration::from_secs(12));
 
         // 分流2/3：用指定 IP 覆盖域名 DNS 解析（SNI 保持原域名）
-        // 同时关闭证书校验——原项目 httpx.Client(verify=False) 亦如此处理，
-        // 因为 Cloudflare 共享 IP 上 SNI 映射不保证与目标域名证书完全匹配。
+        // 只放宽「主机名匹配」：Cloudflare 共享 IP 上 SNI 映射不保证与目标域名
+        // 完全一致。证书链校验必须留着——关掉它任何自签证书都能冒充这个站点，
+        // 分流 IP 一旦写错或被劫持，请求内容就整份送给对方了。
         if let ChannelMode::ChannelIp(ip_str) = channel {
             let addrs: Vec<SocketAddr> = Self::channel_ip_candidates(ip_str)
                 .into_iter()
@@ -970,7 +962,7 @@ impl MangaClient {
                 .resolve_to_addrs(API_DOMAIN, &addrs)
                 // 旧项目同时映射 post-api.wikawika.xyz，避免部分接口或重定向走污染 DNS
                 .resolve_to_addrs(API_DOMAIN_ALT, &addrs)
-                .danger_accept_invalid_certs(true);
+                .danger_accept_invalid_hostnames(true);
         }
 
         // 代理（分流时通常不需要代理，但保留兼容性）
@@ -1514,46 +1506,6 @@ impl Service<Name> for FixedResolver {
 
     fn call(&mut self, _name: Name) -> Self::Future {
         ready(Ok(std::iter::once(self.addr)))
-    }
-}
-
-#[derive(Debug)]
-struct NoCertificateVerification;
-
-impl ServerCertVerifier for NoCertificateVerification {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, RustlsError> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, RustlsError> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, RustlsError> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
     }
 }
 
