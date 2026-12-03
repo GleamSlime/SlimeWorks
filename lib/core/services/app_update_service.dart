@@ -345,6 +345,8 @@ class AppUpdateService {
     int? assetBuildCode;
     String? exeUrl;
     String? exeSha256;
+    var hasIpa = false;
+    var hasApk = false;
     for (final asset in (json['assets'] as List? ?? const [])) {
       final name = (asset['name'] as String? ?? '');
       final lower = name.toLowerCase();
@@ -366,6 +368,10 @@ class AppUpdateService {
         exeUrl = asset['browser_download_url'] as String?;
         exeSha256 = sha;
       }
+      // iOS/Android 的包由各自平台的打包 job 产出；缺失说明该平台这一轮没打成，
+      // 不能把它当成可更新版本（否则用户会被引导到不存在的安装包）。
+      if (lower.endsWith('.ipa')) hasIpa = true;
+      if (lower.endsWith('.apk')) hasApk = true;
     }
 
     final releaseUrl = json['html_url'] as String? ??
@@ -382,12 +388,24 @@ class AppUpdateService {
       windowsSha256: exeSha256,
       remoteBuildCode: assetBuildCode,
       sha256: dmgSha256,
+      hasDmg: dmgUrl != null,
+      hasWindowsInstaller: exeUrl != null,
+      hasIpa: hasIpa,
+      hasApk: hasApk,
     );
   }
 
   /// 版本比较：优先用 CI 数字构建号（GitHub run_number，注入在 CiBuildInfo/资产名里），
   /// 拿不到时退回 tag 的 YYYYMMDD 前缀比较，再退回版本号比较。
   bool _isNewer(AppUpdateInfo info) {
+    // Release 存在不等于当前平台有可安装的包：CI 里部分打包 job 失败时仍可能
+    // 留下一个只有 tag 的 Release（详情见 release.yml 的资产校验）。这种版本
+    // 一旦被当成更新，用户会看到「发现新版本」却下载不到东西，属于幽灵更新。
+    final platform = currentUpdatePlatform;
+    if (platform == null || !hasPackageForUpdate(info, platform)) {
+      _logger.info('[应用更新] 检查：Release 缺少${_platformLabel(platform)}安装包，忽略本次更新');
+      return false;
+    }
     final currentBuild = AppInfoService.buildCode;
     if (info.remoteBuildCode != null) {
       return info.remoteBuildCode! > currentBuild;
@@ -401,6 +419,52 @@ class AppUpdateService {
       return remoteDate > localDate;
     }
     return _versionGreaterThan(info.version, AppInfoService.version);
+  }
+
+  /// 当前平台对应的更新包类型；不参与应用内更新的平台返回 null。
+  static UpdatePlatform? get currentUpdatePlatform {
+    if (Platform.isMacOS) return UpdatePlatform.macos;
+    if (Platform.isWindows) return UpdatePlatform.windows;
+    if (Platform.isIOS) return UpdatePlatform.ios;
+    if (Platform.isAndroid) return UpdatePlatform.android;
+    return null;
+  }
+
+  /// 该 Release 是否真的带有 [platform] 需要的安装包。
+  ///
+  /// 为什么会误判：`/releases/latest` 只保证「有一个比本地新的 Release」，
+  /// 不保证这个 Release 里当前平台的包打过且上传成功。CI 的 `release` job
+  /// 只等待部分打包子流程（iOS 等失败不阻塞桌面发布），所以必须在这里按
+  /// 平台校验资产，缺包就当没有更新。
+  static bool hasPackageForUpdate(AppUpdateInfo info, UpdatePlatform platform) {
+    switch (platform) {
+      case UpdatePlatform.macos:
+        // macOS 全自动安装依赖 DMG，且构建号也要从 DMG 资产名解出
+        return info.hasDmg && info.remoteBuildCode != null;
+      case UpdatePlatform.windows:
+        return info.hasWindowsInstaller;
+      case UpdatePlatform.ios:
+        // iOS 跳蒲公英下载；ipa 资产存在 <=> build-ios 打包并上传成功
+        return info.hasIpa;
+      case UpdatePlatform.android:
+        // Android 暂时停发；没有 apk 时不能提示更新
+        return info.hasApk;
+    }
+  }
+
+  static String _platformLabel(UpdatePlatform? platform) {
+    switch (platform) {
+      case UpdatePlatform.macos:
+        return ' macOS ';
+      case UpdatePlatform.windows:
+        return ' Windows ';
+      case UpdatePlatform.ios:
+        return ' iOS ';
+      case UpdatePlatform.android:
+        return ' Android ';
+      case null:
+        return '当前平台的';
+    }
   }
 
   /// 语义化版本号比较（点分数字，缺位补 0）
@@ -672,6 +736,14 @@ class AppUpdateInfo {
   final int? remoteBuildCode;
   /// DMG 的 sha256（GitHub API digest），拿不到为 null
   final String? sha256;
+  /// 该 Release 是否带 macOS DMG
+  final bool hasDmg;
+  /// 该 Release 是否带 Windows 安装包
+  final bool hasWindowsInstaller;
+  /// 该 Release 是否带 iOS ipa（由 build-ios 产出，缺失说明这一轮 iOS 没打成）
+  final bool hasIpa;
+  /// 该 Release 是否带 Android apk（Android 打包暂停期间恒为 false）
+  final bool hasApk;
 
   const AppUpdateInfo({
     required this.version,
@@ -684,5 +756,12 @@ class AppUpdateInfo {
     this.windowsSha256,
     this.remoteBuildCode,
     this.sha256,
+    required this.hasDmg,
+    required this.hasWindowsInstaller,
+    required this.hasIpa,
+    required this.hasApk,
   });
 }
+
+/// 应用内更新支持的平台；每个平台只认自己那份安装包资产。
+enum UpdatePlatform { macos, windows, ios, android }
