@@ -311,6 +311,8 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
     itemTags
       ..clear()
       ..addEntries(entries.map((e) => MapEntry(e.$1, e.$2)));
+    // 标签比条目晚到：刷新条目表让卡片重新读取左上角标签
+    currentItems.refresh();
   }
 
   /// 保存单个资源的标签并更新本地缓存。

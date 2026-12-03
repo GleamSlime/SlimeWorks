@@ -780,54 +780,54 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
             // 视频自己进入全屏时由它画返回栏，这里让位
             if (!_videoFullscreen)
               Positioned(
-              top: MediaQuery.viewPaddingOf(context).top + scaleW(4),
-              left: appMetrics.kSpace4,
-              right: appMetrics.kSpace4,
-              child: AnimatedOpacity(
-                opacity: _uiVisible ? 1.0 : 0.0,
-                duration: AppMotion.base,
-                child: IgnorePointer(
-                  ignoring: !_uiVisible,
-                  child: Row(
-                    children: [
-                      _GlassIconButton(
-                        icon: Icons.arrow_back_rounded,
-                        tooltip: '返回',
-                        onTap: () => Navigator.of(context).maybePop(),
-                      ),
-                      SizedBox(width: AppTheme.metrics.kSpace10),
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: AppTheme.metrics.radius10,
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
-                            child: Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: appMetrics.kSpace10,
-                                vertical: appMetrics.kSpace10,
-                              ),
-                              // 深色玻璃标题条上的白字不随明暗翻转
-                              color: s.immersivePanel,
-                              child: Text(
-                                widget.items[_currentIndex].title,
-                                style: AppTextStyles.role(
-                                  context,
-                                  color: s.onMedia,
-                                  fontSize: AppTheme.metrics.fontSize13,
-                                  weight: FontWeight.w500,
+                top: MediaQuery.viewPaddingOf(context).top + scaleW(4),
+                left: appMetrics.kSpace4,
+                right: appMetrics.kSpace4,
+                child: AnimatedOpacity(
+                  opacity: _uiVisible ? 1.0 : 0.0,
+                  duration: AppMotion.base,
+                  child: IgnorePointer(
+                    ignoring: !_uiVisible,
+                    child: Row(
+                      children: [
+                        _GlassIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: '返回',
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
+                        SizedBox(width: AppTheme.metrics.kSpace10),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: AppTheme.metrics.radius10,
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+                              child: Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: appMetrics.kSpace10,
+                                  vertical: appMetrics.kSpace10,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                // 深色玻璃标题条上的白字不随明暗翻转
+                                color: s.immersivePanel,
+                                child: Text(
+                                  widget.items[_currentIndex].title,
+                                  style: AppTextStyles.role(
+                                    context,
+                                    color: s.onMedia,
+                                    fontSize: AppTheme.metrics.fontSize13,
+                                    weight: FontWeight.w500,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),

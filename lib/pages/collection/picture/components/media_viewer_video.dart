@@ -991,47 +991,6 @@ class _VideoPreviewState extends State<_VideoPreview> {
                 ),
               ),
             ),
-          // ── 右上角更多菜单：截取当前画面作为封面 ─────────────────────
-          if (widget.onCaptureCover != null)
-            Positioned(
-              right: AppTheme.metrics.kSpace12,
-              // 让开查看器自己的顶部返回栏/下载角标
-              top: viewPad.top + AppTheme.metrics.kSpace56,
-              child: _VideoMoreMenu(
-                busy: _capturingCover,
-                onCaptureCover: _captureCover,
-              ),
-            ),
-          // ── 移动端全屏的返回栏（父级返回栏此时已隐藏）────────────────
-          if (_mobileFullscreen)
-            Positioned(
-              top: viewPad.top + AppTheme.metrics.kSpace8,
-              left: appMetrics.kSpace4,
-              right: appMetrics.kSpace4,
-              child: Row(
-                children: [
-                  _GlassIconButton(
-                    icon: Icons.arrow_back_rounded,
-                    tooltip: '退出全屏',
-                    onTap: _toggleMobileFullscreen,
-                  ),
-                  SizedBox(width: AppTheme.metrics.kSpace10),
-                  Expanded(
-                    child: Text(
-                      widget.title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.role(
-                        context,
-                        color: s.onMedia,
-                        fontSize: AppTheme.metrics.fontSize13,
-                        weight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           // ── 右上角常驻下载速率角标 ────────────────────────────────────
           // 远程节点视频的加载速度要能一直看到（不只在缓冲圈出现时），
           // 因此独立于控制栏常驻；进入沉浸式全屏时随之外隐藏，避免挡画面。
@@ -1125,6 +1084,49 @@ class _VideoPreviewState extends State<_VideoPreview> {
                     target: _seekTarget,
                   ),
                 ),
+              ),
+            ),
+          // ── 右上角更多菜单：截取当前画面作为封面 ─────────────────────
+          // 放在手势层之后，否则拖拽 Listener 会先吃掉这里的点击
+          if (widget.onCaptureCover != null)
+            Positioned(
+              right: AppTheme.metrics.kSpace12,
+              // 让开查看器自己的顶部返回栏/下载角标
+              top: viewPad.top + AppTheme.metrics.kSpace56,
+              child: _VideoMoreMenu(
+                busy: _capturingCover,
+                onCaptureCover: _captureCover,
+              ),
+            ),
+          // ── 移动端全屏的返回栏（父级返回栏此时已隐藏）────────────────
+          // 同样压在最后，保证返回按钮不被手势层挡住
+          if (_mobileFullscreen)
+            Positioned(
+              top: viewPad.top + AppTheme.metrics.kSpace8,
+              left: appMetrics.kSpace4,
+              right: appMetrics.kSpace4,
+              child: Row(
+                children: [
+                  _GlassIconButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: '退出全屏',
+                    onTap: _toggleMobileFullscreen,
+                  ),
+                  SizedBox(width: AppTheme.metrics.kSpace10),
+                  Expanded(
+                    child: Text(
+                      widget.title ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.role(
+                        context,
+                        color: s.onMedia,
+                        fontSize: AppTheme.metrics.fontSize13,
+                        weight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],
