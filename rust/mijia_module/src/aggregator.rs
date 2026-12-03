@@ -476,14 +476,8 @@ mod tests {
 
     #[test]
     fn trend_and_energy_buckets_have_energy() {
-        // 每 12 小时一条、60W 持续段（用累计差值），终点锚定"现在"
+        // 趋势：每 12 小时一条、60W 持续段（用累计差值），终点锚定"现在"
         let now = Local::now().timestamp();
-        let anchor = Local
-            .timestamp_opt(now, 0)
-            .single()
-            .unwrap()
-            .format("%Y-%m-%d")
-            .to_string();
         let mut samples = Vec::new();
         for i in (0..5i64).rev() {
             samples.push(sample(now - i * 43_200, 60.0, (4 - i) as f64 * 0.72, true));
@@ -492,13 +486,22 @@ mod tests {
         assert!(!trend.is_empty());
         assert!(trend.iter().all(|b| b.energy_kwh > 0.0));
 
-        let stats = energy_stats(&samples, "week", Some(&anchor));
+        // 用电量统计不能依赖"此刻是几点"：12 小时窗口与日桶的重叠是否落进
+        // 2 小时上限，随本地钟点漂移（UTC 的 CI 上就归 0 了）。改用今日整点
+        // 逐时样例——每个开启段与桶的重叠恒为 1 小时，任何时区/时刻结果一致。
+        let today = NaiveDateCompat::from_naive(Local::now().date_naive());
+        let mid = today.midnight();
+        let hourly: Vec<MijiaSample> = (0..9i64)
+            .map(|h| sample(mid + h * 3600, 60.0, 10.0 + h as f64 * 0.06, true))
+            .collect();
+
+        let stats = energy_stats(&hourly, "week", Some(&today.iso()));
         assert_eq!(stats.buckets.len(), 7);
         assert!(stats.total_kwh > 0.0);
-        assert!(stats.on_seconds > 0);
+        assert_eq!(stats.on_seconds, 8 * 3600);
         assert_eq!(stats.peak_hour, -1);
 
-        let day = energy_stats(&samples, "day", Some(&anchor));
+        let day = energy_stats(&hourly, "day", Some(&today.iso()));
         assert_eq!(day.buckets.len(), 24);
     }
 
