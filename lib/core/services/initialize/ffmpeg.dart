@@ -252,8 +252,11 @@ class RustFFmpeg {
       final result = await Process.run(
         Platform.isWindows ? 'powershell' : 'curl',
         Platform.isWindows
-            ? ['-Command', buildProbePowershellCommand(url: url, targetPath: targetPath)]
+            ? ['-Command', buildProbePowershellCommand()]
             : ['-L', '-o', targetPath, url],
+        environment: Platform.isWindows
+            ? <String, String>{'SW_DL_URL': url, 'SW_DL_TARGET': targetPath}
+            : null,
       );
       if (result.exitCode == 0 && File(targetPath).existsSync()) {
         if (!Platform.isWindows) {
@@ -268,17 +271,25 @@ class RustFFmpeg {
     }
   }
 
-  /// 组装 Windows 下下载 ffprobe 的 PowerShell 命令串。
+  /// 组装 Windows 下下载 ffprobe 的 PowerShell 脚本（**脚本里不含任何拼进来的值**）。
   ///
+  /// URL 与落盘路径改由环境变量 `SW_DL_URL` / `SW_DL_TARGET` 传给子进程：
+  /// 拼进 `-Command` 字符串时，值里的引号就是代码边界——`.env` 或下载源被改一行，
+  /// 等于在用户机器上以当前用户权限执行任意命令。
+  ///
+  /// 两个值缺一个都必须先 `exit 1` 再下载：`Invoke-WebRequest -Uri $null` 会被
+  /// PowerShell 自己报错，但 `-OutFile $null` 有可能落到当前目录，留下一个
+  /// 没人知道在哪的可执行文件。
   /// 参数之间必须有空格：旧实现是 `-OutFile "$targetPath"-UseBasicParsing`，
   /// PowerShell 会把 `-UseBasicParsing` 当成路径的一部分拼进去，命令必然失败，
   /// 于是 ffprobe 永远下不下来（Windows 上视频元数据/缩略图整条链路不可用）。
-  /// 抽成独立方法是为了让单测能直接断言命令串，不必真的起 PowerShell。
+  /// 抽成独立方法是为了让单测能直接断言脚本，不必真的起 PowerShell。
   @visibleForTesting
-  static String buildProbePowershellCommand({
-    required String url,
-    required String targetPath,
-  }) {
-    return 'Invoke-WebRequest -Uri "$url" -OutFile "$targetPath" -UseBasicParsing';
+  static String buildProbePowershellCommand() {
+    return r'''
+$u = $env:SW_DL_URL; $o = $env:SW_DL_TARGET;
+if ([string]::IsNullOrEmpty($u) -or [string]::IsNullOrEmpty($o)) { exit 1 };
+Invoke-WebRequest -Uri $u -OutFile $o -UseBasicParsing
+'''.trim();
   }
 }
