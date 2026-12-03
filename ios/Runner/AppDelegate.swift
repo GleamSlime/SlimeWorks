@@ -6,6 +6,8 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  /// 持有通道，避免 PiP 结束后回传事件时通道已释放
+  private var mediaSessionChannel: FlutterMethodChannel?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -37,6 +39,8 @@ import UIKit
     // ── 媒体会话 MethodChannel ────────────────────────────────────────────────
     let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "SlimeWorksMediaSession")!.messenger()
     let channel = FlutterMethodChannel(name: "slime_works/media_session", binaryMessenger: messenger)
+    mediaSessionChannel = channel
+    PipBridge.shared.attach(channel)
 
     channel.setMethodCallHandler { call, result in
       switch call.method {
@@ -71,16 +75,246 @@ import UIKit
         }
 
       case "enterPip":
-        // media_kit 的视频通过原生 AVPlayerLayer 渲染；PiP 需由原生层控制。
-        // 此处返回 false 表示需通过其他途径实现（如 media_kit_video 1.3+ 的内置 PiP）。
-        result(FlutterError(code: "UNSUPPORTED",
-                            message: "PiP 需要 media_kit_video 1.3+ 的内置支持",
-                            details: nil))
+        guard #available(iOS 14.0, *) else {
+          result(false)
+          return
+        }
+        guard let args = call.arguments as? [String: Any],
+              let rawUrl = args["url"] as? String,
+              !rawUrl.isEmpty else {
+          result(false)
+          return
+        }
+        let url: URL
+        if rawUrl.hasPrefix("http://") || rawUrl.hasPrefix("https://") {
+          guard let parsed = URL(string: rawUrl) else {
+            result(false)
+            return
+          }
+          url = parsed
+        } else if rawUrl.hasPrefix("file://") {
+          guard let parsed = URL(string: rawUrl) else {
+            result(false)
+            return
+          }
+          url = parsed
+        } else {
+          url = URL(fileURLWithPath: rawUrl)
+        }
+        let positionMs = args["position_ms"] as? Int ?? 0
+        let playing = args["playing"] as? Bool ?? true
+        PipBridge.shared.start(
+          url: url,
+          positionMs: positionMs,
+          playing: playing
+        ) { ok, _ in
+          result(ok)
+        }
+
+      case "stopPip":
+        PipBridge.shared.stop()
+        result(nil)
 
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+}
+
+// MARK: - iOS 画中画
+
+/// iOS 系统画中画桥。
+///
+/// media_kit 走 Flutter 纹理，无法直接交给 AVPictureInPictureController；
+/// 进入 PiP 时用同一媒体地址另起一个原生 AVPlayer 播放（远程节点 URL 已带授权参数，
+/// 本地文件直接用 file URL），退出 PiP 再把进度回传给 Dart，由 media_kit 接着播。
+final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
+  static let shared = PipBridge()
+
+  private var channel: FlutterMethodChannel?
+  private var player: AVPlayer?
+  private var playerLayer: AVPlayerLayer?
+  private var pipController: AVPictureInPictureController?
+  private var hostView: UIView?
+  private var statusObservation: NSKeyValueObservation?
+  private var pendingCompletion: ((Bool, String?) -> Void)?
+  private var suppressStopEvent = false
+  /// 用户点 PiP 的「恢复」而不是关闭：回到 App 后应继续播放
+  private var restoreRequested = false
+
+  private override init() { super.init() }
+
+  func attach(_ channel: FlutterMethodChannel) {
+    self.channel = channel
+  }
+
+  /// 启动 PiP；completion 在真正进入/失败时回调。
+  func start(
+    url: URL,
+    positionMs: Int,
+    playing: Bool,
+    completion: @escaping (Bool, String?) -> Void
+  ) {
+    tearDown()
+    guard AVPictureInPictureController.isPictureInPictureSupported() else {
+      completion(false, "设备不支持画中画")
+      return
+    }
+    guard let window = Self.keyWindow() else {
+      completion(false, "窗口未就绪")
+      return
+    }
+
+    let item = AVPlayerItem(url: url)
+    let player = AVPlayer(playerItem: item)
+    player.actionAtItemEnd = .pause
+
+    let layer = AVPlayerLayer(player: player)
+    layer.videoGravity = .resizeAspect
+    // PiP 要求 playerLayer 在视图层级里；放一个几乎不可见的 2x2 宿主视图
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 2, height: 2))
+    host.isUserInteractionEnabled = false
+    host.alpha = 0.01
+    layer.frame = host.bounds
+    host.layer.addSublayer(layer)
+    window.addSubview(host)
+    window.sendSubviewToBack(host)
+
+    guard let controller = AVPictureInPictureController(playerLayer: layer) else {
+      host.removeFromSuperview()
+      completion(false, "画中画控制器创建失败")
+      return
+    }
+    controller.delegate = self
+    controller.canStartPictureInPictureAutomaticallyFromInline = true
+
+    self.player = player
+    self.playerLayer = layer
+    self.pipController = controller
+    self.hostView = host
+    self.pendingCompletion = completion
+
+    statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+      guard item.status == .failed else { return }
+      DispatchQueue.main.async {
+        self?.fail("视频格式不支持系统画中画")
+      }
+    }
+
+    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+    try? AVAudioSession.sharedInstance().setActive(true)
+
+    player.seek(
+      to: CMTime(value: CMTimeValue(max(0, positionMs)), timescale: 1000),
+      toleranceBefore: .zero,
+      toleranceAfter: .zero
+    ) { [weak self] _ in
+      guard let self, self.player === player else { return }
+      if playing { player.play() }
+      self.tryStart(attempt: 0)
+    }
+  }
+
+  /// 主动退出：用于 Dart 侧销毁播放器或切换视频
+  func stop() {
+    suppressStopEvent = true
+    if let controller = pipController, controller.isPictureInPictureActive {
+      controller.stopPictureInPicture()
+    } else {
+      tearDown()
+      suppressStopEvent = false
+    }
+  }
+
+  private func tryStart(attempt: Int) {
+    guard let controller = pipController else { return }
+    if controller.isPictureInPicturePossible {
+      controller.startPictureInPicture()
+      return
+    }
+    guard attempt < 20 else {
+      fail("视频尚未就绪，无法进入画中画")
+      return
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+      self?.tryStart(attempt: attempt + 1)
+    }
+  }
+
+  private func fail(_ message: String) {
+    pendingCompletion?(false, message)
+    pendingCompletion = nil
+    channel?.invokeMethod("pipFailed", arguments: ["message": message])
+    tearDown()
+  }
+
+  private func tearDown() {
+    statusObservation?.invalidate()
+    statusObservation = nil
+    player?.pause()
+    playerLayer?.removeFromSuperlayer()
+    hostView?.removeFromSuperview()
+    player = nil
+    playerLayer = nil
+    hostView = nil
+    pipController?.delegate = nil
+    pipController = nil
+    pendingCompletion = nil
+  }
+
+  private static func keyWindow() -> UIWindow? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })
+      ?? scenes.flatMap { $0.windows }.first
+  }
+
+  // MARK: AVPictureInPictureControllerDelegate
+
+  func pictureInPictureControllerDidStartPictureInPicture(
+    _ pictureInPictureController: AVPictureInPictureController
+  ) {
+    pendingCompletion?(true, nil)
+    pendingCompletion = nil
+    channel?.invokeMethod("pipStarted", arguments: nil)
+  }
+
+  func pictureInPictureController(
+    _ pictureInPictureController: AVPictureInPictureController,
+    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler
+      completionHandler: @escaping (Bool) -> Void
+  ) {
+    restoreRequested = true
+    completionHandler(true)
+  }
+
+  func pictureInPictureControllerDidStopPictureInPicture(
+    _ pictureInPictureController: AVPictureInPictureController
+  ) {
+    let seconds = player?.currentTime().seconds ?? 0
+    let positionMs = max(0, Int((seconds.isFinite ? seconds : 0) * 1000))
+    // 关闭 PiP 视为结束播放；点「恢复」回 App 才继续播
+    let resume = restoreRequested && player?.timeControlStatus == .playing
+    if !suppressStopEvent {
+      channel?.invokeMethod("pipStopped", arguments: [
+        "position_ms": positionMs,
+        "playing": resume,
+      ])
+    }
+    restoreRequested = false
+    suppressStopEvent = false
+    tearDown()
+  }
+
+  func pictureInPictureController(
+    _ pictureInPictureController: AVPictureInPictureController,
+    failedToStartPictureInPictureWithError error: Error
+  ) {
+    let message = error.localizedDescription
+    pendingCompletion?(false, message)
+    pendingCompletion = nil
+    channel?.invokeMethod("pipFailed", arguments: ["message": message])
+    tearDown()
   }
 }
 
