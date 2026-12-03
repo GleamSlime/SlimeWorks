@@ -1949,6 +1949,15 @@ pub async fn dispatch_action(
 
         "mijia_logout" => mijia_void(mijia_module::api::mijia_logout(), "退出小米云登录"),
 
+        "mijia_qr_start" => {
+            // 扫码状态机在本模块后台任务里，节点与本机跑同一套代码
+            mijia_json(mijia_module::api::mijia_qr_start().await, "发起米家扫码登录")
+        }
+
+        "mijia_qr_status" => mijia_json(mijia_module::api::mijia_qr_status(), "查询米家扫码状态"),
+
+        "mijia_qr_cancel" => mijia_void(mijia_module::api::mijia_qr_cancel(), "取消米家扫码登录"),
+
         "mijia_refresh_devices" => {
             mijia_json(mijia_module::api::mijia_refresh_devices().await, "刷新米家设备列表")
         }

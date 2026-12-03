@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/mock/seams/mijia_api_seam.dart' as rust_api;
 
@@ -44,7 +45,7 @@ class MijiaService extends GetxService {
   final RxList<Map<String, dynamic>> overviews = <Map<String, dynamic>>[].obs;
   final RxList<Map<String, dynamic>> logs = <Map<String, dynamic>>[].obs;
 
-  final FlutterSecureStorage _secure = const FlutterSecureStorage();
+  final FlutterSecureStorage _secure = kSecureStorage;
   SharedPreferences? _prefs;
   bool _isInitialized = false;
   Completer<void>? _initCompleter;
@@ -239,9 +240,99 @@ class MijiaService extends GetxService {
     } else {
       await _remoteCall('mijia_logout', {}).catchError((Object _) => <String, dynamic>{});
     }
+    // 在途扫码一并作废，避免退出后二维码还能把会话写回来
+    await _qrResetLocal();
     loggedIn.value = false;
     overviews.clear();
     await refreshStatus();
+  }
+
+  // ── 扫码登录 ──────────────────────────────────────────────────────────────
+
+  /// 扫码状态：none / pending / scanned / success / expired / error。
+  /// 确认轮询跑在 Rust 模块（或节点）后台任务里，UI 只需定时调 [qrPollStatus]
+  final RxString qrStatus = 'none'.obs;
+  final RxString qrMessage = ''.obs;
+
+  /// 二维码内容（loginUrl），由页面本地渲染成码，不走第三方出图服务
+  final RxString qrLoginUrl = ''.obs;
+
+  /// 发起扫码登录：拿二维码内容与有效期
+  Future<void> qrStart() async {
+    qrStatus.value = 'pending';
+    qrMessage.value = '请用米家 App 扫码';
+    qrLoginUrl.value = '';
+    try {
+      final Map<String, dynamic> data;
+      if (isLocal) {
+        data = jsonDecode(await rust_api.mijiaQrStart()) as Map<String, dynamic>;
+      } else {
+        data = await _remoteCall('mijia_qr_start', {});
+      }
+      qrLoginUrl.value = data['login_url']?.toString() ?? '';
+      if (qrLoginUrl.value.isEmpty) {
+        qrStatus.value = 'error';
+        qrMessage.value = '未能获取二维码，请稍后重试';
+      }
+    } catch (e) {
+      qrStatus.value = 'error';
+      qrMessage.value = '发起扫码登录失败: $e';
+      _logger.error('发起米家扫码登录失败: $e');
+    }
+  }
+
+  /// 查询一次扫码进展；确认成功后按账密登录同款流程收尾
+  Future<void> qrPollStatus() async {
+    Map<String, dynamic> data;
+    try {
+      if (isLocal) {
+        data = jsonDecode(rust_api.mijiaQrStatus()) as Map<String, dynamic>;
+      } else {
+        data = await _remoteCall('mijia_qr_status', {});
+      }
+    } catch (e) {
+      _logger.error('查询米家扫码状态失败: $e');
+      return;
+    }
+    final status = data['status']?.toString() ?? 'none';
+    // 已经成功就别让迟到的一致性查询把状态打回去
+    if (status != 'none' || qrStatus.value != 'success') {
+      qrStatus.value = status;
+      qrMessage.value = data['message']?.toString() ?? '';
+    }
+    if (status == 'success') {
+      loggedIn.value = true;
+      try {
+        // updateConfig 不再回推空账号名：Rust 侧已把 userId 记进配置
+        await refreshStatus();
+        await refreshDevices();
+        if (enabled.value) await startPolling();
+        _logger.info('小米云扫码登录成功');
+      } catch (e) {
+        // 登录本身已成功，后续刷新失败只记日志，不打回扫码状态
+        _logger.error('扫码登录后的状态/设备刷新失败: $e');
+      }
+    }
+  }
+
+  /// 取消在途扫码（换登录方式、离开页面时调用）
+  Future<void> qrCancel() async {
+    try {
+      if (isLocal) {
+        rust_api.mijiaQrCancel();
+      } else {
+        await _remoteCall('mijia_qr_cancel', {});
+      }
+    } catch (e) {
+      _logger.error('取消米家扫码登录失败: $e');
+    }
+    await _qrResetLocal();
+  }
+
+  Future<void> _qrResetLocal() async {
+    qrStatus.value = 'none';
+    qrMessage.value = '';
+    qrLoginUrl.value = '';
   }
 
   Future<void> setEnabled(bool value) async {
@@ -404,6 +495,12 @@ class MijiaService extends GetxService {
       lastResult.value = status['last_result'] as String? ?? '';
       deviceCount.value = (status['device_count'] as num?)?.toInt() ?? deviceCount.value;
       supportedCount.value = (status['supported_count'] as num?)?.toInt() ?? supportedCount.value;
+      // 扫码登录拿不到账号名：用状态里的 userId 回填，也避免后续 updateConfig 把空名推回去
+      final name = status['username'] as String? ?? '';
+      if (name.isNotEmpty && username.value.isEmpty) {
+        username.value = name;
+        await _savePrefs();
+      }
     } catch (e) {
       _logger.error('获取米家状态失败: $e');
     }

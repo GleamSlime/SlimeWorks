@@ -421,6 +421,45 @@ void main() {
       await svc.clearLogs();
       expect(svc.logs, isEmpty);
     });
+
+    test('扫码：qrStart 取到二维码内容并置 pending', () async {
+      api.stubAsyncString('mijiaQrStart', '{"login_url":"https://account.xiaomi.com/qr/x","expires_in":300}');
+      await svc.qrStart();
+      expect(svc.qrLoginUrl.value, 'https://account.xiaomi.com/qr/x');
+      expect(svc.qrStatus.value, 'pending');
+    });
+
+    test('扫码：发起失败置 error 不上抛（页面就地展示原因并可重试）', () async {
+      api.failAsync('mijiaQrStart', StateError('网络断开'));
+      await svc.qrStart();
+      expect(svc.qrStatus.value, 'error');
+      expect(svc.qrMessage.value, contains('网络断开'));
+    });
+
+    test('扫码：轮询到 success 走账密同款收尾；迟到的 none 不打回状态', () async {
+      api.stubAsyncString('mijiaQrStart', '{"login_url":"u","expires_in":300}');
+      await svc.qrStart();
+      api.stubString('mijiaQrStatus', '{"status":"success","message":"登录成功"}');
+      api.stubAsyncString('mijiaRefreshDevices', _devicesJson);
+      await svc.qrPollStatus();
+      expect(svc.loggedIn.value, isTrue);
+      expect(api.callCount('mijiaRefreshDevices'), 1);
+      expect(svc.deviceCount.value, 2);
+
+      api.stubString('mijiaQrStatus', '{"status":"none","message":""}');
+      await svc.qrPollStatus();
+      expect(svc.qrStatus.value, 'success', reason: '成功后不能被迟到的一致性查询打回');
+    });
+
+    test('扫码：qrCancel 通知 Rust 停任务并复位本地状态', () async {
+      api.stubAsyncString('mijiaQrStart', '{"login_url":"u","expires_in":300}');
+      api.stubVoid('mijiaQrCancel');
+      await svc.qrStart();
+      await svc.qrCancel();
+      expect(api.callCount('mijiaQrCancel'), 1);
+      expect(svc.qrStatus.value, 'none');
+      expect(svc.qrLoginUrl.value, isEmpty);
+    });
   });
 
   // ── 远程节点分支 ──────────────────────────────────────────────────────────
@@ -564,6 +603,44 @@ void main() {
 
       expect(await svc.checkNodeMijiaAvailable('http://127.0.0.1:$deadPort'), isFalse);
       expect(await svc.checkNodeMijiaAvailable('不是URL'), isFalse);
+    });
+
+    test('扫码远程：start/status/cancel 全部落到同名节点 action', () async {
+      server.responder = (FakeNodeRequest r) {
+        if (r.action == 'mijia_qr_start') {
+          return FakeNodeReply.successData(<String, dynamic>{'login_url': 'https://qr', 'expires_in': 300});
+        }
+        if (r.action == 'mijia_qr_status') {
+          return FakeNodeReply.successData(<String, dynamic>{'status': 'scanned', 'message': '已扫码，请在手机上确认'});
+        }
+        return FakeNodeReply.successData(<String, dynamic>{});
+      };
+      await svc.qrStart();
+      expect(svc.qrLoginUrl.value, 'https://qr');
+      expect(requestFor(server, 'mijia_qr_start'), isNotNull);
+      await svc.qrPollStatus();
+      expect(svc.qrStatus.value, 'scanned');
+      expect(requestFor(server, 'mijia_qr_status'), isNotNull);
+
+      // 节点确认成功后：登录态联动刷新，且都走远程而不是本机 FFI
+      server.responder = (FakeNodeRequest r) {
+        if (r.action == 'mijia_qr_status') {
+          return FakeNodeReply.successData(<String, dynamic>{'status': 'success', 'message': '登录成功'});
+        }
+        if (r.action == 'mijia_refresh_devices') {
+          return FakeNodeReply.successData(<Map<String, dynamic>>[]);
+        }
+        return FakeNodeReply.successData(<String, dynamic>{'logged_in': true});
+      };
+      await svc.qrPollStatus();
+      expect(svc.loggedIn.value, isTrue);
+      expect(requestFor(server, 'mijia_get_status'), isNotNull);
+      expect(api.callCount('mijiaQrStart'), 0);
+
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+      await svc.qrCancel();
+      expect(requestFor(server, 'mijia_qr_cancel'), isNotNull);
+      expect(svc.qrStatus.value, 'none');
     });
   });
 }

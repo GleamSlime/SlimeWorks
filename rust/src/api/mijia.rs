@@ -12,6 +12,23 @@ pub async fn mijia_login(username: String, password: String) -> Result<String, S
     mijia_module::api::mijia_login(username, password).await
 }
 
+/// 发起扫码登录，返回 {login_url, expires_in} JSON；确认动作由模块后台任务轮询
+pub async fn mijia_qr_start() -> Result<String, String> {
+    mijia_module::api::mijia_qr_start().await
+}
+
+/// 扫码状态查询：{status: none|pending|scanned|success|expired|error, message, login_url, expires_in}
+#[frb(sync)]
+pub fn mijia_qr_status() -> Result<String, String> {
+    mijia_module::api::mijia_qr_status()
+}
+
+/// 取消在途扫码
+#[frb(sync)]
+pub fn mijia_qr_cancel() -> Result<(), String> {
+    mijia_module::api::mijia_qr_cancel()
+}
+
 #[frb(sync)]
 pub fn mijia_logout() -> Result<(), String> {
     mijia_module::api::mijia_logout()

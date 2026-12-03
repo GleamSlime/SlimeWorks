@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/mock/data/ledger_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -44,7 +45,7 @@ class LedgerService extends GetxService {
   bool _isInitialized = false;
   Completer<void>? _initCompleter;
 
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  final FlutterSecureStorage _storage = kSecureStorage;
 
   /// 中转远程节点用的 Dio：向 [NodeSettingsService] 要，那条路上才带 `X-SW-Auth`
   /// 摘要并绕开系统代理直连。裸 `Dio(...)` 少了授权头，节点一设授权码，移动端的
