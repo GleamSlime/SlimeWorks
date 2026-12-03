@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
@@ -277,12 +278,22 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                     child: Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(vertical: m.kSpace24),
-                        child: Text(
-                          '先在「米家」页登录小米云，统计才有数据',
-                          style: TextStyle(
-                            fontSize: m.fontSize12,
-                            color: PowerStatsPalette.of(context).ink.withAlpha(120),
-                          ),
+                        child: Column(
+                          children: [
+                            Text(
+                              '还没有登录小米云，统计暂时没有数据',
+                              style: TextStyle(
+                                fontSize: m.fontSize12,
+                                color: PowerStatsPalette.of(context).ink.withAlpha(120),
+                              ),
+                            ),
+                            SizedBox(height: m.kSpace4),
+                            TextButton.icon(
+                              onPressed: () => const MijiaRoute().go(context),
+                              icon: DrawIcon(StrokeIcons.bolt, size: m.iconSize14),
+                              label: const Text('去登录小米云'),
+                            ),
+                          ],
                         ),
                       ),
                     ),
