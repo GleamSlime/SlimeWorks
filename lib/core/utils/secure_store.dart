@@ -73,22 +73,40 @@ class SecureStore {
   /// 一次性把旧版本写在 SharedPreferences 里的明文值搬进钥匙串。
   ///
   /// 搬迁后必须删掉明文键——留着它，这次迁移就只是「多存了一份」，
-  /// 备份里该泄露的还是泄露。钥匙串写失败时同样删明文：那条路的语义是
-  /// 「本次不持久化」，不是「退回明文」。
+  /// 备份里该泄露的还是泄露。
+  ///
+  /// **但只在钥匙串确实有了值之后才删**：写失败就删，等于把唯一副本抹掉，
+  /// 下次启动读回空串，节点授权码随之变成空、所有请求 401（书库/媒体库整体
+  /// 取不到数据）。那份明文本来就已经躺在磁盘上了，保留它不扩大泄露面；
+  /// 丢掉它才是真的丢数据。写失败时留着，下次启动还能再迁移一次。
   Future<String?> migrateFromPrefs({
     required String key,
     required SharedPreferences? prefs,
   }) async {
     final legacy = prefs?.getString(key) ?? '';
-    final migrated = await migrateLegacy(key: key, legacyValue: legacy);
-    if (legacy.isNotEmpty) {
+    final stored = await read(key);
+    final hasStored = stored != null && stored.isNotEmpty;
+
+    String? value;
+    var persisted = hasStored;
+    if (hasStored) {
+      value = stored;
+    } else if (legacy.isNotEmpty) {
+      persisted = await write(key: key, value: legacy);
+      value = legacy;
+      if (!persisted) {
+        _logger.log('钥匙串写入失败，明文凭据保留待下次迁移: $key', name: 'WARN');
+      }
+    }
+
+    if (legacy.isNotEmpty && persisted) {
       try {
         await prefs?.remove(key);
       } catch (e) {
         _logger.error('清理明文凭据失败: $key', error: e);
       }
     }
-    return migrated;
+    return value;
   }
 
   /// 搬「混在别的结构里的明文值」——比如整份 JSON 存进 prefs 的服务器列表，

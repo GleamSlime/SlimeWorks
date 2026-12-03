@@ -7,8 +7,9 @@ import 'package:slime_works/core/utils/secure_store.dart';
 // 凭据落盘口径的单测。
 //
 // 钉住两件容易被"顺手加个兜底"破坏的事：
-// 1. 明文键在迁移后必须被删除——留着它，迁移只是"多存了一份"，备份里该泄露的还是泄露。
-// 2. 钥匙串不可用时只是本次不持久化，**绝不**把值退回明文 prefs。
+// 1. 明文键在迁移成功后必须被删除——留着它，迁移只是"多存了一份"，备份里该泄露的还是泄露。
+// 2. 钥匙串不可用时只是本次不持久化，**绝不**新写加密文兜底；但已经在 prefs 里的
+//    明文旧值必须保留，否则写失败 + 删旧值 = 凭据彻底丢失（节点全部 401）。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -71,7 +72,7 @@ void main() {
       expect(await store.migrateLegacy(key: 'in-json', legacyValue: null), 'kept');
     });
 
-    test('钥匙串不可用：值留在内存、明文键仍被删除，且不写回 prefs', () async {
+    test('钥匙串不可用：值仍在、明文键必须保留，等下次启动再迁移', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{'broken': 'plain-secret'});
       final prefs = await SharedPreferences.getInstance();
       FlutterSecureStoragePlatform.instance = _ThrowingSecureStorage();
@@ -79,7 +80,13 @@ void main() {
       final value = await store.migrateFromPrefs(key: 'broken', prefs: prefs);
 
       expect(value, 'plain-secret', reason: '本次会话内存里仍然可用');
-      expect(prefs.containsKey('broken'), isFalse, reason: '明文不许因为写失败而留下来');
+      // 写失败还删明文，等于把唯一副本抹掉：下次启动读回空串，节点授权码变空，
+      // 所有节点请求 401，书库/媒体库整体取不到数据。
+      expect(
+        prefs.getString('broken'),
+        'plain-secret',
+        reason: '钥匙串没写成功时，明文是唯一副本，不能删',
+      );
     });
 
     test('钥匙串不可用：write 返回 false，调用方据此知道没落盘', () async {

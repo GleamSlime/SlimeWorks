@@ -3223,7 +3223,15 @@ class NodeSettingsService extends GetxService {
         '';
     if (storedCode.isEmpty) {
       localNodeAuthCode.value = generateLocalAuthCode();
-      await _secure.write(key: _keyLocalAuthCode, value: localNodeAuthCode.value);
+      final ok = await _secure.write(
+        key: _keyLocalAuthCode,
+        value: localNodeAuthCode.value,
+      );
+      if (!ok) {
+        // 钥匙串不可用时不新写明文兜底（安全底线）：本次会话内存里仍可用，
+        // 下次启动会重新生成一个新码，已连上的设备需要重新填一次。
+        _logger.log('本机节点授权码未能写入钥匙串，仅本次会话有效', name: 'WARN');
+      }
     } else {
       localNodeAuthCode.value = storedCode;
     }
@@ -3279,22 +3287,50 @@ class NodeSettingsService extends GetxService {
       return;
     }
 
+    // 先把授权码写进钥匙串，再决定那份明文 JSON 能不能摘掉 authCode。
+    //
+    // 顺序不能反：钥匙串写失败（无 keychain 授权、钥匙串被锁）时 write 只返回
+    // false、不抛异常，若照旧把「无码结构」写回 prefs，唯一副本当场被抹掉，
+    // 下次启动读回空串 → 请求不带 X-SW-Auth → 节点全部 401 → 书库/媒体库整体
+    // 取不到数据。写失败的节点继续把码留在本地 JSON 里当兜底，等下次写成功再摘。
+    final unpersistedNodeIds = <String>{};
+    for (final node in remoteNodes) {
+      final ok = await _secure.write(
+        key: nodeAuthCodeKey(node.id),
+        value: node.authCode,
+      );
+      if (!ok && node.authCode.isNotEmpty) {
+        unpersistedNodeIds.add(node.id);
+      }
+    }
+    if (unpersistedNodeIds.isNotEmpty) {
+      _logger.log(
+        '节点授权码未能写入钥匙串，暂时保留在本地配置中: $unpersistedNodeIds',
+        name: 'WARN',
+      );
+    }
+
     await prefs.setBool(_keyLocalEnabled, localNodeEnabled.value);
     await prefs.setString(_keyLocalName, localNodeName.value);
     await prefs.setInt(_keyLocalPort, localNodePort.value);
     await prefs.setString(_keyActiveNodeId, activeNodeId.value);
     await prefs.setString(
       _keyRemoteNodes,
-      jsonEncode(remoteNodes.map(nodeJsonWithoutAuthCode).toList()),
+      jsonEncode(
+        remoteNodes
+            .map(
+              (n) => unpersistedNodeIds.contains(n.id)
+                  ? n.toJson()
+                  : nodeJsonWithoutAuthCode(n),
+            )
+            .toList(),
+      ),
     );
     await prefs.setString(
       _keyWakeDevices,
       jsonEncode(wakeDevices.map((d) => d.toJson()).toList()),
     );
-    // 授权码是「拿到就能改节点数据」的东西，不进那份明文 JSON
-    for (final node in remoteNodes) {
-      await _secure.write(key: nodeAuthCodeKey(node.id), value: node.authCode);
-    }
+    // 授权码是「拿到就能改节点数据」的东西，正常情况下不进那份明文 JSON
     await _secure.write(key: _keyLocalAuthCode, value: localNodeAuthCode.value);
   }
 
