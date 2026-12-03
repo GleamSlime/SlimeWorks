@@ -103,7 +103,7 @@ pub fn handle_file_upload(
         serde_json::json!({"success": false, "error": outcome.message}).to_string()
     };
     let head = format!(
-        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         status_line(outcome.status),
         body.len()
     );
@@ -317,7 +317,7 @@ pub fn handle_archive_upload(
         serde_json::json!({"success": false, "error": outcome.message}).to_string()
     };
     let head = format!(
-        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         status_line(outcome.status),
         body.len()
     );

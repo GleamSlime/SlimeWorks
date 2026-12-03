@@ -143,11 +143,96 @@ fn is_authorized(
         }
     });
     match (&config.auth_code_hash, provided) {
-        // 节点未配置授权码：保持旧行为，不校验
+        // 节点未配置授权码：保持旧行为，不校验。对外裸监听由
+        // [start_node_server] 的 host/授权码组合守卫挡在前面。
         (None, _) => true,
-        (Some(expected), Some(provided)) => provided.trim().eq_ignore_ascii_case(expected),
+        (Some(expected), Some(provided)) => {
+            let provided = provided.trim().to_ascii_lowercase();
+            fixed_time_eq(provided.as_bytes(), expected.as_bytes())
+        }
         (Some(_), None) => false,
     }
+}
+
+/// 摘要比较：等长与否都要跑满整个长度，不给「猜对前缀就耗时变长」留侧信道。
+fn fixed_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let len = a.len().max(b.len());
+    let mut diff = (a.len() ^ b.len()) as u8;
+    for i in 0..len {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// 响应是否需要对浏览器开放跨域读取（`Access-Control-Allow-Origin: *`）。
+///
+/// 原生客户端（Dio / reqwest）根本不做 CORS 校验，带这个头对它们毫无意义，
+/// 只等于把「任意网页 fetch 一次就能读走响应」的权限发给全网。因此默认不发，
+/// 仅保留 Sentry 上报这类可能由网页 SDK 发起的路由。
+fn allows_browser_cors(route: &str) -> bool {
+    route.starts_with("/sentry/")
+        || (route.starts_with("/api/")
+            && (route.contains("/store") || route.contains("/envelope")))
+}
+
+/// 去掉端口，返回用于比较的主机名（小写）。IPv6 的 `[::1]:17888` 返回 `[::1]`。
+fn host_name_of(host: &str) -> String {
+    let host = host.trim().to_ascii_lowercase();
+    if host.starts_with('[') {
+        return match host.find(']') {
+            Some(idx) => host[..=idx].to_string(),
+            None => host,
+        };
+    }
+    host.split(':').next().unwrap_or("").to_string()
+}
+
+/// `Origin: http://evil.com:8080` → `evil.com`；解析不出来时返回 None（放行，
+/// 交给调用方按「非浏览器请求」处理）。
+fn origin_host_of(origin: &str) -> Option<String> {
+    url::Url::parse(origin.trim())
+        .ok()?
+        .host_str()
+        .map(|h| h.to_ascii_lowercase())
+}
+
+/// 请求来源校验：挡掉「用户访问恶意网页时被驱动着打本机节点」这条路。
+///
+/// 两道判定，都不需要客户端配合、也不改协议：
+/// 1. 带 `Origin` 的请求一律要求与 `Host` 同主机。原生客户端不发 `Origin`；
+///    浏览器发。跨站网页只能带着用户的 ambient 权限打进来，卡住它即可。
+/// 2. 只监听回环时 `Host` 必须是回环名。把域名解析到 127.0.0.1 的 DNS rebinding
+///    能让第 1 条自洽（Origin 与 Host 同源），但正常客户端不会用域名访问回环节点。
+fn request_source_allowed(
+    config: &NodeServerConfig,
+    host_header: Option<&str>,
+    origin: Option<&str>,
+) -> bool {
+    let host = match host_header {
+        Some(h) if !h.trim().is_empty() => h,
+        // 没有 Host 头（HTTP/1.0 或畸形请求）：无从判定，交给下游按缺省处理
+        _ => return true,
+    };
+    let host_name = host_name_of(host);
+    if let Some(origin_host) = origin.and_then(origin_host_of) {
+        if origin_host != host_name {
+            return false;
+        }
+    }
+    if is_loopback_host(&config.host) {
+        return matches!(host_name.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]");
+    }
+    true
+}
+
+/// 监听地址是否是回环。与 `slime_node` 的启动守卫同一口径。
+fn is_loopback_host(host: &str) -> bool {
+    matches!(
+        host.trim(),
+        "127.0.0.1" | "localhost" | "::1" | "[::1]"
+    )
 }
 
 // ── 全局单例 ─────────────────────────────────────────────────────────────────
@@ -202,7 +287,7 @@ fn reject_busy(stream: &mut TcpStream) {
     ))
     .to_json();
     let header = format!(
-        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nRetry-After: 1\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {}\r\nRetry-After: 1\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(header.as_bytes());
@@ -382,6 +467,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
     let mut content_length: usize = 0;
     let mut range_header: Option<String> = None;
     let mut auth_header: Option<String> = None;
+    let mut host_header: Option<String> = None;
+    let mut origin_header: Option<String> = None;
+    let mut content_type: Option<String> = None;
     let mut accept_gzip = false;
     loop {
         let mut line = String::new();
@@ -399,10 +487,42 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             range_header = Some(line[6..].trim().to_string());
         } else if lower.starts_with("x-sw-auth:") {
             auth_header = Some(line[10..].trim().to_string());
+        } else if lower.starts_with("host:") {
+            host_header = Some(line[5..].trim().to_string());
+        } else if lower.starts_with("origin:") {
+            origin_header = Some(line[7..].trim().to_string());
+        } else if lower.starts_with("content-type:") {
+            content_type = Some(line[13..].trim().to_string());
         } else if lower.starts_with("accept-encoding:") {
             accept_gzip = accepts_gzip(&line[16..]);
         }
     }
+
+    // ── 来源校验 ─────────────────────────────────────────────────────────────
+    // 授权码挡的是「不知道码的人」，这一道挡的是「浏览器里的任意网页」：
+    // 用户访问恶意网页时，页面可以对 127.0.0.1 发起带用户 ambient 权限的请求，
+    // 而 `Access-Control-Allow-Origin: *` 让它连响应都能读走。
+    if !request_source_allowed(&config, host_header.as_deref(), origin_header.as_deref()) {
+        let deny =
+            types::NodeResponse::error("拒绝：请求来源与节点地址不一致".to_string()).to_json();
+        let _ = stream.write_all(
+            format!(
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                deny.len(),
+                deny
+            )
+            .as_bytes(),
+        );
+        return;
+    }
+
+    // 响应是否对浏览器开放跨域读取，在进路由前算一次，所有写回点共用同一口径
+    let cors_open = allows_browser_cors(path.split('?').next().unwrap_or(&path));
+    let cors_header = if cors_open {
+        "Access-Control-Allow-Origin: *\r\n"
+    } else {
+        ""
+    };
 
     // ── 授权校验 ─────────────────────────────────────────────────────────────
     // 刻意放在读 body 之前：未授权的请求连 body 都不必进内存，顺带堵掉
@@ -412,8 +532,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             .to_json();
         let _ = stream.write_all(
             format!(
-                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",
                 deny.len(),
+                cors_header,
                 deny
             )
             .as_bytes(),
@@ -455,8 +576,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         .to_json();
         let _ = stream.write_all(
             format!(
-                "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",
                 body_str.len(),
+                cors_header,
                 body_str
             )
             .as_bytes(),
@@ -486,8 +608,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         if let Err(e) = handlers::ensure_sentry_ready() {
             let body = serde_json::json!({"error": e}).to_string();
             let header = format!(
-                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
-                body.len()
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n",
+                body.len(),
+                cors_header
             );
             let _ = stream.write_all(header.as_bytes());
             let _ = stream.write_all(body.as_bytes());
@@ -505,6 +628,18 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         }
 
         ("POST", "/node/call") => {
+            // 写口只认 JSON：浏览器的 text/plain / form 属"简单请求"，不发预检就能
+            // 打到本口，配合来源校验是第二道防线（原生客户端本来就发 application/json）。
+            let is_json = content_type
+                .as_deref()
+                .map(|ct| ct.to_ascii_lowercase().contains("application/json"))
+                .unwrap_or(false);
+            if !is_json {
+                (
+                    415,
+                    types::NodeResponse::error("POST /node/call 需要 Content-Type: application/json".to_string()).to_json(),
+                )
+            } else {
             let req_str = String::from_utf8_lossy(&body).to_string();
             match serde_json::from_str::<types::NodeRequest>(&req_str) {
                 Ok(node_req) => {
@@ -538,6 +673,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     types::NodeResponse::error(format!("解析请求失败: {}", e)).to_json(),
                 ),
             }
+            }
         }
 
         ("GET", "/node/media") => {
@@ -569,7 +705,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     Ok(response_bytes) => {
                         let content_type = media_handler::guess_media_content_type(&file_path);
                         let header = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                             content_type,
                             response_bytes.len()
                         );
@@ -595,7 +731,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                         };
                         let err_body = format!("media error: {}", e);
                         let header = format!(
-                            "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                            "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                             status_line,
                             err_body.len()
                         );
@@ -618,7 +754,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     for (k, v) in &headers {
                         header.push_str(&format!("{}: {}\r\n", k, v));
                     }
-                    header.push_str("Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
+                    header.push_str("Connection: close\r\n\r\n");
                     let _ = stream.write_all(header.as_bytes());
                     let _ = stream.write_all(&body_bytes);
                     trace_elapsed(
@@ -638,7 +774,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     };
                     let err_body = format!("media error: {}", e);
                     let header = format!(
-                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         status_line,
                         err_body.len()
                     );
@@ -675,7 +811,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             match result {
                 Ok((bytes, content_type)) => {
                     let header = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         content_type,
                         bytes.len()
                     );
@@ -689,7 +825,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     };
                     let err_body = format!("novel cover error: {}", e.message());
                     let header = format!(
-                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         status_line,
                         err_body.len()
                     );
@@ -775,7 +911,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             match result {
                 Ok(bytes) => {
                     let header = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         bytes.len()
                     );
                     let _ = stream.write_all(header.as_bytes());
@@ -786,7 +922,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     let err_body = serde_json::json!({"success": false, "error": format!("{}", e)})
                         .to_string();
                     let header = format!(
-                        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         err_body.len()
                     );
                     let _ = stream.write_all(header.as_bytes());
@@ -995,8 +1131,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         }
 
         // OPTIONS 预检请求（CORS）
-        ("OPTIONS", _) => {
-            // 直接返回并提前退出
+        ("OPTIONS", _) if cors_open => {
+            // 只有本来就要给浏览器开放的路由（Sentry 上报）才回答预检；
+            // 其它路由的预检落到下面的 404，浏览器跨站请求在预检阶段就断了。
             let header = format!(
                 "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Sentry-Auth\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             );
@@ -1010,7 +1147,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         ),
     };
 
-    write_json_response(&mut stream, status, &body_str, accept_gzip).ok();
+    write_json_response(&mut stream, status, &body_str, accept_gzip, cors_header).ok();
     // 【临时埋点】从 accept 到写完响应的整段占用时间（含读请求体）
     trace_elapsed(
         conn_started,
@@ -1065,6 +1202,7 @@ fn write_json_response(
     status: u16,
     body_str: &str,
     accept_gzip: bool,
+    cors_header: &str,
 ) -> std::io::Result<()> {
     let mut head = String::with_capacity(256);
     head.push_str(&format!(
@@ -1091,23 +1229,35 @@ fn write_json_response(
         head.push_str("Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n");
     }
     head.push_str(&format!(
-        "Content-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
-        payload.len()
+        "Content-Length: {}\r\n{}Connection: close\r\n\r\n",
+        payload.len(),
+        cors_header
     ));
 
     stream.write_all(head.as_bytes())?;
     stream.write_all(&payload)
 }
 
-fn status_text(code: u16) -> &'static str {
-    match code {
-        200 => "200 OK",
-        204 => "204 No Content",
-        400 => "400 Bad Request",
-        401 => "401 Unauthorized",
-        404 => "404 Not Found",
-        500 => "500 Internal Server Error",
-        _ => "200 OK",
+fn status_text(code: u16) -> String {
+    let reason = match code {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        // 未知码必须原样带出数字：早前默认回 "200 OK"，等于把没登记过的
+        // 拒绝（415/403）伪装成成功，客户端的状态分支永远不会触发。
+        _ => "",
+    };
+    if reason.is_empty() {
+        code.to_string()
+    } else {
+        format!("{code} {reason}")
     }
 }
 
@@ -1166,6 +1316,15 @@ pub fn start_node_server(
     name: String,
     auth_code: String,
 ) -> Result<(), String> {
+    // 与 `slime_node` 的启动守卫同一口径：非回环 + 无授权码 = 「局域网里任何人都能
+    // 读写这台机器的库」。此前这条判定只写在 Dart 调用侧，服务端对被绕过毫无抵抗力，
+    // 新增一个调用点忘记传码就静默裸监听。
+    if !is_loopback_host(&host) && auth_code_hash(&auth_code).is_none() {
+        return Err(format!(
+            "拒绝启动：监听地址 {} 不是回环地址，但未配置授权码。请改用 127.0.0.1，或为对外监听配置授权码。",
+            host
+        ));
+    }
     let mut guard = NODE_SERVER
         .lock()
         .map_err(|e| format!("获取锁失败: {}", e))?;
@@ -1415,6 +1574,184 @@ mod tests {
     }
 
     #[test]
+    fn status_text_never_falls_back_to_ok() {
+        assert_eq!(status_text(200), "200 OK");
+        assert_eq!(status_text(415), "415 Unsupported Media Type");
+        // 未登记的状态码也要带出真实数字，不能伪装成 200
+        assert_eq!(status_text(429), "429");
+    }
+
+    #[test]
+    fn digest_compare_is_length_safe() {        // 常数时间比较的等价性：含长度差异与逐字节差异
+        assert!(fixed_time_eq(b"abcd", b"abcd"));
+        assert!(!fixed_time_eq(b"abcd", b"abcde"));
+        assert!(!fixed_time_eq(b"abcd", b"abc"));
+        assert!(!fixed_time_eq(b"", b"a"));
+        assert!(fixed_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn host_and_origin_parsing() {
+        assert_eq!(host_name_of("127.0.0.1:17888"), "127.0.0.1");
+        assert_eq!(host_name_of("LocalHost"), "localhost");
+        assert_eq!(host_name_of("[::1]:17888"), "[::1]");
+        assert_eq!(host_name_of("192.168.1.10"), "192.168.1.10");
+        assert_eq!(origin_host_of("http://evil.com:8080/x").as_deref(), Some("evil.com"));
+        assert_eq!(
+            origin_host_of("https://localhost:17888").as_deref(),
+            Some("localhost")
+        );
+        // 非 URL 的 Origin（"null"）解析不出主机，按「非浏览器请求」放行给下游判定
+        assert_eq!(origin_host_of("null"), None);
+    }
+
+    /// 来源校验：只挡浏览器，不动原生客户端。
+    #[test]
+    fn request_source_guard_blocks_cross_site_and_rebinding() {
+        let loopback = NodeServerConfig::default();
+        let lan = NodeServerConfig {
+            host: "0.0.0.0".to_string(),
+            ..Default::default()
+        };
+
+        // 原生客户端（Dio/reqwest）不发 Origin，Host 合法即放行
+        assert!(request_source_allowed(&loopback, Some("127.0.0.1:17888"), None));
+        // 同源网页也放行
+        assert!(request_source_allowed(
+            &loopback,
+            Some("127.0.0.1:17888"),
+            Some("http://127.0.0.1:17888")
+        ));
+        // 跨站网页：Origin 与 Host 不同 → 拒
+        assert!(!request_source_allowed(
+            &loopback,
+            Some("127.0.0.1:17888"),
+            Some("http://evil.com")
+        ));
+        // DNS rebinding：evil.com 解析到 127.0.0.1，Host 带着外域域名打回环端口 → 拒
+        assert!(!request_source_allowed(
+            &loopback,
+            Some("evil.com:17888"),
+            Some("http://evil.com:17888")
+        ));
+        // 对外监听（0.0.0.0）时不做回环名限制，但仍要求 Origin 与 Host 同源
+        assert!(request_source_allowed(&lan, Some("192.168.1.10:17888"), None));
+        assert!(!request_source_allowed(
+            &lan,
+            Some("192.168.1.10:17888"),
+            Some("http://evil.com")
+        ));
+        // 缺 Host（HTTP/1.0）：无从判定，交给下游鉴权而不是在这里误伤
+        assert!(request_source_allowed(&loopback, None, Some("http://evil.com")));
+    }
+
+    #[test]
+    fn browser_cors_only_opened_for_sentry_routes() {
+        // Sentry 网页控制台需要跨域读，其余路由一律不给 ACAO，避免任意网页 fetch 读走响应
+        assert!(allows_browser_cors("/sentry/stats"));
+        assert!(allows_browser_cors("/api/1/store"));
+        assert!(allows_browser_cors("/api/1/envelope"));
+        assert!(!allows_browser_cors("/node/call"));
+        assert!(!allows_browser_cors("/node/media"));
+        assert!(!allows_browser_cors("/health"));
+    }
+
+    /// 写口的 Content-Type 门禁：浏览器的 form/text/plain 简单请求不发预检，
+    /// 必须先被 415 挡掉；原生客户端本来就发 application/json。
+    #[test]
+    fn node_call_requires_json_content_type() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        let config = Arc::new(config_with_code("slime-node"));
+        let digest = config.auth_code_hash.clone().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let server_cfg = Arc::clone(&config);
+        let _server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                match incoming {
+                    Ok(stream) => handle_connection(stream, Arc::clone(&server_cfg)),
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let send = |request: String| -> String {
+            let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
+            stream.write_all(request.as_bytes()).expect("write");
+            let mut response = String::new();
+            stream.read_to_string(&mut response).expect("read");
+            response
+        };
+        let body = r#"{"action":"ping","params":{}}"#;
+        let call = |ctype: &str| {
+            send(format!(
+                "POST /node/call HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SW-Auth: {digest}\r\n{ctype}Content-Length: {}\r\n\r\n{}",
+                body.len(),
+                body
+            ))
+        };
+
+        // 表单类型（浏览器简单请求）必须 415，且不进业务层
+        let form = call("Content-Type: application/x-www-form-urlencoded\r\n");
+        assert!(form.starts_with("HTTP/1.1 415"), "表单请求应 415，实际: {form}");
+        // 完全不带 Content-Type 同样拒绝，避免默认值被放宽
+        assert!(call("").starts_with("HTTP/1.1 415"));
+        // 正常 JSON 客户端不受影响
+        assert!(call("Content-Type: application/json\r\n").starts_with("HTTP/1.1 200"));
+    }
+
+    /// 来源非法时在鉴权之前回 403：跨站网页即使猜对了授权码摘要也打不动本机节点。
+    #[test]
+    fn cross_site_origin_is_rejected_before_auth() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        let config = Arc::new(config_with_code("slime-node"));
+        let digest = config.auth_code_hash.clone().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let server_cfg = Arc::clone(&config);
+        let _server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                match incoming {
+                    Ok(stream) => handle_connection(stream, Arc::clone(&server_cfg)),
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let send = |request: String| -> String {
+            let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
+            stream.write_all(request.as_bytes()).expect("write");
+            let mut response = String::new();
+            stream.read_to_string(&mut response).expect("read");
+            response
+        };
+
+        // 带正确摘要 + 跨站 Origin：仍应 403（来源关卡在鉴权之前）
+        let rejected = send(format!(
+            "GET /node/nope HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://evil.example\r\nX-SW-Auth: {digest}\r\n\r\n"
+        ));
+        assert!(rejected.starts_with("HTTP/1.1 403"), "实际: {rejected}");
+        assert!(
+            !rejected.contains("Access-Control-Allow-Origin"),
+            "拒绝响应不该再带 ACAO: {rejected}"
+        );
+
+        // DNS rebinding：Host 指向外域、回环监听 → 403
+        assert!(send(format!(
+            "GET /health HTTP/1.1\r\nHost: evil.example:{port}\r\n\r\n"
+        ))
+        .starts_with("HTTP/1.1 403"));
+
+        // 原生客户端（无 Origin）照常通过来源关卡，落到鉴权层
+        assert!(send("GET /node/nope HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".to_string())
+            .starts_with("HTTP/1.1 401"));
+    }
+
+    #[test]
     fn media_url_may_carry_digest_as_query_param() {
         let config = config_with_code("slime-node");
         let digest = config.auth_code_hash.clone().unwrap();
@@ -1467,14 +1804,14 @@ mod tests {
             response
         };
 
-        assert!(send("GET /node/nope HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 401"));
+        assert!(send("GET /node/nope HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").starts_with("HTTP/1.1 401"));
         assert!(send(&format!(
-            "GET /node/nope HTTP/1.1\r\nHost: x\r\nX-SW-Auth: {digest}\r\n\r\n"
+            "GET /node/nope HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SW-Auth: {digest}\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 404"));
         // 请求头名大小写不敏感（HTTP 语义）
         assert!(send(&format!(
-            "GET /node/nope HTTP/1.1\r\nHost: x\r\nx-sw-auth: {digest}\r\n\r\n"
+            "GET /node/nope HTTP/1.1\r\nHost: 127.0.0.1\r\nx-sw-auth: {digest}\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 404"));
         // 只有媒体类 GET（/node/media、/node/novel_cover、/manga/img）允许
@@ -1482,15 +1819,15 @@ mod tests {
         // URL 日志后复用。媒体端点的 query 鉴权由上面的纯函数用例与
         // novel_cover 的 socket 用例覆盖。
         assert!(send(&format!(
-            "GET /node/nope?sw_auth={digest} HTTP/1.1\r\nHost: x\r\n\r\n"
+            "GET /node/nope?sw_auth={digest} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 401"));
         assert!(
-            send("GET /node/nope?sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n")
+            send("GET /node/nope?sw_auth=deadbeef HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                 .starts_with("HTTP/1.1 401")
         );
         // /health 免鉴权：客户端要靠它区分"不在线"和"码不对"
-        assert!(send("GET /health HTTP/1.1\r\nHost: x\r\n\r\n").starts_with("HTTP/1.1 200"));
+        assert!(send("GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").starts_with("HTTP/1.1 200"));
     }
 
     /// 播放时逐候选探测同级字幕，全靠状态码区分"没有这个字幕文件"与"节点出错了"：
@@ -1526,7 +1863,7 @@ mod tests {
             ser.append_pair("path", path);
             ser.append_pair("sw_auth", &digest);
             send(&format!(
-                "GET /node/media?{} HTTP/1.1\r\nHost: x\r\n\r\n",
+                "GET /node/media?{} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
                 ser.finish()
             ))
         };
@@ -1627,20 +1964,20 @@ mod tests {
 
         // 未授权 → 401（与媒体端点同一道关卡，先于任何业务判定）
         assert!(
-            send("GET /node/novel_cover?novel_id=x HTTP/1.1\r\nHost: x\r\n\r\n")
+            send("GET /node/novel_cover?novel_id=x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                 .starts_with("HTTP/1.1 401")
         );
         assert!(send(
-            "GET /node/novel_cover?novel_id=x&sw_auth=deadbeef HTTP/1.1\r\nHost: x\r\n\r\n"
+            "GET /node/novel_cover?novel_id=x&sw_auth=deadbeef HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
         )
         .starts_with("HTTP/1.1 401"));
         // 授权通过但缺 novel_id → 400（该分支在查库之前短路，不触库）
         assert!(send(&format!(
-            "GET /node/novel_cover HTTP/1.1\r\nHost: x\r\nX-SW-Auth: {digest}\r\n\r\n"
+            "GET /node/novel_cover HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SW-Auth: {digest}\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 400"));
         assert!(send(&format!(
-            "GET /node/novel_cover?sw_auth={digest} HTTP/1.1\r\nHost: x\r\n\r\n"
+            "GET /node/novel_cover?sw_auth={digest} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
         ))
         .starts_with("HTTP/1.1 400"));
     }
@@ -1675,7 +2012,7 @@ mod tests {
         stream
             .write_all(
                 format!(
-                    "POST /node/call HTTP/1.1\r\nHost: x\r\nX-SW-Auth: {digest}\r\nContent-Length: {}\r\n\r\n",
+                    "POST /node/call HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SW-Auth: {digest}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
                     MAX_BODY_BYTES + 1
                 )
                 .as_bytes(),
@@ -1727,7 +2064,7 @@ mod tests {
         stream
             .write_all(
                 format!(
-                    "POST /node/call HTTP/1.1\r\nHost: x\r\nX-SW-Auth: {digest}\r\nContent-Length: {}\r\n\r\n",
+                    "POST /node/call HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SW-Auth: {digest}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
                     body.len()
                 )
                 .as_bytes(),
@@ -1780,14 +2117,14 @@ mod tests {
 
         let body = r#"{"action":"ping","params":{}}"#;
         assert!(send(&format!(
-            "POST /node/call HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{}",
+            "POST /node/call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
             body.len(),
             body
         ))
         .starts_with("HTTP/1.1 401"));
 
         let response = send(&format!(
-            "POST /node/call HTTP/1.1\r\nHost: x\r\nX-SW-Auth: {}\r\nContent-Length: {}\r\n\r\n{}",
+            "POST /node/call HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SW-Auth: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
             digest,
             body.len(),
             body
@@ -1822,7 +2159,7 @@ mod tests {
         let body_owned = body.to_string();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            write_json_response(&mut stream, 200, &body_owned, accept_gzip).expect("write");
+            write_json_response(&mut stream, 200, &body_owned, accept_gzip, "").expect("write");
         });
 
         let mut client = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
@@ -1940,7 +2277,7 @@ mod tests {
         let send = |accept_encoding: &str| -> Vec<u8> {
             let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
             let request = format!(
-                "POST /node/call HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nX-SW-Auth: {digest}\r\n{accept_encoding}Content-Length: {}\r\n\r\n{body}",
+                "POST /node/call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-SW-Auth: {digest}\r\n{accept_encoding}Content-Length: {}\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(request.as_bytes()).expect("write");
