@@ -1738,6 +1738,7 @@ fn media_table_names() -> Vec<String> {
         collection_stats_table_name(),
         collection_paths_table_name(),
         collection_item_index_table_name(),
+        item_tags_table_name(),
     ]
 }
 
@@ -4914,7 +4915,9 @@ pub fn get_all_media_item_tags() -> Result<Vec<(String, Vec<String>)>, String> {
                 }
             })
             .collect()),
-        // 读失败不能当「没有标签」：否则界面会把已打的标签静默清空
+        // redb 的表在首次写入前并不存在，此时按“没有标签”处理；
+        // 其余读失败不能当空表，否则界面会把已打的标签静默清空
+        Err(e) if e.contains("does not exist") => Ok(Vec::new()),
         Err(e) => Err(format!("读取资源标签失败: {}", e)),
     }
 }
