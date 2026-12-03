@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 
 import 'package:slime_works/mock/seams/lan_api_seam.dart' as rust_api;
 import 'package:slime_works/src/rust/frb_generated.dart';
@@ -283,8 +284,9 @@ class TrustedDevice {
 class LanTransferService {
   static const int kDefaultPort = 8889;
 
-  /// 本机接入授权码持久化键
+  /// 本机接入授权码存储键（值在钥匙串，不再落明文 prefs）
   static const String kAccessCodeKey = 'lan_transfer_access_code';
+  static const SecureStore _secure = SecureStore();
 
   bool _isRunning = false;
   Timer? _deviceRefreshTimer;
@@ -540,39 +542,48 @@ class LanTransferService {
 
   /// 读取或创建持久化的本机接入授权码（首次自动生成随机码）
   Future<String> getAndPersistAccessCode() async {
-    final prefs = await SharedPreferences.getInstance();
-    final existing = prefs.getString(kAccessCodeKey);
+    final existing = await getAccessCode();
     if (existing != null && existing.isNotEmpty) {
       return existing;
     }
     final generated = _generateAccessCode();
-    await prefs.setString(kAccessCodeKey, generated);
+    await _persistAccessCode(generated);
     _logger.info('已生成并持久化接入授权码');
     return generated;
   }
 
   /// 读取当前授权码（未设置返回 null）
   Future<String?> getAccessCode() async {
+    final fromSecure = await _secure.read(kAccessCodeKey);
+    if (fromSecure != null && fromSecure.isNotEmpty) {
+      return fromSecure;
+    }
+    // 旧版本把授权码写在 SharedPreferences（明文 plist/XML），首次读取时搬进钥匙串
     final prefs = await SharedPreferences.getInstance();
-    final code = prefs.getString(kAccessCodeKey);
-    return (code == null || code.isEmpty) ? null : code;
+    final migrated = await _secure.migrateFromPrefs(key: kAccessCodeKey, prefs: prefs);
+    return (migrated == null || migrated.isEmpty) ? null : migrated;
   }
 
   /// 更新授权码；[code] 为空则关闭授权校验
   Future<void> setAccessCode(String? code) async {
     final normalized = (code == null || code.trim().isEmpty) ? null : code.trim();
-    final prefs = await SharedPreferences.getInstance();
-    if (normalized == null) {
-      await prefs.remove(kAccessCodeKey);
-    } else {
-      await prefs.setString(kAccessCodeKey, normalized);
-    }
+    await _persistAccessCode(normalized);
     try {
       await _ensureRustReady();
       await rust_api.lanTransferSetAccessCode(code: normalized);
     } catch (e) {
       _logger.error('推送授权码到 Rust 失败', error: e);
     }
+  }
+
+  /// 授权码只进钥匙串：它是「谁能往这台机器写文件」的唯一门槛，
+  /// 而 SharedPreferences 在 macOS 是明文 plist、Android 是明文 XML，会随备份离开本机。
+  /// 钥匙串不可用时只是这次不持久化，绝不写回明文。
+  Future<void> _persistAccessCode(String? code) async {
+    await _secure.write(key: kAccessCodeKey, value: code);
+    // 明文键必须一并清掉：留着会被下次读取当成「旧版数据」再搬回来，等于关不掉授权码
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(kAccessCodeKey);
   }
 
   /// 生成 6 位可读随机授权码
