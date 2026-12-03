@@ -92,6 +92,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required String action,
     Map<String, dynamic> params = const {},
+    bool silent = false,
   }) async {
     nodeActionCalls.add('$nodeId:$action');
     if (nodeActionFailingIds.contains(nodeId)) {

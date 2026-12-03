@@ -1551,6 +1551,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required String action,
     Map<String, dynamic> params = const <String, dynamic>{},
+    bool silent = false,
   }) async {
     switch (action) {
       case 'list_novel_annotations':
