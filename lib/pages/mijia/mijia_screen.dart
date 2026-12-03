@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -47,6 +48,12 @@ class _MijiaScreenState extends State<MijiaScreen>
   bool _obscurePassword = true;
   bool _submitting = false;
 
+  /// 登录方式：false=账密，true=扫码
+  bool _qrMode = false;
+
+  /// 扫码状态轮询定时器（2 秒一次，终态即停）
+  Timer? _qrTimer;
+
   StreamSubscription? _nodeListSub;
   StreamSubscription? _nodeConnectivitySub;
   StreamSubscription? _currentNodeSub;
@@ -89,6 +96,13 @@ class _MijiaScreenState extends State<MijiaScreen>
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
     _currentNodeSub?.cancel();
+    _qrTimer?.cancel();
+    // 离开页面时在途扫码作废，避免 Rust 后台任务白轮询
+    final qrInFlight = _qrMode &&
+        (_viewModel.qrStatus.value == 'pending' || _viewModel.qrStatus.value == 'scanned');
+    if (qrInFlight) {
+      unawaited(_viewModel.qrCancel());
+    }
     _entranceController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
@@ -238,85 +252,252 @@ class _MijiaScreenState extends State<MijiaScreen>
                   color: p.ink,
                 ),
               ),
+              const Spacer(),
+              _buildLoginModeToggle(m, p),
             ],
           ),
           SizedBox(height: m.kSpace12),
-          Text(
-            _viewModel.isLocal
-                ? '用手机账号登录后，插座电量会在本机定时抓取并持久化；'
-                    '口令只写入系统安全存储，不进日志。'
-                : '远程节点模式：口令只随请求发到节点、留在节点内存，'
-                    '抓取与持久化都由节点完成。',
-            style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
-          ),
-          SizedBox(height: m.kSpace12),
-          AppTextField(
-            controller: _usernameController,
-            decoration: InputDecoration(
-              labelText: '小米账号',
-              hintText: '手机号 / 邮箱 / User ID',
-              isDense: true,
-              prefixIcon: DrawIcon(StrokeIcons.devices, size: m.iconSize16),
+          if (_qrMode)
+            _buildQrPanel(m, p, s)
+          else ...[
+            Text(
+              _viewModel.isLocal
+                  ? '用手机账号登录后，插座电量会在本机定时抓取并持久化；'
+                      '口令只写入系统安全存储，不进日志。'
+                  : '远程节点模式：口令只随请求发到节点、留在节点内存，'
+                      '抓取与持久化都由节点完成。',
+              style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
             ),
-            style: TextStyle(fontSize: m.fontSize13),
-          ),
-          SizedBox(height: m.kSpace10),
-          AppTextField(
-            controller: _passwordController,
-            obscureText: _obscurePassword,
-            decoration: InputDecoration(
-              labelText: '密码',
-              isDense: true,
-              prefixIcon: DrawIcon(StrokeIcons.timer, size: m.iconSize16),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                  size: m.iconSize16,
-                ),
-                onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+            SizedBox(height: m.kSpace12),
+            AppTextField(
+              controller: _usernameController,
+              decoration: InputDecoration(
+                labelText: '小米账号',
+                hintText: '手机号 / 邮箱 / User ID',
+                isDense: true,
+                prefixIcon: DrawIcon(StrokeIcons.devices, size: m.iconSize16),
               ),
+              style: TextStyle(fontSize: m.fontSize13),
             ),
-            style: TextStyle(fontSize: m.fontSize13),
-          ),
-          SizedBox(height: m.kSpace12),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _submitting ? null : () => _doLogin(),
-                  icon: _submitting
-                      ? SizedBox(
-                          width: m.iconSize14,
-                          height: m.iconSize14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: AppTheme.metrics.strokeRegular,
-                          ),
-                        )
-                      : DrawIcon(StrokeIcons.electricBolt, size: m.iconSize14),
-                  label: Text(_submitting ? '登录中…' : '登录'),
+            SizedBox(height: m.kSpace10),
+            AppTextField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                labelText: '密码',
+                isDense: true,
+                prefixIcon: DrawIcon(StrokeIcons.timer, size: m.iconSize16),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                    size: m.iconSize16,
+                  ),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
-              if (_viewModel.username.value.isNotEmpty && !_viewModel.loggedIn.value) ...[
-                SizedBox(width: m.kSpace8),
-                OutlinedButton(
-                  onPressed: _submitting ? null : () => _viewModel.reloginWithSavedPassword(),
-                  child: const Text('用已存口令重登'),
+              style: TextStyle(fontSize: m.fontSize13),
+            ),
+            SizedBox(height: m.kSpace12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _submitting ? null : () => _doLogin(),
+                    icon: _submitting
+                        ? SizedBox(
+                            width: m.iconSize14,
+                            height: m.iconSize14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: AppTheme.metrics.strokeRegular,
+                            ),
+                          )
+                        : DrawIcon(StrokeIcons.electricBolt, size: m.iconSize14),
+                    label: Text(_submitting ? '登录中…' : '登录'),
+                  ),
                 ),
+                if (_viewModel.username.value.isNotEmpty && !_viewModel.loggedIn.value) ...[
+                  SizedBox(width: m.kSpace8),
+                  OutlinedButton(
+                    onPressed: _submitting ? null : () => _viewModel.reloginWithSavedPassword(),
+                    child: const Text('用已存口令重登'),
+                  ),
+                ],
               ],
-            ],
-          ),
-          // 会话过期是常态（小米侧会踢），给一句人话解释而不是静默空列表
-          if (_viewModel.lastResult.value.contains('会话'))
-            Padding(
-              padding: EdgeInsets.only(top: m.kSpace8),
-              child: Text(
-                '上次抓取提示会话已过期，重新登录即可恢复。',
-                style: TextStyle(fontSize: m.fontSize11, color: s.danger.color),
-              ),
             ),
+            // 会话过期是常态（小米侧会踢），给一句人话解释而不是静默空列表
+            if (_viewModel.lastResult.value.contains('会话'))
+              Padding(
+                padding: EdgeInsets.only(top: m.kSpace8),
+                child: Text(
+                  '上次抓取提示会话已过期，重新登录即可恢复。',
+                  style: TextStyle(fontSize: m.fontSize11, color: s.danger.color),
+                ),
+              ),
+          ],
         ],
       ),
     );
+  }
+
+  /// 密码 / 扫码两种登录方式的切换胶囊
+  Widget _buildLoginModeToggle(ThemeMetrics m, PowerStatsPalette p) {
+    Widget chip(String label, bool active, VoidCallback onTap) {
+      return InkWell(
+        borderRadius: m.radius20,
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
+          decoration: BoxDecoration(
+            color: active ? p.violet.withAlpha(30) : Colors.transparent,
+            borderRadius: m.radius20,
+            border: Border.all(
+              color: active ? p.violet.withAlpha(90) : p.ink.withAlpha(40),
+              width: AppTheme.metrics.strokeHairline,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: m.fontSize12,
+              fontWeight: FontWeight.w600,
+              color: active ? p.violet : p.ink.withAlpha(140),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        chip('密码', !_qrMode, () => _switchLoginMode(false)),
+        SizedBox(width: m.kSpace6),
+        chip('扫码', _qrMode, () => _switchLoginMode(true)),
+      ],
+    );
+  }
+
+  /// 扫码面板：二维码本地渲染（qr_flutter），状态由服务层 2 秒轮询驱动
+  Widget _buildQrPanel(ThemeMetrics m, PowerStatsPalette p, AppSemantic s) {
+    return Obx(() {
+      final status = _viewModel.qrStatus.value;
+      final url = _viewModel.qrLoginUrl.value;
+      final message = _viewModel.qrMessage.value;
+      final qrSize = scaleW(200);
+      final failed = status == 'expired' || status == 'error';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '用米家 App 扫一扫授权登录，全程不用输出口令；二维码约 5 分钟内有效。',
+            style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
+          ),
+          SizedBox(height: m.kSpace12),
+          Center(
+            child: Container(
+              width: qrSize,
+              height: qrSize,
+              padding: EdgeInsets.all(m.kSpace10),
+              decoration: BoxDecoration(
+                // 二维码必须深底浅码对比不足才扫得出，白底是功能要求不是装饰
+                color: Colors.white,
+                borderRadius: m.radius12,
+                border: Border.all(
+                  color: p.violet.withAlpha(50),
+                  width: AppTheme.metrics.strokeHairline,
+                ),
+              ),
+              child: status == 'success'
+                  ? Center(
+                      child: DrawIcon(
+                        StrokeIcons.checkCircle,
+                        size: m.iconSize32,
+                        color: p.violet,
+                      ),
+                    )
+                  : url.isEmpty
+                      ? Center(child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular))
+                      : Center(
+                          child: QrImageView(
+                            data: url,
+                            version: QrVersions.auto,
+                            size: qrSize - m.kSpace10 * 2,
+                            backgroundColor: Colors.white,
+                            errorStateBuilder: (ctx, err) => Center(
+                              child: Text(
+                                '二维码渲染失败',
+                                style: TextStyle(fontSize: m.fontSize12, color: s.danger.color),
+                              ),
+                            ),
+                          ),
+                        ),
+            ),
+          ),
+          SizedBox(height: m.kSpace10),
+          Center(
+            child: Text(
+              _qrStatusText(status, message),
+              style: TextStyle(
+                fontSize: m.fontSize12,
+                color: failed ? s.danger.color : p.ink.withAlpha(150),
+              ),
+            ),
+          ),
+          if (failed)
+            Padding(
+              padding: EdgeInsets.only(top: m.kSpace8),
+              child: Center(
+                child: OutlinedButton.icon(
+                  onPressed: _startQrLogin,
+                  icon: DrawIcon(StrokeIcons.refresh, size: m.iconSize14),
+                  label: const Text('重新获取二维码'),
+                ),
+              ),
+            ),
+        ],
+      );
+    });
+  }
+
+  String _qrStatusText(String status, String message) {
+    if (message.isNotEmpty) return message;
+    return switch (status) {
+      'pending' => '等待扫码…',
+      'scanned' => '已扫码，请在手机上确认',
+      'success' => '登录成功',
+      'expired' => '二维码已超时，请重新发起扫码',
+      'error' => '扫码登录失败',
+      _ => '正在获取二维码…',
+    };
+  }
+
+  void _switchLoginMode(bool qr) {
+    if (qr == _qrMode) return;
+    _qrTimer?.cancel();
+    _qrTimer = null;
+    setState(() => _qrMode = qr);
+    if (qr) {
+      _startQrLogin();
+    } else {
+      // 切回密码登录要把在途扫码停掉，别让后台任务继续挂轮询
+      _viewModel.qrCancel();
+    }
+  }
+
+  Future<void> _startQrLogin() async {
+    _qrTimer?.cancel();
+    await _viewModel.qrStart();
+    if (!mounted) return;
+    _qrTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      await _viewModel.qrPollStatus();
+      if (!mounted) return;
+      final status = _viewModel.qrStatus.value;
+      if (status == 'success' || status == 'expired' || status == 'error') {
+        _qrTimer?.cancel();
+        _qrTimer = null;
+      }
+      setState(() {});
+    });
   }
 
   Future<void> _doLogin() async {

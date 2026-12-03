@@ -4,7 +4,6 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// 米家模块 FFI 转发：本机（桌面+移动）直连小米云；节点侧走同名 action
@@ -19,6 +18,16 @@ Future<String> mijiaLogin({
   username: username,
   password: password,
 );
+
+/// 发起扫码登录，返回 {login_url, expires_in} JSON；确认动作由模块后台任务轮询
+Future<String> mijiaQrStart() =>
+    RustLib.instance.api.crateApiMijiaMijiaQrStart();
+
+/// 扫码状态查询：{status: none|pending|scanned|success|expired|error, message, login_url, expires_in}
+String mijiaQrStatus() => RustLib.instance.api.crateApiMijiaMijiaQrStatus();
+
+/// 取消在途扫码
+void mijiaQrCancel() => RustLib.instance.api.crateApiMijiaMijiaQrCancel();
 
 void mijiaLogout() => RustLib.instance.api.crateApiMijiaMijiaLogout();
 

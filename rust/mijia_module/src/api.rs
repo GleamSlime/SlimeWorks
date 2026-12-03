@@ -9,7 +9,7 @@ use tokio::sync::Mutex as TokioMutex;
 use tokio::task::JoinHandle;
 
 use crate::aggregator;
-use crate::client::{props_for_model, XiaomiCloudClient};
+use crate::client::{props_for_model, QrPollOutcome, XiaomiCloudClient};
 use crate::storage;
 use crate::types::*;
 
@@ -20,6 +20,26 @@ const RETENTION_SECS: i64 = 400 * 86_400;
 
 /// 设备快照在 KV 表里的键
 const DEVICES_KV_KEY: &str = "devices_snapshot";
+
+/// 二维码有效期：小米侧 loginUrl 约 5 分钟失效，超时后必须重新发起
+const QR_TTL_SECS: i64 = 300;
+
+/// 扫码登录状态机（loginUrl 本身不是凭据；换到的令牌直接进 session，不落这里）
+#[derive(Debug, Clone)]
+struct MijiaQrState {
+    /// none / pending / scanned / success / expired / error
+    status: String,
+    login_url: String,
+    message: String,
+    /// 过期判定用的绝对时间（epoch 秒）
+    deadline: i64,
+}
+
+impl Default for MijiaQrState {
+    fn default() -> Self {
+        Self { status: "none".to_string(), login_url: String::new(), message: String::new(), deadline: 0 }
+    }
+}
 
 fn get_manager() -> Result<Arc<MijiaManager>, String> {
     MANAGER
@@ -41,6 +61,9 @@ struct MijiaManager {
     logs: RwLock<Vec<MijiaFetchLog>>,
     status: RwLock<MijiaStatus>,
     scheduler_handle: TokioMutex<Option<JoinHandle<()>>>,
+    /// 扫码登录状态与后台轮询任务句柄
+    qr: RwLock<MijiaQrState>,
+    qr_handle: std::sync::Mutex<Option<JoinHandle<()>>>,
 }
 
 impl MijiaManager {
@@ -60,6 +83,22 @@ impl MijiaManager {
             logs: RwLock::new(Vec::new()),
             status: RwLock::new(status),
             scheduler_handle: TokioMutex::new(None),
+            qr: RwLock::new(MijiaQrState::default()),
+            qr_handle: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// 停掉在途扫码任务并把状态复位（只影响进行中的 pending/scanned）
+    fn cancel_qr_task(&self, message: &str) {
+        if let Ok(mut h) = self.qr_handle.lock() {
+            if let Some(handle) = h.take() {
+                handle.abort();
+            }
+        }
+        if let Ok(mut q) = self.qr.write() {
+            if q.status == "pending" || q.status == "scanned" {
+                *q = MijiaQrState { message: message.to_string(), ..Default::default() };
+            }
         }
     }
 
@@ -324,6 +363,8 @@ pub async fn mijia_login(username: String, password: String) -> Result<String, S
 /// 退出登录：清内存会话与库中令牌
 pub fn mijia_logout() -> Result<(), String> {
     let manager = get_manager()?;
+    // 退出时若还有在途扫码，必须停掉，否则后台任务会在退出后把会话写回来
+    manager.cancel_qr_task("已取消扫码登录");
     if let Ok(mut s) = manager.session.write() {
         *s = None;
     }
@@ -640,6 +681,152 @@ pub fn mijia_clear_logs() -> Result<(), String> {
     Ok(())
 }
 
+// ── 扫码登录 ──────────────────────────────────────────────────────────────────
+
+/// 发起扫码登录：拿到二维码内容后由后台任务持续轮询确认，
+/// 成功后与账密登录同一套口径切会话（口令路径不经过这里，互不影响）
+pub async fn mijia_qr_start() -> Result<String, String> {
+    let manager = get_manager()?;
+    // 已有在途扫码时先停旧任务，避免两个任务竞相对话
+    manager.cancel_qr_task("重新发起扫码登录");
+    let client = XiaomiCloudClient::new();
+    let ticket = match client.qr_start().await {
+        Ok(t) => t,
+        Err(e) => {
+            manager.push_log(false, &e);
+            if let Ok(mut q) = manager.qr.write() {
+                q.status = "error".to_string();
+                q.message = e.clone();
+            }
+            return Err(e);
+        }
+    };
+    let deadline = Local::now().timestamp() + QR_TTL_SECS;
+    if let Ok(mut q) = manager.qr.write() {
+        *q = MijiaQrState {
+            status: "pending".to_string(),
+            login_url: ticket.login_url.clone(),
+            message: "请用米家 App 扫码".to_string(),
+            deadline,
+        };
+    }
+
+    let mgr = manager.clone();
+    let login_url = ticket.login_url.clone();
+    let handle = tokio::spawn(async move {
+        loop {
+            if Local::now().timestamp() >= deadline {
+                if let Ok(mut q) = mgr.qr.write() {
+                    if q.status == "pending" || q.status == "scanned" {
+                        q.status = "expired".to_string();
+                        q.message = "二维码已超时，请重新发起扫码".to_string();
+                    }
+                }
+                break;
+            }
+            match client.qr_poll(&ticket).await {
+                Ok(QrPollOutcome::Success(session)) => {
+                    apply_qr_session(&mgr, session);
+                    break;
+                }
+                Ok(QrPollOutcome::Scanned) => {
+                    if let Ok(mut q) = mgr.qr.write() {
+                        if q.status == "pending" {
+                            q.status = "scanned".to_string();
+                            q.message = "已扫码，请在手机上确认".to_string();
+                        }
+                    }
+                }
+                Ok(QrPollOutcome::Pending) => {}
+                Err(e) => {
+                    sw_warn!("[mijia] 扫码登录中断: {}", e);
+                    mgr.push_log(false, &e);
+                    if let Ok(mut q) = mgr.qr.write() {
+                        q.status = "error".to_string();
+                        q.message = e;
+                    }
+                    break;
+                }
+            }
+        }
+    });
+    if let Ok(mut h) = manager.qr_handle.lock() {
+        *h = Some(handle);
+    }
+    sw_info!("[mijia] 扫码登录已发起");
+    Ok(json!({
+        "login_url": login_url,
+        "expires_in": (deadline - Local::now().timestamp()).max(0),
+    })
+    .to_string())
+}
+
+/// 扫码确认成功后的会话落地，与 mijia_login 保持同一口径
+fn apply_qr_session(manager: &Arc<MijiaManager>, session: MijiaSession) {
+    let user_id = session.user_id.clone();
+    let persist = manager.config.read().map(|c| c.persist).unwrap_or(false);
+    // 扫码拿不到账号名，用 userId 顶上，否则状态页永远显示空账号
+    if let Ok(mut cfg) = manager.config.write() {
+        if cfg.username.is_empty() {
+            cfg.username = user_id.clone();
+        }
+    }
+    let mut session_saved = false;
+    if let Ok(mut s) = manager.session.write() {
+        *s = Some(session.clone());
+    }
+    if persist && storage::is_ready() {
+        match storage::save_session(&session) {
+            Ok(()) => session_saved = true,
+            Err(e) => sw_warn!("[mijia] 扫码会话落库失败: {}", e),
+        }
+    }
+    if let Ok(mut st) = manager.status.write() {
+        st.logged_in = true;
+        st.session_saved = session_saved;
+        if st.username.is_empty() {
+            st.username = user_id.clone();
+        }
+        st.last_result = "小米云扫码登录成功".to_string();
+    }
+    if let Ok(mut q) = manager.qr.write() {
+        *q = MijiaQrState {
+            status: "success".to_string(),
+            login_url: q.login_url.clone(),
+            message: "登录成功".to_string(),
+            deadline: q.deadline,
+        };
+    }
+    manager.push_log(true, "小米云扫码登录成功");
+    sw_info!("[mijia] 扫码登录成功 userId={}", user_id);
+}
+
+/// 查询扫码状态（Dart 侧 2 秒轮询用）
+pub fn mijia_qr_status() -> Result<String, String> {
+    let manager = get_manager()?;
+    let mut q = manager.qr.write().map_err(|e| format!("{}", e))?;
+    let now = Local::now().timestamp();
+    if (q.status == "pending" || q.status == "scanned") && now >= q.deadline {
+        q.status = "expired".to_string();
+        q.message = "二维码已超时，请重新发起扫码".to_string();
+    }
+    Ok(json!({
+        "status": q.status,
+        "message": q.message,
+        "login_url": q.login_url,
+        "expires_in": (q.deadline - now).max(0),
+    })
+    .to_string())
+}
+
+/// 主动取消在途扫码（页面离开、用户换登录方式时调用）
+pub fn mijia_qr_cancel() -> Result<(), String> {
+    let manager = get_manager()?;
+    manager.cancel_qr_task("已取消扫码登录");
+    sw_info!("[mijia] 扫码登录已取消");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -672,5 +859,31 @@ mod tests {
     fn preset_bounds_year() {
         let (from, to) = preset_bounds("year", "2026").unwrap();
         assert!(to - from == 365 * 86_400 || to - from == 366 * 86_400);
+    }
+
+    #[test]
+    fn qr_cancel_only_resets_inflight_states() {
+        let mgr = MijiaManager::new(MijiaConfig::default());
+        *mgr.qr.write().unwrap() = MijiaQrState {
+            status: "scanned".to_string(),
+            login_url: "https://x".to_string(),
+            message: "已扫码".to_string(),
+            deadline: 9_999_999,
+        };
+        mgr.cancel_qr_task("已取消扫码登录");
+        let q = mgr.qr.read().unwrap();
+        assert_eq!(q.status, "none");
+        assert!(q.login_url.is_empty());
+        assert_eq!(q.message, "已取消扫码登录");
+        drop(q);
+        // 终态（success/expired/error）不能被取消动作抹掉
+        *mgr.qr.write().unwrap() = MijiaQrState {
+            status: "success".to_string(),
+            login_url: "https://x".to_string(),
+            message: "登录成功".to_string(),
+            deadline: 1,
+        };
+        mgr.cancel_qr_task("退出登录");
+        assert_eq!(mgr.qr.read().unwrap().status, "success");
     }
 }

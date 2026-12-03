@@ -14,6 +14,21 @@ Future<String> mijiaLogin({required String username, required String password}) 
   return rust.mijiaLogin(username: username, password: password);
 }
 
+Future<String> mijiaQrStart() async {
+  if (MockMode.enabled) return _m.getQrStartJson();
+  return rust.mijiaQrStart();
+}
+
+String mijiaQrStatus() {
+  if (MockMode.enabled) return _m.getQrStatusJson();
+  return rust.mijiaQrStatus();
+}
+
+void mijiaQrCancel() {
+  if (MockMode.enabled) return;
+  rust.mijiaQrCancel();
+}
+
 void mijiaLogout() {
   if (MockMode.enabled) return;
   rust.mijiaLogout();

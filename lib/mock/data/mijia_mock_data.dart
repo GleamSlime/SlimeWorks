@@ -158,6 +158,29 @@ class MockMijiaData {
     };
   }
 
+  /// 扫码演示：发起后第 3 次轮询视为手机上确认成功，模拟真实节奏
+  int _qrPollCount = 0;
+
+  String getQrStartJson() {
+    _qrPollCount = 0;
+    return jsonEncode({
+      'login_url':
+          'https://account.xiaomi.com/fe/service/loginqrcode?sid=xiaomiio&_qrsize=240&mock=1',
+      'expires_in': 300,
+    });
+  }
+
+  String getQrStatusJson() {
+    _qrPollCount++;
+    final success = _qrPollCount >= 3;
+    return jsonEncode({
+      'status': success ? 'success' : 'pending',
+      'message': success ? '登录成功' : '请用米家 App 扫码',
+      'login_url': '',
+      'expires_in': (300 - _qrPollCount * 2).clamp(0, 300),
+    });
+  }
+
   String getLogsJson() {
     final now = DateTime.now();
     return jsonEncode([

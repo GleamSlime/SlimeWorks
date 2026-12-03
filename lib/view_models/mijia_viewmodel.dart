@@ -230,6 +230,18 @@ class MijiaViewModel extends GetxController {
     return ok;
   }
 
+  // ── 扫码登录通道：状态就是服务里的同一批 Rx，页面直接 Obx ──────────────────
+
+  RxString get qrStatus => _service.qrStatus;
+  RxString get qrMessage => _service.qrMessage;
+  RxString get qrLoginUrl => _service.qrLoginUrl;
+
+  Future<void> qrStart() => _service.qrStart();
+
+  Future<void> qrPollStatus() => _service.qrPollStatus();
+
+  Future<void> qrCancel() => _service.qrCancel();
+
   Future<void> logout() async {
     await _service.logout();
     loggedIn.value = false;
