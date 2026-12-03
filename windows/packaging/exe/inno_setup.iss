@@ -39,3 +39,30 @@ Name: "{userstartup}\史莱姆工坊"; Filename: "{app}\slime_works.exe"; Tasks:
 
 [Run]
 Filename: "{app}\slime_works.exe"; Description: "{cm:LaunchProgram,史莱姆工坊}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ 应用关闭窗口只是隐藏到托盘，进程会继续常驻并锁住 exe。Inno 的
+  CloseApplications 依赖 Restart Manager，静默安装或用户选择「忽略」时会
+  跳过被占用文件的替换却仍然返回成功，表现就是「装完重启还是旧版本」。
+  这里在复制文件前强制结束主进程；结束后 Inno 才能可靠覆盖 exe/DLL。 }
+procedure StopRunningApp;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM slime_works.exe', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    StopRunningApp;
+end;
+
+{ 卸载同样先结束托盘进程，否则 exe 删不掉会留下旧文件，下次安装继续跑旧版。 }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    StopRunningApp;
+end;
+
