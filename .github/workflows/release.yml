@@ -77,11 +77,12 @@ jobs:
           done
           dart run tool/stroke_icons/generate.dart
 
-      - name: 创建 .env 文件（占位）
+      - name: 创建 .env 文件（非凭据占位）
+        # .env 在 pubspec.yaml 里是随包分发的 asset，任何人都能解包产物读到它，
+        # 因此这里只放让构建通过的占位内容；需要注入的密钥一律走 env/secret。
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=ci-placeholder
-          PICACG_SIGN_KEY=ci-placeholder
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: Flutter 单元测试
@@ -394,11 +395,10 @@ jobs:
           sed -i '' -E "s/^version: .*/version: ${VERSION}+${BUILD_CODE}/" pubspec.yaml
           grep '^version:' pubspec.yaml
 
-      - name: 创建 .env 文件（占位）
+      - name: 创建 .env 文件（非凭据占位）
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 修复 CocoaPods 环境
@@ -532,9 +532,6 @@ jobs:
         run: dart pub global activate fastforge
 
       - name: 打包 macOS DMG
-        env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           export PATH="$PATH:$HOME/.pub-cache/bin"
           fastforge package --platform macos --target dmg
@@ -769,12 +766,11 @@ jobs:
           sed -i -E "s/^version: .*/version: ${VERSION}+${BUILD_CODE}/" pubspec.yaml
           grep '^version:' pubspec.yaml
 
-      - name: 创建 .env 文件（占位）
+      - name: 创建 .env 文件（非凭据占位）
         shell: bash
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 安装 Inno Setup
@@ -795,9 +791,6 @@ jobs:
         run: dart pub global activate fastforge
 
       - name: 打包 Windows EXE
-        env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe
@@ -912,11 +905,10 @@ jobs:
           EOF
           grep "static const" lib/core/build_info.dart
 
-      - name: 创建 .env 文件
+      - name: 创建 .env 文件（非凭据占位）
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 预缓存 iOS 引擎（Flutter.xcframework）
@@ -1385,11 +1377,15 @@ jobs:
           # 走 apiv1（与本地 scripts/publish_ios.py 一致）：
           # apiv2/app/upload 在本账号返回 code=1 Missing parameters "password"，
           # apiv1/app/upload 用 uKey + _api_key 可以正常上传。
+          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
+          printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
+          printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
           RESPONSE=$(curl -s -F "file=@${IPA_PATH}" \
-            -F "uKey=${PGYER_USER_KEY}" \
-            -F "_api_key=${PGYER_API_KEY}" \
+            -F "uKey=<.pgyer_ukey" \
+            -F "_api_key=<.pgyer_apikey" \
             -F "updateDescription=<pgyer_desc.txt" \
             https://upload.pgyer.com/apiv1/app/upload)
+          rm -f .pgyer_ukey .pgyer_apikey
           echo "📋 蒲公英响应: $RESPONSE"
           CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
           if [ "$CODE" = "0" ]; then
@@ -1508,17 +1504,13 @@ jobs:
           EOF
           grep "static const" lib/core/build_info.dart
 
-      - name: 创建 .env 文件
+      - name: 创建 .env 文件（非凭据占位）
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 打包 Android APK
-        env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: flutter build apk --release
 
       - name: 上传 Android 产物
@@ -1564,11 +1556,15 @@ jobs:
           # 版本更新描述与 GitHub Release 的提交清单同源（纯文本版）
           export GITHUB_EVENT_BEFORE='${{ github.event.before || '' }}'
           bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
+          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
+          printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
+          printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
           RESPONSE=$(curl -s -F "file=@${APK_PATH}" \
-            -F "uKey=${PGYER_USER_KEY}" \
-            -F "_api_key=${PGYER_API_KEY}" \
+            -F "uKey=<.pgyer_ukey" \
+            -F "_api_key=<.pgyer_apikey" \
             -F "updateDescription=<pgyer_desc.txt" \
             https://upload.pgyer.com/apiv1/app/upload)
+          rm -f .pgyer_ukey .pgyer_apikey
           echo "📋 蒲公英响应: $RESPONSE"
           CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
           if [ "$CODE" = "0" ]; then

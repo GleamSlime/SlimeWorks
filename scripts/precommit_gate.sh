@@ -316,6 +316,13 @@ else
 fi
 
 # ── 3. 打包（本机只能验 macOS） ─────────────────────────────────────────────
+# .env 在 pubspec.yaml 里是随包分发的 asset，任何人拿到安装包都能解包读取，
+# 所以本地 .env 只该放窗口尺寸/下载地址这类配置。真把凭据写进去，DMG 就成了泄密载体。
+if [ -f "$ROOT/.env" ] && grep -Eiq '^[[:space:]]*[A-Z_]*(SECRET|API_KEY|APIKEY|PASSWORD|PASSWD|TOKEN|ACCESS_KEY)[A-Z_]*[[:space:]]*=' "$ROOT/.env"; then
+  FAILED=1
+  printf '[失败] env-secret          .env 含凭据字段，且它会被打进安装包\n'
+  echo "    把凭据改成从环境变量读取，不要写进 .env（详见 AGENTS.md 安全底线）"
+else
 if [ "$SKIP_PACKAGE" -eq 1 ]; then
   printf '[跳过] package            --skip-package（收尾必须补跑）\n'
 else
@@ -349,6 +356,7 @@ else
       echo "    完整输出: $LOG_DIR/package.log"
     fi
   fi
+fi
 fi
 
 # ── 收尾：还原被构建改写的 pubspec.lock ──────────────────────────────────────
