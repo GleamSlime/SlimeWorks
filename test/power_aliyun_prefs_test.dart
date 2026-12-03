@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -393,6 +394,11 @@ void main() {
   });
 
   group('AliyunDdnsService 持久化（set* + 重建实例 init 往返）', () {
+    setUp(() {
+      // SK 改走钥匙串：不装内存替身的话写失败会被吞掉，"往返成功"是假绿
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    });
+
     test('5 个 set* 写入后新实例读回一致（enabled=false，不启动定时器）', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final AliyunDdnsService svc = AliyunDdnsService();
@@ -406,7 +412,12 @@ void main() {
 
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('aliyun_access_key_id'), 'LTAI-test-id');
-      expect(prefs.getString('aliyun_access_key_secret'), 'secret-test');
+      // AK-SK 成对才是控制权，SK 不许再落明文 prefs
+      expect(prefs.containsKey('aliyun_access_key_secret'), isFalse);
+      expect(
+        await const FlutterSecureStorage().read(key: 'aliyun_access_key_secret'),
+        'secret-test',
+      );
       expect(prefs.getInt('aliyun_interval_secs'), 120);
       expect(prefs.getString('aliyun_selected_node_id'), 'node-7');
       expect(prefs.getBool('aliyun_ddns_enabled'), isFalse);
@@ -420,6 +431,23 @@ void main() {
       expect(reloaded.enabled.value, isFalse);
       svc.onClose();
       reloaded.onClose();
+    });
+
+    test('旧版明文 SK：首次加载搬进钥匙串并删掉明文键', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'aliyun_access_key_secret': 'legacy-secret',
+      });
+      final AliyunDdnsService svc = AliyunDdnsService();
+      await svc.ensureInitialized();
+
+      expect(svc.accessKeySecret.value, 'legacy-secret');
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('aliyun_access_key_secret'), isFalse);
+      expect(
+        await const FlutterSecureStorage().read(key: 'aliyun_access_key_secret'),
+        'legacy-secret',
+      );
+      svc.onClose();
     });
 
     test('ensureInitialized 解析种子 watch_domains JSON 列表', () async {
