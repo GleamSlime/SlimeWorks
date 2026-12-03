@@ -1030,26 +1030,34 @@ async fn handle_connection(
             // 任意局域网设备伪造一个受信任 ID 就能绕过验证并自动 Accepted 落盘。
             // 因此信任只是「免人工确认」的必要条件，还必须证明知道授权码；
             // 证明不了的信任设备降级为待人工确认，而不是直接拒绝（避免打断正常传输）。
-            let expected = access_code.read().await.clone();
-            let code_ok = match expected {
-                Some(ref expected_code) => {
-                    request.access_code.as_deref().unwrap_or("") == expected_code.as_str()
+            // 空串按「未设码」处理：set_access_code(Some("")) 不该被当成一个可猜的秘密
+            let expected = access_code
+                .read()
+                .await
+                .clone()
+                .filter(|c| !c.trim().is_empty());
+            let code_ok = match expected.as_deref() {
+                Some(expected_code) => {
+                    request.access_code.as_deref().unwrap_or("") == expected_code
                 }
-                // 本机未设授权码：等于完全开放，此时信任判定才有意义
-                None => true,
+                // 本机未设授权码：手上没有任何可校验的秘密，此时「信任」只能免掉
+                // 人工**输入**，不能免掉人工**确认**——device_id 是对方自报、
+                // 又经 mDNS/Heartbeat 公开，伪造一个受信任 ID 就能让文件直接落盘。
+                None => false,
             };
             let is_trusted = trusted_devices
                 .read()
                 .await
                 .contains_key(&request.sender_device_id);
-            if !code_ok && !is_trusted {
+            // 未设码时不拒绝任何设备（那是用户选的开放模式），但一律走人工确认
+            if expected.is_some() && !code_ok && !is_trusted {
                 sw_warn!(
                     "拒绝未授权连接: 来自 {}, 授权码不匹配",
                     request.sender_device_name
                 );
                 return Err(anyhow!("授权码验证失败"));
             }
-            if is_trusted && !code_ok {
+            if expected.is_some() && is_trusted && !code_ok {
                 sw_warn!(
                     "信任设备 {} 未携带正确授权码，降级为人工确认",
                     request.sender_device_name
@@ -1848,6 +1856,11 @@ mod tests {
 
     /// 以陌生设备身份发一条文件传输请求（未设授权码 ⇒ 进入待人工确认）
     async fn send_request(peer: &mut TcpStream, tid: &str) {
+        send_request_with_code(peer, tid, None).await;
+    }
+
+    /// 同上，但可指定请求携带的授权码
+    async fn send_request_with_code(peer: &mut TcpStream, tid: &str, code: Option<&str>) {
         let request = TransferRequest {
             transfer_id: tid.to_string(),
             sender_device_id: "peer-d".to_string(),
@@ -1856,7 +1869,7 @@ mod tests {
             file_name: Some("in.bin".to_string()),
             file_size: Some(4),
             text_content: None,
-            access_code: None,
+            access_code: code.map(str::to_string),
         };
         send_msg(
             peer,
@@ -1868,6 +1881,92 @@ mod tests {
         )
         .await
         .expect("传输请求应发送成功");
+    }
+
+    /// 未设授权码时，连"受信任设备"也不得自动接受：
+    /// device_id 是发送方自报且经 mDNS 公开的，伪造一个受信任 ID 就能让文件直接落盘。
+    #[tokio::test]
+    async fn trusted_device_without_code_still_needs_manual_accept() {
+        let service = TransferService::new(0, "d".to_string(), "n".to_string())
+            .await
+            .expect("建服务应成功");
+        service.add_trusted_device("peer-d".to_string(), "peer-n".to_string()).await.expect("加信任应成功");
+        // 刻意不调用 set_access_code
+
+        let (mut peer, server_stream) = duplex_streams().await;
+        let handle = spawn_receiver(&service, server_stream);
+        let tid = "tid-trusted-nocode".to_string();
+        send_request(&mut peer, &tid).await;
+
+        // 进入待人工确认即证明没有自动 Accepted；能 wait 成功就说明 pending 通道在等
+        wait_pending(&service, &tid).await;
+        let t = service.transfers.read().await;
+        assert_eq!(t.get(&tid).expect("记录应在").status, TransferStatus::Pending, "未设码不得自动接受");
+        drop(t);
+
+        service.cancel_transfer(tid.clone()).await.expect("取消应成功");
+        tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("连接任务不得挂住");
+    }
+
+    /// 设码且携带正确码：受信任设备免人工确认，直接 Accepted
+    #[tokio::test]
+    async fn trusted_device_with_correct_code_auto_accepts() {
+        let dir = std::env::temp_dir().join(format!("lan_trusted_auto_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let service = TransferService::new(0, "d".to_string(), "n".to_string())
+            .await
+            .expect("建服务应成功");
+        service.set_save_dir(dir.to_str().unwrap().to_string()).await;
+        service.add_trusted_device("peer-d".to_string(), "peer-n".to_string()).await.expect("加信任应成功");
+        service.set_access_code(Some("CODE-1".to_string())).await;
+
+        let (mut peer, server_stream) = duplex_streams().await;
+        let handle = spawn_receiver(&service, server_stream);
+        let tid = "tid-trusted-code".to_string();
+        send_request_with_code(&mut peer, &tid, Some("CODE-1")).await;
+
+        let resp_msg = tokio::time::timeout(Duration::from_secs(5), recv_msg(&mut peer))
+            .await
+            .expect("自动接受应立即回应")
+            .expect("应收到传输响应");
+        assert!(matches!(resp_msg.message_type, MessageType::TransferResponse));
+        let resp: TransferResponse = serde_json::from_str(&resp_msg.payload).unwrap();
+        assert!(resp.accepted, "受信任且授权码正确的设备应免确认");
+
+        // 断开写端让接收流读到 EOF，连接任务收尾
+        peer.shutdown().await.expect("shutdown 应成功");
+        let _ = tokio::time::timeout(Duration::from_secs(5), handle).await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 设码后，未设码时代替"开放模式"的判定不再成立：错误码的陌生设备被拒
+    #[tokio::test]
+    async fn unknown_device_with_wrong_code_is_rejected() {
+        let service = TransferService::new(0, "d".to_string(), "n".to_string())
+            .await
+            .expect("建服务应成功");
+        service.set_access_code(Some("CODE-1".to_string())).await;
+
+        let (mut peer, server_stream) = duplex_streams().await;
+        let handle = spawn_receiver(&service, server_stream);
+        let tid = "tid-unknown-wrong".to_string();
+        send_request_with_code(&mut peer, &tid, Some("WRONG")).await;
+
+        let recv = tokio::time::timeout(Duration::from_secs(5), recv_msg(&mut peer)).await;
+        // 授权码不匹配是直接断连（不回错误详情，免得给探测者反馈）
+        assert!(
+            matches!(recv, Ok(Err(_))),
+            "授权码不匹配应断开且不回任何消息，实际: {:?}",
+            recv.as_ref().map(|r| r.is_ok())
+        );
+
+        assert!(
+            !service.transfers.read().await.contains_key(&tid),
+            "被拒的请求不得留下传输记录"
+        );
+        let _ = tokio::time::timeout(Duration::from_secs(5), handle).await;
     }
 
     /// 等 handle_connection 注册好 pending_accept（即真正进入接受等待期）
