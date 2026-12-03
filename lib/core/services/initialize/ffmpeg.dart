@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:path_provider/path_provider.dart';
@@ -237,6 +238,9 @@ class RustFFmpeg {
   }
 
   /// 下载 ffprobe 到与 ffmpeg 相同的目录。
+  ///
+  /// 这个文件落盘后直接 `chmod +x` 并被进程执行，所以链路两头都要卡住：
+  /// 传输层只认 HTTPS（环回例外，供本机联调），拿到手后再比 `.env` 里固定的 sha256。
   static Future<void> _initializeProbe(String targetPath) async {
     try {
       final windowsUrl = dotenv.env['FFPROBE_WINDOWS_URL']?.trim() ?? '';
@@ -246,6 +250,10 @@ class RustFFmpeg {
         return;
       }
       final url = Platform.isWindows ? windowsUrl : macosUrl;
+      if (!isTrustworthyDownloadUrl(url)) {
+        _logger.error('[FFmpeg] ❌ ffprobe 下载地址未走 HTTPS，已拒绝下载: $url');
+        return;
+      }
       _logger.info('[FFmpeg] 开始下载 ffprobe: $url → $targetPath');
       final dir = File(targetPath).parent;
       await dir.create(recursive: true);
@@ -259,6 +267,11 @@ class RustFFmpeg {
             : null,
       );
       if (result.exitCode == 0 && File(targetPath).existsSync()) {
+        if (!await _verifyProbeDigest(targetPath, Platform.isWindows
+            ? 'FFPROBE_WINDOWS_SHA256'
+            : 'FFPROBE_MACOS_SHA256')) {
+          return;
+        }
         if (!Platform.isWindows) {
           await Process.run('chmod', ['+x', targetPath]);
         }
@@ -269,6 +282,76 @@ class RustFFmpeg {
     } catch (e) {
       _logger.error('[FFmpeg] ❌ ffprobe 下载异常: $e');
     }
+  }
+
+  /// 完整性门槛：与 Rust 侧 `module_downloader::MIN_INSTALLED_BYTES` 同口径。
+  /// 断网/错误页留下的半截文件如果算「已下载」，`_resolveProbeImpl` 会把它当可用路径返回。
+  static const int _minProbeBytes = 64 * 1024;
+
+  /// 校验下载到的 ffprobe：先过体积门槛，再比 `.env` 里固定的 sha256。
+  /// 任何一项不合格都删掉文件（否则下次启动直接复用坏文件）并让调用方放弃这条路径。
+  static Future<bool> _verifyProbeDigest(String targetPath, String digestKey) async {
+    final file = File(targetPath);
+    try {
+      final length = await file.length();
+      if (length < _minProbeBytes) {
+        _logger.error('[FFmpeg] ❌ ffprobe 只有 $length 字节，像是残缺下载，已丢弃');
+        await _deleteQuietly(file);
+        return false;
+      }
+      final actual = (await sha256.bind(file.openRead()).first).toString();
+      final pinned = normalizePinnedDigest(dotenv.env[digestKey]);
+      if (pinned == null) {
+        _logger.info('[FFmpeg] ⚠️ .env 未配置 $digestKey，ffprobe 无来源证明（sha256=$actual）');
+        return true;
+      }
+      if (actual != pinned) {
+        _logger.error('[FFmpeg] ❌ ffprobe 摘要与 $digestKey 不符，已丢弃: 期望 $pinned 实际 $actual');
+        await _deleteQuietly(file);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      _logger.error('[FFmpeg] ❌ ffprobe 校验异常，已丢弃: $e');
+      await _deleteQuietly(file);
+      return false;
+    }
+  }
+
+  static Future<void> _deleteQuietly(File file) async {
+    try {
+      await file.delete();
+    } catch (_) {
+      // 删不掉也已经是「校验失败」，不再叠加一条噪音日志
+    }
+  }
+
+  /// ffprobe 下载完就 `chmod +x` 执行，明文 HTTP 上任何一跳都能把包换成别的二进制，
+  /// 等于把「在用户机器上跑什么」交给网络位置。环回地址例外，只为本机联调。
+  @visibleForTesting
+  static bool isTrustworthyDownloadUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || !uri.hasScheme) return false;
+    if (uri.scheme == 'https') return true;
+    if (uri.scheme != 'http') return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost') return true;
+    // 必须按 IP 字面量判定环回：`127.0.0.1.evil.com` 也满足 startsWith('127.')，
+    // 但它是攻击者可控 DNS 的普通域名，等于把「例外」开成一条绕过通道。
+    final ip = InternetAddress.tryParse(host);
+    return ip != null && ip.isLoopback;
+  }
+
+  /// `.env` 里的 digest：接受裸 hex 或 `sha256:<hex>`；写法不对就当没配，
+  /// 绝不能把「解析失败」降级成「跳过校验」。
+  @visibleForTesting
+  static String? normalizePinnedDigest(String? raw) {
+    var value = raw?.trim().toLowerCase() ?? '';
+    if (value.startsWith('sha256:')) {
+      value = value.substring('sha256:'.length).trim();
+    }
+    if (value.length != 64) return null;
+    return RegExp(r'^[0-9a-f]{64}$').hasMatch(value) ? value : null;
   }
 
   /// 组装 Windows 下下载 ffprobe 的 PowerShell 脚本（**脚本里不含任何拼进来的值**）。

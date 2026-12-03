@@ -136,8 +136,35 @@ impl ModuleDownloader {
         Ok(exec_path)
     }
 
+    /// 下载地址必须是 HTTPS（环回例外，供本机联调）。
+    ///
+    /// 这条链路下载的是**可执行文件/动态库**，下载完直接 `chmod 755` 并被进程加载执行；
+    /// 明文 HTTP 上任何一跳都能把包换成别的二进制，等于把远程代码执行交给网络位置。
+    /// 模块来源由用户在 .env 里配置，主机无法预先固定，所以这里只固定传输层要求。
+    pub fn validate_download_url(raw: &str) -> Result<url::Url, String> {
+        let parsed =
+            url::Url::parse(raw.trim()).map_err(|e| format!("不是合法 URL: {e}"))?;
+        if parsed.scheme() == "https" {
+            return Ok(parsed);
+        }
+        if parsed.scheme() == "http" {
+            let loopback = match parsed.host() {
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+                None => false,
+            };
+            if loopback {
+                return Ok(parsed);
+            }
+        }
+        Err("模块下载必须走 HTTPS（环回地址除外）".to_string())
+    }
+
     /// 下载文件
     async fn download_file(&self, url: &str, dest_path: &Path) -> Result<(), String> {
+        let parsed = Self::validate_download_url(url)?;
+
         // 创建 HTTP 客户端
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(300)) // 5分钟超时
@@ -146,7 +173,7 @@ impl ModuleDownloader {
 
         // 下载文件
         let response = client
-            .get(url)
+            .get(parsed.as_str())
             .send()
             .await
             .map_err(|e| format!("Failed to download from {}: {}", url, e))?;
@@ -312,5 +339,34 @@ mod tests {
             ModuleDownloader::part_path_of(&dest),
             PathBuf::from("/test/install/modules/ffmpeg/.ffmpeg.part")
         );
+    }
+
+    /// 下载的是 chmod 755 后直接执行的文件，明文 HTTP 上任何一跳都能换包
+    #[test]
+    fn 下载地址只认_https_环回例外() {
+        // https 放行
+        assert!(ModuleDownloader::validate_download_url(
+            "https://github.com/o/r/releases/download/v/ffmpeg"
+        )
+        .is_ok());
+
+        // 非环回 http 拒绝
+        let err = ModuleDownloader::validate_download_url("http://mirror.example.com/ffmpeg")
+            .unwrap_err();
+        assert!(err.contains("HTTPS"), "错误里要说清要求: {err}");
+
+        // 环回放行（本机联调）
+        for url in [
+            "http://localhost:8080/ffmpeg",
+            "http://127.0.0.1:8080/ffmpeg",
+            "http://[::1]:8080/ffmpeg",
+        ] {
+            assert!(ModuleDownloader::validate_download_url(url).is_ok(), "{url} 应放行");
+        }
+
+        // 其它 scheme 一律拒绝：file 能把本地任意路径「下载」进模块目录
+        for url in ["file:///etc/passwd", "ftp://h/ffmpeg", "/Users/me/ffmpeg", ""] {
+            assert!(ModuleDownloader::validate_download_url(url).is_err(), "{url} 应拒绝");
+        }
     }
 }
