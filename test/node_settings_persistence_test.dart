@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -446,4 +447,104 @@ void main() {
       expect(service.remoteNodes, isEmpty);
     });
   });
+
+  // ── 钥匙串不可用时的凭据兜底 ─────────────────────────────────────────────
+  //
+  // 曾经的降级口径是「钥匙串写失败也照样把明文从 prefs 摘掉」，结果唯一副本被抹掉：
+  // 下次启动读回空串 → 请求不带 X-SW-Auth → 节点全部 401，书库/媒体库整体取不到
+  // 数据。这几条用例钉住「写失败时保留明文兜底、下次还能迁移」。
+  group('钥匙串不可用时不能丢授权码', () {
+    tearDown(() {
+      // 每条用例结束都恢复成可用的内存替身，避免串味
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    });
+
+    test('远端节点授权码写不进钥匙串时，留在本地 JSON 里而不是被摘掉', () async {
+      FlutterSecureStoragePlatform.instance = _ThrowingSecureStorage();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'node_remote_nodes': jsonEncode([
+          <String, dynamic>{
+            'id': 'n1',
+            'name': 'NAS',
+            'apiBaseUrl': 'http://127.0.0.1:1',
+            'enabled': false,
+            'authCode': 'ABCD-1234-EFGH-5678',
+          },
+        ]),
+      });
+
+      final service = NodeSettingsService();
+      await service.init();
+
+      expect(service.remoteNodes.single.authCode, 'ABCD-1234-EFGH-5678');
+      final prefs = await SharedPreferences.getInstance();
+      final stored = jsonDecode(prefs.getString('node_remote_nodes')!) as List;
+      expect(
+        (stored.single as Map)['authCode'],
+        'ABCD-1234-EFGH-5678',
+        reason: '钥匙串没写成功，明文是唯一副本，不能被摘掉',
+      );
+
+      // 再次启动仍有码：这是「远程节点取不到数据」的直接判据
+      final again = NodeSettingsService();
+      await again.init();
+      expect(again.remoteNodes.single.authCode, 'ABCD-1234-EFGH-5678');
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    });
+
+    test('本机授权码写不进钥匙串时不新写明文兜底', () async {
+      FlutterSecureStoragePlatform.instance = _ThrowingSecureStorage();
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final service = NodeSettingsService();
+      await service.init();
+      expect(service.localNodeAuthCode.value, isNotEmpty);
+
+      // 安全底线：新生成的凭据不许退回明文落盘。本次会话内存里可用即可，
+      // 下次启动会重新生成一个码，已连上的设备需要重新填一次。
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getString('node_local_auth_code'),
+        isNull,
+        reason: '钥匙串不可用时不得把新码写进明文 prefs',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    });
+  });
+}
+
+/// 只让读写抛错，模拟钥匙串被锁 / Linux 缺 libsecret / macOS 缺 keychain 授权。
+class _ThrowingSecureStorage extends FlutterSecureStoragePlatform {
+  @override
+  Future<String?> read({
+    required String key,
+    required Map<String, String> options,
+  }) async => throw StateError('钥匙串不可用');
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) async => throw StateError('钥匙串不可用');
+
+  @override
+  Future<void> delete({
+    required String key,
+    required Map<String, String> options,
+  }) async => throw StateError('钥匙串不可用');
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    required Map<String, String> options,
+  }) async => throw StateError('钥匙串不可用');
+
+  @override
+  Future<Map<String, String>> readAll({required Map<String, String> options}) async =>
+      throw StateError('钥匙串不可用');
+
+  @override
+  Future<void> deleteAll({required Map<String, String> options}) async =>
+      throw StateError('钥匙串不可用');
 }
