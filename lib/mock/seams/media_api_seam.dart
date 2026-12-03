@@ -404,6 +404,46 @@ void saveFavoriteCollectionIds({required List<String> ids}) {
   rust.saveFavoriteCollectionIds(ids: ids);
 }
 
+/// 读取全部资源标签，key = 资源文件路径。
+Future<List<(String, List<String>)>> getAllMediaItemTags() async {
+  if (MockMode.enabled) {
+    return _m.itemTags.entries
+        .map((e) => (e.key, List<String>.of(e.value)))
+        .toList();
+  }
+  return rust.getAllMediaItemTags();
+}
+
+/// 保存单个资源的标签（空列表 = 删除记录）。
+Future<void> setMediaItemTags({
+  required String filePath,
+  required List<String> tags,
+}) async {
+  if (MockMode.enabled) {
+    if (tags.isEmpty) {
+      _m.itemTags.remove(filePath);
+    } else {
+      _m.itemTags[filePath] = List<String>.of(tags);
+    }
+    return;
+  }
+  return rust.setMediaItemTags(filePath: filePath, tags: tags);
+}
+
+/// 截取视频指定时间点画面作为封面（演示模式返回原路径，不写真实缓存）。
+Future<String?> captureVideoCoverAt({
+  required String filePath,
+  required BigInt positionMs,
+  required int width,
+}) async {
+  if (MockMode.enabled) return filePath;
+  return rust.captureVideoCoverAt(
+    filePath: filePath,
+    positionMs: positionMs,
+    width: width,
+  );
+}
+
 Future<List<SmartFolderInfo>> getAllSmartFolders() async {
   if (MockMode.enabled) return List<SmartFolderInfo>.of(_m.smartFolders);
   return rust.getAllSmartFolders();

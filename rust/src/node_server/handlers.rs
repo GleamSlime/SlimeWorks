@@ -816,6 +816,64 @@ pub async fn dispatch_action(
             }))
         }
 
+        // ── 资源标签 ─────────────────────────────────────────────────────────
+        // 标签按资源文件路径持久化在节点自己的 redb 里：远程浏览时客户端只拿
+        // 当前集合的标签即可，不依赖某台客户端的内存状态。
+        "get_media_item_tags" => {
+            let entries = media_api::get_all_media_item_tags()
+                .map_err(|e| format!("读取资源标签失败: {}", e))?;
+            Ok(json!({ "entries": entries }))
+        }
+
+        "set_media_item_tags" => {
+            let item_id = params["item_id"].as_str().unwrap_or("").to_string();
+            let collection_id = params["collection_id"].as_str().unwrap_or("").to_string();
+            require_id(&item_id, "媒体条目")?;
+            require_id(&collection_id, "集合")?;
+            ensure_media_collection_exists(&collection_id, "保存资源标签")?;
+            let items = media_api::get_media_collection_items(collection_id.clone())
+                .map_err(|e| format!("保存资源标签失败: {}", e))?;
+            let Some(item) = items.iter().find(|item| item.id == item_id) else {
+                return Err(format!("保存资源标签失败: 媒体条目不存在 {}", item_id));
+            };
+            let tags: Vec<String> = params["tags"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            media_api::set_media_item_tags(item.file_path.clone(), tags)
+                .map_err(|e| format!("保存资源标签失败: {}", e))?;
+            Ok(json!({ "ok": true }))
+        }
+
+        // 截取视频当前画面作为封面：节点侧 ffmpeg 出图并写入相邻缓存，
+        // 之后客户端对同一资源的封面请求会直接命中新图。
+        "capture_media_item_cover" => {
+            let item_id = params["item_id"].as_str().unwrap_or("").to_string();
+            let collection_id = params["collection_id"].as_str().unwrap_or("").to_string();
+            require_id(&item_id, "媒体条目")?;
+            require_id(&collection_id, "集合")?;
+            ensure_media_collection_exists(&collection_id, "截取画面作为封面")?;
+            let items = media_api::get_media_collection_items(collection_id.clone())
+                .map_err(|e| format!("截取画面作为封面失败: {}", e))?;
+            let Some(item) = items.iter().find(|item| item.id == item_id) else {
+                return Err(format!("截取画面作为封面失败: 媒体条目不存在 {}", item_id));
+            };
+            let position_ms = params["position_ms"].as_u64().unwrap_or(0);
+            let width = params["width"].as_u64().unwrap_or(240).clamp(64, 4096) as u32;
+            let path = media_api::capture_video_cover_at(
+                item.file_path.clone(),
+                position_ms,
+                width,
+            )
+            .map_err(|e| format!("截取画面作为封面失败: {}", e))?;
+            Ok(json!({ "path": path }))
+        }
+
         // ── 目录扫描 ─────────────────────────────────────────────────────────
         // 反推「把本地目录拖进远程文件夹」时的落点：MediaFolder 只有库内 ID，没有磁盘路径，
         // 因此从该文件夹下已有集合的磁盘位置反推（集合目录的父目录 = 文件夹目录）。
