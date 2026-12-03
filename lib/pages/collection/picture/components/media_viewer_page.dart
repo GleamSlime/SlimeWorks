@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
@@ -93,6 +94,9 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
   // ── 图片缩放状态（缩放时禁用外层翻页手势）────────────────────────────────
   bool _imageIsZoomed = false;
   bool _currentIsVideo = false;
+
+  /// 视频子组件进入移动端沉浸全屏：本页的返回栏与边缘手势让位
+  bool _videoFullscreen = false;
 
   /// 鼠标中键是否处于按下状态（中键按住 + 滚轮 = 缩放模式）。
   bool _middleButtonHeld = false;
@@ -224,6 +228,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
           _nextPageWidget = null;
           _currentIndex = pending;
           _currentItemId = widget.items.isNotEmpty ? widget.items[_currentIndex].id : null;
+          _videoFullscreen = false;
           final kind = widget.items[_currentIndex].kind;
           _currentIsVideo = kind == media_api.MediaKind.video || kind == media_api.MediaKind.audio;
         }
@@ -453,6 +458,21 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
         onDragUpdate: (dy) => _onDragUpdate(dy),
         onDragEnd: (velocity, screenExtent) => _onDragEnd(velocity, screenExtent),
         isAudio: item.kind == media_api.MediaKind.audio,
+        onFullscreenChanged: (fullscreen) {
+          if (!mounted || index != _currentIndex) return;
+          setState(() => _videoFullscreen = fullscreen);
+        },
+        onCaptureCover: item.kind == media_api.MediaKind.video
+            ? (positionMs) async {
+                final ok = await widget.viewModel.captureVideoFrameAsCover(
+                  item,
+                  positionMs: positionMs,
+                );
+                if (ok) {
+                  widget.viewModel.showSnack('成功', '已将当前画面设为封面');
+                }
+              }
+            : null,
       );
     }
     if (source == null || source.isEmpty) {
@@ -703,7 +723,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
             // ── 左边缘右滑返回（关闭预览回到列表）──────────────────────────
             // 压在翻页手势层之上，窄条独占指针；图片已缩放时让位给平移手势。
             // 仅移动端启用：桌面端鼠标从左侧拖拽是平移/框选习惯，不该关页面。
-            if (_isMobile && !_imageIsZoomed)
+            if (_isMobile && !_imageIsZoomed && !_videoFullscreen)
               Positioned(
                 left: 0,
                 top: 0,
@@ -757,7 +777,9 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
             ),
 
             // ── 左上角：返回按钮 + 文件名 ────────────────────────────────────
-            Positioned(
+            // 视频自己进入全屏时由它画返回栏，这里让位
+            if (!_videoFullscreen)
+              Positioned(
               top: MediaQuery.viewPaddingOf(context).top + scaleW(4),
               left: appMetrics.kSpace4,
               right: appMetrics.kSpace4,
