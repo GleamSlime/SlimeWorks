@@ -18,6 +18,7 @@ import 'api/ledger.dart';
 import 'api/logger.dart';
 import 'api/manga.dart';
 import 'api/media_collection.dart';
+import 'api/mijia.dart';
 import 'api/module_loader.dart';
 import 'api/module_manager.dart';
 import 'api/music_player.dart';
@@ -29,9 +30,12 @@ import 'api/simple.dart';
 import 'api/system_metrics.dart';
 import 'api/websocket.dart';
 import 'api/whisper.dart';
+
 import 'dart:async';
 import 'dart:convert';
+
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {

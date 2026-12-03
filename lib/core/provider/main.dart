@@ -21,6 +21,7 @@ import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
+import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
@@ -122,6 +123,9 @@ void getItInit() {
 
   // 电力定时统计服务
   getIt.registerLazySingleton<PowerStatsService>(() => PowerStatsService());
+
+  // 米家智能插座采集服务（本机 FFI 直连小米云，或切到远程节点）
+  getIt.registerLazySingleton<MijiaService>(() => MijiaService());
 
   // 流水账服务（手工记账 + 邮件账单自动入账）
   getIt.registerLazySingleton<LedgerService>(() => LedgerService());

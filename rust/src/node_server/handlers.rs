@@ -111,6 +111,39 @@ fn ensure_power_stats_ready() -> Result<(), String> {
     Ok(())
 }
 
+/// 米家模块兜底：节点侧自建持久化库。
+/// 插座采集是纯 HTTP，节点和客户端本机跑的是同一套代码，
+/// 移动端不依赖节点也能统计，远程节点模式下则由节点代抓代存。
+fn ensure_mijia_ready() -> Result<(), String> {
+    match mijia_module::api::mijia_get_status() {
+        Ok(_) => return Ok(()),
+        Err(e) if !e.contains("未初始化") => return Ok(()),
+        Err(_) => {}
+    }
+    let db_path = get_app_data_path("mijia/mijia.db");
+    let cfg = json!({
+        // 必填字段给全：username 空串表示「还没登录」，页面据此显示空状态
+        "username": "",
+        "enabled": false,
+        "interval_secs": 300,
+        "persist": true,
+        "db_path": db_path.to_string_lossy().to_string(),
+    });
+    mijia_module::api::mijia_init(cfg.to_string())?;
+    Ok(())
+}
+
+/// 米家的 FFI 面统一是 JSON 文本，集中解码并包好错误文案
+fn mijia_json(raw: Result<String, String>, what: &str) -> Result<Value, String> {
+    let text = raw.map_err(|e| format!("{}: {}", what, e))?;
+    serde_json::from_str(&text).map_err(|e| format!("解析{}结果失败: {}", what, e))
+}
+
+fn mijia_void(raw: Result<(), String>, what: &str) -> Result<Value, String> {
+    raw.map_err(|e| format!("{}: {}", what, e))?;
+    Ok(json!({ "ok": true }))
+}
+
 /// Sentry 日志存储兜底：节点侧自建一份，供客户端远程查看。
 ///
 /// **pub 是必要的**：Sentry 走的是独立 HTTP 路由（`/sentry/*`、`/api/*/store/`），
@@ -257,6 +290,9 @@ pub async fn dispatch_action(
     }
     if action.starts_with("power_stats_") {
         ensure_power_stats_ready()?;
+    }
+    if action.starts_with("mijia_") {
+        ensure_mijia_ready()?;
     }
     if action.starts_with("sentry_") {
         ensure_sentry_ready()?;
@@ -1815,6 +1851,96 @@ pub async fn dispatch_action(
                 .map_err(|e| format!("设置电力统计开关失败: {}", e))?;
             Ok(json!({"ok": true}))
         }
+
+        // ── 米家设备操作（与本机 FFI 同一套 Rust 模块）─────────────────────────
+        "mijia_get_status" => mijia_json(mijia_module::api::mijia_get_status(), "获取米家状态"),
+
+        "mijia_get_config" => mijia_json(mijia_module::api::mijia_get_config(), "获取米家配置"),
+
+        "mijia_update_config" => {
+            // 口令不在 config 里：节点只透传非敏感字段
+            let config = params["config_json"].as_str().unwrap_or_default().to_string();
+            mijia_void(mijia_module::api::mijia_update_config(config), "更新米家配置")
+        }
+
+        "mijia_set_enabled" => {
+            let enabled = params["enabled"].as_bool().unwrap_or(false);
+            mijia_void(mijia_module::api::mijia_set_enabled(enabled), "设置米家开关")
+        }
+
+        "mijia_login" => {
+            let username = params["username"].as_str().unwrap_or_default().to_string();
+            let password = params["password"].as_str().unwrap_or_default().to_string();
+            // 口令仅进节点内存（模块内不落盘、不进日志），此处也不回显
+            let user_id = mijia_module::api::mijia_login(username, password)
+                .await
+                .map_err(|e| format!("小米云登录失败: {}", e))?;
+            Ok(json!({"user_id": user_id}))
+        }
+
+        "mijia_logout" => mijia_void(mijia_module::api::mijia_logout(), "退出小米云登录"),
+
+        "mijia_refresh_devices" => {
+            mijia_json(mijia_module::api::mijia_refresh_devices().await, "刷新米家设备列表")
+        }
+
+        "mijia_get_overviews" => mijia_json(mijia_module::api::mijia_get_overviews(), "获取米家设备概览"),
+
+        "mijia_fetch_once" => {
+            let msg = mijia_module::api::mijia_fetch_once()
+                .await
+                .map_err(|e| format!("米家抓取失败: {}", e))?;
+            Ok(json!({"result": msg}))
+        }
+
+        "mijia_start_polling" => {
+            mijia_module::api::mijia_start_polling()
+                .await
+                .map_err(|e| format!("启动米家轮询失败: {}", e))?;
+            Ok(json!({"ok": true}))
+        }
+
+        "mijia_stop_polling" => {
+            mijia_module::api::mijia_stop_polling()
+                .await
+                .map_err(|e| format!("停止米家轮询失败: {}", e))?;
+            Ok(json!({"ok": true}))
+        }
+
+        "mijia_set_switch" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            let on = params["on"].as_bool().unwrap_or(false);
+            mijia_void(mijia_module::api::mijia_set_switch(did, on).await, "米家开关控制")
+        }
+
+        "mijia_get_trend" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            let range = params["range"].as_str().unwrap_or("1day").to_string();
+            mijia_json(mijia_module::api::mijia_get_trend(did, range), "获取米家趋势")
+        }
+
+        "mijia_get_energy_stats" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            let preset = params["preset"].as_str().unwrap_or("day").to_string();
+            let anchor = params["anchor"].as_str().unwrap_or_default().to_string();
+            mijia_json(
+                mijia_module::api::mijia_get_energy_stats(did, preset, anchor),
+                "获取米家用电统计",
+            )
+        }
+
+        "mijia_get_summary" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            mijia_json(mijia_module::api::mijia_get_summary(did), "获取米家统计卡片")
+        }
+
+        "mijia_get_logs" => mijia_json(mijia_module::api::mijia_get_logs(), "获取米家抓取日志"),
+
+        "mijia_clear_logs" => mijia_void(mijia_module::api::mijia_clear_logs(), "清空米家抓取日志"),
 
         // ── 音乐播放器操作 ─────────────────────────────────────────────────────
         "music_list_playlists" => {

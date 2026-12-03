@@ -1,0 +1,328 @@
+import 'dart:async';
+
+import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/services/mijia_service.dart';
+
+/// 米家设备列表卡片：设备 + 最新一次采样。
+class MijiaDeviceCard {
+  final String did;
+  final String name;
+  final String model;
+  final bool supported;
+  final int position;
+  final MijiaLatest? latest;
+
+  const MijiaDeviceCard({
+    required this.did,
+    required this.name,
+    required this.model,
+    required this.supported,
+    required this.position,
+    this.latest,
+  });
+
+  factory MijiaDeviceCard.fromMap(Map<String, dynamic> m) {
+    final device = (m['device'] as Map?)?.cast<String, dynamic>() ?? {};
+    final latest = (m['latest'] as Map?)?.cast<String, dynamic>();
+    return MijiaDeviceCard(
+      did: device['did'] as String? ?? '',
+      name: device['name'] as String? ?? '未命名设备',
+      model: device['model'] as String? ?? '',
+      supported: device['supported'] as bool? ?? false,
+      position: (device['position'] as num?)?.toInt() ?? 9999,
+      latest: latest == null ? null : MijiaLatest.fromMap(latest),
+    );
+  }
+}
+
+/// 最新采样。Rust 侧 -1 表示设备没有该属性，UI 按「—」渲染。
+class MijiaLatest {
+  final int timestamp;
+  final double powerW;
+  final double cumulativeKwh;
+  final double todayKwh;
+  final double voltage;
+  final double currentA;
+  final double temperature;
+  final bool switchOn;
+
+  const MijiaLatest({
+    required this.timestamp,
+    required this.powerW,
+    required this.cumulativeKwh,
+    required this.todayKwh,
+    required this.voltage,
+    required this.currentA,
+    required this.temperature,
+    required this.switchOn,
+  });
+
+  factory MijiaLatest.fromMap(Map<String, dynamic> m) => MijiaLatest(
+    timestamp: (m['timestamp'] as num?)?.toInt() ?? 0,
+    powerW: (m['power_w'] as num?)?.toDouble() ?? -1,
+    cumulativeKwh: (m['cumulative_kwh'] as num?)?.toDouble() ?? -1,
+    todayKwh: (m['today_kwh'] as num?)?.toDouble() ?? -1,
+    voltage: (m['voltage'] as num?)?.toDouble() ?? -1,
+    currentA: (m['current_a'] as num?)?.toDouble() ?? -1,
+    temperature: (m['temperature'] as num?)?.toDouble() ?? -1,
+    switchOn: m['switch_on'] as bool? ?? false,
+  );
+
+  DateTime get time =>
+      DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+}
+
+/// 米家页面共用的状态层：绑定服务、30 秒自动刷新、错误可见。
+///
+/// 列表页负责创建/销毁；详情页与统计页从属在同一栈里，直接 find 复用，
+/// 免得三层页面各起一个轮询定时器打同一批节点动作。
+class MijiaViewModel extends GetxController {
+  final MijiaService _service = GetIt.instance.get<MijiaService>();
+
+  // 配置
+  final RxString username = ''.obs;
+  final RxBool enabled = false.obs;
+  final RxInt intervalSecs = 300.obs;
+  final RxString currentNodeId = ''.obs;
+
+  // 运行时状态
+  final RxBool loggedIn = false.obs;
+  final RxBool isPolling = false.obs;
+  final RxString lastFetch = ''.obs;
+  final RxString lastResult = ''.obs;
+  final RxInt deviceCount = 0.obs;
+  final RxInt supportedCount = 0.obs;
+
+  // 数据
+  final RxList<MijiaDeviceCard> cards = <MijiaDeviceCard>[].obs;
+  final RxList<Map<String, dynamic>> logs = <Map<String, dynamic>>[].obs;
+  final RxString errorMessage = ''.obs;
+  final RxBool isLoaded = false.obs;
+  final RxBool isFetching = false.obs;
+
+  /// 演示模式/未选节点都按本机处理
+  bool get isLocal => _service.isLocal;
+
+  String get displayNodeId => _service.isLocal ? '' : currentNodeId.value;
+
+  StreamSubscription? _enabledSub;
+  StreamSubscription? _intervalSub;
+  StreamSubscription? _selectedNodeSub;
+  StreamSubscription? _loggedInSub;
+  StreamSubscription? _isPollingSub;
+  StreamSubscription? _lastFetchSub;
+  StreamSubscription? _lastResultSub;
+  StreamSubscription? _deviceCountSub;
+  StreamSubscription? _supportedCountSub;
+  StreamSubscription? _overviewsSub;
+  StreamSubscription? _logsSub;
+
+  Timer? _autoRefreshTimer;
+
+  @override
+  void onInit() {
+    super.onInit();
+    _service.ensureInitialized().then((_) {
+      _bindService();
+      _loadFromService();
+      currentNodeId.value = _service.selectedNodeId.value;
+      refreshAll();
+      // 唯一的 30 秒调度源：状态 + 设备概览。页面侧不要再建定时器。
+      _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (!isFetching.value) {
+          refreshStatus();
+          refreshOverviews();
+        }
+      });
+    });
+  }
+
+  void _bindService() {
+    _enabledSub = _service.enabled.listen((v) => enabled.value = v);
+    _intervalSub = _service.intervalSecs.listen((v) => intervalSecs.value = v);
+    _selectedNodeSub =
+        _service.selectedNodeId.listen((v) => currentNodeId.value = v);
+    _loggedInSub = _service.loggedIn.listen((v) => loggedIn.value = v);
+    _isPollingSub = _service.isPolling.listen((v) => isPolling.value = v);
+    _lastFetchSub = _service.lastFetch.listen((v) => lastFetch.value = v);
+    _lastResultSub = _service.lastResult.listen((v) => lastResult.value = v);
+    _deviceCountSub = _service.deviceCount.listen((v) => deviceCount.value = v);
+    _supportedCountSub =
+        _service.supportedCount.listen((v) => supportedCount.value = v);
+    _overviewsSub = _service.overviews.listen((_) => _rebuildCards());
+    _logsSub = _service.logs.listen((v) => logs.value = List.of(v));
+  }
+
+  void _loadFromService() {
+    username.value = _service.username.value;
+    enabled.value = _service.enabled.value;
+    intervalSecs.value = _service.intervalSecs.value;
+    loggedIn.value = _service.loggedIn.value;
+    isPolling.value = _service.isPolling.value;
+    lastFetch.value = _service.lastFetch.value;
+    lastResult.value = _service.lastResult.value;
+    deviceCount.value = _service.deviceCount.value;
+    supportedCount.value = _service.supportedCount.value;
+    logs.value = List.of(_service.logs);
+    _rebuildCards();
+    isLoaded.value = true;
+  }
+
+  /// 设备列表按米家 App 的排序（position）呈现
+  void _rebuildCards() {
+    final list = _service.overviews
+        .map((e) => MijiaDeviceCard.fromMap(e))
+        .toList()
+      ..sort((a, b) => a.position.compareTo(b.position));
+    cards.value = list;
+  }
+
+  Future<void> refreshAll() async {
+    await _service.ensureInitialized();
+    await Future.wait([refreshStatus(), refreshOverviews(), refreshLogs()]);
+    isLoaded.value = true;
+  }
+
+  Future<void> refreshStatus() async {
+    try {
+      await _service.refreshStatus();
+      errorMessage.value = '';
+    } catch (e) {
+      errorMessage.value = '读取米家状态失败: $e';
+    }
+  }
+
+  Future<void> refreshOverviews() async {
+    try {
+      await _service.refreshOverviews();
+      _rebuildCards();
+      errorMessage.value = '';
+    } catch (e) {
+      errorMessage.value = '读取米家设备失败: $e';
+    }
+  }
+
+  Future<void> refreshLogs() async {
+    try {
+      await _service.refreshLogs();
+      logs.value = List.of(_service.logs);
+    } catch (e) {
+      // 日志读失败不值得打断主流程，静默即可
+    }
+  }
+
+  Future<void> login(String user, String password) async {
+    try {
+      await _service.login(user, password);
+      loggedIn.value = true;
+      errorMessage.value = '';
+      await refreshAll();
+    } catch (e) {
+      errorMessage.value = '登录失败: $e';
+      rethrow;
+    }
+  }
+
+  Future<bool> reloginWithSavedPassword() async {
+    final ok = await _service.reloginWithSavedPassword();
+    if (ok) await refreshAll();
+    return ok;
+  }
+
+  Future<void> logout() async {
+    await _service.logout();
+    loggedIn.value = false;
+    cards.clear();
+  }
+
+  Future<String> fetchOnce() async {
+    isFetching.value = true;
+    try {
+      final result = await _service.fetchOnce();
+      await refreshAll();
+      return result;
+    } finally {
+      isFetching.value = false;
+    }
+  }
+
+  Future<void> toggleEnabled(bool value) async {
+    await _service.setEnabled(value);
+  }
+
+  Future<void> saveIntervalSecs(int value) async {
+    await _service.setIntervalSecs(value);
+  }
+
+  Future<void> setSwitch(String did, bool on) async {
+    try {
+      await _service.setSwitch(did, on);
+      // 云端生效有延迟，立刻回读一次概览而不是乐观翻转开关
+      await refreshOverviews();
+    } catch (e) {
+      errorMessage.value = '开关操作失败: $e';
+      rethrow;
+    }
+  }
+
+  Future<void> startPolling() => _service.startPolling();
+
+  Future<void> stopPolling() => _service.stopPolling();
+
+  Future<void> clearLogs() async {
+    await _service.clearLogs();
+    logs.clear();
+  }
+
+  Future<void> refreshDevices() async {
+    try {
+      await _service.refreshDevices();
+      errorMessage.value = '';
+    } catch (e) {
+      errorMessage.value = '刷新设备列表失败: $e';
+      rethrow;
+    }
+  }
+
+  // ── 统计页数据通道（直连服务的双路实现）────────────────────────────────
+
+  Future<Map<String, dynamic>> summary(String did) => _service.summary(did);
+
+  Future<List<Map<String, dynamic>>> trend(String did, String range) =>
+      _service.trend(did, range);
+
+  Future<Map<String, dynamic>> energyStats(
+    String did,
+    String preset,
+    String anchor,
+  ) => _service.energyStats(did, preset, anchor);
+
+  Future<void> switchNode(String nodeId) async {
+    currentNodeId.value = nodeId;
+    await _service.setSelectedNodeId(nodeId);
+    cards.clear();
+    logs.clear();
+    await refreshAll();
+  }
+
+  Future<bool> checkNodeMijiaAvailable(String baseUrl) =>
+      _service.checkNodeMijiaAvailable(baseUrl);
+
+  @override
+  void onClose() {
+    _autoRefreshTimer?.cancel();
+    _enabledSub?.cancel();
+    _intervalSub?.cancel();
+    _selectedNodeSub?.cancel();
+    _loggedInSub?.cancel();
+    _isPollingSub?.cancel();
+    _lastFetchSub?.cancel();
+    _lastResultSub?.cancel();
+    _deviceCountSub?.cancel();
+    _supportedCountSub?.cancel();
+    _overviewsSub?.cancel();
+    _logsSub?.cancel();
+    super.onClose();
+  }
+}

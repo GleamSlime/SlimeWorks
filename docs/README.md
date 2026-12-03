@@ -177,6 +177,7 @@ rust/
 ├── music_player/             # 音乐播放器 → db_module
 ├── ncm_decrypt/              # NCM 格式解密
 ├── power_stats/              # 电量统计
+├── mijia_module/             # 米家插座电量（小米云协议 + 自建 SQLite，桌面/移动/节点通用）
 ├── aliyun_module/            # 阿里云 DDNS
 ├── asr_module/               # 语音识别
 ├── whisper_module/           # Whisper 本地识别 → db_module
@@ -193,7 +194,8 @@ rust/
 基础层（无业务依赖）: slime_logger, db_module, http_bridge, email_module,
                       lan_transfer, ws_module, manga_module, sentry_log,
                       game_library, module_manager, capture_proxy,
-                      aliyun_module, power_stats, ncm_decrypt, asr_module
+                      aliyun_module, power_stats, ncm_decrypt, asr_module,
+                      mijia_module
                       （除 module_manager / capture_proxy 外均依赖 slime_logger）
 
 业务层:  media_collection → db_module
