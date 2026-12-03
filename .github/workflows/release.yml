@@ -1414,11 +1414,174 @@ jobs:
           path: build/ios/ipa/*.ipa
           retention-days: 7
 
-  # Android 打包与蒲公英上传暂移除：Flutter 3.50 要求 AGP 9（Gradle>=9.3.1），
-  # 而 AGP 9.3 的 lint 需 JDK 21、desktop_drop 等老插件挂 kotlin-android 与内置 Kotlin 冲突，
-  # 迁移完成前先停掉；恢复时从 git 历史找回 build-android / publish-pgyer 两个 job。
+  # ===== build-android：Android APK 打包（debug 签名，供蒲公英分发） =====
+  # Flutter 3.50 起要求 Gradle>=9.3.1、AGP>=9.1.1；AGP 9.3 的 lint 需 JDK 21，
+  # 所以这里固定 JDK 21。android/gradle.properties 已关闭 newDsl / builtInKotlin，
+  # 兼容 desktop_drop 等仍自行 apply kotlin-android 的第三方插件。
+  build-android:
+    needs: [detect-version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev pkg-config
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: 缓存 Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-android-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-android-
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: 安装 Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: 安装 Android NDK
+        run: |
+          # flutter.ndkVersion 默认 28.2.13676358，runner 预装版本不保证一致，显式装齐
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Flutter 依赖 + 代码生成
+        shell: bash
+        run: |
+          # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
+          flutter pub get --enforce-lockfile
+          # 描边图标是构建期产物，*.g.dart 不入库，缺了它编译直接断
+          # build_runner 在构建脚本刚生成/变化时会以 75 要求重跑：仅 75 重试一次
+          for attempt in 1 2; do
+            if flutter pub run build_runner build --delete-conflicting-outputs; then
+              break
+            else
+              status=$?
+              if [ "$status" -ne 75 ] || [ "$attempt" -eq 2 ]; then
+                exit "$status"
+              fi
+            fi
+          done
+          dart run tool/stroke_icons/generate.dart
+
+      - name: 写入 CI 构建信息
+        shell: bash
+        run: |
+          # 构建号直接取 detect-version 的输出：各 job 自己算日期/哈希会在跨零点时
+          # 与 Release tag 对不上；buildCode 是更新比较用的纯数字（GitHub run_number）。
+          # 直接整份重写 build_info.dart（BSD/GNU sed 的 -i 语法不通用）。
+          BUILD_NUMBER="${{ needs.detect-version.outputs.build_number }}"
+          BUILD_CODE="${{ github.run_number }}"
+          BUILD_TIME=$(TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M UTC+8")
+          cat > lib/core/build_info.dart <<EOF
+          /// CI 打包信息：由 release.yml"写入 CI 构建信息"步骤在打包前生成。
+          /// 本地开发构建仓库里这份保持空串，关于页回退显示 pubspec 构建号。
+          class CiBuildInfo {
+          CiBuildInfo._();
+          /// CI 构建号，格式 YYYYMMDD.commit短hash（与 GitHub Release tag 一致）
+          static const String buildNumber = '${BUILD_NUMBER}';
+          /// CI 数字构建号（GitHub run_number），与 appcast 的 sparkle:version 一致
+          static const String buildCode = '${BUILD_CODE}';
+          /// CI 打包时间（北京时间 UTC+8）
+          static const String buildTime = '${BUILD_TIME}';
+          }
+          EOF
+          grep "static const" lib/core/build_info.dart
+
+      - name: 创建 .env 文件
+        run: |
+          cat > .env << 'ENVEOF'
+          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          ENVEOF
+
+      - name: 打包 Android APK
+        env:
+          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+        run: flutter build apk --release
+
+      - name: 上传 Android 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
+
+  # ===== publish-pgyer：Android APK 上传蒲公英 =====
+  # 与 build-ios 一致走 apiv1（uKey + _api_key）：apiv2/app/upload 在本账号
+  # 会报 Missing parameters "password"。
+  publish-pgyer:
+    needs: [detect-version, test, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 生成更新说明要回溯提交范围（与 GitHub Release 正文同源）
+          fetch-depth: 0
+
+      - name: 下载 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: apk/
+
+      - name: 上传到蒲公英
+        env:
+          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
+          PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
+        run: |
+          APK_PATH=$(find apk/ -name "*.apk" -type f | head -1)
+          if [ -z "$APK_PATH" ]; then
+            echo "❌ 未找到 APK 文件"
+            exit 1
+          fi
+          if [ -z "$PGYER_USER_KEY" ]; then
+            echo "❌ 未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
+            exit 1
+          fi
+          echo "📦 上传到蒲公英: $APK_PATH"
+          # 版本更新描述与 GitHub Release 的提交清单同源（纯文本版）
+          export GITHUB_EVENT_BEFORE='${{ github.event.before || '' }}'
+          bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
+          RESPONSE=$(curl -s -F "file=@${APK_PATH}" \
+            -F "uKey=${PGYER_USER_KEY}" \
+            -F "_api_key=${PGYER_API_KEY}" \
+            -F "updateDescription=<pgyer_desc.txt" \
+            https://upload.pgyer.com/apiv1/app/upload)
+          echo "📋 蒲公英响应: $RESPONSE"
+          CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
+          if [ "$CODE" = "0" ]; then
+            SHORT=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('appShortcutUrl',''))" 2>/dev/null || echo "")
+            echo "✅ 蒲公英上传成功: https://www.pgyer.com/${SHORT}"
+          else
+            MSG=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('message','未知错误'))" 2>/dev/null || echo "响应不是合法 JSON")
+            echo "❌ 蒲公英上传失败: $MSG"
+            exit 1
+          fi
+
   release:
-    needs: [detect-version, test, test-rust, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
+    needs: [detect-version, test, test-rust, build-macos, build-windows, build-android, build-headless-macos, build-headless-linux, build-headless-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1451,6 +1614,7 @@ jobs:
           }
           require_file '*.dmg' 'macOS DMG'
           require_file '*windows*.exe' 'Windows 安装包'
+          require_file '*.apk' 'Android APK'
           require_file 'slime_node-*-macos-arm64.tar.gz' '无头节点 macOS 包'
           require_file 'slime_node-*-linux-x86_64.tar.gz' '无头节点 Linux 包'
           require_file 'slime_node-*-windows-x86_64.zip' '无头节点 Windows 包'
@@ -1473,7 +1637,7 @@ jobs:
       - name: 生成 Release 正文（本次推送的提交清单）
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
-        # 正文由共享脚本生成：蒲公英上传（build-ios）用同一
+        # 正文由共享脚本生成：蒲公英上传（build-ios / publish-pgyer）用同一
         # 脚本的 plain 输出做"版本更新描述"，与 Release 正文保持完全一致。
         run: bash scripts/ci_release_body.sh release_body.md "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}"
 
@@ -1486,6 +1650,7 @@ jobs:
           files: |
             dist/**/*.dmg
             dist/**/*.exe
+            dist/**/*.apk
             dist/**/*.ipa
             dist/**/*.tar.gz
             dist/**/*.zip
