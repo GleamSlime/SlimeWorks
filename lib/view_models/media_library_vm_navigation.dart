@@ -63,6 +63,8 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
         // 外置/网络卷 stat 有真实唤醒开销，await 它等于让网格陪磁盘干等。
         unawaited(_prewarmItemLostCache(items));
       }
+      // 标签整表取回与条目加载并行，卡片先出图、标签随后补上
+      unawaited(ensureItemTagsLoaded());
     } catch (error) {
       // 旧集合的失败不能清空当前集合的列表
       if (!_isCurrentLoad(generation, collectionId)) return;

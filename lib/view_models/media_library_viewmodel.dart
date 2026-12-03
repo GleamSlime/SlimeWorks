@@ -268,6 +268,15 @@ class MediaLibraryViewModel extends BaseViewModel {
   /// 收藏的集合 ID 集合。
   final favoriteCollectionIds = <String>{}.obs;
 
+  /// 资源标签：key = 资源文件路径，value = 标签列表。
+  ///
+  /// 进入集合时整表取回（本地 FFI / 远程节点 action），卡片按路径读取；
+  /// 这样远程浏览时标签也能跨客户端保持一致，而不是只活在某台设备内存里。
+  final itemTags = <String, List<String>>{}.obs;
+
+  /// 资源标签加载代数：切集合后旧请求返回直接丢弃。
+  int _itemTagsGeneration = 0;
+
   /// 是否仅显示收藏集合（仅在浏览层生效）。
   final showFavoritesOnly = false.obs;
 

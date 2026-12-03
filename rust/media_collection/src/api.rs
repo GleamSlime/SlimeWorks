@@ -886,6 +886,76 @@ pub fn ensure_cover_thumbnail(file_path: String, width: u32) -> Option<String> {
     None
 }
 
+/// 把视频指定时间点的画面截下来，写成该资源宽度档的封面缓存。
+///
+/// 与 `ensure_cover_thumbnail` 共用相邻缓存路径，覆盖旧文件后客户端无需
+/// 清理任何索引即可读到新封面；返回写入的缓存路径，失败返回 `None`。
+pub fn capture_video_cover_at(
+    file_path: String,
+    position_ms: u64,
+    width: u32,
+) -> Result<Option<String>, String> {
+    let src = std::path::Path::new(&file_path);
+    if !src.is_file() {
+        return Err("视频文件不存在".to_string());
+    }
+    let width = width.max(64);
+    let Some(cache_path) = adjacent_cache_path(src, width) else {
+        return Err("无法计算封面缓存路径".to_string());
+    };
+    if let Some(dir) = cache_path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建封面缓存目录失败: {}", e))?;
+        #[cfg(target_os = "windows")]
+        if let Some(sw_dir) = src.parent().map(|pp| pp.join(".SlimeWorks")) {
+            ensure_hidden_attr(&sw_dir);
+        }
+    }
+    // 旧封面先删掉：ffmpeg 写失败时不能留下上一帧冒充新封面
+    let _ = std::fs::remove_file(&cache_path);
+
+    acquire_thumb_permit();
+    let _permit = ThumbPermit;
+    let seek = format!("{:.3}", position_ms as f64 / 1000.0);
+    sw_info!(
+        "[CaptureCover] 截帧 | src={} | pos={}ms | w={}",
+        file_path,
+        position_ms,
+        width
+    );
+    let ok = run_tracked_command(
+        std::process::Command::new(ffmpeg_cmd())
+            .args([
+                "-nostdin",
+                "-ss",
+                &seek,
+                "-i",
+                &file_path,
+                "-an",
+                "-sn",
+                "-dn",
+                "-vf",
+                &format!("scale={}:-1", width),
+                "-q:v",
+                "2",
+                "-frames:v",
+                "1",
+                "-y",
+                &cache_path.to_string_lossy(),
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()),
+    )
+    .map(|s| s.success())
+    .unwrap_or(false);
+    if ok && is_valid_cache_hit(&cache_path) {
+        Ok(Some(cache_path.to_string_lossy().into_owned()))
+    } else {
+        let _ = std::fs::remove_file(&cache_path);
+        Ok(None)
+    }
+}
+
 /// 音频抽封面的结局。三态是负缓存的前提：只有 `NoArt`（文件里确实没有图像流）
 /// 才值得记住；ffmpeg 缺失、解码出错都是环境问题，记住就把这个资源的封面永久封死了。
 enum AudioCoverOutcome {
@@ -4815,6 +4885,60 @@ pub fn save_favorite_collection_ids(ids: Vec<String>) -> Result<(), String> {
         let json = serde_json::to_string(&ids).map_err(|e| e.to_string())?;
         db_module::db_set(favorites_table_name(), "favorites".to_string(), json)
             .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// ── 资源标签持久化 ────────────────────────────────────────────────────────────
+
+fn item_tags_table_name() -> String {
+    "media_library_item_tags".to_string()
+}
+
+/// 读取全部资源标签（key = 资源文件路径）。
+///
+/// 客户端进入集合时一次取回整张表，再按当前集合的路径过滤；
+/// 逐条目发请求会在远程节点上放大成几十次往返。
+pub fn get_all_media_item_tags() -> Result<Vec<(String, Vec<String>)>, String> {
+    initialize_db()?;
+    let _ = db_module::db_register_table(item_tags_table_name());
+    match db_module::db_list_all(item_tags_table_name()) {
+        Ok(records) => Ok(records
+            .into_iter()
+            .filter_map(|rec| {
+                let tags: Vec<String> = serde_json::from_str(&rec.value).ok()?;
+                if tags.is_empty() {
+                    None
+                } else {
+                    Some((rec.key, tags))
+                }
+            })
+            .collect()),
+        // 读失败不能当「没有标签」：否则界面会把已打的标签静默清空
+        Err(e) => Err(format!("读取资源标签失败: {}", e)),
+    }
+}
+
+/// 保存单个资源的标签；空列表等价于删除该条记录。
+pub fn set_media_item_tags(file_path: String, tags: Vec<String>) -> Result<(), String> {
+    if file_path.trim().is_empty() {
+        return Err("资源路径为空".to_string());
+    }
+    initialize_db()?;
+    let _ = db_module::db_register_table(item_tags_table_name());
+    let mut cleaned: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim().to_string();
+        if tag.is_empty() || cleaned.contains(&tag) {
+            continue;
+        }
+        cleaned.push(tag);
+    }
+    if cleaned.is_empty() {
+        db_module::db_delete(item_tags_table_name(), file_path).map_err(|e| e.to_string())?;
+    } else {
+        let json = serde_json::to_string(&cleaned).map_err(|e| e.to_string())?;
+        db_module::db_set(item_tags_table_name(), file_path, json).map_err(|e| e.to_string())?;
     }
     Ok(())
 }

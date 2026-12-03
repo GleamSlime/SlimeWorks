@@ -251,4 +251,162 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
     }
     return normalized;
   }
+
+  // ── 资源标签 ──────────────────────────────────────────────────────────────
+
+  /// 该条目当前的标签列表（无标签返回空表）。
+  List<String> itemTagsOf(media_api.MediaItem item) =>
+      itemTags[item.filePath] ?? const <String>[];
+
+  /// 已知标签全集：标签编辑弹窗据此给出「贴已有标签」的候选。
+  List<String> get knownItemTags {
+    final all = <String>{};
+    for (final tags in itemTags.values) {
+      all.addAll(tags);
+    }
+    final list = all.toList();
+    list.sort((a, b) => a.compareTo(b));
+    return list;
+  }
+
+  /// 拉取整张资源标签表（进入集合后调用）。
+  Future<void> ensureItemTagsLoaded() async {
+    final collectionId = currentCollectionId.value;
+    if (collectionId == null) return;
+    final generation = ++_itemTagsGeneration;
+    List<(String, List<String>)> entries;
+    try {
+      if (isRemoteCollection(collectionId)) {
+        final nodeId = getRemoteNodeId(collectionId);
+        if (nodeId == null) return;
+        final response = await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'get_media_item_tags',
+        );
+        final raw = response['data']?['entries'] ?? response['entries'];
+        entries = <(String, List<String>)>[];
+        if (raw is List) {
+          for (final entry in raw) {
+            if (entry is! List || entry.length < 2) continue;
+            final path = entry[0]?.toString() ?? '';
+            final tagsRaw = entry[1];
+            if (path.isEmpty || tagsRaw is! List) continue;
+            entries.add((
+              path,
+              tagsRaw.map((t) => t.toString()).where((t) => t.isNotEmpty).toList(),
+            ));
+          }
+        }
+      } else {
+        entries = await media_api.getAllMediaItemTags();
+      }
+    } catch (e) {
+      _logger.error('[ItemTags] 加载资源标签失败: $e');
+      return;
+    }
+    if (generation != _itemTagsGeneration ||
+        currentCollectionId.value != collectionId) {
+      return;
+    }
+    itemTags
+      ..clear()
+      ..addEntries(entries.map((e) => MapEntry(e.$1, e.$2)));
+  }
+
+  /// 保存单个资源的标签并更新本地缓存。
+  Future<void> setItemTags(
+    media_api.MediaItem item,
+    List<String> tags,
+  ) async {
+    final cleaned = <String>[];
+    for (final tag in tags) {
+      final value = tag.trim();
+      if (value.isEmpty || cleaned.contains(value)) continue;
+      cleaned.add(value);
+    }
+    try {
+      final collectionId = currentCollectionId.value ?? item.collectionId;
+      if (isRemoteCollection(collectionId)) {
+        final nodeId = getRemoteNodeId(collectionId);
+        final rawId = getRemoteRawCollectionId(collectionId);
+        if (nodeId == null || rawId == null) {
+          throw StateError('远程媒体集合映射不存在');
+        }
+        await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'set_media_item_tags',
+          params: {
+            'item_id': item.id,
+            'collection_id': rawId,
+            'tags': cleaned,
+          },
+        );
+      } else {
+        await media_api.setMediaItemTags(
+          filePath: item.filePath,
+          tags: cleaned,
+        );
+      }
+      if (cleaned.isEmpty) {
+        itemTags.remove(item.filePath);
+      } else {
+        itemTags[item.filePath] = cleaned;
+      }
+      itemTags.refresh();
+      // 列表的 itemBuilder 不在 Obx 依赖收集窗口里，靠条目表刷新把新标签带回卡片
+      currentItems.refresh();
+    } catch (e) {
+      showSnack('错误', '保存标签失败: $e');
+    }
+  }
+
+  /// 截取视频当前画面作为封面；成功返回 true。
+  Future<bool> captureVideoFrameAsCover(
+    media_api.MediaItem item, {
+    required int positionMs,
+  }) async {
+    final collectionId = currentCollectionId.value ?? item.collectionId;
+    final isRemote = isRemoteCollection(collectionId);
+    var width = isRemote
+        ? mediaPrefs.effectiveRemoteCoverWidth
+        : mediaPrefs.localPreviewWidth.value;
+    if (width <= 0) width = 480;
+    try {
+      if (isRemote) {
+        final nodeId = getRemoteNodeId(collectionId);
+        final rawId = getRemoteRawCollectionId(collectionId);
+        if (nodeId == null || rawId == null) {
+          throw StateError('远程媒体集合映射不存在');
+        }
+        await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'capture_media_item_cover',
+          params: {
+            'item_id': item.id,
+            'collection_id': rawId,
+            'position_ms': positionMs,
+            'width': width,
+          },
+        );
+        // 封面 URL 带版本参数：版本推进才能绕过 NetworkImage 的旧图缓存
+        _remoteCoverEpoch.value += 1;
+        _notifyCoverChanged();
+      } else {
+        final path = await media_api.captureVideoCoverAt(
+          filePath: item.filePath,
+          positionMs: BigInt.from(positionMs),
+          width: width,
+        );
+        if (path == null || path.isEmpty) {
+          throw StateError('节点未生成画面');
+        }
+        await _invalidateLocalCoverCache(item.filePath);
+        _notifyCoverChanged();
+      }
+      return true;
+    } catch (e) {
+      showSnack('错误', '截取画面作为封面失败: $e');
+      return false;
+    }
+  }
 }
