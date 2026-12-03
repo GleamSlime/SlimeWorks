@@ -8,7 +8,7 @@
 
 图片与影音、小说与漫画、游戏与音乐——所有珍视的内容，都值得一个温柔而有序的家。
 
-[![Platform](https://img.shields.io/badge/平台-macOS%20·%20Windows%20·%20iOS%20·%20Android-blue?style=flat-square)](#平台支持)
+[![Platform](https://img.shields.io/badge/平台-macOS%20·%20Windows%20·%20iOS%20·%20Android%20·%20Linux-blue?style=flat-square)](#平台支持)
 [![Version](https://img.shields.io/badge/版本-v1.0.0-orange?style=flat-square)](https://github.com/GleamSlime/SlimeWorks/releases)
 [![Status](https://img.shields.io/badge/状态-持续迭代中-brightgreen?style=flat-square)](#开发路线)
 
