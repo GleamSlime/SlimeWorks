@@ -16,6 +16,7 @@ import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_works/src/rust/api/http_bridge.dart' as http_bridge_api;
 import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
@@ -34,9 +35,21 @@ class NodeSettingsService extends GetxService {
   static const String _keyLocalName = 'node_local_name';
   static const String _keyLocalPort = 'node_local_port';
 
-  /// 本机节点授权码（明文存本地偏好，只把 sha256 摘要发给节点）
+  /// 本机节点授权码：明文只进钥匙串，请求时以 sha256 摘要发给节点
   static const String _keyLocalAuthCode = 'node_local_auth_code';
+  static const String _authCodeKeyPrefix = 'node_auth_code_';
   static const int _defaultRemoteNodePort = 17888;
+  static const SecureStore _secure = SecureStore();
+
+  /// 远端节点授权码的钥匙串键：节点 id 由本端生成且不可变，适合做键。
+  static String nodeAuthCodeKey(String nodeId) => '$_authCodeKeyPrefix$nodeId';
+
+  /// 落 prefs 的节点结构——刻意不含 authCode
+  static Map<String, dynamic> nodeJsonWithoutAuthCode(NodeEndpoint node) {
+    final json = node.toJson();
+    json.remove('authCode');
+    return json;
+  }
 
   final Loggers _logger = Loggers(name: 'NodeSettings');
 
@@ -582,6 +595,8 @@ class NodeSettingsService extends GetxService {
     _nodeAnsweredBase.remove(nodeId);
     _validateActiveNode();
     await _save();
+    // 节点删了还留着授权码，等于在钥匙串里存了一张没人用的通行证
+    await _secure.delete(nodeAuthCodeKey(nodeId));
   }
 
   Future<void> setRemoteNodeEnabled(String nodeId, bool enabled) async {
@@ -3188,10 +3203,12 @@ class NodeSettingsService extends GetxService {
     localNodeName.value = prefs.getString(_keyLocalName) ?? '本机节点';
     localNodePort.value = prefs.getInt(_keyLocalPort) ?? 17888;
     // 首次使用（或历史版本升级）时自动生成授权码，保证设置页总有一个可分享的码
-    final storedCode = prefs.getString(_keyLocalAuthCode) ?? '';
+    final storedCode =
+        await _secure.migrateFromPrefs(key: _keyLocalAuthCode, prefs: prefs) ??
+        '';
     if (storedCode.isEmpty) {
       localNodeAuthCode.value = generateLocalAuthCode();
-      await prefs.setString(_keyLocalAuthCode, localNodeAuthCode.value);
+      await _secure.write(key: _keyLocalAuthCode, value: localNodeAuthCode.value);
     } else {
       localNodeAuthCode.value = storedCode;
     }
@@ -3219,7 +3236,21 @@ class NodeSettingsService extends GetxService {
           .map((n) => n.copyWith(apiBaseUrl: _normalizeBaseUrl(n.apiBaseUrl)))
           .where((n) => n.id.isNotEmpty && n.apiBaseUrl.isNotEmpty)
           .toList();
-      remoteNodes.assignAll(nodes);
+      // authCode 曾经混在这份 JSON 里明文落盘，逐个搬进钥匙串后由 _save 写回无码结构
+      final migrated = <NodeEndpoint>[];
+      for (final node in nodes) {
+        migrated.add(
+          node.copyWith(
+            authCode: await _secure.migrateLegacy(
+              key: nodeAuthCodeKey(node.id),
+              legacyValue: node.authCode,
+            ) ??
+                '',
+          ),
+        );
+      }
+      remoteNodes.assignAll(migrated);
+      await _save();
       _validateActiveNode();
     } catch (e, st) {
       _logger.error('读取节点设置失败', error: e, stackTrace: st);
@@ -3236,16 +3267,20 @@ class NodeSettingsService extends GetxService {
     await prefs.setBool(_keyLocalEnabled, localNodeEnabled.value);
     await prefs.setString(_keyLocalName, localNodeName.value);
     await prefs.setInt(_keyLocalPort, localNodePort.value);
-    await prefs.setString(_keyLocalAuthCode, localNodeAuthCode.value);
     await prefs.setString(_keyActiveNodeId, activeNodeId.value);
     await prefs.setString(
       _keyRemoteNodes,
-      jsonEncode(remoteNodes.map((n) => n.toJson()).toList()),
+      jsonEncode(remoteNodes.map(nodeJsonWithoutAuthCode).toList()),
     );
     await prefs.setString(
       _keyWakeDevices,
       jsonEncode(wakeDevices.map((d) => d.toJson()).toList()),
     );
+    // 授权码是「拿到就能改节点数据」的东西，不进那份明文 JSON
+    for (final node in remoteNodes) {
+      await _secure.write(key: nodeAuthCodeKey(node.id), value: node.authCode);
+    }
+    await _secure.write(key: _keyLocalAuthCode, value: localNodeAuthCode.value);
   }
 
   void _loadWakeDevices(SharedPreferences prefs) {

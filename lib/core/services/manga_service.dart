@@ -13,6 +13,7 @@ import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/mock/seams/manga_api_seam.dart' as rust;
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 const Loggers _logger = Loggers(name: 'Manga');
 
 
@@ -107,6 +108,9 @@ class PrefetchLimiter {
 class MangaService {
   MangaService._();
 
+  /// 令牌与口令进钥匙串，不进 SharedPreferences 明文（见 SecureStore）
+  static const SecureStore _secure = SecureStore();
+
   static final MangaService _instance = MangaService._();
 
   factory MangaService() => _instance;
@@ -187,8 +191,9 @@ class MangaService {
       final imageServer = prefs.getString(_kMangaImageServerKey) ?? '';
       rust.mangaSetImageServer(server: imageServer);
 
-      // 恢复 Token
-      final savedToken = prefs.getString(_kMangaTokenKey) ?? '';
+      // 恢复 Token（旧版本写在外面的明文值顺手搬进钥匙串）
+      final savedToken =
+          await _secure.migrateFromPrefs(key: _kMangaTokenKey, prefs: prefs) ?? '';
       if (savedToken.isNotEmpty) {
         rust.mangaSetToken(token: savedToken);
         try {
@@ -200,7 +205,7 @@ class MangaService {
           rust.mangaLogout();
           _isLoggedIn = false;
           _currentUser = null;
-          await prefs.remove(_kMangaTokenKey);
+          await _secure.delete(_kMangaTokenKey);
         }
       }
     } catch (e) {
@@ -233,7 +238,9 @@ class MangaService {
     rust.mangaLogout();
     _isLoggedIn = false;
     _currentUser = null;
+    await _secure.delete(_kMangaTokenKey);
     final prefs = await SharedPreferences.getInstance();
+    // 老版本可能还没搬走，明文残留必须一起清
     await prefs.remove(_kMangaTokenKey);
   }
 
@@ -264,7 +271,8 @@ class MangaService {
   Future<void> saveLoginCredentials({required String email, required String password}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kMangaLoginEmailKey, email.trim());
-    await prefs.setString(_kMangaLoginPasswordKey, password);
+    // 口令只进钥匙串；写失败就只留在内存里，不退回明文存储
+    await _secure.write(key: _kMangaLoginPasswordKey, value: password);
     _logger.info('Manga 已保存登录凭据: email=${email.trim()}');
   }
 
@@ -273,7 +281,12 @@ class MangaService {
     final prefs = await SharedPreferences.getInstance();
     return {
       'email': prefs.getString(_kMangaLoginEmailKey) ?? '',
-      'password': prefs.getString(_kMangaLoginPasswordKey) ?? '',
+      'password':
+          await _secure.migrateFromPrefs(
+            key: _kMangaLoginPasswordKey,
+            prefs: prefs,
+          ) ??
+          '',
     };
   }
 
@@ -429,8 +442,7 @@ class MangaService {
     _isLoggedIn = true;
 
     final token = rust.mangaGetToken();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kMangaTokenKey, token);
+    await _secure.write(key: _kMangaTokenKey, value: token);
 
     final user = await getUserProfile();
     _currentUser = user;

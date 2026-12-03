@@ -7,7 +7,8 @@
 //   含私有 _cleanupResponse 的清洗效果与私有 _updateServerInList 的列表回写。
 // - translateBatch 的失败兜底（保留原文）可在无服务器/5xx 场景下观察。
 // - OllamaSettingsService 走 SharedPreferences：用 setMockInitialValues 测
-//   持久化往返、默认值写入与损坏数据容错；init() 会后台探测服务器，
+//   持久化往返、默认值写入与损坏数据容错；apiKey 单独进钥匙串，用
+//   FlutterSecureStorage.setMockInitialValues 提供内存替身；init() 会后台探测服务器，
 //   故注入 _NoNetworkOllamaService 桩（覆写公开 testServer/findAvailableServer）
 //   避免任何真实网络。模型层序列化已由 ollama_models_test.dart 覆盖，不重复。
 // - 放弃项：_cleanupResponse 中 think 标签（）清洗不存在（代码只处理 <|...|> 系列特殊 token），按实际代码断言。
@@ -16,6 +17,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart' show DioException;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -520,6 +522,8 @@ void main() {
 
     setUp(() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
+      // apiKey 改走钥匙串：不装内存替身，"跨实例读回"会因为写失败而假绿/假红
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
       stub = _NoNetworkOllamaService();
       settings = OllamaSettingsService(stub);
     });
@@ -650,6 +654,15 @@ void main() {
         OllamaServer(url: 'http://x:1', apiKey: 'a1', isAvailable: true),
       ]);
 
+      // apiKey 只进钥匙串，落 prefs 的那份 JSON 必须被摘干净
+      expect(decodeServers(await readPref(keyServers)).first.containsKey('apiKey'), isFalse);
+      expect(
+        await const FlutterSecureStorage().read(
+          key: OllamaSettingsService.apiKeyStorageKey('http://x:1'),
+        ),
+        'a1',
+      );
+
       final _NoNetworkOllamaService stub2 = _NoNetworkOllamaService();
       final OllamaSettingsService settings2 = OllamaSettingsService(stub2);
       await settings2.init();
@@ -657,6 +670,45 @@ void main() {
       expect(settings2.servers.single.url, 'http://x:1');
       expect(settings2.servers.single.apiKey, 'a1');
       expect(settings2.servers.single.isAvailable, isTrue);
+    });
+
+    test('旧版把 apiKey 写进 JSON：加载后搬进钥匙串并改写掉明文那份', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        keyServers: jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{'url': 'http://legacy:1', 'apiKey': 'sk-legacy'},
+        ]),
+      });
+
+      await settings.init();
+
+      expect(settings.servers.single.apiKey, 'sk-legacy');
+      expect(
+        await const FlutterSecureStorage().read(
+          key: OllamaSettingsService.apiKeyStorageKey('http://legacy:1'),
+        ),
+        'sk-legacy',
+      );
+      final List<dynamic> rewritten = decodeServers(await readPref(keyServers));
+      expect(rewritten.first.containsKey('apiKey'), isFalse);
+    });
+
+    test('删除服务器时钥匙串不留孤儿 apiKey', () async {
+      await settings.init();
+      await settings.addServer(OllamaServer(url: 'http://gone:1', apiKey: 'sk-gone'));
+      expect(
+        await const FlutterSecureStorage().read(
+          key: OllamaSettingsService.apiKeyStorageKey('http://gone:1'),
+        ),
+        'sk-gone',
+      );
+
+      await settings.removeServer('http://gone:1');
+      expect(
+        await const FlutterSecureStorage().read(
+          key: OllamaSettingsService.apiKeyStorageKey('http://gone:1'),
+        ),
+        isNull,
+      );
     });
 
     test('testServer/getModels/refreshServerStatus 全部委托 OllamaService', () async {

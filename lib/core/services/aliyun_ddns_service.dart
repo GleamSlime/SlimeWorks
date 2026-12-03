@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 
 import 'package:slime_works/src/rust/api/aliyun_ddns.dart' as rust_api;
 
@@ -31,6 +32,9 @@ class WatchDomain {
 }
 
 class AliyunDdnsService extends GetxService {
+  /// AccessKeySecret 进钥匙串：它和 AK-ID 一起才等于一台云账号的控制权，
+  /// 留在 SharedPreferences 明文里会随备份离开这台机器。AK-ID 本身是标识符，照旧。
+  static const SecureStore _secure = SecureStore();
   static const String _keyAccessKeyId = 'aliyun_access_key_id';
   static const String _keyAccessKeySecret = 'aliyun_access_key_secret';
   static const String _keyWatchDomains = 'aliyun_watch_domains';
@@ -109,7 +113,12 @@ class AliyunDdnsService extends GetxService {
   Future<void> _loadPrefs() async {
     _prefs = await SharedPreferences.getInstance();
     accessKeyId.value = _prefs?.getString(_keyAccessKeyId) ?? '';
-    accessKeySecret.value = _prefs?.getString(_keyAccessKeySecret) ?? '';
+    accessKeySecret.value =
+        await _secure.migrateFromPrefs(
+          key: _keyAccessKeySecret,
+          prefs: _prefs,
+        ) ??
+        '';
     intervalSecs.value = _prefs?.getInt(_keyIntervalSecs) ?? 300;
     enabled.value = _prefs?.getBool(_keyEnabled) ?? false;
     selectedNodeId.value = _prefs?.getString(_keySelectedNodeId) ?? '';
@@ -126,7 +135,7 @@ class AliyunDdnsService extends GetxService {
 
   Future<void> _savePrefs() async {
     await _prefs?.setString(_keyAccessKeyId, accessKeyId.value);
-    await _prefs?.setString(_keyAccessKeySecret, accessKeySecret.value);
+    await _secure.write(key: _keyAccessKeySecret, value: accessKeySecret.value);
     await _prefs?.setInt(_keyIntervalSecs, intervalSecs.value);
     await _prefs?.setBool(_keyEnabled, enabled.value);
     // 远程模式下 selectedNodeId 是全局节点的投影，不覆盖本页自己的记忆值
@@ -164,7 +173,7 @@ class AliyunDdnsService extends GetxService {
 
   Future<void> setAccessKeySecret(String value) async {
     accessKeySecret.value = value;
-    await _prefs?.setString(_keyAccessKeySecret, value);
+    await _secure.write(key: _keyAccessKeySecret, value: value);
   }
 
   Future<void> setIntervalSecs(int value) async {
