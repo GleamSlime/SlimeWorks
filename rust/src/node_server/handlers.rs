@@ -309,7 +309,9 @@ pub async fn dispatch_action(
         novel_reader::resume_novel_ai_tasks()
             .map_err(|error| format!("恢复小说 AI 检测任务失败: {}", error))?;
     }
-    match action {
+    // 动作分发完成后统一收尾：会改变库目录的动作必须让路径白名单立刻重算。
+    // 不失效的话，刚导入的集合在 TTL 内会被判成「越界」，客户端封面一片空白。
+    let result = match action {
         // ── 状态查询 ─────────────────────────────────────────────────────────
         "ping" => Ok(json!({"pong": true})),
 
@@ -1448,6 +1450,15 @@ pub async fn dispatch_action(
             }))
         }
 
+        // 节点自报小说上传落点：客户端不再自带绝对路径（旧值 `/` 会往根目录写文件）。
+        // 目录由节点创建，路径不出节点机器，也才谈得上被上传白名单放行。
+        "novel_upload_dir" => {
+            let dir = novel_upload_dir();
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| format!("创建小说上传目录失败: {}", e))?;
+            Ok(json!({ "dir": dir.to_string_lossy().to_string() }))
+        }
+
         // 按文件路径导入（客户端「导入文件」那条路）
         "import_novels" => {
             let paths: Vec<String> = params["file_paths"]
@@ -2477,7 +2488,29 @@ pub async fn dispatch_action(
 
         // ── 未知动作 ─────────────────────────────────────────────────────────
         _ => Err(format!("不支持的动作: {}", action)),
+    };
+    if result.is_ok() && mutates_library_roots(action) {
+        super::path_guard::invalidate_roots();
     }
+    result
+}
+
+/// 会改变「节点上有哪些目录」的动作。
+///
+/// 允许根带 3 秒 TTL 缓存，这些动作之后必须显式失效：客户端导入完立刻请求
+/// 新集合的封面，拿旧快照判会把合法路径误报成越界。
+/// 宁可多列（只是重算一次 canonicalize），不可漏列（会真的读不到）。
+fn mutates_library_roots(action: &str) -> bool {
+    matches!(
+        action,
+        "scan_media_folders"
+            | "import_media_folder"
+            | "rescan_media_folder"
+            | "delete_media_collection"
+            | "delete_collection_local_files"
+            | "create_directory"
+            | "rename_directory"
+    )
 }
 
 /// 按原始目录结构导入：以导入根目录名在 [base_folder_id] 下**新建**同名包裹
@@ -2743,6 +2776,16 @@ pub fn get_app_data_path(filename: &str) -> PathBuf {
             .join(".local/share/slimeworks")
             .join(filename)
     }
+}
+
+/// 远程小说上传在节点上的落点目录（只算路径，不建目录）。
+///
+/// 小说是「按路径登记」的（`add_novel` 不拷文件），所以上传落点必须持久。
+/// 客户端过去直接传 `dest=/`，等于把文件写进节点机器的根目录：
+/// 非 root 起的节点上传必然失败，root 起的节点则留下一地孤儿文件。
+/// 现在落点由节点自己指定，路径不出节点机器，也才谈得上被路径白名单放行。
+pub fn novel_upload_dir() -> PathBuf {
+    get_app_data_path("node_uploads")
 }
 
 /// 编码封面图片到 Base64（仅限小于 256KB 的图片）

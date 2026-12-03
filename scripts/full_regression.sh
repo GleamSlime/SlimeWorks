@@ -607,6 +607,35 @@ if want H; then
         -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
       is_ok "$resp" && bad "空 filename 却上传成功" || ok "空 filename 被拒绝"
 
+      # 落点必须落在库目录之内：过去只判「绝对路径 + 存在」，于是拿到授权码
+      # 就能往 ~/.ssh、~/Library/LaunchAgents 落文件（授权码 = 节点机任意写）。
+      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -X POST \
+        "$BASE/node/upload?dest=/tmp&filename=sw_outside_dest.png" \
+        -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
+      [ "$code" = "403" ] && ok "库外 dest 上传被拒（HTTP 403）" \
+        || bad "库外 dest 上传未被拒（HTTP ${code}）"
+      if [ -f /tmp/sw_outside_dest.png ]; then
+        rm -f /tmp/sw_outside_dest.png
+        bad "库外上传真的写出了文件（安全缺陷）"
+      else
+        ok "库外上传未落盘"
+      fi
+
+      # 读取侧同理：库外文件必须 403，且库内文件不能被白名单误伤
+      if [ -f /etc/hosts ]; then
+        code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/node/media?path=/etc/hosts" 2>/dev/null)"
+        [ "$code" = "403" ] && ok "库外文件读取被拒（HTTP 403）" \
+          || bad "库外文件读取未被拒（HTTP ${code}）"
+      else
+        note "跳过库外读取用例：/etc/hosts 不存在"
+      fi
+      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/node/media?path=$d/base.png" 2>/dev/null)"
+      [ "$code" = "200" ] && ok "库内文件仍可正常读取（HTTP 200）" \
+        || bad "库内文件读取被误伤（HTTP ${code}）"
+      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/node/media?path=$d" 2>/dev/null)"
+      [ "$code" = "404" ] && ok "库内目录仍按「不是文件」回 404" \
+        || bad "库内目录读取状态异常（HTTP ${code}）"
+
       # 落盘后重扫，库必须看得见新文件
       j="$(call rescan_media_folder "{\"folder_path\":\"$d\"}")"
       n="$(jget "$j" "d['data']['item_count']")"
