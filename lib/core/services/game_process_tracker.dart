@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:get/get.dart';
 
 import 'package:slime_works/core/services/game_launcher_track_state.dart';
@@ -186,6 +187,20 @@ class GameProcessTracker {
     }
   }
 
+  /// 扫「游戏目录下还在跑的进程」的 PowerShell 脚本（**脚本里不含任何拼进来的值**）。
+  ///
+  /// 目录改由环境变量 `SW_GAME_DIR` 传入：拼进 `-Command` 字符串时，值里的引号
+  /// 就是代码边界——一个名字叫 `x"; Remove-Item ...` 的游戏目录，等于让 App 以
+  /// 当前用户权限执行任意命令。
+  ///
+  /// 取不到目录时必须先 `exit 1`：`"任意字符串".StartsWith("")` 恒为真，
+  /// 少了这道守卫就会把机器上所有进程都当成本游戏的子进程追下去。
+  @visibleForTesting
+  static const String launcherScanScript =
+      r'$d = $env:SW_GAME_DIR; if ([string]::IsNullOrEmpty($d)) { exit 1 }; '
+      r'Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($d) } '
+      r'| Select-Object -ExpandProperty Id | Out-String';
+
   // ── 内部工具方法 ──────────────────────────────────────────────────────────
 
   /// 在游戏目录下查找正在运行的进程（仅 Windows；可注入执行器供单测）
@@ -196,14 +211,13 @@ class GameProcessTracker {
     try {
       // 规范化路径，避免大小写或斜杠差异
       final String normalizedDir = gameDir.replaceAll('/', '\\');
+      // 目录经环境变量传入，不进命令行字符串（脚本本体见 launcherScanScript）。
       final ProcessResult result = await Process.run('powershell', <String>[
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        r'Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("' +
-            normalizedDir +
-            r'") } | Select-Object -ExpandProperty Id | Out-String',
-      ], runInShell: false);
+        launcherScanScript,
+      ], environment: <String, String>{'SW_GAME_DIR': normalizedDir}, runInShell: false);
       if (result.exitCode != 0) return <int>[];
       final List<int> pids = result.stdout
           .toString()

@@ -256,6 +256,33 @@ void main() {
       expect(r.saved, hasLength(1));
     });
   });
+
+  /// 目录扫描脚本必须零插值（性能审计之外的安全修复）：
+  /// 把游戏目录拼进 `-Command` 时，目录名里的引号就是代码边界，
+  /// 一个叫 `x"; Remove-Item ...` 的文件夹等于让 App 执行任意命令。
+  group('GameProcessTracker - 目录扫描脚本不拼命令', () {
+    test('目录经环境变量传入，脚本内不出现任何路径值', () {
+      const script = GameProcessTracker.launcherScanScript;
+
+      expect(script, contains(r'$env:SW_GAME_DIR'));
+      expect(script, contains(r'StartsWith($d)'));
+      // 反向断言：脚本是常量，没有可供插值的引号配对空间
+      expect(script, isNot(contains('"')));
+      expect(script, isNot(contains(r'"+')));
+    });
+
+    test('取不到目录时先退出，避免 StartsWith("") 把所有进程当游戏子进程', () {
+      const script = GameProcessTracker.launcherScanScript;
+
+      expect(script, contains('IsNullOrEmpty'));
+      expect(script, contains('exit 1'));
+      expect(
+        script.indexOf('IsNullOrEmpty'),
+        lessThan(script.indexOf('Get-Process')),
+        reason: '守卫必须在枚举进程之前',
+      );
+    });
+  });
 }
 
 // ── 测试辅助 ─────────────────────────────────────────────────────────────────
