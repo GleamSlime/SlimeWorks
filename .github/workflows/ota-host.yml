@@ -218,7 +218,20 @@ jobs:
             --dart-define-from-file=.env \
             --baseline-store "file://$PWD/.flutter_patcher/baselines" \
             --flutter-sdk "$FLUTTER_ROOT" \
+            --verbose \
             --out "$GITHUB_WORKSPACE/dist"
+
+      - name: 上传失败时的接口诊断对象
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ota-interface-debug-${{ github.run_attempt }}
+          path: |
+            .flutter_patcher/**/interface_detailed.json
+            .flutter_patcher/**/dynamic_interface.yaml
+            .flutter_patcher/**/validation-history.json
+          if-no-files-found: warn
+          retention-days: 3
 
       - name: 校验构建号并备份 baseline
         env:
