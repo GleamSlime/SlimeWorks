@@ -233,6 +233,23 @@ jobs:
             --verbose \
             --out "$GITHUB_WORKSPACE/dist"
 
+      - name: 列出 baseline 归档结构（诊断）
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib, tarfile
+          for path in pathlib.Path('.flutter_patcher/baselines').glob('*.tar.gz'):
+              print('ARCHIVE', path.name, path.stat().st_size)
+              with tarfile.open(path, 'r:gz') as archive:
+                  names = [m.name for m in archive.getmembers() if m.isfile()]
+                  print('files=', len(names))
+                  for name in names[:12]:
+                      print(' ', name)
+                  for name in names:
+                      if name.endswith(('release.manifest.json', 'compile.manifest.json')):
+                          print('MANIFEST', name)
+          PY
+
       - name: 提取 patcher 构建失败日志
         if: failure()
         run: |
