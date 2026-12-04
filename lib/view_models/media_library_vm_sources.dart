@@ -48,12 +48,16 @@ extension MediaLibrarySourceBuildersExt on MediaLibraryViewModel {
         cacheVersion: _remoteCoverEpoch.value,
       );
     }
+    final isVideoOrAudio = item.kind == media_api.MediaKind.video ||
+        item.kind == media_api.MediaKind.audio;
     final width = mediaPrefs.remoteImageWidth.value;
+    // 播放/预览原图不能带封面版本号：截图会推进 _remoteCoverEpoch，
+    // 若视频 URL 也带 v，同一个视频会被当成新源重建播放器，续播位置随之丢失。
+    // 视频/音频也不能带 width：节点会据此走封面出图而不是 Range 流媒体。
     return nodeSettingsService.buildNodeMediaUrl(
       nodeId: nodeId,
       filePath: item.filePath,
-      thumbnailWidth: width > 0 ? width : null,
-      cacheVersion: _remoteCoverEpoch.value,
+      thumbnailWidth: !isVideoOrAudio && width > 0 ? width : null,
     );
   }
 

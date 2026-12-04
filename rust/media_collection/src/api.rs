@@ -890,6 +890,46 @@ pub fn ensure_cover_thumbnail(file_path: String, width: u32) -> Option<String> {
 ///
 /// 与 `ensure_cover_thumbnail` 共用相邻缓存路径，覆盖旧文件后客户端无需
 /// 清理任何索引即可读到新封面；返回写入的缓存路径，失败返回 `None`。
+/// 截图设为封面后，清掉该源文件的节点内存缩略图。
+///
+/// 磁盘缓存 key 的身份额外包含自定义封面文件的 mtime（见
+/// `node_thumb_identity`），所以截帧覆盖封面后会自然落到新文件，
+/// 不需要遍历删除无法反推源路径的 FNV 哈希文件名。
+fn invalidate_node_thumb_cache_for_source(file_path: &str) {
+    if let Some(lock) = NODE_THUMB_CACHE.get() {
+        if let Ok(mut map) = lock.lock() {
+            let prefix = format!("{}|", file_path);
+            let stale_keys: Vec<String> = map
+                .keys()
+                .filter(|key| key.starts_with(&prefix))
+                .cloned()
+                .collect();
+            for key in stale_keys {
+                if let Some(entry) = map.remove(&key) {
+                    NODE_THUMB_TOTAL_BYTES
+                        .fetch_sub(entry.bytes.len() as u64, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
+
+/// 节点缩略图身份：源视频大小/mtime + 当前宽度自定义封面的 mtime。
+///
+/// 截图只覆盖 `.SlimeWorks/tmp/<name>_w<width>.jpg`，源文件本身不变；
+/// 不把封面 mtime 纳入身份，节点重启后仍会命中旧的磁盘 JPEG。
+fn node_thumb_identity(file_path: &str, width: u32, source_identity: &str) -> String {
+    let cover_mtime = std::path::Path::new(file_path)
+        .parent()
+        .and_then(|_| adjacent_cache_path(std::path::Path::new(file_path), width))
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("{}|cover={}", source_identity, cover_mtime)
+}
+
 pub fn capture_video_cover_at(
     file_path: String,
     position_ms: u64,
@@ -949,6 +989,8 @@ pub fn capture_video_cover_at(
     .map(|s| s.success())
     .unwrap_or(false);
     if ok && is_valid_cache_hit(&cache_path) {
+        // 新封面已经落盘：清掉本进程旧缩略图，下一次列表请求立即读新图。
+        invalidate_node_thumb_cache_for_source(&file_path);
         Ok(Some(cache_path.to_string_lossy().into_owned()))
     } else {
         let _ = std::fs::remove_file(&cache_path);
@@ -1510,7 +1552,9 @@ pub fn generate_thumbnail_bytes(file_path: String, width: u32) -> Option<Vec<u8>
     let orig_size = src_meta.as_ref().map(|m| m.len()).unwrap_or(0);
     // 磁盘缓存：源文件身份没变就直接读文件，跳过整条解码/转码链路。
     // 这一层决定「节点重启后第一次浏览」是否还要重新生成整屏封面。
-    let identity = src_meta.as_ref().map(file_identity).unwrap_or_default();
+    let source_identity = src_meta.as_ref().map(file_identity).unwrap_or_default();
+    // 自定义封面（用户截图）变化也要让负缓存/磁盘缓存换 key。
+    let identity = node_thumb_identity(&file_path, width, &source_identity);
     // 负缓存：同身份下已经判定过「生成不出来」就直接返回，别再跑一遍 ffmpeg
     if node_thumb_fail_get(&key, &identity) {
         sw_debug!(
@@ -1531,6 +1575,50 @@ pub fn generate_thumbnail_bytes(file_path: String, width: u32) -> Option<Vec<u8>
         // 回填内存缓存，后续命中不再付一次读盘
         node_thumb_put(&key, bytes.clone());
         return Some(bytes);
+    }
+
+    // 用户通过「截取当前画面作为封面」写入的相邻缓存优先。
+    // 否则节点每次都从视频第 3 秒重新抽帧，截图永远不会出现在列表里。
+    // 仅接受有效 JPEG；失败/零字节残留继续走自动抽帧。
+    if is_video {
+        let exact = adjacent_cache_path(std::path::Path::new(&file_path), width);
+        let mut candidates: Vec<std::path::PathBuf> = exact.into_iter().collect();
+        // 截图按网格封面宽度生成，而预览原图可能请求另一个宽度。
+        // 精确档不存在时，复用同视频已有的任意有效自定义封面（仅这一个文件），
+        // 避免「截图成功但大图/其它宽度仍显示自动抽帧的旧画面」。
+        if let Some(parent) = std::path::Path::new(&file_path).parent() {
+            let tmp_dir = parent.join(".SlimeWorks").join("tmp");
+            let file_name = std::path::Path::new(&file_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if !file_name.is_empty() {
+                if let Ok(entries) = std::fs::read_dir(tmp_dir) {
+                    let suffix_prefix = format!("{}_w", file_name);
+                    let mut others: Vec<_> = entries
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .map(|n| n.starts_with(&suffix_prefix) && n.ends_with(".jpg"))
+                                .unwrap_or(false)
+                        })
+                        .collect();
+                    others.sort();
+                    candidates.extend(others);
+                }
+            }
+        }
+        for custom_cover in candidates {
+            let Ok(bytes) = std::fs::read(&custom_cover) else { continue };
+            if bytes.is_empty() || !looks_like_jpeg(&bytes) {
+                continue;
+            }
+            node_thumb_put(&key, bytes.clone());
+            node_thumb_disk_put(&disk_path, &bytes);
+            return Some(bytes);
+        }
     }
 
     let t0 = std::time::Instant::now();
@@ -5194,6 +5282,33 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["a", "b", "c"]
         );
+    }
+
+    #[test]
+    fn node_thumb_identity_changes_when_custom_cover_changes() {
+        let dir = std::env::temp_dir().join(format!(
+            "sw_cover_identity_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let video = dir.join("a.mp4");
+        std::fs::create_dir_all(dir.join(".SlimeWorks/tmp")).unwrap();
+        std::fs::write(&video, b"video").unwrap();
+        let source = "7|100";
+        let before = node_thumb_identity(video.to_str().unwrap(), 480, source);
+        assert!(before.ends_with("cover=0"), "无封面时: {}", before);
+
+        let cover = adjacent_cache_path(&video, 480).unwrap();
+        std::fs::write(&cover, b"new-cover").unwrap();
+        // 新建封面的 mtime 必然晚于 UNIX_EPOCH，与「无封面」的 0 不同；
+        // 不依赖文件系统时间精度，也不引入额外测试依赖。
+        let after = node_thumb_identity(video.to_str().unwrap(), 480, source);
+        assert_ne!(before, after, "截图覆盖封面后缓存身份必须变化");
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     // ── adjacent_cache_path ──────────────────────────────────────────────
