@@ -221,15 +221,34 @@ jobs:
             --verbose \
             --out "$GITHUB_WORKSPACE/dist"
 
+      - name: 诊断接口 JSON 校验失败
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          roots = [pathlib.Path('.dart_tool/flutter_patcher'), pathlib.Path('.flutter_patcher')]
+          files = [p for root in roots for p in root.rglob('interface_detailed.json')]
+          print('interface_detailed files:', len(files))
+          for path in files:
+              data = path.read_bytes()
+              print(path, 'bytes=', len(data), 'prefix=', data[:1], 'suffix=', data[-1:])
+              try:
+                  value = json.loads(data)
+                  print('json type=', type(value).__name__, 'keys=', len(value) if isinstance(value, dict) else '-')
+              except Exception as exc:
+                  print('decode error=', type(exc).__name__, str(exc)[:300])
+          PY
+
       - name: 上传失败时的接口诊断对象
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: ota-interface-debug-${{ github.run_attempt }}
           path: |
+            .dart_tool/flutter_patcher/**/interface_detailed.json
+            .dart_tool/flutter_patcher/**/dynamic_interface.yaml
+            .dart_tool/flutter_patcher/**/validation-history.json
             .flutter_patcher/**/interface_detailed.json
-            .flutter_patcher/**/dynamic_interface.yaml
-            .flutter_patcher/**/validation-history.json
           if-no-files-found: warn
           retention-days: 3
 
