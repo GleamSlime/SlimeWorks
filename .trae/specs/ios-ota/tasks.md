@@ -49,7 +49,7 @@
 - **Notes**: 避免修改 `docs/appcast.xml` 或桌面下载/哈希逻辑。
 
 ## Task 4: 统一 iOS 数字构建号并改造宿主 CI
-- **Status**: `in_progress`
+- **Status**: `in_progress_main_release_integration_pending`
 - **Priority**: high
 - **Depends On**: Task 1
 - **Description**:
@@ -62,10 +62,10 @@
   - `rule` TR-4.1: workflow 静态检查/本地脚本 dry-run 证明 run_number 传入 pubspec、patcher、archive 和 CiBuildInfo；构建产物 `CFBundleVersion` 与之一致。
   - `rule` TR-4.2: CI 或本机 macOS 实际完成一次 OTA 宿主 archive/IPA 导出；日志证明使用 OTA 引擎且 baseline 归档成功，设备安装后 `isAvailable == true`。
   - `rule` TR-4.3: 非 iOS job 的构建号、appcast、桌面自动更新文件模式无变化。
-- **Notes**: 先做最小技术验证；若 CLI 与手动签名无法兼容，可在 OTA 复制工程生成后调用现有 xcodebuild 路径，但必须确保工具的编译/注入步骤完整执行，不能退化为普通 `flutter build`。
+- **Notes**: 独立 `ota-host.yml` 已完成离线实现；主 `release.yml` 的 iOS job 尚未接入 patcher/baseline，需在独立宿主真实 CI 验证通过后按 AC-6/AC-7 合并同一方案。
 
 ## Task 5: 实现 baseline 受控归档与恢复
-- **Status**: `in_progress`
+- **Status**: `implemented_offline_ci_pending`
 - **Priority**: high
 - **Depends On**: Task 4
 - **Description**:
@@ -113,7 +113,7 @@
 - **Notes**: 不自动轮换现有无关密钥；若用户选择复用测试密钥，必须明确其已公开并重新生成。
 
 ## Task 8: 端到端验证、质量门与独立审查修复
-- **Status**: `in_progress`
+- **Status**: `in_progress_device_and_live_ci_blocked`
 - **Priority**: high
 - **Depends On**: Task 3, Task 7
 - **Description**:
