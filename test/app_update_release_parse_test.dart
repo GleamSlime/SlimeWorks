@@ -128,6 +128,45 @@ void main() {
       expect(info.downloadUrl, info.releaseUrl);
     });
 
+    test('只有 Windows 安装包时也能解析数字构建号', () {
+      final info = AppUpdateService.parseRelease(<String, dynamic>{
+        'tag_name': 'v1.0.0+20261204.666f16d',
+        'html_url': 'https://github.com/x/releases/tag/v1.0.0',
+        'assets': <dynamic>[
+          <String, dynamic>{
+            'name': '_1.0.0+277_windows_x64.exe',
+            'browser_download_url': 'https://github.com/x/windows.exe',
+          },
+        ],
+      })!;
+      expect(info.hasWindowsInstaller, isTrue);
+      expect(info.remoteBuildCode, 277);
+    });
+
+    test('数字构建号相等或回退时不允许覆盖安装', () {
+      expect(
+        AppUpdateService.isRemoteBuildNewer(
+          remoteBuildCode: 277,
+          currentBuildCode: 277,
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isRemoteBuildNewer(
+          remoteBuildCode: 276,
+          currentBuildCode: 277,
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isRemoteBuildNewer(
+          remoteBuildCode: 278,
+          currentBuildCode: 277,
+        ),
+        isTrue,
+      );
+    });
+
     test('缺 tag：解析失败返回 null', () {
       expect(AppUpdateService.parseRelease(<String, dynamic>{}), isNull);
     });
@@ -225,6 +264,46 @@ void main() {
       expect(script, contains('安装未生效'));
       // 安装器返回非 0 时同样要恢复旧版本，避免应用直接消失
       expect(script, contains('安装失败，保持原版本'));
+    });
+
+    test('按期望构建号和 ProductVersion 判断安装是否真正生效', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe:
+            r'C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+        expectedBuildCode: 277,
+        expectedBuildNumber: '20261204.666f16d',
+      );
+      expect(script, contains(r'$ExpectedBuild = 277'));
+      expect(script, contains('ProductVersion'));
+      expect(script, contains(r'$NewBuild -lt $ExpectedBuild'));
+      // exe 换了但 Flutter 产物仍旧时，关于页仍会显示旧构建号
+      expect(script, contains(r'$ExpectedBuildNumber'));
+      expect(script, contains(r'data\app.so'));
+      expect(script, contains('Test-AppSnapshot'));
+      // 安装失败要留下可读的结果文件，并明确提示，而不是静默拉起旧版
+      expect(script, contains('result.json'));
+      expect(script, contains(r'success = $Success'));
+      expect(script, contains(r'Write-Result $false $Reason'));
+      expect(script, contains('MessageBox'));
+    });
+
+    test('受限目录只提权一次，取消 UAC 时恢复旧版本', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe: r'C:\Program Files\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+        expectedBuildCode: 277,
+      );
+      expect(script, contains('Clear-ReadOnlyAttributes'));
+      expect(script, contains('Test-InstallDirWritable'));
+      expect(script, contains(r"Open($Exe, 'Open', 'ReadWrite', 'None')"));
+      expect(script, contains('Verify-SetupHash'));
+      expect(script, contains('-Verb RunAs'));
+      expect(script, contains(r'/DIR=`"$InstallDir`"'));
+      // 提权安装已经完成，不能再以普通权限跑第二遍
+      expect(script, contains(r'(-not $usedElevation)'));
     });
 
     test('路径含单引号时按 PowerShell 规则转义，不破坏脚本', () {
