@@ -147,15 +147,19 @@ if [[ "$DRY_RUN" == "1" ]]; then
   exit 0
 fi
 
-SEQ_ARGS=()
-if [[ -n "${OTA_SEQ:-}" ]]; then
-  SEQ_ARGS=(--seq "$OTA_SEQ")
-fi
 RECEIPT="$OUT/publish-receipt.json"
 PUBLISH_STDOUT="$OUT/publish-stdout.json"
-"$FLUTTER_SDK/bin/dart" run flutter_patcher publish \
-  --project "$ROOT" --patch "$OUT/draft" --yes \
-  --receipt "$RECEIPT" "${SEQ_ARGS[@]}" | tee "$PUBLISH_STDOUT"
+if [[ -n "${OTA_SEQ:-}" ]]; then
+  "$FLUTTER_SDK/bin/dart" run flutter_patcher publish \
+    --project "$ROOT" --patch "$OUT/draft" --yes \
+    --receipt "$RECEIPT" --seq "$OTA_SEQ" | tee "$PUBLISH_STDOUT"
+else
+  # macOS 自带 Bash 3.2 在 set -u 下展开空数组会报 unbound variable，
+  # 因此无 OTA_SEQ 时不要构造/展开空的 SEQ_ARGS。
+  "$FLUTTER_SDK/bin/dart" run flutter_patcher publish \
+    --project "$ROOT" --patch "$OUT/draft" --yes \
+    --receipt "$RECEIPT" | tee "$PUBLISH_STDOUT"
+fi
 
 # 相同内容与 seq 重发时插件返回 already_published，但不会写 receipt。
 # stdout 是单行 JSON，保存它作为审计回执；其他情况仍以 receipt 为准。

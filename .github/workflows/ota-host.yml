@@ -83,6 +83,8 @@ jobs:
           BUILD_NAME=$(grep '^version:' pubspec.yaml | head -1 | awk '{print $2}' | cut -d+ -f1)
           # CFBundleVersion、patcher --version-code、baseline 必须是同一个 N。
           sed -i '' -E "s/^version: .*/version: ${BUILD_NAME}+${OTA_VERSION_CODE}/" pubspec.yaml
+          # buildNumber 与 buildCode 必须同为 N：客户端据此识别独立 OTA
+          # 宿主，不能改成主 Release 的“日期.commit”格式。
           cat > lib/core/build_info.dart <<EOF
           class CiBuildInfo {
             CiBuildInfo._();
