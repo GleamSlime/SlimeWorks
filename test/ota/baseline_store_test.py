@@ -34,7 +34,7 @@ def make_release(path: Path, fingerprint: str) -> None:
     }
     with tarfile.open(path, "w:gz") as archive:
         payload = json.dumps(release).encode()
-        info = tarfile.TarInfo("baseline/release.json")
+        info = tarfile.TarInfo("baseline/release.manifest.json")
         info.size = len(payload)
         archive.addfile(info, io.BytesIO(payload))
 
@@ -112,6 +112,56 @@ class BaselineStoreTest(unittest.TestCase):
                 selected = store.download("owner/repo", "456", destination)
             self.assertEqual(selected, [release_name, compile_name])
             self.assertEqual((destination / compile_name).read_bytes(), b"compile")
+
+    def test_host_context_round_trip_uses_versioned_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            context = root / "context-input.json"
+            build_info = root / "build_info-input.dart"
+            context.write_text('{"version_code":"789"}')
+            build_info.write_text("// host build info\n")
+            uploaded = {}
+
+            def fake_upload(repo, files):
+                for path in files:
+                    uploaded[path.name] = path.read_bytes()
+                return [{"name": path.name} for path in files]
+
+            with mock.patch.object(store, "upload", side_effect=fake_upload):
+                store.upload_context("owner/repo", "789", context, build_info)
+
+            self.assertEqual(
+                set(uploaded),
+                {"host-context-789.json", "host-build-info-789.dart"},
+            )
+            assets = {
+                name: {
+                    "digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+                }
+                for name, payload in uploaded.items()
+            }
+
+            def fake_gh(args, *, check=True):
+                if args[:2] == ["release", "download"]:
+                    pattern = args[args.index("--pattern") + 1]
+                    destination = Path(args[args.index("--dir") + 1])
+                    destination.mkdir(parents=True, exist_ok=True)
+                    (destination / pattern).write_bytes(uploaded[pattern])
+                    return mock.Mock(returncode=0, stdout="", stderr="")
+                raise AssertionError(args)
+
+            destination = root / "restored"
+            with (
+                mock.patch.object(store, "list_assets", return_value=assets),
+                mock.patch.object(store, "run_gh", side_effect=fake_gh),
+            ):
+                restored_context, restored_build_info = store.download_context(
+                    "owner/repo", "789", destination
+                )
+            self.assertEqual(restored_context.read_bytes(), context.read_bytes())
+            self.assertEqual(
+                restored_build_info.read_bytes(), build_info.read_bytes()
+            )
 
 
 if __name__ == "__main__":

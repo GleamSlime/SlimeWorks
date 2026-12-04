@@ -55,17 +55,29 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: ios-ota-host-${{ inputs.version_code }}
           run-id: ${{ inputs.host_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/ota-host
 
-      - name: 读取宿主上下文
+      - name: 恢复持久化宿主上下文
         id: context
         run: |
-          CONTEXT="$RUNNER_TEMP/ota-host/build-context.json"
-          BUILD_INFO="$RUNNER_TEMP/ota-host/host-build_info.dart"
+          mkdir -p "$RUNNER_TEMP/ota-host"
+          if python3 scripts/ota/baseline_store.py download-context \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "${{ inputs.version_code }}" \
+            --destination "$RUNNER_TEMP/ota-host/persisted"; then
+            CONTEXT="$RUNNER_TEMP/ota-host/persisted/host-context-${{ inputs.version_code }}.json"
+            BUILD_INFO="$RUNNER_TEMP/ota-host/persisted/host-build-info-${{ inputs.version_code }}.dart"
+            echo "已从私有 Draft Release 恢复长期上下文"
+          else
+            echo "持久上下文尚不存在，回退到本次 host artifact"
+            CONTEXT="$RUNNER_TEMP/ota-host/build-context.json"
+            BUILD_INFO="$RUNNER_TEMP/ota-host/host-build_info.dart"
+          fi
           test -f "$CONTEXT"
           test -f "$BUILD_INFO"
           HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
@@ -117,6 +129,8 @@ jobs:
       - name: 提交并推送 Pages 补丁
         if: ${{ !inputs.dry_run }}
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           test -n "${OTA_PATCH_FILE:-}"
           test -f "$OTA_PATCH_FILE"
           AUDIT="$PWD/docs/ota/ios/${{ inputs.version_code }}-release.json"

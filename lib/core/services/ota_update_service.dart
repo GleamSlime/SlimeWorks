@@ -79,6 +79,7 @@ abstract interface class OtaAdapter {
     void Function(double fraction)? onProgress,
   });
   Future<void> rollback();
+  Future<String?> currentPatchVersion();
   Future<OtaBootDiagnostic?> lastBootDiagnostic();
 }
 
@@ -124,6 +125,9 @@ class FlutterPatcherAdapter implements OtaAdapter {
 
   @override
   Future<void> rollback() => FlutterPatcher.rollback();
+
+  @override
+  Future<String?> currentPatchVersion() => FlutterPatcher.currentVersion;
 
   @override
   Future<OtaBootDiagnostic?> lastBootDiagnostic() async {
@@ -338,6 +342,11 @@ class OtaUpdateService {
     if (!_isIOS) return;
     try {
       await _adapter.rollback();
+      // 插件 rollback 会吞掉原生异常，必须回读确认补丁确实已删除。
+      final remainingVersion = await _adapter.currentPatchVersion();
+      if (remainingVersion != null && remainingVersion.isNotEmpty) {
+        throw StateError('回滚后仍存在补丁 $remainingVersion');
+      }
       _pendingPatch = null;
       patchVersion.value = null;
       downloadFraction.value = null;
