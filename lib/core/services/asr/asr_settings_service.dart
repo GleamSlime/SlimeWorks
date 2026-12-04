@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
 import 'package:slime_works/core/services/asr/subtitle_translate_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_rust/rust/api/asr.dart' as asr_api;
 
 const Loggers _logger = Loggers(name: '语音识别设置');
@@ -24,6 +26,32 @@ class AsrSettingsService extends GetxService {
   static const String _keyTranslateServers = 'asr_translate_servers';
   static const String _keyAutoTranslate = 'asr_auto_translate';
   static const String _keyBilingual = 'asr_bilingual_subtitle';
+  static const String _apiKeyPrefix = 'asr_api_key_';
+  static const String _translateApiKeyPrefix = 'asr_translate_api_key_';
+  static const SecureStore _secure = SecureStore();
+
+  /// 服务列表没有独立 id，URL 就是条目的身份（增删改按 URL 定位），凭据键也从 URL 派生
+  static String asrApiKeyStorageKey(String url) =>
+      '$_apiKeyPrefix${_digest(url)}';
+
+  static String translateApiKeyStorageKey(String url) =>
+      '$_translateApiKeyPrefix${_digest(url)}';
+
+  static String _digest(String raw) =>
+      sha256.convert(utf8.encode(raw)).toString().substring(0, 32);
+
+  /// 落 prefs 的条目结构——刻意不含 apiKey
+  static Map<String, dynamic> _serverJsonWithoutKey(AsrServer server) {
+    final json = server.toJson();
+    json.remove('apiKey');
+    return json;
+  }
+
+  static Map<String, dynamic> _translateJsonWithoutKey(TranslateServer server) {
+    final json = server.toJson();
+    json.remove('apiKey');
+    return json;
+  }
 
   late final SharedPreferences _prefs;
   final AsrService _asrService;
@@ -68,22 +96,34 @@ class AsrSettingsService extends GetxService {
   Future<void> init() async {
     try {
       _prefs = await SharedPreferences.getInstance();
-      _loadSettings();
+      await _loadSettings();
       refreshLocalStatus();
     } catch (e, st) {
       _logger.error('初始化语音识别设置失败', error: e, stackTrace: st);
     }
   }
 
-  void _loadSettings() {
+  Future<void> _loadSettings() async {
     final raw = _prefs.getString(_keyServers);
     List<AsrServer> loaded = const [];
     if (raw != null && raw.isNotEmpty) {
       try {
         final List<dynamic> decoded = jsonDecode(raw);
-        loaded = decoded
+        final List<AsrServer> parsed = decoded
             .map((json) => AsrServer.fromJson(json as Map<String, dynamic>))
             .toList();
+        // apiKey 曾混在这份 JSON 里明文落盘，先搬进钥匙串，_persistServers 再写回无 key 结构
+        loaded = <AsrServer>[];
+        for (final server in parsed) {
+          loaded.add(
+            server.copyWith(
+              apiKey: await _secure.migrateLegacy(
+                key: asrApiKeyStorageKey(server.url),
+                legacyValue: server.apiKey,
+              ),
+            ),
+          );
+        }
       } catch (e) {
         _logger.error('内网服务列表解析失败，已重置为空', error: e);
       }
@@ -92,21 +132,39 @@ class AsrSettingsService extends GetxService {
     preferRemote.value = _prefs.getBool(_keyPreferRemote) ?? true;
     defaultLanguage.value = _prefs.getString(_keyDefaultLanguage) ?? 'auto';
     _asrService.setServers(loaded);
+    if (loaded.isNotEmpty) {
+      await _persistServers();
+    }
 
-    translateServers.assignAll(_decodeTranslateServers());
+    translateServers.assignAll(await _decodeTranslateServers());
     _translateService.setServers(translateServers.toList());
+    if (translateServers.isNotEmpty) {
+      await _persistTranslateServers();
+    }
     autoTranslate.value = _prefs.getBool(_keyAutoTranslate) ?? false;
     bilingualSubtitle.value = _prefs.getBool(_keyBilingual) ?? true;
   }
 
-  List<TranslateServer> _decodeTranslateServers() {
+  Future<List<TranslateServer>> _decodeTranslateServers() async {
     final raw = _prefs.getString(_keyTranslateServers);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final List<dynamic> decoded = jsonDecode(raw);
-      return decoded
+      final List<TranslateServer> parsed = decoded
           .map((json) => TranslateServer.fromJson(json as Map<String, dynamic>))
           .toList();
+      final List<TranslateServer> result = [];
+      for (final server in parsed) {
+        result.add(
+          server.copyWith(
+            apiKey: await _secure.migrateLegacy(
+              key: translateApiKeyStorageKey(server.url),
+              legacyValue: server.apiKey,
+            ),
+          ),
+        );
+      }
+      return result;
     } catch (e) {
       _logger.error('字幕翻译服务列表解析失败，已重置为空', error: e);
       return const [];
@@ -135,6 +193,8 @@ class AsrSettingsService extends GetxService {
   Future<void> removeServer(String url) async {
     servers.removeWhere((s) => s.url == url);
     await _persistServers();
+    // 服务删了还留着 apiKey，等于钥匙串里存了一张没人用的通行证
+    await _secure.delete(asrApiKeyStorageKey(url));
   }
 
   Future<void> setServerEnabled(String url, bool enabled) async {
@@ -153,8 +213,15 @@ class AsrSettingsService extends GetxService {
     _asrService.setServers(servers.toList());
     await _prefs.setString(
       _keyServers,
-      jsonEncode(servers.map((s) => s.toJson()).toList()),
+      jsonEncode(servers.map(_serverJsonWithoutKey).toList(growable: false)),
     );
+    // apiKey 只进钥匙串；空值等价删除，避免留下没人认领的旧凭据
+    for (final server in servers) {
+      await _secure.write(
+        key: asrApiKeyStorageKey(server.url),
+        value: server.apiKey,
+      );
+    }
   }
 
   /// 测试单个服务连通性，并把最新状态写回列表
@@ -216,6 +283,7 @@ class AsrSettingsService extends GetxService {
   Future<void> removeTranslateServer(String url) async {
     translateServers.removeWhere((s) => s.url == url);
     await _persistTranslateServers();
+    await _secure.delete(translateApiKeyStorageKey(url));
   }
 
   Future<void> setTranslateServerEnabled(String url, bool enabled) async {
@@ -239,8 +307,16 @@ class AsrSettingsService extends GetxService {
     _translateService.setServers(translateServers.toList());
     await _prefs.setString(
       _keyTranslateServers,
-      jsonEncode(translateServers.map((s) => s.toJson()).toList()),
+      jsonEncode(
+        translateServers.map(_translateJsonWithoutKey).toList(growable: false),
+      ),
     );
+    for (final server in translateServers) {
+      await _secure.write(
+        key: translateApiKeyStorageKey(server.url),
+        value: server.apiKey,
+      );
+    }
   }
 
   /// 测试单个翻译服务

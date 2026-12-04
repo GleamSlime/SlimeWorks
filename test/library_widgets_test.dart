@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,11 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'helpers/page_golden.dart';
 
 class _StubNodeSettingsService extends NodeSettingsService {
+  /// 记录卡片左上角收藏图标是否真的把请求发到了节点。
+  int favoriteCalls = 0;
+  String? lastFavoriteNovelId;
+  bool? lastFavoriteValue;
+
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async {
     return <Map<String, dynamic>>[
@@ -26,6 +32,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
         'id': 'remote-book',
         'title': '星海远航',
         'chapter_count': 2,
+        'is_favorite': lastFavoriteValue ?? false,
       },
     ];
   }
@@ -63,6 +70,17 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String novelId,
     required double progress,
   }) async {}
+
+  @override
+  Future<void> setNodeNovelFavorite({
+    required String nodeId,
+    required String novelId,
+    required bool isFavorite,
+  }) async {
+    favoriteCalls++;
+    lastFavoriteNovelId = novelId;
+    lastFavoriteValue = isFavorite;
+  }
 }
 
 NovelMetadata _book(String id, String title) => NovelMetadata(
@@ -185,7 +203,9 @@ void main() {
     vm.setLibrarySearchContentMode(true);
     await pumpAppPage(
       tester,
-      Scaffold(body: LibrarySearchPanel(viewModel: vm, onOpen: (_) {})),
+      Scaffold(
+        body: LibrarySearchPanel(viewModel: vm, onOpen: (_) {}),
+      ),
     );
 
     expect(find.text('找到 0 本书籍'), findsOneWidget);
@@ -215,6 +235,7 @@ void main() {
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
+    // 搜索改成独立页面，页内仍提供书名/全文范围切换
     expect(find.text('书名'), findsOneWidget);
     expect(find.text('全文'), findsOneWidget);
 
@@ -223,12 +244,10 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (widget) =>
-            widget is TextField &&
-            widget.decoration?.hintText == '搜索正文，回车开始',
+            widget is TextField && widget.decoration?.hintText == '搜索正文，回车开始',
       ),
       findsOneWidget,
     );
-    expect(vm.searchByContent.value, isTrue);
   });
 
   for (final dark in <bool>[false, true]) {
@@ -266,8 +285,9 @@ void main() {
     });
   }
 
-  testWidgets('搜索打开有过渡动画，返回后查询、面板和选中结果仍在', (tester) async {
+  testWidgets('搜索页打开结果有过渡动画，返回后关键词与结果仍在', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
+    vm.librarySearchHistory.clear();
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
     nodeService.remoteNodes.add(
@@ -295,9 +315,8 @@ void main() {
       '星海',
     );
     await tester.pumpAndSettle();
-    final panel = find.byKey(const ValueKey<String>('library-search-panel'));
-    expect(panel, findsOneWidget);
-    await tester.tap(find.descendant(of: panel, matching: find.text('星海远航')));
+    expect(find.text('找到 1 本书籍'), findsOneWidget);
+    await tester.tap(find.text('星海远航'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     final reader = find.byType(RemoteNovelReaderPage);
@@ -319,15 +338,9 @@ void main() {
     expect(exitFade.opacity.value, lessThan(1));
     await tester.pumpAndSettle();
 
-    expect(vm.isLibrarySearchActive.value, isTrue);
-    expect(vm.searchQuery.value, '星海');
-    expect(vm.selectedLibrarySearchId.value, 'remote:node-a:remote-book');
-    expect(
-      find.byKey(const ValueKey<String>('library-search-panel')),
-      findsOneWidget,
-    );
-    expect(find.text('星海远航'), findsWidgets);
-    expect(find.text('1/1'), findsOneWidget);
+    // 返回搜索页：关键词与结果都还在，历史也已记录
+    expect(find.text('星海远航'), findsOneWidget);
+    expect(vm.librarySearchHistory, contains('星海'));
     expect(
       tester
           .widget<TextField>(
@@ -359,5 +372,42 @@ void main() {
     await tester.pump();
     expect(find.text('章节 --'), findsNothing);
     expect(find.text('章节 37'), findsOneWidget);
+  });
+
+  testWidgets('远程书卡片左上角收藏图标点击后真的写节点', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    nodeService.remoteNodes.add(
+      const NodeEndpoint(
+        id: 'node-a',
+        name: '测试节点',
+        apiBaseUrl: 'http://127.0.0.1:17888',
+      ),
+    );
+    await vm.refreshRemoteNovels();
+    await pumpAppPage(tester, const CollectionLibraryScreen(), withTopBar: true);
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryBookCard), findsOneWidget);
+
+    final cardRect = tester.getRect(find.byType(LibraryBookCard));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(cardRect.center);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    await tester.tapAt(cardRect.topLeft + const Offset(18, 18));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(
+      nodeService.favoriteCalls,
+      1,
+      reason: '点击书籍左上角收藏图标必须把收藏写回节点，而不是静默无响应',
+    );
+    expect(nodeService.lastFavoriteNovelId, 'remote-book');
+    expect(nodeService.lastFavoriteValue, isTrue);
   });
 }

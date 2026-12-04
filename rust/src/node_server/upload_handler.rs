@@ -7,8 +7,12 @@
 
 use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// 同进程内并发上传的临时文件名序号，避免两个同名上传共用同一个 `.part`。
+static UPLOAD_PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 单次归档上传的体积上限。给的是家庭媒体库一个目录的量级，
 /// 超过就拒绝——上限存在的意义是拒绝，不是提示。
@@ -31,24 +35,46 @@ fn query_param(query: &str, key: &str) -> Option<String> {
         .map(|(_, v)| v)
 }
 
-/// 校验目标目录：必须是绝对路径、已存在、且是目录。
+/// 校验目标目录：必须是绝对路径、已存在、是目录，且落在节点允许的写入根之内。
 ///
 /// 刻意不接受不存在的目录——节点不能因为一个请求就在磁盘上凭空建目录树。
-fn validate_dest(raw: &str) -> Result<(), String> {
+///
+/// **为什么要白名单**：过去只判「绝对路径 + 是目录」，拿到授权码就能往
+/// `~/.ssh/`（authorized_keys）、`~/Library/LaunchAgents/`（开机自启）这类
+/// 位置落文件，等于把授权码升级成节点机器上的任意写。写入根只有两类：
+/// 已登记集合的目录（及其父目录，归档上传的落点就是父目录）和小说中转目录。
+///
+/// 返回 canonical 路径：`..` 与符号链接在判定那一刻就被展开，落盘/解压用的
+/// 是同一个已核对过的路径，不存在「校验一个路径、写另一个路径」的错位。
+///
+/// 状态码分语义：传错/目录不存在是 400，越界是 403——混成一个数字时
+/// 客户端和用户都看不出「节点主动拒绝」和「我路径写错了」的区别。
+fn validate_dest(raw: &str) -> Result<PathBuf, (u16, String)> {
     if raw.is_empty() {
-        return Err("缺少 dest 参数".to_string());
+        return Err((400, "缺少 dest 参数".to_string()));
     }
     if raw.contains('\0') {
-        return Err("dest 含非法字符".to_string());
+        return Err((400, "dest 含非法字符".to_string()));
     }
-    let path = Path::new(raw);
-    if !path.is_absolute() {
-        return Err("dest 必须是绝对路径".to_string());
+    if !Path::new(raw).is_absolute() {
+        return Err((400, "dest 必须是绝对路径".to_string()));
     }
-    if !path.is_dir() {
-        return Err(format!("目标目录不存在: {raw}"));
+    let roots = super::path_guard::upload_dest_roots();
+    let real = super::path_guard::resolve_within(raw, &roots).map_err(|deny| match deny {
+        super::path_guard::PathDeny::Outside => (
+            403,
+            format!("dest 超出节点允许的写入范围（媒体库目录及其上层）: {raw}"),
+        ),
+        super::path_guard::PathDeny::NotFound => {
+            (400, format!("目标目录不存在: {raw}"))
+        }
+        super::path_guard::PathDeny::Missing => (400, "缺少 dest 参数".to_string()),
+        super::path_guard::PathDeny::Invalid => (400, "dest 必须是绝对路径".to_string()),
+    })?;
+    if !real.is_dir() {
+        return Err((400, format!("目标目录不存在: {raw}")));
     }
-    Ok(())
+    Ok(real)
 }
 
 static UPLOAD_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -99,7 +125,7 @@ pub fn handle_file_upload(
         serde_json::json!({"success": false, "error": outcome.message}).to_string()
     };
     let head = format!(
-        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         status_line(outcome.status),
         body.len()
     );
@@ -129,11 +155,10 @@ fn safe_file_name(raw: &str) -> Result<String, String> {
     Ok(leaf.to_string())
 }
 
-/// 在 `dir` 下为 `name` 找一个不冲突的文件名：`a.png` → `a (2).png` → `a (3).png` …
-fn unique_target_path(dir: &Path, name: &str) -> std::path::PathBuf {
-    let candidate = dir.join(name);
-    if !candidate.exists() {
-        return candidate;
+/// 为目标文件名生成第 `seq` 个候选：`a.png` → `a (2).png` → `a (3).png` …
+fn target_candidate(dir: &Path, name: &str, seq: u32) -> PathBuf {
+    if seq <= 1 {
+        return dir.join(name);
     }
     let path = Path::new(name);
     let stem = path
@@ -141,22 +166,67 @@ fn unique_target_path(dir: &Path, name: &str) -> std::path::PathBuf {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| name.to_string());
     let ext = path.extension().map(|e| e.to_string_lossy().to_string());
-    for seq in 2..10_000u32 {
-        let file_name = match &ext {
-            Some(ext) => format!("{stem} ({seq}).{ext}"),
-            None => format!("{stem} ({seq})"),
-        };
-        let c = dir.join(file_name);
-        if !c.exists() {
-            return c;
+    let file_name = match &ext {
+        Some(ext) => format!("{stem} ({seq}).{ext}"),
+        None => format!("{stem} ({seq})"),
+    };
+    dir.join(file_name)
+}
+
+/// 把已收完的 `.part` 文件原子地落到一个不冲突的最终路径。
+///
+/// 关键点：不再「先 exists 再 rename」——两个并发同名上传会同时看到空位，
+/// 后一个 rename 会把前一个文件覆盖掉。这里用 `hard_link`（目标已存在时必定
+/// 返回 `AlreadyExists`）逐个候选占位，失败再试下一个；不支持硬链接的文件系统
+/// 退化为「确认不存在后 rename」。
+fn commit_part(part: &Path, dir: &Path, name: &str) -> Result<PathBuf, String> {
+    for seq in 1..10_000u32 {
+        let candidate = target_candidate(dir, name, seq);
+        match std::fs::hard_link(part, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => {
+                // 部分文件系统（FAT/exFAT 等）不支持硬链接，退化为 rename。
+                if candidate.exists() {
+                    continue;
+                }
+                match std::fs::rename(part, &candidate) {
+                    Ok(()) => return Ok(candidate),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(format!("保存文件失败: {e}")),
+                }
+            }
         }
     }
-    // 一万个同名还没找到空位：退化成唯一后缀，宁可名字怪也不能覆盖
+    // 一万个同名还没找到空位：退化成带时间戳的唯一名，宁可名字怪也不能覆盖
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    dir.join(format!("{stem}_{millis}"))
+    let fallback = dir.join(format!("{name}.{millis}"));
+    std::fs::hard_link(part, &fallback)
+        .or_else(|_| std::fs::rename(part, &fallback))
+        .map_err(|e| format!("保存文件失败: {e}"))?;
+    Ok(fallback)
+}
+
+/// 为本次上传创建独占的 `.part` 文件，文件名带进程号与原子序号。
+fn create_part_file(dir: &Path, name: &str) -> Result<(PathBuf, std::fs::File), String> {
+    let pid = std::process::id();
+    for _ in 0..100u32 {
+        let seq = UPLOAD_PART_SEQ.fetch_add(1, Ordering::Relaxed);
+        let part_path = dir.join(format!("{name}.{pid}.{seq}.part"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part_path)
+        {
+            Ok(f) => return Ok((part_path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("创建文件失败: {e}")),
+        }
+    }
+    Err("创建临时文件失败: 文件名冲突过多".to_string())
 }
 
 fn receive_file<R: Read>(
@@ -165,9 +235,10 @@ fn receive_file<R: Read>(
     content_length: usize,
 ) -> UploadOutcome {
     let dest = query_param(query, "dest").unwrap_or_default();
-    if let Err(e) = validate_dest(&dest) {
-        return fail(400, e, dest);
-    }
+    let dest_dir = match validate_dest(&dest) {
+        Ok(dir) => dir,
+        Err((status, message)) => return fail(status, message, dest),
+    };
     let name = match safe_file_name(&query_param(query, "filename").unwrap_or_default()) {
         Ok(n) => n,
         Err(e) => return fail(400, e, dest),
@@ -186,27 +257,13 @@ fn receive_file<R: Read>(
         );
     }
 
-    let dir = Path::new(&dest);
-    let target = unique_target_path(dir, &name);
-    let final_path = target.to_string_lossy().to_string();
+    let dir = dest_dir.as_path();
 
-    // 先写同目录下的 .part 临时文件：同目录 → 改名是原子的；
-    // 写跨盘临时目录再 rename 会退化成拷贝，还可能跨设备失败。
-    let mut part_name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| name.clone());
-    part_name.push_str(".part");
-    let part_path = dir.join(part_name);
-
-    let mut file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&part_path)
-    {
-        Ok(f) => f,
-        Err(e) => return fail(500, format!("创建文件失败: {e}"), dest),
+    // 先写同目录下的独占 .part 临时文件：同目录 → 落盘后改名是原子的；
+    // 文件名带进程号+原子序号，两个并发同名上传不会共用同一个 .part。
+    let (part_path, mut file) = match create_part_file(dir, &name) {
+        Ok(v) => v,
+        Err(e) => return fail(500, e, dest),
     };
 
     let copied = match take_body(reader, content_length as u64, &mut file) {
@@ -234,10 +291,17 @@ fn receive_file<R: Read>(
         );
     }
 
-    if let Err(e) = std::fs::rename(&part_path, &target) {
-        let _ = std::fs::remove_file(&part_path);
-        return fail(500, format!("保存文件失败: {e}"), dest);
-    }
+    // 原子占位：并发同名上传会各自拿到不同的最终文件名，不会互相覆盖。
+    let target = match commit_part(&part_path, dir, &name) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = std::fs::remove_file(&part_path);
+            return fail(500, e, dest);
+        }
+    };
+    // hard_link 成功后 .part 仍然存在；rename 成功后它已经不存在。统一清理。
+    let _ = std::fs::remove_file(&part_path);
+    let final_path = target.to_string_lossy().to_string();
 
     UploadOutcome {
         status: 200,
@@ -276,7 +340,7 @@ pub fn handle_archive_upload(
         serde_json::json!({"success": false, "error": outcome.message}).to_string()
     };
     let head = format!(
-        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         status_line(outcome.status),
         body.len()
     );
@@ -311,9 +375,10 @@ fn receive_and_extract<R: Read>(
     content_length: usize,
 ) -> UploadOutcome {
     let dest = query_param(query, "dest").unwrap_or_default();
-    if let Err(e) = validate_dest(&dest) {
-        return fail(400, e, dest);
-    }
+    let dest_dir = match validate_dest(&dest) {
+        Ok(dir) => dir,
+        Err((status, message)) => return fail(status, message, dest),
+    };
     if content_length == 0 {
         return fail(400, "空的上传请求体".to_string(), dest);
     }
@@ -357,7 +422,14 @@ fn receive_and_extract<R: Read>(
     }
 
     let tmp_str = tmp.to_string_lossy().to_string();
-    let extract_result = extract_module::extractor::extract_archive(&tmp_str, &dest, None, &|_| {});
+    // 解压基准目录用校验后的 canonical 路径：与「白名单是在哪个路径上判的」保持一致，
+    // 不留「按原始串校验、按另一个串写」的错位空间。
+    let extract_result = extract_module::extractor::extract_archive(
+        &tmp_str,
+        &dest_dir.to_string_lossy(),
+        None,
+        &|_| {},
+    );
     // 无论解压成败，临时 zip 都不该留在节点上
     let _ = std::fs::remove_file(&tmp);
 
@@ -365,7 +437,7 @@ fn receive_and_extract<R: Read>(
         Ok(_) => UploadOutcome {
             status: 200,
             message: "归档已解压".to_string(),
-            dest,
+            dest: dest_dir.to_string_lossy().to_string(),
             bytes: copied,
         },
         Err(e) => fail(500, format!("解压失败: {e}"), dest),
@@ -388,12 +460,32 @@ mod tests {
 
     #[test]
     fn dest_must_be_existing_absolute_dir() {
+        super::super::path_guard::allow_temp_dir_for_test();
         assert!(validate_dest("").is_err());
         assert!(validate_dest("relative/path").is_err());
         assert!(validate_dest("/no/such/dir/at/all").is_err());
         assert!(validate_dest("/tmp\0evil").is_err());
         // 存在的目录才放行
         assert!(validate_dest(std::env::temp_dir().to_str().unwrap()).is_ok());
+    }
+
+    /// 落点必须落在节点允许的写入根之内：只判「绝对 + 存在」时，拿到授权码
+    /// 就能往 `~/.ssh/`、`~/Library/LaunchAgents/` 落文件，等于任意写。
+    /// 越界回 403（节点主动拒绝），与「目录不存在」的 400 分档。
+    #[cfg(unix)]
+    #[test]
+    fn dest_outside_upload_roots_is_rejected_with_403() {
+        let (status, message) = validate_dest("/etc").unwrap_err();
+        assert_eq!(status, 403, "got: {status} {message}");
+        assert!(message.contains("超出节点允许的写入范围"), "got: {message}");
+
+        // 单文件与归档两条路径共用同一把尺子
+        let mut reader = Cursor::new(Vec::<u8>::new());
+        assert_eq!(
+            receive_and_extract(&mut reader, "dest=/etc", 1024).status,
+            403
+        );
+        assert_eq!(receive_file(&mut reader, "dest=/etc&filename=x.png", 1024).status, 403);
     }
 
     #[test]
@@ -405,6 +497,7 @@ mod tests {
 
     #[test]
     fn oversized_or_empty_body_rejected_before_write() {
+        super::super::path_guard::allow_temp_dir_for_test();
         let dest = std::env::temp_dir().to_str().unwrap().to_string();
         let query = format!("dest={dest}");
         let mut reader = Cursor::new(Vec::<u8>::new());
@@ -434,6 +527,7 @@ mod tests {
     /// 端到端：客户端打包用的 zip → 本端点接收 → 解压到目标目录。
     #[test]
     fn archive_upload_extracts_into_dest() {
+        super::super::path_guard::allow_temp_dir_for_test();
         let work = std::env::temp_dir().join(format!(
             "sw_upload_test_{}",
             std::process::id()

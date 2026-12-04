@@ -71,7 +71,10 @@ class MainActivity : FlutterActivity() {
 
                 "enterPip" -> {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        val params = android.app.PictureInPictureParams.Builder().build()
+                        // 16:9：远程节点视频多是横屏素材，PiP 窗口别缩成窄条
+                        val params = android.app.PictureInPictureParams.Builder()
+                            .setAspectRatio(android.util.Rational(16, 9))
+                            .build()
                         enterPictureInPictureMode(params)
                         result.success(null)
                     } else {

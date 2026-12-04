@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -34,6 +35,9 @@ class MediaItemTile extends StatefulWidget {
     this.isLost = false,
     this.coverLoading = false,
     this.coverFallbackSource,
+    this.tags = const <String>[],
+    this.onEditTags,
+    this.resumeSource,
   });
 
   final media_api.MediaItem item;
@@ -74,6 +78,15 @@ class MediaItemTile extends StatefulWidget {
   /// 远程图片兜底原图 URL：缩略图 2s 未返回时临时改用原图充当封面。
   final String? coverFallbackSource;
 
+  /// 资源标签：显示在封面左上角，右键/长按菜单可编辑
+  final List<String> tags;
+
+  /// 打开标签编辑弹窗
+  final VoidCallback? onEditTags;
+
+  /// 已看进度的键（与预览器读写的 resume 键一致），为空不显示进度角标
+  final String? resumeSource;
+
   /// 是否显示叠加层（类型标签 + 标题栏）。
   final bool showOverlay;
 
@@ -103,6 +116,10 @@ class _MediaItemTileState extends State<MediaItemTile> {
 
   /// 预取缩略图失败（节点忙回 503、原图已丢等）：与「成功但还没解码完」区分开。
   bool _coverPrecacheFailed = false;
+
+  /// 远程视频封面确认不存在（节点抽不出帧、404）：进程级记住，滚动重建后不再反复请求。
+  /// 截取新封面会换 URL（带版本号），自然绕开这里的否定缓存。
+  static final Set<String> _videoCoverMisses = <String>{};
   Timer? _coverFallbackTimer;
 
   /// 兜底原图的退避策略（进程级共享）。
@@ -175,6 +192,8 @@ class _MediaItemTileState extends State<MediaItemTile> {
     if (src == null || !src.startsWith('http') || fallback == null || fallback == src) {
       return;
     }
+    // 已确认这个资源没有封面：连预取都不发，直接留占位
+    if (_isVideo && _videoCoverMisses.contains(src)) return;
     _coverThumbReady = false;
     _coverPrecacheFailed = false;
     // 后台预取缩略图（不阻塞 UI），完成后切回缩略图。
@@ -252,6 +271,8 @@ class _MediaItemTileState extends State<MediaItemTile> {
       if (widget.onRequestScrubFrames == null) {
         final s = widget.source;
         if (s == null || s.isEmpty || !s.startsWith('http')) return null;
+        // 字段/服务端确认没有封面后不再反复触发加载
+        if (_videoCoverMisses.contains(s)) return null;
         return s;
       }
       final frames = _scrubFrames;
@@ -312,7 +333,8 @@ class _MediaItemTileState extends State<MediaItemTile> {
         widget.onDeleteNodeLocalFile != null ||
         widget.onSaveToGallery != null ||
         widget.onRecognizeSubtitle != null ||
-        widget.onTranslateSubtitle != null;
+        widget.onTranslateSubtitle != null ||
+        widget.onEditTags != null;
     if (!hasActions) return;
     if (!mounted) return;
     // 将全局坐标换算为 Overlay 本地坐标，保证菜单在光标位置弹出（与 MediaCollectionCard 一致）
@@ -325,7 +347,8 @@ class _MediaItemTileState extends State<MediaItemTile> {
         widget.onOpenFolder != null ||
         widget.onSaveToGallery != null ||
         widget.onRecognizeSubtitle != null ||
-        widget.onTranslateSubtitle != null;
+        widget.onTranslateSubtitle != null ||
+        widget.onEditTags != null;
     final action = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(
@@ -358,6 +381,12 @@ class _MediaItemTileState extends State<MediaItemTile> {
             value: 'translate_subtitle',
             label: '翻译字幕为中文',
             icon: StrokeIcons.translate,
+          ),
+        if (widget.onEditTags != null)
+          GlassMenuItem<String>(
+            value: 'edit_tags',
+            label: '标签',
+            icon: StrokeIcons.label,
           ),
         if (hasDestructive) ...[
           // 不可逆动作和普通动作之间断一行：这条菜单是右键就地弹出的，
@@ -392,6 +421,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
       if (language != null) widget.onRecognizeSubtitle?.call(language);
     }
     if (action == 'translate_subtitle') widget.onTranslateSubtitle?.call();
+    if (action == 'edit_tags') widget.onEditTags?.call();
   }
 
   /// 识别字幕的语言子菜单：SenseVoice 的自动检测对日韩语音频经常判错，
@@ -447,12 +477,24 @@ class _MediaItemTileState extends State<MediaItemTile> {
         (!_isImage && durationMs != null && durationMs > BigInt.zero)
         ? _formatDuration(durationMs)
         : null;
+    // 左上标签：最多列两个，其余折叠成 +N，避免窄卡片被标签撑爆
+    final tagText = widget.tags.isEmpty
+        ? null
+        : widget.tags.take(2).join(' · ') +
+              (widget.tags.length > 2 ? ' +${widget.tags.length - 2}' : '');
+    final watchDurationMs =
+        (_isVideo && durationMs != null && durationMs > BigInt.zero)
+        ? durationMs.toInt()
+        : 0;
+    final showWatchBadge =
+        watchDurationMs > 0 && widget.resumeSource != null;
 
     final hasMenuActions =
         widget.onOpenFolder != null ||
         widget.onDeleteFile != null ||
         widget.onDeleteNodeLocalFile != null ||
-        widget.onSaveToGallery != null;
+        widget.onSaveToGallery != null ||
+        widget.onEditTags != null;
     final tile = GestureDetector(
       onTap: widget.onTap,
       onSecondaryTapDown: hasMenuActions
@@ -490,6 +532,8 @@ class _MediaItemTileState extends State<MediaItemTile> {
           label: widget.showOverlay ? _kindLabel : '',
           tagLabel: widget.showOverlay ? duration : null,
           tagIcon: duration != null ? StrokeIcons.schedule : null,
+          topLeftTag: widget.showOverlay ? tagText : null,
+          titleMaxLines: 2,
           title: item.title,
           body: meta.join(' · '),
           media: MediaCardCover(
@@ -498,8 +542,15 @@ class _MediaItemTileState extends State<MediaItemTile> {
             lostIcon: StrokeIcons.brokenImage,
             isLost: widget.isLost,
             loading: _coverLoading,
+            // 远程视频封面确认生成不出来：记住这次失败，滚动重建后不再反复触发
+            onDefinitiveFailure: (_isVideo && src != null && src.startsWith('http'))
+                ? () {
+                    _videoCoverMisses.add(src);
+                    if (mounted) setState(() {});
+                  }
+                : null,
           ),
-          mediaOverlay: (widget.isLost || showTimeline)
+          mediaOverlay: (widget.isLost || showTimeline || showWatchBadge)
               ? Stack(
                   fit: StackFit.expand,
                   children: [
@@ -508,6 +559,15 @@ class _MediaItemTileState extends State<MediaItemTile> {
                         left: appMetrics.kSpace8,
                         top: appMetrics.kSpace8,
                         child: const LostBadge(),
+                      ),
+                    if (showWatchBadge)
+                      Positioned(
+                        right: appMetrics.kSpace8,
+                        bottom: appMetrics.kSpace8,
+                        child: _WatchProgressBadge(
+                          source: widget.resumeSource!,
+                          durationMs: watchDurationMs,
+                        ),
                       ),
                     if (showTimeline)
                       Positioned(
@@ -601,6 +661,95 @@ class CoverFallbackBackoff {
 
   /// 测试用：当前记录的失败次数
   int attemptsOf(String url) => _stats[url]?.count ?? 0;
+}
+
+/// 右下角已看进度角标：环形角度 + 百分比，数据来自视频续播表
+class _WatchProgressBadge extends StatelessWidget {
+  const _WatchProgressBadge({required this.source, required this.durationMs});
+
+  final String source;
+  final int durationMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Obx(() {
+      final prefs = getIt.isRegistered<MediaPrefsService>()
+          ? getIt.get<MediaPrefsService>()
+          : null;
+      final position = prefs?.videoResumePositions[source] ?? 0;
+      final fraction = durationMs <= 0
+          ? 0.0
+          : (position / durationMs).clamp(0.0, 1.0);
+      // 片头/片尾附近不显示：继续播和看完都没有进度意义
+      if (fraction <= 0.02 || fraction >= 0.98) {
+        return const SizedBox.shrink();
+      }
+      final size = scaleW(30);
+      return SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _WatchRingPainter(
+            progress: fraction,
+            track: Colors.black.withAlpha(96),
+            arc: s.accentSolid,
+          ),
+          child: Center(
+            child: Text(
+              '${(fraction * 100).round()}%',
+              style: AppTextStyles.overline(context).copyWith(
+                color: Colors.white,
+                fontSize: scaleW(8),
+                height: 1,
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _WatchRingPainter extends CustomPainter {
+  const _WatchRingPainter({
+    required this.progress,
+    required this.track,
+    required this.arc,
+  });
+
+  final double progress;
+  final Color track;
+  final Color arc;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2 - scaleW(1);
+    final base = Paint()
+      ..color = track
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = scaleW(2.4);
+    final ring = Paint()
+      ..color = arc
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = scaleW(2.4)
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(center, radius, base);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi / 2,
+      math.pi * 2 * progress,
+      false,
+      ring,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _WatchRingPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.track != track ||
+      oldDelegate.arc != arc;
 }
 
 /// 兜底原图的退避状态：连续失败次数与最近一次时间。

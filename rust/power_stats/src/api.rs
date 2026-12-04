@@ -110,8 +110,11 @@ impl PowerStatsManager {
         let persist = self.config.read().map_err(|e| format!("{}", e))?.persist;
         if persist && storage::is_ready() {
             if let Err(e) = storage::insert_sample(&meter_id, &sample) {
+                // 持久化失败不能继续标成功：否则 UI 显示「已采样」，重启后数据却没了。
                 sw_warn!("[power_stats] 持久化采样失败: {}", e);
-            } else if let Err(e) = storage::purge_samples_before(&meter_id, sample.timestamp - RETENTION_SECS) {
+                return Err(format!("持久化采样失败: {}", e));
+            }
+            if let Err(e) = storage::purge_samples_before(&meter_id, sample.timestamp - RETENTION_SECS) {
                 // 库只增不删会一路涨到统计窗口之外；每次抓取顺手清掉保留期之前的行。
                 // 走 (meter_id,timestamp) 唯一索引，绝大多数时候删除 0 行，成本可忽略
                 sw_warn!("[power_stats] 清理过期采样失败: {}", e);
@@ -155,8 +158,19 @@ impl PowerStatsManager {
     fn sample_count(&self) -> u64 {
         let persist = self.config.read().map(|c| c.persist).unwrap_or(false);
         if persist && storage::is_ready() {
-            storage::count_samples(&self.config.read().map(|c| c.meter_id.clone()).unwrap_or_default())
-                .unwrap_or(0)
+            let meter_id = self
+                .config
+                .read()
+                .map(|c| c.meter_id.clone())
+                .unwrap_or_default();
+            match storage::count_samples(&meter_id) {
+                Ok(n) => n,
+                Err(e) => {
+                    // 读失败不能伪装成 0 条：退回内存计数并留下日志。
+                    sw_warn!("[power_stats] 读取采样数量失败: {}", e);
+                    self.samples.read().map(|s| s.len() as u64).unwrap_or(0)
+                }
+            }
         } else {
             self.samples.read().map(|s| s.len() as u64).unwrap_or(0)
         }
@@ -166,7 +180,15 @@ impl PowerStatsManager {
     fn load_window(&self, range_secs: i64) -> Vec<PowerSample> {
         let config = self.config.read().unwrap();
         if config.persist && storage::is_ready() {
-            storage::get_samples_window(&config.meter_id, range_secs).unwrap_or_default()
+            match storage::get_samples_window(&config.meter_id, range_secs) {
+                Ok(samples) => samples,
+                Err(e) => {
+                    // 读失败不能当成「窗口内没有数据」，退回内存采样。
+                    sw_warn!("[power_stats] 读取采样窗口失败: {}", e);
+                    let all = self.samples.read().unwrap();
+                    window_from_memory(&all, range_secs)
+                }
+            }
         } else {
             let all = self.samples.read().unwrap();
             window_from_memory(&all, range_secs)

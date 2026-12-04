@@ -96,7 +96,7 @@ AppTheme.fontScaleObs.value = 1.2;
 | 启用本地节点 | `node_local_enabled` | `false` |
 | 节点名称 | `node_local_name` | `'本机节点'` |
 | 监听端口 | `node_local_port` | `17888` |
-| 本机授权码 | `node_local_auth_code` | 首次加载自动生成 |
+| 本机授权码 | 钥匙串 `node_local_auth_code`（不在 prefs） | 首次加载自动生成 |
 
 启动/停止流程：
 ```dart
@@ -148,7 +148,8 @@ class NodeEndpoint {
 }
 ```
 
-持久化：`SharedPreferences` key `node_remote_nodes`（JSON 数组）。
+持久化：`SharedPreferences` key `node_remote_nodes`（JSON 数组，**不含 authCode**；
+对端授权码单独进钥匙串，键 `node_auth_code_<节点 id>`）。
 
 #### 熔断机制
 

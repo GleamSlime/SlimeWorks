@@ -293,9 +293,20 @@ class MangaDownloadService {
     await _persistMeta();
   }
 
+  /// comicId 白名单：接口返回的是 24 位 hex oid，留一点余量兼容其它站点
+  static bool isSafeComicId(String raw) =>
+      RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(raw.trim());
+
+  /// comicId → 落盘目录的唯一出口，非法 ID 在这里挡掉。
+  ///
+  /// ID 来自漫画接口的 JSON，`../../..` 会让图片写到 manga_downloads 之外，
+  /// 更糟的是「删除下载」会带着 recursive 一起把外部目录连根删掉。
   Future<Directory> _comicDir(String comicId) async {
+    if (!isSafeComicId(comicId)) {
+      throw ArgumentError.value(comicId, 'comicId', '漫画 ID 只允许字母/数字/-/_');
+    }
     final docs = await getApplicationDocumentsDirectory();
-    return Directory('${docs.path}/manga_downloads/$comicId');
+    return Directory('${docs.path}/manga_downloads/${comicId.trim()}');
   }
 
   /// 等待单章下载结束（completed/error），返回是否成功；带 30 分钟超时兜底。

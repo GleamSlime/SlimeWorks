@@ -8,6 +8,12 @@
 //! 只有另一个进程能在它退出后动手。所以节点只负责「发现 + 下载 + 自检」，
 //! 替换与重启由同目录的 `slime_node_updater` 完成，节点拉起它之后自行退出。
 //! 找不到更新程序时，Unix 退回旧的原地 exec 方案，Windows 则放弃本次更新。
+//!
+//! 更新链路的信任边界（这条链路等于「让网络上的字节成为可执行文件」）：
+//! - 元数据与包都只走 HTTPS（环回除外，方便本机镜像/联调）；
+//! - 包的下载主机必须在 GitHub 发布域白名单内，或就是 `--update-api-base` 那台；
+//! - **必须有 sha256 digest**，缺失即拒绝安装。旧的「没有 digest 就只打印一下继续装」
+//!   等于把校验降级成日志，谁能在链路上替换资产谁就能投递任意二进制。
 
 use std::fs;
 use std::io::Write;
@@ -19,10 +25,19 @@ use sha2::{Digest, Sha256};
 
 const REPO: &str = "GleamSlime/SlimeWorks";
 
+/// GitHub 发布资产的下载域。`github.com/releases/download` 会 302 到对象存储域，
+/// 两者都放行；其余主机一律认为不是这个发布渠道。
+const TRUSTED_DOWNLOAD_HOSTS: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+];
+
 /// 自更新参数。
 #[derive(Debug, Clone)]
 pub struct UpdateOptions {
-    /// GitHub API 根地址，可换成镜像/代理
+    /// GitHub API 根地址，可换成镜像/代理（必须是 HTTPS，环回除外）
     pub api_base: String,
     /// 定时检查间隔
     pub interval: Duration,
@@ -36,8 +51,8 @@ pub struct ReleaseInfo {
     pub version: String,
     pub asset_name: String,
     pub download_url: String,
-    /// GitHub 资产 digest（`sha256:...`），部分旧版本没有
-    pub digest: Option<String>,
+    /// GitHub 资产 digest（`sha256:<hex>`）。**没有它就不装**，所以不是 Option。
+    pub digest: String,
 }
 
 /// 当前运行的构建版本。
@@ -92,11 +107,70 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
+/// 解析 URL 并检查是否可作为更新链路的一环。
+///
+/// 更新元数据决定下载哪个 URL，若允许明文 HTTP，链路上任何一跳都能把包换成
+/// 任意二进制；环回例外，只为本机镜像/联调，不构成远程攻击面。
+fn parse_update_url(raw: &str, what: &str) -> Result<url::Url, String> {
+    let url = url::Url::parse(raw.trim()).map_err(|e| format!("{what} 不是合法 URL: {e}"))?;
+    if url.scheme() == "https" {
+        return Ok(url);
+    }
+    if url.scheme() == "http" {
+        let loopback = match url.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+            None => false,
+        };
+        if loopback {
+            return Ok(url);
+        }
+    }
+    Err(format!("{what} 必须走 HTTPS（环回地址除外）: {raw}"))
+}
+
+/// 包的下载主机是否可信：GitHub 发布域，或用户显式指定的那台镜像。
+fn is_trusted_download_host(url: &url::Url, api_base: &str) -> bool {
+    if url.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    if TRUSTED_DOWNLOAD_HOSTS.contains(&host.as_str()) {
+        return true;
+    }
+    // 自建镜像既然被当作版本元数据的来源，也允许它自己发资产（同样只认 HTTPS）
+    match url::Url::parse(api_base.trim()) {
+        Ok(base) => {
+            base.scheme() == "https"
+                && base
+                    .host_str()
+                    .map(|h| h.eq_ignore_ascii_case(&host))
+                    .unwrap_or(false)
+        }
+        Err(_) => false,
+    }
+}
+
+/// 校验 digest 字段形态：GitHub 给的是 `sha256:<hex>`，接受裸 hex 以便镜像归一化。
+fn normalize_digest(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_start_matches("sha256:").trim().to_string();
+    if trimmed.len() == 64 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(trimmed.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
 /// 查询线上最新版本与对应平台的资产。
 pub fn fetch_latest(opts: &UpdateOptions) -> Result<ReleaseInfo, String> {
+    let base = parse_update_url(&opts.api_base, "更新源地址")?;
     let url = format!(
         "{}/repos/{}/releases/latest",
-        opts.api_base.trim_end_matches('/'),
+        base.as_str().trim_end_matches('/'),
         REPO
     );
     let client = reqwest::blocking::Client::builder()
@@ -138,26 +212,47 @@ pub fn fetch_latest(opts: &UpdateOptions) -> Result<ReleaseInfo, String> {
         })
         .ok_or_else(|| format!("{version} 没有适配当前平台的无头包（{suffix}）"))?;
 
+    let download_url = asset["browser_download_url"].as_str().unwrap_or_default();
+    let asset_url = parse_update_url(download_url, "无头包下载地址")
+        .map_err(|e| format!("{version} 的下载渠道不可信: {e}"))?;
+    if !is_trusted_download_host(&asset_url, &opts.api_base) {
+        return Err(format!(
+            "{version} 的资产托管在非发布域主机（{}），拒绝下载",
+            asset_url.host_str().unwrap_or_default()
+        ));
+    }
+    let raw_digest = asset["digest"].as_str().unwrap_or_default();
+    let Some(digest) = normalize_digest(raw_digest) else {
+        // 「旧版本没有 digest」不是放行理由：装了就没有任何东西能证明包来自 CI
+        return Err(format!("{version} 的资产未提供可用的 sha256 digest，拒绝安装"));
+    };
+
     Ok(ReleaseInfo {
         version,
         asset_name: asset["name"].as_str().unwrap_or_default().to_string(),
-        download_url: asset["browser_download_url"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string(),
-        digest: asset["digest"].as_str().map(|s| s.to_string()),
+        download_url: asset_url.to_string(),
+        digest,
     })
 }
 
 /// 下载并校验，返回落盘路径。
-fn download(info: &ReleaseInfo, dest: &Path) -> Result<(), String> {
+fn download(info: &ReleaseInfo, opts: &UpdateOptions, dest: &Path) -> Result<(), String> {
+    let url = parse_update_url(&info.download_url, "无头包下载地址")?;
+    if !is_trusted_download_host(&url, &opts.api_base) {
+        return Err(format!(
+            "下载主机 {} 不在发布域白名单内，拒绝下载",
+            url.host_str().unwrap_or_default()
+        ));
+    }
+    let expected = normalize_digest(&info.digest)
+        .ok_or_else(|| "缺少可用的 sha256 digest，拒绝安装".to_string())?;
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(600))
         .user_agent("SlimeWorks-Node-Updater")
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
     let mut resp = client
-        .get(&info.download_url)
+        .get(url.as_str())
         .send()
         .map_err(|e| format!("下载 {} 失败: {e}", info.asset_name))?;
     if !resp.status().is_success() {
@@ -180,14 +275,9 @@ fn download(info: &ReleaseInfo, dest: &Path) -> Result<(), String> {
     file.flush().map_err(|e| format!("落盘失败: {e}"))?;
     let actual = format!("{:x}", hasher.finalize());
 
-    if let Some(expected) = info.digest.as_deref() {
-        let expected = expected.trim().trim_start_matches("sha256:");
-        if !expected.is_empty() && !expected.eq_ignore_ascii_case(&actual) {
-            let _ = fs::remove_file(dest);
-            return Err(format!("sha256 校验失败（期望 {expected}，实际 {actual}）"));
-        }
-    } else {
-        println!("[自更新] 资产未提供 digest，已计算 sha256={actual}");
+    if !expected.eq_ignore_ascii_case(&actual) {
+        let _ = fs::remove_file(dest);
+        return Err(format!("sha256 校验失败（期望 {expected}，实际 {actual}）"));
     }
     Ok(())
 }
@@ -438,7 +528,7 @@ pub fn apply(info: &ReleaseInfo, opts: &UpdateOptions) -> Result<(), String> {
         info.asset_name,
         info.version
     );
-    download(info, &archive)?;
+    download(info, opts, &archive)?;
     let extracted = extract(&archive, &staged, &staged_updater);
     let _ = fs::remove_file(&archive);
     extracted?;
@@ -596,5 +686,61 @@ mod tests {
             suffix.contains("macos") || suffix.contains("linux") || suffix.contains("windows"),
             "后缀应带平台标识: {suffix}"
         );
+    }
+
+    #[test]
+    fn 更新源必须走_https_环回例外() {
+        // 明文 HTTP 上「下载哪个二进制」由链路人决定
+        assert!(parse_update_url("http://mirror.example.com/api", "更新源").is_err());
+        assert!(parse_update_url("ftp://127.0.0.1/api", "更新源").is_err());
+        assert!(parse_update_url("not a url", "更新源").is_err());
+        assert!(parse_update_url("https://api.github.com", "更新源").is_ok());
+        assert!(parse_update_url("http://127.0.0.1:8080/api", "更新源").is_ok());
+        assert!(parse_update_url("http://localhost:8080/api", "更新源").is_ok());
+        assert!(parse_update_url("http://[::1]:8080/api", "更新源").is_ok());
+    }
+
+    #[test]
+    fn 下载主机只认发布域与显式镜像() {
+        let api = "https://api.github.com";
+        let trusted = |u: &str| {
+            is_trusted_download_host(&url::Url::parse(u).unwrap(), api)
+        };
+        assert!(trusted("https://github.com/o/r/releases/download/v1/a.tar.gz"));
+        assert!(trusted("https://objects.githubusercontent.com/x"));
+        assert!(trusted("https://release-assets.githubusercontent.com/x"));
+
+        // 镜像自报的 URL 指向第三方主机 → 拒
+        assert!(!trusted("https://evil.example.com/a.tar.gz"));
+        // 大小写与子域都不算命中
+        assert!(!trusted("https://GITHUB.COM.evil.example/a"));
+        // 明文一律拒（含环回：包体下载没有"本机联调"这条必要路径）
+        assert!(!trusted("http://127.0.0.1:8000/a.tar.gz"));
+    }
+
+    #[test]
+    fn 自建镜像可以作为资产主机() {
+        let url = url::Url::parse("https://mirror.internal.example/pkg/slime_node.tar.gz").unwrap();
+        assert!(is_trusted_download_host(&url, "https://mirror.internal.example/api/v3"));
+        // 镜像地址本身不是 HTTPS 时不放行
+        assert!(!is_trusted_download_host(&url, "http://mirror.internal.example/api/v3"));
+    }
+
+    #[test]
+    fn digest_只接受合法的_sha256() {
+        let hex = "a".repeat(64);
+        assert_eq!(normalize_digest(&format!("sha256:{hex}")).as_deref(), Some(hex.as_str()));
+        assert_eq!(normalize_digest(&hex.to_uppercase()).as_deref(), Some(hex.as_str()));
+        assert_eq!(
+            normalize_digest(&format!("  sha256:  {hex} ")).as_deref(),
+            Some(hex.as_str())
+        );
+
+        // 缺失/截断/非 hex 都不能当成"有校验"
+        assert!(normalize_digest("").is_none());
+        assert!(normalize_digest("sha256:").is_none());
+        assert!(normalize_digest(&"a".repeat(63)).is_none());
+        assert!(normalize_digest(&"z".repeat(64)).is_none());
+        assert!(normalize_digest("md5:0123456789abcdef0123456789abcdef").is_none());
     }
 }

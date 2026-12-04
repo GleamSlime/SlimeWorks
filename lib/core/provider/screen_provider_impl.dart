@@ -8,8 +8,12 @@ class DesktopScreenProviderImpl extends DesktopScreenProvider {
   @override
   void setWidth(double w) {
     width.value = w;
-    isDesktopObs.value = w > 600 || Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-    isMobileObs.value = w <= 600 || Platform.isAndroid || Platform.isIOS;
+    // 桌面端也遵循 600 断点：窗口拖到手机比例时应切移动布局，
+    // 而不是像旧实现那样只要平台是 macOS/Windows 就永远认成桌面。
+    final bool narrow = w <= 600;
+    final bool mobilePlatform = Platform.isAndroid || Platform.isIOS;
+    isDesktopObs.value = !mobilePlatform && !narrow;
+    isMobileObs.value = mobilePlatform || narrow;
   }
 
   @override
@@ -24,7 +28,10 @@ class DesktopScreenProviderImpl extends DesktopScreenProvider {
 
   @override
   void setScreenChrome(ScreenChromeData chrome, {Object? owner}) {
-    final ScreenChromeEntry entry = ScreenChromeEntry(owner: owner, data: chrome);
+    final ScreenChromeEntry entry = ScreenChromeEntry(
+      owner: owner,
+      data: chrome,
+    );
 
     if (owner == null) {
       _chromeStack
@@ -35,7 +42,9 @@ class DesktopScreenProviderImpl extends DesktopScreenProvider {
       return;
     }
 
-    final int existingIndex = _chromeStack.indexWhere((item) => identical(item.owner, owner));
+    final int existingIndex = _chromeStack.indexWhere(
+      (item) => identical(item.owner, owner),
+    );
     if (existingIndex >= 0) {
       _chromeStack[existingIndex] = entry;
     } else {
@@ -43,7 +52,9 @@ class DesktopScreenProviderImpl extends DesktopScreenProvider {
       mobileImmersiveMode.value = false;
     }
 
-    screenChrome.value = _chromeStack.isEmpty ? const ScreenChromeEntry.empty() : _chromeStack.last;
+    screenChrome.value = _chromeStack.isEmpty
+        ? const ScreenChromeEntry.empty()
+        : _chromeStack.last;
   }
 
   @override
@@ -56,7 +67,9 @@ class DesktopScreenProviderImpl extends DesktopScreenProvider {
     }
 
     _chromeStack.removeWhere((entry) => identical(entry.owner, owner));
-    screenChrome.value = _chromeStack.isEmpty ? const ScreenChromeEntry.empty() : _chromeStack.last;
+    screenChrome.value = _chromeStack.isEmpty
+        ? const ScreenChromeEntry.empty()
+        : _chromeStack.last;
     mobileImmersiveMode.value = false;
   }
 

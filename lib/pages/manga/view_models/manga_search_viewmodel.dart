@@ -106,21 +106,27 @@ class MangaSearchViewModel extends BaseViewModel {
 
   // ==================== 搜索 ====================
 
+  /// 每次新搜索自增；旧请求回来时对不上就丢弃。
+  int _searchGeneration = 0;
+
   /// 执行搜索（重置到第一页）
   Future<void> search({
     required String keyword,
     List<String>? categories,
     MangaSortOrder? newSort,
   }) async {
+    final generation = ++_searchGeneration;
     _keyword = keyword;
     if (categories != null) selectedCategories.assignAll(categories);
     if (newSort != null) sort.value = newSort;
     _currentPage = 1;
+    isLoadingMore.value = false;
     results.clear();
     setLoading(true);
     try {
       if (keyword.isNotEmpty) {
         await _addToHistory(keyword);
+        if (generation != _searchGeneration) return;
       }
       final list = await _service.searchComics(
         keyword: keyword,
@@ -128,9 +134,11 @@ class MangaSearchViewModel extends BaseViewModel {
         page: 1,
         sort: sort.value,
       );
+      if (generation != _searchGeneration) return;
 
       /// 加载屏蔽词配置并过滤结果
       final blockConfig = await MangaBlockWordsService.load();
+      if (generation != _searchGeneration) return;
       final filtered = list.comics
           .where(
             (c) => !MangaBlockWordsService.shouldBlock(
@@ -145,9 +153,13 @@ class MangaSearchViewModel extends BaseViewModel {
       pagination.value = list.pagination;
       clearError();
     } catch (e) {
-      setError(MangaErrorText.describe(e));
+      if (generation == _searchGeneration) {
+        setError(MangaErrorText.describe(e));
+      }
     } finally {
-      setLoading(false);
+      if (generation == _searchGeneration) {
+        setLoading(false);
+      }
     }
   }
 
@@ -158,6 +170,7 @@ class MangaSearchViewModel extends BaseViewModel {
     // 滚动监听在一帧里会连着打好几次：没有在飞保护就会并发 _currentPage++
     // 连发多页请求，返回顺序不定时结果集重复且乱序。
     if (isLoadingMore.value) return;
+    final generation = _searchGeneration;
     isLoadingMore.value = true;
     try {
       _currentPage++;
@@ -167,9 +180,12 @@ class MangaSearchViewModel extends BaseViewModel {
         page: _currentPage,
         sort: sort.value,
       );
+      // 翻页期间用户又发起了新搜索：这一页属于旧查询，丢弃。
+      if (generation != _searchGeneration) return;
 
       /// 增量追加时同样应用屏蔽词过滤
       final blockConfig = await MangaBlockWordsService.load();
+      if (generation != _searchGeneration) return;
       final filtered = list.comics
           .where(
             (c) => !MangaBlockWordsService.shouldBlock(
@@ -183,7 +199,9 @@ class MangaSearchViewModel extends BaseViewModel {
       results.addAll(filtered);
       pagination.value = list.pagination;
     } catch (e) {
-      _currentPage--;
+      if (generation == _searchGeneration) {
+        _currentPage--;
+      }
     } finally {
       isLoadingMore.value = false;
     }

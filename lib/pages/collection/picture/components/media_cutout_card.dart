@@ -61,9 +61,9 @@ abstract final class MediaCutoutGeometry {
   ///
   /// 字号一律吃字号族（含用户字号比例），否则用户把字号调到 1.5×，
   /// 这里按宽度族算出来的高度就会把文字挤出格子。
-  static double contentExtent({bool withFoot = true}) {
+  static double contentExtent({bool withFoot = true, int titleLines = 1}) {
     final m = appMetrics;
-    final title = m.fontSize13 * 1.45;
+    final title = m.fontSize13 * 1.45 * titleLines;
     final body = m.fontSize11 * 1.5 * (withFoot ? 2 : 1);
     if (!withFoot) return pad * 2 + title + titleGap + body;
     final foot = math.max(avatarSize, m.fontSize13 * 1.4);
@@ -74,9 +74,15 @@ abstract final class MediaCutoutGeometry {
   ///
   /// 文字区高度是定值（[contentExtent]），封面才是随格子伸缩的那一段。
   /// 网格只有拿到真实格宽才能把封面排成 [mediaRatio]，所以布局侧一律走这里。
-  static double aspectFor(double cellWidth, {bool withFoot = true}) {
+  static double aspectFor(
+    double cellWidth, {
+    bool withFoot = true,
+    int titleLines = 1,
+  }) {
     if (cellWidth <= 0) return 1;
-    return cellWidth / (cellWidth / mediaRatio + contentExtent(withFoot: withFoot));
+    return cellWidth /
+        (cellWidth / mediaRatio +
+            contentExtent(withFoot: withFoot, titleLines: titleLines));
   }
 
   /// 浏览网格按视口宽度推出的列数与格宽（复刻 SliverGridDelegateWithMaxCrossAxisExtent
@@ -112,6 +118,8 @@ class MediaCutoutCard extends StatelessWidget {
     required this.title,
     this.tagLabel,
     this.tagIcon,
+    this.topLeftTag,
+    this.titleMaxLines = 1,
     this.body,
     this.bodyMono = false,
     this.footIcon,
@@ -136,7 +144,13 @@ class MediaCutoutCard extends StatelessWidget {
   final String? tagLabel;
   final StrokeIcon? tagIcon;
 
+  /// 左上角小标签：资源标签，为空不显示
+  final String? topLeftTag;
+
   final String title;
+
+  /// 标题行数：资源名允许两行，集合/文件夹保持单行
+  final int titleMaxLines;
 
   /// 次级说明：集合的所在目录 / 文件夹的资源摘要 / 智能文件夹的正则
   final String? body;
@@ -191,15 +205,20 @@ class MediaCutoutCard extends StatelessWidget {
                     label: label,
                     tagLabel: tagLabel,
                     tagIcon: tagIcon,
+                    topLeftTag: topLeftTag,
                     overlay: mediaOverlay,
                     hovered: hovered,
                     child: media,
                   ),
                 ),
                 SizedBox(
-                  height: MediaCutoutGeometry.contentExtent(withFoot: withFoot),
+                  height: MediaCutoutGeometry.contentExtent(
+                    withFoot: withFoot,
+                    titleLines: titleMaxLines,
+                  ),
                   child: _CutoutContent(
                     title: title,
+                    titleMaxLines: titleMaxLines,
                     body: body,
                     bodyMono: bodyMono,
                     footIcon: footIcon,
@@ -271,6 +290,7 @@ class _CutoutMedia extends StatelessWidget {
     required this.hovered,
     this.tagLabel,
     this.tagIcon,
+    this.topLeftTag,
     this.overlay,
   });
 
@@ -278,6 +298,7 @@ class _CutoutMedia extends StatelessWidget {
   final String label;
   final String? tagLabel;
   final StrokeIcon? tagIcon;
+  final String? topLeftTag;
   final Widget? overlay;
   final bool hovered;
 
@@ -318,6 +339,13 @@ class _CutoutMedia extends StatelessWidget {
             ),
           ),
           if (overlay != null) Positioned.fill(child: overlay!),
+          // 资源标签贴左上角，直接盖在图上：用户扫一眼就能看出分类
+          if (topLeftTag != null && topLeftTag!.isNotEmpty)
+            Positioned(
+              left: appMetrics.kSpace6,
+              top: appMetrics.kSpace6,
+              child: _CutoutTopTag(text: topLeftTag!),
+            ),
           // 资源卡关掉叠加信息时 label 是空串：不挖这一格，否则图上贴一枚空标签
           if (label.isNotEmpty) Positioned(left: 0, bottom: 0, child: _CutoutLabel(text: label)),
           if (tagLabel != null && tagLabel!.isNotEmpty)
@@ -337,6 +365,39 @@ class _CutoutMedia extends StatelessWidget {
 /// 垫角**锚在标签自己的边上**（探出一档、回叠 1px），不锚在量出来的横坐标上：
 /// 标签宽度是内衬撑出来的，类型名换一档就差几像素，横坐标摆法会在接缝处
 /// 留缝或压边，锚在边上则永远咬住。
+/// 左上角资源标签：半透明表面底，暗色封面下也能读清
+class _CutoutTopTag extends StatelessWidget {
+  const _CutoutTopTag({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: s.surface.withAlpha(214),
+        borderRadius: appMetrics.radiusPill,
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: appMetrics.kSpace8,
+          vertical: appMetrics.kSpace4,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: scaleW(110)),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.overline(context).copyWith(color: s.textPrimary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CutoutLabel extends StatelessWidget {
   const _CutoutLabel({required this.text});
 
@@ -465,6 +526,7 @@ class _CutoutContent extends StatelessWidget {
   const _CutoutContent({
     required this.title,
     required this.withFoot,
+    this.titleMaxLines = 1,
     this.body,
     this.bodyMono = false,
     this.footIcon,
@@ -473,6 +535,7 @@ class _CutoutContent extends StatelessWidget {
   });
 
   final String title;
+  final int titleMaxLines;
   final String? body;
   final bool bodyMono;
   final StrokeIcon? footIcon;
@@ -491,7 +554,7 @@ class _CutoutContent extends StatelessWidget {
           Flexible(
             child: Text(
               title,
-              maxLines: 1,
+              maxLines: titleMaxLines,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.cardTitle(context),
             ),
@@ -635,6 +698,7 @@ class MediaCardCover extends StatefulWidget {
     this.lostIcon,
     this.isLost = false,
     this.loading = false,
+    this.onDefinitiveFailure,
   });
 
   final String? source;
@@ -651,6 +715,9 @@ class MediaCardCover extends StatefulWidget {
   /// `source` 仍为空时显示加载指示器，而不是占位图标。
   final bool loading;
 
+  /// 重试耗尽仍失败（确认没有封面）：宿主可据此记住否定结果，避免滚动重建后再打请求
+  final VoidCallback? onDefinitiveFailure;
+
   @override
   State<MediaCardCover> createState() => _MediaCardCoverState();
 }
@@ -664,6 +731,9 @@ class _MediaCardCoverState extends State<MediaCardCover> {
 
   Timer? _retryTimer;
 
+  /// 终态失败只上报一次，避免同一张图反复触发宿主 setState
+  bool _failureNotified = false;
+
   @override
   void didUpdateWidget(covariant MediaCardCover oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -671,6 +741,7 @@ class _MediaCardCoverState extends State<MediaCardCover> {
       _retryTimer?.cancel();
       _retryTimer = null;
       _retryCount = 0;
+      _failureNotified = false;
     }
   }
 
@@ -813,6 +884,12 @@ class _MediaCardCoverState extends State<MediaCardCover> {
         if (willRetry) {
           _scheduleRetry(provider);
           return loading;
+        }
+        if (!_failureNotified && widget.onDefinitiveFailure != null) {
+          _failureNotified = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onDefinitiveFailure?.call();
+          });
         }
         return broken;
       },

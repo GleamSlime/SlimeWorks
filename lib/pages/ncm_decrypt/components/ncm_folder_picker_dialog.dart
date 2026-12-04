@@ -214,6 +214,10 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => _isScanning = false);
+        // 扫描失败要和「目录里没有 NCM」区分开，否则用户以为选错文件夹。
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('扫描 NCM 文件失败: $e')),
+        );
       }
     }
   }

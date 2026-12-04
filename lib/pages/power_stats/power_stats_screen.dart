@@ -53,7 +53,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
   StreamSubscription? _nodeConnectivitySub;
   StreamSubscription? _currentNodeSub;
   StreamSubscription? _lastFetchSub;
-  Timer? _realtimeRefreshTimer;
+
 
   /// 抓取事件：只有真的拿到一条新读数才推一个自增 id，动画跟着数据走。
   /// 组件按 id 变化起钟，同 id 的重复 rebuild 不会重播。
@@ -91,21 +91,17 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 首帧回调可能在页面销毁后才执行：先确认仍然 mounted，
+      // 否则会去碰已 dispose 的 Controller / 启动无人取消的定时器。
+      if (!mounted) return;
       _viewModel.refreshAll();
       _entranceController.forward();
       _meterIdController.text = _viewModel.meterId.value;
-      // 实时数据刷新：定时同步图表（轮询模式下数据持续更新）
-      _realtimeRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-        if (mounted && !_viewModel.isFetching.value) {
-          _viewModel.refreshAggregated();
-        }
-      });
     });
   }
 
   @override
   void dispose() {
-    _realtimeRefreshTimer?.cancel();
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
     _currentNodeSub?.cancel();

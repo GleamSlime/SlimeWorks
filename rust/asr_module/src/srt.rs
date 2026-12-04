@@ -2,6 +2,9 @@ use std::path::{Path, PathBuf};
 
 use crate::types::AsrSegment;
 
+/// 同进程内串行化 SRT 写入：同一目标并发写会互相截断。
+static SRT_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// 毫秒 → SRT 时间戳 `HH:MM:SS,mmm`
 pub fn format_srt_time(ms: u64) -> String {
     let hours = ms / 3_600_000;
@@ -123,8 +126,32 @@ pub fn write_srt(media_path: &str, segments: &[AsrSegment], out: &Path) -> Resul
         std::fs::create_dir_all(parent).map_err(|e| format!("创建字幕目录失败: {}", e))?;
     }
 
-    std::fs::write(&target, format_srt_content(segments))
+    // 先写同目录临时文件再改名：中途失败不会把原有字幕截断成半份。
+    let _guard = SRT_WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let temp = target.with_file_name(format!(
+        ".{}.{}.part",
+        target
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "subtitle.srt".to_string()),
+        std::process::id()
+    ));
+    std::fs::write(&temp, format_srt_content(segments))
         .map_err(|e| format!("写入字幕文件失败: {}", e))?;
+    if let Err(first_err) = std::fs::rename(&temp, &target) {
+        // Windows 目标已存在时 rename 会失败，删旧后重试。
+        if target.exists() {
+            std::fs::remove_file(&target)
+                .map_err(|e| format!("替换旧字幕失败: {}", e))?;
+            if let Err(e) = std::fs::rename(&temp, &target) {
+                let _ = std::fs::remove_file(&temp);
+                return Err(format!("保存字幕文件失败: {}", e));
+            }
+        } else {
+            let _ = std::fs::remove_file(&temp);
+            return Err(format!("保存字幕文件失败: {}", first_err));
+        }
+    }
 
     Ok(target.to_string_lossy().into_owned())
 }

@@ -1,8 +1,9 @@
 # 节点服务（Node Server）安全加固方案
 
-> 状态：**设计文档，未实施**。本文只给出方案与落地顺序，不含代码改动。
-> 前提：SlimeWorks 当前只在个人/局域网环境使用、不分发公网，因此本节所有条目均为
-> 「需要知道 + 择机加固」，而不是「立即修复」。请不要把本文中的条目当作已实现能力。
+> 状态：**设计文档 + 已落地记录**。§6（授权码）与 §7（归档上传）已实施；
+> 2026-12-03 的安全扫描把 §1 表里大部分「现状」变成了「已修」，逐条见 §8。
+> §1 是编写时的现状快照，部分条目已随后续改动失效（监听默认值、上传端点、鉴权、证书安装命令行）。
+> 阅读时以当前代码为准，本文只保留方案与取舍说明。
 
 ---
 
@@ -10,22 +11,22 @@
 
 | 项 | 现状 | 位置 |
 |----|------|------|
-| 监听地址 | 硬编码 `0.0.0.0`（IPv4 全网卡），端口用户可配 | `lib/core/services/node/node_settings_service.dart:277` |
+| 监听地址 | `slime_node` 与 `NodeServerConfig::default` 默认 `127.0.0.1`；对外监听必须显式配置，且无授权码时 `slime_node` 拒绝启动 | `rust/src/bin/slime_node.rs`、`rust/src/node_server/mod.rs` |
 | 服务端实现 | 手写 raw TCP HTTP/1.1 服务器，线程模型为「一连接一线程」，上限 30 | `rust/src/node_server/mod.rs:83`、`:660`、`:680` |
-| 鉴权 | **完全没有**：无 token、无配对、无来源校验 | `rust/src/node_server/mod.rs:163-560` 路由表 |
-| CORS | 所有响应固定 `Access-Control-Allow-Origin: *`，OPTIONS 预检允许 GET/POST/DELETE | `mod.rs:220`、`:564`、`:577` |
-| 本地文件读取 | `GET /node/media?path=...` 直接对参数路径 `File::open`，无根目录白名单 | `rust/src/node_server/media_handler.rs:79`、`serve_media_file_with_range()` |
-| 凭据回显 | `GET /manga/token` 无鉴权返回 PC 侧 Manga 登录态 | `rust/src/node_server/mod.rs:274` |
+| 鉴权 | 已落地共享授权码：请求头 `X-SW-Auth`；仅图片/视频 GET 允许 `?sw_auth=`（写 API 不接受 query 鉴权）。细节见 §6 | `rust/src/node_server/mod.rs` `is_authorized` |
+| CORS | **已收紧**：默认不发 `Access-Control-Allow-Origin`，只保留 `/sentry/*` 与 `/api/*{store,envelope}`；另有 Origin↔Host 同源 + 回环 Host 判定挡跨站与 DNS rebinding | `mod.rs` `allows_browser_cors`、`request_source_allowed` |
+| 本地文件读取 | **已收口**：`GET /node/media` 与带 `path` 的 action 统一过 `resolve_within(raw, read_roots())`（库目录 + 节点数据目录 + 小说中转目录，canonicalize 解符号链接） | `rust/src/node_server/path_guard.rs`、`media_handler.rs` |
+| 凭据回显 | `GET /manga/token` 仍返回 PC 侧 Manga 登录态，但已和其余路由共用同一道授权门（未配授权码的节点等于仍开放） | `rust/src/node_server/mod.rs` `is_authorized` → `("/GET", "/manga/token")` |
 | 写操作 | `POST /node/call` 按 `action` 分发到各模块（含删除、导入、重命名等写路径） | `rust/src/node_server/mod.rs:171` → `handlers::dispatch_action` |
-| 日志面 | `/sentry/events/delete_batch`、`/sentry/projects/rename`、`/sentry/export` 均无鉴权 | `rust/src/node_server/mod.rs:455/473/495` |
-| 请求体读取 | 有 10 秒读超时，但 **没有 Content-Length 上限**：`vec![0u8; content_length]` 直接按客户端声明的头部值分配 | `mod.rs:106`、`:135-156` |
-| 上传 | `POST /node/upload` 是**未实现的桩**，固定返回错误（因此当前不构成写盘面） | `rust/src/node_server/handlers.rs:1074` |
+| 日志面 | **已纳入鉴权**：401 在路由分发之前返回，`/sentry/*` 不再有独立免鉴权通道 | `mod.rs` 授权门在 `handle_connection` 内、body 之前 |
+| 请求体读取 | **已加上限**：`MAX_BODY_BYTES = 8 MiB`，超限在 `vec![0u8; content_length]` **之前**回 413；上传/归档走独立流式通道 | `mod.rs` `MAX_BODY_BYTES`、`upload_handler.rs` |
+| 上传 | `POST /node/upload` 已实现流式落盘：临时 `.part` 独占命名 + 原子占位，同名文件不会互相覆盖；归档上传见 §7 | `rust/src/node_server/upload_handler.rs` |
 | TLS | 明文 HTTP；移动端通过 HTTP 中转 PC 节点 | 同上 |
-| 证书校验关闭 | `danger_accept_invalid_certs(true)` | `rust/manga_module/src/client.rs:973`、`rust/power_stats/src/client.rs:18`（`rust/game_library/src/api.rs:1408` 已显式为 `false`） |
+| 证书校验关闭 | **已收窄**：`manga_module` 分流路径只放宽主机名匹配（`danger_accept_invalid_hostnames`），固定 IP 路径改用系统根证书全量校验；`power_stats` 去掉该开关（地址写死 http，留着只给将来的 https 重定向开后门） | `rust/manga_module/src/client.rs`、`rust/power_stats/src/client.rs` |
 | iOS ATS | `NSAllowsArbitraryLoads` 开启，允许任意 http 明文 | `ios/Runner/Info.plist:87` |
-| 根证书安装 | capture_proxy 用 `echo '<pwd>' \| /usr/bin/sudo -S security add-trusted-cert ...` 拼 shell 串 | `rust/capture_proxy/src/cert.rs:283` |
-| `.env` | 被列进 `pubspec.yaml` assets 随包分发；**内容仅含窗口尺寸与 ffmpeg 下载 URL，无凭据**，且已 gitignore | `pubspec.yaml:139`、`.gitignore:50` |
-| CI 密钥 | PGYER key 走 `${{ secrets.* }}`（正确），但以 `-F "_api_key=..."` 形式出现在命令行，构建机上 `ps` 可见 | `.github/workflows/release.yml:415-427` |
+| 根证书安装 | 已改为直接 `sudo` argv 调用，密码经 stdin 传入，不再拼 shell 串 | `rust/capture_proxy/src/cert.rs` |
+| `.env` | 被列进 `pubspec.yaml` assets 随包分发；**内容仅含窗口尺寸与 ffmpeg/ffprobe 下载 URL（含 `FFPROBE_*_SHA256` 固定值，默认留空），无凭据**，且已 gitignore | `pubspec.yaml:139`、`.gitignore:50` |
+| CI 密钥 | PGYER key 走 `${{ secrets.* }}`，且**不再进 argv**：落临时文件后用 `curl -F "uKey=<.pgyer_ukey"` 读值，用完删除 | `.github/workflows/release.yml:1381-1388` |
 
 > 说明：`.env` 与 PGYER 两项经复核**不构成凭据泄露**，属于低优先级的打包/进程可见性卫生问题，
 > 之前审计中的「密钥泄露」表述需要按本表修正。
@@ -124,8 +125,9 @@
 - redb 批量单事务导入、缩略图并发生成与常见位图跳过 ffmpeg、音乐扫描目录索引、
   game_library N+1 与 WAL、`reqwest::Client` 复用。
 
-安全侧仍待处理的本质问题只有一句话：**任何能连到该端口的人 = 你的媒体库读 + 大部分模块写**。
-唯一已经落地的是授权码校验（见 §6），它把「能连就能读」改成了「没有授权码就读不到」。
+安全侧的实质问题（**任何能连到该端口、并且过了授权码的人 = 你的媒体库读 + 大部分模块写**）
+已经按 §8 逐条收口：来源校验、fail-closed CORS、路径白名单、请求体上限、授权码校验（见 §6）都已落地。
+剩下的「拿到授权码之后能干什么」仍受 §7 的残留风险与 §3 L2（配对 + 签名）约束。
 
 ---
 
@@ -134,8 +136,10 @@
 L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共享授权码**。
 
 - **生成/存储**：`NodeSettingsService` 在首次加载时用 `Random.secure()` 生成 16 位十六进制授权码
-  （形如 `ABCD-1234-...`，分 4 段），存 SharedPreferences 键 `node_local_auth_code`；
-  设置页开启本机节点后展示该码，复制按钮写入剪切板，重置按钮换发新码并重建监听。
+  （形如 `ABCD-1234-...`，分 4 段），值存**系统钥匙串**（`SecureStore`，键 `node_local_auth_code`）；
+  旧版本写在 SharedPreferences 的明文值在首次读取时搬进钥匙串并删掉明文键。设置页开启本机节点后
+  展示该码，复制按钮写入剪切板，重置按钮换发新码并重建监听。钥匙串不可用时只是本次不持久化，
+  **不回退成明文**。
 - **传输形态**：明文只在生成/复制时出现。运行时发送与存储的都是它的 sha256 摘要：
   Rust `NodeServerConfig` 只保留 `auth_code_hash`（`rust/src/node_server/mod.rs`），
   启动日志只打印"是否启用校验"，不落摘要。摘要必须与 Dart 侧 `NodeSettingsService.authCodeDigest`
@@ -149,7 +153,7 @@ L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共�
 - **放行面**：`/health` 与 `OPTIONS` 预检保持免鉴权——客户端要靠 `/health` 区分"节点不在线"和
   "授权码不对"，否则只能报"不可达"。
 - **校验位置**：401 在读取请求体之前返回，未授权请求的 body 不进内存，顺带堵掉
-  超大 `Content-Length` 打爆节点内存这条最省事的打法（对应 L3 的请求体上限项，仍未做）。
+  超大 `Content-Length` 打爆节点内存这条最省事的打法（L3 的请求体上限也已单独落地，见 §8）。
 - **兼容**：授权码为空 = 不校验，旧部署与未配置的节点行为不变；401 在 UI 上显示为
   「授权码错误，请核对节点授权码」，且不触发熔断（节点是在线的）。
 
@@ -178,7 +182,41 @@ L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共�
 
 1. `dest` 仍是**调用方给的绝对路径**：拿到授权码 = 能往节点机器上任意已存在目录写文件，
    没有"只能写进媒体库根目录之下"的白名单（对应 §3 L3）。
-2. 落点存在性检查与写入之间有 TOCTOU 窗口；解压本身也会覆盖同名文件。
+2. 落点存在性检查与写入之间仍有 TOCTOU 窗口；单文件上传已用原子占位避免覆盖，
+   解压路径现在也会跳过已存在的同名文件（单文件压缩包改名为 `stem (2)`），不再静默覆盖。
 3. 只有单次体积上限，没有按节点/按天的存储配额，也没有速率限制。
 4. 请求体按嗅探出的格式分派（zip/7z/tar…），非 zip 格式的穿越防护依赖各 crate 的默认行为。
+
+---
+
+## 8. 2026-12-03 安全扫描：已落地的代码侧修复
+
+按 AGENTS.md 的安全底线全仓逐条审计后动手的部分（提交在 `main` 上，短 sha 供回读）：
+
+| 项 | 改动 | sha |
+|----|------|-----|
+| CI 密钥不进 argv | PGYER `uKey`/`_api_key` 落临时文件后用 `curl -F "k=<file"` 读值，用完删除；`.env` 模板不再放任何凭据 | `39095e4` |
+| 节点来源校验 + fail-closed | `request_source_allowed`（Origin↔Host 同源、回环监听只认回环 Host，挡 DNS rebinding）、`allows_browser_cors` 默认不发 ACAO、通用 body `MAX_BODY_BYTES=8MiB` 且卡在分配之前 | `b48d9af` |
+| 读取/落点白名单 | 新增 `rust/src/node_server/path_guard.rs`：`read_roots()`（库目录+数据目录+小说中转，**不含**系统临时目录）与 `upload_dest_roots()`（不含数据目录），媒体读取与上传落点全部走 `resolve_within`（canonicalize 解符号链接） | `654954a` |
+| PowerShell 注入 | 游戏目录扫描与 ffprobe 下载不再把外部值拼进 `-Command` 串 | `f0b8785` |
+| 凭据进钥匙串 | 节点授权码 / 各口令 / AK-SK / API Key 改走 `SecureStore`，旧 prefs 明文首次读取时搬迁并删键；钥匙串失败=本次不持久化，**不写明文兜底** | `a6a9a17` |
+| 更新链路完整性 | `slime_node` 自更新：下载 host 白名单 + `digest` 缺失即拒装；`module_manager` 去掉相对 CWD 搜动态库，只认 `SLIME_DEV_MODULE_DIR` 绝对路径；模块下载 `validate_download_url`（https，或 http+环回） | `5c87844` |
+| TLS 例外按主机 | `manga_module` 分流路径 `danger_accept_invalid_certs` → `danger_accept_invalid_hostnames`，固定 IP 路径改 `with_native_roots()` 全量校验（删掉手写的不校验 verifier）；`power_stats` 去掉该开关 + 表号字符白名单 | `21888d9` |
+| 授权码传递形态 | 无头节点切换不再把授权码放 argv（同机任意进程 `ps` 可见），改 `SLIME_NODE_AUTH` 环境变量；无授权码时只监听 `127.0.0.1` | `6c52c67` |
+| 互传与取图收敛 | 互传未设码不再被当成「可猜的秘密」：陌生设备与「信任但没带正确码」一律人工确认，接入码进钥匙串；`/manga/img` 的 `file_server` 只认 CDN 白名单，`path` 的 `..` 段不再抬出 `/static`；`comicId` 过白名单才允许拼落盘目录 | `44a6e75` |
+
+### 残余风险（本轮按约定只记录，不改码）
+
+1. **模块/ffmpeg 下载无 sha256 固定**：`initialize_ffmpeg`、`download_capture_proxy_module` 的 digest 要进
+   FFI 参数就得重跑 `flutter_rust_bridge_codegen`（整份 `lib/src/rust/` 重生成）。现状是「强制 https +
+   体积门槛」；Dart 侧 ffprobe 下载已支持 `FFPROBE_MACOS_SHA256` / `FFPROBE_WINDOWS_SHA256`（`.env`，
+   留空则只在日志打印摘要、不拦）。
+2. **节点目录浏览器不设白名单**：`list_directories` / `create_directory` 按产品需求可浏览全盘，拿到授权码
+   即可枚举节点文件系统（读取仍受 `read_roots` 限制）。
+3. **`/manga/token` 仍明文回吐登录态**：已过授权门，但拿码即拿 token；按 §3 L3 应改成 PC 代签代发。
+4. **归档上传 dest 的 TOCTOU**：存在性检查与写入之间仍可被本机其他进程换目录。
+5. **Android 备份面**：只有 `allowBackup="false"`，没有 `dataExtractionRules`（云备份/设备迁移的默认策略
+   留给系统）。
+6. **跨端协议项未做**（需要移动端与 PC 端同时升级，本轮只出设计）：§3 L2 的一次性配对码 + 设备 token +
+   HMAC 请求签名、§3 L4 的内网自签 TLS + 客户端 pin、iOS ATS 按域名收紧。
 

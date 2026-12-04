@@ -334,4 +334,99 @@ void main() {
     expect(key.currentState!.isOpen, isFalse);
     expect(find.text('设置面板 0'), findsNothing);
   });
+
+  testWidgets('面板顶部下拉可关闭', (tester) async {
+    final key = GlobalKey<ReaderPanelHostState>();
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderPanelHost(
+              panelKey: key,
+              paperColor: AppReaderPaper.parchment,
+              builders: {
+                ReaderPanelKind.catalog: (_) => const Text('目录面板'),
+                ReaderPanelKind.notes: (_) => const Text('笔记面板'),
+                ReaderPanelKind.settings: (_) => const Text('设置面板'),
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    key.currentState!.show(ReaderPanelKind.catalog);
+    await tester.pumpAndSettle();
+    expect(key.currentState!.isOpen, isTrue);
+
+    await tester.drag(
+      find.byKey(const ValueKey<String>('reader-panel-drag-handle')),
+      const Offset(0, 160),
+    );
+    await tester.pumpAndSettle();
+    expect(key.currentState!.isOpen, isFalse);
+  });
+
+  testWidgets('左右边缘滑动都能触发返回', (tester) async {
+    var backs = 0;
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: ReaderEdgeBackGesture(
+                    fromLeft: true,
+                    onBack: () => backs++,
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: ReaderEdgeBackGesture(
+                    fromLeft: false,
+                    onBack: () => backs++,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.dragFrom(const Offset(4, 300), const Offset(100, 0));
+    await tester.pumpAndSettle();
+    expect(backs, 1);
+    // 右缘位置按真实画布宽算：测试默认窗口不是设计稿的 390 宽
+    final width = tester.getSize(find.byType(Scaffold)).width;
+    await tester.dragFrom(Offset(width - 4, 300), const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(backs, 2);
+  });
+
+  testWidgets('标题整块热区都能触发点击', (tester) async {
+    var taps = 0;
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderTopBar(title: '测试书名', onTitlePressed: () => taps++),
+          ),
+        ),
+      ),
+    );
+    final rect = tester.getRect(find.byType(ReaderTopBar));
+    // 点标题文字上方的留白区域，验证热区铺满了 AppBar 高度
+    await tester.tapAt(Offset(rect.center.dx, rect.top + 4));
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+  });
 }

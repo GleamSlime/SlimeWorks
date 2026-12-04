@@ -674,6 +674,69 @@ void main() {
     });
   });
 
+  // ── 书库清空与 AI 标签缓存 ───────────────────────────────────────────────
+
+  group('清空节点书库 / AI 解析任务', () {
+    test('clearNodeNovels 把勾选项原样写成 clear_ai_cache', () async {
+      final service = await createService();
+      mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) => FakeNodeReply.successData(<String, dynamic>{'cleared': '3', 'ai_cache_cleared': false});
+
+      await service.clearNodeNovels(nodeId: 'node-a', clearAiCache: false);
+      expect(requestFor(server, 'clear_all_novels').params, <String, dynamic>{'clear_ai_cache': false});
+
+      await service.clearNodeNovels(nodeId: 'node-a', clearAiCache: true);
+      final repeated = server.requests.where((r) => r.action == 'clear_all_novels').toList();
+      expect(repeated.length, 2);
+      expect(repeated.last.params, <String, dynamic>{'clear_ai_cache': true});
+    });
+
+    test('clearNodeNovels 对未配置节点直接抛错，不发请求', () async {
+      final service = await createService();
+      await expectLater(
+        service.clearNodeNovels(nodeId: 'node-missing', clearAiCache: true),
+        throwsA(isA<StateError>()),
+      );
+      expect(server.requestCount(path: _kCallPath), 0);
+    });
+
+    test('createNodeNovelAiTask 默认复用缓存，勾选后带 ignore_cache', () async {
+      final service = await createService();
+      mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) => FakeNodeReply.successData(<String, dynamic>{
+            'task': <String, dynamic>{
+              'id': 'task-1',
+              'status': 'running',
+              'total_books': 1,
+              'completed_books': 0,
+              'failed_books': 0,
+              'total_samples': 3,
+              'completed_samples': 0,
+              'current_title': '',
+              'model_label': 'model-a',
+              'items': <Map<String, dynamic>>[],
+            },
+          });
+
+      await service.createNodeNovelAiTask(
+        nodeId: 'node-a',
+        novelIds: const <String>['n1'],
+        model: const <String, dynamic>{'url': 'http://127.0.0.1:11434'},
+      );
+      expect(requestFor(server, 'create_novel_ai_task').params['ignore_cache'], isFalse);
+
+      await service.createNodeNovelAiTask(
+        nodeId: 'node-a',
+        novelIds: const <String>['n1'],
+        model: const <String, dynamic>{'url': 'http://127.0.0.1:11434'},
+        ignoreCache: true,
+      );
+      final requests = server.requests.where((r) => r.action == 'create_novel_ai_task').toList();
+      expect(requests.last.params['ignore_cache'], isTrue);
+      expect(requests.last.params['novel_ids'], <String>['n1']);
+    });
+  });
+
   // ── 兜底：不存在的节点 ───────────────────────────────────────────────────
 
   test('未配置的 nodeId 直接抛 StateError，不发请求', () async {

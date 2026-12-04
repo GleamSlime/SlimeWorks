@@ -12,7 +12,8 @@ void main() {
         'tag_name': 'v1.0.0+20261107.ae4a4a2',
         'name': 'SlimeWorks v1.0.0',
         'body': '### 提交记录\n- `ae4a4a2` ci: 代码生成',
-        'html_url': 'https://github.com/GleamSlime/SlimeWorks/releases/tag/v1.0.0%2B20261107.ae4a4a2',
+        'html_url':
+            'https://github.com/GleamSlime/SlimeWorks/releases/tag/v1.0.0%2B20261107.ae4a4a2',
         'assets': <dynamic>[
           <String, dynamic>{
             'name': 'app-release.apk',
@@ -21,12 +22,14 @@ void main() {
           },
           <String, dynamic>{
             'name': 'slime_works-1.0.0+155-macos.dmg',
-            'browser_download_url': 'https://github.com/x/slime_works-1.0.0%2B155-macos.dmg',
+            'browser_download_url':
+                'https://github.com/x/slime_works-1.0.0%2B155-macos.dmg',
             'digest': 'sha256:64e6fe0d',
           },
           <String, dynamic>{
             'name': '_1.0.0+155_windows_x64.exe',
-            'browser_download_url': 'https://github.com/x/_1.0.0%2B155_windows_x64.exe',
+            'browser_download_url':
+                'https://github.com/x/_1.0.0%2B155_windows_x64.exe',
             'digest': 'sha256:607f8b04',
           },
         ],
@@ -43,6 +46,73 @@ void main() {
       // Windows Inno 安装包直链同样解析出来（自动安装用）
       expect(info.windowsDownloadUrl, contains('windows_x64.exe'));
       expect(info.windowsSha256, '607f8b04');
+      // 平台资产存在性：该 Release 带 dmg + windows exe + apk，不带 ipa
+      expect(info.hasDmg, isTrue);
+      expect(info.hasWindowsInstaller, isTrue);
+      expect(info.hasIpa, isFalse);
+      expect(info.hasApk, isTrue);
+    });
+
+    test('同时带 ipa/apk 时标记 iOS/Android 包可用', () {
+      final info = AppUpdateService.parseRelease(<String, dynamic>{
+        'tag_name': 'v1.0.0+20261107.ae4a4a2',
+        'html_url': 'https://github.com/x/releases/tag/v1.0.0',
+        'assets': <dynamic>[
+          <String, dynamic>{
+            'name': 'slime_works-1.0.0+155-macos.dmg',
+            'browser_download_url': 'https://github.com/x/macos.dmg',
+          },
+          <String, dynamic>{
+            'name': 'default.ipa',
+            'browser_download_url': 'https://github.com/x/default.ipa',
+          },
+          <String, dynamic>{
+            'name': 'app-release.apk',
+            'browser_download_url': 'https://github.com/x/app-release.apk',
+          },
+        ],
+      });
+      expect(info!.hasIpa, isTrue);
+      expect(info.hasApk, isTrue);
+      expect(
+        AppUpdateService.hasPackageForUpdate(info, UpdatePlatform.ios),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.hasPackageForUpdate(info, UpdatePlatform.android),
+        isTrue,
+      );
+    });
+
+    test('缺当前平台安装包时不算可更新（幽灵更新）', () {
+      // 模拟一次「只发布了 tag、iOS 打包失败」的 Release：有 DMG 无 ipa
+      final onlyMac = AppUpdateService.parseRelease(<String, dynamic>{
+        'tag_name': 'v1.0.0+20261107.ae4a4a2',
+        'html_url': 'https://github.com/x/releases/tag/v1.0.0',
+        'assets': <dynamic>[
+          <String, dynamic>{
+            'name': 'slime_works-1.0.0+155-macos.dmg',
+            'browser_download_url': 'https://github.com/x/macos.dmg',
+          },
+        ],
+      })!;
+      expect(onlyMac.hasIpa, isFalse);
+      expect(
+        AppUpdateService.hasPackageForUpdate(onlyMac, UpdatePlatform.ios),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.hasPackageForUpdate(onlyMac, UpdatePlatform.windows),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.hasPackageForUpdate(onlyMac, UpdatePlatform.android),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.hasPackageForUpdate(onlyMac, UpdatePlatform.macos),
+        isTrue,
+      );
     });
 
     test('无 digest / 无 DMG：sha256 为空，downloadUrl 回退 Release 页面', () {
@@ -56,6 +126,45 @@ void main() {
       expect(info.sha256, isNull);
       expect(info.windowsDownloadUrl, isNull);
       expect(info.downloadUrl, info.releaseUrl);
+    });
+
+    test('只有 Windows 安装包时也能解析数字构建号', () {
+      final info = AppUpdateService.parseRelease(<String, dynamic>{
+        'tag_name': 'v1.0.0+20261204.666f16d',
+        'html_url': 'https://github.com/x/releases/tag/v1.0.0',
+        'assets': <dynamic>[
+          <String, dynamic>{
+            'name': '_1.0.0+277_windows_x64.exe',
+            'browser_download_url': 'https://github.com/x/windows.exe',
+          },
+        ],
+      })!;
+      expect(info.hasWindowsInstaller, isTrue);
+      expect(info.remoteBuildCode, 277);
+    });
+
+    test('数字构建号相等或回退时不允许覆盖安装', () {
+      expect(
+        AppUpdateService.isRemoteBuildNewer(
+          remoteBuildCode: 277,
+          currentBuildCode: 277,
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isRemoteBuildNewer(
+          remoteBuildCode: 276,
+          currentBuildCode: 277,
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isRemoteBuildNewer(
+          remoteBuildCode: 278,
+          currentBuildCode: 277,
+        ),
+        isTrue,
+      );
     });
 
     test('缺 tag：解析失败返回 null', () {
@@ -96,12 +205,21 @@ void main() {
   group('WindowsUpdateInstaller.buildInstallerScript', () {
     test('脚本包含等待→静默安装→重启骨架与注入值', () {
       final script = WindowsUpdateInstaller.buildInstallerScript(
-        setupPath: r"C:\Users\me\AppData\Local\Temp\SlimeWorksUpdate\update_setup.exe",
+        setupPath:
+            r"C:\Users\me\AppData\Local\Temp\SlimeWorksUpdate\update_setup.exe",
         currentExe: r"C:\Users\me\AppData\Local\Programs\SlimeWorks\史莱姆工坊.exe",
         mainPid: 4321,
       );
-      expect(script, contains(r"'C:\Users\me\AppData\Local\Temp\SlimeWorksUpdate\update_setup.exe'"));
-      expect(script, contains(r"'C:\Users\me\AppData\Local\Programs\SlimeWorks\史莱姆工坊.exe'"));
+      expect(
+        script,
+        contains(
+          r"'C:\Users\me\AppData\Local\Temp\SlimeWorksUpdate\update_setup.exe'",
+        ),
+      );
+      expect(
+        script,
+        contains(r"'C:\Users\me\AppData\Local\Programs\SlimeWorks\史莱姆工坊.exe'"),
+      );
       expect(script, contains(r'$Pid_ = 4321'));
       // 关键流程步骤：等主进程退出 → 静默参数 → 拉起 → 清理自身
       expect(script, contains('Get-Process -Id \$Pid_'));
@@ -109,6 +227,83 @@ void main() {
       expect(script, contains('Stop-Process'));
       expect(script, contains('Start-Process'));
       expect(script, contains('Remove-Item'));
+    });
+
+    test('就地安装：/DIR 锁定当前安装目录，并显式关闭占用文件的进程', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r"C:\Temp\SlimeWorksUpdate\update_setup.exe",
+        currentExe:
+            r"C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe",
+        mainPid: 4321,
+      );
+      // 安装目录必须由当前 exe 推导，而不是依赖 Inno 的默认目录：
+      // 装到别的目录会出现「重启后跑的还是旧 exe」
+      expect(script, contains(r'$InstallDir = Split-Path -Parent $Exe'));
+      expect(script, contains(r'/DIR=`"$InstallDir`"'));
+      // 静默模式下必须显式开启关停占用文件的进程，否则 0 退出码也可能是没替换
+      expect(script, contains('/CLOSEAPPLICATIONS'));
+      expect(script, contains('/FORCECLOSEAPPLICATIONS'));
+      // 重启只由本脚本负责，避免 Inno 再拉起一份重复实例
+      expect(script, contains('/NORESTARTAPPLICATIONS'));
+      // 保留 Inno 安装日志，失败后能回查是哪一步被跳过
+      expect(script, contains('/LOG='));
+    });
+
+    test('安装后校验构建号前进，未生效时重启旧版本而不是留下空窗', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe:
+            r'C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+      );
+      expect(script, contains(r'function Get-ExeBuild'));
+      expect(script, contains(r'$OldBuild = Get-ExeBuild $Exe'));
+      expect(script, contains(r'$NewBuild = Get-ExeBuild $Exe'));
+      // 构建号没有前进 = 安装未生效，必须拉起旧版本并记失败
+      expect(script, contains(r'$NewBuild -le $OldBuild'));
+      expect(script, contains('安装未生效'));
+      // 安装器返回非 0 时同样要恢复旧版本，避免应用直接消失
+      expect(script, contains('安装失败，保持原版本'));
+    });
+
+    test('按期望构建号和 ProductVersion 判断安装是否真正生效', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe:
+            r'C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+        expectedBuildCode: 277,
+        expectedBuildNumber: '20261204.666f16d',
+      );
+      expect(script, contains(r'$ExpectedBuild = 277'));
+      expect(script, contains('ProductVersion'));
+      expect(script, contains(r'$NewBuild -lt $ExpectedBuild'));
+      // exe 换了但 Flutter 产物仍旧时，关于页仍会显示旧构建号
+      expect(script, contains(r'$ExpectedBuildNumber'));
+      expect(script, contains(r'data\app.so'));
+      expect(script, contains('Test-AppSnapshot'));
+      // 安装失败要留下可读的结果文件，并明确提示，而不是静默拉起旧版
+      expect(script, contains('result.json'));
+      expect(script, contains(r'success = $Success'));
+      expect(script, contains(r'Write-Result $false $Reason'));
+      expect(script, contains('MessageBox'));
+    });
+
+    test('受限目录只提权一次，取消 UAC 时恢复旧版本', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe: r'C:\Program Files\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+        expectedBuildCode: 277,
+      );
+      expect(script, contains('Clear-ReadOnlyAttributes'));
+      expect(script, contains('Test-InstallDirWritable'));
+      expect(script, contains(r"Open($Exe, 'Open', 'ReadWrite', 'None')"));
+      expect(script, contains('Verify-SetupHash'));
+      expect(script, contains('-Verb RunAs'));
+      expect(script, contains(r'/DIR=`"$InstallDir`"'));
+      // 提权安装已经完成，不能再以普通权限跑第二遍
+      expect(script, contains(r'(-not $usedElevation)'));
     });
 
     test('路径含单引号时按 PowerShell 规则转义，不破坏脚本', () {

@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_item_tag_dialog.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
@@ -295,7 +296,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
     // 镂空卡的封面按真实宽高比走，下面那块实色文字区是定高：卡片总高 = 图高 + 文字区
     final tileHeight =
         (colWidth / ar).clamp(60.0, colWidth * 2.5) +
-        MediaCutoutGeometry.contentExtent(withFoot: false);
+        MediaCutoutGeometry.contentExtent(withFoot: false, titleLines: 2);
 
     // 仅对本地非视频且没有已知尺寸的 items 才异步解码真实宽高比（兜底）。
     // 音频封面由 _audioCoverPath 异步返回，不从 source(原始音频文件)解码宽高比。
@@ -319,8 +320,16 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
         width: widget.viewModel.mediaPrefs.effectiveRemoteCoverWidth,
       ),
       fixedHeight: tileHeight,
+      tags: widget.viewModel.itemTagsOf(item),
+      onEditTags: () => showMediaItemTagDialog(
+        context: context,
+        viewModel: widget.viewModel,
+        item: item,
+      ),
+      resumeSource: (fullSource?.isNotEmpty ?? false) ? fullSource : null,
       showOverlay: widget.viewModel.showMediaOverlay.value,
-      isLost: widget.isRemote ? false : widget.viewModel.checkItemLost(item),
+      // 远程条目由节点批量确认存在性，结论同样走 checkItemLost 的缓存
+      isLost: widget.viewModel.checkItemLost(item),
       coverLoading: widget.viewModel.isItemCoverGenerating(
         item,
         collectionId: widget.collectionId,

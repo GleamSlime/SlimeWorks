@@ -148,12 +148,19 @@ pub fn initialize_db() -> Result<(), String> {
             sw_info!("[music_db] 数据库初始化成功，绑定表...");
             // 将所有表绑定到 music_player.db，避免历史上多模块共享全局单例
             // 时因初始化顺序不同导致数据写入错误文件的问题
+            let mut bind_failed: Option<String> = None;
             for table in music_table_names() {
                 if let Err(e) = db_module::db_bind_table(table.clone(), path.clone()) {
                     sw_warn!("[music_db] 绑定表 {} 失败: {}", table, e);
+                    bind_failed = Some(format!("{}: {}", table, e));
                 } else {
                     sw_info!("[music_db] 绑定表 {} 成功", table);
                 }
+            }
+            // 绑定失败必须返回错误且不写初始化标记：否则后续所有读写都会
+            // 静默落到错误/未绑定的表上，调用方却以为初始化成功。
+            if let Some(err) = bind_failed {
+                return Err(format!("初始化音乐数据库失败，绑定表失败: {err}"));
             }
             migrate_scattered_music_data(&path);
             // 仅在成功时写入标记；失败不缓存，下次调用可重试
@@ -190,6 +197,7 @@ fn migrate_scattered_music_data(music_db_path: &str) {
     let candidates = [base.join("media.db"), base.join("db.redb")];
     let tables = music_table_names();
 
+    let mut failed = false;
     for candidate in &candidates {
         let src = candidate.to_string_lossy().into_owned();
         if src == music_db_path || !candidate.exists() {
@@ -204,14 +212,20 @@ fn migrate_scattered_music_data(music_db_path: &str) {
         ) {
             Ok(n) if n > 0 => sw_info!("[music_db] 从 {} 合并散落记录 {} 条", src, n),
             Ok(_) => {}
-            Err(e) => sw_warn!("[music_db] 合并 {} 失败: {}", src, e),
+            Err(e) => {
+                // 失败不写完成标记，下次启动继续尝试，避免数据永久漏迁。
+                failed = true;
+                sw_warn!("[music_db] 合并 {} 失败: {}", src, e);
+            }
         }
     }
-    let _ = db_module::db_set(
-        meta_table(),
-        "scatter_merged_v1".to_string(),
-        "1".to_string(),
-    );
+    if !failed {
+        let _ = db_module::db_set(
+            meta_table(),
+            "scatter_merged_v1".to_string(),
+            "1".to_string(),
+        );
+    }
 }
 
 // ── 播放列表 CRUD ─────────────────────────────────────────────────────────────
@@ -316,7 +330,9 @@ pub fn delete_playlist(playlist_id: String) -> Result<bool, String> {
     // 同时删除列表内的音乐条目
     let items = get_playlist_items(playlist_id.clone())?;
     for item in items {
-        let _ = db_module::db_delete(item_table(), item.id);
+        // 子条目删除失败必须中止：不能把「列表删了、歌还在」当成成功。
+        db_module::db_delete(item_table(), item.id.clone())
+            .map_err(|e| format!("删除列表内音乐条目失败({}): {}", item.id, e))?;
     }
     // 清空音乐缓存
     {
@@ -324,7 +340,11 @@ pub fn delete_playlist(playlist_id: String) -> Result<bool, String> {
         *guard = None;
     }
 
-    db_module::db_delete(playlist_table(), playlist_id.clone()).map_err(|e| e.to_string())?;
+    let deleted = db_module::db_delete(playlist_table(), playlist_id.clone())
+        .map_err(|e| e.to_string())?;
+    if !deleted {
+        return Err(format!("播放列表不存在: {}", playlist_id));
+    }
 
     let mut guard = playlists_cache().lock().unwrap();
     guard.retain(|p| p.id != playlist_id);
@@ -559,11 +579,14 @@ pub fn delete_music_item(item_id: String) -> Result<bool, String> {
     ensure_db();
     // 先取出所属列表：条目行删掉之后就只能整表扫才能知道它属于谁了
     let owner = read_item_playlist_id(&item_id)?;
-    let deleted = db_module::db_delete(item_table(), item_id).map_err(|e| e.to_string())?;
-    if deleted {
-        if let Some(playlist_id) = owner {
-            playlist_remove_meta(&playlist_id, 1)?;
-        }
+    let deleted = db_module::db_delete(item_table(), item_id.clone())
+        .map_err(|e| e.to_string())?;
+    if !deleted {
+        // 删除 0 行就是「条目不存在」，不能回成功让调用方以为删掉了。
+        return Err(format!("音乐条目不存在: {}", item_id));
+    }
+    if let Some(playlist_id) = owner {
+        playlist_remove_meta(&playlist_id, 1)?;
     }
 
     // 清空缓存
@@ -579,7 +602,9 @@ pub fn clear_playlist_items(playlist_id: String) -> Result<u32, String> {
     let items = get_playlist_items(playlist_id.clone())?;
     let count = items.len() as u32;
     for item in items {
-        let _ = db_module::db_delete(item_table(), item.id);
+        // 与删除播放列表同理：任何一条删失败都不能继续报「已清空」。
+        db_module::db_delete(item_table(), item.id.clone())
+            .map_err(|e| format!("清空列表时删除条目失败({}): {}", item.id, e))?;
     }
     playlist_reset_meta(&playlist_id)?;
 
@@ -2736,8 +2761,9 @@ mod tests {
         delete_music_item(single.id.clone()).unwrap();
         check("删除一条后");
 
-        // 删不存在的条目：计数不得被减下去
-        delete_music_item(format!("no-such-{tag}")).unwrap();
+        // 删不存在的条目：必须报错（与节点「幽灵 id 写操作不得假成功」一致），
+        // 且计数不得被减下去。
+        assert!(delete_music_item(format!("no-such-{tag}")).is_err());
         check("删除不存在条目后");
 
         let ids: Vec<String> = get_playlist_items(pl.id.clone())

@@ -60,6 +60,14 @@ Map<String, bool> _checkCoverFilesExist(Set<String> paths) {
   return map;
 }
 
+/// 文件夹封面候选缓存条目：只保留前 N 个候选；`complete` 表示整棵子树已扫完。
+class _FolderCoverCandidates {
+  const _FolderCoverCandidates(this.paths, {required this.complete});
+
+  final List<String> paths;
+  final bool complete;
+}
+
 /// 书库 ViewModel
 class NovelLibraryViewModel extends BaseViewModel {
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
@@ -88,6 +96,9 @@ class NovelLibraryViewModel extends BaseViewModel {
   final RxString remoteErrorMessage = ''.obs;
   final isScanning = false.obs;
   final isDetecting = false.obs;
+
+  /// AI 任务被用户暂停：仍占用横幅展示与完成进度，等待「继续」。
+  final isAiTaskPaused = false.obs;
   final detectionCompleted = 0.obs;
   final detectionTotal = 0.obs;
   final detectionFailed = 0.obs;
@@ -210,12 +221,17 @@ class NovelLibraryViewModel extends BaseViewModel {
     return covers;
   }
 
-  /// 文件夹书量（含全部子孙夹）——O(1) 读派生缓存
+  /// 文件夹书量（含全部子孙夹）——无筛选时 O(1) 读派生缓存
   ///
   /// 只放子夹的父夹此前恒显示「0 本」，看不出下面有书；封面预览同口径。
   /// 进入文件夹后的列表仍只显示直属书籍 + 子夹，不跟着合并。
+  /// ★ 标签筛选生效时只统计命中标签的书籍，卡片数字与列表口径保持一致。
   int getFolderNovelCount(String folderId) {
     _ensureFolderBooksCache();
+    final filterTags = _activeFilterTags;
+    if (filterTags.isNotEmpty) {
+      return _filteredFolderBooks(folderId, filterTags).length;
+    }
     var count = 0;
     for (final id in _folderScopeIds(folderId)) {
       count += _folderBooksCache[id]?.length ?? 0;
@@ -223,20 +239,105 @@ class NovelLibraryViewModel extends BaseViewModel {
     return count;
   }
 
+  /// 当前标签筛选集合（空集表示不筛选）
+  Set<String> get _activeFilterTags => selectedFilterTags.toSet();
+
+  bool _bookMatchesFilterTags(NovelMetadata book, Set<String> filterTags) =>
+      filterTags.isEmpty || book.tags.any(filterTags.contains);
+
+  /// 标签筛选缓存键：folderId + 排序后的标签集合
+  String _filterCacheKey(String folderId, Set<String> filterTags) {
+    final tags = filterTags.toList()..sort();
+    return '$folderId\u0001${tags.join('\u0001')}';
+  }
+
+  /// 文件夹子树内命中当前标签筛选的书籍。
+  ///
+  /// 文件夹卡片（计数/封面）与根层文件夹可见性共用这一口径：
+  /// 夹里有命中书籍就保留，否则整张卡隐藏；筛选只剔除不匹配的书。
+  List<NovelMetadata> _filteredFolderBooks(
+    String folderId,
+    Set<String> filterTags,
+  ) {
+    _ensureFolderBooksCache();
+    final key = _filterCacheKey(folderId, filterTags);
+    final cached = _filteredFolderBooksCache[key];
+    if (cached != null) return cached;
+    final result = <NovelMetadata>[];
+    for (final id in _folderScopeIds(folderId)) {
+      for (final book in _folderBooksCache[id] ?? const <NovelMetadata>[]) {
+        if (_bookMatchesFilterTags(book, filterTags)) result.add(book);
+      }
+    }
+    _filteredFolderBooksCache[key] = result;
+    return result;
+  }
+
+  bool _folderHasFilteredBooks(String folderId, Set<String> filterTags) =>
+      _filteredFolderBooks(folderId, filterTags).isNotEmpty;
+
+  /// 卡片最多需要的封面候选数（6 格 × 3 倍冗余，用于跳过丢失封面）
+  static const int _folderCoverCandidateLimit = 18;
+
   /// 文件夹封面候选（未做存在性过滤）：来自派生缓存的书籍列表，
   /// 保留书籍顺序、跳过空封面字段；data URI 与 http(s) URL 不做本地存在性检查。
-  List<String> _folderCoverCandidates(String folderId, {int limit = 18}) {
+  ///
+  /// 按夹缓存前 [limit] 个候选，重复 build（悬停/父级重建/epoch 刷新）
+  /// 不再重新扫描整棵子树。标签筛选生效时缓存键带上标签，只取命中书籍的封面。
+  List<String> _folderCoverCandidates(
+    String folderId, {
+    int limit = _folderCoverCandidateLimit,
+  }) {
     _ensureFolderBooksCache();
+    final need = limit > 0 ? limit : _folderCoverCandidateLimit;
+    final filterTags = _activeFilterTags;
+    final cacheKey = filterTags.isEmpty
+        ? folderId
+        : _filterCacheKey(folderId, filterTags);
+    var entry = _folderCoverCandidatesCache[cacheKey];
+    if (entry == null || (!entry.complete && entry.paths.length < need)) {
+      entry = filterTags.isEmpty
+          ? _collectFolderCoverCandidates(folderId, need)
+          : _collectFilteredCoverCandidates(folderId, filterTags, need);
+      _folderCoverCandidatesCache[cacheKey] = entry;
+    }
+    final paths = entry.paths;
+    return paths.length <= need ? paths : paths.sublist(0, need);
+  }
+
+  /// 标签筛选下的封面候选：只从命中筛选的书籍里取
+  _FolderCoverCandidates _collectFilteredCoverCandidates(
+    String folderId,
+    Set<String> filterTags,
+    int need,
+  ) {
+    final result = <String>[];
+    for (final book in _filteredFolderBooks(folderId, filterTags)) {
+      final p = book.coverPath;
+      if (p == null || p.isEmpty) continue;
+      result.add(p);
+      if (result.length >= need) break;
+    }
+    // 命中书籍列表已整体物化，前缀取完即可视为完整
+    return _FolderCoverCandidates(result, complete: true);
+  }
+
+  _FolderCoverCandidates _collectFolderCoverCandidates(
+    String folderId,
+    int need,
+  ) {
     final result = <String>[];
     for (final id in _folderScopeIds(folderId)) {
       for (final book in _folderBooksCache[id] ?? const <NovelMetadata>[]) {
         final p = book.coverPath;
-        if (p != null && p.isNotEmpty) result.add(p);
-        // 卡片最多 6 格，按上限截断，避免大子树每轮 build 全量扫一遍；limit<=0 表示不截断
-        if (limit > 0 && result.length >= limit) return result;
+        if (p == null || p.isEmpty) continue;
+        result.add(p);
+        if (result.length >= need) {
+          return _FolderCoverCandidates(result, complete: false);
+        }
       }
     }
-    return result;
+    return _FolderCoverCandidates(result, complete: true);
   }
 
   int? getNovelChapterCount(String novelId) {
@@ -317,6 +418,20 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 否则「夹里全是夹」的父夹恒显示 0 本。
   Map<String, List<String>> _folderSubtreeCache = const {};
 
+  /// folderId → 前 N 个封面候选。大子树每张卡 build 都重新扫一遍子孙夹是
+  /// O(夹数×书数) 的主要来源；这里只缓存卡片真正需要的最小前缀，
+  /// 随分组索引重建时一起清空。
+  final Map<String, _FolderCoverCandidates> _folderCoverCandidatesCache = {};
+
+  /// 标签筛选下的 folderId → 命中书籍列表（键含标签集合，见 [_filterCacheKey]）。
+  /// 只在 selectedFilterTags 非空时使用，随分组索引重建一起清空。
+  final Map<String, List<NovelMetadata>> _filteredFolderBooksCache = {};
+
+  /// 远程虚拟目录树缓存（节点目录表 + 书籍反推合并结果）。
+  /// filteredItems 每次 build 都会调它，几百个目录 + 数万本书反推时
+  /// 每帧都要全量扫描并重排序，是展开几个目录后卡顿的另一处来源。
+  List<NovelFolder>? _remoteVirtualFoldersCache;
+
   /// 卡片统计口径的文件夹范围：不在目录表里的 ID（旧节点没给父子关系、
   /// 或刚建还没入库）退化为只看自己，保持原有的直属语义
   List<String> _folderScopeIds(String folderId) =>
@@ -332,7 +447,9 @@ class NovelLibraryViewModel extends BaseViewModel {
     ]) {
       known.add(folder.id);
       final parentId = folder.parentId;
-      if (parentId == null || parentId.isEmpty || parentId == folder.id) continue;
+      if (parentId == null || parentId.isEmpty || parentId == folder.id) {
+        continue;
+      }
       (children[parentId] ??= <String>[]).add(folder.id);
     }
     final result = <String, List<String>>{};
@@ -360,11 +477,29 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 数据源变更时挂失效标记（ever worker 回调，不主动 rebuild UI）。
   void _invalidateFolderDerivedCache() {
     _folderBooksCacheDirty = true;
+    // 虚拟目录树由同一批数据源推导，必须一并失效
+    _remoteVirtualFoldersCache = null;
+  }
+
+  /// 缓存命中时补读一次输入 Rx。
+  ///
+  /// Obx 每次重建都会清空旧依赖再重新收集；若命中路径完全不读 Rx，
+  /// 之后数据变更就再也没人通知列表重建（新建书/夹后界面不刷新）。
+  void _touchFolderCacheDependencies() {
+    novels.length;
+    remoteNovels.length;
+    remoteNovelNodeId.length;
+    folders.length;
+    remoteFolderRows.length;
+    remoteFolderDisplayNames.length;
   }
 
   /// 一次性重建 folderId → 书籍分组索引。
   void _ensureFolderBooksCache() {
-    if (!_folderBooksCacheDirty) return;
+    if (!_folderBooksCacheDirty) {
+      _touchFolderCacheDependencies();
+      return;
+    }
     final map = <String, List<NovelMetadata>>{};
     for (final n in novels) {
       final fid = n.folderId;
@@ -380,6 +515,8 @@ class NovelLibraryViewModel extends BaseViewModel {
       (map[syntheticId] ??= <NovelMetadata>[]).add(n);
     }
     _folderBooksCache = map;
+    _folderCoverCandidatesCache.clear();
+    _filteredFolderBooksCache.clear();
     _rebuildFolderSubtrees();
     _folderBooksCacheDirty = false;
   }
@@ -415,7 +552,8 @@ class NovelLibraryViewModel extends BaseViewModel {
     if (isRemoteNovel(meta.id)) return false;
     final p = meta.coverPath;
     if (p == null || p.isEmpty) return false;
-    _scheduleCoverExistenceCheck();
+    // 只读后台批量检查结果：每张卡 build 都重新调度一轮全量 stat 会
+    // 把 O(书数) 的收集放大成 O(卡数×书数)，检查已由数据变更钩子统一触发。
     return _isCoverConfirmedMissing(p);
   }
 
@@ -423,11 +561,18 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 无封面候选不算丢失；远程虚拟夹不检查本地盘）。
   bool isFolderCoverLost(String folderId) {
     if (isRemoteFolderId(folderId)) return false;
-    // 判定"全部候选封面都丢了"必须看完整候选，不能被卡片预览的截断上限误导
-    final candidates = _folderCoverCandidates(folderId, limit: 0);
-    if (candidates.isEmpty) return false;
-    _scheduleCoverExistenceCheck();
-    return candidates.every(_isCoverConfirmedMissing);
+    _ensureFolderBooksCache();
+    var hasCandidate = false;
+    for (final id in _folderScopeIds(folderId)) {
+      for (final book in _folderBooksCache[id] ?? const <NovelMetadata>[]) {
+        final p = book.coverPath;
+        if (p == null || p.isEmpty) continue;
+        hasCandidate = true;
+        // 只要有一张未证实丢失就不是丢失：早退，不再物化完整候选列表
+        if (!_isCoverConfirmedMissing(p)) return false;
+      }
+    }
+    return hasCandidate;
   }
 
   /// 数据变更后安排一轮后台存在性检查（幂等：在途则并入下一轮）。
@@ -515,6 +660,12 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// `list_novel_folders` 就按它建卡，书籍反推仅作为旧节点兜底。
   /// 两者按合成 id 合并，节点列表优先（它有真实 order / created_at）。
   List<NovelFolder> _buildRemoteVirtualFolders() {
+    final cached = _remoteVirtualFoldersCache;
+    if (cached != null) {
+      // 命中时补读输入 Rx，保证 Obx 仍能收到后续数据变更
+      _touchFolderCacheDependencies();
+      return cached;
+    }
     final map = <String, NovelFolder>{};
 
     // 1. 节点侧文件夹列表（新节点）：保留顺序与父级，供子夹展开使用
@@ -563,7 +714,7 @@ class NovelLibraryViewModel extends BaseViewModel {
 
     final list = map.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    _logger.log('[RemoteDebug] 构建远程目录卡片数: ${list.length}', name: '书库');
+    _remoteVirtualFoldersCache = list;
     return list;
   }
 
@@ -625,11 +776,14 @@ class NovelLibraryViewModel extends BaseViewModel {
       }
       _sortBooks(folderBooks);
       // 远程夹里的子夹也要能进（节点支持父子层级；本地夹走 folders 表那一套）
-      final childFolders = filterTags.isEmpty
-          ? _buildRemoteVirtualFolders()
-                .where((f) => f.parentId == fid)
-                .toList()
-          : <NovelFolder>[];
+      // 标签筛选只剔除不匹配的书，子树里还有命中书籍的子夹继续展示
+      final childFolders = _buildRemoteVirtualFolders()
+          .where((f) => f.parentId == fid)
+          .where(
+            (f) =>
+                filterTags.isEmpty || _folderHasFilteredBooks(f.id, filterTags),
+          )
+          .toList();
       return [
         ...childFolders.map<LibraryItem>((f) => LibraryFolderItem(f)),
         ...folderBooks.map<LibraryItem>((n) => LibraryBookItem(n)),
@@ -662,10 +816,18 @@ class NovelLibraryViewModel extends BaseViewModel {
     _sortBooks(rootBooks);
 
     return [
-      if (filterTags.isEmpty)
-        ...sortedFolders.map<LibraryItem>((f) => LibraryFolderItem(f)),
-      if (filterTags.isEmpty)
-        ...remoteFolders.map<LibraryItem>((f) => LibraryFolderItem(f)),
+      ...sortedFolders
+          .where(
+            (f) =>
+                filterTags.isEmpty || _folderHasFilteredBooks(f.id, filterTags),
+          )
+          .map<LibraryItem>((f) => LibraryFolderItem(f)),
+      ...remoteFolders
+          .where(
+            (f) =>
+                filterTags.isEmpty || _folderHasFilteredBooks(f.id, filterTags),
+          )
+          .map<LibraryItem>((f) => LibraryFolderItem(f)),
       ...rootBooks.map<LibraryItem>((n) => LibraryBookItem(n)),
     ];
   }
@@ -674,6 +836,40 @@ class NovelLibraryViewModel extends BaseViewModel {
       .whereType<LibraryBookItem>()
       .map((item) => item.metadata)
       .toList(growable: false);
+
+  /// 按书名搜索（不写入任何 Rx 搜索状态）。
+  ///
+  /// 独立搜索页用它实时出结果，避免把 [searchQuery] 写进主列表的过滤条件——
+  /// 搜索页盖在列表上时，下层网格不应跟着每次键入重建。
+  List<NovelMetadata> searchNovelsByTitle(String value) {
+    final query = value.trim().toLowerCase();
+    if (query.isEmpty) return const <NovelMetadata>[];
+    final merged = <NovelMetadata>[...novels, ...remoteNovels];
+    return merged.where((n) => n.title.toLowerCase().contains(query)).toList()
+      ..sort((a, b) {
+        final at = a.title.toLowerCase();
+        final bt = b.title.toLowerCase();
+        int rank(String title) {
+          if (title == query) return 0;
+          if (title.startsWith(query)) return 1;
+          return 2;
+        }
+
+        final byRank = rank(at).compareTo(rank(bt));
+        return byRank != 0 ? byRank : at.compareTo(bt);
+      });
+  }
+
+  /// 把关键词写入搜索历史（搜索页提交/打开结果时调用）。
+  void recordLibrarySearchHistory(String value) {
+    final query = value.trim();
+    if (query.isEmpty) return;
+    librarySearchHistory.remove(query);
+    librarySearchHistory.insert(0, query);
+    if (librarySearchHistory.length > 20) {
+      librarySearchHistory.removeRange(20, librarySearchHistory.length);
+    }
+  }
 
   int get selectedLibrarySearchIndex {
     final id = selectedLibrarySearchId.value;
@@ -710,11 +906,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     selectedLibrarySearchId.value = id;
     final query = searchQuery.value.trim();
     if (query.isNotEmpty) {
-      librarySearchHistory.remove(query);
-      librarySearchHistory.insert(0, query);
-      if (librarySearchHistory.length > 20) {
-        librarySearchHistory.removeRange(20, librarySearchHistory.length);
-      }
+      recordLibrarySearchHistory(query);
     }
   }
 
@@ -861,9 +1053,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     final recent = <NovelMetadata>[
       ...novels.where((n) => n.lastReadAt != null),
       ...remoteNovels.where((n) => n.lastReadAt != null),
-    ]..sort(
-      (a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()),
-    );
+    ]..sort((a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()));
     if (recent.length <= readingHistoryLimit) return recent;
     return recent.sublist(0, readingHistoryLimit);
   }
@@ -894,6 +1084,11 @@ class NovelLibraryViewModel extends BaseViewModel {
     ever<List<NovelFolder>>(folders, (_) => _invalidateFolderDerivedCache());
     ever<Map<String, Map<String, dynamic>>>(
       remoteFolderRows,
+      (_) => _invalidateFolderDerivedCache(),
+    );
+    // 节点侧文件夹名参与虚拟目录树构建，改名后也必须让缓存失效
+    ever<Map<String, String>>(
+      remoteFolderDisplayNames,
       (_) => _invalidateFolderDerivedCache(),
     );
     // 本地书列表变更时安排一轮后台封面存在性检查（existsSync 不进 build）

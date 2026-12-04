@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -9,14 +10,19 @@ import '../utils/system_proxy.dart';
 /// Windows 全自动更新安装器（与 MacosUpdateInstaller 同构，语义对齐）。
 ///
 /// 流程：下载 Inno Setup 安装器 exe → GitHub API digest 的 sha256 校验 →
-/// 生成脱离会话的 PowerShell 脚本：等主进程退出 → 以静默参数运行安装器
-/// （`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`，配合 ISS 的
-/// PrivilegesRequired=lowest，装到 %LOCALAPPDATA%\Programs，全程无 UAC）→
-/// 拉起新进程后自删。
+/// 生成脱离会话的 PowerShell 脚本：等主进程退出 → 清掉仍占用安装目录的进程 →
+/// 以静默参数把新版本**就地装进当前 exe 所在目录**（`/DIR`）→ 校验 exe 构建号
+/// 确实前进后再重启，失败则拉起旧版本并保留安装日志。
 ///
-/// 为什么不像 macOS 那样等安装进程再自删临时文件：Inno 在自身进程内删除/
-/// 替换运行中 exe 有 pending-rename 复杂度，交给安装器自己处理；
-/// 我们只负责校验和"退出→启动安装"的接力。
+/// 两个必须显式处理的坑（否则就是"进度 100% → 重启 → 还是老版本"）：
+/// 1. 静默安装默认按 `DefaultDirName`（`%LOCALAPPDATA%\Programs\SlimeWorks`）落盘，
+///    与"当前正在运行的那份安装"不一定是同一目录（历史版本/自定义目录/提权启动
+///    都会让它变成 Program Files）。装到别处再重启 `Platform.resolvedExecutable`
+///    当然跑的还是旧 exe，所以这里用 `/DIR=<当前目录>` 锁定就地更新。
+/// 2. 静默模式下 Inno 关闭占用文件的行为不完全等同于交互模式，被其它实例或子
+///    进程占用的 exe 会被跳过替换，但安装器仍然返回 0。这里显式传
+///    `/CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS`，并结束安装目录里的残留进程；
+///    安装后再用文件版本的构建号做一次结果校验，没前进就按失败处理。
 class WindowsUpdateInstaller {
   WindowsUpdateInstaller({required this.logger});
 
@@ -25,11 +31,13 @@ class WindowsUpdateInstaller {
   static const _workDirName = 'SlimeWorksUpdate';
 
   Dio get _dio {
-    final dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(minutes: 30),
-      followRedirects: true,
-    ));
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 30),
+        followRedirects: true,
+      ),
+    );
     // GitHub 直链在部分网络环境不可达：自适应探测系统代理
     // （env 变量 → Windows 注册表 Internet Settings），无代理则直连
     final proxy = SystemProxy.applyToDio(dio);
@@ -92,29 +100,44 @@ class WindowsUpdateInstaller {
     return target.path;
   }
 
-  /// 生成并脱离会话执行"等待→静默安装→重启"脚本，随后主进程应尽快 exit(0)。
+  /// 生成并脱离会话执行"等待→静默就地安装→校验→重启"脚本，随后主进程应尽快 exit(0)。
   Future<void> installAndRelaunch(
     String setupPath, {
     required String currentExe,
     required int mainPid,
+    int? expectedBuildCode,
+    String? expectedBuildNumber,
+    String? expectedSha256,
   }) async {
     final scriptFile = File('${_workDir.path}\\sw_update_install.ps1');
-    scriptFile.writeAsStringSync(
-      buildInstallerScript(
-        setupPath: setupPath,
-        currentExe: currentExe,
-        mainPid: mainPid,
+    // Windows PowerShell 5.1 读取无 BOM 的 .ps1 时按系统 ANSI 解码：
+    // 脚本里的中文会被当成乱码，极端情况下还会吞掉相邻的引号导致解析失败。
+    // 统一写成带 UTF-8 BOM 的文件，脚本内容与日志就都不会被编码坑到。
+    scriptFile.writeAsBytesSync(<int>[
+      0xEF,
+      0xBB,
+      0xBF,
+      ...utf8.encode(
+        buildInstallerScript(
+          setupPath: setupPath,
+          currentExe: currentExe,
+          mainPid: mainPid,
+          expectedBuildCode: expectedBuildCode,
+          expectedBuildNumber: expectedBuildNumber,
+          expectedSha256: expectedSha256,
+        ),
       ),
-    );
+    ]);
     final proc = await Process.start(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-ExecutionPolicy', 'Bypass',
-        '-File', scriptFile.path,
-      ],
-      mode: ProcessStartMode.detached,
-    );
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          scriptFile.path,
+        ],
+        mode: ProcessStartMode.detached);
     logger.info('[Windows 更新] 安装接力脚本已脱离会话启动 (pid=${proc.pid})，主进程即将退出');
     // 给脚本足够时间拉起并进入等待循环，再主动退出：
     // Inno 无法替换正在运行的 exe，必须由脚本观察到主进程消失后才开装
@@ -130,10 +153,16 @@ class WindowsUpdateInstaller {
     required String setupPath,
     required String currentExe,
     required int mainPid,
+    int? expectedBuildCode,
+    String? expectedBuildNumber,
+    String? expectedSha256,
   }) {
     String q(String s) => "'${s.replaceAll("'", "''")}'";
     final setup = q(setupPath);
     final exe = q(currentExe);
+    final expectedCode = expectedBuildCode ?? 0;
+    final expectedNumber = q(expectedBuildNumber ?? '');
+    final sha256 = q(expectedSha256 ?? '');
 
     return r'''
 # SlimeWorks Windows 自动更新接力脚本（由 App 生成，勿手动编辑）
@@ -141,8 +170,210 @@ $ErrorActionPreference = 'Stop'
 $Setup = __SETUP__
 $Exe = __EXE__
 $Pid_ = __PID__
-$Log = Join-Path (Split-Path $Setup) 'install.log'
-function Log($m) { "$(Get-Date -Format HH:mm:ss) $m" | Out-File -FilePath $Log -Append -Encoding utf8 }
+$ExpectedBuild = __EXPECTED_CODE__
+$ExpectedBuildNumber = __EXPECTED_NUMBER__
+$ExpectedSha256 = __EXPECTED_SHA256__
+$WorkDir = Split-Path -Parent $Setup
+$InstallDir = Split-Path -Parent $Exe
+$Log = Join-Path $WorkDir 'install.log'
+$SetupLog = Join-Path $WorkDir 'setup.log'
+$ResultFile = Join-Path $WorkDir 'result.json'
+function Log($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m" | Out-File -FilePath $Log -Append -Encoding utf8 }
+
+# Flutter 3.50 的 FileVersion/ProductVersion 均为 1.0.0+277，不是 1.0.0.277。
+# 兼容旧包的四段数字形式，避免校验恒返回 -1。
+function Get-ExeBuild([string]$Path) {
+  try {
+    if (-not (Test-Path -LiteralPath $Path)) { return -1 }
+    $info = (Get-Item -LiteralPath $Path).VersionInfo
+    foreach ($ver in @($info.ProductVersion, $info.FileVersion)) {
+      if ([string]::IsNullOrWhiteSpace($ver)) { continue }
+      $match = [regex]::Match($ver, '\+(\d+)(?:[._-]|$)')
+      if (-not $match.Success) { $match = [regex]::Match($ver, '\.(\d+)$') }
+      if ($match.Success) { return [int]$match.Groups[1].Value }
+    }
+    return -1
+  } catch { return -1 }
+}
+
+# exe 的版本资源可能已更新，但 data\app.so 被占用/跳过时，关于页仍是旧构建。
+# 直接核对 CI 注入到 Dart 快照里的日期.commit 字符串。
+function Test-AppSnapshot {
+  if ([string]::IsNullOrWhiteSpace($ExpectedBuildNumber)) { return $true }
+  $snapshot = Join-Path $InstallDir 'data\app.so'
+  if (-not (Test-Path -LiteralPath $snapshot)) {
+    Log "缺少 Flutter 产物：$snapshot"
+    return $false
+  }
+  # 只校验 CI 的 日期.commit 形式；自定义 tag 没有对应注入值时不做该项判断。
+  if ($ExpectedBuildNumber -notmatch '^\d{8}\.[0-9a-fA-F]+$') { return $true }
+  $needle = [System.Text.Encoding]::ASCII.GetBytes($ExpectedBuildNumber)
+  $buffer = New-Object byte[] 1048576
+  try {
+    $stream = [System.IO.File]::OpenRead($snapshot)
+    try {
+      $carry = New-Object byte[] ($needle.Length - 1)
+      $carryLen = 0
+      while ($true) {
+        $read = $stream.Read($buffer, 0, $buffer.Length)
+        if ($read -le 0) { break }
+        $combined = New-Object byte[] ($carryLen + $read)
+        [Array]::Copy($carry, 0, $combined, 0, $carryLen)
+        [Array]::Copy($buffer, 0, $combined, $carryLen, $read)
+        $text = [System.Text.Encoding]::ASCII.GetString($combined)
+        if ($text.Contains($ExpectedBuildNumber)) { return $true }
+        $carryLen = [Math]::Min($needle.Length - 1, $combined.Length)
+        [Array]::Copy($combined, $combined.Length - $carryLen, $carry, 0, $carryLen)
+      }
+      return $false
+    } finally { $stream.Dispose() }
+  } catch {
+    Log "读取 Flutter 产物失败：$_"
+    return $false
+  }
+}
+
+function Write-Result([bool]$Success, [string]$Reason) {
+  try {
+    $result = [ordered]@{
+      success = $Success
+      reason = $Reason
+      expectedBuild = $ExpectedBuild
+      installedBuild = Get-ExeBuild $Exe
+      log = $Log
+      setupLog = $SetupLog
+      time = (Get-Date).ToString('s')
+    }
+    $json = $result | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText($ResultFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+  } catch { Log "写入结果文件失败：$_" }
+}
+
+function Restart-App {
+  try { Start-Process -FilePath $Exe -WorkingDirectory $InstallDir } catch { Log "重启失败：$_" }
+}
+
+function Show-Failure([string]$Reason) {
+  try {
+    Add-Type -AssemblyName System.Windows.Forms | Out-Null
+    [System.Windows.Forms.MessageBox]::Show(
+      "自动更新未完成：$Reason`r`n`r`n安装日志：$SetupLog`r`n结果文件：$ResultFile",
+      '史莱姆工坊更新失败', 'OK', 'Warning') | Out-Null
+  } catch { Log "显示失败提示异常：$_" }
+}
+
+function Fail-Update([string]$Reason) {
+  Log "更新失败：$Reason；安装日志：$SetupLog"
+  Write-Result $false $Reason
+  Restart-App
+  Show-Failure $Reason
+  exit 1
+}
+
+# 返回空串表示成功，否则返回未生效原因。
+function Complete-Install {
+  $NewBuild = Get-ExeBuild $Exe
+  $snapshotOk = Test-AppSnapshot
+  Log "安装后构建号：$NewBuild，Flutter 产物校验：$snapshotOk"
+  $versionMismatch = $false
+  if ($ExpectedBuild -gt 0) {
+    $versionMismatch = ($NewBuild -lt $ExpectedBuild)
+  } elseif ($OldBuild -ge 0 -and $NewBuild -le $OldBuild) {
+    $versionMismatch = $true
+  }
+  if ($versionMismatch) {
+    return "安装未生效：exe 构建号 $NewBuild，目标 $ExpectedBuild"
+  }
+  if (-not $snapshotOk) { return '安装未生效：Flutter 产物仍是旧版本' }
+
+  Write-Result $true ''
+  Log "安装成功，重启应用"
+  Restart-App
+  Remove-Item -LiteralPath $Setup -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath "$PSCommandPath" -Force -ErrorAction SilentlyContinue
+  exit 0
+}
+
+# 结束仍从安装目录启动的其它进程：它们锁住 exe/DLL 时，Inno 会跳过文件替换
+# 却仍然返回 0，表现出来的就是"装完重启还是旧版本"
+function Stop-InstallDirProcesses([string]$Dir) {
+  $prefix = $Dir + '\'
+  Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+    $procPath = $null
+    try { $procPath = $_.Path } catch { }
+    if ($_.Id -eq $PID) { return }
+    if ($procPath -and $procPath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+      Log "结束占用进程 $($_.Id)：$procPath"
+      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+# 只读属性会让 Inno 在静默模式下默认 Abort，表现为安装失败或跳过文件。
+# 只处理主目录文件和 Flutter 产物，不递归跟随目录联接。
+function Clear-ReadOnlyAttributes([string]$Dir) {
+  try {
+    $files = @(Get-ChildItem -LiteralPath $Dir -Force -File -ErrorAction SilentlyContinue)
+    $snapshot = Join-Path $Dir 'data\app.so'
+    if (Test-Path -LiteralPath $snapshot) { $files += Get-Item -LiteralPath $snapshot -Force }
+    foreach ($file in $files) {
+      if ($file.IsReadOnly) {
+        Log "清除只读属性：$($file.FullName)"
+        $file.IsReadOnly = $false
+      }
+    }
+  } catch { Log "清理只读属性异常：$_" }
+}
+
+# 能创建临时文件不代表正在运行的 exe 可替换；单独以独占读写方式探测。
+function Test-ExeReplaceable {
+  $stream = $null
+  try {
+    $stream = [System.IO.File]::Open($Exe, 'Open', 'ReadWrite', 'None')
+    return $true
+  } catch {
+    Log "主程序仍被占用或不可写：$_"
+    return $false
+  } finally {
+    if ($stream -ne $null) { $stream.Dispose() }
+  }
+}
+
+function Verify-SetupHash {
+  if ([string]::IsNullOrWhiteSpace($ExpectedSha256)) {
+    Log '缺少安装包摘要，跳过提权前二次校验'
+    return $false
+  }
+  try {
+    $actual = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
+      Log "提权前摘要不一致：期望 $ExpectedSha256，实际 $actual"
+      return $false
+    }
+    return $true
+  } catch {
+    Log "提权前摘要校验异常：$_"
+    return $false
+  }
+}
+
+function Test-InstallDirWritable([string]$Dir) {
+  $probe = Join-Path $Dir ".sw_update_$PID.tmp"
+  try {
+    [System.IO.File]::WriteAllText($probe, '')
+    Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    return $true
+  } catch {
+    Log "安装目录不可写：$Dir；$_"
+    return $false
+  }
+}
+
+$OldBuild = Get-ExeBuild $Exe
+Log "当前构建号：$OldBuild，目标构建号：$ExpectedBuild，安装目录：$InstallDir"
+if (Test-Path -LiteralPath $ResultFile) {
+  Remove-Item -LiteralPath $ResultFile -Force -ErrorAction SilentlyContinue
+}
 
 Log "等待主进程 $Pid_ 退出…"
 $deadline = (Get-Date).AddSeconds(60)
@@ -156,21 +387,93 @@ if (Get-Process -Id $Pid_ -ErrorAction SilentlyContinue) {
   Start-Sleep -Seconds 2
 }
 
-Log "开始静默安装：$Setup"
-# PrivilegesRequired=lowest 的 Inno 安装器：无 UAC、装 %LOCALAPPDATA%\Programs
-$p = Start-Process -FilePath $Setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
-Log "安装器退出码 $($p.ExitCode)"
-if ($p.ExitCode -ne 0) {
-  Log "安装失败，保持原版本；保留安装包供排查"
-  exit 1
+Stop-InstallDirProcesses $InstallDir
+Start-Sleep -Seconds 1
+Stop-InstallDirProcesses $InstallDir
+Clear-ReadOnlyAttributes $InstallDir
+
+$usedElevation = $false
+$dirWritable = Test-InstallDirWritable $InstallDir
+$exeReplaceable = $false
+for ($i = 0; $i -lt 10; $i++) {
+  $exeReplaceable = Test-ExeReplaceable
+  if ($exeReplaceable) { break }
+  Start-Sleep -Milliseconds 1000
+}
+if (-not $dirWritable -or -not $exeReplaceable) {
+  if (Verify-SetupHash) {
+    $usedElevation = $true
+    Log "当前权限不足，请求管理员权限运行已校验的安装器"
+    $SetupLog = Join-Path $WorkDir 'setup-elevated.log'
+    $elevatedArgs = @(
+      '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+      '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS',
+      "/LOG=`"$SetupLog`"", "/DIR=`"$InstallDir`""
+    )
+    try {
+      $elevated = Start-Process -FilePath $Setup -ArgumentList $elevatedArgs `
+        -Verb RunAs -Wait -PassThru
+      Log "提权安装器退出码 $($elevated.ExitCode)"
+      if ($elevated.ExitCode -ne 0) {
+        Fail-Update "管理员安装返回码 $($elevated.ExitCode)，安装失败"
+      }
+      $elevatedReason = Complete-Install
+      Fail-Update $elevatedReason
+    } catch {
+      Fail-Update "安装目录需要管理员权限，或 UAC 被取消（$_）"
+    }
+  } else {
+    Fail-Update '安装目录不可写，且没有可信安装包摘要用于管理员安装'
+  }
 }
 
-Log "安装成功，重启应用"
-try { Start-Process -FilePath $Exe } catch { Log "重启失败：$_" }
+$lastReason = '未知错误'
+for ($attempt = 1; (-not $usedElevation) -and $attempt -le 2; $attempt++) {
+  $SetupLog = Join-Path $WorkDir "setup-$attempt.log"
+  if (-not (Test-ExeReplaceable)) {
+    $lastReason = '主程序仍被占用或不可写，请关闭其它实例后重试'
+    Log $lastReason
+    Start-Sleep -Seconds 2
+    Stop-InstallDirProcesses $InstallDir
+    continue
+  }
+  Log "开始第 $attempt 次静默安装：$Setup"
+  # /DIR 锁定当前运行目录；Inno 命令行优先级高于注册表中的上次安装目录。
+  # /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS 显式处理托盘及其它残留实例。
+  $arguments = @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+    '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS',
+    "/LOG=`"$SetupLog`"", "/DIR=`"$InstallDir`""
+  )
+  try {
+    $p = Start-Process -FilePath $Setup -ArgumentList $arguments -Wait -PassThru
+  } catch {
+    $lastReason = "启动安装器失败：$_"
+    Log $lastReason
+    continue
+  }
+  Log "安装器退出码 $($p.ExitCode)"
+  if ($p.ExitCode -ne 0) {
+    $lastReason = "安装器返回码 $($p.ExitCode)，安装失败，保持原版本"
+    Log $lastReason
+    continue
+  }
 
-# 收尾：删掉工作目录里除日志外的一切
-Remove-Item -LiteralPath $Setup -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath "$PSCommandPath" -Force -ErrorAction SilentlyContinue
-'''.replaceAll('__SETUP__', setup).replaceAll('__EXE__', exe).replaceAll('__PID__', '$mainPid');
+  $reason = Complete-Install
+  if ([string]::IsNullOrWhiteSpace($reason)) { $reason = '安装结果校验失败' }
+  $lastReason = $reason
+  Log $lastReason
+  Stop-InstallDirProcesses $InstallDir
+  Start-Sleep -Seconds 1
+}
+
+Fail-Update $lastReason
+'''
+        .replaceAll('__SETUP__', setup)
+        .replaceAll('__EXE__', exe)
+        .replaceAll('__PID__', '$mainPid')
+        .replaceAll('__EXPECTED_CODE__', '$expectedCode')
+        .replaceAll('__EXPECTED_NUMBER__', expectedNumber)
+        .replaceAll('__EXPECTED_SHA256__', sha256);
   }
 }

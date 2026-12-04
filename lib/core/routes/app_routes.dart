@@ -56,6 +56,9 @@ import 'package:slime_works/pages/tools/tools_screen.dart';
 import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
 import 'package:slime_works/pages/aliyun_ddns/aliyun_ddns_screen.dart';
 import 'package:slime_works/pages/power_stats/power_stats_screen.dart';
+import 'package:slime_works/pages/mijia/mijia_screen.dart';
+import 'package:slime_works/pages/mijia/mijia_device_screen.dart';
+import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
 import 'package:slime_works/pages/device_wake/device_wake_screen.dart';
 import 'package:slime_works/pages/music_player/music_player_screen.dart';
 import 'package:slime_works/pages/ncm_decrypt/ncm_decrypt_screen.dart';
@@ -90,6 +93,7 @@ part 'routes/manga_routes.dart';
 part 'routes/game_library_routes.dart';
 part 'routes/music_player_routes.dart';
 part 'routes/ledger_routes.dart';
+part 'routes/mijia_routes.dart';
 
 const Loggers _logger = Loggers(name: '路由');
 
@@ -134,6 +138,8 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<NcmDecryptRoute>(path: '/ncm-decrypt'),
     TypedGoRoute<PowerStatsRoute>(path: '/power-stats'),
     TypedGoRoute<DeviceWakeRoute>(path: '/device-wake'),
+    TypedGoRoute<MijiaRoute>(path: '/mijia'),
+    TypedGoRoute<MijiaStatsRoute>(path: '/mijia/stats'),
 
     // 以下页面过去不在外壳里（整窗都是内容、没有侧边栏）。
     // 侧栏改成全局后它们也进外壳，进入时按默认隐藏态处理，见 kSidebarDefaultHiddenPaths。
@@ -163,6 +169,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<MangaHistoryRoute>(path: '/manga/history'),
     TypedGoRoute<GameDetailRoute>(path: '/game/detail/:gameId'),
     TypedGoRoute<GameCategoryDetailRoute>(path: '/game/category/:categoryId'),
+    TypedGoRoute<MijiaDeviceRoute>(path: '/mijia/device/:did'),
   ],
 )
 class AppShellRouteData extends ShellRouteData {
@@ -217,6 +224,8 @@ class AppRoutes {
     const NcmDecryptRoute(),
     const PowerStatsRoute(),
     const DeviceWakeRoute(),
+    const MijiaRoute(),
+    const MijiaStatsRoute(),
 
     const NovelReaderRoute(),
     const MangaComicDetailRoute(comicId: ''),
@@ -226,6 +235,7 @@ class AppRoutes {
     const GameDetailRoute(gameId: ''),
     const GameCategoryDetailRoute(categoryId: ''),
     const LanChatRoute(peerId: '', peerName: ''),
+    const MijiaDeviceRoute(did: ''),
   ];
 
   /// 反查一个真实路径对应的路由声明（参数化路径按前缀匹配，最长者胜）

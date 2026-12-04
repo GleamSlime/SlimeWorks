@@ -423,6 +423,11 @@ void _seedFull() {
       fn('ledgerListReceivedEmails'): _json(_receivedEmails),
       fn('ledgerEmailTransactions'): _json(_txs.take(2).toList()),
       fn('ledgerListRules'): _json(_rules),
+      // 初始化会预热每条规则的口令并按「启用 + 协议可跑」拉起调度（_rules 里有
+      // 启用中的规则）。这两个是 void FFI，不桩则 ensureInitialized 直接失败，
+      // 整页渲染用例在 pumpWidget 就全挂。
+      fn('ledgerSetRulePassword'): null,
+      fn('ledgerSchedulerStart'): null,
       // 这两个是异步接口（FRB 生成的是 Future<String>），桩必须给 Future，
       // 给裸字符串会在返回值上做类型检查时炸掉
       fn('ledgerCheckRule'): Future<String>.value('收取 1 封新邮件，新增 6 笔流水，跳过 0 笔（2 秒）'),

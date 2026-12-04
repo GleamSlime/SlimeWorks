@@ -13,26 +13,33 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
   }
 
   /// 删除物理文件并通过 Rust 重新导入集合目录以同步数据库。
-  Future<void> deleteItemFile(media_api.MediaItem item) async {
+  ///
+  /// 返回是否删除成功：查看器需要据此决定是否切到下一项，不能把失败当成功。
+  Future<bool> deleteItemFile(media_api.MediaItem item) async {
     try {
       media_api.deleteMediaItemFile(itemFilePath: item.filePath);
     } catch (e) {
       showSnack('错误', '删除文件失败: $e');
-      return;
+      return false;
     }
+    // 先同步移除当前列表中的条目，查看器/网格立刻响应；后续重新扫描再校准。
+    currentItems.removeWhere((it) => it.id == item.id);
     await loadCollections();
     await loadCurrentCollectionItems();
     showSnack('成功', '文件已删除');
+    return true;
   }
 
   /// 删除远程节点上的媒体文件（保留集合记录，仅删除节点本地磁盘上的物理文件）。
-  Future<void> deleteRemoteItemLocalFile(media_api.MediaItem item) async {
+  ///
+  /// 成功返回 true；失败时保留条目，查看器停在原视频并显示错误。
+  Future<bool> deleteRemoteItemLocalFile(media_api.MediaItem item) async {
     final collectionId = currentCollectionId.value ?? item.collectionId;
     final nodeId = getRemoteNodeId(collectionId);
     final rawCollectionId = getRemoteRawCollectionId(collectionId);
     if (nodeId == null || rawCollectionId == null) {
       showSnack('错误', '找不到对应的远程节点信息');
-      return;
+      return false;
     }
     try {
       await nodeSettingsService.callNodeAction(
@@ -40,10 +47,13 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
         action: 'delete_media_item_local_file',
         params: {'item_id': item.id, 'collection_id': rawCollectionId},
       );
+      currentItems.removeWhere((it) => it.id == item.id);
       await loadCurrentCollectionItems();
       showSnack('成功', '节点本地文件已删除');
+      return true;
     } catch (e) {
       showSnack('错误', '删除节点文件失败: $e');
+      return false;
     }
   }
 
@@ -250,5 +260,174 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
       return null;
     }
     return normalized;
+  }
+
+  // ── 资源标签 ──────────────────────────────────────────────────────────────
+
+  /// 该条目当前的标签列表（无标签返回空表）。
+  List<String> itemTagsOf(media_api.MediaItem item) =>
+      itemTags[item.filePath] ?? const <String>[];
+
+  /// 已知标签全集：标签编辑弹窗据此给出「贴已有标签」的候选。
+  List<String> get knownItemTags {
+    final all = <String>{};
+    for (final tags in itemTags.values) {
+      all.addAll(tags);
+    }
+    final list = all.toList();
+    list.sort((a, b) => a.compareTo(b));
+    return list;
+  }
+
+  /// 拉取整张资源标签表（进入集合后调用）。
+  Future<void> ensureItemTagsLoaded() async {
+    final collectionId = currentCollectionId.value;
+    if (collectionId == null) return;
+    final generation = ++_itemTagsGeneration;
+    List<(String, List<String>)> entries;
+    try {
+      if (isRemoteCollection(collectionId)) {
+        final nodeId = getRemoteNodeId(collectionId);
+        if (nodeId == null) return;
+        if (_itemTagsUnsupportedNodes.contains(nodeId)) return;
+        final response = await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'get_media_item_tags',
+          // 标签是可选增强：旧节点没有这个 action，失败不能影响节点在线状态
+          silent: true,
+        );
+        final raw = response['data']?['entries'] ?? response['entries'];
+        entries = <(String, List<String>)>[];
+        if (raw is List) {
+          for (final entry in raw) {
+            if (entry is! List || entry.length < 2) continue;
+            final path = entry[0]?.toString() ?? '';
+            final tagsRaw = entry[1];
+            if (path.isEmpty || tagsRaw is! List) continue;
+            entries.add((
+              path,
+              tagsRaw.map((t) => t.toString()).where((t) => t.isNotEmpty).toList(),
+            ));
+          }
+        }
+      } else {
+        entries = await media_api.getAllMediaItemTags();
+      }
+    } catch (e) {
+      // 旧节点不支持就本会话不再探测；网络抖动也一并跳过，标签不值得反复重试
+      if (isRemoteCollection(collectionId)) {
+        final nodeId = getRemoteNodeId(collectionId);
+        if (nodeId != null) _itemTagsUnsupportedNodes.add(nodeId);
+      }
+      _logger.info('[ItemTags] 加载资源标签失败（可选功能，已跳过）: $e');
+      return;
+    }
+    if (generation != _itemTagsGeneration ||
+        currentCollectionId.value != collectionId) {
+      return;
+    }
+    itemTags
+      ..clear()
+      ..addEntries(entries.map((e) => MapEntry(e.$1, e.$2)));
+    // 标签比条目晚到：刷新条目表让卡片重新读取左上角标签
+    currentItems.refresh();
+  }
+
+  /// 保存单个资源的标签并更新本地缓存。
+  Future<void> setItemTags(
+    media_api.MediaItem item,
+    List<String> tags,
+  ) async {
+    final cleaned = <String>[];
+    for (final tag in tags) {
+      final value = tag.trim();
+      if (value.isEmpty || cleaned.contains(value)) continue;
+      cleaned.add(value);
+    }
+    try {
+      final collectionId = currentCollectionId.value ?? item.collectionId;
+      if (isRemoteCollection(collectionId)) {
+        final nodeId = getRemoteNodeId(collectionId);
+        final rawId = getRemoteRawCollectionId(collectionId);
+        if (nodeId == null || rawId == null) {
+          throw StateError('远程媒体集合映射不存在');
+        }
+        await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'set_media_item_tags',
+          params: {
+            'item_id': item.id,
+            'collection_id': rawId,
+            'tags': cleaned,
+          },
+          silent: true,
+        );
+      } else {
+        await media_api.setMediaItemTags(
+          filePath: item.filePath,
+          tags: cleaned,
+        );
+      }
+      if (cleaned.isEmpty) {
+        itemTags.remove(item.filePath);
+      } else {
+        itemTags[item.filePath] = cleaned;
+      }
+      itemTags.refresh();
+      // 列表的 itemBuilder 不在 Obx 依赖收集窗口里，靠条目表刷新把新标签带回卡片
+      currentItems.refresh();
+    } catch (e) {
+      showSnack('错误', '保存标签失败: $e');
+    }
+  }
+
+  /// 截取视频当前画面作为封面；成功返回 true。
+  Future<bool> captureVideoFrameAsCover(
+    media_api.MediaItem item, {
+    required int positionMs,
+  }) async {
+    final collectionId = currentCollectionId.value ?? item.collectionId;
+    final isRemote = isRemoteCollection(collectionId);
+    var width = isRemote
+        ? mediaPrefs.effectiveRemoteCoverWidth
+        : mediaPrefs.localPreviewWidth.value;
+    if (width <= 0) width = 480;
+    try {
+      if (isRemote) {
+        final nodeId = getRemoteNodeId(collectionId);
+        final rawId = getRemoteRawCollectionId(collectionId);
+        if (nodeId == null || rawId == null) {
+          throw StateError('远程媒体集合映射不存在');
+        }
+        await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'capture_media_item_cover',
+          params: {
+            'item_id': item.id,
+            'collection_id': rawId,
+            'position_ms': positionMs,
+            'width': width,
+          },
+        );
+        // 封面 URL 带版本参数：版本推进才能绕过 NetworkImage 的旧图缓存
+        _remoteCoverEpoch.value += 1;
+        _notifyCoverChanged();
+      } else {
+        final path = await media_api.captureVideoCoverAt(
+          filePath: item.filePath,
+          positionMs: BigInt.from(positionMs),
+          width: width,
+        );
+        if (path == null || path.isEmpty) {
+          throw StateError('节点未生成画面');
+        }
+        await _invalidateLocalCoverCache(item.filePath);
+        _notifyCoverChanged();
+      }
+      return true;
+    } catch (e) {
+      showSnack('错误', '截取画面作为封面失败: $e');
+      return false;
+    }
   }
 }

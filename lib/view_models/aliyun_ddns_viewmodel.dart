@@ -110,32 +110,48 @@ class AliyunDdnsViewModel extends GetxController {
     }
   }
 
+  /// 本地配置写入统一包装：失败要显示在页面上，不能只写日志。
+  Future<void> _saveLocal(Future<void> Function() action) async {
+    try {
+      await action();
+      errorMessage.value = '';
+    } catch (e) {
+      errorMessage.value = '保存 DDNS 配置失败: $e';
+    }
+  }
+
   Future<void> saveAccessKeyId(String value) async {
     if (!isLocal) return;
-    await _service.setAccessKeyId(value);
-    await _service.updateConfig();
+    await _saveLocal(() async {
+      await _service.setAccessKeyId(value);
+      await _service.updateConfig();
+    });
   }
 
   Future<void> saveAccessKeySecret(String value) async {
     if (!isLocal) return;
-    await _service.setAccessKeySecret(value);
-    await _service.updateConfig();
+    await _saveLocal(() async {
+      await _service.setAccessKeySecret(value);
+      await _service.updateConfig();
+    });
   }
 
   Future<void> addWatchDomain(WatchDomain domain) async {
     if (!isLocal) return;
-    await _service.addWatchDomain(domain);
+    await _saveLocal(() => _service.addWatchDomain(domain));
   }
 
   Future<void> removeWatchDomain(int index) async {
     if (!isLocal) return;
-    await _service.removeWatchDomain(index);
+    await _saveLocal(() => _service.removeWatchDomain(index));
   }
 
   Future<void> saveIntervalSecs(int value) async {
     if (!isLocal) return;
-    await _service.setIntervalSecs(value);
-    await _service.updateConfig();
+    await _saveLocal(() async {
+      await _service.setIntervalSecs(value);
+      await _service.updateConfig();
+    });
   }
 
   Future<void> checkNow() async {
@@ -154,6 +170,20 @@ class AliyunDdnsViewModel extends GetxController {
     }
   }
 
+  // 三类刷新各自记录错误，再汇总到 errorMessage。
+  // 之前任何一路成功都会把另一路的错误清空，页面会误以为全部正常。
+  String _statusError = '';
+  String _logsError = '';
+  String _domainsError = '';
+
+  void _applyRefreshError() {
+    errorMessage.value = _statusError.isNotEmpty
+        ? _statusError
+        : _logsError.isNotEmpty
+        ? _logsError
+        : _domainsError;
+  }
+
   Future<void> refreshStatus() async {
     try {
       if (isLocal) {
@@ -167,11 +197,11 @@ class AliyunDdnsViewModel extends GetxController {
         domainStatuses.value = ds.map((e) => e as Map<String, dynamic>).toList();
         isEnabled.value = status['enabled'] as bool? ?? false;
       }
-      // 成功即清错误，否则页面会一直挂着上一次的失败原因
-      errorMessage.value = '';
+      _statusError = '';
     } catch (e) {
-      errorMessage.value = '读取 DDNS 状态失败: $e';
+      _statusError = '读取 DDNS 状态失败: $e';
     }
+    _applyRefreshError();
   }
 
   Future<void> refreshLogs() async {
@@ -182,20 +212,27 @@ class AliyunDdnsViewModel extends GetxController {
         final remoteLogs = await _service.fetchRemoteLogs();
         logs.value = remoteLogs;
       }
-      errorMessage.value = '';
+      _logsError = '';
     } catch (e) {
-      errorMessage.value = '读取 DDNS 日志失败: $e';
+      _logsError = '读取 DDNS 日志失败: $e';
     }
+    _applyRefreshError();
   }
 
   Future<void> refreshWatchDomains() async {
     try {
-      if (isLocal) return;
+      if (isLocal) {
+        _domainsError = '';
+        _applyRefreshError();
+        return;
+      }
       final remoteDomains = await _service.fetchRemoteWatchDomains();
       watchDomains.value = remoteDomains;
+      _domainsError = '';
     } catch (e) {
-      errorMessage.value = '读取监控域名失败: $e';
+      _domainsError = '读取监控域名失败: $e';
     }
+    _applyRefreshError();
   }
 
   Future<void> clearLogs() async {

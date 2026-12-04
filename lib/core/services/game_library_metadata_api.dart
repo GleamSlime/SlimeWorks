@@ -1,8 +1,7 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/system_proxy.dart';
 
 const Loggers _metadataApiLogger = Loggers(name: '游戏库元数据API');
 
@@ -16,15 +15,9 @@ class GameLibraryMetadataApi {
           headers: <String, dynamic>{'User-Agent': 'SlimeWorks/1.0', 'Accept': 'application/json'},
         ),
       ) {
-    // 检测系统代理
-    final String? proxyUrl = _detectSystemProxy();
-    if (proxyUrl != null) {
-      (_dio.httpClientAdapter as dynamic).onHttpClientCreate = (HttpClient client) {
-        client.findProxy = (Uri uri) => 'PROXY $proxyUrl';
-        client.badCertificateCallback = (X509Certificate cert, String host, int port) => true;
-        return client;
-      };
-    }
+    // 系统代理：环境变量之外还要覆盖 macOS/Windows 的系统代理设置，
+    // 且代理不等于关证书校验——隧道透传源站证书，校验只在本地/内网放宽。
+    SystemProxy.applyToDio(_dio);
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
@@ -330,25 +323,6 @@ class GameLibraryMetadataApi {
     if (score.isNaN || score.isInfinite || score < 0) return 0;
     if (score > 10) return 10;
     return score;
-  }
-
-  // ───────────────────────────────────────────────────────────────────────────
-  // 系统代理检测
-  // ───────────────────────────────────────────────────────────────────────────
-
-  static String? _detectSystemProxy() {
-    for (final String key in <String>[
-      'HTTPS_PROXY',
-      'https_proxy',
-      'HTTP_PROXY',
-      'http_proxy',
-      'ALL_PROXY',
-      'all_proxy',
-    ]) {
-      final String? v = Platform.environment[key];
-      if (v != null && v.isNotEmpty) return v;
-    }
-    return null;
   }
 }
 

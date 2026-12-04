@@ -13,6 +13,7 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
+import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/pages/novel_library/components/novel_card.dart';
@@ -177,22 +178,15 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                 ? IconButton(
                     icon: DrawIcon(StrokeIcons.deleteSweep),
                     tooltip: '清空所有',
-                    onPressed: () => Get.dialog(
-                      AlertDialog(
-                        title: const Text('清空所有书籍'),
-                        content: const Text('确定要清空所有书籍吗？此操作不可撤销。'),
-                        actions: [
-                          TextButton(onPressed: Get.back, child: const Text('取消')),
-                          FilledButton(
-                            onPressed: () {
-                              Get.back();
-                              controller.clearAllNovelsAction();
-                            },
-                            child: const Text('确认'),
-                          ),
-                        ],
-                      ),
-                    ),
+                    onPressed: () async {
+                      final result = await showClearLibraryConfirmDialog(
+                        context,
+                      );
+                      if (result == null) return;
+                      await controller.clearAllNovelsAction(
+                        clearAiCache: result.clearAiCache,
+                      );
+                    },
                   )
                 : const SizedBox.shrink(),
           ),

@@ -66,6 +66,29 @@ class _StubNodeSettingsService extends NodeSettingsService {
   final List<String> deletedCollectionRawIds = <String>[];
   final List<String> deletedFolderRawIds = <String>[];
 
+  // ── 远程条目存在性检查的桩数据 ─────────────────────────────────────────────
+
+  /// 节点返回的存在性结果：key = 文件路径。未登记的路径默认存在。
+  final Map<String, bool> remotePathExists = <String, bool>{};
+
+  /// 每次批量检查收到的路径（按调用顺序）。
+  final List<List<String>> existenceCheckBatches = <List<String>>[];
+
+  /// 为 true 时模拟旧节点不支持 check_media_paths_exist。
+  bool failExistenceCheck = false;
+
+  @override
+  Future<List<bool>> checkNodeMediaPathsExist({
+    required String nodeId,
+    required List<String> paths,
+  }) async {
+    existenceCheckBatches.add(List<String>.from(paths));
+    if (failExistenceCheck) {
+      throw StateError('不支持的动作: check_media_paths_exist');
+    }
+    return paths.map((p) => remotePathExists[p] ?? true).toList();
+  }
+
   /// 让「集合」那一路取数抛错（模拟删除期间节点忙于删文件、list_media_collections 超时）。
   ///
   /// 这是「删除节点本地文件后列表整片清空、要重启才恢复」的现场：
@@ -92,6 +115,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required String action,
     Map<String, dynamic> params = const {},
+    bool silent = false,
   }) async {
     nodeActionCalls.add('$nodeId:$action');
     if (nodeActionFailingIds.contains(nodeId)) {
@@ -1257,6 +1281,38 @@ void main() {
       expect(scaled.queryParameters['width'], '1080');
     });
 
+    test('远程视频预览源不带封面版本号，避免刷新封面导致播放器重建/丢续播', () async {
+      await mountNodeAndRefresh(
+        collections: [
+          {'id': 'rc1', 'title': 'R', 'folder_path': '/node/rc1'},
+        ],
+      );
+      final it = item(
+        'i1',
+        filePath: '/node/rc1/a.mp4',
+        kind: media_api.MediaKind.video,
+      );
+      // 即使开了远程缩略图宽度，视频播放也不能带 width，否则节点会走图片管线。
+      getIt<MediaPrefsService>().remoteImageWidth.value = 480;
+      final before = vm.buildMediaSource(
+        it,
+        collectionId: 'remote-media:node-a:rc1',
+      )!;
+      final beforeQuery = Uri.parse(before).queryParameters;
+      expect(beforeQuery.containsKey('v'), isFalse);
+      expect(beforeQuery.containsKey('width'), isFalse);
+
+      // 真实走一次截图成功流程来推进封面 epoch：视频源必须逐字不变。
+      vm.currentCollectionId.value = 'remote-media:node-a:rc1';
+      final captured = await vm.captureVideoFrameAsCover(it, positionMs: 1000);
+      expect(captured, isTrue);
+      final after = vm.buildMediaSource(
+        it,
+        collectionId: 'remote-media:node-a:rc1',
+      )!;
+      expect(after, before);
+    });
+
     test('远程映射存在但节点已移除：buildNodeMediaUrl 抛 StateError', () {
       vm.remoteCollectionNodeId['remote-media:node-z:c9'] = 'node-z';
       expect(
@@ -1447,6 +1503,77 @@ void main() {
       expect(third.kind, media_api.MediaKind.image);
       expect(third.fileSize, BigInt.zero);
       expect(third.modifiedAt, 0);
+    });
+
+    test('远程条目：节点确认丢失后显示丢失态，未确认/查询失败不误报', () async {
+      await mountNodeAndRefresh(
+        collections: [
+          {'id': 'rc1', 'title': 'R', 'folder_path': '/node/rc1'},
+        ],
+      );
+      nodeService.collectionItemsPayload = [
+        {'id': 'i1', 'file_path': '/node/rc1/gone.mp4', 'kind': 'video'},
+        {'id': 'i2', 'file_path': '/node/rc1/ok.mp4', 'kind': 'video'},
+      ];
+      nodeService.remotePathExists['/node/rc1/gone.mp4'] = false;
+      vm.currentCollectionId.value = 'remote-media:node-a:rc1';
+      await vm.loadCurrentCollectionItems();
+      // 预热是 unawaited 的：让微任务跑完，存在性结论才落缓存
+      await Future<void>.delayed(Duration.zero);
+
+      expect(nodeService.existenceCheckBatches, [
+        ['/node/rc1/gone.mp4', '/node/rc1/ok.mp4'],
+      ]);
+      expect(vm.checkItemLost(vm.currentItems[0]), isTrue);
+      expect(vm.checkItemLost(vm.currentItems[1]), isFalse);
+
+      // 旧节点不支持该 action 时没有可靠结论：新条目不能被误标成丢失，
+      // 上一轮已确认的结论继续沿用。
+      nodeService.failExistenceCheck = true;
+      nodeService.existenceCheckBatches.clear();
+      await vm.loadCurrentCollectionItems();
+      await Future<void>.delayed(Duration.zero);
+      expect(vm.checkItemLost(vm.currentItems[0]), isTrue);
+      final fresh = media_api.MediaItem(
+        id: 'i3',
+        collectionId: 'remote-media:node-a:rc1',
+        title: '新条目',
+        filePath: '/node/rc1/unknown.mp4',
+        kind: media_api.MediaKind.video,
+        fileSize: BigInt.zero,
+        modifiedAt: 0,
+        order: 0,
+      );
+      expect(vm.checkItemLost(fresh), isFalse);
+    });
+
+    test('远程集合封面：节点确认丢失后 checkCollectionLost 为 true', () async {
+      await mountNodeAndRefresh(
+        collections: [
+          {
+            'id': 'rc1',
+            'title': 'R',
+            'folder_path': '/node/rc1',
+            'cover_path': '/node/rc1/cover.jpg',
+          },
+          {
+            'id': 'rc2',
+            'title': 'R2',
+            'folder_path': '/node/rc2',
+            'cover_path': '/node/rc2/cover.jpg',
+          },
+        ],
+      );
+      nodeService.remotePathExists['/node/rc1/cover.jpg'] = false;
+      // mountNodeAndRefresh 已触发预热，但存在性映射在其后才设置：
+      // 再刷新一次远程库，让本轮按新结论检查。
+      await vm.refreshRemoteLibrary();
+      await Future<void>.delayed(Duration.zero);
+
+      final first = vm.remoteCollections.firstWhere((c) => c.id.endsWith(':rc1'));
+      final second = vm.remoteCollections.firstWhere((c) => c.id.endsWith(':rc2'));
+      expect(vm.checkCollectionLost(first), isTrue);
+      expect(vm.checkCollectionLost(second), isFalse);
     });
 
     test('本地集合触发 FFI 失败时错误被吞、列表清空', () async {

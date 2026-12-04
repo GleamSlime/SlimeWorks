@@ -17,6 +17,7 @@ class ReaderTopBar extends StatelessWidget {
     super.key,
     this.backgroundColor,
     this.title,
+    this.onTitlePressed,
     this.onBackPressed,
     this.onBookmarkPressed,
     this.isBookmarked = false,
@@ -25,6 +26,7 @@ class ReaderTopBar extends StatelessWidget {
 
   final Color? backgroundColor;
   final String? title;
+  final VoidCallback? onTitlePressed;
   final VoidCallback? onBackPressed;
   final VoidCallback? onBookmarkPressed;
   final bool isBookmarked;
@@ -58,15 +60,25 @@ class ReaderTopBar extends StatelessWidget {
                   const Spacer()
                 else
                   Expanded(
-                    child: Text(
-                      title!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: semantic.textPrimary,
-                        fontSize: metrics.fontSize16,
-                        fontWeight: FontWeight.w500,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onTitlePressed,
+                      // 热区必须铺满 AppBar 剩余高度：只包 Text 时，
+                      // 用户点在标题上方/下方 10px 都会被判为没点中。
+                      child: SizedBox.expand(
+                        child: Center(
+                          child: Text(
+                            title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: semantic.textPrimary,
+                              fontSize: metrics.fontSize16,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -363,6 +375,58 @@ class ReaderImmersiveOverlay extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 阅读页左右边缘返回手势。
+///
+/// 阅读页本身占满了页面并拦截了水平拖拽（翻页），系统级边缘返回在部分平台
+/// 会被吞掉。这里在左右两侧各留一条竖直手势带：
+/// - 左边缘向右滑；
+/// - 右边缘向左滑；
+/// 任一方向超过阈值都会退出阅读、回到书库列表。
+class ReaderEdgeBackGesture extends StatefulWidget {
+  const ReaderEdgeBackGesture({
+    super.key,
+    required this.onBack,
+    required this.fromLeft,
+    this.width = 28,
+  });
+
+  final VoidCallback onBack;
+  final bool fromLeft;
+  final double width;
+
+  @override
+  State<ReaderEdgeBackGesture> createState() => _ReaderEdgeBackGestureState();
+}
+
+class _ReaderEdgeBackGestureState extends State<ReaderEdgeBackGesture> {
+  double _dragDx = 0;
+
+  bool _shouldGoBack(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    final travel = widget.fromLeft ? _dragDx : -_dragDx;
+    final velocityToEdge = widget.fromLeft ? velocity : -velocity;
+    return travel > scaleW(36) || velocityToEdge > 500;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: scaleW(widget.width),
+      height: double.infinity,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _dragDx = 0,
+        onHorizontalDragUpdate: (details) => _dragDx += details.delta.dx,
+        onHorizontalDragEnd: (details) {
+          if (_shouldGoBack(details)) widget.onBack();
+          _dragDx = 0;
+        },
+        onHorizontalDragCancel: () => _dragDx = 0,
       ),
     );
   }

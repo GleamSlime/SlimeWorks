@@ -19,7 +19,10 @@ extension CoverCheckExt on MediaLibraryViewModel {
 
   /// 同步读取集合封面丢失状态。缓存未命中返回 false 并异步刷新。
   bool checkCollectionLost(media_api.MediaCollection collection) {
-    if (isRemoteCollection(collection.id)) return false;
+    if (isRemoteCollection(collection.id)) {
+      // 远程集合封面由节点批量确认；未确认前按可用展示，不触发本机 stat。
+      return _lostCollections[collection.id] ?? false;
+    }
     if (_lostCollections.containsKey(collection.id) &&
         !_isExpired(collection.id, _checkTimestamps)) {
       return _lostCollections[collection.id]!;
@@ -186,6 +189,13 @@ extension CoverCheckExt on MediaLibraryViewModel {
   /// 缓存由 _prewarmItemLostCache 预热，首屏 build 期间应命中缓存。
   bool checkItemLost(media_api.MediaItem item) {
     final cacheKey = 'item:${item.id}:${item.filePath}';
+    if (remoteCollectionNodeId.containsKey(item.collectionId)) {
+      // 远程条目的 filePath 是节点侧路径，本机 stat 必然 false。
+      // 结论只在每次加载条目时由 _prewarmRemoteItemLostCache 批量刷新；
+      // 这里即使超过本地缓存 TTL 也沿用旧结论，避免网格重建时退化回「未丢失」
+      // 或为每张卡各发一个网络请求。重新进入集合/下拉刷新会覆盖该值。
+      return _lostItems[cacheKey] ?? false;
+    }
     if (_lostItems.containsKey(cacheKey) && !_isExpired(cacheKey, _itemCheckTimestamps)) {
       return _lostItems[cacheKey]!;
     }
@@ -193,7 +203,7 @@ extension CoverCheckExt on MediaLibraryViewModel {
     return false;
   }
 
-  /// 异步刷新单个条目丢失状态。
+  /// 异步刷新单个本地条目丢失状态。
   Future<void> _refreshItemLostCache(media_api.MediaItem item) async {
     final cacheKey = 'item:${item.id}:${item.filePath}';
     try {

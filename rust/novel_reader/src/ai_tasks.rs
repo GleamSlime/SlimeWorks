@@ -2,13 +2,14 @@
 //!
 //! 一条 redb 记录保存完整任务；样本抽取、每个分类结果和进度都在同一次
 //! `db_set` 事务中提交。标签先写回书籍库，任务状态后提交，崩溃重试时标签合并幂等。
+//! 解析结论另按文件内容 MD5 缓存在 `novel_ai_tag_cache`，清空书库后重新导入同一份文件不再打模型。
 
 use regex::Regex;
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use slime_logger::{sw_info, sw_warn};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,6 +21,7 @@ use crate::detection::{sample_novel_for_detection_impl, NovelDetectionSample, NO
 use crate::types::NovelMetadata;
 
 const TASK_TABLE: &str = "novel_ai_tasks";
+const TAG_CACHE_TABLE: &str = "novel_ai_tag_cache";
 const MAX_SAMPLE_CHARS: usize = 1200;
 /// 同一任务内一批并发处理的书数（批间串行，便于按批合并写回任务记录）。
 /// 实测 M2 + 9B Q5 本地服务：1 发 23s、3 发共 29s、6 发共 48s ——
@@ -41,9 +43,29 @@ static WORKER_RUNNING: AtomicBool = AtomicBool::new(false);
 /// 全局书籍并发预算：多任务并行时总共仍只有 BOOK_CONCURRENCY 本在打模型，
 /// 否则任务数会把并发量叠加上去，把本地推理服务压成排队。
 static BOOK_PERMITS: OnceLock<Semaphore> = OnceLock::new();
+/// 每个任务的运行代次：暂停时递增，在途 worker 在下一个检查点比对代次后退出当前批次。
+/// 只靠数据库里的 Paused 状态会让"暂停后立刻继续"与正在收尾的旧 worker 抢同一批书。
+static PAUSE_EPOCHS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 
 fn book_permits() -> &'static Semaphore {
     BOOK_PERMITS.get_or_init(|| Semaphore::new(BOOK_CONCURRENCY))
+}
+
+fn pause_epochs() -> &'static Mutex<HashMap<String, u64>> {
+    PAUSE_EPOCHS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn pause_epoch(task_id: &str) -> u64 {
+    lock_or_recover(pause_epochs())
+        .get(task_id)
+        .copied()
+        .unwrap_or(0)
+}
+
+fn bump_pause_epoch(task_id: &str) {
+    *lock_or_recover(pause_epochs())
+        .entry(task_id.to_string())
+        .or_insert(0) += 1;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +73,8 @@ fn book_permits() -> &'static Semaphore {
 pub enum NovelAiTaskStatus {
     Queued,
     Running,
+    /// 用户主动暂停：worker 不再取走，保留已完成进度与模型凭据，等待继续。
+    Paused,
     Succeeded,
     PartialFailed,
     Failed,
@@ -202,6 +226,9 @@ struct PersistedTask {
     created_at: i64,
     updated_at: i64,
     model: NovelAiModel,
+    /// true 时即使内容 MD5 命中标签缓存也重新问模型（用户换了模型想刷新结论）
+    #[serde(default)]
+    ignore_cache: bool,
     items: Vec<TaskItem>,
 }
 
@@ -397,9 +424,12 @@ fn validate_model(model: &NovelAiModel) -> Result<String, String> {
 }
 
 /// 创建任务并自动启动后台 worker。重复或幽灵书籍 ID 会在落库前拒绝。
+///
+/// `ignore_cache` 为 true 时跳过标签缓存，逐本重新请求模型（结果仍会刷新缓存）。
 pub fn create_novel_ai_task(
     novel_ids: Vec<String>,
     model: NovelAiModel,
+    ignore_cache: bool,
 ) -> Result<NovelAiTaskSnapshot, String> {
     if novel_ids.is_empty() {
         return Err("小说 AI 检测任务至少需要一本书".to_string());
@@ -436,6 +466,7 @@ pub fn create_novel_ai_task(
             server_url: normalized_url,
             ..model
         },
+        ignore_cache,
         items,
     };
     {
@@ -477,6 +508,50 @@ pub fn list_novel_ai_tasks(limit: usize) -> Result<Vec<NovelAiTaskSnapshot>, Str
 pub fn get_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, String> {
     ensure_task_store()?;
     Ok(load_task(&task_id)?.snapshot())
+}
+
+/// 暂停任务。排队中或运行中的任务转为 Paused，正在处理的书籍退回 Pending，
+/// 在途 worker 会在下一个检查点（当前样本/批次结束后）停下，不再继续消耗模型。
+pub fn pause_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, String> {
+    ensure_task_store()?;
+    // 先递增运行代次：即使 worker 正在等模型响应，它处理完当前批也会放弃后续批次。
+    bump_pause_epoch(&task_id);
+    let task = mutate_task(&task_id, |task| {
+        if matches!(
+            task.status,
+            NovelAiTaskStatus::Queued | NovelAiTaskStatus::Running
+        ) {
+            task.status = NovelAiTaskStatus::Paused;
+        }
+        for item in &mut task.items {
+            if item.status == NovelAiItemStatus::Running {
+                item.status = NovelAiItemStatus::Pending;
+            }
+        }
+    })?;
+    sw_info!("[novel-ai] 任务 {} 已暂停", task_id);
+    Ok(task.snapshot())
+}
+
+/// 继续暂停的任务：状态回到 Queued 并唤醒队列 worker。
+pub fn resume_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, String> {
+    ensure_task_store()?;
+    let task = mutate_task(&task_id, |task| {
+        if task.status == NovelAiTaskStatus::Paused {
+            task.status = NovelAiTaskStatus::Queued;
+        }
+    })?;
+    if task.status == NovelAiTaskStatus::Queued {
+        if let Err(error) = ensure_worker_started() {
+            sw_warn!(
+                "[novel-ai] 任务 {} 已恢复排队，但 worker 启动失败: {}",
+                task_id,
+                error
+            );
+        }
+        sw_info!("[novel-ai] 任务 {} 已继续", task_id);
+    }
+    Ok(task.snapshot())
 }
 
 /// 恢复重启遗留的 running 状态，并确保队列 worker 运行。
@@ -618,10 +693,22 @@ async fn run_task(task_id: &str) -> Result<(), String> {
     if initial.status != NovelAiTaskStatus::Queued {
         return Ok(());
     }
+    let run_epoch = pause_epoch(task_id);
     let model = initial.model.clone();
-    mutate_task(task_id, |task| {
-        task.status = NovelAiTaskStatus::Running;
+    let ignore_cache = initial.ignore_cache;
+    // 缓存表只在任务级绑定一次：逐本书绑会把 redb 打开/注册开销摊到每本上
+    if let Err(error) = ensure_tag_cache_store() {
+        sw_warn!("[novel-ai] {}", error);
+    }
+    // 条件置 Running：load 之后、置位之前可能已被用户暂停，不能把 Paused 覆盖回 Running。
+    let started = mutate_task(task_id, |task| {
+        if task.status == NovelAiTaskStatus::Queued {
+            task.status = NovelAiTaskStatus::Running;
+        }
     })?;
+    if started.status != NovelAiTaskStatus::Running {
+        return Ok(());
+    }
 
     // 静态字段一次性取到内存：整任务记录有几万条目（实测 52k 条目 ≈11MB），
     // 每本书处理中都回读一次会把 IO 变成主要瓶颈。
@@ -640,24 +727,53 @@ async fn run_task(task_id: &str) -> Result<(), String> {
         .collect();
 
     for chunk in targets.chunks(BOOK_CONCURRENCY) {
+        // 暂停后不再领取新批次；当前批次已经处理完的结果仍然写回，避免白跑。
+        if pause_epoch(task_id) != run_epoch {
+            return Ok(());
+        }
         let indices: Vec<usize> = chunk.iter().map(|(index, _)| *index).collect();
-        // 先标 Running，横幅显示的"正在解析"才和真正在跑的书一致
-        mutate_task(task_id, |task| {
+        // 先标 Running，横幅显示的"正在解析"才和真正在跑的书一致。
+        // 暂停可能刚好发生在这里，条件判断避免把已退回 Pending 的书又标成 Running。
+        let marked = mutate_task(task_id, |task| {
+            if task.status != NovelAiTaskStatus::Running {
+                return;
+            }
             for index in &indices {
                 task.items[*index].status = NovelAiItemStatus::Running;
             }
         })?;
+        if marked.status != NovelAiTaskStatus::Running || pause_epoch(task_id) != run_epoch {
+            return Ok(());
+        }
 
-        let mut pending = process_chunk(&model, chunk).await;
-        mutate_task(task_id, |task| {
-            while let Some(outcome) = pending.pop() {
-                let index = outcome.index;
-                outcome.apply(&mut task.items[index]);
-            }
-        })?;
+        let outcomes = process_chunk(task_id, run_epoch, &model, chunk, ignore_cache).await;
+        let aborted = outcomes.iter().any(|outcome| outcome.aborted);
+        let completed = outcomes
+            .into_iter()
+            .filter(|outcome| !outcome.aborted)
+            .collect::<Vec<_>>();
+        if !completed.is_empty() {
+            mutate_task(task_id, |task| {
+                for outcome in completed {
+                    let index = outcome.index;
+                    outcome.apply(&mut task.items[index]);
+                }
+            })?;
+        }
+        // 用户暂停（或暂停后又继续）：当前 worker 到此为止，继续的任务交给下一次
+        // run_task 从数据库里的最新状态重新领取，避免新旧 worker 同时推进同一批书。
+        if aborted || pause_epoch(task_id) != run_epoch {
+            return Ok(());
+        }
     }
 
+    if pause_epoch(task_id) != run_epoch {
+        return Ok(());
+    }
     let task = load_task(task_id)?;
+    if task.status != NovelAiTaskStatus::Running {
+        return Ok(());
+    }
     let failed = task
         .items
         .iter()
@@ -670,11 +786,19 @@ async fn run_task(task_id: &str) -> Result<(), String> {
     } else {
         NovelAiTaskStatus::Succeeded
     };
+    // 收尾前再确认一次：暂停/继续可能就在上面几行之间发生。
+    let still_current = pause_epoch(task_id) == run_epoch;
     mutate_task(task_id, |task| {
+        if !still_current || task.status != NovelAiTaskStatus::Running {
+            return;
+        }
         task.status = status;
         // 终态不再续跑，模型凭据不应随历史任务长期保留。
         task.model.api_key = None;
     })?;
+    if !still_current {
+        return Ok(());
+    }
     sw_info!("[novel-ai] 任务 {} 处理完成", task_id);
     Ok(())
 }
@@ -682,6 +806,8 @@ async fn run_task(task_id: &str) -> Result<(), String> {
 /// 一本书的处理结果，攒够一批才写回任务记录
 struct BookOutcome {
     index: usize,
+    /// 因用户暂停而中断，不能当成失败写回。
+    aborted: bool,
     total_chapters: usize,
     total_samples: usize,
     results: Vec<NovelClassification>,
@@ -723,16 +849,23 @@ impl BookOutcome {
 
 /// 一批书并发跑（批内并发、批间串行），单本内部样本仍按序请求，
 /// 这样同时在途的模型请求数就等于 BOOK_CONCURRENCY，不会压垮本地服务。
-async fn process_chunk(model: &NovelAiModel, chunk: &[(usize, TaskItem)]) -> Vec<BookOutcome> {
+async fn process_chunk(
+    task_id: &str,
+    run_epoch: u64,
+    model: &NovelAiModel,
+    chunk: &[(usize, TaskItem)],
+    ignore_cache: bool,
+) -> Vec<BookOutcome> {
     let mut tasks = tokio::task::JoinSet::new();
     for (index, item) in chunk {
         let model = model.clone();
         let item = item.clone();
         let index = *index;
+        let task_id = task_id.to_string();
         tasks.spawn(async move {
             // 全局并发预算：多任务同时在跑时也不会超出本地模型的承载
             let _permit = book_permits().acquire().await.ok();
-            detect_book(&model, index, item).await
+            detect_book(&task_id, run_epoch, &model, index, item, ignore_cache).await
         });
     }
     let mut outcomes = Vec::with_capacity(chunk.len());
@@ -746,17 +879,46 @@ async fn process_chunk(model: &NovelAiModel, chunk: &[(usize, TaskItem)]) -> Vec
     outcomes
 }
 
-async fn detect_book(model: &NovelAiModel, index: usize, mut item: TaskItem) -> BookOutcome {
-    match classify_book(model, &mut item).await {
+/// 单本检测的失败原因：用户暂停不是失败，不能触发清空进度与打失败标记。
+enum ClassifyFailure {
+    Paused,
+    Error(String),
+}
+
+async fn detect_book(
+    task_id: &str,
+    run_epoch: u64,
+    model: &NovelAiModel,
+    index: usize,
+    mut item: TaskItem,
+    ignore_cache: bool,
+) -> BookOutcome {
+    match classify_book(task_id, run_epoch, model, &mut item, ignore_cache).await {
         Ok(summary) => BookOutcome {
             index,
+            aborted: false,
             total_chapters: item.total_chapters,
             total_samples: item.total_samples,
             results: item.classification_results,
             summary: Some(summary),
             error: None,
         },
-        Err(error) => {
+        Err(ClassifyFailure::Paused) => {
+            sw_info!(
+                "[novel-ai] 任务内书籍《{}》因暂停中止，保留待续跑状态",
+                item.title
+            );
+            BookOutcome {
+                index,
+                aborted: true,
+                total_chapters: item.total_chapters,
+                total_samples: item.total_samples,
+                results: Vec::new(),
+                summary: None,
+                error: None,
+            }
+        }
+        Err(ClassifyFailure::Error(error)) => {
             sw_warn!(
                 "[novel-ai] 任务内书籍《{}》检测失败: {}",
                 item.title,
@@ -764,6 +926,7 @@ async fn detect_book(model: &NovelAiModel, index: usize, mut item: TaskItem) -> 
             );
             BookOutcome {
                 index,
+                aborted: false,
                 total_chapters: item.total_chapters,
                 total_samples: item.total_samples,
                 results: item.classification_results,
@@ -774,7 +937,26 @@ async fn detect_book(model: &NovelAiModel, index: usize, mut item: TaskItem) -> 
     }
 }
 
-async fn classify_book(model: &NovelAiModel, item: &mut TaskItem) -> Result<NovelDetectionSummary, String> {
+async fn classify_book(
+    task_id: &str,
+    run_epoch: u64,
+    model: &NovelAiModel,
+    item: &mut TaskItem,
+    ignore_cache: bool,
+) -> Result<NovelDetectionSummary, ClassifyFailure> {
+    // 内容 MD5 无论是否用缓存都要算：新解析出的结论要靠它回写缓存
+    let content_hash = file_content_hash(&item.file_path).await;
+    if !ignore_cache {
+        if let Some(hash) = content_hash.as_deref() {
+            if let Some(summary) = lookup_cached_tags(hash) {
+                // 命中缓存：把标签写回书籍库即可，整本书的模型请求全部省掉
+                sw_info!("[novel-ai] 《{}》命中标签缓存，跳过模型解析", item.title);
+                write_detection_tags(&item.novel_id, &summary)
+                    .map_err(ClassifyFailure::Error)?;
+                return Ok(summary);
+            }
+        }
+    }
     if item.samples.is_empty() || item.total_samples == 0 {
         let document = sample_novel_for_detection_impl(
             item.file_path.clone(),
@@ -783,7 +965,8 @@ async fn classify_book(model: &NovelAiModel, item: &mut TaskItem) -> Result<Nove
             MAX_SAMPLE_CHARS,
             MAX_SAMPLES,
         )
-        .await?;
+        .await
+        .map_err(ClassifyFailure::Error)?;
         item.total_chapters = document.total_chapters;
         item.samples = document
             .samples
@@ -793,21 +976,34 @@ async fn classify_book(model: &NovelAiModel, item: &mut TaskItem) -> Result<Nove
         item.total_samples = item.samples.len();
     }
     if item.samples.is_empty() {
-        return Err("书籍没有可检测的正文".to_string());
+        return Err(ClassifyFailure::Error("书籍没有可检测的正文".to_string()));
     }
 
     // 断点续跑：崩溃/重启前已问过的样本不重复问模型
     let start = item.classification_results.len().min(item.samples.len());
     let mut results = item.classification_results.clone();
     for sample in item.samples[start..].to_vec() {
-        results.push(request_classification(model, item, &sample.to_detection_sample()).await?);
+        // 每个样本前检查一次暂停：单次模型请求最长 5 分钟，等整本书跑完再停太迟。
+        if pause_epoch(task_id) != run_epoch {
+            return Err(ClassifyFailure::Paused);
+        }
+        results.push(
+            request_classification(model, item, &sample.to_detection_sample())
+                .await
+                .map_err(ClassifyFailure::Error)?,
+        );
     }
     if results.len() < item.total_samples {
-        return Err("模型分类结果数量不足".to_string());
+        return Err(ClassifyFailure::Error(
+            "模型分类结果数量不足".to_string(),
+        ));
     }
-    let summary = aggregate_classifications(&results)?;
+    let summary = aggregate_classifications(&results).map_err(ClassifyFailure::Error)?;
     // 标签先写回、批次状态后提交：中途崩溃只会幂等重试，不会漏标
-    write_detection_tags(&item.novel_id, &summary)?;
+    write_detection_tags(&item.novel_id, &summary).map_err(ClassifyFailure::Error)?;
+    if let Some(hash) = content_hash.as_deref() {
+        store_cached_tags(hash, &summary, model, &item.title);
+    }
     item.classification_results = results;
     Ok(summary)
 }
@@ -1066,6 +1262,118 @@ fn merge_tag_vec(existing: Vec<String>, summary: &NovelDetectionSummary) -> Vec<
     tags
 }
 
+/// 按文件内容 MD5 缓存 AI 解析出的类型标签。
+///
+/// 键是内容哈希而不是书籍 ID（书籍 ID 是路径哈希）：清空书库、换目录重新导入同一份文件时，
+/// 旧缓存仍能命中，不必再花一次模型。缓存条目独立于 `novels` 表，删书单本不会丢历史结论。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedNovelTags {
+    genres: Vec<String>,
+    explicit_content: bool,
+    /// 仅用于排查结论来源，复用判定不看这两个字段
+    model_name: String,
+    title: String,
+    updated_at: i64,
+}
+
+fn ensure_tag_cache_store() -> Result<(), String> {
+    let db_path = crate::api::bind_novel_tables();
+    db_module::db_bind_table(TAG_CACHE_TABLE.to_string(), db_path)
+        .map_err(|error| format!("绑定小说 AI 标签缓存表失败: {}", error))
+}
+
+fn is_missing_tag_cache_table(error: &str) -> bool {
+    error.contains(&format!("Table '{}' does not exist", TAG_CACHE_TABLE))
+}
+
+/// 流式计算文件内容 MD5；读不到文件时返回 None，由调用方按「无缓存」处理。
+fn content_md5(file_path: &str) -> Option<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(file_path).ok()?;
+    let mut context = md5::Context::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => context.consume(&buffer[..read]),
+            Err(_) => return None,
+        }
+    }
+    Some(format!("{:x}", context.compute()))
+}
+
+/// 书籍文件内容的 MD5，可能落在慢盘上，放到 blocking 线程池里算。
+async fn file_content_hash(file_path: &str) -> Option<String> {
+    let path = file_path.to_string();
+    tokio::task::spawn_blocking(move || content_md5(&path))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn lookup_cached_tags(content_hash: &str) -> Option<NovelDetectionSummary> {
+    let raw = match db_module::db_get(TAG_CACHE_TABLE.to_string(), content_hash.to_string()) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => return None,
+        Err(error) if is_missing_tag_cache_table(&error) => return None,
+        Err(error) => {
+            sw_warn!("[novel-ai] 读取标签缓存失败: {}", error);
+            return None;
+        }
+    };
+    match serde_json::from_str::<CachedNovelTags>(&raw) {
+        Ok(cached) => Some(NovelDetectionSummary {
+            genres: cached.genres,
+            explicit_content: cached.explicit_content,
+        }),
+        Err(error) => {
+            sw_warn!("[novel-ai] 标签缓存 {} 已损坏，忽略: {}", content_hash, error);
+            None
+        }
+    }
+}
+
+/// 写缓存失败不影响本次解析结果落库，只记一条告警。
+fn store_cached_tags(
+    content_hash: &str,
+    summary: &NovelDetectionSummary,
+    model: &NovelAiModel,
+    title: &str,
+) {
+    let entry = CachedNovelTags {
+        genres: summary.genres.clone(),
+        explicit_content: summary.explicit_content,
+        model_name: model.model_name.clone(),
+        title: title.to_string(),
+        updated_at: unix_now(),
+    };
+    let raw = match serde_json::to_string(&entry) {
+        Ok(raw) => raw,
+        Err(error) => {
+            sw_warn!("[novel-ai] 序列化标签缓存失败: {}", error);
+            return;
+        }
+    };
+    if let Err(error) =
+        db_module::db_set(TAG_CACHE_TABLE.to_string(), content_hash.to_string(), raw)
+    {
+        sw_warn!("[novel-ai] 写入标签缓存失败: {}", error);
+    }
+}
+
+/// 清空 AI 标签缓存；表还没物理存在时算作已清空。
+pub fn clear_novel_ai_tag_cache() -> Result<(), String> {
+    ensure_tag_cache_store()?;
+    match db_module::db_clear_table(TAG_CACHE_TABLE.to_string()) {
+        Ok(()) => {
+            sw_info!("[novel-ai] 已清空 AI 标签缓存");
+            Ok(())
+        }
+        Err(error) if is_missing_tag_cache_table(&error) => Ok(()),
+        Err(error) => Err(format!("清空小说 AI 标签缓存失败: {}", error)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1130,6 +1438,7 @@ mod tests {
         for (status, expected) in [
             (NovelAiTaskStatus::Queued, "queued"),
             (NovelAiTaskStatus::Running, "running"),
+            (NovelAiTaskStatus::Paused, "paused"),
             (NovelAiTaskStatus::Succeeded, "succeeded"),
             (NovelAiTaskStatus::PartialFailed, "partial_failed"),
             (NovelAiTaskStatus::Failed, "failed"),
@@ -1272,14 +1581,14 @@ mod tests {
         drop(reserved);
         let config = model(format!("http://127.0.0.1:{}", port));
 
-        assert!(create_novel_ai_task(Vec::new(), config.clone()).is_err());
-        assert!(create_novel_ai_task(vec!["幽灵-ID".to_string()], config.clone()).is_err());
+        assert!(create_novel_ai_task(Vec::new(), config.clone(), false).is_err());
+        assert!(create_novel_ai_task(vec!["幽灵-ID".to_string()], config.clone(), false).is_err());
         assert!(
-            create_novel_ai_task(vec![novel.id.clone(), novel.id.clone()], config.clone()).is_err()
+            create_novel_ai_task(vec![novel.id.clone(), novel.id.clone()], config.clone(), false).is_err()
         );
         assert!(db_rows(TASK_TABLE).is_empty(), "拒绝输入不得落库");
 
-        let snapshot = create_novel_ai_task(vec![novel.id.clone()], config.clone()).unwrap();
+        let snapshot = create_novel_ai_task(vec![novel.id.clone()], config.clone(), false).unwrap();
         assert_eq!(snapshot.total_books, 1);
         assert!(
             db_row(TASK_TABLE, &snapshot.id).is_some(),
@@ -1307,6 +1616,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             model: model("http://127.0.0.1:9".to_string()),
+            ignore_cache: false,
             items: vec![TaskItem {
                 status: NovelAiItemStatus::Running,
                 total_samples: 2,
@@ -1358,6 +1668,7 @@ mod tests {
             created_at: 1,
             updated_at: 2,
             model: model(url),
+            ignore_cache: false,
             items: vec![TaskItem {
                 status: NovelAiItemStatus::Running,
                 total_chapters: 2,
@@ -1398,8 +1709,71 @@ mod tests {
         assert!(stored.items[0].samples.is_empty());
     }
 
-    fn read_http_request(stream: &mut TcpStream) -> (String, Value) {
-        stream
+    #[test]
+    fn pause_keeps_task_out_of_worker_and_resume_continues() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        let dir = case_dir("ai_pause_resume");
+        let path = write_novel_txt(&dir, "暂停书", &"甲".repeat(80), &"乙".repeat(80));
+        let novel = add_single_novel(&path);
+        let (url, requests) = fake_ollama_with_responses(vec![
+            r#"{"genres":["武侠"],"explicit_content":false,"confidence":0.9}"#,
+            r#"{"genres":["武侠"],"explicit_content":false,"confidence":0.8}"#,
+        ]);
+        let task = PersistedTask {
+            id: "pause-task".to_string(),
+            status: NovelAiTaskStatus::Queued,
+            created_at: 1,
+            updated_at: 2,
+            model: model(url),
+            ignore_cache: false,
+            items: vec![TaskItem {
+                status: NovelAiItemStatus::Pending,
+                total_chapters: 2,
+                total_samples: 2,
+                samples: vec![
+                    TaskSample {
+                        chapter_index: 0,
+                        chapter_title: "第一章".to_string(),
+                        position: "全文".to_string(),
+                        content: "甲".repeat(80),
+                    },
+                    TaskSample {
+                        chapter_index: 1,
+                        chapter_title: "第二章".to_string(),
+                        position: "全文".to_string(),
+                        content: "乙".repeat(80),
+                    },
+                ],
+                classification_results: Vec::new(),
+                ..TaskItem::from_novel(&novel)
+            }],
+        };
+        {
+            let _guard = lock_or_recover(&TASK_LOCK);
+            persist_task(&task).unwrap();
+        }
+
+        let paused = pause_novel_ai_task(task.id.clone()).unwrap();
+        assert_eq!(paused.status, NovelAiTaskStatus::Paused);
+        // 重启恢复只把 Running 转回 Queued，不能顺手把用户暂停的任务也拉起来。
+        recover_persisted_tasks().unwrap();
+        assert_eq!(
+            load_task(&task.id).unwrap().status,
+            NovelAiTaskStatus::Paused
+        );
+        assert!(requests.lock().unwrap().is_empty(), "暂停期间不应请求模型");
+
+        let resumed = resume_novel_ai_task(task.id.clone()).unwrap();
+        assert_eq!(resumed.status, NovelAiTaskStatus::Queued);
+        let terminal = wait_for_terminal(&task.id, 20);
+        assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
+        assert_eq!(terminal.completed_samples, 2);
+        assert_eq!(requests.lock().unwrap().len(), 2);
+    }
+
+    fn read_http_request(stream: &mut TcpStream) -> (String, Value) {        stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         let mut reader = BufReader::new(stream);
@@ -1524,7 +1898,7 @@ mod tests {
                 r#"{"genres":["玄幻"],"explicit_content":false,"confidence":0.9}"#,
             ),
         ]);
-        let snapshot = create_novel_ai_task(vec![first.id, second.id.clone()], model(url)).unwrap();
+        let snapshot = create_novel_ai_task(vec![first.id, second.id.clone()], model(url), false).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
         assert_eq!(terminal.status, NovelAiTaskStatus::PartialFailed);
         assert_eq!(terminal.failed_books, 1);
@@ -1590,7 +1964,7 @@ mod tests {
                 });
             }
         });
-        let snapshot = create_novel_ai_task(ids, model(format!("http://{}", address))).unwrap();
+        let snapshot = create_novel_ai_task(ids, model(format!("http://{}", address)), false).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
         assert_eq!(terminal.completed_books, BOOK_CONCURRENCY);
         assert!(
@@ -1625,7 +1999,7 @@ mod tests {
         )
         .unwrap();
         let (url, requests) = fake_ollama();
-        let snapshot = create_novel_ai_task(vec![novel.id.clone()], model(url)).unwrap();
+        let snapshot = create_novel_ai_task(vec![novel.id.clone()], model(url), false).unwrap();
         let terminal = wait_for_terminal(&snapshot.id, 20);
         assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
         assert_eq!(terminal.total_samples, 2);
@@ -1686,5 +2060,123 @@ mod tests {
         let safe_json = serde_json::to_string(&terminal).unwrap();
         assert!(!safe_json.contains("unit-test-secret"));
         assert!(!safe_json.contains("novel_excerpt"));
+    }
+
+    /// 解析结论按文件内容 MD5 落缓存；清库不勾缓存时重新导入同一份文件不再问模型。
+    #[test]
+    fn tag_cache_hit_reuses_tags_without_model_request() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        let dir = case_dir("ai_tag_cache");
+        let path = write_novel_txt(
+            &dir,
+            "缓存复用书",
+            "少年踏入山门，剑光起于袖中，云海在脚下翻涌不休。",
+            "长老抚须而笑，丹炉轰然开盖，九天之上有雷劫缓缓凝聚。",
+        );
+        let novel = add_single_novel(&path);
+        let (url, requests) = fake_ollama_with_responses(vec![
+            r#"{"genres":["仙侠"],"explicit_content":false,"confidence":0.9}"#,
+            r#"{"genres":["仙侠"],"explicit_content":false,"confidence":0.8}"#,
+        ]);
+        let snapshot = create_novel_ai_task(vec![novel.id.clone()], model(url), false).unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
+        assert!(
+            !requests.lock().unwrap().is_empty(),
+            "首次解析必须真正问模型"
+        );
+
+        let hash = content_md5(&path.to_string_lossy()).expect("内容 MD5 计算失败");
+        assert_ne!(hash, novel.id, "缓存键必须是文件内容哈希，不是路径哈希 ID");
+        assert!(
+            db_row("novel_ai_tag_cache", &hash).is_some(),
+            "解析结论必须写入标签缓存"
+        );
+
+        // 清空书库但保留缓存 → 重新导入同一份文件，直接复用标签
+        crate::api::clear_all_novels(false).unwrap();
+        let reimported = add_single_novel(&path);
+        assert!(reimported.tags.is_empty(), "重新导入的书不带历史标签");
+        // 指向一个无人监听的端口：真发生模型请求就会失败，任务不可能 Succeeded
+        let snapshot = create_novel_ai_task(
+            vec![reimported.id.clone()],
+            model("http://127.0.0.1:1".to_string()),
+            false,
+        )
+        .unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(
+            terminal.status,
+            NovelAiTaskStatus::Succeeded,
+            "缓存命中应在不发模型请求的情况下直接完成"
+        );
+        let tags = {
+            let library = lock_or_recover(crate::api::get_library());
+            library
+                .iter()
+                .find(|book| book.id == reimported.id)
+                .unwrap()
+                .tags
+                .clone()
+        };
+        assert_eq!(tags, vec!["仙侠".to_string()], "缓存标签必须原样复用");
+    }
+
+    /// 勾选「忽略缓存」时仍走模型，并用新结论覆盖缓存。
+    #[test]
+    fn tag_cache_is_refreshed_when_ignore_cache_requested() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+        let dir = case_dir("ai_tag_cache_force");
+        let path = write_novel_txt(
+            &dir,
+            "强制重解析书",
+            "霓虹灯下的代码在深夜滚动，他盯着屏幕上跳动的股价与告警。",
+            "天亮时这座城市换了主人，他把辞职信留在共享办公的第三层。",
+        );
+        let novel = add_single_novel(&path);
+        let hash = content_md5(&path.to_string_lossy()).unwrap();
+        db_module::db_set(
+            "novel_ai_tag_cache".to_string(),
+            hash.clone(),
+            r#"{"genres":["玄幻"],"explicit_content":false,"model_name":"旧模型","title":"强制重解析书","updated_at":1}"#
+                .to_string(),
+        )
+        .unwrap();
+
+        let (url, requests) = fake_ollama_with_responses(vec![
+            r#"{"genres":["都市"],"explicit_content":false,"confidence":0.9}"#,
+            r#"{"genres":["都市"],"explicit_content":false,"confidence":0.9}"#,
+        ]);
+        let snapshot =
+            create_novel_ai_task(vec![novel.id.clone()], model(url), true).unwrap();
+        let terminal = wait_for_terminal(&snapshot.id, 20);
+        assert_eq!(terminal.status, NovelAiTaskStatus::Succeeded);
+        assert_eq!(requests.lock().unwrap().len(), 2, "忽略缓存必须逐样本问模型");
+        let tags = {
+            let library = lock_or_recover(crate::api::get_library());
+            library
+                .iter()
+                .find(|book| book.id == novel.id)
+                .unwrap()
+                .tags
+                .clone()
+        };
+        assert_eq!(tags, vec!["都市".to_string()], "新结论必须覆盖缓存标签");
+        let cached = db_row("novel_ai_tag_cache", &hash).expect("缓存条目应存在");
+        assert!(cached.contains("都市"), "缓存内容必须被本次结果刷新");
+        assert!(cached.contains("fake-model"), "缓存需记录来源模型");
+    }
+
+    /// 历史上落库的任务记录没有 ignore_cache 字段，必须仍能解析续跑。
+    #[test]
+    fn persisted_task_without_ignore_cache_field_parses() {
+        let raw = r#"{"id":"t1","status":"queued","created_at":1,"updated_at":2,
+            "model":{"server_url":"http://127.0.0.1:9","model_name":"m","api_key":null},"items":[]}"#;
+        let task = parse_task(raw).expect("旧任务记录必须能解析");
+        assert!(!task.ignore_cache);
     }
 }

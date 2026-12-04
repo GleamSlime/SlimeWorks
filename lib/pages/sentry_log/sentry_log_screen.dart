@@ -83,6 +83,7 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _viewModel.loadInitialData();
       _entranceController.forward();
     });

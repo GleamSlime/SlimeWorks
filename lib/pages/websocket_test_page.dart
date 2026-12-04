@@ -47,15 +47,44 @@ class _WebSocketTestPageState extends State<WebSocketTestPage> {
   final _messageController = TextEditingController();
   final List<String> _logs = [];
   String? _selectedClientId;
+  bool _disposed = false;
 
   @override
   void dispose() {
+    _disposed = true;
     _clientUpdateTimer?.cancel();
     _heartbeatTimer?.cancel();
+    // 页面销毁后连接、服务器与接收循环都必须释放：
+    // 只取消定时器会让 TCP 连接和服务器线程一直留在 WebSocketManager 里。
+    final monitor = _serverMonitorClient;
+    final client = _client;
+    final server = _server;
+    _serverMonitorClient = null;
+    _client = null;
+    _server = null;
+    if (monitor != null) unawaited(_safeDisconnect(monitor));
+    if (client != null) unawaited(_safeDisconnect(client));
+    if (server != null) unawaited(_safeStopServer(server));
     _hostController.dispose();
     _portController.dispose();
     _messageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _safeDisconnect(WsClient client) async {
+    try {
+      await _wsManager.disconnect(client);
+    } catch (_) {
+      // 页面销毁路径，连接可能已经断开，忽略即可
+    }
+  }
+
+  Future<void> _safeStopServer(WsServer server) async {
+    try {
+      await _wsManager.stopServer(server);
+    } catch (_) {
+      // 同上
+    }
   }
 
   void _addLog(String message) {
@@ -179,6 +208,7 @@ class _WebSocketTestPageState extends State<WebSocketTestPage> {
     if (!_isServerRunning || _serverMonitorClient == null) return;
 
     Future.delayed(const Duration(milliseconds: 50), () async {
+      if (_disposed || !mounted) return;
       if (_serverMonitorClient != null && _isServerRunning && mounted) {
         try {
           final message = await _wsManager.receiveMessage(_serverMonitorClient!);
@@ -305,6 +335,7 @@ class _WebSocketTestPageState extends State<WebSocketTestPage> {
     if (!_isClientConnected || _client == null) return;
 
     Future.delayed(const Duration(milliseconds: 100), () async {
+      if (_disposed || !mounted) return;
       if (_client != null && _isClientConnected && mounted) {
         try {
           final message = await _wsManager.receiveMessage(_client!);

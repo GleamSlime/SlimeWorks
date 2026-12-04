@@ -4,13 +4,34 @@
 // - _parseLine / _normalizeLevel / _applyFilter 均为私有环节，
 //   但 loadLogs 的公开管线是 "Loggers.allLogs(内存) → _parseLine → 排序 →
 //   _applyFilter → entries"，因此用 Loggers().log(..., time:) 注入确定性
-//   原始行即可端到端驱动解析逻辑；Rust 侧 getLogDir（FRB 未初始化）抛错
-//   被吞、返回空列表，不影响断言。
+//   原始行即可端到端驱动解析逻辑；Rust 侧日志目录由下方 mock 给成空目录。
 // - Loggers._logs 是 isolate 内全局累加器，断言一律用唯一 marker 过滤，
 //   不锁全局总数。
+// - 7e09d46 起 loadLogs 不再吞掉 Rust 侧读日志的失败：FRB 没初始化时 getLogDir
+//   抛错会直接让整轮加载进 catch、entries 保持为空。所以这里必须用官方
+//   mock 注入一个存在但没有当天日志文件的空目录（= 真实查询成功且结果为空）。
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/view_models/sentry_log/app_log_viewmodel.dart';
+
+/// 只认 getLogDir 的 FRB mock：其余方法一律抛错，避免本文件意外依赖别的 FFI。
+class _EmptyLogDirApi implements RustLibApi {
+  _EmptyLogDirApi(this.logDir);
+
+  final String logDir;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    // getLogDir 是 async 接口，桩必须给 Future，给裸字符串会在返回值类型检查上炸掉
+    if (invocation.memberName == #crateApiLoggerGetLogDir) {
+      return Future<String?>.value(logDir);
+    }
+    throw StateError('app_log_parse_test 未配置的 FFI: $invocation');
+  }
+}
 
 /// 以固定时间戳向内存日志累加器注入一行，返回原始行文本。
 String emitLog(String marker, {String name = 'APPT', int second = 0}) {
@@ -28,6 +49,12 @@ AppLogEntry entryWithMarker(AppLogViewModel vm, String marker) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    final Directory dir = await Directory.systemTemp.createTemp('app_log_parse');
+    addTearDown(() => dir.delete(recursive: true));
+    RustLib.initMock(api: _EmptyLogDirApi(dir.path));
+  });
 
   late AppLogViewModel vm;
 

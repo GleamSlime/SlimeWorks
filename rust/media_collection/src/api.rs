@@ -886,6 +886,118 @@ pub fn ensure_cover_thumbnail(file_path: String, width: u32) -> Option<String> {
     None
 }
 
+/// 把视频指定时间点的画面截下来，写成该资源宽度档的封面缓存。
+///
+/// 与 `ensure_cover_thumbnail` 共用相邻缓存路径，覆盖旧文件后客户端无需
+/// 清理任何索引即可读到新封面；返回写入的缓存路径，失败返回 `None`。
+/// 截图设为封面后，清掉该源文件的节点内存缩略图。
+///
+/// 磁盘缓存 key 的身份额外包含自定义封面文件的 mtime（见
+/// `node_thumb_identity`），所以截帧覆盖封面后会自然落到新文件，
+/// 不需要遍历删除无法反推源路径的 FNV 哈希文件名。
+fn invalidate_node_thumb_cache_for_source(file_path: &str) {
+    if let Some(lock) = NODE_THUMB_CACHE.get() {
+        if let Ok(mut map) = lock.lock() {
+            let prefix = format!("{}|", file_path);
+            let stale_keys: Vec<String> = map
+                .keys()
+                .filter(|key| key.starts_with(&prefix))
+                .cloned()
+                .collect();
+            for key in stale_keys {
+                if let Some(entry) = map.remove(&key) {
+                    NODE_THUMB_TOTAL_BYTES
+                        .fetch_sub(entry.bytes.len() as u64, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+}
+
+/// 节点缩略图身份：源视频大小/mtime + 当前宽度自定义封面的 mtime。
+///
+/// 截图只覆盖 `.SlimeWorks/tmp/<name>_w<width>.jpg`，源文件本身不变；
+/// 不把封面 mtime 纳入身份，节点重启后仍会命中旧的磁盘 JPEG。
+fn node_thumb_identity(file_path: &str, width: u32, source_identity: &str) -> String {
+    let cover_mtime = std::path::Path::new(file_path)
+        .parent()
+        .and_then(|_| adjacent_cache_path(std::path::Path::new(file_path), width))
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("{}|cover={}", source_identity, cover_mtime)
+}
+
+pub fn capture_video_cover_at(
+    file_path: String,
+    position_ms: u64,
+    width: u32,
+) -> Result<Option<String>, String> {
+    let src = std::path::Path::new(&file_path);
+    if !src.is_file() {
+        return Err("视频文件不存在".to_string());
+    }
+    let width = width.max(64);
+    let Some(cache_path) = adjacent_cache_path(src, width) else {
+        return Err("无法计算封面缓存路径".to_string());
+    };
+    if let Some(dir) = cache_path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建封面缓存目录失败: {}", e))?;
+        #[cfg(target_os = "windows")]
+        if let Some(sw_dir) = src.parent().map(|pp| pp.join(".SlimeWorks")) {
+            ensure_hidden_attr(&sw_dir);
+        }
+    }
+    // 旧封面先删掉：ffmpeg 写失败时不能留下上一帧冒充新封面
+    let _ = std::fs::remove_file(&cache_path);
+
+    acquire_thumb_permit();
+    let _permit = ThumbPermit;
+    let seek = format!("{:.3}", position_ms as f64 / 1000.0);
+    sw_info!(
+        "[CaptureCover] 截帧 | src={} | pos={}ms | w={}",
+        file_path,
+        position_ms,
+        width
+    );
+    let ok = run_tracked_command(
+        std::process::Command::new(ffmpeg_cmd())
+            .args([
+                "-nostdin",
+                "-ss",
+                &seek,
+                "-i",
+                &file_path,
+                "-an",
+                "-sn",
+                "-dn",
+                "-vf",
+                &format!("scale={}:-1", width),
+                "-q:v",
+                "2",
+                "-frames:v",
+                "1",
+                "-y",
+                &cache_path.to_string_lossy(),
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()),
+    )
+    .map(|s| s.success())
+    .unwrap_or(false);
+    if ok && is_valid_cache_hit(&cache_path) {
+        // 新封面已经落盘：清掉本进程旧缩略图，下一次列表请求立即读新图。
+        invalidate_node_thumb_cache_for_source(&file_path);
+        Ok(Some(cache_path.to_string_lossy().into_owned()))
+    } else {
+        let _ = std::fs::remove_file(&cache_path);
+        Ok(None)
+    }
+}
+
 /// 音频抽封面的结局。三态是负缓存的前提：只有 `NoArt`（文件里确实没有图像流）
 /// 才值得记住；ffmpeg 缺失、解码出错都是环境问题，记住就把这个资源的封面永久封死了。
 enum AudioCoverOutcome {
@@ -1440,7 +1552,9 @@ pub fn generate_thumbnail_bytes(file_path: String, width: u32) -> Option<Vec<u8>
     let orig_size = src_meta.as_ref().map(|m| m.len()).unwrap_or(0);
     // 磁盘缓存：源文件身份没变就直接读文件，跳过整条解码/转码链路。
     // 这一层决定「节点重启后第一次浏览」是否还要重新生成整屏封面。
-    let identity = src_meta.as_ref().map(file_identity).unwrap_or_default();
+    let source_identity = src_meta.as_ref().map(file_identity).unwrap_or_default();
+    // 自定义封面（用户截图）变化也要让负缓存/磁盘缓存换 key。
+    let identity = node_thumb_identity(&file_path, width, &source_identity);
     // 负缓存：同身份下已经判定过「生成不出来」就直接返回，别再跑一遍 ffmpeg
     if node_thumb_fail_get(&key, &identity) {
         sw_debug!(
@@ -1461,6 +1575,50 @@ pub fn generate_thumbnail_bytes(file_path: String, width: u32) -> Option<Vec<u8>
         // 回填内存缓存，后续命中不再付一次读盘
         node_thumb_put(&key, bytes.clone());
         return Some(bytes);
+    }
+
+    // 用户通过「截取当前画面作为封面」写入的相邻缓存优先。
+    // 否则节点每次都从视频第 3 秒重新抽帧，截图永远不会出现在列表里。
+    // 仅接受有效 JPEG；失败/零字节残留继续走自动抽帧。
+    if is_video {
+        let exact = adjacent_cache_path(std::path::Path::new(&file_path), width);
+        let mut candidates: Vec<std::path::PathBuf> = exact.into_iter().collect();
+        // 截图按网格封面宽度生成，而预览原图可能请求另一个宽度。
+        // 精确档不存在时，复用同视频已有的任意有效自定义封面（仅这一个文件），
+        // 避免「截图成功但大图/其它宽度仍显示自动抽帧的旧画面」。
+        if let Some(parent) = std::path::Path::new(&file_path).parent() {
+            let tmp_dir = parent.join(".SlimeWorks").join("tmp");
+            let file_name = std::path::Path::new(&file_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if !file_name.is_empty() {
+                if let Ok(entries) = std::fs::read_dir(tmp_dir) {
+                    let suffix_prefix = format!("{}_w", file_name);
+                    let mut others: Vec<_> = entries
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| {
+                            p.file_name()
+                                .and_then(|n| n.to_str())
+                                .map(|n| n.starts_with(&suffix_prefix) && n.ends_with(".jpg"))
+                                .unwrap_or(false)
+                        })
+                        .collect();
+                    others.sort();
+                    candidates.extend(others);
+                }
+            }
+        }
+        for custom_cover in candidates {
+            let Ok(bytes) = std::fs::read(&custom_cover) else { continue };
+            if bytes.is_empty() || !looks_like_jpeg(&bytes) {
+                continue;
+            }
+            node_thumb_put(&key, bytes.clone());
+            node_thumb_disk_put(&disk_path, &bytes);
+            return Some(bytes);
+        }
     }
 
     let t0 = std::time::Instant::now();
@@ -1668,6 +1826,7 @@ fn media_table_names() -> Vec<String> {
         collection_stats_table_name(),
         collection_paths_table_name(),
         collection_item_index_table_name(),
+        item_tags_table_name(),
     ]
 }
 
@@ -1908,10 +2067,16 @@ pub fn initialize_db() -> Result<(), String> {
             sw_info!("[media_db] DB initialized successfully");
             // 将媒体库全部表绑定到 media.db，避免历史上多模块共享全局单例
             // 时因初始化顺序不同导致数据写入错误文件的问题
+            let mut bind_failed: Option<String> = None;
             for table in media_table_names() {
                 if let Err(e) = db_module::db_bind_table(table.clone(), path.clone()) {
                     sw_warn!("[media_db] 绑定表 {} 失败: {}", table, e);
+                    bind_failed = Some(format!("{}: {}", table, e));
                 }
+            }
+            // 绑定失败不能写初始化标记：否则所有读写会静默落到未绑定的表上。
+            if let Some(err) = bind_failed {
+                return Err(format!("初始化媒体数据库失败，绑定表失败: {err}"));
             }
             migrate_scattered_media_data(&path);
             // 仅在成功时写入标记；失败不缓存，下次调用可重试
@@ -1947,6 +2112,7 @@ fn migrate_scattered_media_data(media_db_path: &str) {
         .and_then(|m| m.modified())
         .ok();
 
+    let mut failed = false;
     for candidate in &candidates {
         let src = candidate.to_string_lossy().into_owned();
         if src == media_db_path || !candidate.exists() {
@@ -1961,7 +2127,11 @@ fn migrate_scattered_media_data(media_db_path: &str) {
         ) {
             Ok(n) if n > 0 => sw_info!("[media_db] 从 {} 合并散落记录 {} 条", src, n),
             Ok(_) => {}
-            Err(e) => sw_warn!("[media_db] 合并 {} 失败: {}", src, e),
+            Err(e) => {
+                // 失败不写完成标记，下次启动继续尝试，避免数据永久漏迁。
+                failed = true;
+                sw_warn!("[media_db] 合并 {} 失败: {}", src, e);
+            }
         }
         // 收藏/排序：若候选文件比 media.db 更新，说明最近会话写在了候选文件，
         // 用候选文件的收藏与排序覆盖（取最新状态）
@@ -1984,16 +2154,21 @@ fn migrate_scattered_media_data(media_db_path: &str) {
                         sw_info!("[media_db] 从 {} 覆盖合并 {} {} 条", src, table, n)
                     }
                     Ok(_) => {}
-                    Err(e) => sw_warn!("[media_db] 覆盖合并 {} 失败: {}", table, e),
+                    Err(e) => {
+                        failed = true;
+                        sw_warn!("[media_db] 覆盖合并 {} 失败: {}", table, e);
+                    }
                 }
             }
         }
     }
-    let _ = db_module::db_set(
-        meta_table_name(),
-        "scatter_merged_v1".to_string(),
-        "1".to_string(),
-    );
+    if !failed {
+        let _ = db_module::db_set(
+            meta_table_name(),
+            "scatter_merged_v1".to_string(),
+            "1".to_string(),
+        );
+    }
 }
 
 /// Ensures the DB is initialized (idempotent, no-op after first call).
@@ -2814,6 +2989,7 @@ fn upsert_collection_from_folder(
 }
 
 pub fn get_all_media_folders() -> Result<Vec<MediaFolder>, String> {
+    initialize_db()?;
     let folders = get_folders().lock().map_err(|error| error.to_string())?;
     let mut result = folders.clone();
     result.sort_by(|left, right| {
@@ -2825,6 +3001,7 @@ pub fn get_all_media_folders() -> Result<Vec<MediaFolder>, String> {
 }
 
 pub fn get_child_media_folders(parent_id: String) -> Result<Vec<MediaFolder>, String> {
+    initialize_db()?;
     let folders = get_folders().lock().map_err(|error| error.to_string())?;
     let mut result = folders
         .iter()
@@ -2958,7 +3135,33 @@ pub fn move_media_collection_to_folder(
     }
 }
 
+/// 集合登记过的磁盘目录（去重、保持出现顺序）。
+///
+/// 只拷字符串、不克隆整个结构体也不排序：节点侧每个媒体请求都要拿它判断
+/// 「路径是否落在库内」，走 `get_all_media_collections` 等于为几个字符串
+/// 付掉全量克隆 + O(n log n) 排序。
+/// 读不到内存表时返回空表——调用方据此一律拒绝，宁可让节点暂时读不了文件，
+/// 也不要在拿不到登记信息时放开任意路径。
+pub fn list_collection_folder_paths() -> Vec<String> {
+    let Ok(collections) = get_collections().lock() else {
+        return Vec::new();
+    };
+    let mut paths: Vec<String> = Vec::with_capacity(collections.len());
+    for collection in collections.iter() {
+        let trimmed = collection.folder_path.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !paths.iter().any(|existing| existing == trimmed) {
+            paths.push(trimmed.to_string());
+        }
+    }
+    paths
+}
+
 pub fn get_all_media_collections() -> Result<Vec<MediaCollection>, String> {
+    // 初始化失败必须是错误，不能返回共享空集合让上层把「读失败」当「库里没数据」。
+    initialize_db()?;
     let collections = get_collections()
         .lock()
         .map_err(|error| error.to_string())?;
@@ -4748,20 +4951,22 @@ fn favorites_table_name() -> String {
 
 /// 获取收藏集合 ID 列表。
 pub fn get_favorite_collection_ids() -> Result<Vec<String>, String> {
-    ensure_db_initialized();
+    initialize_db()?;
     let _ = db_module::db_register_table(favorites_table_name());
     match db_module::db_get(favorites_table_name(), "favorites".to_string()) {
         Ok(Some(json)) => {
             let ids: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
             Ok(ids)
         }
-        _ => Ok(Vec::new()),
+        Ok(None) => Ok(Vec::new()),
+        // 读失败不能当「没有收藏」：否则远程列表会静默清空收藏标记。
+        Err(e) => Err(format!("读取收藏失败: {}", e)),
     }
 }
 
 /// 保存收藏集合 ID 列表。
 pub fn save_favorite_collection_ids(ids: Vec<String>) -> Result<(), String> {
-    ensure_db_initialized();
+    initialize_db()?;
     let _ = db_module::db_register_table(favorites_table_name());
     if ids.is_empty() {
         let _ = db_module::db_delete(favorites_table_name(), "favorites".to_string());
@@ -4769,6 +4974,62 @@ pub fn save_favorite_collection_ids(ids: Vec<String>) -> Result<(), String> {
         let json = serde_json::to_string(&ids).map_err(|e| e.to_string())?;
         db_module::db_set(favorites_table_name(), "favorites".to_string(), json)
             .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// ── 资源标签持久化 ────────────────────────────────────────────────────────────
+
+fn item_tags_table_name() -> String {
+    "media_library_item_tags".to_string()
+}
+
+/// 读取全部资源标签（key = 资源文件路径）。
+///
+/// 客户端进入集合时一次取回整张表，再按当前集合的路径过滤；
+/// 逐条目发请求会在远程节点上放大成几十次往返。
+pub fn get_all_media_item_tags() -> Result<Vec<(String, Vec<String>)>, String> {
+    initialize_db()?;
+    let _ = db_module::db_register_table(item_tags_table_name());
+    match db_module::db_list_all(item_tags_table_name()) {
+        Ok(records) => Ok(records
+            .into_iter()
+            .filter_map(|rec| {
+                let tags: Vec<String> = serde_json::from_str(&rec.value).ok()?;
+                if tags.is_empty() {
+                    None
+                } else {
+                    Some((rec.key, tags))
+                }
+            })
+            .collect()),
+        // redb 的表在首次写入前并不存在，此时按“没有标签”处理；
+        // 其余读失败不能当空表，否则界面会把已打的标签静默清空
+        Err(e) if e.contains("does not exist") => Ok(Vec::new()),
+        Err(e) => Err(format!("读取资源标签失败: {}", e)),
+    }
+}
+
+/// 保存单个资源的标签；空列表等价于删除该条记录。
+pub fn set_media_item_tags(file_path: String, tags: Vec<String>) -> Result<(), String> {
+    if file_path.trim().is_empty() {
+        return Err("资源路径为空".to_string());
+    }
+    initialize_db()?;
+    let _ = db_module::db_register_table(item_tags_table_name());
+    let mut cleaned: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim().to_string();
+        if tag.is_empty() || cleaned.contains(&tag) {
+            continue;
+        }
+        cleaned.push(tag);
+    }
+    if cleaned.is_empty() {
+        db_module::db_delete(item_tags_table_name(), file_path).map_err(|e| e.to_string())?;
+    } else {
+        let json = serde_json::to_string(&cleaned).map_err(|e| e.to_string())?;
+        db_module::db_set(item_tags_table_name(), file_path, json).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -5021,6 +5282,33 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["a", "b", "c"]
         );
+    }
+
+    #[test]
+    fn node_thumb_identity_changes_when_custom_cover_changes() {
+        let dir = std::env::temp_dir().join(format!(
+            "sw_cover_identity_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let video = dir.join("a.mp4");
+        std::fs::create_dir_all(dir.join(".SlimeWorks/tmp")).unwrap();
+        std::fs::write(&video, b"video").unwrap();
+        let source = "7|100";
+        let before = node_thumb_identity(video.to_str().unwrap(), 480, source);
+        assert!(before.ends_with("cover=0"), "无封面时: {}", before);
+
+        let cover = adjacent_cache_path(&video, 480).unwrap();
+        std::fs::write(&cover, b"new-cover").unwrap();
+        // 新建封面的 mtime 必然晚于 UNIX_EPOCH，与「无封面」的 0 不同；
+        // 不依赖文件系统时间精度，也不引入额外测试依赖。
+        let after = node_thumb_identity(video.to_str().unwrap(), 480, source);
+        assert_ne!(before, after, "截图覆盖封面后缓存身份必须变化");
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     // ── adjacent_cache_path ──────────────────────────────────────────────
@@ -5331,13 +5619,28 @@ mod tests {
         );
 
         assert!(delete_media_item_file(target.clone()).unwrap());
-        // 集合数不变（pages/deep 不得变成新集合），条目数减一
+        // 集合数不变（pages/deep 不得变成新集合），条目数减一。
+        // 单测共享同一个测试库：只统计本用例根目录下的集合，否则其他用例
+        // 留下的记录会让「集合数」断言随执行顺序/并行度变化而失败。
+        // 注意：要比较规范化后的路径（macOS 上 /tmp 会解析成 /private/tmp）。
+        let own_root = normalize_folder_path(&root).unwrap();
+        let own_prefix = format!("{own_root}{}", std::path::MAIN_SEPARATOR);
         let all = get_collections().lock().unwrap().clone();
-        assert_eq!(all.len(), 1, "不得产生幽灵集合，实际: {:?}", all.iter().map(|c| &c.folder_path).collect::<Vec<_>>());
+        let own: Vec<_> = all
+            .iter()
+            .filter(|c| c.folder_path == own_root || c.folder_path.starts_with(&own_prefix))
+            .collect();
+        assert_eq!(
+            own.len(),
+            1,
+            "不得产生幽灵集合，实际: {:?}",
+            own.iter().map(|c| &c.folder_path).collect::<Vec<_>>()
+        );
         let items = get_media_collection_items(collection.id.clone()).unwrap();
         assert_eq!(items.len(), 1);
         assert!(items[0].file_path.ends_with("keep.bmp"));
 
+        let _ = delete_media_collection(collection.id.clone());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -5352,7 +5655,7 @@ mod tests {
         std::fs::create_dir_all(&backup).unwrap();
         write_test_image(&album.join("x.bmp"));
         write_test_image(&backup.join("y.bmp"));
-        import_media_folder(album.to_string_lossy().into_owned()).unwrap();
+        let album_collection = import_media_folder(album.to_string_lossy().into_owned()).unwrap();
 
         // album_backup 里的文件不属于 album 集合
         let target = backup.join("y.bmp").to_string_lossy().into_owned();
@@ -5362,6 +5665,8 @@ mod tests {
             "album_backup 不该被当成 album 的子路径，实际: {owner:?}"
         );
 
+        // 清场：共享测试库，别把 album 集合留给后续断言
+        let _ = delete_media_collection(album_collection.id.clone());
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -5396,6 +5701,9 @@ mod tests {
         );
         assert!(inner_items.is_empty(), "内层集合应被清空");
 
+        // 清场：共享测试库，两个集合都要收干净
+        let _ = delete_media_collection(outer.id.clone());
+        let _ = delete_media_collection(inner.id.clone());
         let _ = std::fs::remove_dir_all(&root);
     }
 

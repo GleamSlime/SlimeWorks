@@ -111,6 +111,39 @@ fn ensure_power_stats_ready() -> Result<(), String> {
     Ok(())
 }
 
+/// 米家模块兜底：节点侧自建持久化库。
+/// 插座采集是纯 HTTP，节点和客户端本机跑的是同一套代码，
+/// 移动端不依赖节点也能统计，远程节点模式下则由节点代抓代存。
+fn ensure_mijia_ready() -> Result<(), String> {
+    match mijia_module::api::mijia_get_status() {
+        Ok(_) => return Ok(()),
+        Err(e) if !e.contains("未初始化") => return Ok(()),
+        Err(_) => {}
+    }
+    let db_path = get_app_data_path("mijia/mijia.db");
+    let cfg = json!({
+        // 必填字段给全：username 空串表示「还没登录」，页面据此显示空状态
+        "username": "",
+        "enabled": false,
+        "interval_secs": 300,
+        "persist": true,
+        "db_path": db_path.to_string_lossy().to_string(),
+    });
+    mijia_module::api::mijia_init(cfg.to_string())?;
+    Ok(())
+}
+
+/// 米家的 FFI 面统一是 JSON 文本，集中解码并包好错误文案
+fn mijia_json(raw: Result<String, String>, what: &str) -> Result<Value, String> {
+    let text = raw.map_err(|e| format!("{}: {}", what, e))?;
+    serde_json::from_str(&text).map_err(|e| format!("解析{}结果失败: {}", what, e))
+}
+
+fn mijia_void(raw: Result<(), String>, what: &str) -> Result<Value, String> {
+    raw.map_err(|e| format!("{}: {}", what, e))?;
+    Ok(json!({ "ok": true }))
+}
+
 /// Sentry 日志存储兜底：节点侧自建一份，供客户端远程查看。
 ///
 /// **pub 是必要的**：Sentry 走的是独立 HTTP 路由（`/sentry/*`、`/api/*/store/`），
@@ -258,18 +291,27 @@ pub async fn dispatch_action(
     if action.starts_with("power_stats_") {
         ensure_power_stats_ready()?;
     }
+    if action.starts_with("mijia_") {
+        ensure_mijia_ready()?;
+    }
     if action.starts_with("sentry_") {
         ensure_sentry_ready()?;
     }
     // 小说 AI 任务在节点进程内恢复并执行；无头模式不依赖 Flutter 初始化。
     if matches!(
         action,
-        "create_novel_ai_task" | "list_novel_ai_tasks" | "get_novel_ai_task"
+        "create_novel_ai_task"
+            | "list_novel_ai_tasks"
+            | "get_novel_ai_task"
+            | "pause_novel_ai_task"
+            | "resume_novel_ai_task"
     ) {
         novel_reader::resume_novel_ai_tasks()
             .map_err(|error| format!("恢复小说 AI 检测任务失败: {}", error))?;
     }
-    match action {
+    // 动作分发完成后统一收尾：会改变库目录的动作必须让路径白名单立刻重算。
+    // 不失效的话，刚导入的集合在 TTL 内会被判成「越界」，客户端封面一片空白。
+    let result = match action {
         // ── 状态查询 ─────────────────────────────────────────────────────────
         "ping" => Ok(json!({"pong": true})),
 
@@ -382,11 +424,14 @@ pub async fn dispatch_action(
                             media_api::invalidate_node_thumbnail(cover.clone(), width);
                         }
                     }
-                    if let Ok(items) = media_api::get_media_collection_items(collection.id.clone())
-                    {
-                        for item in items {
-                            media_api::invalidate_node_thumbnail(item.file_path, width);
-                        }
+                    // 读取失败不能当成「集合没有资源」静默跳过：否则覆盖重扫会
+                    // 报成功，但实际上一半集合的旧缩略图根本没作废。
+                    let items = media_api::get_media_collection_items(collection.id.clone())
+                        .map_err(|e| {
+                            format!("读取集合 {} 的资源失败: {}", collection.id, e)
+                        })?;
+                    for item in items {
+                        media_api::invalidate_node_thumbnail(item.file_path, width);
                     }
                 }
             }
@@ -473,6 +518,35 @@ pub async fn dispatch_action(
                     })
                 })
                 .collect();
+            Ok(json!(result))
+        }
+
+        // 批量判断节点侧源文件是否还在：远程卡片据此显示「丢失」角标。
+        // 必须走读取白名单，不能把它变成「拿授权码探测任意绝对路径」的接口；
+        // 路径不存在或越界一律回 false，与 /node/media 的 404/403 语义对应。
+        "check_media_paths_exist" => {
+            let paths: Vec<String> = params["paths"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if paths.len() > 2000 {
+                return Err("单批路径数量超过上限 2000".to_string());
+            }
+            // canonicalize/stat 在外置或网络卷上可能阻塞数秒，必须离开
+            // tokio worker；否则 SMB 失联时一个存在性请求会拖住整个节点服务。
+            let result = tokio::task::spawn_blocking(move || {
+                let roots = super::path_guard::read_roots();
+                paths
+                    .iter()
+                    .map(|raw| super::path_guard::resolve_within(raw, &roots).is_ok())
+                    .collect::<Vec<bool>>()
+            })
+            .await
+            .map_err(|e| format!("存在性检查后台任务失败: {}", e))?;
             Ok(json!(result))
         }
 
@@ -771,6 +845,64 @@ pub async fn dispatch_action(
             }))
         }
 
+        // ── 资源标签 ─────────────────────────────────────────────────────────
+        // 标签按资源文件路径持久化在节点自己的 redb 里：远程浏览时客户端只拿
+        // 当前集合的标签即可，不依赖某台客户端的内存状态。
+        "get_media_item_tags" => {
+            let entries = media_api::get_all_media_item_tags()
+                .map_err(|e| format!("读取资源标签失败: {}", e))?;
+            Ok(json!({ "entries": entries }))
+        }
+
+        "set_media_item_tags" => {
+            let item_id = params["item_id"].as_str().unwrap_or("").to_string();
+            let collection_id = params["collection_id"].as_str().unwrap_or("").to_string();
+            require_id(&item_id, "媒体条目")?;
+            require_id(&collection_id, "集合")?;
+            ensure_media_collection_exists(&collection_id, "保存资源标签")?;
+            let items = media_api::get_media_collection_items(collection_id.clone())
+                .map_err(|e| format!("保存资源标签失败: {}", e))?;
+            let Some(item) = items.iter().find(|item| item.id == item_id) else {
+                return Err(format!("保存资源标签失败: 媒体条目不存在 {}", item_id));
+            };
+            let tags: Vec<String> = params["tags"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            media_api::set_media_item_tags(item.file_path.clone(), tags)
+                .map_err(|e| format!("保存资源标签失败: {}", e))?;
+            Ok(json!({ "ok": true }))
+        }
+
+        // 截取视频当前画面作为封面：节点侧 ffmpeg 出图并写入相邻缓存，
+        // 之后客户端对同一资源的封面请求会直接命中新图。
+        "capture_media_item_cover" => {
+            let item_id = params["item_id"].as_str().unwrap_or("").to_string();
+            let collection_id = params["collection_id"].as_str().unwrap_or("").to_string();
+            require_id(&item_id, "媒体条目")?;
+            require_id(&collection_id, "集合")?;
+            ensure_media_collection_exists(&collection_id, "截取画面作为封面")?;
+            let items = media_api::get_media_collection_items(collection_id.clone())
+                .map_err(|e| format!("截取画面作为封面失败: {}", e))?;
+            let Some(item) = items.iter().find(|item| item.id == item_id) else {
+                return Err(format!("截取画面作为封面失败: 媒体条目不存在 {}", item_id));
+            };
+            let position_ms = params["position_ms"].as_u64().unwrap_or(0);
+            let width = params["width"].as_u64().unwrap_or(240).clamp(64, 4096) as u32;
+            let path = media_api::capture_video_cover_at(
+                item.file_path.clone(),
+                position_ms,
+                width,
+            )
+            .map_err(|e| format!("截取画面作为封面失败: {}", e))?;
+            Ok(json!({ "path": path }))
+        }
+
         // ── 目录扫描 ─────────────────────────────────────────────────────────
         // 反推「把本地目录拖进远程文件夹」时的落点：MediaFolder 只有库内 ID，没有磁盘路径，
         // 因此从该文件夹下已有集合的磁盘位置反推（集合目录的父目录 = 文件夹目录）。
@@ -789,16 +921,15 @@ pub async fn dispatch_action(
             let path = params["path"].as_str().unwrap_or("/");
             let dir_path = Path::new(path);
             if !dir_path.exists() {
-                return Ok(json!([]));
+                return Err(format!("目录不存在: {}", path));
             }
-            let mut entries: Vec<String> = fs::read_dir(dir_path)
-                .map(|rd| {
-                    rd.filter_map(|e| e.ok())
-                        .filter(|e| e.path().is_dir())
-                        .map(|e| e.path().to_string_lossy().to_string())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let rd = fs::read_dir(dir_path)
+                .map_err(|e| format!("读取目录失败 {}: {}", path, e))?;
+            let mut entries: Vec<String> = rd
+                .filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.path().to_string_lossy().to_string())
+                .collect();
             entries.sort();
             Ok(json!(entries))
         }
@@ -830,7 +961,8 @@ pub async fn dispatch_action(
             // 传输是远程书架首屏卡顿的主因；封面改由 GET /node/novel_cover 按需流式取。
             let novels =
                 novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-            let folders = novel_api::get_all_folders().unwrap_or_default();
+            let folders = novel_api::get_all_folders()
+                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
             let folder_map: std::collections::HashMap<_, _> = folders
                 .into_iter()
                 .map(|f| (f.id.clone(), f.name))
@@ -896,7 +1028,8 @@ pub async fn dispatch_action(
             }
             let results = novel_api::search_in_all_novels(keyword.to_string())
                 .map_err(|e| format!("搜索小说失败: {}", e))?;
-            let folders = novel_api::get_all_folders().unwrap_or_default();
+            let folders = novel_api::get_all_folders()
+                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
             let folder_map: std::collections::HashMap<_, _> = folders
                 .into_iter()
                 .map(|f| (f.id.clone(), f.name))
@@ -1070,7 +1203,8 @@ pub async fn dispatch_action(
                 .collect::<Result<Vec<_>, _>>()?;
             let model = serde_json::from_value(params["model"].clone())
                 .map_err(|error| format!("创建小说 AI 检测任务失败: model 参数错误: {}", error))?;
-            let snapshot = novel_reader::create_novel_ai_task(novel_ids, model)
+            let ignore_cache = params["ignore_cache"].as_bool().unwrap_or(false);
+            let snapshot = novel_reader::create_novel_ai_task(novel_ids, model, ignore_cache)
                 .map_err(|error| format!("创建小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
@@ -1092,6 +1226,26 @@ pub async fn dispatch_action(
             }
             let snapshot = novel_reader::get_novel_ai_task(task_id)
                 .map_err(|error| format!("获取小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshot))
+        }
+
+        "pause_novel_ai_task" => {
+            let task_id = params["task_id"].as_str().unwrap_or("").trim().to_string();
+            if task_id.is_empty() {
+                return Err("暂停小说 AI 检测任务失败: task_id 不能为空".to_string());
+            }
+            let snapshot = novel_reader::pause_novel_ai_task(task_id)
+                .map_err(|error| format!("暂停小说 AI 检测任务失败: {}", error))?;
+            Ok(json!(snapshot))
+        }
+
+        "resume_novel_ai_task" => {
+            let task_id = params["task_id"].as_str().unwrap_or("").trim().to_string();
+            if task_id.is_empty() {
+                return Err("继续小说 AI 检测任务失败: task_id 不能为空".to_string());
+            }
+            let snapshot = novel_reader::resume_novel_ai_task(task_id)
+                .map_err(|error| format!("继续小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
 
@@ -1240,6 +1394,21 @@ pub async fn dispatch_action(
             Ok(json!({"ok": true}))
         }
 
+        "clear_all_novels" => {
+            let clear_ai_cache = params["clear_ai_cache"]
+                .as_bool()
+                .unwrap_or(false);
+            let cleared = novel_api::get_all_novels()
+                .map_err(|e| format!("清空小说库失败: {}", e))?
+                .len();
+            novel_api::clear_all_novels(clear_ai_cache)
+                .map_err(|e| format!("清空小说库失败: {}", e))?;
+            Ok(json!({
+                "cleared": cleared.to_string(),
+                "ai_cache_cleared": clear_ai_cache,
+            }))
+        }
+
         "delete_novel" => {
             let novel_id = params["novel_id"].as_str().unwrap_or("").to_string();
             // remove_novel 对不存在的 id 回 Ok(false)：那是「没这本书」，
@@ -1368,6 +1537,15 @@ pub async fn dispatch_action(
             }))
         }
 
+        // 节点自报小说上传落点：客户端不再自带绝对路径（旧值 `/` 会往根目录写文件）。
+        // 目录由节点创建，路径不出节点机器，也才谈得上被上传白名单放行。
+        "novel_upload_dir" => {
+            let dir = novel_upload_dir();
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| format!("创建小说上传目录失败: {}", e))?;
+            Ok(json!({ "dir": dir.to_string_lossy().to_string() }))
+        }
+
         // 按文件路径导入（客户端「导入文件」那条路）
         "import_novels" => {
             let paths: Vec<String> = params["file_paths"]
@@ -1430,6 +1608,18 @@ pub async fn dispatch_action(
             Ok(json!({"ok": true, "progress": progress}))
         }
 
+        // 远程书库拖拽排序：把新的 custom_order 写回节点。
+        "update_novel_order" => {
+            let novel_id = params["novel_id"].as_str().unwrap_or("").to_string();
+            let order = params["order"].as_i64().unwrap_or(0) as i32;
+            require_changed(
+                novel_api::update_novel_order(novel_id.clone(), order),
+                "更新书籍排序",
+                format!("小说不存在 {}", novel_id),
+            )?;
+            Ok(json!({"ok": true, "order": order}))
+        }
+
         "set_novel_favorite" => {
             let novel_id = params["novel_id"].as_str().unwrap_or("").to_string();
             let is_favorite = params["is_favorite"].as_bool().unwrap_or(false);
@@ -1458,13 +1648,15 @@ pub async fn dispatch_action(
 
             // 先查存在性：update_novel_info 本身返回 Result<()>，对不存在的 id
             // 是静默 no-op，不先判就会把「书不存在」当成功回给客户端。
-            let novel_exists = novel_api::get_all_novels()
+            // 同时记录原收藏状态，用于第二步失败时回滚。
+            let previous_favorite = novel_api::get_all_novels()
                 .map_err(|e| format!("更新小说信息失败: {}", e))?
                 .iter()
-                .any(|novel| novel.id == novel_id);
-            if !novel_exists {
+                .find(|novel| novel.id == novel_id)
+                .map(|novel| novel.is_favorite);
+            let Some(previous_favorite) = previous_favorite else {
                 return Err(format!("更新小说信息失败: 小说不存在 {}", novel_id));
-            }
+            };
 
             // 如果有 is_favorite 字段则先更新收藏状态
             if let Some(is_favorite) = params.get("is_favorite").and_then(|v| v.as_bool()) {
@@ -1476,8 +1668,15 @@ pub async fn dispatch_action(
                 )?;
             }
 
-            novel_api::update_novel_info(novel_id.clone(), title, author, notes, tags)
-                .map_err(|e| format!("更新小说信息失败: {}", e))?;
+            if let Err(e) =
+                novel_api::update_novel_info(novel_id.clone(), title, author, notes, tags)
+            {
+                // 收藏已写入但元数据失败：回滚收藏，避免「收藏变了、标题没变」的半提交状态。
+                if params.get("is_favorite").and_then(|v| v.as_bool()).is_some() {
+                    let _ = novel_api::set_novel_favorite(novel_id.clone(), previous_favorite);
+                }
+                return Err(format!("更新小说信息失败: {}", e));
+            }
             Ok(json!({"ok": true}))
         }
 
@@ -1750,6 +1949,105 @@ pub async fn dispatch_action(
                 .map_err(|e| format!("设置电力统计开关失败: {}", e))?;
             Ok(json!({"ok": true}))
         }
+
+        // ── 米家设备操作（与本机 FFI 同一套 Rust 模块）─────────────────────────
+        "mijia_get_status" => mijia_json(mijia_module::api::mijia_get_status(), "获取米家状态"),
+
+        "mijia_get_config" => mijia_json(mijia_module::api::mijia_get_config(), "获取米家配置"),
+
+        "mijia_update_config" => {
+            // 口令不在 config 里：节点只透传非敏感字段
+            let config = params["config_json"].as_str().unwrap_or_default().to_string();
+            mijia_void(mijia_module::api::mijia_update_config(config), "更新米家配置")
+        }
+
+        "mijia_set_enabled" => {
+            let enabled = params["enabled"].as_bool().unwrap_or(false);
+            mijia_void(mijia_module::api::mijia_set_enabled(enabled), "设置米家开关")
+        }
+
+        "mijia_login" => {
+            let username = params["username"].as_str().unwrap_or_default().to_string();
+            let password = params["password"].as_str().unwrap_or_default().to_string();
+            // 口令仅进节点内存（模块内不落盘、不进日志），此处也不回显
+            let user_id = mijia_module::api::mijia_login(username, password)
+                .await
+                .map_err(|e| format!("小米云登录失败: {}", e))?;
+            Ok(json!({"user_id": user_id}))
+        }
+
+        "mijia_logout" => mijia_void(mijia_module::api::mijia_logout(), "退出小米云登录"),
+
+        "mijia_qr_start" => {
+            // 扫码状态机在本模块后台任务里，节点与本机跑同一套代码
+            mijia_json(mijia_module::api::mijia_qr_start().await, "发起米家扫码登录")
+        }
+
+        "mijia_qr_status" => mijia_json(mijia_module::api::mijia_qr_status(), "查询米家扫码状态"),
+
+        "mijia_qr_cancel" => mijia_void(mijia_module::api::mijia_qr_cancel(), "取消米家扫码登录"),
+
+        "mijia_refresh_devices" => {
+            mijia_json(mijia_module::api::mijia_refresh_devices().await, "刷新米家设备列表")
+        }
+
+        "mijia_get_overviews" => mijia_json(mijia_module::api::mijia_get_overviews(), "获取米家设备概览"),
+
+        "mijia_fetch_once" => {
+            let msg = mijia_module::api::mijia_fetch_once()
+                .await
+                .map_err(|e| format!("米家抓取失败: {}", e))?;
+            Ok(json!({"result": msg}))
+        }
+
+        "mijia_start_polling" => {
+            mijia_module::api::mijia_start_polling()
+                .await
+                .map_err(|e| format!("启动米家轮询失败: {}", e))?;
+            Ok(json!({"ok": true}))
+        }
+
+        "mijia_stop_polling" => {
+            mijia_module::api::mijia_stop_polling()
+                .await
+                .map_err(|e| format!("停止米家轮询失败: {}", e))?;
+            Ok(json!({"ok": true}))
+        }
+
+        "mijia_set_switch" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            let on = params["on"].as_bool().unwrap_or(false);
+            mijia_void(mijia_module::api::mijia_set_switch(did, on).await, "米家开关控制")
+        }
+
+        "mijia_get_trend" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            let range = params["range"].as_str().unwrap_or("1day").to_string();
+            mijia_json(mijia_module::api::mijia_get_trend(did, range), "获取米家趋势")
+        }
+
+        "mijia_get_energy_stats" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            let preset = params["preset"].as_str().unwrap_or("day").to_string();
+            let anchor = params["anchor"].as_str().unwrap_or_default().to_string();
+            mijia_json(
+                mijia_module::api::mijia_get_energy_stats(did, preset, anchor),
+                "获取米家用电统计",
+            )
+        }
+
+        "mijia_get_summary" => {
+            let did = params["did"].as_str().unwrap_or_default().to_string();
+            require_id(&did, "设备")?;
+            mijia_json(mijia_module::api::mijia_get_summary(did), "获取米家统计卡片")
+        }
+
+        "mijia_get_logs" => mijia_json(mijia_module::api::mijia_get_logs(), "获取米家抓取日志"),
+
+        "mijia_clear_logs" => mijia_void(mijia_module::api::mijia_clear_logs(), "清空米家抓取日志"),
 
         // ── 音乐播放器操作 ─────────────────────────────────────────────────────
         "music_list_playlists" => {
@@ -2286,7 +2584,29 @@ pub async fn dispatch_action(
 
         // ── 未知动作 ─────────────────────────────────────────────────────────
         _ => Err(format!("不支持的动作: {}", action)),
+    };
+    if result.is_ok() && mutates_library_roots(action) {
+        super::path_guard::invalidate_roots();
     }
+    result
+}
+
+/// 会改变「节点上有哪些目录」的动作。
+///
+/// 允许根带 3 秒 TTL 缓存，这些动作之后必须显式失效：客户端导入完立刻请求
+/// 新集合的封面，拿旧快照判会把合法路径误报成越界。
+/// 宁可多列（只是重算一次 canonicalize），不可漏列（会真的读不到）。
+fn mutates_library_roots(action: &str) -> bool {
+    matches!(
+        action,
+        "scan_media_folders"
+            | "import_media_folder"
+            | "rescan_media_folder"
+            | "delete_media_collection"
+            | "delete_collection_local_files"
+            | "create_directory"
+            | "rename_directory"
+    )
 }
 
 /// 按原始目录结构导入：以导入根目录名在 [base_folder_id] 下**新建**同名包裹
@@ -2476,11 +2796,21 @@ fn spawn_import_thumbnail_generation(
                 files.push(cover.clone());
             }
         }
-        if let Ok(items) = media_api::get_media_collection_items(collection.id.clone()) {
-            for item in items {
-                if seen.insert(item.file_path.clone()) {
-                    files.push(item.file_path);
+        // 预生成是后台任务，单个集合读取失败不应中断其它集合；
+        // 但必须留下日志，不能当作「该集合没有资源」静默当作成功。
+        match media_api::get_media_collection_items(collection.id.clone()) {
+            Ok(items) => {
+                for item in items {
+                    if seen.insert(item.file_path.clone()) {
+                        files.push(item.file_path);
+                    }
                 }
+            }
+            Err(e) => {
+                crate::api::logger::log_warn(&format!(
+                    "[缩略图] 读取集合 {} 的资源失败: {}",
+                    collection.id, e
+                ));
             }
         }
     }
@@ -2542,6 +2872,16 @@ pub fn get_app_data_path(filename: &str) -> PathBuf {
             .join(".local/share/slimeworks")
             .join(filename)
     }
+}
+
+/// 远程小说上传在节点上的落点目录（只算路径，不建目录）。
+///
+/// 小说是「按路径登记」的（`add_novel` 不拷文件），所以上传落点必须持久。
+/// 客户端过去直接传 `dest=/`，等于把文件写进节点机器的根目录：
+/// 非 root 起的节点上传必然失败，root 起的节点则留下一地孤儿文件。
+/// 现在落点由节点自己指定，路径不出节点机器，也才谈得上被路径白名单放行。
+pub fn novel_upload_dir() -> PathBuf {
+    get_app_data_path("node_uploads")
 }
 
 /// 编码封面图片到 Base64（仅限小于 256KB 的图片）
@@ -2920,14 +3260,15 @@ mod dispatch_action_tests {
     // ── list_directories：纯文件系统分支（不查库） ─────────────────────────
 
     #[test]
-    fn list_directories_nonexistent_path_returns_empty_array() {
-        // 不存在的路径短路返回空数组（Ok 包装而非 Err）
-        let result = call(
+    fn list_directories_nonexistent_path_returns_error() {
+        // 5a76787 起不再静默返回空数组：路径不存在必须报错，否则前端会把
+        // 「路径写错 / 盘没挂上」当成「空文件夹」继续在错误目录里操作。
+        let err = call(
             "list_directories",
             json!({"path": "/definitely/not/exist/slime_works_test"}),
         )
-        .expect("不存在路径应返回 Ok 空数组");
-        assert_eq!(result, json!([]));
+        .expect_err("不存在路径应返回错误");
+        assert!(err.contains("目录不存在"), "实际: {}", err);
     }
 
     #[test]
@@ -2959,6 +3300,36 @@ mod dispatch_action_tests {
         // 缺 path 参数时默认 "/"：目录存在，应返回数组（内容不做断言，跨平台不稳定）
         let result = call("list_directories", json!({})).expect("默认路径应成功");
         assert!(result.is_array());
+    }
+
+    #[test]
+    fn check_media_paths_exist_maps_missing_and_relative_to_false() {
+        // 测试期把系统临时目录登记为允许根；用例只验证批量顺序与不存在语义，
+        // 越界判定本身由 path_guard 的单测覆盖。
+        super::super::path_guard::allow_temp_dir_for_test();
+        let root = fresh_temp_dir("check_paths_exist");
+        let existing = root.join("a.mp4");
+        fs::write(&existing, b"x").unwrap();
+        let missing = root.join("gone.mp4");
+
+        let result = call(
+            "check_media_paths_exist",
+            json!({"paths": [
+                existing.to_string_lossy(),
+                missing.to_string_lossy(),
+                "relative/path.mp4"
+            ]}),
+        )
+        .expect("存在性检查应成功");
+        assert_eq!(result, json!([true, false, false]));
+
+        // 上限保护：一次请求不能无限放大成逐路径 stat 攻击
+        let too_many = vec![existing.to_string_lossy().to_string(); 2001];
+        let err = call("check_media_paths_exist", json!({"paths": too_many}))
+            .expect_err("超过 2000 条应拒绝");
+        assert!(err.contains("上限"), "实际: {}", err);
+
+        fs::remove_dir_all(&root).ok();
     }
 
     // ── list_novels with_cover 兼容性（纯内存组装，不触 novel DB） ──────────

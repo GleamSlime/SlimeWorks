@@ -159,9 +159,13 @@ class PowerStatsViewModel extends GetxController {
       isConfigLoaded.value = true;
       // 首次加载聚合数据
       refreshAggregated();
-      // 启动自动刷新定时器（30秒刷新状态）
+      // 唯一的 30 秒调度源：同时刷新状态与聚合图表。
+      // 页面侧不要再建第二个定时器，否则同一窗口会重复请求。
       _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-        if (!isFetching.value) refreshStatus();
+        if (!isFetching.value) {
+          refreshStatus();
+          refreshAggregated();
+        }
       });
     });
   }

@@ -155,8 +155,13 @@ class LedgerDataViewModel extends BaseViewModel {
   // 导入
   // ─────────────────────────────────────────────────────────────────────────
 
+  /// 每次选文件自增；旧文件的异步查重回来时对不上就丢弃。
+  int _csvGeneration = 0;
+
   /// 解析结果：只读预览，一行都不写库。落库要用户按"导入"那一下。
   Future<void> loadCsv(String text, String name) async {
+    final generation = ++_csvGeneration;
+    busy.value = false;
     fileName.value = name;
     importNote.value = '';
     final parsed = LedgerStubStore.decodeCsv(text);
@@ -181,17 +186,27 @@ class LedgerDataViewModel extends BaseViewModel {
           billDate: row.billDate,
           accountId: _resolveAccount(row).id,
         );
+        // 用户已经选了另一份文件：这一轮查重结果属于上一份，不能写回。
+        if (generation != _csvGeneration) return;
         if (check.duplicated) dup++;
       }
+      if (generation != _csvGeneration) return;
       duplicateCount.value = dup;
     } catch (e) {
-      setError('查重失败: $e');
+      if (generation == _csvGeneration) {
+        setError('查重失败: $e');
+      }
     } finally {
-      busy.value = false;
+      if (generation == _csvGeneration) {
+        busy.value = false;
+      }
     }
   }
 
   void clearPreview() {
+    // 取消仍在途的查重，避免它回来把已清空的预览又写上重号。
+    _csvGeneration++;
+    busy.value = false;
     preview.value = null;
     fileName.value = '';
     importNote.value = '';
@@ -276,12 +291,13 @@ class LedgerDataViewModel extends BaseViewModel {
     final rows = resolvedRows;
     if (rows.isEmpty) return null;
     busy.value = true;
+    final insertedIds = <int>[];
     try {
-      var done = 0;
       for (final row in rows) {
-        await _service.addTransaction(row);
-        done++;
+        final id = await _service.addTransaction(row);
+        insertedIds.add(id);
       }
+      final done = insertedIds.length;
       final tail = <String>[
         if (preview.value!.skipped > 0) '跳过 ${preview.value!.skipped} 行读不出日期的',
         if (uncategorizedCount > 0) '$uncategorizedCount 笔没落类别',
@@ -292,7 +308,21 @@ class LedgerDataViewModel extends BaseViewModel {
       await refreshExportCount();
       return lastMessage.value;
     } catch (e) {
-      setError('导入失败: $e');
+      // 逐笔导入没有后端事务：失败时把本次已写入的记录删掉，避免留下半批数据。
+      var rollbackFailed = 0;
+      for (final id in insertedIds.reversed) {
+        try {
+          await _service.deleteTransaction(id);
+        } catch (_) {
+          rollbackFailed++;
+        }
+      }
+      final written = insertedIds.length;
+      setError(
+        rollbackFailed == 0
+            ? '导入失败，已回滚 $written 笔: $e'
+            : '导入失败，$written 笔中 $rollbackFailed 笔回滚失败: $e',
+      );
       return null;
     } finally {
       busy.value = false;

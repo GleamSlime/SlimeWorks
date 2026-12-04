@@ -487,15 +487,53 @@ void main() {
       ]);
     });
 
-    test('选中过滤标签时隐藏所有文件夹卡片', () {
-      vm.folders.assignAll([dir('lf')]);
+    test('选中过滤标签时保留含匹配书籍的文件夹，只剔除不匹配书籍', () {
+      const matchCover = 'data:image/png;base64,match';
+      const otherCover = 'data:image/png;base64,other';
+      vm.folders.assignAll([
+        dir('hit'),
+        dir('nested', parentId: 'hit'),
+        dir('miss'),
+      ]);
       vm.novels.assignAll([
-        novel('b1', folderId: null, tags: ['汉']),
+        novel('root-hit', folderId: null, tags: ['汉']),
+        novel('root-miss', folderId: null, tags: ['日']),
+        novel('hit-match', folderId: 'hit', tags: ['汉'], coverPath: matchCover),
+        novel('hit-other', folderId: 'hit', tags: ['日'], coverPath: otherCover),
+        novel('nested-match', folderId: 'nested', tags: ['汉']),
+        novel('miss-other', folderId: 'miss', tags: ['日']),
       ]);
       vm.selectedFilterTags.assignAll(['汉']);
+
       final items = vm.filteredItems;
-      expect(items.every((i) => i is LibraryBookItem), isTrue);
-      expect(items.map((i) => i.id).toList(), ['b1']);
+      // 根层：只有子树里存在命中书籍的文件夹保留（含子孙夹命中）
+      final folderIds = items
+          .whereType<LibraryFolderItem>()
+          .map((i) => i.id)
+          .toList();
+      expect(folderIds, containsAll(<String>['hit', 'nested']));
+      expect(folderIds, isNot(contains('miss')));
+      // 根书籍同样只保留命中标签的
+      expect(items.whereType<LibraryBookItem>().map((i) => i.id).toList(), [
+        'root-hit',
+      ]);
+
+      // 文件夹计数/封面按筛选后的结果计算（命中书含子孙夹）
+      expect(vm.getFolderNovelCount('hit'), 2);
+      expect(vm.getFolderNovelCount('nested'), 1);
+      expect(vm.getFolderNovelCount('miss'), 0);
+      expect(vm.getFolderCovers('hit'), [matchCover]);
+
+      // 进入文件夹后：子夹只要子树有命中书籍仍展示，书籍只留命中的
+      vm.enterFolder('hit');
+      final inner = vm.filteredItems;
+      expect(inner.whereType<LibraryBookItem>().map((i) => i.id).toList(), [
+        'hit-match',
+      ]);
+
+      // 清空筛选后恢复完整计数
+      vm.selectedFilterTags.clear();
+      expect(vm.getFolderNovelCount('hit'), 3);
     });
 
     test('标题搜索忽略大小写并合并本地与远程；空关键词不触发搜索分支', () async {
