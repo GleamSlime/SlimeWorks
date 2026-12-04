@@ -39,6 +39,7 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_rust/rust/api/capture.dart';
 import 'package:slime_rust/rust/api/media_collection.dart';
@@ -122,6 +123,28 @@ Future<void> main() async {
 
   // 在 UI 启动前完成 NodeSettingsService 初始化，避免 ViewModel 与 _postAppInit 并发竞争
   await getIt<NodeSettingsService>().init();
+  final debugLog = getIt<DebugLogService>();
+  await debugLog.init();
+  NodeSettingsService.debugActionSink =
+      ({
+        required String action,
+        required Map<String, dynamic> params,
+        required int durationMs,
+        required bool success,
+        int attempts = 1,
+        Object? error,
+        StackTrace? stackTrace,
+        bool silent = false,
+      }) => debugLog.recordNodeAction(
+        action: action,
+        params: params,
+        durationMs: durationMs,
+        success: success,
+        attempts: attempts,
+        error: error,
+        stackTrace: stackTrace,
+        silent: silent,
+      );
 
   // 初始化 Sentry 设置服务
   await getIt<SentrySettingsService>().init();
@@ -134,6 +157,9 @@ Future<void> main() async {
 
   // 运行应用
   runApp(const MyApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    getIt<DebugLogService>().attachRouteAfterStartup();
+  });
 
   // 首帧后检查更新；整包优先，iOS 无整包时再询问 OTA。
   unawaited(_checkUpdatesAfterStartup());

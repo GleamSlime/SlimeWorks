@@ -10,6 +10,7 @@ import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/game_library_service.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
@@ -74,6 +75,9 @@ void getItInit() {
   // 客户端日志上报：远程节点模式下出错时把现场推给节点（见 NodeLogReporter 注释）
   getIt.registerLazySingleton<NodeLogReporter>(
     () => NodeLogReporter(getIt<NodeSettingsService>()),
+  );
+  getIt.registerLazySingleton<DebugLogService>(
+    () => DebugLogService(nodeSettings: getIt<NodeSettingsService>()),
   );
 
   // 媒体偏好设置服务

@@ -1,0 +1,88 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_models.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_settings.dart';
+
+DebugLogEvent event(String message) => DebugLogEvent(
+  timestamp: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+  level: DebugLogLevel.info,
+  category: 'test',
+  message: message,
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('开关默认关闭，设备 ID 稳定且可持久化', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final settings = DebugLogSettings();
+    await settings.init();
+    expect(settings.enabled, isFalse);
+    expect(settings.deviceId, startsWith('dev_'));
+    final firstId = settings.deviceId;
+
+    await settings.setEnabled(true);
+    final restored = DebugLogSettings();
+    await restored.init();
+    expect(restored.enabled, isTrue);
+    expect(restored.deviceId, firstId);
+  });
+
+  test('队列有界，超出容量丢弃最旧事件', () async {
+    final queue = DebugLogQueue(
+      sender: (_) async => true,
+      maxEvents: 3,
+      batchSize: 100,
+    );
+    queue.add(event('1'));
+    queue.add(event('2'));
+    queue.add(event('3'));
+    queue.add(event('4'));
+    expect(queue.pendingCount, 3);
+    expect(queue.droppedEvents, 1);
+    await queue.dispose(flushRemaining: false);
+  });
+
+  test('发送成功计数，失败退避且不抛异常', () async {
+    var calls = 0;
+    final queue = DebugLogQueue(
+      sender: (batch) async {
+        calls++;
+        return false;
+      },
+      batchSize: 2,
+      backoffBase: const Duration(minutes: 1),
+    );
+    queue.add(event('a'));
+    await queue.flush();
+    expect(calls, 1);
+    expect(queue.consecutiveFailures, 1);
+    expect(queue.pendingCount, 1);
+
+    await queue.flush();
+    expect(calls, 1, reason: '退避窗口内不能重试风暴');
+    expect(queue.lastError, isEmpty);
+    await queue.flush(force: true);
+    expect(calls, 2, reason: '关闭 debug 时允许强制冲刷一次');
+    await queue.dispose(flushRemaining: false);
+  });
+
+  test('批次按大小切分', () async {
+    final batches = <int>[];
+    final queue = DebugLogQueue(
+      sender: (batch) async {
+        batches.add(batch.length);
+        return true;
+      },
+      batchSize: 2,
+    );
+    queue.add(event('a'));
+    queue.add(event('b'));
+    await Future<void>.delayed(Duration.zero);
+    await queue.flush();
+    expect(batches, contains(2));
+    expect(queue.pendingCount, 0);
+    await queue.dispose(flushRemaining: false);
+  });
+}

@@ -40,6 +40,8 @@ struct NodeConfigFile {
     /// GitHub API 根地址，可换成镜像/代理
     #[serde(alias = "updateApiBase")]
     update_api_base: Option<String>,
+    #[serde(alias = "debugLogHttp")]
+    debug_log_http: Option<bool>,
 }
 
 /// 命令行参数（全部可缺省）。
@@ -57,6 +59,7 @@ struct CliOptions {
     auto_update: Option<bool>,
     update_interval_hours: Option<u64>,
     update_api_base: Option<String>,
+    debug_log_http: Option<bool>,
     check_update: bool,
     self_update: bool,
     help: bool,
@@ -83,6 +86,8 @@ SlimeWorks 无头节点
   --no-auto-update    关闭自更新
   --update-interval <小时>  自更新检查间隔（默认 6）
   --update-api-base <url>   GitHub API 地址，可指向镜像（默认 https://api.github.com）
+  --allow-debug-log-http    允许通过节点端口访问设备日志（默认读取持久化设置，初始关闭）
+  --no-allow-debug-log-http 关闭设备日志 HTTP 访问
   --check-update      只检查是否有新版本，不安装
   --self-update       检查并立即安装（交给 slime_node_updater 完成替换与重启）
   -h, --help          显示帮助
@@ -90,6 +95,7 @@ SlimeWorks 无头节点
 
 环境变量: SLIME_NODE_HOST / PORT / NAME / AUTH / DATA_DIR / FFMPEG / FFPROBE / LOG_DIR / CONFIG
          SLIME_NODE_AUTO_UPDATE / SLIME_NODE_UPDATE_INTERVAL_HOURS / SLIME_NODE_UPDATE_API_BASE
+         SLIME_NODE_DEBUG_LOG_HTTP
 
 自更新需要同目录的 slime_node_updater：节点只负责查版本、下载与自检，
 替换和重启由它在本进程退出后完成。
@@ -204,6 +210,12 @@ fn main() -> ExitCode {
         // 日志初始化失败不致命：节点照样能跑，只是没有文件日志
         eprintln!("初始化日志失败（继续运行）: {err}");
     }
+    let debug_log_http = cli
+        .debug_log_http
+        .or_else(|| env_bool("SLIME_NODE_DEBUG_LOG_HTTP"))
+        .or(file.debug_log_http);
+    rust_lib_slime_works::node_server::debug_logs::apply_startup_override(debug_log_http);
+    rust_lib_slime_works::node_server::debug_logs::initialize_http_access();
 
     if let Some(path) = ffmpeg.as_deref() {
         db_module::ffmpeg::register_ffmpeg_path(path.to_string());
@@ -354,6 +366,8 @@ fn parse_args() -> Result<CliOptions, String> {
                 )
             }
             "--update-api-base" => cli.update_api_base = Some(value("--update-api-base")?),
+            "--allow-debug-log-http" => cli.debug_log_http = Some(true),
+            "--no-allow-debug-log-http" => cli.debug_log_http = Some(false),
             "--check-update" => cli.check_update = true,
             "--self-update" => cli.self_update = true,
             "-h" | "--help" => cli.help = true,

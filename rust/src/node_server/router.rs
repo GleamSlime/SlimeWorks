@@ -25,6 +25,36 @@ pub async fn route_request(
         // 动作分发
         (Method::POST, "/node/call") => handle_node_call(req, config).await,
 
+        (Method::GET, "/logs") | (Method::GET, "/logs/") => {
+            let response = super::debug_logs::handle_http("GET", "/logs", &config, false)
+                .expect("日志页路由应匹配");
+            Ok(log_hyper_response(response))
+        }
+        (Method::GET, p) if p.starts_with("/logs/api/") => {
+            let path = req
+                .uri()
+                .path_and_query()
+                .map(|pq| pq.as_str())
+                .unwrap_or(p)
+                .to_string();
+            let authorized = super::is_authorized(
+                &config,
+                req.headers().get("x-sw-auth").and_then(|v| v.to_str().ok()),
+                "GET",
+                &path,
+            );
+            let log_path = path.clone();
+            let response = tokio::task::spawn_blocking(move || {
+                super::debug_logs::handle_http("GET", &log_path, &config, authorized)
+                    .expect("日志 API 路由应匹配")
+            })
+            .await
+            .unwrap_or_else(|_| {
+                super::debug_logs::LogHttpResponse::error(500, "日志查询任务异常")
+            });
+            Ok(log_hyper_response(response))
+        }
+
         // 媒体文件服务
         (Method::GET, "/node/media") => super::media_handler::handle_media_request(req).await,
 
@@ -115,6 +145,27 @@ async fn handle_novel_cover_request(req: Request<Body>) -> Result<Response<Body>
                 .unwrap())
         }
     }
+}
+
+fn log_hyper_response(response: super::debug_logs::LogHttpResponse) -> Response<Body> {
+    let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut builder = Response::builder()
+        .status(status)
+        .header("Content-Type", response.content_type)
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer")
+        .header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:",
+        );
+    if let Some(name) = response.download_name {
+        builder = builder.header(
+            "Content-Disposition",
+            format!("attachment; filename=\"{name}\""),
+        );
+    }
+    builder.body(Body::from(response.body)).unwrap()
 }
 
 /// 创建 JSON 响应
