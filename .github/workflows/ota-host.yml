@@ -226,35 +226,21 @@ jobs:
             --verbose \
             --out "$GITHUB_WORKSPACE/dist"
 
-      - name: 诊断接口 JSON 校验失败
+      - name: 提取 patcher 构建失败日志
         if: failure()
         run: |
-          python3 - <<'PY'
-          import json, pathlib
-          roots = [pathlib.Path('.dart_tool/flutter_patcher'), pathlib.Path('.flutter_patcher')]
-          files = [p for root in roots for p in root.rglob('interface_detailed.json')]
-          print('interface_detailed files:', len(files))
-          for path in files:
-              data = path.read_bytes()
-              print(path, 'bytes=', len(data), 'prefix=', data[:1], 'suffix=', data[-1:])
-              try:
-                  value = json.loads(data)
-                  print('json type=', type(value).__name__, 'keys=', len(value) if isinstance(value, dict) else '-')
-              except Exception as exc:
-                  print('decode error=', type(exc).__name__, str(exc)[:300])
-          PY
+          mkdir -p ota-debug
+          find "$HOME/.flutter_patcher/builds" -name '*.log' -type f -print0 2>/dev/null \
+            | xargs -0 -I{} cp {} ota-debug/ || true
+          grep -R -n -E 'error:|Signing|Provisioning|entitlement|No profiles|requires a provisioning|exportArchive' \
+            ota-debug 2>/dev/null | tail -30 | cut -c1-300 || true
 
-      - name: 上传失败时的接口诊断对象
+      - name: 上传失败时的构建日志
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ota-interface-debug-${{ github.run_attempt }}
-          path: |
-            ota-debug/**/*.json
-            .dart_tool/flutter_patcher/**/interface_detailed.json
-            .dart_tool/flutter_patcher/**/dynamic_interface.yaml
-            .dart_tool/flutter_patcher/**/validation-history.json
-            .flutter_patcher/**/interface_detailed.json
+          name: ota-build-debug-${{ github.run_attempt }}
+          path: ota-debug/*.log
           if-no-files-found: warn
           retention-days: 3
 
