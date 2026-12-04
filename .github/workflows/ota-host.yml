@@ -63,6 +63,13 @@ jobs:
           channel: stable
           architecture: arm64
 
+      - name: 固定 Flutter SDK 路径
+        run: |
+          FLUTTER_BIN=$(command -v flutter)
+          export FLUTTER_ROOT=$(cd "$(dirname "$FLUTTER_BIN")/.." && pwd)
+          echo "FLUTTER_ROOT=$FLUTTER_ROOT" >> "$GITHUB_ENV"
+          "$FLUTTER_ROOT/bin/flutter" --version
+
       - name: 依赖、代码生成与构建信息
         run: |
           flutter pub get --enforce-lockfile

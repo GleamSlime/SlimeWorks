@@ -222,7 +222,9 @@ class OtaUpdateService {
         return;
       }
       state.value = OtaPatchState.idle;
-      await refreshBootDiagnostic();
+      // lastBootDiagnostic 在本次启动已应用补丁时会等待首帧；不能在
+      // runApp 前 await，否则会无谓拖延冷启动。首帧后由启动流程刷新。
+      unawaited(refreshBootDiagnostic());
     } catch (error) {
       _logger.info('[OTA] 初始化失败: $error');
       state.value = OtaPatchState.unavailable;
