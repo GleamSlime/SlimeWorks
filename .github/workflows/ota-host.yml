@@ -211,19 +211,11 @@ jobs:
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_KEYCHAIN_PASSWORD" build.keychain
           "$FLUTTER_ROOT/bin/flutter" --version
-          # 仅用于本次 CI 诊断：插件默认吞掉 JSON 解析异常并清理临时目录。
-          # 在解析前复制现场，runner 销毁后不保留任何修改。
+          # 1.1.3 的 baseline JSON 64 MiB 上限不适用于本项目 71 MB 接口清单；
+          # 仅放宽 CI 临时 pub cache 中的这一处元数据限制。
           PATCHER_MANIFEST=$(find "$PUB_CACHE" -path '*/flutter_patcher-1.1.3/lib/src/cli/baseline/manifest.dart' | head -1)
           test -n "$PATCHER_MANIFEST"
-          python3 - "$PATCHER_MANIFEST" <<'PY'
-          import pathlib, sys
-          path = pathlib.Path(sys.argv[1])
-          text = path.read_text()
-          old = "  } catch (_) {\n    throw Failure(\n      'BASELINE_INVALID',\n      'Invalid JSON object: ${p.basename(path)}',\n    );\n  }"
-          new = "  } catch (error) {\n    if (p.basename(path) == 'interface_detailed.json') {\n      final debug = p.join(Platform.environment['GITHUB_WORKSPACE'] ?? '.', 'ota-debug');\n      await Directory(debug).create(recursive: true);\n      await File(path).copy(p.join(debug, 'interface_detailed.json'));\n      stderr.writeln('INTERFACE_JSON_ERROR: $error');\n    }\n    throw Failure(\n      'BASELINE_INVALID',\n      'Invalid JSON object: ${p.basename(path)}',\n    );\n  }"
-          assert old in text
-          path.write_text(text.replace(old, new, 1))
-          PY
+          python3 scripts/ota/patch_patcher.py "$PATCHER_MANIFEST"
           "$FLUTTER_ROOT/bin/dart" run flutter_patcher build ios \
             --project . \
             --version-code "$OTA_VERSION_CODE" \
