@@ -521,6 +521,35 @@ pub async fn dispatch_action(
             Ok(json!(result))
         }
 
+        // 批量判断节点侧源文件是否还在：远程卡片据此显示「丢失」角标。
+        // 必须走读取白名单，不能把它变成「拿授权码探测任意绝对路径」的接口；
+        // 路径不存在或越界一律回 false，与 /node/media 的 404/403 语义对应。
+        "check_media_paths_exist" => {
+            let paths: Vec<String> = params["paths"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if paths.len() > 2000 {
+                return Err("单批路径数量超过上限 2000".to_string());
+            }
+            // canonicalize/stat 在外置或网络卷上可能阻塞数秒，必须离开
+            // tokio worker；否则 SMB 失联时一个存在性请求会拖住整个节点服务。
+            let result = tokio::task::spawn_blocking(move || {
+                let roots = super::path_guard::read_roots();
+                paths
+                    .iter()
+                    .map(|raw| super::path_guard::resolve_within(raw, &roots).is_ok())
+                    .collect::<Vec<bool>>()
+            })
+            .await
+            .map_err(|e| format!("存在性检查后台任务失败: {}", e))?;
+            Ok(json!(result))
+        }
+
         "create_media_folder" => {
             let name = params["name"].as_str().unwrap_or("").to_string();
             let folder = media_api::create_media_folder(name)
@@ -3271,6 +3300,36 @@ mod dispatch_action_tests {
         // 缺 path 参数时默认 "/"：目录存在，应返回数组（内容不做断言，跨平台不稳定）
         let result = call("list_directories", json!({})).expect("默认路径应成功");
         assert!(result.is_array());
+    }
+
+    #[test]
+    fn check_media_paths_exist_maps_missing_and_relative_to_false() {
+        // 测试期把系统临时目录登记为允许根；用例只验证批量顺序与不存在语义，
+        // 越界判定本身由 path_guard 的单测覆盖。
+        super::super::path_guard::allow_temp_dir_for_test();
+        let root = fresh_temp_dir("check_paths_exist");
+        let existing = root.join("a.mp4");
+        fs::write(&existing, b"x").unwrap();
+        let missing = root.join("gone.mp4");
+
+        let result = call(
+            "check_media_paths_exist",
+            json!({"paths": [
+                existing.to_string_lossy(),
+                missing.to_string_lossy(),
+                "relative/path.mp4"
+            ]}),
+        )
+        .expect("存在性检查应成功");
+        assert_eq!(result, json!([true, false, false]));
+
+        // 上限保护：一次请求不能无限放大成逐路径 stat 攻击
+        let too_many = vec![existing.to_string_lossy().to_string(); 2001];
+        let err = call("check_media_paths_exist", json!({"paths": too_many}))
+            .expect_err("超过 2000 条应拒绝");
+        assert!(err.contains("上限"), "实际: {}", err);
+
+        fs::remove_dir_all(&root).ok();
     }
 
     // ── list_novels with_cover 兼容性（纯内存组装，不触 novel DB） ──────────

@@ -1708,6 +1708,32 @@ class NodeSettingsService extends GetxService {
         .toList();
   }
 
+  /// 批量查询节点侧媒体文件是否仍然存在。
+  ///
+  /// 返回顺序与 [paths] 严格一致；单批最多 2000 条（节点侧同上限），
+  /// 由调用方分批。节点版本过旧不支持该 action 时抛错，调用方按
+  /// 「未证实丢失」处理，不能把接口不支持误判成文件全丢。
+  Future<List<bool>> checkNodeMediaPathsExist({
+    required String nodeId,
+    required List<String> paths,
+  }) async {
+    if (paths.isEmpty) return const <bool>[];
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+    final response = await _callNode(
+      node: node,
+      action: 'check_media_paths_exist',
+      params: <String, dynamic>{'paths': paths},
+    );
+    final data = response['data'];
+    if (data is! List || data.length != paths.length) {
+      throw StateError('节点返回的存在性结果数量不一致');
+    }
+    return data.map((value) => value == true).toList(growable: false);
+  }
+
   Future<List<Map<String, dynamic>>> scanNodeMediaFolders({
     required String nodeId,
     required String folderPath,
