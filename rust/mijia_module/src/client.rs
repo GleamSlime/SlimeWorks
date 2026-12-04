@@ -3,6 +3,7 @@ use rand::{Rng as _, RngCore};
 use sha1::{Digest as _, Sha1};
 use sha2::Sha256;
 use slime_logger::{sw_info, sw_warn};
+use std::collections::HashSet;
 use std::time::Duration;
 
 use crate::types::{MijiaDevice, MijiaSession, PlugProps};
@@ -579,67 +580,115 @@ impl XiaomiCloudClient {
 
     /// 家庭列表 + 共享家庭 → 全部设备（保持云端顺序 = 米家 App 排序）
     pub async fn get_all_devices(&self, session: &MijiaSession) -> Result<Vec<MijiaDevice>, String> {
-        let mut homes: Vec<(String, String)> = Vec::new();
+        let mut homes: Vec<HomeRef> = Vec::new();
         let j = self
             .call_encrypted("/v2/homeroom/gethome", r#"{"fg":true,"fetch_share":true,"fetch_share_dev":true,"limit":300,"app_ver":7}"#, session, true)
             .await?;
-        if let Some(list) = j.pointer("/result/homelist").and_then(|v| v.as_array()) {
-            for h in list {
-                if let Some(id) = h.get("id").and_then(|v| v.as_i64()) {
-                    homes.push((id.to_string(), session.user_id.clone()));
-                }
-            }
+        ensure_cloud_code(&j, "获取家庭列表")?;
+        let list = j
+            .pointer("/result/homelist")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "家庭列表响应缺少 result.homelist".to_string())?;
+        for h in list {
+            let Some(id) = json_id(h.get("id")) else {
+                sw_warn!("[mijia] 家庭缺少有效 id，已跳过: {}", summarize_cloud_payload(h));
+                continue;
+            };
+            // 自家家庭以 homelist 的 uid 为 owner；缺失时才回退到当前登录用户。
+            let owner = json_id(h.get("uid")).unwrap_or_else(|| session.user_id.clone());
+            homes.push(HomeRef { id, owner });
         }
-        let cnt = self
+
+        // 共享家庭计数只用于补充 homelist 未覆盖的家庭；失败不应拖垮自有家庭。
+        match self
             .call_encrypted("/v2/user/get_device_cnt", r#"{"fetch_own":true,"fetch_share":true}"#, session, true)
             .await
-            .unwrap_or_else(|_| serde_json::json!({}));
-        if let Some(fams) = cnt.pointer("/result/share/share_family").and_then(|v| v.as_array()) {
-            for f in fams {
-                if let (Some(id), Some(owner)) = (
-                    f.get("home_id").and_then(|v| v.as_i64()),
-                    f.get("home_owner").and_then(|v| v.as_i64()),
-                ) {
-                    homes.push((id.to_string(), owner.to_string()));
+        {
+            Ok(cnt) => {
+                if let Some(fams) = cnt.pointer("/result/share/share_family").and_then(|v| v.as_array()) {
+                    for f in fams {
+                        let (Some(id), Some(owner)) = (
+                            json_id(f.get("home_id")),
+                            json_id(f.get("home_owner")),
+                        ) else {
+                            sw_warn!("[mijia] 共享家庭缺少有效 home_id/home_owner，已跳过");
+                            continue;
+                        };
+                        homes.push(HomeRef { id, owner });
+                    }
                 }
             }
+            Err(e) => sw_warn!("[mijia] 获取共享家庭计数失败，继续读取自有家庭: {}", e),
         }
+
+        // 同一共享家庭可能同时出现在 homelist 与 share_family，按 (id, owner) 去重。
+        let mut seen_homes = HashSet::new();
+        homes.retain(|h| seen_homes.insert((h.id.clone(), h.owner.clone())));
         if homes.is_empty() {
-            sw_warn!("[mijia] 未获取到任何家庭");
+            sw_warn!("[mijia] 家庭列表为空: {}", summarize_cloud_payload(&j));
+            return Err("小米云未返回任何家庭，请确认账号与米家 App 登录账号一致".to_string());
         }
 
         let mut devices = Vec::new();
-        for (home_id, owner) in homes {
-            let body = format!(
-                r#"{{"home_owner":{},"home_id":{},"limit":200,"get_split_device":true,"support_smart_home":true}}"#,
-                owner, home_id
-            );
-            let j = match self.call_encrypted("/v2/home/home_device_list", &body, session, true).await {
-                Ok(v) => v,
+        let mut home_errors = Vec::new();
+        let mut successful_homes = 0usize;
+        for home in homes {
+            let body = match home.device_list_body() {
+                Ok(body) => body,
                 Err(e) => {
-                    sw_warn!("[mijia] 拉取家庭 {} 设备失败: {}", home_id, e);
+                    home_errors.push(e);
                     continue;
                 }
             };
-            if let Some(list) = j.pointer("/result/device_info").and_then(|v| v.as_array()) {
-                for d in list {
-                    let did = d.get("did").and_then(|v| v.as_str()).unwrap_or_default().to_string();
-                    if did.is_empty() {
-                        continue;
-                    }
-                    devices.push(MijiaDevice {
-                        did,
-                        name: d.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-                        model: d.get("model").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-                        localip: d.get("localip").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-                        home_id: home_id.clone(),
-                        position: devices.len() as i64,
-                        supported: props_for_model(
-                            d.get("model").and_then(|v| v.as_str()).unwrap_or_default(),
-                        )
-                        .is_some(),
-                    });
+            let j = match self.call_encrypted("/v2/home/home_device_list", &body, session, true).await {
+                Ok(v) => v,
+                Err(e) => {
+                    sw_warn!("[mijia] 拉取家庭 {} 设备失败: {}", home.id, e);
+                    home_errors.push(format!("家庭 {}: {}", home.id, e));
+                    continue;
                 }
+            };
+            if let Err(e) = ensure_cloud_code(&j, "获取家庭设备列表") {
+                sw_warn!("[mijia] 家庭 {} 设备列表业务错误: {}", home.id, e);
+                home_errors.push(format!("家庭 {}: {}", home.id, e));
+                continue;
+            }
+            let Some(list) = j.pointer("/result/device_info").and_then(|v| v.as_array()) else {
+                home_errors.push(format!("家庭 {} 响应缺少 result.device_info", home.id));
+                continue;
+            };
+            successful_homes += 1;
+            for d in list {
+                let did = d.get("did").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                if did.is_empty() {
+                    continue;
+                }
+                let model = d.get("model").and_then(|v| v.as_str()).unwrap_or_default();
+                devices.push(MijiaDevice {
+                    did,
+                    name: d.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                    model: model.to_string(),
+                    localip: d.get("localip").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+                    home_id: home.id.clone(),
+                    position: devices.len() as i64,
+                    supported: props_for_model(model).is_some(),
+                });
+            }
+        }
+
+        // 所有家庭都失败时必须报错：此前会把网络/权限/结构异常吞成「共 0 台」，
+        // 用户只能看到空列表，无法区分「真没设备」和「根本没拉成功」。
+        if successful_homes == 0 && !home_errors.is_empty() {
+            return Err(format!("设备列表拉取失败：{}", home_errors.join("；")));
+        }
+        if devices.is_empty() {
+            if !home_errors.is_empty() {
+                sw_warn!(
+                    "[mijia] 成功家庭的设备列表为空，但另有家庭拉取失败: {}",
+                    home_errors.join("；")
+                );
+            } else {
+                sw_warn!("[mijia] 家庭列表正常，但所有家庭都没有设备");
             }
         }
         Ok(devices)
@@ -688,6 +737,103 @@ impl XiaomiCloudClient {
         }
         Ok(())
     }
+}
+
+/// 家庭引用。id/owner 在响应里可能是数字，也可能是十进制字符串，
+/// 统一保留原文，真正组请求体时再转成数字。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct HomeRef {
+    id: String,
+    owner: String,
+}
+
+impl HomeRef {
+    /// 设备列表接口要求 home_id/home_owner 是 JSON 数字；响应里却可能是字符串。
+    /// 仅接受 i64 范围内的十进制 ID，避免把任意文本拼进请求 JSON。
+    fn device_list_body(&self) -> Result<String, String> {
+        let home_id = self
+            .id
+            .parse::<i64>()
+            .map_err(|_| format!("家庭 {} 的 id 不是有效数字", self.id))?;
+        let owner = self
+            .owner
+            .parse::<i64>()
+            .map_err(|_| format!("家庭 {} 的 owner 不是有效数字", self.id))?;
+        Ok(serde_json::json!({
+            "home_owner": owner,
+            "home_id": home_id,
+            "limit": 200,
+            "get_split_device": true,
+            "support_smart_home": true,
+        })
+        .to_string())
+    }
+}
+
+/// 宽松读取云端数字 ID：兼容 JSON number 与 decimal string。
+fn json_id(value: Option<&serde_json::Value>) -> Option<String> {
+    match value? {
+        serde_json::Value::String(s) => {
+            let id = s.trim();
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) {
+                Some(id.to_string())
+            } else {
+                None
+            }
+        }
+        serde_json::Value::Number(n) => {
+            let id = n.to_string();
+            if n.as_i64().is_some() {
+                Some(id)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// 小米云部分接口 HTTP 200 但业务 code 非 0，不能把错误响应当空列表。
+fn ensure_cloud_code(value: &serde_json::Value, action: &str) -> Result<(), String> {
+    match value.get("code").and_then(|c| c.as_i64()) {
+        Some(0) => Ok(()),
+        Some(3) => Err("SESSION_EXPIRED".to_string()),
+        Some(code) => {
+            let message = value
+                .get("message")
+                .or_else(|| value.get("desc"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("未知错误");
+            Err(format!("{}失败（code={}）: {}", action, code, message))
+        }
+        None => Err(format!("{}响应缺少 code: {}", action, summarize_cloud_payload(value))),
+    }
+}
+
+/// 错误摘要只保留 code/message/result 的结构信息，避免把设备 token、did 等
+/// 敏感字段或整段云端响应写进日志。
+fn summarize_cloud_payload(value: &serde_json::Value) -> String {
+    let code = value.get("code").map(|v| v.to_string()).unwrap_or_else(|| "无".to_string());
+    let message = value
+        .get("message")
+        .or_else(|| value.get("desc"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let result_shape = match value.get("result") {
+        Some(serde_json::Value::Object(map)) => {
+            format!("result fields={:?}", map.keys().collect::<Vec<_>>())
+        }
+        Some(other) => format!("result type={}", match other {
+            serde_json::Value::Null => "null",
+            serde_json::Value::Bool(_) => "bool",
+            serde_json::Value::Number(_) => "number",
+            serde_json::Value::String(_) => "string",
+            serde_json::Value::Array(_) => "array",
+            serde_json::Value::Object(_) => "object",
+        }),
+        None => "result missing".to_string(),
+    };
+    format!("code={}, message={:?}, {}", code, message, result_shape)
 }
 
 /// 取 URL query 段里某个参数的原始（仍 URL 编码）值
@@ -802,5 +948,42 @@ mod tests {
         assert_eq!(percent_decode(&enc), "%3Fsid%3Dxiaomiio%26_json%3Dtrue");
         assert_eq!(query_param(loc, "missing"), "");
         assert_eq!(percent_decode("plain"), "plain");
+    }
+
+    #[test]
+    fn json_id_accepts_current_string_and_legacy_number_shapes() {
+        assert_eq!(json_id(Some(&serde_json::json!("123456789"))), Some("123456789".to_string()));
+        assert_eq!(json_id(Some(&serde_json::json!(123456789))), Some("123456789".to_string()));
+        assert_eq!(json_id(Some(&serde_json::json!(" 123 "))), Some("123".to_string()));
+        assert_eq!(json_id(Some(&serde_json::json!(""))), None);
+        assert_eq!(json_id(Some(&serde_json::json!("12; drop table"))), None);
+        assert_eq!(json_id(Some(&serde_json::json!(null))), None);
+        assert_eq!(json_id(None), None);
+    }
+
+    #[test]
+    fn home_device_list_body_uses_numeric_ids() {
+        let home = HomeRef { id: "123456789".to_string(), owner: "943377287".to_string() };
+        let body: serde_json::Value = serde_json::from_str(&home.device_list_body().unwrap()).unwrap();
+        assert_eq!(body["home_id"], 123456789);
+        assert_eq!(body["home_owner"], 943377287);
+        assert_eq!(body["limit"], 200);
+
+        let invalid = HomeRef { id: "1\"}".to_string(), owner: "943377287".to_string() };
+        assert!(invalid.device_list_body().is_err());
+    }
+
+    #[test]
+    fn cloud_business_errors_are_not_treated_as_empty_list() {
+        ensure_cloud_code(&serde_json::json!({"code": 0, "result": {}}), "测试").unwrap();
+        let expired = ensure_cloud_code(&serde_json::json!({"code": 3}), "测试").unwrap_err();
+        assert_eq!(expired, "SESSION_EXPIRED");
+        let error = ensure_cloud_code(
+            &serde_json::json!({"code": -1, "message": "bad home"}),
+            "获取家庭列表",
+        )
+        .unwrap_err();
+        assert!(error.contains("code=-1") && error.contains("bad home"));
+        assert!(ensure_cloud_code(&serde_json::json!({"result": {}}), "测试").is_err());
     }
 }
