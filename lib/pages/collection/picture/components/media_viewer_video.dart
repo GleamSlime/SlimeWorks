@@ -1106,11 +1106,14 @@ class _VideoPreviewState extends State<_VideoPreview> {
             ),
           // ── 右上角常驻下载速率角标 ────────────────────────────────────
           // 远程节点视频的加载速度要能一直看到（不只在缓冲圈出现时），
-          // 因此独立于控制栏常驻；进入沉浸式全屏时随之外隐藏，避免挡画面。
-          if (PlatformUtil.isDesktop && !_ownFullscreen)
+          // 因此独立于控制栏常驻。移动端顶部已有「返回 + 标题」玻璃条，
+          // 角标放到它下方，避免被标题条盖住；桌面端仍贴右上角。
+          // 桌面沉浸式全屏时隐藏，避免挡画面。
+          if (!PlatformUtil.isDesktop || !_ownFullscreen)
             Positioned(
               right: AppTheme.metrics.kSpace12,
-              top: viewPad.top + AppTheme.metrics.kSpace12,
+              top: viewPad.top +
+                  (isMobile ? AppTheme.metrics.kSpace56 : AppTheme.metrics.kSpace12),
               child: IgnorePointer(child: _VideoLoadingSpeed(player: player, asBadge: true)),
             ),
           // ── 振幅进度条覆盖层 ──────────────────────────────────────────
