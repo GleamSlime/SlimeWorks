@@ -40,31 +40,14 @@ import UIKit
     let messenger = engineBridge.pluginRegistry.registrar(forPlugin: "SlimeWorksMediaSession")!.messenger()
     let channel = FlutterMethodChannel(name: "slime_works/media_session", binaryMessenger: messenger)
     mediaSessionChannel = channel
+    MediaSessionBridge.shared.attach(channel)
     PipBridge.shared.attach(channel)
 
     channel.setMethodCallHandler { call, result in
       switch call.method {
       case "setNowPlaying":
         let args = call.arguments as? [String: Any]
-        let title = args?["title"] as? String ?? ""
-        let artist = args?["artist"] as? String ?? ""
-        let artworkBytes = args?["artwork"] as? FlutterStandardTypedData
-
-        var info: [String: Any] = [
-          MPMediaItemPropertyTitle: title,
-          MPMediaItemPropertyArtist: artist,
-          MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
-        ]
-        if let bytes = artworkBytes, let image = UIImage(data: bytes.data) {
-          info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-        }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-
-        // 注册远程控制命令（锁屏播放/暂停）
-        let commandCenter = MPRemoteCommandCenter.shared()
-        commandCenter.playCommand.isEnabled = true
-        commandCenter.pauseCommand.isEnabled = true
-        commandCenter.togglePlayPauseCommand.isEnabled = true
+        MediaSessionBridge.shared.updateNowPlaying(args)
         result(nil as AnyObject?)
 
       case "isPipSupported":
@@ -122,6 +105,136 @@ import UIKit
   }
 }
 
+// MARK: - 系统媒体会话与远程命令
+
+/// 负责 Now Playing 元数据，以及锁屏/控制中心命令到 Dart 的转发。
+final class MediaSessionBridge: NSObject {
+  static let shared = MediaSessionBridge()
+
+  private var channel: FlutterMethodChannel?
+  /// 远程命令只安装一次，避免每次 setNowPlaying 重复 addTarget 导致一次点击回调多次。
+  private var didInstallCommands = false
+  private var lastPositionMs = 0
+  /// 单独持有最近一次有效封面，避免系统清空 nowPlayingInfo 后无法恢复。
+  private var currentArtwork: MPMediaItemArtwork?
+
+  private override init() { super.init() }
+
+  func attach(_ channel: FlutterMethodChannel) {
+    self.channel = channel
+    installRemoteCommandsIfNeeded()
+  }
+
+  func updateNowPlaying(_ args: [String: Any]?) {
+    let title = args?["title"] as? String ?? ""
+    let artist = args?["artist"] as? String ?? ""
+    let artworkBytes = args?["artwork"] as? FlutterStandardTypedData
+    let durationMs = Self.intValue(args?["duration_ms"]) ?? 0
+    let positionMs = Self.intValue(args?["position_ms"]) ?? 0
+    let playing = Self.boolValue(args?["playing"]) ?? false
+    let canNext = Self.boolValue(args?["can_next"]) ?? false
+    let canPrevious = Self.boolValue(args?["can_previous"]) ?? false
+
+    // 基于旧信息增量更新：高频进度/暂停更新没有封面字段时，不能把已有封面清掉。
+    var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+    lastPositionMs = max(0, positionMs)
+    info[MPMediaItemPropertyTitle] = title
+    info[MPMediaItemPropertyArtist] = artist
+    info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.video.rawValue
+    info[MPMediaItemPropertyPlaybackDuration] = Double(max(0, durationMs)) / 1000.0
+    info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(max(0, positionMs)) / 1000.0
+    info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
+    if let bytes = artworkBytes, let image = UIImage(data: bytes.data) {
+      currentArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+    // 本次没有有效封面时沿用旧对象；artwork 传空或解码失败均不清空。
+    info[MPMediaItemPropertyArtwork] = currentArtwork
+      ?? info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+
+    let commandCenter = MPRemoteCommandCenter.shared()
+    commandCenter.nextTrackCommand.isEnabled = canNext
+    commandCenter.previousTrackCommand.isEnabled = canPrevious
+  }
+
+  private static func intValue(_ value: Any?) -> Int? {
+    // Flutter 的整数经 NSNumber 桥接，统一转换可同时覆盖 Int 与 NSNumber。
+    guard let object = value else { return nil }
+    if let int = object as? Int { return int }
+    if let number = object as? NSNumber { return number.intValue }
+    return nil
+  }
+
+  private static func boolValue(_ value: Any?) -> Bool? {
+    guard let object = value else { return nil }
+    if let bool = object as? Bool { return bool }
+    if let number = object as? NSNumber { return number.boolValue }
+    return nil
+  }
+
+  private func installRemoteCommandsIfNeeded() {
+    guard !didInstallCommands else { return }
+    didInstallCommands = true
+
+    // 注册远程控制命令（锁屏播放/暂停）
+    let center = MPRemoteCommandCenter.shared()
+    center.playCommand.isEnabled = true
+    center.pauseCommand.isEnabled = true
+    center.togglePlayPauseCommand.isEnabled = true
+    center.nextTrackCommand.isEnabled = false
+    center.previousTrackCommand.isEnabled = false
+    center.changePlaybackPositionCommand.isEnabled = true
+
+    center.playCommand.addTarget { [weak self] _ in
+      self?.handlePlaybackCommand("play")
+      return .success
+    }
+    center.pauseCommand.addTarget { [weak self] _ in
+      self?.handlePlaybackCommand("pause")
+      return .success
+    }
+    center.togglePlayPauseCommand.addTarget { [weak self] _ in
+      self?.handlePlaybackCommand("toggle")
+      return .success
+    }
+    center.nextTrackCommand.addTarget { [weak self] _ in
+      self?.sendCommand("next")
+      return .success
+    }
+    center.previousTrackCommand.addTarget { [weak self] _ in
+      self?.sendCommand("previous")
+      return .success
+    }
+    center.changePlaybackPositionCommand.addTarget { [weak self] event in
+      guard let self,
+            let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
+        return .commandFailed
+      }
+      let positionMs = max(0, Int((positionEvent.positionTime * 1000).rounded()))
+      self.lastPositionMs = positionMs
+      PipBridge.shared.syncSeek(positionMs: positionMs)
+      self.sendCommand("seek", positionMs: positionMs)
+      return .success
+    }
+  }
+
+  private func handlePlaybackCommand(_ command: String) {
+    // PiP 活跃时 Dart 的 media_kit 已暂停，直接同步原生播放器，避免锁屏按钮失效。
+    PipBridge.shared.syncPlaybackCommand(command)
+    sendCommand(command)
+  }
+
+  private func sendCommand(_ command: String, positionMs: Int? = nil) {
+    channel?.invokeMethod(
+      "mediaCommand",
+      arguments: [
+        "command": command,
+        "position_ms": positionMs ?? lastPositionMs,
+      ]
+    )
+  }
+}
+
 // MARK: - iOS 画中画
 
 /// iOS 系统画中画桥。
@@ -138,6 +251,10 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
   private var pipController: AVPictureInPictureController?
   private var hostView: UIView?
   private var statusObservation: NSKeyValueObservation?
+  private var possibleObservation: NSKeyValueObservation?
+  private var readinessDeadline: Date?
+  private var didRequestStart = false
+  private var isReadinessPollScheduled = false
   private var pendingCompletion: ((Bool, String?) -> Void)?
   private var suppressStopEvent = false
   /// 用户点 PiP 的「恢复」而不是关闭：回到 App 后应继续播放
@@ -179,7 +296,10 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
     layer.frame = host.bounds
     host.layer.addSublayer(layer)
     window.addSubview(host)
-    window.sendSubviewToBack(host)
+    // 不能放到 Flutter 视图背后：被不透明视图完全遮挡时，系统会认为
+    // playerLayer 不可见，isPictureInPicturePossible 可能一直为 false。
+    // 2×2、alpha=0.01 不影响视觉，同时保持在窗口层级中可见且不拦截触摸。
+    window.bringSubviewToFront(host)
 
     guard let controller = AVPictureInPictureController(playerLayer: layer) else {
       host.removeFromSuperview()
@@ -194,13 +314,33 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
     self.pipController = controller
     self.hostView = host
     self.pendingCompletion = completion
+    self.readinessDeadline = Date().addingTimeInterval(15)
+    self.didRequestStart = false
+    self.isReadinessPollScheduled = false
 
     statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-      guard item.status == .failed else { return }
+      let status = item.status
+      let errorDescription = item.error?.localizedDescription
       DispatchQueue.main.async {
-        self?.fail("视频格式不支持系统画中画")
+        guard let self, self.player?.currentItem === item else { return }
+        if status == .failed {
+          let reason = errorDescription ?? "AVPlayerItem.status=.failed"
+          self.fail("视频加载失败，无法进入画中画：\(reason)")
+        } else if status == .readyToPlay {
+          self.tryStart()
+        }
       }
     }
+    // isPictureInPicturePossible 的 KVO 比固定次数盲等可靠；轮询只作为兜底。
+    possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) {
+      [weak self, weak controller] _, change in
+      guard change.newValue == true else { return }
+      DispatchQueue.main.async {
+        guard let self, let controller, self.pipController === controller else { return }
+        self.tryStart()
+      }
+    }
+    scheduleReadinessPoll(for: player, controller: controller)
 
     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     try? AVAudioSession.sharedInstance().setActive(true)
@@ -209,10 +349,13 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
       to: CMTime(value: CMTimeValue(max(0, positionMs)), timescale: 1000),
       toleranceBefore: .zero,
       toleranceAfter: .zero
-    ) { [weak self] _ in
-      guard let self, self.player === player else { return }
-      if playing { player.play() }
-      self.tryStart(attempt: 0)
+    ) { [weak self, weak controller] _ in
+      DispatchQueue.main.async {
+        guard let self,
+              self.player === player,
+              self.pipController === controller else { return }
+        if playing { player.play() }
+      }
     }
   }
 
@@ -227,19 +370,88 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
     }
   }
 
-  private func tryStart(attempt: Int) {
-    guard let controller = pipController else { return }
-    if controller.isPictureInPicturePossible {
+  private func tryStart() {
+    guard let controller = pipController,
+          let player = player,
+          let item = player.currentItem,
+          pendingCompletion != nil,
+          !didRequestStart else { return }
+
+    if item.status == .failed {
+      let reason = item.error?.localizedDescription ?? "AVPlayerItem 加载失败"
+      fail("视频加载失败，无法进入画中画：\(reason)")
+      return
+    }
+
+    // 必须同时满足 item 可播放与画面层允许 PiP，不能只靠固定 2 秒盲等。
+    if item.status == .readyToPlay && controller.isPictureInPicturePossible {
+      didRequestStart = true
       controller.startPictureInPicture()
       return
     }
-    guard attempt < 20 else {
-      fail("视频尚未就绪，无法进入画中画")
-      return
+
+    if let deadline = readinessDeadline, Date() >= deadline {
+      let statusText: String
+      switch item.status {
+      case .unknown: statusText = "unknown"
+      case .readyToPlay: statusText = "readyToPlay"
+      case .failed: statusText = "failed"
+      @unknown default: statusText = "unknown(\(item.status.rawValue))"
+      }
+      let detail = "status=\(statusText)，isPictureInPicturePossible=\(controller.isPictureInPicturePossible)"
+      if item.status != .readyToPlay {
+        fail("视频在 15 秒内未就绪（\(detail)），请检查网络或视频地址")
+      } else {
+        fail("视频已就绪，但画中画画面层在 15 秒内仍不可用（\(detail)）")
+      }
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-      self?.tryStart(attempt: attempt + 1)
+  }
+
+  /// KVO 之外的低频兜底轮询：某些远程视频的 possible 状态变化不会及时触发回调。
+  private func scheduleReadinessPoll(for player: AVPlayer, controller: AVPictureInPictureController) {
+    guard !isReadinessPollScheduled else { return }
+    isReadinessPollScheduled = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self, weak controller] in
+      guard let self,
+            let controller,
+            self.player === player,
+            self.pipController === controller else { return }
+      self.isReadinessPollScheduled = false
+      guard self.pendingCompletion != nil, !self.didRequestStart else { return }
+      self.tryStart()
+      guard self.pendingCompletion != nil, !self.didRequestStart else { return }
+      self.scheduleReadinessPoll(for: player, controller: controller)
     }
+  }
+
+  /// PiP 活跃时 Dart 播放器已暂停，锁屏播放/暂停需直接作用于原生播放器。
+  func syncPlaybackCommand(_ command: String) {
+    guard let player = player,
+          let controller = pipController,
+          controller.isPictureInPictureActive else { return }
+    switch command {
+    case "play":
+      player.play()
+    case "pause":
+      player.pause()
+    case "toggle":
+      if player.timeControlStatus == .playing {
+        player.pause()
+      } else {
+        player.play()
+      }
+    default:
+      break
+    }
+  }
+
+  /// 控制中心拖动进度时同步原生 PiP 播放器；普通播放仍由 Dart 处理。
+  func syncSeek(positionMs: Int) {
+    guard let player = player,
+          let controller = pipController,
+          controller.isPictureInPictureActive else { return }
+    let target = CMTime(value: CMTimeValue(max(0, positionMs)), timescale: 1000)
+    player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
   }
 
   private func fail(_ message: String) {
@@ -252,6 +464,12 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
   private func tearDown() {
     statusObservation?.invalidate()
     statusObservation = nil
+    possibleObservation?.invalidate()
+    possibleObservation = nil
+    // 轮询闭包会核对 player/controller 身份；清空引用后旧任务不会操作新会话。
+    readinessDeadline = nil
+    didRequestStart = false
+    isReadinessPollScheduled = false
     player?.pause()
     playerLayer?.removeFromSuperlayer()
     hostView?.removeFromSuperview()
