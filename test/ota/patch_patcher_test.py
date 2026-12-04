@@ -31,12 +31,29 @@ class PatchPatcherTest(unittest.TestCase):
             self.assertIn("final other = 64 * 1024 * 1024;", path.read_text())
             self.assertFalse(patcher.patch_manifest(path))
 
+    def test_workspace_cargokit_copy_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "workspace.dart"
+            path.write_text(
+                "    await copy(top, whole, top);\n"
+                "    for (final manifest in manifests.entries) {\n"
+            )
+            self.assertTrue(patcher.patch_workspace(path))
+            text = path.read_text()
+            self.assertIn("p.basename(original) == 'rust_builder'", text)
+            self.assertIn("p.join(p.dirname(whole), 'rust')", text)
+            self.assertFalse(patcher.patch_workspace(path))
+
     def test_changed_upstream_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "manifest.dart"
             path.write_text("// upstream changed\n")
             with self.assertRaises(RuntimeError):
                 patcher.patch_manifest(path)
+            workspace = pathlib.Path(tmp) / "workspace.dart"
+            workspace.write_text("// upstream changed\n")
+            with self.assertRaises(RuntimeError):
+                patcher.patch_workspace(workspace)
 
 
 if __name__ == "__main__":

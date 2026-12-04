@@ -121,9 +121,11 @@ jobs:
         run: |
           test -x "$FLUTTER_SDK/bin/flutter"
           "$FLUTTER_SDK/bin/flutter" --version
-          PATCHER_MANIFEST=$(find "$PUB_CACHE" -path '*/flutter_patcher-1.1.3/lib/src/cli/baseline/manifest.dart' | head -1)
-          test -n "$PATCHER_MANIFEST"
-          python3 scripts/ota/patch_patcher.py "$PATCHER_MANIFEST"
+          PATCHER_ROOT=$(find "$PUB_CACHE" -type d -path '*/flutter_patcher-1.1.3' | head -1)
+          test -n "$PATCHER_ROOT"
+          python3 scripts/ota/patch_patcher.py \
+            "$PATCHER_ROOT/lib/src/cli/baseline/manifest.dart" \
+            "$PATCHER_ROOT/lib/src/cli/build/workspace.dart"
           chmod +x scripts/ota/release_patch.sh
           scripts/ota/release_patch.sh \
             "${{ inputs.version_code }}" \
