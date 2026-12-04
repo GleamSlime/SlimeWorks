@@ -19,10 +19,12 @@ import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/sentry_log/components/app_log_terminal.dart';
+import 'package:slime_works/pages/sentry_log/components/device_log_view.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_filter_bar.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_list.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_stats_panel.dart';
 import 'package:slime_works/view_models/sentry_log/app_log_viewmodel.dart';
+import 'package:slime_works/view_models/sentry_log/device_log_viewmodel.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -38,14 +40,17 @@ class SentryLogScreen extends StatefulWidget {
   State<SentryLogScreen> createState() => _SentryLogScreenState();
 }
 
-class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderStateMixin {
+class _SentryLogScreenState extends State<SentryLogScreen>
+    with TickerProviderStateMixin {
   late SentryLogViewModel _viewModel;
   late AppLogViewModel _appLogViewModel;
+  late DeviceLogViewModel _deviceLogViewModel;
   late TabController _tabController;
   SentrySettingsService? _sentrySettings;
   NodeSettingsService? _nodeService;
 
   bool _showAppLogs = false;
+  bool _showDeviceLogs = false;
 
   // 节点状态监听
   StreamSubscription? _nodeListSub;
@@ -61,6 +66,7 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
     super.initState();
     _viewModel = Get.put(SentryLogViewModel());
     _appLogViewModel = Get.put(AppLogViewModel());
+    _deviceLogViewModel = Get.put(DeviceLogViewModel());
     _tabController = TabController(length: 2, vsync: this);
     _sentrySettings = GetIt.instance.get<SentrySettingsService>();
     _nodeService = GetIt.instance.get<NodeSettingsService>();
@@ -102,6 +108,9 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
     try {
       Get.delete<AppLogViewModel>(force: true);
     } catch (_) {}
+    try {
+      Get.delete<DeviceLogViewModel>(force: true);
+    } catch (_) {}
     super.dispose();
   }
 
@@ -113,15 +122,36 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
 
     return ScreenChrome(
       data: ScreenChromeData(
-        title: _showAppLogs ? '应用日志' : '日志中心',
+        title: _showAppLogs ? '应用日志' : (_showDeviceLogs ? '设备日志' : '日志中心'),
         actions: [
-          if (!_showAppLogs) ...[
+          if (!_showAppLogs && !_showDeviceLogs) ...[
             _buildNodeSwitcher(context, theme, m, s),
             SizedBox(width: m.kSpace8),
           ],
+          if (_showDeviceLogs)
+            Obx(
+              () => _nodeService!.isRemoteMode
+                  ? const SizedBox.shrink()
+                  : NodeSwitcherButton(
+                      nodeService: _nodeService!,
+                      currentNodeId: _deviceLogViewModel.selectedNodeId.value,
+                      onNodeSelected: _deviceLogViewModel.switchNode,
+                    ),
+            ),
+          if (_showDeviceLogs) ...[
+            SizedBox(width: m.kSpace8),
+            _buildActionButton(
+              context: context,
+              icon: StrokeIcons.refresh,
+              tooltip: '刷新设备日志',
+              onPressed: _deviceLogViewModel.loadInitial,
+            ),
+          ],
+          _buildDeviceLogToggle(context, theme, m, s),
+          SizedBox(width: m.kSpace4),
           _buildAppLogToggle(context, theme, m, s),
           SizedBox(width: m.kSpace4),
-          if (!_showAppLogs) ...[
+          if (!_showAppLogs && !_showDeviceLogs) ...[
             _buildActionButton(
               context: context,
               icon: StrokeIcons.refresh,
@@ -160,6 +190,8 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
                 offset: Offset(0, scaleW(16) * (1 - _entranceAnimation.value)),
                 child: _showAppLogs
                     ? AppLogTerminal(viewModel: _appLogViewModel)
+                    : _showDeviceLogs
+                    ? DeviceLogView(viewModel: _deviceLogViewModel)
                     : Column(
                         children: [
                           SentryLogFilterBar(
@@ -255,7 +287,51 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
     );
   }
 
-  Widget _buildAppLogToggle(BuildContext context, ThemeData theme, ThemeMetrics m, AppSemantic s) {
+  Widget _buildDeviceLogToggle(
+    BuildContext context,
+    ThemeData theme,
+    ThemeMetrics m,
+    AppSemantic s,
+  ) {
+    return TextButton.icon(
+      onPressed: () {
+        setState(() {
+          _showDeviceLogs = !_showDeviceLogs;
+          if (_showDeviceLogs) _showAppLogs = false;
+        });
+        if (_showDeviceLogs) _deviceLogViewModel.loadInitial();
+      },
+      icon: DrawIcon(
+        StrokeIcons.devices,
+        size: m.iconSize16,
+        color: _showDeviceLogs ? s.accent : s.textPrimary,
+      ),
+      label: Text(
+        '设备日志',
+        style: TextStyle(
+          color: _showDeviceLogs ? s.accent : s.textPrimary,
+          fontWeight: _showDeviceLogs ? FontWeight.w600 : FontWeight.w400,
+        ),
+      ),
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.symmetric(
+          horizontal: m.kSpace10,
+          vertical: m.kSpace8,
+        ),
+        backgroundColor: _showDeviceLogs
+            ? s.accentContainer
+            : s.surfaceSunken.withAlpha(200),
+        shape: RoundedRectangleBorder(borderRadius: m.radiusControl),
+      ),
+    );
+  }
+
+  Widget _buildAppLogToggle(
+    BuildContext context,
+    ThemeData theme,
+    ThemeMetrics m,
+    AppSemantic s,
+  ) {
     final activeRole = s.success;
     final activeColor = activeRole.color;
 
@@ -264,7 +340,10 @@ class _SentryLogScreenState extends State<SentryLogScreen> with TickerProviderSt
       onExit: (_) => setState(() => _appLogToggleHovered = false),
       child: GestureDetector(
         onTap: () {
-          setState(() => _showAppLogs = !_showAppLogs);
+          setState(() {
+            _showAppLogs = !_showAppLogs;
+            if (_showAppLogs) _showDeviceLogs = false;
+          });
           if (_showAppLogs) {
             _appLogViewModel.loadLogs();
           }

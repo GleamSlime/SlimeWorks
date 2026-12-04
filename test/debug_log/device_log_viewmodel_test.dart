@@ -1,0 +1,232 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:slime_works/pages/sentry_log/components/device_log_view.dart';
+import 'package:slime_works/pages/settings/components/debug_log_settings_tab.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/view_models/sentry_log/device_log_viewmodel.dart';
+import 'package:slime_works/core/provider/main.dart';
+import '../helpers/page_golden.dart';
+
+class FakeDebugLogService extends DebugLogService {
+  FakeDebugLogService({super.settings})
+    : super(nodeSettings: NodeSettingsService());
+
+  String? lastNodeId;
+  Map<String, dynamic> lastParams = {};
+  Map<String, dynamic> lastExportParams = {};
+  int queryCalls = 0;
+  int exportCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>> getSettings({String? nodeId}) async {
+    lastNodeId = nodeId;
+    return <String, dynamic>{'http_enabled': true};
+  }
+
+  @override
+  Future<Map<String, dynamic>> listDevices({String? nodeId}) async {
+    lastNodeId = nodeId;
+    return <String, dynamic>{
+      'devices': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'dev_1',
+          'name': 'iPhone',
+          'platform': 'ios',
+          'app_version': '1.0.0',
+          'last_seen_ms': 1700000000000,
+          'dates': <String>['2026-12-04'],
+        },
+      ],
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> queryEvents({
+    String? nodeId,
+    required Map<String, dynamic> params,
+  }) async {
+    queryCalls++;
+    lastNodeId = nodeId;
+    lastParams = Map<String, dynamic>.from(params);
+    return <String, dynamic>{
+      'events': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'timestamp_ms': 1700000000000,
+          'received_at_ms': 1700000000100,
+          'level': 'info',
+          'category': 'click',
+          'message': '点击 设置',
+          'device_id': 'dev_1',
+          'device_name': 'iPhone',
+        },
+      ],
+      'has_more': false,
+      'next_cursor': null,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> exportEvents({
+    String? nodeId,
+    required Map<String, dynamic> params,
+  }) async {
+    exportCalls++;
+    lastNodeId = nodeId;
+    lastExportParams = Map<String, dynamic>.from(params);
+    return <String, dynamic>{
+      'events': <Map<String, dynamic>>[
+        for (var i = 0; i < 3; i++)
+          <String, dynamic>{
+            'timestamp_ms': 1700000000000 + i,
+            'level': 'warn',
+            'category': 'test',
+            'message': '导出 $i',
+            'device_id': 'dev_1',
+            'device_name': 'iPhone',
+            'extra': <String, dynamic>{'attempt': i},
+          },
+      ],
+    };
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('查询携带设备/级别/关键词，远程模式强制全局节点', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+      const NodeEndpoint(id: 'remote-b', name: 'B', apiBaseUrl: 'http://b'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
+    final service = FakeDebugLogService();
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+
+    await vm.switchNode('remote-b');
+    expect(service.lastNodeId, 'remote-a', reason: '远程模式不允许页面覆盖全局节点');
+
+    vm.selectedDeviceId.value = 'dev_1';
+    vm.selectedDate.value = '2026-12-04';
+    vm.keyword.value = '设置';
+    vm.levels
+      ..clear()
+      ..addAll(<String>{'warn', 'error'});
+    await vm.query();
+
+    expect(service.lastNodeId, 'remote-a');
+    expect(service.lastParams['device_id'], 'dev_1');
+    expect(service.lastParams['date'], '2026-12-04');
+    expect(service.lastParams['query'], '设置');
+    expect(
+      service.lastParams['levels'],
+      unorderedEquals(<String>['warn', 'error']),
+    );
+    expect(vm.events.single.message, '点击 设置');
+    expect(vm.devices.single.name, 'iPhone');
+    Get.reset();
+  });
+
+  test('自定义时间进入查询，导出复用筛选且不携带分页游标', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
+    final service = FakeDebugLogService();
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    await vm.loadInitial();
+    vm
+      ..selectedDeviceId.value = 'dev_1'
+      ..start = DateTime(2026, 12, 4, 10, 30)
+      ..end = DateTime(2026, 12, 4, 11, 45)
+      ..keyword.value = '失败';
+    await vm.query();
+    final all = await vm.exportAll();
+
+    expect(all, hasLength(3));
+    expect(service.exportCalls, 1);
+    expect(
+      service.lastExportParams['start_ms'],
+      vm.start!.millisecondsSinceEpoch,
+    );
+    expect(service.lastExportParams['end_ms'], vm.end!.millisecondsSinceEpoch);
+    expect(service.lastExportParams['query'], '失败');
+    expect(service.lastExportParams.containsKey('cursor'), isFalse);
+    expect(vm.exportText(all), contains('"attempt": 2'));
+    expect(vm.truncated.value, isFalse);
+
+    vm.levels
+      ..clear()
+      ..add('error');
+    vm.setLevel('error', false);
+    expect(vm.levels, contains('error'), reason: '不能取消最后一个级别');
+    Get.reset();
+  });
+
+  testWidgets('360px 窄窗口筛选栏和操作栏不溢出', (tester) async {
+    const windowSize = Size(360, 760);
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService();
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    await vm.loadInitial();
+    await pumpAppPage(
+      tester,
+      DeviceLogView(viewModel: vm),
+      size: windowSize,
+      designSize: const Size(375, 815),
+    );
+    await advance(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('设备日志'), findsNothing);
+    expect(find.text('导出全部'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -120));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    Get.reset();
+  });
+
+  testWidgets('设置页开关即时更新且窄屏操作区不溢出', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final preferences = await SharedPreferences.getInstance();
+    final service = FakeDebugLogService(
+      settings: DebugLogSettings(preferences: preferences),
+    );
+    await service.settings.init();
+    if (getIt.isRegistered<DebugLogService>()) {
+      getIt.unregister<DebugLogService>();
+    }
+    getIt.registerSingleton<DebugLogService>(service);
+    addTearDown(() async {
+      await service.dispose();
+      getIt.unregister<DebugLogService>();
+    });
+
+    await pumpAppPage(
+      tester,
+      const DebugLogSettingsTab(),
+      size: const Size(360, 760),
+      designSize: const Size(375, 815),
+    );
+    await advance(tester);
+    expect(find.text('调试日志模式'), findsOneWidget);
+    Switch sw = tester.widget<Switch>(find.byType(Switch).first);
+    expect(sw.value, isFalse);
+    await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    sw = tester.widget<Switch>(find.byType(Switch).first);
+    expect(sw.value, isTrue);
+    expect(service.settings.enabled, isTrue);
+    expect(tester.takeException(), isNull);
+    Get.reset();
+  });
+}

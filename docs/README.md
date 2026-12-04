@@ -109,6 +109,8 @@ bool desktop = SizeUtils.isDesktop; // Platform.isMacOS  || Platform.isWindows
 | 路由导航 | `context.go('/path')` 或 `context.push('/path')`（GoRouter） |
 | 弹窗/对话框 | `showDialog(context: context, ...)` 而非 `Get.dialog`（GoRouter 兼容） |
 
+结构化设备诊断日志由 `lib/core/services/debug_log/` 采集并批量上报 `report_debug_logs`，节点按设备写入日志目录下的 `debug_devices/<设备ID>/`。PC「日志中心 → 设备日志」和节点 `/logs` 页面支持设备、客户端时间、级别与关键词筛选；HTTP 读取默认关闭，可由 `get/set_debug_log_*` action 或节点启动参数控制，且始终需要节点授权。查询与导出均有限额，敏感值在客户端和节点两侧打码。
+
 ---
 
 ## 日志规范
@@ -224,6 +226,7 @@ rust/
 | `ExtractService` | 解压/密码库/进度轮询 | Rust FFI |
 | `OllamaService` | AI 翻译/多服务器轮询/流式生成 | HTTP |
 | `SentrySettingsService` | Sentry 配置/远程日志查询 | Rust FFI / HTTP |
+| `DebugLogService` | 操作采集开关、批量上报、设备日志查询/导出 | 独立 HTTP → Node action |
 | `MediaPrefsService` | 缩略图质量/并发/缓存管理 | SharedPreferences |
 | `SystemTrayService` | 系统托盘（桌面端） | tray_manager |
 | `WindowPositionService` | 窗口位置持久化 | SharedPreferences |
@@ -241,7 +244,7 @@ rust/
 | Manga | Home / ComicDetail / Search / Reader / Downloads / Favourites / History | 完整漫画业务 |
 | 传输 | LanTransferViewModel | 设备发现/传输管理 |
 | 抓包 | CaptureScreenViewModel | 代理控制/流量展示 |
-| 日志 | SentryLogViewModel | 日志查询/过滤 |
+| 日志 | SentryLogViewModel + DeviceLogViewModel | Sentry/应用日志、远程设备诊断查询/过滤/导出 |
 | 流水账 | Home / Records / Stats / Pending / Settings / Accounts / Organize / Templates / Data | 概览/明细/统计/待确认入账/邮箱规则/账户/分类与标签/模板与定时/导入导出 |
 
 ## Node Server 路由
@@ -254,6 +257,7 @@ rust/
 | `POST /manga/api` | Manga API 中转 |
 | `GET /manga/img` | Manga 图片中转 |
 | `POST /api/{id}/store\|envelope` | Sentry 兼容端点 |
+| `GET /logs`、`/logs/api/*` | 设备诊断日志网页与筛选/下载 API（读取开关默认关闭，数据 API 需授权） |
 
 `POST /node/call` 的 `action` 用扁平命名（`list_media_collections` / `get_novel_content` / …）；流水账统一带 `ledger_` 前缀，分发前先 `ensure_ledger_ready` 让节点自己建库。`init/is_ready/version/set_rule_password/rule_detail` 五个不转发（本机专属）。详见 [ledger.md](ledger.md)。
 

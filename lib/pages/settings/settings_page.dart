@@ -22,6 +22,7 @@ import 'package:slime_works/pages/settings/components/ollama_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/manga_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/mock_mode_tab.dart';
 import 'package:slime_works/pages/settings/components/sentry_settings_tab.dart';
+import 'package:slime_works/pages/settings/components/debug_log_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/settings_tab_placeholder.dart';
 import 'package:slime_works/pages/settings/components/theme_settings_tab.dart';
 
@@ -180,6 +181,7 @@ class _OtherSettingsWrapper extends StatelessWidget {
       final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
       final tabLabels = <String>[
         '资源库',
+        '诊断日志',
         if (!remoteMode) 'Manga',
         if (!remoteMode) '游戏设置',
         if (!isMobile) '播放器设置',
@@ -188,6 +190,7 @@ class _OtherSettingsWrapper extends StatelessWidget {
       ];
       final children = <Widget>[
         const _ResourcesSettingsTab(),
+        const DebugLogSettingsTab(),
         if (!remoteMode) const MangaSettingsTab(),
         if (!remoteMode) const GameSettingsTab(),
         if (!isMobile) const MusicPlayerSettingsTab(),
