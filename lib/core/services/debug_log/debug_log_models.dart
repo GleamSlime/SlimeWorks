@@ -65,7 +65,7 @@ class DebugLogRedactor {
   );
 
   static final RegExp _bearer = RegExp(
-    r'(Bearer\s+)[A-Za-z0-9._~+/=-]+',
+    r'((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+',
     caseSensitive: false,
   );
   static final RegExp _cookiePair = RegExp(
@@ -85,6 +85,11 @@ class DebugLogRedactor {
     // 非引号值在空白、逗号、引号、& 或 } 处结束。
     '(["\']?(?:$_secretNames)["\']?\\s*[:：]\\s*)'
     '(?:"[^"]*"|\'[^\']*\'|[^\\s,"\'&}]+)',
+    caseSensitive: false,
+  );
+  static final RegExp _escapedJsonSecret = RegExp(
+    // config_json 等字段在日志里可能是 {\"password\":\"...\"}，不能漏掉反斜杠。
+    r'''(\\+["']?(?:''' + _secretNames + r''')\\+["']?\s*[:：]\s*\\?["']?)([^,"'\\}]+)''',
     caseSensitive: false,
   );
 
@@ -122,6 +127,7 @@ class DebugLogRedactor {
         .replaceAllMapped(_bearer, (m) => '${m.group(1)}$mask')
         .replaceAllMapped(_cookiePair, (m) => '${m.group(1)}$mask')
         .replaceAllMapped(_jsonOrHeaderSecret, (m) => '${m.group(1)}"$mask"')
+        .replaceAllMapped(_escapedJsonSecret, (m) => '${m.group(1)}$mask')
         .replaceAllMapped(_querySecret, (m) => '${m.group(1)}$mask')
         .replaceAll('\r', ' ')
         .replaceAll('\n', ' ⏎ ');
