@@ -432,6 +432,18 @@ class AppUpdateService {
       return false;
     }
     final currentBuild = AppInfoService.buildCode;
+    // iOS 的 OTA 宿主构建号与 CI run_number 不是同一序列，不能用数字大小
+    // 判断整包新旧。iOS 只比较营销版本；同版本的 CI 重建不提示整包，
+    // 这样也不会因桌面 run_number 更大而长期挡住 OTA。
+    if (platform == UpdatePlatform.ios) {
+      final newer = isIosFullUpdateAvailable(
+        remoteVersion: info.version,
+        localVersion: AppInfoService.version,
+      );
+      _logger.info('[应用更新] iOS 整包版本 ${info.version} 与本地 '
+          '${AppInfoService.version}：${newer ? '有新版本' : '无新版本'}');
+      return newer;
+    }
     if (info.remoteBuildCode != null) {
       final newer = isRemoteBuildNewer(
         remoteBuildCode: info.remoteBuildCode,
@@ -455,6 +467,18 @@ class AppUpdateService {
       return remoteDate > localDate;
     }
     return _versionGreaterThan(info.version, AppInfoService.version);
+  }
+
+  /// iOS 整包只按营销版本判断。
+  ///
+  /// 不能使用桌面 DMG 的 run_number：OTA 宿主可能长期固定构建号，桌面
+  /// 发版编号更大并不代表存在新的 iOS 整包。
+  @visibleForTesting
+  static bool isIosFullUpdateAvailable({
+    required String remoteVersion,
+    required String localVersion,
+  }) {
+    return AppUpdateService._versionGreaterThan(remoteVersion, localVersion);
   }
 
   /// 数字构建号必须严格前进，避免 Release 回退时用旧包覆盖新安装。
@@ -513,7 +537,7 @@ class AppUpdateService {
   }
 
   /// 语义化版本号比较（点分数字，缺位补 0）
-  bool _versionGreaterThan(String a, String b) {
+  static bool _versionGreaterThan(String a, String b) {
     final pa = a.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final pb = b.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final n = pa.length > pb.length ? pa.length : pb.length;

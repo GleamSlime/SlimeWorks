@@ -86,6 +86,15 @@ if [[ "$WITHDRAW" != "1" ]]; then
     --name-status-file "$WORK/changes.txt" \
     --json > "$WORK/guard.json"
 
+  # diff_ref 只用于缩小审计范围，不能豁免宿主到当前 HEAD 之间的其他变化；
+  # 实际编译的是整个源码树，因此禁止路径必须按完整区间再检查一次。
+  git -C "$ROOT" diff --name-status "$HOST_COMMIT" "$FIX_COMMIT" -- . \
+    > "$WORK/changes-full.txt"
+  python3 "$ROOT/scripts/ota/patch_guard.py" \
+    --pubspec "$ROOT/pubspec.yaml" \
+    --name-status-file "$WORK/changes-full.txt" \
+    --json > "$WORK/guard-full.json"
+
   # 代码生成若改写 Rust/FRB/原生/依赖锁等禁止路径，也必须失败。
   # build_info 的受控恢复是唯一允许的工作区差异。
   GENERATED_DIRTY=$(git -C "$ROOT" status --porcelain --untracked-files=no \
@@ -114,19 +123,20 @@ PATCH_ARGS=(
   patch ios
   --project "$ROOT"
   --version-code "$VERSION_CODE"
-  --target lib/main.dart
   --baseline-store "file://$BASELINE_DIR"
   --flutter-sdk "$FLUTTER_SDK"
   --out "$OUT/draft"
 )
-if [[ "$WITHDRAW" != "1" ]]; then
+if [[ "$WITHDRAW" == "1" ]]; then
+  # CLI 明确禁止 withdraw 与 target/assets/dart-define 同用。
+  PATCH_ARGS+=(--withdraw)
+else
+  PATCH_ARGS+=(--target lib/main.dart)
   PATCH_ARGS+=(--dart-define-from-file=.env)
 fi
-if [[ "$WITHDRAW" == "1" ]]; then
-  PATCH_ARGS+=(--withdraw)
-fi
-# OTA_EXTRA_DEFINES 仅允许工作流维护者传入与宿主一致的受控编译参数。
-if [[ -n "${OTA_EXTRA_DEFINES:-}" ]]; then
+# OTA_EXTRA_DEFINES 仅允许工作流维护者传入与宿主一致的受控编译参数；
+# 撤回不编译，CLI 同样禁止任何 defines。
+if [[ "$WITHDRAW" != "1" && -n "${OTA_EXTRA_DEFINES:-}" ]]; then
   # shellcheck disable=SC2206
   PATCH_ARGS+=($OTA_EXTRA_DEFINES)
 fi
@@ -142,9 +152,31 @@ if [[ -n "${OTA_SEQ:-}" ]]; then
   SEQ_ARGS=(--seq "$OTA_SEQ")
 fi
 RECEIPT="$OUT/publish-receipt.json"
+PUBLISH_STDOUT="$OUT/publish-stdout.json"
 "$FLUTTER_SDK/bin/dart" run flutter_patcher publish \
   --project "$ROOT" --patch "$OUT/draft" --yes \
-  --receipt "$RECEIPT" "${SEQ_ARGS[@]}"
+  --receipt "$RECEIPT" "${SEQ_ARGS[@]}" | tee "$PUBLISH_STDOUT"
+
+# 相同内容与 seq 重发时插件返回 already_published，但不会写 receipt。
+# stdout 是单行 JSON，保存它作为审计回执；其他情况仍以 receipt 为准。
+if [[ ! -f "$RECEIPT" ]]; then
+  python3 - "$PUBLISH_STDOUT" "$RECEIPT" <<'PY'
+import json, pathlib, sys
+stdout = pathlib.Path(sys.argv[1]).read_text().strip().splitlines()
+payload = None
+for line in reversed(stdout):
+    try:
+        candidate = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    if isinstance(candidate, dict) and candidate.get('status') == 'already_published':
+        payload = candidate
+        break
+if payload is None:
+    raise SystemExit('publish 未生成 receipt，且 stdout 没有 already_published 结果')
+pathlib.Path(sys.argv[2]).write_text(json.dumps(payload, indent=2))
+PY
+fi
 
 python3 - "$RECEIPT" "$PAGES_DIR" "$VERSION_CODE" "$SOURCE_REF" "$WORK" <<'PY'
 import hashlib, json, pathlib, sys

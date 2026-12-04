@@ -135,8 +135,9 @@ SUPublicEDKey: yAXFDhgJ/LYFRcYsW/UT/gLJ4hm4IE2wT6aiJW71kNg=
     全程无人工点击（开关开启 + 闲置 5 分钟触发，或弹窗点「立即更新」）；
   - **Windows / Android**：跳转 GitHub Release 页面；
   - **iOS**：跳转蒲公英页面 `https://www.pgyer.com/SlimeWork`；
-- 版本比较基准是 CI 数字构建号（`github.run_number`）：客户端读
-  `CiBuildInfo.buildCode`，远端从 DMG 资产名 `+<N>-macos.dmg` 解出；
+- macOS/Windows 使用 CI 数字构建号（`github.run_number`）：客户端读
+  `CiBuildInfo.buildCode`，远端从 DMG/Windows 资产名解出；iOS 只比较营销
+  版本，不套用桌面 run_number，避免桌面频繁发版挡住 OTA 检查；
 - appcast.xml 仍由 CI 维护：Sparkle/WinSparkle 的自动检查已停用（Info.plist
   未配 `SUFeedURL`、代码不再调 `setFeedURL`），保留它仅为兼容旧版本客户端。
 
@@ -325,8 +326,10 @@ bash scripts/release.sh 1.0.1 26
 1. 解包 IPA 校验 `CFBundleVersion == version_code`；
 2. 只上传该宿主 release 及其引用的 compile baseline 到**私有 Draft Release**
    `ota-baselines-private`，不会覆盖不同哈希的同名对象；
-3. 在 artifact `ios-ota-host-<N>` 保存 IPA、`build-context.json`、
-   `host-build_info.dart` 和 baseline 回执。
+3. 将 `host-context-<N>.json` 与 `host-build-info-<N>.dart` 持久备份到上述
+   私有 Draft Release；即使 CI artifact 过期，后续补丁与撤回仍能复现上下文；
+4. 在 artifact `ios-ota-host-<N>` 保存 IPA、`build-context.json`、
+   `host-build_info.dart` 和 baseline 回执（保留 14 天，仅作便捷副本）。
 
 记录 `version_code`、`host_run_id` 和 `source_commit`。后续所有补丁都必须
 对应这个 N，不能用新的 run_number 替代。
@@ -336,7 +339,7 @@ bash scripts/release.sh 1.0.1 26
 准备只含允许 Dart/资源改动的 `fix_ref`，然后运行 `ota-patch`：
 
 - `version_code`：上述宿主 N；
-- `host_run_id`：上述成功构建的 run ID；
+- `host_run_id`：上述成功构建的 run ID（持久上下文存在时仅作备用）；
 - `fix_ref`：修复源码；
 - `diff_ref`：通常留空，自动与宿主 commit 比较；若修复分支已包含后续无关
   提交，应指定真正的修复基线，守卫会阻止无法归类的改动；

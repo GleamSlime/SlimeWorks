@@ -10,7 +10,7 @@
 |------|------|
 | `lib/pages/dashboard_screen.dart` | 主页面（`DashboardScreen`，`BasePage` 子类） |
 | `lib/core/services/system_metrics_service.dart` | 指标采集 Service（`ChangeNotifier`，GetIt 单例） |
-| `lib/src/rust/api/system_metrics.dart` | 系统指标 FFI（`SystemResourceSnapshot`） |
+| `packages/slime_rust/lib/rust/api/system_metrics.dart` | 系统指标 FFI（`SystemResourceSnapshot`） |
 
 ## 核心功能
 

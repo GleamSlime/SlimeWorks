@@ -242,6 +242,11 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --version-code "$OTA_VERSION_CODE" \
             --baseline-dir "$PWD/.flutter_patcher/baselines" | tee dist/baseline-receipt.json
+          python3 scripts/ota/baseline_store.py upload-context \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "$OTA_VERSION_CODE" \
+            --context ota-build-context.json \
+            --build-info lib/core/build_info.dart
           {
             echo "### iOS OTA host"
             echo "- versionCode: \`$OTA_VERSION_CODE\`"

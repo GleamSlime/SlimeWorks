@@ -184,6 +184,20 @@ void main() {
       expect(service.state.value, OtaPatchState.idle);
     });
 
+    test('rollback 后仍能读到补丁时不得显示恢复成功', () async {
+      final adapter = FakeOtaAdapter(available: true)..remainingVersion = '42';
+      final service = OtaUpdateService(
+        adapter: adapter,
+        isIOS: true,
+        debugMode: false,
+      );
+
+      await service.rollback();
+
+      expect(service.state.value, OtaPatchState.error);
+      expect(service.errorMessage.value, contains('恢复失败'));
+    });
+
     test('启动诊断转换为可理解的中文', () async {
       final adapter = FakeOtaAdapter(available: true);
       final service = OtaUpdateService(
@@ -218,6 +232,7 @@ class FakeOtaAdapter implements OtaAdapter {
   OtaPatchHandle? patch;
   OtaFailure? error;
   bool checkThrows;
+  String? remainingVersion;
   int initCalls = 0;
   int checkCalls = 0;
   int applyCalls = 0;
@@ -255,6 +270,9 @@ class FakeOtaAdapter implements OtaAdapter {
 
   @override
   Future<void> rollback() async => rollbackCalls++;
+
+  @override
+  Future<String?> currentPatchVersion() async => remainingVersion;
 
   @override
   Future<OtaBootDiagnostic?> lastBootDiagnostic() async => null;
