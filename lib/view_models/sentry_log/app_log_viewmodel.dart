@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
-import 'package:slime_works/src/rust/api/logger.dart';
+import 'package:slime_rust/rust/api/logger.dart';
 
 class AppLogEntry {
   final DateTime timestamp;

@@ -58,7 +58,7 @@ import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/collection/picture/collection_picture_screen.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_folder_card.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 
 import 'helpers/e2e_headless_node.dart';

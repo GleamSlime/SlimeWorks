@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:slime_works/mock/data/manga_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/manga.dart' as rust;
+import 'package:slime_rust/rust/api/manga.dart' as rust;
 
 MockMangaData get _m => MockMangaData.instance;
 

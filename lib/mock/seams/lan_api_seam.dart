@@ -1,6 +1,6 @@
 import 'package:slime_works/mock/data/lan_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/lan_transfer.dart' as rust;
+import 'package:slime_rust/rust/api/lan_transfer.dart' as rust;
 
 MockLanData get _m => MockLanData.instance;
 

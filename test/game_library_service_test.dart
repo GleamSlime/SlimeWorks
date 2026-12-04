@@ -23,7 +23,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/services/game_library_service.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 // ── FRB mock 后端 ────────────────────────────────────────────────────────────
 

@@ -5,7 +5,7 @@ library;
 /// 移动端：仅提供客户端功能
 
 import 'package:flutter/foundation.dart';
-import 'package:slime_works/src/rust/api/websocket.dart';
+import 'package:slime_rust/rust/api/websocket.dart';
 
 /// Dart-side representation of `ClientInfo` from Rust (via JSON)
 class ClientInfo {

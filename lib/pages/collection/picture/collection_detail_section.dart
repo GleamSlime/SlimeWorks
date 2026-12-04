@@ -7,7 +7,7 @@ import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/collection/picture/components/masonry_media_grid.dart';
 import 'package:slime_works/pages/collection/picture/components/media_viewer_page.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';

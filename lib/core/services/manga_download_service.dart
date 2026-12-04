@@ -19,7 +19,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
-import 'package:slime_works/src/rust/api/extract.dart' as extract_api;
+import 'package:slime_rust/rust/api/extract.dart' as extract_api;
 
 import 'package:slime_works/pages/manga/models/manga_download_model.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';

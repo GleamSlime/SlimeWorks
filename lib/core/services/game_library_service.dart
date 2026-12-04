@@ -7,7 +7,8 @@ import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/mock/seams/game_api_seam.dart' as rust_api;
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
+import 'package:slime_rust/rust/rust_runtime.dart';
 
 const Loggers _log = Loggers(name: '游戏库服务');
 
@@ -24,7 +25,7 @@ class GameLibraryService {
   /// 初始化：确保 Rust 库已加载并打开数据库
   Future<void> init() async {
     if (_initialized) return;
-    if (!RustLib.instance.initialized) {
+    if (!RustRuntime.isInitialized) {
       await RustLib.init();
     }
     if (!rust_api.gameLibraryIsReady()) {

@@ -24,7 +24,7 @@ import 'package:slime_works/pages/interaction_lab/interaction_lab_screen.dart';
 import 'package:slime_works/pages/surface_lab/surface_lab_screen.dart';
 import 'package:slime_works/pages/novel_library/novel_library_page.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/core/widgets/breadcrumb.dart';
 import 'package:slime_works/core/widgets/binding_widget.dart';
 import 'package:slime_works/core/widgets/escape_back_boundary.dart';

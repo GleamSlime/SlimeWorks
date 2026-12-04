@@ -1,6 +1,6 @@
 import 'package:slime_works/mock/data/power_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/power_stats.dart' as rust;
+import 'package:slime_rust/rust/api/power_stats.dart' as rust;
 
 MockPowerData get _m => MockPowerData.instance;
 

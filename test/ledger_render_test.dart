@@ -31,7 +31,7 @@ import 'package:slime_works/pages/ledger/ledger_settings_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_stats_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_templates_screen.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/view_models/ledger/ledger_data_viewmodel.dart';
 
 import 'helpers/page_golden.dart';

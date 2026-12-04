@@ -292,3 +292,87 @@ https://gleamslime.github.io/slime_works/appcast.xml
 ```bash
 bash scripts/release.sh 1.0.1 26
 ```
+
+---
+
+## 九、iOS OTA 热修复（仅 Dart / 已声明资源）
+
+### 9.1 能力边界
+
+- 当前仅支持 iOS arm64；Android 未接入。
+- 补丁只在用户确认后下载，**下次冷启动生效**，不自动重启、不强制更新。
+- 启动时先检查完整安装包；有整包更新时不检查 OTA。关于页也可手动检查。
+- Rust、FRB 生成层、`packages/slime_rust`、iOS/原生工程、插件、
+  `pubspec.yaml`/`pubspec.lock`、Flutter SDK、`.env`、构建信息发生变化时，
+  必须发完整安装包，`patch_guard.py` 会拒绝这类差异。
+- 资源只能使用 `pubspec.yaml` 已声明且未删除的输入；新增资源声明属于整包变更。
+- 补丁使用 Ed25519 签名。公钥在 `flutter_patcher.yaml`，私钥只在
+  GitHub Secret `FLUTTER_PATCHER_KEYS` 和维护者离线密钥库中。
+  **请立即离线备份私钥 bundle；丢失后无法为既有宿主签发兼容补丁。**
+
+### 9.2 首次构建 OTA 宿主
+
+运行 GitHub Actions `ota-host`：
+
+- `version_code`：纯数字且该宿主生命周期内固定；留空使用本次 `run_number`。
+  它会同步写入 `pubspec +N`、`CFBundleVersion`、patcher 和 baseline。
+- `source_ref`：要发布的分支/tag/commit。
+- `export_method`：内测可选 `ad-hoc`，App Store 选择 `app-store`。
+
+工作流复用 `IOS_CERTIFICATE_P12`、`IOS_PROVISIONING_PROFILE`、
+`IOS_TEAM_ID` 等现有 secrets，构建后会：
+
+1. 解包 IPA 校验 `CFBundleVersion == version_code`；
+2. 只上传该宿主 release 及其引用的 compile baseline 到**私有 Draft Release**
+   `ota-baselines-private`，不会覆盖不同哈希的同名对象；
+3. 在 artifact `ios-ota-host-<N>` 保存 IPA、`build-context.json`、
+   `host-build_info.dart` 和 baseline 回执。
+
+记录 `version_code`、`host_run_id` 和 `source_commit`。后续所有补丁都必须
+对应这个 N，不能用新的 run_number 替代。
+
+### 9.3 发布补丁
+
+准备只含允许 Dart/资源改动的 `fix_ref`，然后运行 `ota-patch`：
+
+- `version_code`：上述宿主 N；
+- `host_run_id`：上述成功构建的 run ID；
+- `fix_ref`：修复源码；
+- `diff_ref`：通常留空，自动与宿主 commit 比较；若修复分支已包含后续无关
+  提交，应指定真正的修复基线，守卫会阻止无法归类的改动；
+- `dry_run`：首次先选 true，验证 baseline、编译上下文与守卫，不发布；
+- `withdraw`：需要撤回时选 true，不编译新代码，只发布更高序号的撤回文件。
+
+发布脚本会恢复 baseline，校验 Flutter SDK、构建号、`.env` 哈希、
+`build_info` 哈希和 target，再签名写入 `main:docs/ota/ios/<文件名>.fptc`。
+同一构建号只使用一个公开文件名；重复发布必须具有更高 seq，插件会拒绝回退。
+工作流提交并推送后，会从 `https://works.gleamslime.com/ota/ios/` 实际下载，
+核对长度与 SHA-256。`*-release.json` 是审计回执，客户端不读取它。
+
+### 9.4 撤回、崩溃保护与手动恢复
+
+- **撤回线上补丁**：对同一 N 运行 `ota-patch` 并勾选 `withdraw`。
+  已下载补丁的客户端检查到更高 seq 的撤回文件后会丢弃补丁；未重新联网的
+  已加载补丁不会被远程强制杀死，必要时发布修复版本或引导用户恢复完整应用。
+- **连续启动失败**：插件 crash protection / circuit breaker 会自动丢弃
+  问题补丁，具体状态可在关于页“热修复补丁”区域查看。
+- **手动恢复**：关于页 → 热修复补丁 → “恢复完整应用”，二次确认后清除本地
+  补丁；该操作不删除用户数据，也不代替完整 App Store 版本升级。
+- **整包升级后**：构建号不匹配的旧补丁会被丢弃。新版本需要自己的 baseline，
+  不要把旧 N 的补丁发布给新 N。
+
+### 9.5 本地脚本与测试
+
+```bash
+# 守卫与 baseline 离线测试
+python3 test/ota/patch_guard_test.py -v
+python3 test/ota/baseline_store_test.py -v
+flutter test test/ota
+
+# baseline 必须在 arm64 macOS、与宿主一致的 Flutter 3.50.0 下使用；
+# 本机 x64 SDK 不受 flutter_patcher build/patch 支持。
+python3 scripts/ota/baseline_store.py verify-draft --repo GleamSlime/SlimeWorks
+```
+
+真实 IPA 构建、设备冷启动、崩溃自动保护和撤回需要 Apple 签名与真机验收，
+不能用上述离线单元测试替代。

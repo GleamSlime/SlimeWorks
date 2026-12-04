@@ -1,7 +1,7 @@
 import 'package:slime_works/mock/data/media_mock_data.dart';
 import 'package:slime_works/mock/mock_assets.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart'
+import 'package:slime_rust/rust/api/media_collection.dart'
     show
         CachedCollectionStats,
         CollectionCount,
@@ -13,9 +13,9 @@ import 'package:slime_works/src/rust/api/media_collection.dart'
         SmartFolderInfo,
         ThumbnailTaskInfo,
         TransferOutcome;
-import 'package:slime_works/src/rust/api/media_collection.dart' as rust;
+import 'package:slime_rust/rust/api/media_collection.dart' as rust;
 
-export 'package:slime_works/src/rust/api/media_collection.dart'
+export 'package:slime_rust/rust/api/media_collection.dart'
     show
         CachedCollectionStats,
         CollectionCount,

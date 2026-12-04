@@ -1,4 +1,4 @@
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 
 /// 书籍库展示条目的联合类型：文件夹 或 书籍
 sealed class LibraryItem {

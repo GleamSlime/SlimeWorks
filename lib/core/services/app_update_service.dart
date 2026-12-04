@@ -56,6 +56,7 @@ class AppUpdateService {
   final RxBool autoUpdateEnabled = false.obs;
   // 最近一次检查是否发现新版本（供 UI 判断提示语）
   bool lastCheckHadUpdate = false;
+  Future<bool>? _ongoingFullCheck;
   // macOS 下载进度（0~1；null 表示未在下载）
   final RxnDouble downloadProgress = RxnDouble();
   // macOS 安装阶段文案（弹窗内实时展示）
@@ -249,12 +250,26 @@ class AppUpdateService {
   /// 检查更新入口。[autoInstall] 为 true 时（闲置自动检查）macOS/Windows 直接全自动安装；
   /// 用户主动点按钮时保持弹窗确认，不静默重启。
   Future<void> checkForUpdates({bool silent = true, bool autoInstall = false}) async {
+    await checkForUpdateResult(silent: silent, autoInstall: autoInstall);
+  }
+
+  /// 返回本次检查是否发现新整包，供 OTA 协调器决定是否继续查询补丁。
+  Future<bool> checkForUpdateResult({bool silent = true, bool autoInstall = false}) async {
     // Debug 模式下不弹更新提示
     if (kDebugMode) {
       _logger.info('[应用更新] Debug 模式，跳过更新检查');
-      return;
+      return false;
     }
-    await _performCheck(showDialog: true, autoInstall: autoInstall);
+    final ongoing = _ongoingFullCheck;
+    if (ongoing != null) return ongoing;
+    final future = _performCheck(showDialog: true, autoInstall: autoInstall)
+        .then((_) => lastCheckHadUpdate);
+    _ongoingFullCheck = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_ongoingFullCheck, future)) _ongoingFullCheck = null;
+    }
   }
 
   /// 拉取 Release、比较版本、按需弹窗；macOS 在自动模式下直接静默安装重启。

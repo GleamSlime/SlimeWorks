@@ -1,0 +1,149 @@
+name: ota-patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "目标 iOS 宿主纯数字构建号"
+        required: true
+      host_run_id:
+        description: "ota-host 成功运行 ID（提供 build-context 与 host-build_info）"
+        required: true
+      fix_ref:
+        description: "包含纯 Dart/资源修复的分支、tag 或 commit"
+        required: true
+        default: main
+      diff_ref:
+        description: "差异守卫基线；留空使用宿主 commit"
+        required: false
+      withdraw:
+        description: "生成撤回补丁（不编译新代码）"
+        required: true
+        default: false
+        type: boolean
+      dry_run:
+        description: "只编译和验证，不签名发布"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: ota-patch-${{ inputs.version_code }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      FLUTTER_VERSION: "3.50.0"
+      OTA_REPO: ${{ github.repository }}
+      OTA_WITHDRAW: ${{ inputs.withdraw && '1' || '0' }}
+      OTA_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      OTA_DIFF_REF: ${{ inputs.diff_ref }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.fix_ref }}
+          fetch-depth: 0
+          # 发布后需要推送回 main；fix_ref 必须是 main 或可快进的发布分支。
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-ota-host-${{ inputs.version_code }}
+          run-id: ${{ inputs.host_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ota-host
+
+      - name: 读取宿主上下文
+        id: context
+        run: |
+          CONTEXT="$RUNNER_TEMP/ota-host/build-context.json"
+          BUILD_INFO="$RUNNER_TEMP/ota-host/host-build_info.dart"
+          test -f "$CONTEXT"
+          test -f "$BUILD_INFO"
+          HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
+          VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version_code"])' "$CONTEXT")
+          test "$VERSION" = "${{ inputs.version_code }}"
+          echo "host_commit=$HOST_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "OTA_BUILD_CONTEXT=$CONTEXT" >> "$GITHUB_ENV"
+          echo "OTA_HOST_BUILD_INFO=$BUILD_INFO" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          architecture: arm64
+
+      - name: 安装依赖与代码生成
+        run: |
+          flutter pub get --enforce-lockfile
+          for attempt in 1 2; do
+            if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
+            code=$?
+            if [ "$code" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$code"; fi
+          done
+          dart run tool/stroke_icons/generate.dart
+          cat > .env <<'ENVEOF'
+          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          ENVEOF
+
+      - name: 生成并签名补丁
+        env:
+          FLUTTER_PATCHER_KEYS: ${{ secrets.FLUTTER_PATCHER_KEYS }}
+          FLUTTER_SDK: ${{ env.FLUTTER_ROOT }}
+        run: |
+          test -x "$FLUTTER_SDK/bin/flutter"
+          "$FLUTTER_SDK/bin/flutter" --version
+          chmod +x scripts/ota/release_patch.sh
+          scripts/ota/release_patch.sh \
+            "${{ inputs.version_code }}" \
+            "${{ steps.context.outputs.host_commit }}"
+
+      - name: 提交并推送 Pages 补丁
+        if: ${{ !inputs.dry_run }}
+        run: |
+          test -n "${OTA_PATCH_FILE:-}"
+          test -f "$OTA_PATCH_FILE"
+          AUDIT="$PWD/docs/ota/ios/${{ inputs.version_code }}-release.json"
+          cp "$OTA_AUDIT_FILE" "$AUDIT"
+          python3 - "$AUDIT" "${{ steps.context.outputs.host_commit }}" "${{ github.sha }}" <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          data = json.loads(path.read_text())
+          data['host_commit'] = sys.argv[2]
+          data['fix_commit'] = sys.argv[3]
+          path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+          PY
+          git add -- "$OTA_PATCH_FILE" "$AUDIT"
+          git commit -m "chore(ota): 发布 iOS 构建 ${{ inputs.version_code }} 补丁"
+          git log -1 --oneline
+          git push origin HEAD:main
+          git fetch origin main
+          test -z "$(git rev-list HEAD..origin/main --count)"
+
+      - name: 回读公开 URL 并校验哈希
+        if: ${{ !inputs.dry_run }}
+        run: |
+          FILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["file"])' "$OTA_AUDIT_FILE")
+          EXPECTED=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"])' "$OTA_AUDIT_FILE")
+          URL="https://works.gleamslime.com/ota/ios/$FILE"
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsSL --max-time 45 "$URL" -o "$RUNNER_TEMP/remote.fptc"; then
+              ACTUAL=$(shasum -a 256 "$RUNNER_TEMP/remote.fptc" | awk '{print $1}')
+              if [ "$ACTUAL" = "$EXPECTED" ]; then
+                echo "✅ $URL"
+                exit 0
+              fi
+            fi
+            sleep 15
+          done
+          echo "::error::Pages 回读失败或哈希不一致：$URL"
+          exit 1
