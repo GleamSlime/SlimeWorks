@@ -144,6 +144,11 @@ jobs:
           security cms -D -i "$PP_DIR/profile.mobileprovision" > /tmp/profile.plist
           PP_UUID=$(plutil -extract UUID raw -o - /tmp/profile.plist)
           mv "$PP_DIR/profile.mobileprovision" "$PP_DIR/$PP_UUID.mobileprovision"
+          # Flutter 3.50 的 export 探测读取 Xcode UserData 目录；只装旧
+          # MobileDevice 目录会导致 archive 成功但 exportArchive 找不到 PP。
+          XCODE_PP_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$XCODE_PP_DIR"
+          cp "$PP_DIR/$PP_UUID.mobileprovision" "$XCODE_PP_DIR/$PP_UUID.mobileprovision"
           echo "PP_UUID=$PP_UUID" >> "$GITHUB_ENV"
 
       - name: 安装 CocoaPods 与 libmpv
