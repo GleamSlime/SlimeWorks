@@ -1135,6 +1135,58 @@ pub async fn dispatch_action(
             }
         }
 
+        // ── 结构化设备调试日志 ─────────────────────────────────────────────
+        "report_debug_logs" => {
+            let result = tokio::task::spawn_blocking(move || {
+                super::debug_logs::append_from_params(params)
+            })
+            .await
+            .map_err(|e| format!("设备日志写入后台任务失败: {e}"))?;
+            if let Err(error) = &result {
+                // 错误可能包含非法 level 等客户端原文，先脱敏再写节点自身日志。
+                slime_logger::log_warn(&format!(
+                    "设备调试日志写入失败: {}",
+                    super::debug_logs::sanitize_for_node_log(error)
+                ));
+            }
+            result
+        }
+        "get_debug_log_settings" => Ok(super::debug_logs::get_settings(config)),
+        "set_debug_log_access" => {
+            let enabled = params["enabled"]
+                .as_bool()
+                .ok_or_else(|| "enabled 必须是布尔值".to_string())?;
+            super::debug_logs::set_http_enabled(config, enabled)
+        }
+        "list_debug_log_devices" => {
+            if !super::debug_logs::http_enabled(config) {
+                return Err("节点日志访问未开启".to_string());
+            }
+            tokio::task::spawn_blocking(super::debug_logs::list_devices)
+                .await
+                .map_err(|e| format!("读取设备列表后台任务失败: {e}"))?
+        }
+        "query_debug_log_events" => {
+            if !super::debug_logs::http_enabled(config) {
+                return Err("节点日志访问未开启".to_string());
+            }
+            tokio::task::spawn_blocking(move || {
+                super::debug_logs::query_events(params)
+            })
+            .await
+            .map_err(|e| format!("查询设备日志后台任务失败: {e}"))?
+        }
+        "export_debug_log_events" => {
+            if !super::debug_logs::http_enabled(config) {
+                return Err("节点日志访问未开启".to_string());
+            }
+            tokio::task::spawn_blocking(move || {
+                super::debug_logs::export_events_action(params)
+            })
+            .await
+            .map_err(|e| format!("导出设备日志后台任务失败: {e}"))?
+        }
+
         "get_novel_content" => {
             let file_path = params["file_path"].as_str().unwrap_or("").to_string();
             let content = novel_api::get_novel_content(file_path)

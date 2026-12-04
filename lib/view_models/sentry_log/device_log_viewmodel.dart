@@ -1,0 +1,340 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:get/get.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+
+class DeviceLogEvent {
+  DeviceLogEvent.fromJson(Map<String, dynamic> json)
+    : timestampMs = _int(json['timestamp_ms']) ?? 0,
+      receivedAtMs = _int(json['received_at_ms']) ?? 0,
+      level = (json['level'] ?? 'info').toString(),
+      category = (json['category'] ?? '').toString(),
+      message = (json['message'] ?? '').toString(),
+      deviceId = (json['device_id'] ?? '').toString(),
+      deviceName = (json['device_name'] ?? '').toString(),
+      page = (json['page'] ?? '').toString(),
+      module = (json['module'] ?? '').toString(),
+      error = (json['error'] ?? '').toString(),
+      stack = (json['stack'] ?? '').toString(),
+      extra = json['extra'] is Map
+          ? (json['extra'] as Map).cast<String, dynamic>()
+          : const <String, dynamic>{};
+
+  final int timestampMs;
+  final int receivedAtMs;
+  final String level;
+  final String category;
+  final String message;
+  final String deviceId;
+  final String deviceName;
+  final String page;
+  final String module;
+  final String error;
+  final String stack;
+  final Map<String, dynamic> extra;
+
+  String get detail => [
+    if (page.isNotEmpty) '页面：$page',
+    if (module.isNotEmpty) '模块：$module',
+    if (error.isNotEmpty) '错误：$error',
+    if (stack.isNotEmpty) stack,
+    if (extra.isNotEmpty)
+      '上下文：\n${const JsonEncoder.withIndent('  ').convert(extra)}',
+  ].join('\n');
+
+  static int? _int(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+}
+
+class DeviceLogDevice {
+  DeviceLogDevice.fromJson(Map<String, dynamic> json)
+    : id = (json['id'] ?? '').toString(),
+      name = (json['name'] ?? json['id'] ?? '').toString(),
+      platform = (json['platform'] ?? '').toString(),
+      appVersion = (json['app_version'] ?? '').toString(),
+      lastSeenMs = DeviceLogEvent._int(json['last_seen_ms']) ?? 0,
+      dates = (json['dates'] as List? ?? const [])
+          .map((e) => e.toString())
+          .toList();
+
+  final String id;
+  final String name;
+  final String platform;
+  final String appVersion;
+  final int lastSeenMs;
+  final List<String> dates;
+}
+
+/// PC 设备日志查询。所有数据都来自当前节点，不读取本机文件冒充远程数据。
+class DeviceLogViewModel extends GetxController {
+  DeviceLogViewModel({
+    DebugLogService? service,
+    NodeSettingsService? nodeSettings,
+  }) : _service = service ?? Get.find<DebugLogService>(),
+       _nodeSettings = nodeSettings ?? Get.find<NodeSettingsService>();
+
+  final DebugLogService _service;
+  final NodeSettingsService _nodeSettings;
+
+  final RxList<DeviceLogDevice> devices = <DeviceLogDevice>[].obs;
+  final RxList<DeviceLogEvent> events = <DeviceLogEvent>[].obs;
+  final RxString selectedNodeId = ''.obs;
+  final RxString selectedDeviceId = ''.obs;
+  final RxString selectedDate = ''.obs;
+  final RxString keyword = ''.obs;
+  final RxSet<String> levels = <String>{'debug', 'info', 'warn', 'error'}.obs;
+  final RxBool loading = false.obs;
+  final RxBool loadingMore = false.obs;
+  final RxBool httpEnabled = false.obs;
+  final RxString errorText = ''.obs;
+  final RxBool hasMore = false.obs;
+  final RxBool autoRefresh = false.obs;
+  final RxBool descending = true.obs;
+  final RxBool truncated = false.obs;
+
+  String? _cursor;
+  int _generation = 0;
+  Timer? _timer;
+  Worker? _nodeWorker;
+  DateTime? start;
+  DateTime? end;
+
+  NodeSettingsService get nodeSettings => _nodeSettings;
+
+  @override
+  void onInit() {
+    super.onInit();
+    selectedNodeId.value = _nodeSettings.activeNode?.id ?? '';
+    _nodeWorker = ever<String>(_nodeSettings.activeNodeId, (id) {
+      selectedNodeId.value = id;
+      _clearResultsForNodeChange();
+      loadInitial();
+    });
+  }
+
+  Future<void> loadInitial() async {
+    final generation = ++_generation;
+    loading.value = true;
+    errorText.value = '';
+    _cursor = null;
+    try {
+      final nodeId = _effectiveNodeId();
+      final settings = await _service.getSettings(nodeId: nodeId);
+      if (generation != _generation) return;
+      httpEnabled.value = settings['http_enabled'] == true;
+      if (!httpEnabled.value) {
+        devices.clear();
+        events.clear();
+        return;
+      }
+      final data = await _service.listDevices(nodeId: nodeId);
+      if (generation != _generation) return;
+      final list = (data['devices'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => DeviceLogDevice.fromJson(e.cast<String, dynamic>()))
+          .where((e) => e.id.isNotEmpty)
+          .toList();
+      devices.assignAll(list);
+      if (selectedDeviceId.value.isNotEmpty &&
+          !list.any((e) => e.id == selectedDeviceId.value)) {
+        selectedDeviceId.value = '';
+      }
+      await _queryEvents(reset: true, generation: generation);
+    } catch (e) {
+      if (generation == _generation) errorText.value = _friendlyError(e);
+    } finally {
+      if (generation == _generation) loading.value = false;
+    }
+  }
+
+  Future<void> query() async {
+    _cursor = null;
+    await loadInitial();
+  }
+
+  Future<void> loadMore() async {
+    if (loadingMore.value || !hasMore.value || _cursor == null) return;
+    loadingMore.value = true;
+    final generation = _generation;
+    try {
+      await _queryEvents(reset: false, generation: generation);
+    } finally {
+      if (generation == _generation) loadingMore.value = false;
+    }
+  }
+
+  Future<void> setAccess(bool enabled) async {
+    final generation = _generation;
+    loading.value = true;
+    errorText.value = '';
+    try {
+      final data = await _service.setAccess(
+        nodeId: _effectiveNodeId(),
+        enabled: enabled,
+      );
+      if (generation != _generation) return;
+      httpEnabled.value = data['http_enabled'] == true;
+      if (httpEnabled.value) {
+        await loadInitial();
+      }
+    } catch (e) {
+      if (generation == _generation) errorText.value = _friendlyError(e);
+    } finally {
+      if (generation == _generation) loading.value = false;
+    }
+  }
+
+  Future<void> _queryEvents({
+    required bool reset,
+    required int generation,
+  }) async {
+    final params = <String, dynamic>{
+      ...filterParams(),
+      'limit': 100,
+      if (!reset && _cursor != null) 'cursor': _cursor,
+    };
+    final data = await _service.queryEvents(
+      nodeId: _effectiveNodeId(),
+      params: params,
+    );
+    if (generation != _generation) return;
+    final list = (data['events'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => DeviceLogEvent.fromJson(e.cast<String, dynamic>()))
+        .toList();
+    if (reset) {
+      events.assignAll(list);
+    } else {
+      final existing = events
+          .map((e) => '${e.timestampMs}:${e.message}:${e.deviceId}')
+          .toSet();
+      events.addAll(
+        list.where(
+          (e) =>
+              !existing.contains('${e.timestampMs}:${e.message}:${e.deviceId}'),
+        ),
+      );
+    }
+    _cursor = data['next_cursor']?.toString();
+    hasMore.value = data['has_more'] == true && _cursor != null;
+    truncated.value = data['truncated'] == true;
+  }
+
+  /// 导出与查询共用筛选条件，但不带分页游标。
+  Map<String, dynamic> filterParams() {
+    return <String, dynamic>{
+      if (selectedDeviceId.value.isNotEmpty)
+        'device_id': selectedDeviceId.value,
+      if (selectedDate.value.isNotEmpty) 'date': selectedDate.value,
+      if (start != null) 'start_ms': start!.millisecondsSinceEpoch,
+      if (end != null) 'end_ms': end!.millisecondsSinceEpoch,
+      'levels': levels.toList(),
+      if (keyword.value.trim().isNotEmpty) 'query': keyword.value.trim(),
+      'order': descending.value ? 'desc' : 'asc',
+    };
+  }
+
+  Future<List<DeviceLogEvent>> exportAll() async {
+    final generation = _generation;
+    final data = await _service.exportEvents(
+      nodeId: _effectiveNodeId(),
+      params: filterParams(),
+    );
+    if (generation != _generation) {
+      throw StateError('节点或筛选已变化，请重新导出');
+    }
+    final list = (data['events'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => DeviceLogEvent.fromJson(e.cast<String, dynamic>()))
+        .toList();
+    return list;
+  }
+
+  String _effectiveNodeId() =>
+      _nodeSettings.resolveNodeSelection(selectedNodeId.value);
+
+  Future<void> switchNode(String nodeId) async {
+    selectedNodeId.value = _nodeSettings.resolveNodeSelection(nodeId);
+    _clearResultsForNodeChange();
+    await loadInitial();
+  }
+
+  void _clearResultsForNodeChange() {
+    _generation++;
+    _cursor = null;
+    hasMore.value = false;
+    errorText.value = '';
+    httpEnabled.value = false;
+    devices.clear();
+    events.clear();
+    selectedDeviceId.value = '';
+    selectedDate.value = '';
+  }
+
+  void setLevel(String level, bool selected) {
+    if (selected) {
+      levels.add(level);
+    } else if (levels.length > 1) {
+      // 节点把空级别数组视为全部；UI 必须保留至少一个级别，避免筛选语义反转。
+      levels.remove(level);
+    }
+  }
+
+  void setQuickRange(Duration? range) {
+    if (range == null) {
+      start = null;
+      end = null;
+    } else {
+      end = DateTime.now();
+      start = end!.subtract(range);
+    }
+  }
+
+  void toggleAutoRefresh(bool value) {
+    autoRefresh.value = value;
+    _timer?.cancel();
+    _timer = null;
+    if (value) {
+      _timer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (!loading.value) query();
+      });
+    }
+  }
+
+  String exportText([List<DeviceLogEvent>? source]) {
+    return (source ?? events)
+        .map(
+          (e) =>
+              '${DateTime.fromMillisecondsSinceEpoch(e.timestampMs).toIso8601String()} '
+              '${e.level.toUpperCase()} [${e.deviceName}] [${e.category}] '
+              '${e.message}${e.detail.isEmpty ? '' : '\n${e.detail}'}',
+        )
+        .join('\n');
+  }
+
+  String _friendlyError(Object error) {
+    final text = error.toString();
+    if (text.contains('debug log access disabled') || text.contains('未开启')) {
+      return '节点日志访问尚未开启';
+    }
+    if (text.contains('401') || text.contains('Unauthorized')) {
+      return '节点授权失败，请检查授权码';
+    }
+    if (text.contains('SocketException') || text.contains('timeout')) {
+      return '节点连接失败，请检查节点在线状态';
+    }
+    return text.replaceFirst('Exception: ', '');
+  }
+
+  @override
+  void onClose() {
+    _timer?.cancel();
+    _nodeWorker?.dispose();
+    super.onClose();
+  }
+}

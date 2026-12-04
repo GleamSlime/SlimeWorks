@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SlimeWorks 设备日志</title>
+<style>
+:root{color-scheme:dark;--bg:#101318;--panel:#181d25;--panel2:#202732;--line:#2d3644;--text:#e7edf5;--muted:#93a1b3;--accent:#7aa7ff;--error:#ff7b7b;--warn:#ffbd66;--debug:#8b98aa;--ok:#63d29b}
+*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}header{padding:18px 24px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}h1{font-size:18px;margin:0;font-weight:650}.sub{color:var(--muted);font-size:12px}.wrap{padding:18px 24px;max-width:1600px;margin:auto}.auth{display:flex;gap:8px;align-items:center;margin-left:auto}input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);padding:8px 10px;min-height:36px;min-width:0;max-width:100%}.filters>*{width:100%;min-width:0}input:focus,select:focus{outline:2px solid #7aa7ff55;border-color:var(--accent)}button{cursor:pointer}button.primary{background:var(--accent);color:#101318;border-color:var(--accent);font-weight:600}button.ghost{background:transparent}button:disabled{opacity:.5;cursor:wait}.filters{display:grid;grid-template-columns:minmax(180px,1.4fr) minmax(135px,.8fr) minmax(145px,.9fr) minmax(145px,.9fr) minmax(180px,1.4fr) auto;gap:10px;margin-bottom:12px}.levels{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}.levels label{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:12px}.levels input{min-height:auto}.spacer{flex:1}.status{padding:28px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line);border-radius:12px}.status.error{color:var(--error)}.status h2{color:var(--text);font-size:16px;margin:0 0 8px}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.count{color:var(--muted);font-size:12px}.log{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:7px;overflow:hidden}.row{display:grid;grid-template-columns:142px 58px 110px 92px 1fr;gap:10px;padding:10px 12px;align-items:start;cursor:pointer}.time,.device,.cat{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.level{font-size:11px;font-weight:700;letter-spacing:.04em}.level.error{color:var(--error)}.level.warn{color:var(--warn)}.level.debug{color:var(--debug)}.level.info{color:var(--accent)}.msg{white-space:pre-wrap;word-break:break-word;min-width:0}.detail{display:none;border-top:1px solid var(--line);padding:10px 14px;background:#11161d;color:#b8c5d5;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.log.open .detail{display:block}.empty{padding:40px 20px;text-align:center;color:var(--muted)}.more{display:flex;justify-content:center;padding:14px}.hint{font-size:12px;color:var(--muted)}a{color:var(--accent)}@media(max-width:900px){.wrap{padding:12px}.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}header{padding:14px}.auth{margin-left:0;width:100%}.auth input{flex:1;min-width:0}.row{grid-template-columns:92px 48px minmax(0,1fr);gap:6px}.device,.cat{display:none}.msg{grid-column:1/-1;padding-top:2px}.levels .spacer{display:none}}@media(max-width:560px){.filters{grid-template-columns:minmax(0,1fr)}.levels{gap:8px}.toolbar{min-width:0}.row{grid-template-columns:86px 46px minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>设备调试日志</h1><div class="sub">按设备、时间、级别和关键词检索 · 保留 30 天</div></div>
+  <div class="auth"><input id="auth" type="password" autocomplete="off" placeholder="节点授权码（仅保存在内存）"><button id="connect" class="primary">解锁</button></div>
+</header>
+<main class="wrap">
+  <section class="filters">
+    <select id="device"><option value="">全部设备</option></select>
+    <input id="date" type="date" title="文件日期">
+    <input id="start" type="datetime-local" title="客户端开始时间">
+    <input id="end" type="datetime-local" title="客户端结束时间">
+    <input id="query" type="search" placeholder="搜索消息、页面、错误…">
+    <button id="search" class="primary">查询</button>
+  </section>
+  <div class="levels">
+    <label><input type="checkbox" value="debug" checked>DEBUG</label>
+    <label><input type="checkbox" value="info" checked>INFO</label>
+    <label><input type="checkbox" value="warn" checked>WARN</label>
+    <label><input type="checkbox" value="error" checked>ERROR</label>
+    <label><input id="auto" type="checkbox">10 秒自动刷新</label>
+    <span class="spacer"></span>
+    <button id="order" class="ghost">最新在前</button>
+    <button id="reset" class="ghost">重置</button>
+    <button id="download" class="ghost">下载筛选结果</button>
+  </div>
+  <div class="toolbar"><span id="count" class="count"></span><span class="spacer"></span><span id="notice" class="hint"></span></div>
+  <div id="status" class="status"><h2>需要节点授权</h2>输入授权码后查询；未配置授权码的回环节点可直接解锁。</div>
+  <section id="list"></section>
+  <div class="more"><button id="more" class="ghost" hidden>加载更多</button></div>
+</main>
+<script>
+'use strict';
+let digest='', devices=[], cursor='', hasMore=false, loading=false, generation=0, timer=null, firstLoad=true;
+const $=id=>document.getElementById(id);
+const enc=new TextEncoder();
+async function sha256(text){
+  if(window.crypto&&crypto.subtle){
+    try{const buf=await crypto.subtle.digest('SHA-256',enc.encode(text));return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');}catch(e){}
+  }
+  return sha256Fallback(text);
+}
+// 非 HTTPS 的局域网地址没有 subtle.crypto，保留同口径纯 JS 实现。
+function sha256Fallback(ascii){
+  const utf8=new TextEncoder().encode(ascii); const words=[]; const len=utf8.length;
+  for(let i=0;i<len;i++) words[i>>2]=(words[i>>2]||0)|(utf8[i]<<(24-(i%4)*8));
+  words[len>>2]=(words[len>>2]||0)|(0x80<<(24-(len%4)*8));
+  words[((len+8>>6)+1)*16-1]=len*8;
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const add=(a,b)=>(a+b)|0, rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+  const W=new Array(64);
+  for(let i=0;i<words.length;i+=16){
+    for(let j=0;j<64;j++){
+      if(j<16)W[j]=words[i+j]|0; else {const s0=rotr(W[j-15],7)^rotr(W[j-15],18)^(W[j-15]>>>3);const s1=rotr(W[j-2],17)^rotr(W[j-2],19)^(W[j-2]>>>10);W[j]=add(add(W[j-16],s0),add(W[j-7],s1));}
+      const S1=rotr(H[4],6)^rotr(H[4],11)^rotr(H[4],25),ch=(H[4]&H[5])^((~H[4])&H[6]);
+      const t1=add(add(add(add(H[7],S1),ch),K[j]),W[j]);const S0=rotr(H[0],2)^rotr(H[0],13)^rotr(H[0],22),maj=(H[0]&H[1])^(H[0]&H[2])^(H[1]&H[2]);const t2=add(S0,maj);
+      H[7]=H[6];H[6]=H[5];H[5]=H[4];H[4]=add(H[3],t1);H[3]=H[2];H[2]=H[1];H[1]=H[0];H[0]=add(add(t1,t2),0);
+    }
+  }
+  return H.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
+}
+function authHeaders(){return digest?{'X-SW-Auth':digest}:{};}
+async function api(path,options={}){
+  const resp=await fetch(path,{...options,headers:{...authHeaders(),...(options.headers||{})},cache:'no-store'});
+  let body=null; try{body=await resp.json();}catch(e){}
+  if(resp.status===401){showStatus('授权失败','请检查节点授权码。',true);throw new Error('401');}
+  if(resp.status===403){
+    showStatus('节点日志访问未开启','开启后仍需授权码；客户端上报不受影响。',false,true);
+    const err=new Error('403');err.disabled=true;throw err;
+  }
+  if(!resp.ok||!body||body.success===false)throw new Error(body&&body.error||('HTTP '+resp.status));
+  return body.data;
+}
+function showStatus(title,message,error,canEnable){
+  const el=$('status');el.hidden=false;el.className='status'+(error?' error':'');el.replaceChildren();
+  const h=document.createElement('h2');h.textContent=title;const p=document.createElement('div');p.textContent=message;
+  el.append(h,p);
+  if(canEnable){const b=document.createElement('button');b.className='primary';b.style.marginTop='14px';b.textContent='在当前节点开启访问';b.onclick=enableAccess;el.append(b);}
+}
+function clearStatus(){$('status').hidden=true;$('status').replaceChildren();}
+async function enableAccess(){
+  try{
+    await api('/node/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set_debug_log_access',params:{enabled:true}})});
+    clearStatus();await loadDevices();await search(true);
+  }catch(e){if(!e.disabled)showStatus('开启失败',e.message,true);}
+}
+function params(resetCursor){
+  const p=new URLSearchParams();
+  const device=$('device').value;if(device)p.set('device_id',device);
+  if($('date').value)p.set('date',$('date').value);
+  if($('start').value)p.set('start_ms',String(new Date($('start').value).getTime()));
+  if($('end').value)p.set('end_ms',String(new Date($('end').value).getTime()));
+  const levels=[...document.querySelectorAll('.levels input[type=checkbox][value]:checked')].map(x=>x.value);
+  levels.forEach(x=>p.append('levels',x));
+  if($('query').value.trim())p.set('query',$('query').value.trim());
+  p.set('limit','200');p.set('order',$('order').dataset.order||'desc');
+  if(!resetCursor&&cursor)p.set('cursor',cursor);
+  return p;
+}
+async function loadDevices(){
+  const data=await api('/logs/api/devices');devices=data.devices||[];
+  const current=$('device').value;$('device').replaceChildren();
+  const all=document.createElement('option');all.value='';all.textContent='全部设备';$('device').append(all);
+  for(const d of devices){const o=document.createElement('option');o.value=d.id;o.textContent=`${d.name} · ${d.platform||'未知平台'} · ${d.app_version||''}`;$('device').append(o);}
+  if(devices.some(d=>d.id===current))$('device').value=current;
+  updateDates();
+}
+function updateDates(){
+  const id=$('device').value, dates=new Set();
+  for(const d of devices){if(!id||d.id===id)(d.dates||[]).forEach(x=>dates.add(x));}
+  const current=$('date').value;$('date').replaceChildren();
+  // date input 不支持 option，保留输入值；列表仅用于提示可用日期。
+  $('date').title=[...dates].sort().reverse().join('、')||'YYYY-MM-DD';
+  if(current&&![...dates].includes(current)&&id)$('date').value='';
+}
+function eventTime(ms){if(!ms)return '-';const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;}
+function text(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;el.textContent=value==null?'':String(value);return el;}
+function renderEvent(e){
+  const row=document.createElement('div');row.className='log';
+  const main=document.createElement('div');main.className='row';
+  main.append(text('div','time',eventTime(e.timestamp_ms)));
+  main.append(text('div','level '+String(e.level||'info').toLowerCase(),String(e.level||'info').toUpperCase()));
+  main.append(text('div','device',e.device_name||e.device_id));
+  main.append(text('div','cat',e.category));
+  main.append(text('div','msg',e.message));
+  const detail=document.createElement('div');detail.className='detail';
+  const context={page:e.page,module:e.module,duration_ms:e.duration_ms,error:e.error,stack:e.stack,extra:e.extra,session:e.session,received_at_ms:e.received_at_ms};
+  detail.textContent=Object.entries(context).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`${k}: ${typeof v==='string'?v:JSON.stringify(v,null,2)}`).join('\n')||'无更多上下文';
+  main.onclick=()=>row.classList.toggle('open');row.append(main,detail);return row;
+}
+async function search(reset){
+  if(loading)return;loading=true;const gen=++generation;$('search').disabled=true;
+  if(reset){cursor='';hasMore=false;$('list').replaceChildren();}
+  try{
+    const data=await api('/logs/api/events?'+params(reset?'':false).toString());
+    if(gen!==generation)return;clearStatus();
+    const events=data.events||[];const frag=document.createDocumentFragment();events.forEach(e=>frag.append(renderEvent(e)));
+    if(reset)$('list').replaceChildren(frag);else $('list').append(frag);
+    cursor=data.next_cursor||'';hasMore=!!data.has_more;$('more').hidden=!hasMore;
+    $('count').textContent=`本次 ${document.querySelectorAll('.log').length} 条${data.truncated?' · 已达到扫描上限，请缩小时间范围':''}`;
+    if(!events.length&&reset){showStatus(devices.length?'没有符合条件的日志':'该节点还没有设备日志',devices.length?'试试调整设备、时间、级别或关键词。':'在 App 设置中开启调试日志模式并操作后再刷新。',false);}
+  }catch(e){if(!e.disabled)showStatus('查询失败',e.message,true);}finally{loading=false;$('search').disabled=false;}
+}
+async function unlock(){
+  digest=await sha256($('auth').value.trim());$('auth').value='';
+  try{await loadDevices();clearStatus();await search(true);firstLoad=false;}catch(e){if(!e.disabled&&e.message!=='401')showStatus('连接失败',e.message,true);}
+}
+$('connect').onclick=unlock;$('auth').addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
+$('search').onclick=()=>search(true);$('query').addEventListener('keydown',e=>{if(e.key==='Enter')search(true);});
+$('device').onchange=()=>{updateDates();search(true);};$('date').onchange=()=>search(true);
+$('reset').onclick=()=>{['device','date','start','end','query'].forEach(id=>$(id).value='');document.querySelectorAll('.levels input[type=checkbox][value]').forEach(x=>x.checked=true);$('order').dataset.order='desc';$('order').textContent='最新在前';search(true);};
+$('order').onclick=()=>{const desc=($('order').dataset.order||'desc')==='desc';$('order').dataset.order=desc?'asc':'desc';$('order').textContent=desc?'最早在前':'最新在前';search(true);};
+$('more').onclick=()=>search(false);
+$('download').onclick=()=>{
+  const p=params(true);p.delete('limit');p.delete('cursor');
+  // 授权只走请求头，不能放进下载 URL 或浏览器历史。
+  fetch('/logs/api/download?'+p.toString(),{headers:authHeaders()}).then(async r=>{
+    if(r.status===401)throw new Error('授权失败');
+    if(r.status===403)throw new Error('节点日志访问未开启');
+    if(!r.ok)throw new Error('下载失败');
+    return r.blob();
+  }).then(blob=>{
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='device_logs.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }).catch(e=>showStatus('下载失败',e.message,true));
+};
+$('auto').onchange=e=>{clearInterval(timer);if(e.target.checked)timer=setInterval(()=>{if(!loading&&!document.hidden)search(true);},10000);};
+showStatus('需要节点授权','输入授权码后查询；未配置授权码的回环节点可直接解锁。');
+</script>
+</body>
+</html>

@@ -1,0 +1,382 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:get/get.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+class DebugLogSettingsTab extends StatefulWidget {
+  const DebugLogSettingsTab({super.key});
+
+  @override
+  State<DebugLogSettingsTab> createState() => _DebugLogSettingsTabState();
+}
+
+class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
+  late final DebugLogService _debugLog;
+  late final NodeSettingsService _nodes;
+  bool _loadingAccess = false;
+  bool? _httpEnabled;
+  String? _accessError;
+  Worker? _nodeWorker;
+
+  bool get _isMobile => Platform.isAndroid || Platform.isIOS;
+
+  @override
+  void initState() {
+    super.initState();
+    _debugLog = getIt<DebugLogService>();
+    _nodes = getIt<NodeSettingsService>();
+    if (!_isMobile) {
+      _nodeWorker = ever<String>(_nodes.activeNodeId, (_) => _loadAccess());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadAccess());
+    }
+  }
+
+  @override
+  void dispose() {
+    _nodeWorker?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAccess() async {
+    if (_loadingAccess || !mounted) return;
+    setState(() {
+      _loadingAccess = true;
+      _accessError = null;
+    });
+    try {
+      final nodeId = _nodes.activeNodeId.value;
+      final data = await _debugLog.getSettings(nodeId: nodeId);
+      if (!mounted || nodeId != _nodes.activeNodeId.value) return;
+      setState(() => _httpEnabled = data['http_enabled'] == true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _accessError = _friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loadingAccess = false);
+    }
+  }
+
+  Future<void> _setAccess(bool value) async {
+    setState(() {
+      _loadingAccess = true;
+      _accessError = null;
+    });
+    try {
+      final nodeId = _nodes.activeNodeId.value;
+      final data = await _debugLog.setAccess(nodeId: nodeId, enabled: value);
+      if (!mounted || nodeId != _nodes.activeNodeId.value) return;
+      setState(() => _httpEnabled = data['http_enabled'] == true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _accessError = _friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loadingAccess = false);
+    }
+  }
+
+  String _friendlyError(Object error) {
+    final text = error.toString();
+    if (text.contains('401') || text.contains('Unauthorized')) {
+      return '授权失败，请检查当前节点授权码';
+    }
+    if (text.contains('Socket') || text.contains('timeout')) {
+      return '无法连接当前节点';
+    }
+    return text.replaceFirst('Exception: ', '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
+    return Scaffold(
+      body: SingleChildScrollView(
+        padding: EdgeInsets.all(m.kSpace24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _sectionTitle(context, '客户端调试日志', StrokeIcons.terminal),
+            SizedBox(height: m.kSpace12),
+            _card(
+              context,
+              child: Obx(
+                () => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _iconBox(context, StrokeIcons.bugReport),
+                        SizedBox(width: m.kSpace10),
+                        Expanded(
+                          child: Text(
+                            '调试日志模式',
+                            style: AppTextStyles.cardTitle(context),
+                          ),
+                        ),
+                        Switch(
+                          value: _debugLog.settings.enabled,
+                          onChanged: _debugLog.setEnabled,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: m.kSpace4),
+                    Text(
+                      '记录页面导航、点击、输入、节点请求耗时和异常，并批量发送到当前节点。'
+                      '密码、授权码、Token 等敏感值会打码，普通搜索词和表单内容会保留。',
+                      style: _hintStyle(context),
+                    ),
+                    SizedBox(height: m.kSpace12),
+                    _infoRow(context, '上报目标', _debugLog.targetName.value),
+                    _infoRow(context, '设备 ID', _debugLog.deviceId),
+                    _infoRow(
+                      context,
+                      '运行状态',
+                      _debugLog.lastStatus.value,
+                      trailing: _debugLog.settings.enabled
+                          ? TextButton(
+                              onPressed: () => _debugLog.queue.flush(),
+                              child: const Text('立即发送'),
+                            )
+                          : null,
+                    ),
+                    if (_debugLog.queue.droppedEvents > 0)
+                      Padding(
+                        padding: EdgeInsets.only(top: m.kSpace4),
+                        child: Text(
+                          '队列已满，已丢弃 ${_debugLog.queue.droppedEvents} 条最旧事件',
+                          style: _hintStyle(
+                            context,
+                          ).copyWith(color: s.warning.color),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (!_isMobile) ...[
+              SizedBox(height: m.kSpace20),
+              _sectionTitle(context, '节点日志访问', StrokeIcons.dns),
+              SizedBox(height: m.kSpace12),
+              _card(
+                context,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _iconBox(context, StrokeIcons.lock),
+                        SizedBox(width: m.kSpace10),
+                        Expanded(
+                          child: Text(
+                            '允许通过节点端口查看日志',
+                            style: AppTextStyles.cardTitle(context),
+                          ),
+                        ),
+                        if (_loadingAccess)
+                          SizedBox(
+                            width: m.kSpace16,
+                            height: m.kSpace16,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
+                          )
+                        else
+                          Switch(
+                            value: _httpEnabled ?? false,
+                            onChanged: _setAccess,
+                          ),
+                      ],
+                    ),
+                    SizedBox(height: m.kSpace4),
+                    Text(
+                      '默认关闭。开启后，浏览器和 PC 日志中心仍需节点授权码；客户端日志上报不受此开关影响。',
+                      style: _hintStyle(context),
+                    ),
+                    if (_accessError != null) ...[
+                      SizedBox(height: m.kSpace8),
+                      Text(
+                        _accessError!,
+                        style: _hintStyle(
+                          context,
+                        ).copyWith(color: s.danger.color),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _loadAccess,
+                          child: const Text('重试'),
+                        ),
+                      ),
+                    ],
+                    SizedBox(height: m.kSpace8),
+                    Wrap(
+                      spacing: m.kSpace8,
+                      runSpacing: m.kSpace4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: SelectableText(
+                            _webUrl(),
+                            style: AppTextStyles.role(
+                              context,
+                              fontSize: m.fontSize12,
+                              color: s.textSecondary,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: _copyWebUrl,
+                          icon: DrawIcon(
+                            StrokeIcons.copy,
+                            size: m.iconSize16,
+                            color: s.textSecondary,
+                          ),
+                          label: const Text('复制地址'),
+                        ),
+                        TextButton.icon(
+                          onPressed: _openWebPanel,
+                          icon: DrawIcon(
+                            StrokeIcons.openInNew,
+                            size: m.iconSize16,
+                            color: s.accent,
+                          ),
+                          label: const Text('打开网页'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(BuildContext context, String title, StrokeIcon icon) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Row(
+      children: [
+        Container(
+          width: m.kSpace24,
+          height: m.kSpace24,
+          decoration: BoxDecoration(
+            color: s.accentContainer,
+            borderRadius: m.radius6,
+          ),
+          child: DrawIcon(icon, size: m.iconSize12, color: s.accent),
+        ),
+        SizedBox(width: m.kSpace8),
+        Text(title, style: AppTextStyles.sectionTitle(context)),
+      ],
+    );
+  }
+
+  Widget _iconBox(BuildContext context, StrokeIcon icon) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Container(
+      width: m.kSpace32,
+      height: m.kSpace32,
+      decoration: BoxDecoration(
+        color: s.accentContainer,
+        borderRadius: m.radius8,
+      ),
+      child: DrawIcon(icon, size: m.iconSize16, color: s.accent),
+    );
+  }
+
+  Widget _card(BuildContext context, {required Widget child}) {
+    final m = AppTheme.metrics;
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(m.kSpace16),
+      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
+      child: child,
+    );
+  }
+
+  TextStyle _hintStyle(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return AppTextStyles.role(
+      context,
+      fontSize: m.fontSize12,
+      color: s.textTertiary,
+      height: 1.6,
+    );
+  }
+
+  Widget _infoRow(
+    BuildContext context,
+    String label,
+    String value, {
+    Widget? trailing,
+  }) {
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: m.kSpace6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: m.kSpace64,
+            child: Text(label, style: _hintStyle(context)),
+          ),
+          Expanded(
+            child: SelectableText(
+              value.isEmpty ? '-' : value,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize12,
+                color: s.textSecondary,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+
+  String _webUrl() {
+    final active = _nodes.activeNode;
+    var base = active == null
+        ? 'http://127.0.0.1:${_nodes.localNodePort.value}'
+        : _nodes.getNodeEffectiveBaseUrl(active.id);
+    if (base.isEmpty) base = 'http://节点地址:端口';
+    return '$base/logs';
+  }
+
+  Future<void> _copyWebUrl() async {
+    await Clipboard.setData(ClipboardData(text: _webUrl()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('日志页地址已复制'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _openWebPanel() async {
+    final uri = Uri.tryParse(_webUrl());
+    if (uri == null || !uri.hasScheme) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+}
