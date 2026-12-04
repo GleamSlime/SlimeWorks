@@ -1281,6 +1281,38 @@ void main() {
       expect(scaled.queryParameters['width'], '1080');
     });
 
+    test('远程视频预览源不带封面版本号，避免刷新封面导致播放器重建/丢续播', () async {
+      await mountNodeAndRefresh(
+        collections: [
+          {'id': 'rc1', 'title': 'R', 'folder_path': '/node/rc1'},
+        ],
+      );
+      final it = item(
+        'i1',
+        filePath: '/node/rc1/a.mp4',
+        kind: media_api.MediaKind.video,
+      );
+      // 即使开了远程缩略图宽度，视频播放也不能带 width，否则节点会走图片管线。
+      getIt<MediaPrefsService>().remoteImageWidth.value = 480;
+      final before = vm.buildMediaSource(
+        it,
+        collectionId: 'remote-media:node-a:rc1',
+      )!;
+      final beforeQuery = Uri.parse(before).queryParameters;
+      expect(beforeQuery.containsKey('v'), isFalse);
+      expect(beforeQuery.containsKey('width'), isFalse);
+
+      // 真实走一次截图成功流程来推进封面 epoch：视频源必须逐字不变。
+      vm.currentCollectionId.value = 'remote-media:node-a:rc1';
+      final captured = await vm.captureVideoFrameAsCover(it, positionMs: 1000);
+      expect(captured, isTrue);
+      final after = vm.buildMediaSource(
+        it,
+        collectionId: 'remote-media:node-a:rc1',
+      )!;
+      expect(after, before);
+    });
+
     test('远程映射存在但节点已移除：buildNodeMediaUrl 抛 StateError', () {
       vm.remoteCollectionNodeId['remote-media:node-z:c9'] = 'node-z';
       expect(
