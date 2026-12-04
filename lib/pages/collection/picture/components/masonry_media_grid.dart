@@ -328,7 +328,8 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
       ),
       resumeSource: (fullSource?.isNotEmpty ?? false) ? fullSource : null,
       showOverlay: widget.viewModel.showMediaOverlay.value,
-      isLost: widget.isRemote ? false : widget.viewModel.checkItemLost(item),
+      // 远程条目由节点批量确认存在性，结论同样走 checkItemLost 的缓存
+      isLost: widget.viewModel.checkItemLost(item),
       coverLoading: widget.viewModel.isItemCoverGenerating(
         item,
         collectionId: widget.collectionId,

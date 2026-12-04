@@ -246,6 +246,8 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
     remoteCollectionNodeName.assignAll(collNameMap);
     remoteCollectionRawId.assignAll(collRawIdMap);
     _remoteSmartFolders.assignAll(remoteSfMap);
+    // 远程集合封面同样在节点磁盘上，后台批量确认后集合卡才能显示「丢失」。
+    unawaited(_prewarmRemoteCollectionCoverLoss(remoteColl));
 
     // 记下「集合那一路没取到」的节点：删除流程据此拒绝把「列表里没有」
     // 当成「节点上已经没有了」（否则一次超时就会把节点侧集合记录一起删掉）。

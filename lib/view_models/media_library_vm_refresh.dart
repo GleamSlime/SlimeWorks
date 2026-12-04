@@ -347,6 +347,101 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
     }
   }
 
+  /// 单批发给节点的路径数：低于节点 action 的 2000 上限，同时避免一次
+  /// JSON 请求过大（路径可能包含很长的文件名）。
+  static const _remoteExistBatchSize = 500;
+
+  /// 批量预热远程条目的丢失状态（文件在节点侧，不能走本机 stat）。
+  ///
+  /// 与本地预热一样不阻塞条目首屏：先按「未证实丢失」出图，结果到货后
+  /// 仅在确有丢失时通知卡片补 `LostBadge`。节点版本过旧/网络失败时保持
+  /// 未丢失，绝不能把「查询失败」误显示成「资源丢失」。
+  Future<void> _prewarmRemoteItemLostCache(
+    List<media_api.MediaItem> snapshot,
+    String nodeId,
+    String collectionId,
+  ) async {
+    if (snapshot.isEmpty) return;
+    final generation = _collectionLoadGeneration;
+    try {
+      var changed = false;
+      for (var start = 0; start < snapshot.length; start += _remoteExistBatchSize) {
+        // await 期间用户可能已切到别的集合：旧结果不能覆盖新集合的 UI 状态。
+        if (generation != _collectionLoadGeneration ||
+            currentCollectionId.value != collectionId) {
+          return;
+        }
+        final end = (start + _remoteExistBatchSize).clamp(0, snapshot.length);
+        final batch = snapshot.sublist(start, end);
+        final paths = batch.map((item) => item.filePath).toList(growable: false);
+        final exists = await nodeSettingsService.checkNodeMediaPathsExist(
+          nodeId: nodeId,
+          paths: paths,
+        );
+        if (exists.length != batch.length) return;
+        for (var i = 0; i < batch.length; i++) {
+          final item = batch[i];
+          final lost = !exists[i];
+          final key = 'item:${item.id}:${item.filePath}';
+          // 只在结论翻转时通知：首次全部存在不打扰首屏；
+          // 资源恢复后「丢失 → 存在」同样要把角标撤掉。
+          if ((_lostItems[key] ?? false) != lost) changed = true;
+          _lostItems[key] = lost;
+        }
+      }
+      if (changed) _notifyCoverChanged();
+    } catch (e) {
+      // 旧节点不支持该 action、节点离线等：没有可靠结论，保留「未丢失」。
+      _logger.error('[媒体库] 远程条目存在性检查失败: $collectionId err=$e');
+    }
+  }
+
+  /// 远程集合封面存在性预热：按节点分批查询，结论写 _lostCollections。
+  ///
+  /// 只查有封面路径的集合；查询失败/旧节点不支持时保持「未证实丢失」。
+  /// 与条目检查共用 action，但集合数量可能上千，按节点合并请求。
+  Future<void> _prewarmRemoteCollectionCoverLoss(
+    List<media_api.MediaCollection> collections,
+  ) async {
+    final byNode = <String, List<media_api.MediaCollection>>{};
+    for (final collection in collections) {
+      final cover = collection.coverPath;
+      if (cover == null || cover.isEmpty) {
+        _lostCollections[collection.id] = false;
+        continue;
+      }
+      final nodeId = remoteCollectionNodeId[collection.id];
+      if (nodeId == null) continue;
+      (byNode[nodeId] ??= <media_api.MediaCollection>[]).add(collection);
+    }
+    var changed = false;
+    for (final entry in byNode.entries) {
+      final nodeId = entry.key;
+      final nodeCollections = entry.value;
+      try {
+        for (var start = 0; start < nodeCollections.length; start += _remoteExistBatchSize) {
+          final end = (start + _remoteExistBatchSize).clamp(0, nodeCollections.length);
+          final batch = nodeCollections.sublist(start, end);
+          final paths = batch.map((c) => c.coverPath!).toList(growable: false);
+          final exists = await nodeSettingsService.checkNodeMediaPathsExist(
+            nodeId: nodeId,
+            paths: paths,
+          );
+          if (exists.length != batch.length) continue;
+          for (var i = 0; i < batch.length; i++) {
+            final lost = !exists[i];
+            final id = batch[i].id;
+            if ((_lostCollections[id] ?? false) != lost) changed = true;
+            _lostCollections[id] = lost;
+          }
+        }
+      } catch (e) {
+        _logger.error('[媒体库] 远程集合封面存在性检查失败: $nodeId err=$e');
+      }
+    }
+    if (changed) _notifyCoverChanged();
+  }
+
   /// 按需读取集合的文件路径列表（同步读缓存，未就绪返回空）。
   /// 未命中时调用 [ensureCollectionItemPaths] / [requestCollectionItemPaths] 填充。
   List<String> _getCollectionItemPaths(String collectionId) {

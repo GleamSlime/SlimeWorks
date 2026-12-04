@@ -40,9 +40,13 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
             );
         itemsTrace.end(note: '条目=${payloads.length}');
         if (!_isCurrentLoad(generation, collectionId)) return;
-        currentItems.assignAll(
-          payloads.map((payload) => _buildRemoteItem(payload, collectionId)),
-        );
+        final items = payloads
+            .map((payload) => _buildRemoteItem(payload, collectionId))
+            .toList(growable: false);
+        currentItems.assignAll(items);
+        // 文件在节点侧：本机 stat 会把全部远程条目误判成丢失，
+        // 必须由节点批量确认。后台执行，不阻塞条目首屏出图。
+        unawaited(_prewarmRemoteItemLostCache(items, nodeId, collectionId));
       } else {
         final items = await media_api.getMediaCollectionItems(
           collectionId: collectionId,
