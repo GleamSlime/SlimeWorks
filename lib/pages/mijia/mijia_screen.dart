@@ -755,7 +755,13 @@ class _MijiaScreenState extends State<MijiaScreen>
                 SizedBox(width: m.kSpace8),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _viewModel.refreshDevices(),
+                    onPressed: () async {
+                      try {
+                        await _viewModel.refreshDevices();
+                      } catch (_) {
+                        // 失败原因已写入 errorMessage，由顶部 ErrorBanner 展示。
+                      }
+                    },
                     icon: DrawIcon(StrokeIcons.history, size: m.iconSize14),
                     label: const Text('重拉设备'),
                   ),
