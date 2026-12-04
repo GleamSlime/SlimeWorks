@@ -53,6 +53,22 @@ class BaselineStoreTest(unittest.TestCase):
             files = store.collect_upload_files(root, "123")
             self.assertEqual(files, [release, compile_object])
 
+    def test_release_manifest_at_archive_root_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fp = "e" * 64
+            release = root / "release-default-123-ios-arm64.tar.gz"
+            release_payload = {
+                "schema": 5,
+                "compile": {"fingerprint": fp, "manifest_sha256": "a" * 64},
+            }
+            with tarfile.open(release, "w:gz") as archive:
+                payload = json.dumps(release_payload).encode()
+                info = tarfile.TarInfo("release.manifest.json")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            self.assertEqual(store.compile_name_for_release(release), f"compile-{fp}.tar.gz")
+
     def test_existing_same_hash_accepted_but_different_hash_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / f"compile-{'d' * 64}.tar.gz"

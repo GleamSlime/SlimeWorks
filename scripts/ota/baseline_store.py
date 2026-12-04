@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 
 RELEASE_TAG = "ota-baselines-private"
 RELEASE_RE = re.compile(
@@ -71,13 +72,25 @@ def ensure_draft_release(repo: str) -> None:
 
 
 def list_assets(repo: str) -> dict[str, dict]:
-    result = run_gh(
-        ["release", "view", RELEASE_TAG, "--repo", repo, "--json", "assets"],
-        check=False,
-    )
-    if result.returncode != 0:
-        return {}
-    return {asset["name"]: asset for asset in json.loads(result.stdout)["assets"]}
+    last_error = "unknown"
+    for attempt in range(3):
+        result = run_gh(
+            ["release", "view", RELEASE_TAG, "--repo", repo, "--json", "assets"],
+            check=False,
+        )
+        try:
+            if result.returncode != 0:
+                raise RuntimeError(result.stderr.strip() or "gh release view 失败")
+            payload = json.loads(result.stdout)
+            assets = payload["assets"]
+            return {asset["name"]: asset for asset in assets}
+        except (json.JSONDecodeError, KeyError, TypeError, RuntimeError) as exc:
+            last_error = str(exc)
+            if attempt < 2:
+                time.sleep(2**attempt)
+    # 绝不能把“无法列出远端资产”当成空集合，否则同名不同哈希的防覆盖
+    # 保护会失效。
+    raise RuntimeError(f"连续 3 次无法读取 baseline 资产: {last_error}")
 
 
 def release_name(version_code: str, flavor: str = "default") -> str:
@@ -93,7 +106,10 @@ def compile_name_for_release(path: pathlib.Path) -> str:
     with tarfile.open(path, "r:gz") as archive:
         members = [m for m in archive.getmembers() if m.isfile()]
         release_members = [
-            m for m in members if m.name.endswith("/release.manifest.json")
+            m
+            for m in members
+            if m.name == "release.manifest.json"
+            or m.name.endswith("/release.manifest.json")
         ]
         if len(release_members) != 1:
             raise RuntimeError(f"{path.name} 缺少唯一 release.manifest.json")
