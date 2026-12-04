@@ -4,6 +4,10 @@ use super::types::*;
 use flutter_rust_bridge::frb;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 同进程并发安装的临时文件序号，避免两个安装任务共用同一个 `.part`。
+static MODULE_PART_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 模块管理器
 #[frb(opaque)]
@@ -43,7 +47,8 @@ impl ModuleManager {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "module".to_string());
-        dest.with_file_name(format!(".{}.{}.part", name, std::process::id()))
+        let seq = MODULE_PART_SEQ.fetch_add(1, Ordering::Relaxed);
+        dest.with_file_name(format!(".{}.{}.{}.part", name, std::process::id(), seq))
     }
 
     /// 获取模块配置（从远程或缓存）
@@ -188,14 +193,21 @@ impl ModuleManager {
             }
         }
 
-        // 校验通过才动旧文件
-        if file_path.exists() {
-            fs::remove_file(&file_path)
-                .map_err(|e| format!("Failed to remove existing file: {}", e))?;
-        }
-        if let Err(e) = fs::rename(&part_path, &file_path) {
-            fs::remove_file(&part_path).ok();
-            return Err(format!("Failed to finalize module file: {}", e));
+        // 校验通过才动旧文件。
+        // Unix 的 rename 可以原子覆盖旧文件；Windows 目标存在时 rename 会失败，
+        // 只有这条路径才需要先删旧文件（并承担极短的「新旧都没有」窗口）。
+        if let Err(first_err) = fs::rename(&part_path, &file_path) {
+            if file_path.exists() {
+                fs::remove_file(&file_path)
+                    .map_err(|e| format!("Failed to remove existing file: {}", e))?;
+                if let Err(e) = fs::rename(&part_path, &file_path) {
+                    fs::remove_file(&part_path).ok();
+                    return Err(format!("Failed to finalize module file: {}", e));
+                }
+            } else {
+                fs::remove_file(&part_path).ok();
+                return Err(format!("Failed to finalize module file: {}", first_err));
+            }
         }
 
         // Unix 系统设置可执行权限
@@ -326,8 +338,13 @@ impl ModuleManager {
         lock_version: bool,
         auto_load: bool,
     ) -> Result<String, String> {
-        // 先尝试卸载
-        let _ = self.uninstall_module(module_name, version.clone());
+        // 先尝试卸载；「本来就没装」可以继续，其它卸载错误（文件删不掉等）
+        // 必须中止，否则会在旧文件仍被占用时继续安装并留下半新半旧状态。
+        if let Err(e) = self.uninstall_module(module_name, version.clone()) {
+            if !e.contains("No matching module") {
+                return Err(format!("卸载旧版本失败: {}", e));
+            }
+        }
 
         // 重新安装
         self.install_module(module_name, version, lock_version, auto_load)

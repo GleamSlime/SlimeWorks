@@ -22,9 +22,9 @@ class DesktopScaffold extends StatefulWidget {
 
   const DesktopScaffold({super.key, required this.child});
 
-  static const double _aspectRatio = 16.0 / 9.0;
-  static const double _minWidth = 1280.0;
-  static const double _minHeight = 720.0;
+  // 不再锁 16:9：用户应能自由拖出竖向窗口，窄到手机比例时切移动布局。
+  static const double _minWidth = 360.0;
+  static const double _minHeight = 480.0;
 
   static Future<void> initManager() async {
     if (Platform.isIOS || Platform.isAndroid) {
@@ -54,9 +54,14 @@ class DesktopScaffold extends StatefulWidget {
     await LiveFrost.restore();
     final bool liveFrostOn = LiveFrost.running.value;
 
-    double initWidth = positionService.windowWidth.clamp(_minWidth, double.infinity);
-    double initHeight = positionService.windowHeight.clamp(_minHeight, double.infinity);
-    initHeight = initWidth / _aspectRatio;
+    double initWidth = positionService.windowWidth.clamp(
+      _minWidth,
+      double.infinity,
+    );
+    double initHeight = positionService.windowHeight.clamp(
+      _minHeight,
+      double.infinity,
+    );
 
     desktopScreen.setWidth(initWidth);
     desktopScreen.setHeight(initHeight);
@@ -80,7 +85,6 @@ class DesktopScaffold extends StatefulWidget {
 
     windowManager.waitUntilReadyToShow(windowOptions, () async {
       await windowManager.setMinimumSize(const Size(_minWidth, _minHeight));
-      await windowManager.setAspectRatio(_aspectRatio);
       // 恢复上次的窗口位置
       await positionService.restorePosition();
       // 归位后强制补抓一帧：启动瞬间抓的那帧是在窗口还没挪到保存位置时抓的，
@@ -90,7 +94,9 @@ class DesktopScaffold extends StatefulWidget {
       // 约束的收敛结束。
       await LiveFrost.refresh();
       // 延迟到下一帧再计算度量，避免在 ScreenUtil 未初始化前访问它
-      WidgetsBinding.instance.addPostFrameCallback((_) => AppTheme.resetMetrics());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => AppTheme.resetMetrics(),
+      );
       // await windowManager.show();
       // await windowManager.focus();
     });
@@ -154,12 +160,26 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
   @override
   void onWindowResize() {
     AppTheme.resetMetrics();
+    _syncScreenSize();
   }
 
   @override
   void onWindowResized() {
     // 窗口大小改变时保存；磨砂重抓由 LiveFrost 心跳自查矩形变化驱动。
     _positionService?.savePosition();
+    _syncScreenSize();
+  }
+
+  /// 把当前窗口宽高同步给布局提供者：宽度 <= 600 时桌面端也要切移动布局。
+  Future<void> _syncScreenSize() async {
+    try {
+      final size = await windowManager.getSize();
+      final provider = getIt<DesktopScreenProvider>();
+      provider.setWidth(size.width);
+      provider.setHeight(size.height);
+    } catch (_) {
+      // 窗口初始化早期或平台不支持时忽略
+    }
   }
 
   @override
@@ -180,11 +200,14 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
     // 主区必须实心，否则文字会直接压在桌面上。
     // Windows「实时半透明」运行中同理：磨砂帧就是窗口底，根层必须透明。
     final bool liveFrost =
-        LiveFrost.supported && getIt<DesktopScreenProvider>().liveFrostActive.value;
+        LiveFrost.supported &&
+        getIt<DesktopScreenProvider>().liveFrostActive.value;
     final bool bleedThroughWindow =
         (WindowGlass.sidebar || liveFrost) && !isMobile;
     return Material(
-      color: bleedThroughWindow ? Colors.transparent : AppSemantic.of(context).canvas,
+      color: bleedThroughWindow
+          ? Colors.transparent
+          : AppSemantic.of(context).canvas,
       child: isMobile
           ? widget.child
           : Stack(
@@ -194,15 +217,18 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
                       // 系统材质在这台 26200 上不渲染，磨砂由实时抓帧自绘。
                       ? const LiveFrostBackdrop()
                       : Obx(() {
-                          final String path =
-                              getIt<DesktopScreenProvider>().globalBackgroundPath.value;
+                          final String path = getIt<DesktopScreenProvider>()
+                              .globalBackgroundPath
+                              .value;
                           return AnimatedSwitcher(
                             duration: AppMotion.base,
                             reverseDuration: AppMotion.fast,
                             child: path.isEmpty
                                 ? const SizedBox.shrink()
                                 : _GlobalBlurBackground(
-                                    key: ValueKey<String>(path), coverPath: path),
+                                    key: ValueKey<String>(path),
+                                    coverPath: path,
+                                  ),
                           );
                         }),
                 ),
@@ -242,7 +268,11 @@ class _GlobalBlurBackground extends StatelessWidget {
     } else {
       final File file = File(value);
       if (value.isNotEmpty && file.existsSync()) {
-        image = Image.file(file, fit: BoxFit.cover, alignment: Alignment.center);
+        image = Image.file(
+          file,
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+        );
       } else {
         return const SizedBox.shrink();
       }
@@ -253,8 +283,13 @@ class _GlobalBlurBackground extends StatelessWidget {
       children: <Widget>[
         image,
         BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: AppGlass.blurMedium, sigmaY: AppGlass.blurMedium),
-          child: ColoredBox(color: AppSemantic.of(context).canvas.withAlpha(120)),
+          filter: ImageFilter.blur(
+            sigmaX: AppGlass.blurMedium,
+            sigmaY: AppGlass.blurMedium,
+          ),
+          child: ColoredBox(
+            color: AppSemantic.of(context).canvas.withAlpha(120),
+          ),
         ),
       ],
     );
@@ -286,7 +321,9 @@ class DesktopTopBar extends StatelessWidget {
       // 栏比灯还窄，硬塞进顶栏 Row 就是那条 RenderFlex overflowed，故沿用同一判据。
       final sidebar = Get.find<SidebarController>();
       final lightsHere =
-          Platform.isMacOS && sidebar.isHidden.value && !sidebar.following.value;
+          Platform.isMacOS &&
+          sidebar.isHidden.value &&
+          !sidebar.following.value;
 
       // 标题格的内容。页面给了自定义标题位（输入框、聊天标题这类真控件）时
       // 不包拖拽区：整格盖上去会把「在标题里拖字 / 拖选」误判成拖窗口。

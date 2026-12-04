@@ -18,6 +18,7 @@ import 'api/ledger.dart';
 import 'api/logger.dart';
 import 'api/manga.dart';
 import 'api/media_collection.dart';
+import 'api/mijia.dart';
 import 'api/module_loader.dart';
 import 'api/module_manager.dart';
 import 'api/music_player.dart';

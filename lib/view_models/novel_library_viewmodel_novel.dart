@@ -416,6 +416,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     String? remoteFolderPath,
     String? localFolderPath,
     bool preserveDirectoryStructure = true,
+    bool ignoreTagCache = false,
   }) async {
     try {
       if (nodeSettingsService.isRemoteMode) {
@@ -423,6 +424,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           folderPath: remoteFolderPath ?? '',
           detectionModel: detectionModel,
           preserveDirectoryStructure: preserveDirectoryStructure,
+          ignoreTagCache: ignoreTagCache,
         );
         return;
       }
@@ -468,7 +470,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           final imported = novels
               .where((n) => paths.contains(n.filePath))
               .toList();
-          await _detectImportedNovels(imported, detectionModel, nodeId: null);
+          await _detectImportedNovels(
+            imported,
+            detectionModel,
+            nodeId: null,
+            ignoreTagCache: ignoreTagCache,
+          );
           if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
           await _computeChapterCountsForPaths(paths);
         } else {
@@ -578,7 +585,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         final imported = novels
             .where((n) => allScannedPaths.contains(n.filePath))
             .toList();
-        await _detectImportedNovels(imported, detectionModel, nodeId: null);
+        await _detectImportedNovels(
+          imported,
+          detectionModel,
+          nodeId: null,
+          ignoreTagCache: ignoreTagCache,
+        );
         if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
         await _computeChapterCountsForPaths(allScannedPaths);
       } else {
@@ -599,7 +611,10 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   }
 
   /// 添加单个书籍。如果当前在文件夹内，自动将导入的书籍归入该文件夹
-  Future<void> addSingleNovel({OllamaModelOption? detectionModel}) async {
+  Future<void> addSingleNovel({
+    OllamaModelOption? detectionModel,
+    bool ignoreTagCache = false,
+  }) async {
     var started = false;
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -610,7 +625,11 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       if (result == null || result.files.isEmpty) return;
       final paths = result.files.map((f) => f.path!).toList();
       if (nodeSettingsService.isRemoteMode) {
-        await _importRemoteFiles(paths, detectionModel: detectionModel);
+        await _importRemoteFiles(
+          paths,
+          detectionModel: detectionModel,
+          ignoreTagCache: ignoreTagCache,
+        );
         return;
       }
 
@@ -629,7 +648,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         final imported = novels
             .where((n) => paths.contains(n.filePath))
             .toList();
-        await _detectImportedNovels(imported, detectionModel, nodeId: null);
+        await _detectImportedNovels(
+          imported,
+          detectionModel,
+          nodeId: null,
+          ignoreTagCache: ignoreTagCache,
+        );
         if (!isDetecting.value) scanStatusText.value = '计算章节信息...';
         await _computeChapterCountsForPaths(paths);
       } else {
@@ -652,6 +676,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     required String folderPath,
     OllamaModelOption? detectionModel,
     bool preserveDirectoryStructure = true,
+    bool ignoreTagCache = false,
   }) async {
     final node = nodeSettingsService.activeNode;
     if (node == null) throw StateError('远程节点不存在');
@@ -681,6 +706,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
               .toList(),
           detectionModel,
           nodeId: node.id,
+          ignoreTagCache: ignoreTagCache,
         );
       }
       final found = result['data']?['imported'] ?? 0;
@@ -694,6 +720,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   Future<void> _importRemoteFiles(
     List<String> paths, {
     OllamaModelOption? detectionModel,
+    bool ignoreTagCache = false,
   }) async {
     final node = nodeSettingsService.activeNode;
     if (node == null) throw StateError('远程节点不存在');
@@ -706,6 +733,10 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     scanProgressText.value = '0/${paths.length}';
     try {
       final uploaded = <String>[];
+      // 落点由节点自报（旧值 '/' 会往节点机器根目录写文件）
+      final destDir = await nodeSettingsService.nodeNovelUploadDir(
+        nodeId: node.id,
+      );
       for (var index = 0; index < paths.length; index++) {
         if (!_isCurrentNovelAiNode(node.id)) {
           throw StateError('节点已切换，上传已停止');
@@ -714,7 +745,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           await nodeSettingsService.uploadNovelToNode(
             nodeId: node.id,
             localPath: paths[index],
-            destDir: '/',
+            destDir: destDir,
           ),
         );
         scanProgressText.value = '${index + 1}/${paths.length}';
@@ -739,6 +770,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
               .toList(),
           detectionModel,
           nodeId: node.id,
+          ignoreTagCache: ignoreTagCache,
         );
       }
       showSnack('成功', '已导入 ${paths.length} 本书籍到节点');
@@ -759,6 +791,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     List<NovelMetadata> imported,
     OllamaModelOption model, {
     required String? nodeId,
+    bool ignoreTagCache = false,
   }) async {
     if (imported.isEmpty) return;
     if (!_isCurrentNovelAiNode(nodeId)) {
@@ -780,13 +813,19 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         novelIds.add(rawId);
       }
     }
-    await _startNovelAiTask(novelIds: novelIds, model: model, nodeId: nodeId);
+    await _startNovelAiTask(
+      novelIds: novelIds,
+      model: model,
+      nodeId: nodeId,
+      ignoreTagCache: ignoreTagCache,
+    );
   }
 
   Future<void> _startNovelAiTask({
     required List<String> novelIds,
     required OllamaModelOption model,
     required String? nodeId,
+    bool ignoreTagCache = false,
   }) async {
     final generation = ++_novelAiTaskGeneration;
     _novelAiTaskPollTimer?.cancel();
@@ -798,11 +837,16 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     final NovelAiTaskSnapshot snapshot;
     try {
       snapshot = nodeId == null
-          ? rust_api.createNovelAiTask(novelIds: novelIds, model: config)
+          ? rust_api.createNovelAiTask(
+              novelIds: novelIds,
+              model: config,
+              ignoreCache: ignoreTagCache,
+            )
           : await nodeSettingsService.createNodeNovelAiTask(
               nodeId: nodeId,
               novelIds: novelIds,
               model: config,
+              ignoreCache: ignoreTagCache,
             );
     } catch (_) {
       if (generation == _novelAiTaskGeneration && !isClosed) {
@@ -836,6 +880,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       _novelAiTaskId = null;
       activeNovelAiTask.value = null;
       isDetecting.value = false;
+      isAiTaskPaused.value = false;
       detectionSampleCompleted.value = 0;
       detectionSampleTotal.value = 0;
       if (!isScanning.value) scanStatusText.value = '';
@@ -850,6 +895,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       _novelAiTaskId = null;
       activeNovelAiTask.value = null;
       isDetecting.value = false;
+      isAiTaskPaused.value = false;
       detectionSampleCompleted.value = 0;
       detectionSampleTotal.value = 0;
       if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
@@ -861,12 +907,17 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           ? rust_api.listNovelAiTasks()
           : await nodeSettingsService.listNodeNovelAiTasks(nodeId: nodeId);
       if (generation != _novelAiTaskGeneration || isClosed) return;
+      // 暂停的任务既不是终态也不会自己推进，但必须优先于历史任务展示出来，
+      // 否则用户暂停后重进页面就找不到「继续」入口。
       final snapshot =
-          tasks.where((task) => task.isActive).firstOrNull ?? tasks.firstOrNull;
+          tasks.where((task) => task.isActive).firstOrNull ??
+          tasks.where((task) => task.isPaused).firstOrNull ??
+          tasks.firstOrNull;
       _novelAiTaskId = snapshot?.id;
       if (snapshot == null) {
         activeNovelAiTask.value = null;
         isDetecting.value = false;
+        isAiTaskPaused.value = false;
         detectionSampleCompleted.value = 0;
         detectionSampleTotal.value = 0;
         if (!isScanning.value) {
@@ -943,12 +994,23 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     detectionSampleTotal.value = snapshot.totalSamples;
     detectionSampleCompleted.value = snapshot.completedSamples;
     isDetecting.value = snapshot.isActive;
+    isAiTaskPaused.value = snapshot.isPaused;
     if (snapshot.isActive) {
       scanStatusText.value = snapshot.currentTitle.isEmpty
           ? 'AI 正在解析'
           : 'AI 正在解析：${snapshot.currentTitle}';
       scanProgressText.value =
           '${snapshot.completedBooks}/${snapshot.totalBooks} 本 · 样本 ${snapshot.completedSamples}/${snapshot.totalSamples}';
+      return;
+    }
+    if (snapshot.isPaused) {
+      _novelAiTaskPollTimer?.cancel();
+      _novelAiTaskPollInFlight = false;
+      if (!isScanning.value) {
+        scanStatusText.value = 'AI 解析已暂停';
+        scanProgressText.value =
+            '${snapshot.completedBooks}/${snapshot.totalBooks} 本 · 样本 ${snapshot.completedSamples}/${snapshot.totalSamples}';
+      }
       return;
     }
     _novelAiTaskPollTimer?.cancel();
@@ -981,6 +1043,67 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     if (identical(completion, _novelAiTaskCompletion) &&
         !(completion?.isCompleted ?? true)) {
       completion?.complete();
+    }
+  }
+
+  /// 暂停当前 AI 解析任务；正在处理的样本会在下一个检查点停下。
+  Future<void> pauseActiveNovelAiTask() async {
+    final task = activeNovelAiTask.value;
+    if (task == null || !task.isActive) return;
+    final nodeId = _novelAiTaskNodeId;
+    final generation = ++_novelAiTaskGeneration;
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    try {
+      final snapshot = nodeId == null
+          ? rust_api.pauseNovelAiTask(taskId: task.id)
+          : await nodeSettingsService.pauseNodeNovelAiTask(
+              nodeId: nodeId,
+              taskId: task.id,
+            );
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      await _applyNovelAiTaskSnapshot(snapshot, notifyTerminal: false);
+    } catch (error) {
+      _logger.log('[小说检测] 暂停 AI 任务失败: $error');
+      if (generation == _novelAiTaskGeneration && !isClosed) {
+        unawaited(refreshNovelAiTasks());
+        showSnack('暂停失败', '$error');
+      }
+    }
+  }
+
+  /// 继续已暂停的 AI 解析任务。
+  Future<void> resumeActiveNovelAiTask() async {
+    final task = activeNovelAiTask.value;
+    if (task == null || !task.isPaused) return;
+    final nodeId = _novelAiTaskNodeId;
+    final generation = ++_novelAiTaskGeneration;
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollInFlight = false;
+    try {
+      final snapshot = nodeId == null
+          ? rust_api.resumeNovelAiTask(taskId: task.id)
+          : await nodeSettingsService.resumeNodeNovelAiTask(
+              nodeId: nodeId,
+              taskId: task.id,
+            );
+      if (generation != _novelAiTaskGeneration || isClosed) return;
+      if (snapshot.isActive && (_novelAiTaskCompletion?.isCompleted ?? true)) {
+        _novelAiTaskCompletion = Completer<void>();
+      }
+      await _applyNovelAiTaskSnapshot(snapshot);
+      if (snapshot.isActive && generation == _novelAiTaskGeneration) {
+        _novelAiTaskPollTimer = Timer.periodic(
+          const Duration(seconds: 1),
+          (_) => unawaited(_pollNovelAiTask()),
+        );
+      }
+    } catch (error) {
+      _logger.log('[小说检测] 继续 AI 任务失败: $error');
+      if (generation == _novelAiTaskGeneration && !isClosed) {
+        unawaited(refreshNovelAiTasks());
+        showSnack('继续失败', '$error');
+      }
     }
   }
 
@@ -1017,12 +1140,28 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
   }
 
   /// 清空所有书籍（由界面层完成二次确认后调用）
-  Future<void> clearAllNovelsAction() async {
+  ///
+  /// [clearAiCache] 对应弹窗里的勾选项：不勾选时保留 AI 标签缓存，
+  /// 重新导入同一份文件按内容 MD5 直接复用已解析的标签，不再重复打模型。
+  Future<void> clearAllNovelsAction({required bool clearAiCache}) async {
     try {
       isClearingNovels.value = true;
-      clearAllNovels();
-      await Future.delayed(const Duration(milliseconds: 100));
-      await loadData();
+      if (nodeSettingsService.isRemoteMode) {
+        // 远程模式只清节点，绝不静默回退本机
+        final nodeId = nodeSettingsService.activeNodeId.value;
+        if (nodeId.isEmpty) {
+          throw StateError('未选择远程节点，已取消清空');
+        }
+        await nodeSettingsService.clearNodeNovels(
+          nodeId: nodeId,
+          clearAiCache: clearAiCache,
+        );
+        await refreshRemoteNovels();
+      } else {
+        clearAllNovels(clearAiCache: clearAiCache);
+        await Future.delayed(const Duration(milliseconds: 100));
+        await loadData();
+      }
       chapterCountMap.clear();
       await saveChapterCounts();
       showSnack('成功', '已清空所有书籍');
@@ -1083,26 +1222,77 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     }
   }
 
+  /// 复制一本书并替换收藏标记（NovelMetadata 不可变，只能整份重建）
+  NovelMetadata _novelWithFavorite(NovelMetadata novel, bool isFavorite) {
+    return NovelMetadata(
+      id: novel.id,
+      title: novel.title,
+      author: novel.author,
+      filePath: novel.filePath,
+      format: novel.format,
+      fileSize: novel.fileSize,
+      modifiedAt: novel.modifiedAt,
+      addedAt: novel.addedAt,
+      progress: novel.progress,
+      lastReadAt: novel.lastReadAt,
+      coverPath: novel.coverPath,
+      folderId: novel.folderId,
+      customOrder: novel.customOrder,
+      isFavorite: isFavorite,
+      tags: novel.tags,
+      notes: novel.notes,
+    );
+  }
+
+  /// 把远程书在列表里的收藏标记改回 [isFavorite]（刷新后按下标重新定位）
+  void _restoreRemoteFavorite(String novelId, bool isFavorite) {
+    final index = remoteNovels.indexWhere((n) => n.id == novelId);
+    if (index < 0) return;
+    if (remoteNovels[index].isFavorite == isFavorite) return;
+    remoteNovels[index] = _novelWithFavorite(remoteNovels[index], isFavorite);
+  }
+
   /// 切换书籍收藏状态
   Future<void> toggleFavorite(String novelId) async {
-    try {
-      if (isRemoteNovel(novelId)) {
-        final nodeId = getRemoteNodeId(novelId);
-        final rawId = getRemoteRawNovelId(novelId);
-        final novel = remoteNovels.firstWhereOrNull((n) => n.id == novelId);
-        if (nodeId == null || rawId == null || novel == null) {
-          throw StateError('远程节点映射不存在');
-        }
+    if (isRemoteNovel(novelId)) {
+      // 远程收藏不能等「节点往返 + 整轮书库刷新」回来再翻图标：NAS 上这两步
+      // 往往是秒级，用户点完看不到任何变化就会以为按钮坏了（本 bug 的现场）。
+      // 先本地乐观更新，让图标立刻响应；节点写失败或被节点静默忽略时再回滚。
+      final nodeId = getRemoteNodeId(novelId);
+      final rawId = getRemoteRawNovelId(novelId);
+      final index = remoteNovels.indexWhere((n) => n.id == novelId);
+      if (nodeId == null || rawId == null || index < 0) {
+        showSnack('错误', '收藏操作失败: 远程节点映射不存在');
+        return;
+      }
+      final previous = remoteNovels[index].isFavorite;
+      final next = !previous;
+      remoteNovels[index] = _novelWithFavorite(remoteNovels[index], next);
+      try {
         await nodeSettingsService.setNodeNovelFavorite(
           nodeId: nodeId,
           novelId: rawId,
-          isFavorite: !novel.isFavorite,
+          isFavorite: next,
         );
         await refreshRemoteNovels();
-        showSnack('成功', novel.isFavorite ? '已取消收藏' : '已添加到收藏');
-        return;
+        // 回查节点真实值：旧节点/降级链路可能回 success 却没落库，不能报假成功
+        final persisted = remoteNovels
+            .firstWhereOrNull((n) => n.id == novelId)
+            ?.isFavorite;
+        if (persisted != null && persisted != next) {
+          _restoreRemoteFavorite(novelId, previous);
+          showSnack('错误', '收藏未生效：节点没有保存这次修改');
+          return;
+        }
+        showSnack('成功', next ? '已添加到收藏' : '已取消收藏');
+      } catch (e) {
+        _restoreRemoteFavorite(novelId, previous);
+        showSnack('错误', '收藏操作失败: $e');
       }
+      return;
+    }
 
+    try {
       final novel = novels.firstWhereOrNull((n) => n.id == novelId);
       if (novel == null) return;
       rust_api.setNovelFavorite(

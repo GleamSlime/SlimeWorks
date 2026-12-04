@@ -16,6 +16,9 @@ class MockMediaData {
   final Set<String> favorites = <String>{};
   final Map<String, List<String>> orders = <String, List<String>>{};
 
+  /// 资源标签（演示模式同样按文件路径存）
+  final Map<String, List<String>> itemTags = <String, List<String>>{};
+
   int _idSeq = 0;
   String _newId(String prefix) => '$prefix-${++_idSeq}';
 

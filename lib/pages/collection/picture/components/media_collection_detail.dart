@@ -8,6 +8,7 @@ import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/pages/collection/picture/components/masonry_media_grid.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_item_tag_dialog.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
 import 'package:slime_works/pages/collection/picture/components/media_viewer_page.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
@@ -223,6 +224,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                     childAspectRatio: MediaCutoutGeometry.aspectFor(
                       cellWidth,
                       withFoot: false,
+                      titleLines: 2,
                     ),
                   ),
               itemCount: sortedItems.length,
@@ -246,6 +248,15 @@ class MediaCollectionDetailView extends StatelessWidget {
                       (item.kind == media_api.MediaKind.video && !isRemote)
                           ? () => viewModel.getVideoScrubFrames(item.filePath)
                           : null,
+                  tags: viewModel.itemTagsOf(item),
+                  onEditTags: () => showMediaItemTagDialog(
+                    context: context,
+                    viewModel: viewModel,
+                    item: item,
+                  ),
+                  resumeSource: (fullSource?.isNotEmpty ?? false)
+                      ? fullSource
+                      : null,
                   showOverlay: viewModel.showMediaOverlay.value,
                   isLost: viewModel.checkItemLost(item),
                   coverLoading: viewModel.isItemCoverGenerating(

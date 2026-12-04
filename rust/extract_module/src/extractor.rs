@@ -148,8 +148,23 @@ fn extract_zip(archive_path: &str, output_dir: &str, password: Option<&str>) -> 
             if let Some(parent) = outpath.parent() {
                 fs::create_dir_all(parent)?;
             }
-            let mut outfile = File::create(&outpath)
-                .with_context(|| format!("无法创建文件: {}", outpath.display()))?;
+            // 默认禁止覆盖：目标已存在就跳过。用 create_new 原子判定，
+            // 避免「先 exists 再 create」并发下仍把已有文件清空。
+            let mut outfile = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&outpath)
+            {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    return Err(anyhow::anyhow!(
+                        "无法创建文件 {}: {}",
+                        outpath.display(),
+                        e
+                    ))
+                }
+            };
             // 防 zip bomb：累计写出量超限立即中止（已解出的部分由调用方清理）
             match copy_with_limit(&mut entry, &mut outfile, &mut written_total) {
                 Ok(_) => {}
@@ -284,6 +299,34 @@ fn extract_tar_xz(archive_path: &str, output_dir: &str) -> Result<()> {
     Ok(())
 }
 
+/// 单文件解压的目标路径：已存在时改名为 `stem (2)` 等，绝不覆盖原文件。
+fn create_single_output(output: &Path, stem: &str) -> Result<(std::path::PathBuf, File)> {
+    for seq in 1..10_000u32 {
+        let name = if seq <= 1 {
+            stem.to_string()
+        } else {
+            format!("{stem} ({seq})")
+        };
+        let path = output.join(&name);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(f) => return Ok((path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(anyhow::anyhow!(
+                    "无法创建文件 {}: {}",
+                    path.display(),
+                    e
+                ))
+            }
+        }
+    }
+    anyhow::bail!("同名文件过多，无法为 {} 生成唯一文件名", stem)
+}
+
 fn extract_gz(archive_path: &str, output_dir: &str) -> Result<()> {
     let output = Path::new(output_dir);
     fs::create_dir_all(output)?;
@@ -298,9 +341,7 @@ fn extract_gz(archive_path: &str, output_dir: &str) -> Result<()> {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    let outpath = output.join(&stem);
-    let mut outfile =
-        File::create(&outpath).with_context(|| format!("无法创建文件: {}", outpath.display()))?;
+    let (_outpath, mut outfile) = create_single_output(output, &stem)?;
     let mut total = 0u64;
     copy_with_limit(&mut gz, &mut outfile, &mut total)?;
     Ok(())
@@ -320,9 +361,7 @@ fn extract_bz2(archive_path: &str, output_dir: &str) -> Result<()> {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    let outpath = output.join(&stem);
-    let mut outfile =
-        File::create(&outpath).with_context(|| format!("无法创建文件: {}", outpath.display()))?;
+    let (_outpath, mut outfile) = create_single_output(output, &stem)?;
     let mut total = 0u64;
     copy_with_limit(&mut bz2, &mut outfile, &mut total)?;
     Ok(())
@@ -342,9 +381,7 @@ fn extract_xz(archive_path: &str, output_dir: &str) -> Result<()> {
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    let outpath = output.join(&stem);
-    let mut outfile =
-        File::create(&outpath).with_context(|| format!("无法创建文件: {}", outpath.display()))?;
+    let (_outpath, mut outfile) = create_single_output(output, &stem)?;
     let mut total = 0u64;
     copy_with_limit(&mut xz, &mut outfile, &mut total)?;
     Ok(())

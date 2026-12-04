@@ -117,9 +117,13 @@ class _MessageContent extends StatelessWidget {
         detectionModel: result.model,
         remoteFolderPath: remotePath,
         preserveDirectoryStructure: result.preserveDirectoryStructure,
+        ignoreTagCache: result.ignoreTagCache,
       );
     } else {
-      await viewModel.addSingleNovel(detectionModel: result.model);
+      await viewModel.addSingleNovel(
+        detectionModel: result.model,
+        ignoreTagCache: result.ignoreTagCache,
+      );
     }
   }
 

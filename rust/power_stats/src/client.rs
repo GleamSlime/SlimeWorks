@@ -7,15 +7,17 @@ const USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/5
 
 /// 请求 cnyiot 接口并解析电表读数
 pub async fn fetch_meter_reading(meter_id: &str) -> Result<MeterReading, String> {
-    if meter_id.trim().is_empty() {
-        return Err("表号为空".to_string());
+    let meter_id = meter_id.trim();
+    if !is_valid_meter_id(meter_id) {
+        return Err("电表号格式不正确（只允许数字/字母/-/_，长度 1-32）".to_string());
     }
 
     let url = format!("http://www.wap.cnyiot.com/nat/pay.aspx?mid={}", meter_id);
     sw_info!("[power_stats] 请求电表数据: {}", url);
 
+    // 这里刻意不开 danger_accept_invalid_certs：接口地址是写死的 http，
+    // 关掉校验对当前请求毫无作用，却会让将来的 https 重定向静默接受任意证书。
     let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
         .redirect(reqwest::redirect::Policy::limited(5))
         .timeout(std::time::Duration::from_secs(12))
         .build()
@@ -38,6 +40,16 @@ pub async fn fetch_meter_reading(meter_id: &str) -> Result<MeterReading, String>
 
     let html = resp.text().await.map_err(|e| format!("读取响应体失败: {}", e))?;
     parse_html(&html, meter_id)
+}
+
+/// 表号直接拼进查询串，不做字符白名单就等于让配置里多一个 `&`/`#` 就能
+/// 往这个第三方接口追加参数（或截断请求路径）。
+fn is_valid_meter_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 32
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_ascii_alphabetic() || c == '-' || c == '_')
 }
 
 /// 从HTML中提取剩余电量、剩余金额、表名称、综合费用
@@ -142,5 +154,31 @@ mod tests {
         assert!((reading.remaining_kwh - 213.15).abs() < 0.001);
         assert!((reading.remaining_yuan - 213.15).abs() < 0.001);
         assert!((reading.price - 1.0).abs() < 0.001);
+    }
+
+    /// 表号会直接拼进查询串，多余字符就是往第三方接口追加参数
+    #[test]
+    fn 表号只允许数字字母横线() {
+        assert!(is_valid_meter_id("19501609994"));
+        assert!(is_valid_meter_id("AB-12_3"));
+        for bad in [
+            "",
+            "1234567890123456789012345678901234567890",
+            "12&mid=999",
+            "1#room",
+            "127.0.0.1:80",
+            "a/b",
+            "表 号",
+            "1\r\nX-Evil: 1",
+        ] {
+            assert!(!is_valid_meter_id(bad), "{bad} 应被拒绝");
+        }
+    }
+
+    /// 空表号/非法表号在发请求之前就被挡掉
+    #[tokio::test]
+    async fn 非法表号不发请求() {
+        let err = fetch_meter_reading("12&mid=9").await.unwrap_err();
+        assert!(err.contains("电表号"), "错误要说明格式要求: {err}");
     }
 }

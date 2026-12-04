@@ -29,6 +29,21 @@ void main() {
       SharedPreferences.setMockInitialValues(<String, Object>{});
     });
 
+    test('audioOnly 往返：跨视频、跨会话保持只听开关', () async {
+      final svc = MediaPrefsService();
+      await svc.init();
+      await svc.setVideoAudioOnly(true);
+
+      final reloaded = MediaPrefsService();
+      await reloaded.init();
+      expect(reloaded.videoAudioOnly.value, isTrue);
+
+      await reloaded.setVideoAudioOnly(false);
+      final reloaded2 = MediaPrefsService();
+      await reloaded2.init();
+      expect(reloaded2.videoAudioOnly.value, isFalse);
+    });
+
     test('quality 往返', () async {
       final svc = MediaPrefsService();
       await svc.init();

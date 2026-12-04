@@ -73,8 +73,19 @@ class ReaderPageDragTracker {
 ///
 /// 不能再死守 820：16:9 的宽窗口下两侧会各留出半屏空白，所以按窗口宽度
 /// 铺开一档，同时保留行长上限，避免「整屏一行读到眼酸」。
-double desktopReaderMaxContentWidth(double availableWidth) {
-  if (!availableWidth.isFinite || availableWidth <= 0) return 820;
+double desktopReaderMaxContentWidth(
+  double availableWidth, {
+  bool twoColumns = false,
+}) {
+  if (!availableWidth.isFinite || availableWidth <= 0) {
+    return twoColumns ? 1600 : 820;
+  }
+  if (twoColumns) {
+    // 双栏时正文区可以铺得更宽，但单栏仍保留可读行长上限，
+    // 避免在超宽显示器上一行横穿半个屏幕。
+    final widest = math.max(availableWidth - 112, 720);
+    return math.min(widest, 1720.0).clamp(720.0, 1720.0).toDouble();
+  }
   final desired = availableWidth <= 1180 ? 820.0 : availableWidth * 0.72;
   // 窄窗口不能把行宽顶到边，至少留两侧各 56 的呼吸。
   final widest = math.max(availableWidth - 112, 320);
@@ -82,8 +93,14 @@ double desktopReaderMaxContentWidth(double availableWidth) {
 }
 
 /// 桌面分页正文的左右留白：按可读区真实宽度居中，不用整窗宽度。
-double desktopReaderHorizontalPadding(double availableWidth) {
-  final maxTextWidth = desktopReaderMaxContentWidth(availableWidth);
+double desktopReaderHorizontalPadding(
+  double availableWidth, {
+  bool twoColumns = false,
+}) {
+  final maxTextWidth = desktopReaderMaxContentWidth(
+    availableWidth,
+    twoColumns: twoColumns,
+  );
   return math.max(32, (availableWidth - maxTextWidth) / 2);
 }
 
@@ -116,7 +133,8 @@ class ReaderWheelPageTurner {
     final delta = horizontal ? -event.scrollDelta.dx : event.scrollDelta.dy;
     if (delta == 0) return;
     final now = event.timeStamp.inMilliseconds;
-    if (_lastTurnMs != null && now - _lastTurnMs! < turnCooldown.inMilliseconds) {
+    if (_lastTurnMs != null &&
+        now - _lastTurnMs! < turnCooldown.inMilliseconds) {
       _accum = 0;
       return;
     }
@@ -219,7 +237,8 @@ class ReaderPaginator {
 
   /// [paginateWithOffsets] 的分片版本：每切完一个窗口让一次事件循环，
   /// 大章节打开时界面仍能刷新（显示「正在分页」而不是整体冻结）。
-  static Future<List<({String text, int startOffset})>> paginateWithOffsetsAsync({
+  static Future<List<({String text, int startOffset})>>
+  paginateWithOffsetsAsync({
     required String text,
     required Size size,
     required TextStyle style,
@@ -444,7 +463,10 @@ class _TextPaginationJob {
       return false;
     }
 
-    var windowEnd = math.min(_windowStart + ReaderPaginator.windowChars, length);
+    var windowEnd = math.min(
+      _windowStart + ReaderPaginator.windowChars,
+      length,
+    );
     if (windowEnd < length) {
       final lastUnit = text.codeUnitAt(windowEnd - 1);
       // 不把代理对劈成两半，否则窗口末行会多出一个替换符
@@ -455,7 +477,10 @@ class _TextPaginationJob {
     List<LineMetrics> metrics;
     while (true) {
       painter = TextPainter(
-        text: TextSpan(text: text.substring(_windowStart, windowEnd), style: style),
+        text: TextSpan(
+          text: text.substring(_windowStart, windowEnd),
+          style: style,
+        ),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
       )..layout(maxWidth: size.width);
@@ -479,7 +504,9 @@ class _TextPaginationJob {
     }
 
     // 窗口末行（窗口未覆盖到全文时）可能被截断，留给下一个窗口重新排版
-    final completeLines = windowEnd >= length ? metrics.length : metrics.length - 1;
+    final completeLines = windowEnd >= length
+        ? metrics.length
+        : metrics.length - 1;
     int nextWindowStart = windowEnd;
     if (completeLines < metrics.length) {
       final last = metrics[completeLines];

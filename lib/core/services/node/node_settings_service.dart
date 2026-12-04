@@ -16,6 +16,7 @@ import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
@@ -34,9 +35,21 @@ class NodeSettingsService extends GetxService {
   static const String _keyLocalName = 'node_local_name';
   static const String _keyLocalPort = 'node_local_port';
 
-  /// 本机节点授权码（明文存本地偏好，只把 sha256 摘要发给节点）
+  /// 本机节点授权码：明文只进钥匙串，请求时以 sha256 摘要发给节点
   static const String _keyLocalAuthCode = 'node_local_auth_code';
+  static const String _authCodeKeyPrefix = 'node_auth_code_';
   static const int _defaultRemoteNodePort = 17888;
+  static const SecureStore _secure = SecureStore();
+
+  /// 远端节点授权码的钥匙串键：节点 id 由本端生成且不可变，适合做键。
+  static String nodeAuthCodeKey(String nodeId) => '$_authCodeKeyPrefix$nodeId';
+
+  /// 落 prefs 的节点结构——刻意不含 authCode
+  static Map<String, dynamic> nodeJsonWithoutAuthCode(NodeEndpoint node) {
+    final json = node.toJson();
+    json.remove('authCode');
+    return json;
+  }
 
   final Loggers _logger = Loggers(name: 'NodeSettings');
 
@@ -582,6 +595,8 @@ class NodeSettingsService extends GetxService {
     _nodeAnsweredBase.remove(nodeId);
     _validateActiveNode();
     await _save();
+    // 节点删了还留着授权码，等于在钥匙串里存了一张没人用的通行证
+    await _secure.delete(nodeAuthCodeKey(nodeId));
   }
 
   Future<void> setRemoteNodeEnabled(String nodeId, bool enabled) async {
@@ -1259,9 +1274,13 @@ class NodeSettingsService extends GetxService {
     }
 
     try {
-      // 调用 Rust 启动节点服务器（授权码明文交给 Rust，Rust 只保存其 sha256 摘要）
+      // 调用 Rust 启动节点服务器（授权码明文交给 Rust，Rust 只保存其 sha256 摘要）。
+      // 没有授权码时只监听回环：不能把「无鉴权的 0.0.0.0」暴露到局域网。
+      final host = localNodeAuthCode.value.trim().isEmpty
+          ? '127.0.0.1'
+          : '0.0.0.0';
       http_bridge_api.startNodeServer(
-        host: '0.0.0.0',
+        host: host,
         port: localNodePort.value,
         name: localNodeName.value,
         authCode: localNodeAuthCode.value,
@@ -1338,13 +1357,18 @@ class NodeSettingsService extends GetxService {
     required String nodeId,
     required List<String> novelIds,
     required Map<String, dynamic> model,
+    bool ignoreCache = false,
   }) async {
     final node = getNodeById(nodeId);
     if (node == null) throw StateError('节点不存在: $nodeId');
     final response = await _callNode(
       node: node,
       action: 'create_novel_ai_task',
-      params: <String, dynamic>{'novel_ids': novelIds, 'model': model},
+      params: <String, dynamic>{
+        'novel_ids': novelIds,
+        'model': model,
+        'ignore_cache': ignoreCache,
+      },
     );
     final data = response['data'];
     if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
@@ -1377,6 +1401,38 @@ class NodeSettingsService extends GetxService {
     final response = await _callNode(
       node: node,
       action: 'get_novel_ai_task',
+      params: <String, dynamic>{'task_id': taskId},
+    );
+    final data = response['data'];
+    if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
+    return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<NovelAiTaskSnapshot> pauseNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'pause_novel_ai_task',
+      params: <String, dynamic>{'task_id': taskId},
+    );
+    final data = response['data'];
+    if (data is! Map) throw StateError('节点返回的 AI 任务格式错误');
+    return NovelAiTaskSnapshot.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<NovelAiTaskSnapshot> resumeNodeNovelAiTask({
+    required String nodeId,
+    required String taskId,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'resume_novel_ai_task',
       params: <String, dynamic>{'task_id': taskId},
     );
     final data = response['data'];
@@ -1433,6 +1489,24 @@ class NodeSettingsService extends GetxService {
       action: 'compute_chapter_counts',
       params: <String, dynamic>{'limit': limit},
     );
+  }
+
+  /// 问节点要小说上传的落点目录（节点自建并确保存在）。
+  ///
+  /// 过去客户端硬传 `dest=/`：非 root 起的节点必然写失败，root 起的节点
+  /// 把文件留在系统根目录。落点由节点自报后，路径才既持久、又在节点的
+  /// 上传白名单之内。
+  Future<String> nodeNovelUploadDir({required String nodeId}) async {
+    final node = getNodeById(nodeId);
+    if (node == null) throw StateError('节点不存在: $nodeId');
+    final response = await _callNode(
+      node: node,
+      action: 'novel_upload_dir',
+      params: <String, dynamic>{},
+    );
+    final dir = (response['data']?['dir'] ?? '').toString();
+    if (dir.isEmpty) throw StateError('节点未返回小说上传目录');
+    return dir;
   }
 
   Future<String> uploadNovelToNode({
@@ -1632,6 +1706,32 @@ class NodeSettingsService extends GetxService {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+  }
+
+  /// 批量查询节点侧媒体文件是否仍然存在。
+  ///
+  /// 返回顺序与 [paths] 严格一致；单批最多 2000 条（节点侧同上限），
+  /// 由调用方分批。节点版本过旧不支持该 action 时抛错，调用方按
+  /// 「未证实丢失」处理，不能把接口不支持误判成文件全丢。
+  Future<List<bool>> checkNodeMediaPathsExist({
+    required String nodeId,
+    required List<String> paths,
+  }) async {
+    if (paths.isEmpty) return const <bool>[];
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+    final response = await _callNode(
+      node: node,
+      action: 'check_media_paths_exist',
+      params: <String, dynamic>{'paths': paths},
+    );
+    final data = response['data'];
+    if (data is! List || data.length != paths.length) {
+      throw StateError('节点返回的存在性结果数量不一致');
+    }
+    return data.map((value) => value == true).toList(growable: false);
   }
 
   Future<List<Map<String, dynamic>>> scanNodeMediaFolders({
@@ -2224,17 +2324,52 @@ class NodeSettingsService extends GetxService {
   }
 
   /// 从节点下载单个文件到本地指定路径。
+  ///
+  /// 节点的音视频接口对**不带 Range** 的请求只回首个 2 MiB 分片（206），
+  /// 不能像普通静态文件那样一次 `download()` 就当整份文件——旧实现正是这样，
+  /// 结果大视频只落了 2 MiB 却报成功。这里按 `Content-Range` 的总长度循环
+  /// 续拉，直到收满为止。
   Future<void> downloadNodeFileTo({
     required String nodeId,
     required String filePath,
     required String savePath,
   }) async {
     final url = buildNodeMediaUrl(nodeId: nodeId, filePath: filePath);
-    await _dio.download(
-      url,
-      savePath,
-      options: Options(receiveTimeout: const Duration(minutes: 10)),
-    );
+    final file = File(savePath);
+    await file.parent.create(recursive: true);
+    final raf = await file.open(mode: FileMode.write);
+    var offset = 0;
+    try {
+      while (true) {
+        final response = await _dio.get<List<int>>(
+          url,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: <String, dynamic>{'Range': 'bytes=$offset-'},
+            receiveTimeout: const Duration(minutes: 10),
+          ),
+        );
+        final bytes = response.data;
+        if (bytes == null || bytes.isEmpty) break;
+        await raf.writeFrom(bytes);
+        offset += bytes.length;
+
+        // 服务端回 200 表示整份文件已经给完。
+        if (response.statusCode == 200) break;
+        final contentRange = response.headers.value('content-range');
+        if (contentRange == null) {
+          // 没有总长度就无法判断是否收满；宁可保留已收到的部分，也不无限重试。
+          break;
+        }
+        final slash = contentRange.lastIndexOf('/');
+        final total = slash >= 0
+            ? int.tryParse(contentRange.substring(slash + 1).trim())
+            : null;
+        if (total == null || offset >= total) break;
+      }
+    } finally {
+      await raf.close();
+    }
   }
 
   Future<List<Map<String, dynamic>>> searchNodeNovels(
@@ -2303,6 +2438,24 @@ class NodeSettingsService extends GetxService {
       node: node,
       action: 'delete_novel',
       params: <String, dynamic>{'novel_id': novelId},
+    );
+  }
+
+  /// 清空节点上的全部小说。`clearAiCache` 为 false 时保留 AI 标签缓存，
+  /// 重新导入同一份文件仍能按内容 MD5 直接复用已解析的标签。
+  Future<void> clearNodeNovels({
+    required String nodeId,
+    required bool clearAiCache,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+
+    await _callNode(
+      node: node,
+      action: 'clear_all_novels',
+      params: <String, dynamic>{'clear_ai_cache': clearAiCache},
     );
   }
 
@@ -2463,6 +2616,23 @@ class NodeSettingsService extends GetxService {
     );
   }
 
+  /// 把远程书的 custom_order 写回节点（远程书库拖拽排序）。
+  Future<void> updateNodeNovelOrder({
+    required String nodeId,
+    required String novelId,
+    required int order,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+    await _callNode(
+      node: node,
+      action: 'update_novel_order',
+      params: <String, dynamic>{'novel_id': novelId, 'order': order},
+    );
+  }
+
   Future<List<Map<String, dynamic>>> fetchNodeNovelContent({
     required String nodeId,
     required String filePath,
@@ -2566,18 +2736,25 @@ class NodeSettingsService extends GetxService {
     required String nodeId,
     required String action,
     Map<String, dynamic> params = const {},
+    bool silent = false,
   }) async {
     final node = getNodeById(nodeId);
     if (node == null) {
       throw StateError('节点不存在: $nodeId');
     }
-    return _callNode(node: node, action: action, params: params);
+    return _callNode(
+      node: node,
+      action: action,
+      params: params,
+      silent: silent,
+    );
   }
 
   Future<Map<String, dynamic>> _callNode({
     required NodeEndpoint node,
     required String action,
     required Map<String, dynamic> params,
+    bool silent = false,
   }) async {
     // 熔断检查：本次运行期间不再自动请求已熔断节点
     await _ensureNodeReachable(node);
@@ -2596,6 +2773,7 @@ class NodeSettingsService extends GetxService {
       node: node,
       action: action,
       requestPayload: requestPayload,
+      silent: silent,
     );
     _inFlightNodeCalls[callKey] = future;
     future.whenComplete(() {
@@ -2611,6 +2789,7 @@ class NodeSettingsService extends GetxService {
     required String action,
     required Map<String, dynamic> requestPayload,
     ProgressCallback? onReceiveProgress,
+    bool silent = false,
   }) async {
     final candidateUrls = _nodeCallCandidateUrls(node);
     final txBytes = _estimatePayloadBytes(requestPayload);
@@ -2682,6 +2861,12 @@ class NodeSettingsService extends GetxService {
     final error = rawError is DioException
         ? (_nodeBusinessError(rawError) ?? rawError)
         : rawError;
+    if (silent) {
+      // 可选功能探测（如资源标签）：旧节点不支持时不能让整个节点背上错误态，
+      // 否则节点选择器会把它当成不可用，书库/媒体库一起打不开。
+      _logger.info('节点可选调用失败（已忽略）: ${node.name} $action | $error');
+      throw error;
+    }
     nodeConnectivityError[node.id] = _isUnauthorizedError(rawError)
         ? '授权码错误，请核对节点授权码'
         : error.toString();
@@ -2805,10 +2990,11 @@ class NodeSettingsService extends GetxService {
     if (error is! DioException) {
       return false;
     }
+    // 只对「连接还没建立」的失败换地址重试。
+    // receiveTimeout / sendTimeout 表示请求可能已经被对端收下并执行，
+    // 写操作（导入、删除、排序）重放到另一个地址会造成重复提交。
     return error.type == DioExceptionType.connectionError ||
-        error.type == DioExceptionType.connectionTimeout ||
-        error.type == DioExceptionType.receiveTimeout ||
-        error.type == DioExceptionType.sendTimeout;
+        error.type == DioExceptionType.connectionTimeout;
   }
 
   /// 节点在说「我忙」（并发打满时回 503，限流回 429）：连接是通的，节点也是活的。
@@ -3058,10 +3244,20 @@ class NodeSettingsService extends GetxService {
     localNodeName.value = prefs.getString(_keyLocalName) ?? '本机节点';
     localNodePort.value = prefs.getInt(_keyLocalPort) ?? 17888;
     // 首次使用（或历史版本升级）时自动生成授权码，保证设置页总有一个可分享的码
-    final storedCode = prefs.getString(_keyLocalAuthCode) ?? '';
+    final storedCode =
+        await _secure.migrateFromPrefs(key: _keyLocalAuthCode, prefs: prefs) ??
+        '';
     if (storedCode.isEmpty) {
       localNodeAuthCode.value = generateLocalAuthCode();
-      await prefs.setString(_keyLocalAuthCode, localNodeAuthCode.value);
+      final ok = await _secure.write(
+        key: _keyLocalAuthCode,
+        value: localNodeAuthCode.value,
+      );
+      if (!ok) {
+        // 钥匙串不可用时不新写明文兜底（安全底线）：本次会话内存里仍可用，
+        // 下次启动会重新生成一个新码，已连上的设备需要重新填一次。
+        _logger.log('本机节点授权码未能写入钥匙串，仅本次会话有效', name: 'WARN');
+      }
     } else {
       localNodeAuthCode.value = storedCode;
     }
@@ -3089,7 +3285,21 @@ class NodeSettingsService extends GetxService {
           .map((n) => n.copyWith(apiBaseUrl: _normalizeBaseUrl(n.apiBaseUrl)))
           .where((n) => n.id.isNotEmpty && n.apiBaseUrl.isNotEmpty)
           .toList();
-      remoteNodes.assignAll(nodes);
+      // authCode 曾经混在这份 JSON 里明文落盘，逐个搬进钥匙串后由 _save 写回无码结构
+      final migrated = <NodeEndpoint>[];
+      for (final node in nodes) {
+        migrated.add(
+          node.copyWith(
+            authCode: await _secure.migrateLegacy(
+              key: nodeAuthCodeKey(node.id),
+              legacyValue: node.authCode,
+            ) ??
+                '',
+          ),
+        );
+      }
+      remoteNodes.assignAll(migrated);
+      await _save();
       _validateActiveNode();
     } catch (e, st) {
       _logger.error('读取节点设置失败', error: e, stackTrace: st);
@@ -3103,19 +3313,51 @@ class NodeSettingsService extends GetxService {
       return;
     }
 
+    // 先把授权码写进钥匙串，再决定那份明文 JSON 能不能摘掉 authCode。
+    //
+    // 顺序不能反：钥匙串写失败（无 keychain 授权、钥匙串被锁）时 write 只返回
+    // false、不抛异常，若照旧把「无码结构」写回 prefs，唯一副本当场被抹掉，
+    // 下次启动读回空串 → 请求不带 X-SW-Auth → 节点全部 401 → 书库/媒体库整体
+    // 取不到数据。写失败的节点继续把码留在本地 JSON 里当兜底，等下次写成功再摘。
+    final unpersistedNodeIds = <String>{};
+    for (final node in remoteNodes) {
+      final ok = await _secure.write(
+        key: nodeAuthCodeKey(node.id),
+        value: node.authCode,
+      );
+      if (!ok && node.authCode.isNotEmpty) {
+        unpersistedNodeIds.add(node.id);
+      }
+    }
+    if (unpersistedNodeIds.isNotEmpty) {
+      _logger.log(
+        '节点授权码未能写入钥匙串，暂时保留在本地配置中: $unpersistedNodeIds',
+        name: 'WARN',
+      );
+    }
+
     await prefs.setBool(_keyLocalEnabled, localNodeEnabled.value);
     await prefs.setString(_keyLocalName, localNodeName.value);
     await prefs.setInt(_keyLocalPort, localNodePort.value);
-    await prefs.setString(_keyLocalAuthCode, localNodeAuthCode.value);
     await prefs.setString(_keyActiveNodeId, activeNodeId.value);
     await prefs.setString(
       _keyRemoteNodes,
-      jsonEncode(remoteNodes.map((n) => n.toJson()).toList()),
+      jsonEncode(
+        remoteNodes
+            .map(
+              (n) => unpersistedNodeIds.contains(n.id)
+                  ? n.toJson()
+                  : nodeJsonWithoutAuthCode(n),
+            )
+            .toList(),
+      ),
     );
     await prefs.setString(
       _keyWakeDevices,
       jsonEncode(wakeDevices.map((d) => d.toJson()).toList()),
     );
+    // 授权码是「拿到就能改节点数据」的东西，正常情况下不进那份明文 JSON
+    await _secure.write(key: _keyLocalAuthCode, value: localNodeAuthCode.value);
   }
 
   void _loadWakeDevices(SharedPreferences prefs) {

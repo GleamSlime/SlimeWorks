@@ -130,33 +130,54 @@ class LedgerRecordsViewModel extends BaseViewModel {
     super.onInitAsync();
   }
 
+  /// 每次筛选/搜索自增；旧请求回来时对不上就丢弃，避免慢响应覆盖新结果。
+  int _reloadGeneration = 0;
+
   Future<void> reload() async {
+    final generation = ++_reloadGeneration;
+    loadingMore.value = false;
     setLoading(true);
     try {
       items.clear();
       _loaded = 0;
-      await Future.wait([_loadPage(reset: true), _loadMeta()]);
-      if (calendarMode.value) await _loadCalendar();
+      await Future.wait([
+        _loadPage(reset: true, generation: generation),
+        _loadMeta(generation: generation),
+      ]);
+      if (generation != _reloadGeneration) return;
+      if (calendarMode.value) {
+        await _loadCalendar(generation: generation);
+      }
+      if (generation != _reloadGeneration) return;
       clearError();
     } catch (e) {
-      setError('读取流水失败: $e');
+      if (generation == _reloadGeneration) {
+        setError('读取流水失败: $e');
+      }
     } finally {
-      setLoading(false);
+      if (generation == _reloadGeneration) {
+        setLoading(false);
+      }
     }
   }
 
-  Future<void> _loadMeta() async {
+  Future<void> _loadMeta({required int generation}) async {
     final f = filter.value;
-    totalCount.value = await _service.countTransactions(f);
-    rangeSummary.value = await _service.statsSummary(
+    final total = await _service.countTransactions(f);
+    if (generation != _reloadGeneration) return;
+    final summary = await _service.statsSummary(
       f.copyWith(limit: 0, offset: 0),
     );
+    if (generation != _reloadGeneration) return;
+    totalCount.value = total;
+    rangeSummary.value = summary;
   }
 
-  Future<void> _loadPage({bool reset = false}) async {
+  Future<void> _loadPage({bool reset = false, int? generation}) async {
     final page = await _service.listTransactions(
       filter.value.copyWith(limit: _pageSize, offset: reset ? 0 : _loaded),
     );
+    if (generation != null && generation != _reloadGeneration) return;
     if (reset) {
       items.assignAll(page);
       _loaded = page.length;
@@ -168,11 +189,14 @@ class LedgerRecordsViewModel extends BaseViewModel {
 
   Future<void> loadMore() async {
     if (loadingMore.value || !hasMore) return;
+    final generation = _reloadGeneration;
     loadingMore.value = true;
     try {
-      await _loadPage();
+      await _loadPage(generation: generation);
     } catch (e) {
-      setError('加载更多失败: $e');
+      if (generation == _reloadGeneration) {
+        setError('加载更多失败: $e');
+      }
     } finally {
       loadingMore.value = false;
     }
@@ -278,7 +302,7 @@ class LedgerRecordsViewModel extends BaseViewModel {
     await _loadCalendar();
   }
 
-  Future<void> _loadCalendar() async {
+  Future<void> _loadCalendar({int? generation}) async {
     final month = calendarMonth.value;
     final rows = await _service.statsByDay(
       filter.value.copyWith(
@@ -288,6 +312,7 @@ class LedgerRecordsViewModel extends BaseViewModel {
         offset: 0,
       ),
     );
+    if (generation != null && generation != _reloadGeneration) return;
     dayRows.assignAll(rows);
   }
 
@@ -304,8 +329,14 @@ class LedgerRecordsViewModel extends BaseViewModel {
 
   Future<bool> deleteTx(int id) async {
     try {
-      await _service.deleteTransaction(id);
+      final deleted = await _service.deleteTransaction(id);
+      if (!deleted) {
+        // 后端 0 行 = 流水不存在或已被删除，不能当作删除成功去刷新。
+        setError('删除失败：流水不存在或已被删除');
+        return false;
+      }
       await reload();
+      clearError();
       return true;
     } catch (e) {
       setError('删除流水失败: $e');

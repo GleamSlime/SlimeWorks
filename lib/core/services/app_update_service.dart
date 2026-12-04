@@ -103,7 +103,10 @@ class AppUpdateService {
 
   /// 当前平台是否参与应用内更新检查（全平台弹窗；macOS/Windows 额外支持全自动安装）
   static bool get supportsUpdateCheck =>
-      Platform.isMacOS || Platform.isWindows || Platform.isAndroid || Platform.isIOS;
+      Platform.isMacOS ||
+      Platform.isWindows ||
+      Platform.isAndroid ||
+      Platform.isIOS;
 
   /// 当前平台能否在应用内完成"下载→校验→替换/安装→重启"的全自动更新。
   /// macOS 走 DMG ditto 替换，Windows 走 Inno 静默安装；
@@ -154,10 +157,11 @@ class AppUpdateService {
     _backoffUntil = null;
     _checkBackoff = Duration.zero;
     if (!supportsUpdateCheck) return;
-    _idleCheckTimer = Timer.periodic(_idlePollInterval, (_) => _maybeIdleCheck());
-    _logger.info(
-      '[应用更新] 已启动自动检查（闲置阈值 ${_idleThreshold.inMinutes} 分钟）',
+    _idleCheckTimer = Timer.periodic(
+      _idlePollInterval,
+      (_) => _maybeIdleCheck(),
     );
+    _logger.info('[应用更新] 已启动自动检查（闲置阈值 ${_idleThreshold.inMinutes} 分钟）');
   }
 
   /// 停止自动检查
@@ -241,9 +245,7 @@ class AppUpdateService {
       return;
     }
 
-    _logger.info(
-      '[应用更新] 检测到闲置 ${idleDuration.inMinutes} 分钟且窗口未聚焦，开始自动检查',
-    );
+    _logger.info('[应用更新] 检测到闲置 ${idleDuration.inMinutes} 分钟且窗口未聚焦，开始自动检查');
     await _performCheck(showDialog: true, autoInstall: true);
   }
 
@@ -293,7 +295,9 @@ class AppUpdateService {
       _backoffUntil = null;
 
       if (!_isNewer(info)) {
-        _logger.info('[应用更新] 检查：已是最新版本（远端 build=${info.remoteBuildCode ?? info.buildNumber}）');
+        _logger.info(
+          '[应用更新] 检查：已是最新版本（远端 build=${info.remoteBuildCode ?? info.buildNumber}）',
+        );
         return;
       }
 
@@ -335,7 +339,9 @@ class AppUpdateService {
         options: Options(responseType: ResponseType.plain),
       );
       if (resp.statusCode != 200 || resp.data == null) return null;
-      return parseRelease(jsonDecode(resp.data as String) as Map<String, dynamic>);
+      return parseRelease(
+        jsonDecode(resp.data as String) as Map<String, dynamic>,
+      );
     } catch (e) {
       _logger.error('[应用更新] 获取 Release 失败: $e');
       return null;
@@ -360,6 +366,8 @@ class AppUpdateService {
     int? assetBuildCode;
     String? exeUrl;
     String? exeSha256;
+    var hasIpa = false;
+    var hasApk = false;
     for (final asset in (json['assets'] as List? ?? const [])) {
       final name = (asset['name'] as String? ?? '');
       final lower = name.toLowerCase();
@@ -380,7 +388,15 @@ class AppUpdateService {
       if (lower.endsWith('.exe') && lower.contains('windows')) {
         exeUrl = asset['browser_download_url'] as String?;
         exeSha256 = sha;
+        final windowsCode = RegExp(r'\+(\d+)[_-]windows').firstMatch(name);
+        if (windowsCode != null) {
+          assetBuildCode ??= int.tryParse(windowsCode.group(1)!);
+        }
       }
+      // iOS/Android 的包由各自平台的打包 job 产出；缺失说明该平台这一轮没打成，
+      // 不能把它当成可更新版本（否则用户会被引导到不存在的安装包）。
+      if (lower.endsWith('.ipa')) hasIpa = true;
+      if (lower.endsWith('.apk')) hasApk = true;
     }
 
     final releaseUrl = json['html_url'] as String? ??
@@ -397,25 +413,103 @@ class AppUpdateService {
       windowsSha256: exeSha256,
       remoteBuildCode: assetBuildCode,
       sha256: dmgSha256,
+      hasDmg: dmgUrl != null,
+      hasWindowsInstaller: exeUrl != null,
+      hasIpa: hasIpa,
+      hasApk: hasApk,
     );
   }
 
   /// 版本比较：优先用 CI 数字构建号（GitHub run_number，注入在 CiBuildInfo/资产名里），
   /// 拿不到时退回 tag 的 YYYYMMDD 前缀比较，再退回版本号比较。
   bool _isNewer(AppUpdateInfo info) {
+    // Release 存在不等于当前平台有可安装的包：CI 里部分打包 job 失败时仍可能
+    // 留下一个只有 tag 的 Release（详情见 release.yml 的资产校验）。这种版本
+    // 一旦被当成更新，用户会看到「发现新版本」却下载不到东西，属于幽灵更新。
+    final platform = currentUpdatePlatform;
+    if (platform == null || !hasPackageForUpdate(info, platform)) {
+      _logger.info('[应用更新] 检查：Release 缺少${_platformLabel(platform)}安装包，忽略本次更新');
+      return false;
+    }
     final currentBuild = AppInfoService.buildCode;
     if (info.remoteBuildCode != null) {
-      return info.remoteBuildCode! > currentBuild;
+      final newer = isRemoteBuildNewer(
+        remoteBuildCode: info.remoteBuildCode,
+        currentBuildCode: currentBuild,
+      );
+      if (!newer) {
+        _logger.info(
+          '[应用更新] 检查：远端构建 ${info.remoteBuildCode} 不高于本地 $currentBuild，跳过',
+        );
+      }
+      return newer;
     }
     // tag 构建号形如 20261107.ae4a4a2：同日构建哈希不可序，但足以挡住跨日误判
     final remoteDate = int.tryParse(
-        RegExp(r'^(\d{8})').stringMatch(info.buildNumber) ?? '');
+      RegExp(r'^(\d{8})').stringMatch(info.buildNumber) ?? '',
+    );
     final localDate = int.tryParse(
-        RegExp(r'^(\d{8})').stringMatch(CiBuildInfo.buildNumber) ?? '');
+      RegExp(r'^(\d{8})').stringMatch(CiBuildInfo.buildNumber) ?? '',
+    );
     if (remoteDate != null && localDate != null) {
       return remoteDate > localDate;
     }
     return _versionGreaterThan(info.version, AppInfoService.version);
+  }
+
+  /// 数字构建号必须严格前进，避免 Release 回退时用旧包覆盖新安装。
+  @visibleForTesting
+  static bool isRemoteBuildNewer({
+    required int? remoteBuildCode,
+    required int currentBuildCode,
+  }) {
+    return remoteBuildCode != null && remoteBuildCode > currentBuildCode;
+  }
+
+  /// 当前平台对应的更新包类型；不参与应用内更新的平台返回 null。
+  static UpdatePlatform? get currentUpdatePlatform {
+    if (Platform.isMacOS) return UpdatePlatform.macos;
+    if (Platform.isWindows) return UpdatePlatform.windows;
+    if (Platform.isIOS) return UpdatePlatform.ios;
+    if (Platform.isAndroid) return UpdatePlatform.android;
+    return null;
+  }
+
+  /// 该 Release 是否真的带有 [platform] 需要的安装包。
+  ///
+  /// 为什么会误判：`/releases/latest` 只保证「有一个比本地新的 Release」，
+  /// 不保证这个 Release 里当前平台的包打过且上传成功。CI 的 `release` job
+  /// 只等待部分打包子流程（iOS 等失败不阻塞桌面发布），所以必须在这里按
+  /// 平台校验资产，缺包就当没有更新。
+  static bool hasPackageForUpdate(AppUpdateInfo info, UpdatePlatform platform) {
+    switch (platform) {
+      case UpdatePlatform.macos:
+        // macOS 全自动安装依赖 DMG，且构建号也要从 DMG 资产名解出
+        return info.hasDmg && info.remoteBuildCode != null;
+      case UpdatePlatform.windows:
+        return info.hasWindowsInstaller;
+      case UpdatePlatform.ios:
+        // iOS 跳蒲公英下载；ipa 资产存在 <=> build-ios 打包并上传成功
+        return info.hasIpa;
+      case UpdatePlatform.android:
+        // Android 暂时停发；没有 apk 时不能提示更新
+        return info.hasApk;
+    }
+  }
+
+  static String _platformLabel(UpdatePlatform? platform) {
+    switch (platform) {
+      case UpdatePlatform.macos:
+        return ' macOS ';
+      case UpdatePlatform.windows:
+        return ' Windows ';
+      case UpdatePlatform.ios:
+        return ' iOS ';
+      case UpdatePlatform.android:
+        return ' Android ';
+      case null:
+        return '当前平台的';
+    }
   }
 
   /// 语义化版本号比较（点分数字，缺位补 0）
@@ -435,7 +529,10 @@ class AppUpdateService {
 
   /// 弹窗主按钮：macOS/Windows 走应用内全自动安装；Android 跳 GitHub Release 页；
   /// iOS 跳蒲公英下载页。
-  Future<void> performUpdateAction(BuildContext context, AppUpdateInfo info) async {
+  Future<void> performUpdateAction(
+    BuildContext context,
+    AppUpdateInfo info,
+  ) async {
     if (supportsAutoInstall) {
       // 不关弹窗：全自动安装的下载进度与阶段文案就地展示，
       // 安装完成时应用会自动退出重启，无需用户再操作。
@@ -454,9 +551,9 @@ class AppUpdateService {
         _logger.error('[应用更新] 无法打开下载页面: $url');
         final ctx = navigatorKey.currentContext;
         if (ctx != null && ctx.mounted) {
-          ScaffoldMessenger.of(ctx).showSnackBar(
-            const SnackBar(content: Text('无法打开下载页面，请稍后重试')),
-          );
+          ScaffoldMessenger.of(
+            ctx,
+          ).showSnackBar(const SnackBar(content: Text('无法打开下载页面，请稍后重试')));
         }
       }
     } catch (e) {
@@ -470,7 +567,10 @@ class AppUpdateService {
   /// [autoTriggered] 为 true 表示由闲置自动检查发起（可能是用户不在电脑前）。
   /// 这种情况在真正安装重启前还要再确认一次「人确实不在」：下载可能要几分钟，
   /// 期间用户完全可能回来继续用，此时静默重启会直接打断他。
-  Future<void> _startAutoInstall(AppUpdateInfo info, {bool autoTriggered = false}) async {
+  Future<void> _startAutoInstall(
+    AppUpdateInfo info, {
+    bool autoTriggered = false,
+  }) async {
     // 重入闸：连点按钮/自动检查与手动点击撞在一起时，只允许一份下载在跑。
     // 不拦的话两份下载会同时写 downloadProgress，进度表在两个值之间跳。
     if (autoInstallBusy.value) {
@@ -484,15 +584,16 @@ class AppUpdateService {
       final context = navigatorKey.currentContext;
       if (context != null && context.mounted) {
         Navigator.of(context).pop();
-        await launchUrl(Uri.parse(info.releaseUrl),
-            mode: LaunchMode.externalApplication);
+        await launchUrl(
+          Uri.parse(info.releaseUrl),
+          mode: LaunchMode.externalApplication,
+        );
       }
       return;
     }
     autoInstallBusy.value = true;
-    final url = Platform.isWindows
-        ? info.windowsDownloadUrl!
-        : info.downloadUrl;
+    final url =
+        Platform.isWindows ? info.windowsDownloadUrl! : info.downloadUrl;
     final sha = Platform.isWindows ? info.windowsSha256 : info.sha256;
     try {
       installPhase.value = '正在下载更新…';
@@ -517,7 +618,7 @@ class AppUpdateService {
         return;
       }
       installPhase.value = '正在安装并重启…';
-      await _installAndRelaunch(pkgPath);
+      await _installAndRelaunch(pkgPath, info);
       // 接力脚本已接管：等主进程退出即可，正常情况下不会走到这里
       _logger.info('[应用更新] 安装脚本已接管，应用即将自动重启');
     } catch (e) {
@@ -557,12 +658,16 @@ class AppUpdateService {
   }
 
   /// 按平台委派"接管安装并重启"的脱离会话脚本
-  Future<void> _installAndRelaunch(String pkgPath) {
+  Future<void> _installAndRelaunch(String pkgPath, AppUpdateInfo info) {
     if (Platform.isWindows) {
+      final expectedCode = info.remoteBuildCode ?? 0;
       return WindowsUpdateInstaller(logger: _logger).installAndRelaunch(
         pkgPath,
         currentExe: Platform.resolvedExecutable,
         mainPid: pid,
+        expectedBuildCode: expectedCode,
+        expectedBuildNumber: info.buildNumber,
+        expectedSha256: info.windowsSha256,
       );
     }
     return MacosUpdateInstaller(logger: _logger).installAndRelaunch(pkgPath);
@@ -592,7 +697,11 @@ class AppUpdateService {
             shape: RoundedRectangleBorder(borderRadius: m.radius16),
             title: Row(
               children: [
-                DrawIcon(StrokeIcons.newReleases, size: m.iconSize20, color: s.accent),
+                DrawIcon(
+                  StrokeIcons.newReleases,
+                  size: m.iconSize20,
+                  color: s.accent,
+                ),
                 SizedBox(width: m.kSpace8),
                 Expanded(
                   child: Text(
@@ -626,7 +735,8 @@ class AppUpdateService {
                     ),
                   ),
                   // macOS 全自动安装的实时进度区
-                  if (supportsAutoInstall && (downloading || installPhase.value.isNotEmpty)) ...[
+                  if (supportsAutoInstall &&
+                      (downloading || installPhase.value.isNotEmpty)) ...[
                     SizedBox(height: m.kSpace12),
                     Text(
                       installPhase.value,
@@ -668,25 +778,42 @@ class AppUpdateService {
   }
 }
 
-
 class AppUpdateInfo {
   final String version;
   final String buildNumber;
   final String title;
   final String description;
+
   /// macOS 为 DMG 下载地址；其余平台回退为 Release 页面
   final String downloadUrl;
+
   /// GitHub Release 页面（Windows/Android"立即更新"跳转目标）
   final String releaseUrl;
+
   /// Windows Inno 安装包直链（*_windows_x64.exe），拿不到为 null；
   /// 仅 Windows 自动安装使用（其余平台仍走 downloadUrl/页面跳转）
   final String? windowsDownloadUrl;
+
   /// Windows 安装包的 sha256（GitHub API digest），拿不到为 null
   final String? windowsSha256;
-  /// CI 数字构建号（从 DMG 资产名的 +N 解出），拿不到为 null
+
+  /// CI 数字构建号（从 DMG/Windows 资产名的 +N 解出），拿不到为 null
   final int? remoteBuildCode;
+
   /// DMG 的 sha256（GitHub API digest），拿不到为 null
   final String? sha256;
+
+  /// 该 Release 是否带 macOS DMG
+  final bool hasDmg;
+
+  /// 该 Release 是否带 Windows 安装包
+  final bool hasWindowsInstaller;
+
+  /// 该 Release 是否带 iOS ipa（由 build-ios 产出，缺失说明这一轮 iOS 没打成）
+  final bool hasIpa;
+
+  /// 该 Release 是否带 Android apk（Android 打包暂停期间恒为 false）
+  final bool hasApk;
 
   const AppUpdateInfo({
     required this.version,
@@ -699,5 +826,12 @@ class AppUpdateInfo {
     this.windowsSha256,
     this.remoteBuildCode,
     this.sha256,
+    required this.hasDmg,
+    required this.hasWindowsInstaller,
+    required this.hasIpa,
+    required this.hasApk,
   });
 }
+
+/// 应用内更新支持的平台；每个平台只认自己那份安装包资产。
+enum UpdatePlatform { macos, windows, ios, android }

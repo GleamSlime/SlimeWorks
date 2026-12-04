@@ -866,7 +866,16 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
                 isExpanded: isExpanded,
                 onTap: () {
                   if (item.hasChildren) {
-                    return controller.toggleItemExpanded(item.route.title);
+                    // 图标条上没有行尾箭头，整行仍只负责展开/收起
+                    if (!isExpanded) {
+                      controller.toggleItemExpanded(item.route.title);
+                      return;
+                    }
+                    // 父项本身就是页面：点行进页面并保证展开，
+                    // 折叠交给行尾箭头，别把登录/首页这类唯一入口锁死在展开动作里
+                    if (!controller.isItemExpanded(item.route.title)) {
+                      controller.toggleItemExpanded(item.route.title);
+                    }
                   }
                   _navigateAndMaybeClose(controller, item.route.location);
                 },
@@ -881,17 +890,26 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
                         top: 0,
                         bottom: 0,
                         child: Center(
-                          child: AnimatedRotation(
-                            duration: AppMotion.base,
-                            curve: AppMotion.standard,
-                            // 收合时 ›、展开时 ⌄。和分组标题那枚箭头是同一个图形，
-                            // 用整支箭头（带杆）会读成"往下跳"而不是"这一组有子项"。
-                            turns: isItemExpanded ? 0 : -0.25,
-                            child: DrawIcon(
-                              StrokeIcons.expandMore,
-                              size: AppTheme.metrics.fontSize13,
-                              color: s.textTertiary,
-                              trigger: StrokeTrigger.appear,
+                          // 箭头只管折叠/展开；整行点击是"进页面"，两者分开
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () =>
+                                controller.toggleItemExpanded(item.route.title),
+                            child: Padding(
+                              padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
+                              child: AnimatedRotation(
+                                duration: AppMotion.base,
+                                curve: AppMotion.standard,
+                                // 收合时 ›、展开时 ⌄。和分组标题那枚箭头是同一个图形，
+                                // 用整支箭头（带杆）会读成"往下跳"而不是"这一组有子项"。
+                                turns: isItemExpanded ? 0 : -0.25,
+                                child: DrawIcon(
+                                  StrokeIcons.expandMore,
+                                  size: AppTheme.metrics.fontSize13,
+                                  color: s.textTertiary,
+                                  trigger: StrokeTrigger.appear,
+                                ),
+                              ),
                             ),
                           ),
                         ),

@@ -22,11 +22,7 @@ use hyper_util::{
 };
 use parking_lot::{Mutex, RwLock};
 use reqwest::{Client, Url};
-use rustls::{
-    client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    pki_types::{CertificateDer, ServerName, UnixTime},
-    ClientConfig, DigitallySignedStruct, Error as RustlsError, SignatureScheme,
-};
+use rustls::pki_types::ServerName;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::error::Error as StdError;
@@ -62,6 +58,9 @@ pub const BASE_URL: &str = "https://picaapi.picacomic.com";
 pub const IMAGE_BASE_URL: &str = "https://storage1.picacomic.com/static/";
 pub const IMAGE_PROXY_BASE_JP: &str = "https://bika-img.jpacg.cc";
 pub const IMAGE_PROXY_BASE_US: &str = "https://bika21-img.jpacg.cc";
+/// 默认图片 CDN 主机（兜底，与 `IMAGE_BASE_URL` 同源）
+pub const DEFAULT_IMAGE_HOST: &str = "storage1.picacomic.com";
+
 pub const IMAGE_SERVER_LIST: &[&str] = &[
     "s3.picacomic.com",
     "storage.diwodiwo.xyz",
@@ -267,24 +266,30 @@ impl MangaClient {
         }
     }
 
+    /// 把上游/调用方给的 file_server 收敛到一个真实 CDN 主机。
+    ///
+    /// `/manga/img` 是节点对外暴露的取图端点，`file_server` 来自 query。若不认白名单，
+    /// 任何人拿到授权码就能让节点去请求 `http://169.254.169.254` 之类的内网地址，
+    /// 并把响应体原样带回——节点变成了一个任意 URL 代理。白名单外一律退回
+    /// 客户端自己配置的镜像（含 wikawika.xyz 这类已停用host）。
     fn normalize_image_server(file_server: &str, current_image_server: &str) -> String {
         let raw = file_server
             .trim()
             .trim_end_matches('/')
             .trim_end_matches("/static")
             .trim_end_matches('/');
-        let original_host =
-            Self::extract_host(raw).unwrap_or_else(|| "storage1.picacomic.com".to_string());
+        let original_host = Self::extract_host(raw).unwrap_or_default();
         let current_host = Self::extract_host(current_image_server).unwrap_or_default();
+        let known_host = Self::is_known_image_host(&original_host);
 
         let effective_host = if !current_host.is_empty()
             && !Self::is_ip_like(&current_host)
-            && Self::is_known_image_host(&original_host)
+            && known_host
         {
             current_host
-        } else if raw.is_empty() || original_host.eq_ignore_ascii_case("wikawika.xyz") {
+        } else if !known_host {
             if current_host.is_empty() {
-                "storage1.picacomic.com".to_string()
+                DEFAULT_IMAGE_HOST.to_string()
             } else {
                 current_host
             }
@@ -295,12 +300,30 @@ impl MangaClient {
         Self::ensure_https_host(&effective_host)
     }
 
+    /// 图片在 CDN 上的相对路径：只允许留在 `/static/` 之下。
+    ///
+    /// 剥掉 `..` 段是因为 path 同样来自 query，拼进 `{server}/static/{path}` 后
+    /// 能被 URL 归一化抬到 `/static` 之外，访问同一 CDN 主机上的任意路径。
+    fn normalize_image_path(path: &str) -> String {
+        let mut stack: Vec<&str> = Vec::new();
+        for segment in path.trim().trim_start_matches('/').split('/') {
+            match segment {
+                "" | "." => continue,
+                ".." => {
+                    stack.pop();
+                }
+                _ => stack.push(segment),
+            }
+        }
+        stack.join("/")
+    }
+
     pub fn build_image_url(file_server: &str, path: &str, current_image_server: &str) -> String {
         let server = Self::normalize_image_server(file_server, current_image_server);
         format!(
             "{}/static/{}",
             server.trim_end_matches('/'),
-            path.trim_start_matches('/')
+            Self::normalize_image_path(path)
         )
     }
 
@@ -327,7 +350,7 @@ impl MangaClient {
                 format!(
                     "{}/static/{}",
                     server.trim_end_matches('/'),
-                    path.trim_start_matches('/')
+                    Self::normalize_image_path(path)
                 )
             })
             .collect()
@@ -553,17 +576,15 @@ impl MangaClient {
             .map_err(|e| MangaError::Network(format!("无效请求URL '{}': {}", url, e)))?;
         let sni_hostname = Self::sni_hostname_for_url(url).to_string();
 
-        let tls = ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
-            .with_no_client_auth();
-
         let mut http = HttpConnector::new_with_resolver(FixedResolver { addr });
         http.enforce_http(false);
         http.set_connect_timeout(Some(Duration::from_secs(5)));
 
+        // 分流只替换 DNS 解析，不改变信任模型：证书仍按系统根证书链校验，
+        // 且必须匹配 SNI 域名。关掉校验等于让任何拿到分流 IP 的人冒充整个站点。
         let https = HttpsConnectorBuilder::new()
-            .with_tls_config(tls)
+            .with_native_roots()
+            .map_err(|e| MangaError::Network(format!("加载系统根证书失败: {}", e)))?
             .https_only()
             .with_server_name_resolver(FixedServerNameResolver::new(
                 ServerName::try_from(sni_hostname)
@@ -644,17 +665,14 @@ impl MangaClient {
             })?;
             let sni_hostname = Self::sni_hostname_for_url(current_url.as_str()).to_string();
 
-            let tls = ClientConfig::builder()
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(NoCertificateVerification))
-                .with_no_client_auth();
-
+            // 图片分流同样按系统根证书链校验，理由与 API 分流一致。
             let mut http = HttpConnector::new_with_resolver(FixedResolver { addr });
             http.enforce_http(false);
             http.set_connect_timeout(Some(Duration::from_secs(8)));
 
             let https = HttpsConnectorBuilder::new()
-                .with_tls_config(tls)
+                .with_native_roots()
+                .map_err(|e| MangaError::Network(format!("加载系统根证书失败: {}", e)))?
                 .https_only()
                 .with_server_name_resolver(FixedServerNameResolver::new(
                     ServerName::try_from(sni_hostname)
@@ -950,8 +968,9 @@ impl MangaClient {
             .timeout(Duration::from_secs(12));
 
         // 分流2/3：用指定 IP 覆盖域名 DNS 解析（SNI 保持原域名）
-        // 同时关闭证书校验——原项目 httpx.Client(verify=False) 亦如此处理，
-        // 因为 Cloudflare 共享 IP 上 SNI 映射不保证与目标域名证书完全匹配。
+        // 只放宽「主机名匹配」：Cloudflare 共享 IP 上 SNI 映射不保证与目标域名
+        // 完全一致。证书链校验必须留着——关掉它任何自签证书都能冒充这个站点，
+        // 分流 IP 一旦写错或被劫持，请求内容就整份送给对方了。
         if let ChannelMode::ChannelIp(ip_str) = channel {
             let addrs: Vec<SocketAddr> = Self::channel_ip_candidates(ip_str)
                 .into_iter()
@@ -970,7 +989,7 @@ impl MangaClient {
                 .resolve_to_addrs(API_DOMAIN, &addrs)
                 // 旧项目同时映射 post-api.wikawika.xyz，避免部分接口或重定向走污染 DNS
                 .resolve_to_addrs(API_DOMAIN_ALT, &addrs)
-                .danger_accept_invalid_certs(true);
+                .danger_accept_invalid_hostnames(true);
         }
 
         // 代理（分流时通常不需要代理，但保留兼容性）
@@ -1514,46 +1533,6 @@ impl Service<Name> for FixedResolver {
 
     fn call(&mut self, _name: Name) -> Self::Future {
         ready(Ok(std::iter::once(self.addr)))
-    }
-}
-
-#[derive(Debug)]
-struct NoCertificateVerification;
-
-impl ServerCertVerifier for NoCertificateVerification {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, RustlsError> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, RustlsError> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, RustlsError> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
     }
 }
 
@@ -2192,5 +2171,56 @@ mod tests {
         assert!(MAX_IMAGE_RETRY >= 1 && MAX_IMAGE_RETRY <= 5);
         // API 重试次数应大于等于图片（API 无其他回退机制）
         assert!(MAX_API_RETRY >= MAX_IMAGE_RETRY);
+    }
+
+    // ==================== 取图地址收敛 ====================
+
+    /// `/manga/img` 的 file_server 来自 query，白名单外一律回落到本机配置的镜像
+    #[test]
+    fn 图片host只认白名单() {
+        // 内网/链路本地地址不能被透传，否则节点成了任意 URL 代理
+        for evil in [
+            "http://169.254.169.254",
+            "http://127.0.0.1:8080",
+            "https://10.0.0.1",
+            "http://内网.example.test",
+            "file:///etc/passwd",
+        ] {
+            let got = MangaClient::normalize_image_server(evil, "s2.picacomic.com");
+            assert_eq!(got, "https://s2.picacomic.com", "{evil} 应回落到配置的镜像");
+        }
+        // 没有配置镜像时用默认 CDN，而不是照着 query 里的 host 走
+        assert_eq!(
+            MangaClient::normalize_image_server("http://127.0.0.1:6379", ""),
+            "https://storage1.picacomic.com"
+        );
+        // 已停用的跳转域同样收敛
+        assert_eq!(
+            MangaClient::normalize_image_server("wikawika.xyz", "s3.picacomic.com"),
+            "https://s3.picacomic.com"
+        );
+        // 白名单内正常透传（仍按配置镜像优先）
+        assert_eq!(
+            MangaClient::normalize_image_server("https://s3.picacomic.com/static", ""),
+            "https://s3.picacomic.com"
+        );
+    }
+
+    /// path 里的 `..` 不能把请求抬出 /static
+    #[test]
+    fn 图片路径留在static之下() {
+        assert_eq!(MangaClient::normalize_image_path("/a/b/c.jpg"), "a/b/c.jpg");
+        assert_eq!(MangaClient::normalize_image_path("a//./b"), "a/b");
+        assert_eq!(MangaClient::normalize_image_path(""), "");
+        assert_eq!(MangaClient::normalize_image_path("../../etc"), "etc");
+        assert_eq!(MangaClient::normalize_image_path("a/../../b"), "b");
+
+        let url = MangaClient::build_image_url(
+            "https://s3.picacomic.com",
+            "/../../../admin/secret",
+            "https://s3.picacomic.com",
+        );
+        assert_eq!(url, "https://s3.picacomic.com/static/admin/secret");
+        assert!(!url.contains(".."), "{url} 不应残留上级跳转");
     }
 }

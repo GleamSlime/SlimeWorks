@@ -139,6 +139,13 @@ class SystemMetricsService extends ChangeNotifier {
       final next = remoteNode == null
           ? rust_sys.getSystemResourceSnapshot()
           : await _fetchRemoteSnapshot(remoteNode.id);
+      // 请求在途时用户切了节点：这份快照属于旧节点，不能写进新节点的序列。
+      final currentKey = _nodeSettingsService.activeNodeId.value;
+      if (currentKey != sourceKey) {
+        _sourceKey = currentKey;
+        _resetSeries();
+        return;
+      }
       _nodeSettingsService.syncTrafficDisplayNow();
       final rxKbps = remoteNode == null
           ? _nodeSettingsService.appRxKbps.value

@@ -47,6 +47,7 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 | 尺寸 | 参考 `AppTheme.metrics`，禁止直接数字或 `int.w`，未定义用 `scaleW()` |
 | 日志 | Dart: `Loggers` class，Rust: `slime_logger::{sw_info!, sw_warn!, sw_error!}`，关键流程中文；文件日志由 `slime_logger` 按天滚动保留 30 天 |
 | 注释 | 必须中文，不要删除已有注释 |
+| 安全底线 | **别为了解决目前的问题埋下安全隐患**，尤其是「临时方案 + 注释说这么做是合理的」——临时实现可以存在，但不许留下可被利用的洞（路径穿越、越界读写、明文口令、命令注入、放宽校验、关闭鉴权等） |
 | 弹窗 | `showDialog` 而非 `Get.dialog` |
 | 新模块 | 静态链接参考 `ws_module/`，动态载入参考 `capture_proxy/` |
 
@@ -82,7 +83,7 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 ## 校验与提交（硬性门槛）
 
-顺序是**先提交、后门禁**：改完先提交，再跑校验脚本，有问题就修、再提交、再跑门禁，直到全绿后再推送。
+顺序是**先提交推送、后门禁**：改完先提交推送，再跑校验脚本，有问题就修、再提交推送、再跑门禁，直到全绿后再推送。
 
 ```bash
 git commit -m "..."             # 1. 先提交本次改动

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -166,6 +168,77 @@ void main() {
       expect(SystemProxy.bypassed(Uri.parse('http://127.0.0.1/x')), isTrue);
       expect(SystemProxy.bypassed(Uri.parse('http://nas.local/x')), isTrue);
       expect(SystemProxy.bypassed(Uri.parse('https://api.github.com/x')), isFalse);
+    });
+  });
+
+  // 证书放宽的边界：只有本机/内网（自签 NAS、本地联调）可以放行，
+  // 公网一律走系统信任链——代理隧道不改源站证书，"检测到代理就关校验"是漏洞不是兼容。
+  group('SystemProxy.isLocalOrPrivateHost', () {
+    test('环回与 RFC1918 / 链路本地算内网', () {
+      for (final host in [
+        'localhost',
+        '127.0.0.1',
+        '127.3.4.5',
+        '::1',
+        '10.1.2.3',
+        '172.16.0.9',
+        '172.31.255.255',
+        '192.168.31.10',
+        '169.254.1.1',
+        'nas.local',
+        'srv.localhost',
+        'FE80::1',
+        'fd12:3456::7',
+      ]) {
+        expect(SystemProxy.isLocalOrPrivateHost(host), isTrue, reason: host);
+      }
+    });
+
+    test('公网 IP 与任意域名都要正常校验证书', () {
+      for (final host in [
+        '',
+        'api.github.com',
+        '8.8.8.8',
+        '172.15.0.1',
+        '172.32.0.1',
+        '11.0.0.1',
+        '192.169.1.1',
+        '203.0.113.9',
+        // 前缀伪装：形似内网但其实是普通域名，DNS 由对方控制
+        '192-168-1-1.example.com',
+        '10.0.0.1.evil.com',
+      ]) {
+        expect(SystemProxy.isLocalOrPrivateHost(host), isFalse, reason: host);
+      }
+    });
+
+    test('IPv6 映射的 IPv4 内网地址按内网判定', () {
+      expect(SystemProxy.isLocalOrPrivateHost('::ffff:192.168.1.20'), isTrue);
+      expect(SystemProxy.isLocalOrPrivateHost('::ffff:8.8.8.8'), isFalse);
+      expect(SystemProxy.isLocalOrPrivateHost('[::ffff:c0a8:114]'), isTrue);
+    });
+
+    test('挂到 client 上的两条判定都走纯函数（HttpClient 只有 setter，读不回来）', () {
+      final client = SystemProxy.createClient(proxyRule: 'PROXY 127.0.0.1:7890');
+      addTearDown(client.close);
+      expect(client, isA<HttpClient>());
+
+      expect(SystemProxy.acceptsInvalidCert(null, '192.168.31.10', 443), isTrue);
+      expect(SystemProxy.acceptsInvalidCert(null, 'api.github.com', 443), isFalse);
+      expect(
+        SystemProxy.proxyRuleFor('PROXY 127.0.0.1:7890', Uri.parse('https://api.github.com/x')),
+        'PROXY 127.0.0.1:7890',
+      );
+      expect(
+        SystemProxy.proxyRuleFor('PROXY 127.0.0.1:7890', Uri.parse('http://127.0.0.1:9999/x')),
+        'DIRECT',
+      );
+    });
+
+    test('未给代理规则时不覆盖 findProxy（保留默认行为）', () {
+      final client = SystemProxy.createClient();
+      addTearDown(client.close);
+      expect(client, isA<HttpClient>());
     });
   });
 }

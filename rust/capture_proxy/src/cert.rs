@@ -272,26 +272,39 @@ pub fn install_ca_certificate_with_password(_password: &str) -> Result<String, S
 
     #[cfg(target_os = "macos")]
     {
-        use std::io::{BufRead, BufReader};
+        use std::io::{BufRead, BufReader, Write};
         use std::process::{Command, Stdio};
         use std::thread;
 
         println!("[证书] 正在安装CA证书到macOS钥匙串...");
 
-        // 使用完整路径避免 PATH 问题，并使用 sh 而不是 bash（更通用）
-        let command = format!(
-            "echo '{}' | /usr/bin/sudo -S /usr/bin/security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain '{}'",
-            _password, cert_path_str
-        );
-
-        // 使用 sh -c 执行命令
-        let mut child = Command::new("/bin/sh")
-            .arg("-c")
-            .arg(&command)
+        // 不拼 shell 字符串：密码可能含引号/反引号/换行，证书路径也可能含空格。
+        // 直接以 argv 传给 sudo，密码走 `sudo -S` 的 stdin。
+        let mut child = Command::new("/usr/bin/sudo")
+            .args([
+                "-S",
+                "/usr/bin/security",
+                "add-trusted-cert",
+                "-d",
+                "-r",
+                "trustRoot",
+                "-k",
+                "/Library/Keychains/System.keychain",
+                &cert_path_str,
+            ])
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("执行命令失败: {}", e))?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            let mut password_line = _password.to_string();
+            password_line.push('\n');
+            stdin
+                .write_all(password_line.as_bytes())
+                .map_err(|e| format!("写入 sudo 密码失败: {}", e))?;
+        }
 
         // 捕获输出
         let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;

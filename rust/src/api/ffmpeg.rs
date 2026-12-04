@@ -87,13 +87,18 @@ impl FFmpegManager {
         let ffmpeg_path = self.downloader.download_module(&module_config).await?;
         self.ffmpeg_path = Some(ffmpeg_path.to_string_lossy().to_string());
 
-        // FFprobe 通常和 FFmpeg 在同一目录
-        self.ffprobe_path = Some(
-            self.downloader
-                .get_executable_path("ffmpeg", "ffprobe")
-                .to_string_lossy()
-                .to_string(),
-        );
+        // FFprobe 通常和 FFmpeg 在同一目录，但下载包不一定包含它：
+        // 只按路径拼一个字符串就标成可用，会让后续探测拿到不存在的可执行文件。
+        let ffprobe = self.downloader.get_executable_path("ffmpeg", "ffprobe");
+        self.ffprobe_path = if ffprobe.exists() {
+            Some(ffprobe.to_string_lossy().to_string())
+        } else {
+            slime_logger::sw_warn!(
+                "[ffmpeg] 下载包缺少 ffprobe，相关探测功能不可用: {}",
+                ffprobe.display()
+            );
+            None
+        };
 
         Ok(())
     }

@@ -77,11 +77,12 @@ jobs:
           done
           dart run tool/stroke_icons/generate.dart
 
-      - name: 创建 .env 文件（占位）
+      - name: 创建 .env 文件（非凭据占位）
+        # .env 在 pubspec.yaml 里是随包分发的 asset，任何人都能解包产物读到它，
+        # 因此这里只放让构建通过的占位内容；需要注入的密钥一律走 env/secret。
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=ci-placeholder
-          PICACG_SIGN_KEY=ci-placeholder
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: Flutter 单元测试
@@ -112,16 +113,29 @@ jobs:
           fi
           exit $status
 
-  # ===== test-rust：Rust 单元测试，暂只观测不拦门 =====
+  # ===== test-rust：Rust 单元测试，只拦发布、不拦各平台打包 =====
   # whisper-rs-sys 的 build script 用 bindgen，必须能拿到 libclang；cargokit 只在
-  # Windows 桌面构建时注入 LIBCLANG_PATH，所以裸跑 cargo test 要自己解析并导出。
-  # 路径不能写死（runner 上 Xcode 目录带版本号），从 xcode-select -p 现取。
-  # 这套用例仍未拿到 CI 跑通的实证，所以先不放进 needs 链里，
-  # 免得一条没验证过的测试线把全平台出包堵死。连续绿了再改成拦门。
+  # Windows 桌面构建时注入 LIBCLANG_PATH，所以裸跑 cargo test 要自己装好 clang。
+  # 跑在 ubuntu（与 build-headless-linux 同源依赖）而不是 macOS：macOS runner
+  # 单价是 ubuntu 的 10 倍，而这条测试只是代码门禁，和平台打包无关。
+  # 它只进 release 的 needs：Rust 测试失败会阻止发布，但不会拖慢/堵住打包链路
+  # （测试 ~2-4 分钟结束，远早于 25 分钟的打包）。
   test-rust:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+
+      - name: 安装构建依赖
+        run: |
+          # apt 镜像偶发卡死（曾把 10 分钟的 job 预算全耗在 update 上）：
+          # 每条命令设上限并自动重试，失败三次才算真失败。
+          for attempt in 1 2 3; do
+            if sudo timeout 120 apt-get -o Acquire::Retries=3 update; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 10
+          done
+          sudo timeout 300 apt-get -o Acquire::Retries=3 install -y build-essential cmake clang libclang-dev pkg-config perl
 
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
@@ -135,27 +149,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
-
-      - name: 定位 libclang（bindgen 依赖）
-        run: |
-          CANDIDATES=()
-          if DEV_DIR=$(xcode-select -p 2>/dev/null); then
-            CANDIDATES+=("$DEV_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib")
-          fi
-          CANDIDATES+=("/Library/Developer/CommandLineTools/usr/lib")
-          FOUND=""
-          for d in "${CANDIDATES[@]}"; do
-            if ls "$d"/libclang*.dylib >/dev/null 2>&1; then FOUND="$d"; break; fi
-          done
-          if [ -z "$FOUND" ]; then
-            echo "❌ 未找到 libclang.dylib"
-            ls -d /Applications/Xcode*.app 2>/dev/null || echo "(无 Xcode.app)"
-            exit 1
-          fi
-          echo "LIBCLANG_PATH=$FOUND" >> "$GITHUB_ENV"
-          echo "✅ LIBCLANG_PATH=$FOUND"
+          key: ${{ runner.os }}-cargo-test-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-test-
 
       - name: cargo test --workspace
         working-directory: rust
@@ -400,11 +395,10 @@ jobs:
           sed -i '' -E "s/^version: .*/version: ${VERSION}+${BUILD_CODE}/" pubspec.yaml
           grep '^version:' pubspec.yaml
 
-      - name: 创建 .env 文件（占位）
+      - name: 创建 .env 文件（非凭据占位）
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 修复 CocoaPods 环境
@@ -538,9 +532,6 @@ jobs:
         run: dart pub global activate fastforge
 
       - name: 打包 macOS DMG
-        env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           export PATH="$PATH:$HOME/.pub-cache/bin"
           fastforge package --platform macos --target dmg
@@ -775,12 +766,11 @@ jobs:
           sed -i -E "s/^version: .*/version: ${VERSION}+${BUILD_CODE}/" pubspec.yaml
           grep '^version:' pubspec.yaml
 
-      - name: 创建 .env 文件（占位）
+      - name: 创建 .env 文件（非凭据占位）
         shell: bash
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 安装 Inno Setup
@@ -801,9 +791,6 @@ jobs:
         run: dart pub global activate fastforge
 
       - name: 打包 Windows EXE
-        env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe
@@ -918,11 +905,10 @@ jobs:
           EOF
           grep "static const" lib/core/build_info.dart
 
-      - name: 创建 .env 文件
+      - name: 创建 .env 文件（非凭据占位）
         run: |
           cat > .env << 'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          APP_NAME = 史莱姆工坊
           ENVEOF
 
       - name: 预缓存 iOS 引擎（Flutter.xcframework）
@@ -1391,11 +1377,15 @@ jobs:
           # 走 apiv1（与本地 scripts/publish_ios.py 一致）：
           # apiv2/app/upload 在本账号返回 code=1 Missing parameters "password"，
           # apiv1/app/upload 用 uKey + _api_key 可以正常上传。
+          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
+          printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
+          printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
           RESPONSE=$(curl -s -F "file=@${IPA_PATH}" \
-            -F "uKey=${PGYER_USER_KEY}" \
-            -F "_api_key=${PGYER_API_KEY}" \
+            -F "uKey=<.pgyer_ukey" \
+            -F "_api_key=<.pgyer_apikey" \
             -F "updateDescription=<pgyer_desc.txt" \
             https://upload.pgyer.com/apiv1/app/upload)
+          rm -f .pgyer_ukey .pgyer_apikey
           echo "📋 蒲公英响应: $RESPONSE"
           CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
           if [ "$CODE" = "0" ]; then
@@ -1420,11 +1410,174 @@ jobs:
           path: build/ios/ipa/*.ipa
           retention-days: 7
 
-  # Android 打包与蒲公英上传暂移除：Flutter 3.50 要求 AGP 9（Gradle>=9.3.1），
-  # 而 AGP 9.3 的 lint 需 JDK 21、desktop_drop 等老插件挂 kotlin-android 与内置 Kotlin 冲突，
-  # 迁移完成前先停掉；恢复时从 git 历史找回 build-android / publish-pgyer 两个 job。
+  # ===== build-android：Android APK 打包（debug 签名，供蒲公英分发） =====
+  # Flutter 3.50 起要求 Gradle>=9.3.1、AGP>=9.1.1；AGP 9.3 的 lint 需 JDK 21，
+  # 所以这里固定 JDK 21。android/gradle.properties 已关闭 newDsl / builtInKotlin，
+  # 兼容 desktop_drop 等仍自行 apply kotlin-android 的第三方插件。
+  build-android:
+    needs: [detect-version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev pkg-config
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: 缓存 Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-android-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-android-
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+
+      - name: 安装 Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: 安装 Android NDK
+        run: |
+          # flutter.ndkVersion 默认 28.2.13676358，runner 预装版本不保证一致，显式装齐
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Flutter 依赖 + 代码生成
+        shell: bash
+        run: |
+          # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
+          flutter pub get --enforce-lockfile
+          # 描边图标是构建期产物，*.g.dart 不入库，缺了它编译直接断
+          # build_runner 在构建脚本刚生成/变化时会以 75 要求重跑：仅 75 重试一次
+          for attempt in 1 2; do
+            if flutter pub run build_runner build --delete-conflicting-outputs; then
+              break
+            else
+              status=$?
+              if [ "$status" -ne 75 ] || [ "$attempt" -eq 2 ]; then
+                exit "$status"
+              fi
+            fi
+          done
+          dart run tool/stroke_icons/generate.dart
+
+      - name: 写入 CI 构建信息
+        shell: bash
+        run: |
+          # 构建号直接取 detect-version 的输出：各 job 自己算日期/哈希会在跨零点时
+          # 与 Release tag 对不上；buildCode 是更新比较用的纯数字（GitHub run_number）。
+          # 直接整份重写 build_info.dart（BSD/GNU sed 的 -i 语法不通用）。
+          BUILD_NUMBER="${{ needs.detect-version.outputs.build_number }}"
+          BUILD_CODE="${{ github.run_number }}"
+          BUILD_TIME=$(TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M UTC+8")
+          cat > lib/core/build_info.dart <<EOF
+          /// CI 打包信息：由 release.yml"写入 CI 构建信息"步骤在打包前生成。
+          /// 本地开发构建仓库里这份保持空串，关于页回退显示 pubspec 构建号。
+          class CiBuildInfo {
+          CiBuildInfo._();
+          /// CI 构建号，格式 YYYYMMDD.commit短hash（与 GitHub Release tag 一致）
+          static const String buildNumber = '${BUILD_NUMBER}';
+          /// CI 数字构建号（GitHub run_number），与 appcast 的 sparkle:version 一致
+          static const String buildCode = '${BUILD_CODE}';
+          /// CI 打包时间（北京时间 UTC+8）
+          static const String buildTime = '${BUILD_TIME}';
+          }
+          EOF
+          grep "static const" lib/core/build_info.dart
+
+      - name: 创建 .env 文件（非凭据占位）
+        run: |
+          cat > .env << 'ENVEOF'
+          APP_NAME = 史莱姆工坊
+          ENVEOF
+
+      - name: 打包 Android APK
+        run: flutter build apk --release
+
+      - name: 上传 Android 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
+
+  # ===== publish-pgyer：Android APK 上传蒲公英 =====
+  # 与 build-ios 一致走 apiv1（uKey + _api_key）：apiv2/app/upload 在本账号
+  # 会报 Missing parameters "password"。
+  publish-pgyer:
+    needs: [detect-version, test, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 生成更新说明要回溯提交范围（与 GitHub Release 正文同源）
+          fetch-depth: 0
+
+      - name: 下载 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: apk/
+
+      - name: 上传到蒲公英
+        env:
+          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
+          PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
+        run: |
+          APK_PATH=$(find apk/ -name "*.apk" -type f | head -1)
+          if [ -z "$APK_PATH" ]; then
+            echo "❌ 未找到 APK 文件"
+            exit 1
+          fi
+          if [ -z "$PGYER_USER_KEY" ]; then
+            echo "❌ 未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
+            exit 1
+          fi
+          echo "📦 上传到蒲公英: $APK_PATH"
+          # 版本更新描述与 GitHub Release 的提交清单同源（纯文本版）
+          export GITHUB_EVENT_BEFORE='${{ github.event.before || '' }}'
+          bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
+          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
+          printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
+          printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
+          RESPONSE=$(curl -s -F "file=@${APK_PATH}" \
+            -F "uKey=<.pgyer_ukey" \
+            -F "_api_key=<.pgyer_apikey" \
+            -F "updateDescription=<pgyer_desc.txt" \
+            https://upload.pgyer.com/apiv1/app/upload)
+          rm -f .pgyer_ukey .pgyer_apikey
+          echo "📋 蒲公英响应: $RESPONSE"
+          CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
+          if [ "$CODE" = "0" ]; then
+            SHORT=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('appShortcutUrl',''))" 2>/dev/null || echo "")
+            echo "✅ 蒲公英上传成功: https://www.pgyer.com/${SHORT}"
+          else
+            MSG=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('message','未知错误'))" 2>/dev/null || echo "响应不是合法 JSON")
+            echo "❌ 蒲公英上传失败: $MSG"
+            exit 1
+          fi
+
   release:
-    needs: [detect-version, test, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
+    needs: [detect-version, test, test-rust, build-macos, build-windows, build-android, build-headless-macos, build-headless-linux, build-headless-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1442,6 +1595,31 @@ jobs:
       - name: 列出产物
         run: find dist/ -type f | head -20
 
+      # GitHub Release 一旦发布，客户端 `/releases/latest` 就会把它当成新版本；
+      # 而本 job 的 needs 只覆盖部分子流程（如 build-ios 失败不阻塞桌面发布），
+      # 下载产物又是 best-effort。必须在创建 Release 前硬校验一遍需要随 Release
+      # 分发的包，缺任何一项直接失败，避免「打包没成功却冒出」的幽灵更新。
+      - name: 校验发布资产齐全
+        run: |
+          missing=0
+          require_file() {
+            if [ -z "$(find dist -type f -name "$1" -print -quit)" ]; then
+              echo "::error::缺少发布资产：$2（匹配 name=$1）"
+              missing=1
+            fi
+          }
+          require_file '*.dmg' 'macOS DMG'
+          require_file '*windows*.exe' 'Windows 安装包'
+          require_file '*.apk' 'Android APK'
+          require_file 'slime_node-*-macos-arm64.tar.gz' '无头节点 macOS 包'
+          require_file 'slime_node-*-linux-x86_64.tar.gz' '无头节点 Linux 包'
+          require_file 'slime_node-*-windows-x86_64.zip' '无头节点 Windows 包'
+          if [ ! -s dist/sparkle_ed_signature.txt ]; then
+            echo "::error::缺少发布资产：Sparkle EdDSA 签名（dist/sparkle_ed_signature.txt 为空或不存在）"
+            missing=1
+          fi
+          exit "$missing"
+
       - name: 获取 DMG 文件信息
         id: dmg-info
         run: |
@@ -1455,7 +1633,7 @@ jobs:
       - name: 生成 Release 正文（本次推送的提交清单）
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
-        # 正文由共享脚本生成：蒲公英上传（build-ios）用同一
+        # 正文由共享脚本生成：蒲公英上传（build-ios / publish-pgyer）用同一
         # 脚本的 plain 输出做"版本更新描述"，与 Release 正文保持完全一致。
         run: bash scripts/ci_release_body.sh release_body.md "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}"
 
@@ -1468,6 +1646,7 @@ jobs:
           files: |
             dist/**/*.dmg
             dist/**/*.exe
+            dist/**/*.apk
             dist/**/*.ipa
             dist/**/*.tar.gz
             dist/**/*.zip

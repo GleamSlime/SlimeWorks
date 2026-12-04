@@ -171,7 +171,8 @@ class NovelAiTaskSnapshot {
   }
 
   bool get isActive => status == 'queued' || status == 'running';
-  bool get isTerminal => !isActive;
+  bool get isPaused => status == 'paused';
+  bool get isTerminal => !isActive && !isPaused;
 
   double get progress {
     if (totalBooks <= 0) return 0;

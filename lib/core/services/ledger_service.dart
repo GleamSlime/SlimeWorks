@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/mock/data/ledger_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -45,7 +46,7 @@ class LedgerService extends GetxService {
   bool _isInitialized = false;
   Completer<void>? _initCompleter;
 
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  final FlutterSecureStorage _storage = kSecureStorage;
 
   /// 中转远程节点用的 Dio：向 [NodeSettingsService] 要，那条路上才带 `X-SW-Auth`
   /// 摘要并绕开系统代理直连。裸 `Dio(...)` 少了授权头，节点一设授权码，移动端的
@@ -155,7 +156,15 @@ class LedgerService extends GetxService {
     }
     if (!RustRuntime.isInitialized) await RustLib.init();
     if (rust_api.ledgerIsReady()) {
+      // Rust 已就绪不等于运行时已就绪：应用重启后账本可能已被别处打开，
+      // 但口令预热与调度器还没跑。这里必须补齐，否则后台收信永远不触发。
       ready.value = true;
+      final rules = await listRules();
+      await _warmRuleSecrets(rules);
+      if (autoOpenScheduler &&
+          rules.any((r) => r.enabled && r.protocolSupported)) {
+        await startScheduler();
+      }
       return;
     }
     final dir = await getApplicationSupportDirectory();

@@ -12,6 +12,20 @@ lazy_static::lazy_static! {
     static ref LOADED_MODULES: Mutex<HashMap<String, Library>> = Mutex::new(HashMap::new());
 }
 
+/// 开发环境动态库目录的环境变量名（必须给绝对路径）
+const DEV_MODULE_DIR_ENV: &str = "SLIME_DEV_MODULE_DIR";
+
+/// 各平台的动态库文件名
+fn dev_library_name(module_name: &str) -> String {
+    if cfg!(target_os = "windows") {
+        format!("{}.dll", module_name)
+    } else if cfg!(target_os = "macos") {
+        format!("lib{}.dylib", module_name)
+    } else {
+        format!("lib{}.so", module_name)
+    }
+}
+
 /// 模块加载器
 #[frb(opaque)]
 pub struct ModuleLoader {
@@ -26,9 +40,8 @@ impl ModuleLoader {
 
     /// 查找模块文件
     /// 支持：
-    /// 1. 开发环境：rust/target/release/libmodule.dylib
-    /// 2. 生产环境：dll/module_1-2-0-23.dll
-    /// 3. 锁定版本：dll/module_1-2-0-23_lock.dll
+    /// 1. 生产环境：dll/module_1-2-0-23.dll（同名多版本时取锁定版，其次版本号最大）
+    /// 2. 开发环境：`SLIME_DEV_MODULE_DIR` 指向的**绝对路径**目录
     fn find_module_file(
         &self,
         module_name: &str,
@@ -97,28 +110,31 @@ impl ModuleLoader {
             }
         }
 
-        // 开发环境查找
-        let dev_paths = vec![
-            PathBuf::from("rust/target/release"),
-            PathBuf::from("../rust/target/release"),
-            PathBuf::from("../../rust/target/release"),
-        ];
-
-        for dev_path in dev_paths {
-            let dev_file = if cfg!(target_os = "windows") {
-                dev_path.join(format!("{}.dll", module_name))
-            } else if cfg!(target_os = "macos") {
-                dev_path.join(format!("lib{}.dylib", module_name))
+        // 开发环境兜底：只接受**绝对路径**的显式指定（SLIME_DEV_MODULE_DIR）。
+        // 旧实现按 `rust/target/release`、`../rust/target/release` 这类相对 CWD 的路径找库，
+        // 等于「谁能让进程的工作目录里出现一个同名 dylib，谁就被装进进程」——
+        // 而工作目录由启动方式决定（Finder 双击、节点的数据目录、快捷方式的起始位置），不可控。
+        let dev_dir = std::env::var_os(DEV_MODULE_DIR_ENV).map(PathBuf::from);
+        let mut dev_dir_hint = String::new();
+        if let Some(dir) = dev_dir {
+            if dir.is_absolute() {
+                let dev_file = dir.join(dev_library_name(module_name));
+                if dev_file.exists() {
+                    return Ok(dev_file);
+                }
             } else {
-                dev_path.join(format!("lib{}.so", module_name))
-            };
-
-            if dev_file.exists() {
-                return Ok(dev_file);
+                dev_dir_hint = format!(
+                    "（{DEV_MODULE_DIR_ENV}={}",
+                    dir.to_string_lossy()
+                );
+                dev_dir_hint.push_str(" 不是绝对路径，已忽略：相对工作目录查找动态库可被目录投放劫持）");
             }
         }
 
-        Err(format!("Module '{}' not found", module_name))
+        Err(format!(
+            "Module '{}' not found{dev_dir_hint}",
+            module_name
+        ))
     }
 
     /// 加载模块
@@ -173,5 +189,73 @@ impl ModuleLoader {
 
         // 重新加载
         self.load_module(module_name, version)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+
+    /// 环境变量是进程级全局，两条用例必须串行
+    fn env_guard() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn clear_dev_dir() {
+        std::env::remove_var(DEV_MODULE_DIR_ENV);
+    }
+
+    #[test]
+    fn 动态库文件名按平台生成() {
+        let name = dev_library_name("capture_proxy");
+        if cfg!(target_os = "windows") {
+            assert_eq!(name, "capture_proxy.dll");
+        } else if cfg!(target_os = "macos") {
+            assert_eq!(name, "libcapture_proxy.dylib");
+        } else {
+            assert_eq!(name, "libcapture_proxy.so");
+        }
+    }
+
+    #[test]
+    fn 开发目录必须是绝对路径否则不参与查找() {
+        let _guard = env_guard().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("sw_dev_rel_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // 库里放一个同名动态库文件（内容无所谓，find 只看存在性）
+        fs::write(dir.join(dev_library_name("capture_proxy")), b"fake").unwrap();
+
+        let loader = ModuleLoader::new(dir.clone());
+        // 相对路径：等于把工作目录交给启动方式决定，绝不能命中
+        std::env::set_var(DEV_MODULE_DIR_ENV, "rust/target/release");
+        let err = loader.find_module_file("capture_proxy", None).unwrap_err();
+        assert!(err.contains("绝对路径"), "错误里要解释为何被忽略: {err}");
+
+        // 绝对路径：正常命中
+        std::env::set_var(DEV_MODULE_DIR_ENV, &dir);
+        assert_eq!(
+            loader.find_module_file("capture_proxy", None).unwrap(),
+            dir.join(dev_library_name("capture_proxy"))
+        );
+
+        clear_dev_dir();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 未设置开发目录时只认安装目录() {
+        let _guard = env_guard().lock().unwrap_or_else(|e| e.into_inner());
+        clear_dev_dir();
+        let dir = std::env::temp_dir().join(format!("sw_dev_none_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let loader = ModuleLoader::new(dir.clone());
+        assert!(loader.find_module_file("capture_proxy", None).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

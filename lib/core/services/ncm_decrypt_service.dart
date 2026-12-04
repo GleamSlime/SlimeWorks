@@ -74,6 +74,7 @@ class NcmDecryptService extends GetxService {
   final RxList<NcmFileInfo> scannedFiles = <NcmFileInfo>[].obs;
 
   Timer? _pollTimer;
+  int _pollFailures = 0;
 
   @override
   void onClose() {
@@ -99,7 +100,8 @@ class NcmDecryptService extends GetxService {
       return files;
     } catch (e) {
       _logger.error('扫描 NCM 文件失败: $e');
-      return [];
+      // 不能返回空列表：上层会把「扫描失败」显示成「目录里没有 NCM 文件」。
+      rethrow;
     }
   }
 
@@ -131,6 +133,7 @@ class NcmDecryptService extends GetxService {
   }
 
   void _startPolling() {
+    _pollFailures = 0;
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
       _pollProgress();
@@ -160,6 +163,7 @@ class NcmDecryptService extends GetxService {
         status: status,
       );
 
+      _pollFailures = 0;
       progress.value = newProgress;
 
       if (status == NcmDecryptStatus.completed ||
@@ -170,6 +174,28 @@ class NcmDecryptService extends GetxService {
       }
     } catch (e) {
       _logger.error('轮询 NCM 解密进度失败: $e');
+      // 偶发失败可以重试；连续失败说明任务已失联，必须停下并报错，
+      // 否则定时器会一直空转、页面永远停在「解密中」。
+      _pollFailures++;
+      if (_pollFailures >= 5) {
+        _stopPolling();
+        final failed = NcmDecryptProgressInfo(
+          status: NcmDecryptStatus.failed,
+          totalFiles: progress.value.totalFiles,
+          currentFileIndex: progress.value.currentFileIndex,
+          currentFileName: progress.value.currentFileName,
+          totalProgress: progress.value.totalProgress,
+          elapsedSeconds: progress.value.elapsedSeconds,
+        );
+        progress.value = failed;
+        lastResult.value = NcmDecryptResultInfo(
+          success: false,
+          totalFiles: failed.totalFiles,
+          elapsedSeconds: failed.elapsedSeconds,
+          errorMessage: '轮询解密进度连续失败: $e',
+        );
+        isDecrypting.value = false;
+      }
     }
   }
 
@@ -194,18 +220,21 @@ class NcmDecryptService extends GetxService {
           errorMessage: resultMap['error_message'] as String?,
         );
       } else {
+        // 任务显示完成但结果 JSON 为空：结果获取实际失败，不能报成功。
         lastResult.value = NcmDecryptResultInfo(
-          success: finalProgress.status == NcmDecryptStatus.completed,
+          success: false,
           totalFiles: finalProgress.totalFiles,
           elapsedSeconds: finalProgress.elapsedSeconds,
+          errorMessage: '解密结束但未取到结果数据',
         );
       }
     } catch (e) {
       _logger.error('获取 NCM 解密结果失败: $e');
       lastResult.value = NcmDecryptResultInfo(
-        success: finalProgress.status == NcmDecryptStatus.completed,
+        success: false,
         totalFiles: finalProgress.totalFiles,
         elapsedSeconds: finalProgress.elapsedSeconds,
+        errorMessage: '获取解密结果失败: $e',
       );
     }
     isDecrypting.value = false;

@@ -16,6 +16,10 @@
 #
 # 完整日志：$TMPDIR/slime_works_gate/<时间戳>/*.log
 # 退出码：0 全部通过；1 有门失败；2 环境/参数问题。
+#
+# 并发：同一仓库同一时刻只允许一个门禁实例（锁目录 $TMPDIR/slime_works_gate.<uid>.lock.<仓库标识>）。
+#       已有实例在跑时先等待；超过 GATE_WAIT_TIMEOUT 秒（默认 1800）仍未结束，
+#       则清理旧实例的进程树（含 flutter/dart/fastforge 等构建子进程）后接管。
 
 set -uo pipefail
 
@@ -33,6 +37,140 @@ for arg in "$@"; do
   esac
 done
 
+# ── 单实例互斥：同一仓库同时只允许一个门禁实例 ───────────────────────────────
+# 多个任务并发跑门禁会共用 .dart_tool/、build/ 等构建目录，互相拖慢且结果不可靠。
+GATE_WAIT_TIMEOUT="${GATE_WAIT_TIMEOUT:-1800}"
+GATE_POLL_INTERVAL="${GATE_POLL_INTERVAL:-5}"
+
+LOCK_BASE="${TMPDIR:-/tmp}"
+LOCK_BASE="${LOCK_BASE%/}"
+# 锁按仓库路径区分：不同 clone 的构建目录互不相干，不应互相阻塞
+LOCK_KEY="$(printf '%s' "$ROOT" | cksum | awk '{print $1}')"
+LOCK_DIR="$LOCK_BASE/slime_works_gate.${UID:-$(id -u)}.lock.$LOCK_KEY"
+PID_FILE="$LOCK_DIR/pid"
+LOCK_HELD=0
+
+# 进程存活判断：进程不存在或已是僵尸（stat 以 Z 开头）都算已退出
+is_alive() {
+  local stat
+  stat="$(ps -o stat= -p "$1" 2>/dev/null | tr -d '[:space:]')"
+  [ -n "$stat" ] && [ "${stat#Z}" = "$stat" ]
+}
+
+# 持锁者是否仍是本脚本：防止 PID 复用把无关进程当成门禁实例
+is_gate_process() {
+  ps -o command= -p "$1" 2>/dev/null | grep -q 'precommit_gate\.sh'
+}
+
+# 递归列出某进程的所有后代（先输出最深层，便于先杀子再杀父）
+descendants() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    descendants "$child"
+    echo "$child"
+  done
+}
+
+release_lock() {
+  if [ "$LOCK_HELD" -eq 1 ]; then
+    # 只删除自己持有的锁，避免误删接管者的锁
+    if [ "$(cat "$PID_FILE" 2>/dev/null)" = "$$" ]; then
+      rm -rf "$LOCK_DIR"
+    fi
+    LOCK_HELD=0
+  fi
+}
+
+# 清理旧锁：用独立的标记目录把清理动作串行化，
+# 避免多个等待者同时超时时互相删掉对方刚接管的新锁
+force_takeover() {
+  local holder="$1" mode="${2:-timeout}" steal="$LOCK_DIR.takeover"
+  local targets pid alive now_pid
+  if ! mkdir "$steal" 2>/dev/null; then
+    # 已有等待者在清理；清理标记超过 1 分钟视为残留，直接清掉
+    if [ -n "$(find "$steal" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+      rm -rf "$steal"
+    fi
+    sleep 1
+    return 0
+  fi
+  if [ "$mode" = "timeout" ]; then
+    echo "已有门禁实例 pid=$holder 超过 ${GATE_WAIT_TIMEOUT}s 仍未结束，清理其进程树后接管"
+  else
+    echo "发现残留的门禁锁 (pid ${holder:-无})，清理后接管"
+  fi
+  # 仅当命令行确实是本脚本时才杀，防止 PID 复用误杀无关进程
+  if is_gate_process "$holder"; then
+    targets="$(descendants "$holder") $holder"
+    # shellcheck disable=SC2086
+    kill -TERM $targets 2>/dev/null
+    for _ in $(seq 1 10); do
+      alive=0
+      for pid in $targets; do
+        if is_alive "$pid"; then alive=1; break; fi
+      done
+      [ "$alive" -eq 0 ] && break
+      sleep 1
+    done
+    for pid in $targets; do
+      if is_alive "$pid"; then kill -KILL "$pid" 2>/dev/null; fi
+    done
+  fi
+  # 仍归旧实例所有才删除，避免误删别人刚接管的新锁
+  now_pid="$(tr -d '[:space:]' <"$PID_FILE" 2>/dev/null || true)"
+  if [ "$now_pid" = "$holder" ]; then
+    rm -rf "$LOCK_DIR"
+  fi
+  rmdir "$steal" 2>/dev/null
+  sleep 1
+}
+
+acquire_lock() {
+  local holder deadline waited_holder=""
+  deadline=$(( $(date +%s) + GATE_WAIT_TIMEOUT ))
+  while :; do
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      echo "$$" >"$PID_FILE"
+      LOCK_HELD=1
+      return 0
+    fi
+    holder="$(tr -d '[:space:]' <"$PID_FILE" 2>/dev/null || true)"
+    if [ -z "$holder" ]; then
+      # 可能刚好撞上对方 mkdir 后还没写 pid 的瞬间，给一点缓冲再判定为残留锁
+      sleep 1
+      holder="$(tr -d '[:space:]' <"$PID_FILE" 2>/dev/null || true)"
+    fi
+    if [ -z "$holder" ] || ! is_alive "$holder" || ! is_gate_process "$holder"; then
+      force_takeover "$holder" stale   # 上次异常退出留下的残留锁
+      waited_holder=""
+      deadline=$(( $(date +%s) + GATE_WAIT_TIMEOUT ))
+      continue
+    fi
+    # 锁换了主人（原实例已退出或已被别人接管）：对新实例重新计时，
+    # 否则多个等待者同时超时会把刚接管、正常运行的实例连环强杀
+    if [ "$holder" != "$waited_holder" ]; then
+      waited_holder="$holder"
+      deadline=$(( $(date +%s) + GATE_WAIT_TIMEOUT ))
+      echo "检测到已有门禁实例 (pid $holder)，等待其结束（最多 ${GATE_WAIT_TIMEOUT}s）..."
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      force_takeover "$holder"
+      waited_holder=""
+      deadline=$(( $(date +%s) + GATE_WAIT_TIMEOUT ))
+      continue
+    fi
+    sleep "$GATE_POLL_INTERVAL"
+  done
+}
+
+trap release_lock EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+mkdir -p "$LOCK_BASE" 2>/dev/null || true
+acquire_lock
+
 STAMP="$(date +%Y%m%d-%H%M%S)"
 # macOS 的 TMPDIR 自带结尾斜杠，去掉避免日志路径出现 "//"
 TMP_BASE="${TMPDIR:-/tmp}"
@@ -44,6 +182,9 @@ mkdir -p "$LOG_DIR"
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 export PUB_HOSTED_URL="${PUB_HOSTED_URL:-https://pub.flutter-io.cn}"
 export FLUTTER_STORAGE_BASE_URL="${FLUTTER_STORAGE_BASE_URL:-https://storage.flutter-io.cn}"
+# iOS/macOS 钉死 CocoaPods：Flutter 3.50 起 SPM 默认开启，不关闭会让打包门走另一条
+# 依赖解析路线（且部分插件不支持 SPM），与 docs/dev-environment.md 的记录不一致。
+export FLUTTER_SWIFT_PACKAGE_MANAGER=false
 if command -v xcode-select >/dev/null 2>&1; then
   XCODE_DEV="$(xcode-select -p 2>/dev/null)"
   export LIBCLANG_PATH="${LIBCLANG_PATH:-$XCODE_DEV/Toolchains/XcodeDefault.xctoolchain/usr/lib}"
@@ -175,6 +316,13 @@ else
 fi
 
 # ── 3. 打包（本机只能验 macOS） ─────────────────────────────────────────────
+# .env 在 pubspec.yaml 里是随包分发的 asset，任何人拿到安装包都能解包读取，
+# 所以本地 .env 只该放窗口尺寸/下载地址这类配置。真把凭据写进去，DMG 就成了泄密载体。
+if [ -f "$ROOT/.env" ] && grep -Eiq '^[[:space:]]*[A-Z_]*(SECRET|API_KEY|APIKEY|PASSWORD|PASSWD|TOKEN|ACCESS_KEY)[A-Z_]*[[:space:]]*=' "$ROOT/.env"; then
+  FAILED=1
+  printf '[失败] env-secret          .env 含凭据字段，且它会被打进安装包\n'
+  echo "    把凭据改成从环境变量读取，不要写进 .env（详见 AGENTS.md 安全底线）"
+else
 if [ "$SKIP_PACKAGE" -eq 1 ]; then
   printf '[跳过] package            --skip-package（收尾必须补跑）\n'
 else
@@ -208,6 +356,7 @@ else
       echo "    完整输出: $LOG_DIR/package.log"
     fi
   fi
+fi
 fi
 
 # ── 收尾：还原被构建改写的 pubspec.lock ──────────────────────────────────────

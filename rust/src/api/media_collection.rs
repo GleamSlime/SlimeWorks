@@ -571,6 +571,29 @@ pub fn save_favorite_collection_ids(ids: Vec<String>) -> anyhow::Result<()> {
     media_collection::save_favorite_collection_ids(ids).map_err(|e| anyhow::anyhow!(e))
 }
 
+// ── 资源标签 FFI 绑定 ────────────────────────────────────────────────────────
+
+/// 读取全部资源标签，key = 资源文件路径。
+// 异步：整表可能很大，交给 FRB 线程池，别卡 UI。
+pub fn get_all_media_item_tags() -> anyhow::Result<Vec<(String, Vec<String>)>> {
+    media_collection::get_all_media_item_tags().map_err(|e| anyhow::anyhow!(e))
+}
+
+/// 保存单个资源的标签（空列表 = 删除记录）。
+pub fn set_media_item_tags(file_path: String, tags: Vec<String>) -> anyhow::Result<()> {
+    media_collection::set_media_item_tags(file_path, tags).map_err(|e| anyhow::anyhow!(e))
+}
+
+/// 截取视频指定时间点画面作为该资源的封面缓存，返回缓存路径。
+pub fn capture_video_cover_at(
+    file_path: String,
+    position_ms: u64,
+    width: u32,
+) -> anyhow::Result<Option<String>> {
+    media_collection::capture_video_cover_at(file_path, position_ms, width)
+        .map_err(|e| anyhow::anyhow!(e))
+}
+
 // ── 智能文件夹 FFI 绑定 ──────────────────────────────────────────────────────
 
 /// 正则匹配目标

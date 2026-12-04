@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
+import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/pages/collection/picture/components/cover_decode_cache.dart';
@@ -52,6 +54,15 @@ class MediaViewerPage extends StatefulWidget {
 
 class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderStateMixin {
   int _currentIndex = 0;
+
+  /// 当前视频页的截图能力；仅当前页的 _VideoPreview 绑定它。
+  final MediaViewerVideoController _videoController = MediaViewerVideoController();
+
+  /// 截图进行中：顶栏更多显示转圈并禁用，避免重复执行 ffmpeg。
+  bool _capturingCover = false;
+
+  /// 本地/远程删除进行中，防止确认后重复执行。
+  bool _deletingItem = false;
   String? _currentItemId;
 
   // ── 跟手拖动状态 ─────────────────────────────────────────────────────────
@@ -94,6 +105,9 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
   bool _imageIsZoomed = false;
   bool _currentIsVideo = false;
 
+  /// 视频子组件进入移动端沉浸全屏：本页的返回栏与边缘手势让位
+  bool _videoFullscreen = false;
+
   /// 鼠标中键是否处于按下状态（中键按住 + 滚轮 = 缩放模式）。
   bool _middleButtonHeld = false;
   static const Duration _kImmersiveDelay = Duration(seconds: 10);
@@ -116,8 +130,12 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     if (!_uiVisible) {
       setState(() => _uiVisible = true);
     }
+    // 顶栏可见时保留白色状态栏；进入沉浸后连同系统状态栏一起隐藏。
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _immersiveTimer = Timer(_kImmersiveDelay, () {
-      if (mounted) setState(() => _uiVisible = false);
+      if (!mounted) return;
+      setState(() => _uiVisible = false);
+      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     });
   }
 
@@ -125,9 +143,14 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     if (!_isMobile) return; // PC 端点击不隐藏 UI
     _immersiveTimer?.cancel();
     setState(() => _uiVisible = !_uiVisible);
+    unawaited(SystemChrome.setEnabledSystemUIMode(
+      _uiVisible ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
+    ));
     if (_uiVisible) {
       _immersiveTimer = Timer(_kImmersiveDelay, () {
-        if (mounted) setState(() => _uiVisible = false);
+        if (!mounted) return;
+        setState(() => _uiVisible = false);
+        unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
       });
     }
   }
@@ -150,7 +173,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     _snapCtrl.addListener(_onSnapTick);
     _snapCtrl.addStatusListener(_onSnapStatus);
     if (Platform.isAndroid || Platform.isIOS) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      // 初始顶栏可见，状态栏也保持可见；自动隐藏由 _resetImmersiveTimer 切换。
       _resetImmersiveTimer();
     } else {
       _enterDesktopImmersive();
@@ -173,9 +196,23 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
   @override
   void didUpdateWidget(MediaViewerPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.items.isEmpty) {
+      // 来源列表已删空：下一帧关闭查看器，避免继续访问 items[_currentIndex]。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).maybePop();
+      });
+      return;
+    }
     if (widget.items != oldWidget.items && _currentItemId != null) {
       final newIndex = widget.items.indexWhere((item) => item.id == _currentItemId);
-      if (newIndex != -1 && newIndex != _currentIndex) {
+      if (newIndex == -1 && _currentIndex >= widget.items.length) {
+        // 当前项被删除且已是末项：回到新的末项（上一项）。
+        _currentIndex = widget.items.length - 1;
+        _currentItemId = widget.items[_currentIndex].id;
+        _prevPageWidget = null;
+        _currPageWidget = null;
+        _nextPageWidget = null;
+      } else if (newIndex != -1 && newIndex != _currentIndex) {
         _currentIndex = newIndex;
         _prevPageWidget = null;
         _currPageWidget = null;
@@ -224,6 +261,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
           _nextPageWidget = null;
           _currentIndex = pending;
           _currentItemId = widget.items.isNotEmpty ? widget.items[_currentIndex].id : null;
+          _videoFullscreen = false;
           final kind = widget.items[_currentIndex].kind;
           _currentIsVideo = kind == media_api.MediaKind.video || kind == media_api.MediaKind.audio;
         }
@@ -423,6 +461,67 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     }
   }
 
+  // ── 当前项操作（更多菜单）──────────────────────────────────────────────
+
+  bool get _currentItemIsRemote => widget.viewModel.isRemoteCollection(widget.collectionId);
+
+  Future<void> _captureCurrentCoverFromTopBar() async {
+    if (!_videoController.canCaptureCover || _capturingCover) return;
+    setState(() => _capturingCover = true);
+    try {
+      await _videoController.captureCover();
+    } finally {
+      if (mounted) setState(() => _capturingCover = false);
+    }
+  }
+
+  /// 删除当前物理文件；成功后查看器切到下一项（末项则上一项，全删完则退出）。
+  /// 文案与列表右键菜单保持一致：远程节点强调「节点本地文件、集合记录保留」。
+  Future<void> _deleteCurrentItemFile() async {
+    if (_deletingItem || widget.items.isEmpty) return;
+    final item = widget.items[_currentIndex];
+    final remote = _currentItemIsRemote;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: remote ? '删除远程本地文件' : '删除文件',
+      message: remote
+          ? '确定要删除节点上「${item.title}」的本地文件吗？\n'
+                '此操作将从节点磁盘永久删除该文件，集合记录保留。'
+          : '确定要删除「${item.title}」吗？\n此操作不可恢复，文件将从磁盘永久删除。',
+      confirmLabel: '删除',
+      confirmColor: AppSemantic.of(context).danger.color,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _deletingItem = true);
+    final oldIndex = _currentIndex;
+    try {
+      final ok = remote
+          ? await widget.viewModel.deleteRemoteItemLocalFile(item)
+          : await widget.viewModel.deleteItemFile(item);
+      if (!mounted || !ok) return;
+      // 列表刷新会异步替换 items；这里先本地移除，保证播放器立刻切走，
+      // 不会继续停在一个已经删掉的文件上。
+      widget.items.remove(item);
+      if (widget.items.isEmpty) {
+        Navigator.of(context).maybePop();
+        return;
+      }
+      final next = oldIndex.clamp(0, widget.items.length - 1);
+      setState(() {
+        _currentIndex = next;
+        _currentItemId = widget.items[next].id;
+        _currPageWidget = null;
+        _prevPageWidget = null;
+        _nextPageWidget = null;
+        _currentIsVideo =
+            widget.items[next].kind == media_api.MediaKind.video ||
+            widget.items[next].kind == media_api.MediaKind.audio;
+      });
+    } finally {
+      if (mounted) setState(() => _deletingItem = false);
+    }
+  }
+
   // ── 页面构建 ─────────────────────────────────────────────────────────────
 
   Widget _buildPageContent(BuildContext context, int index, {bool isActive = true}) {
@@ -453,6 +552,27 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
         onDragUpdate: (dy) => _onDragUpdate(dy),
         onDragEnd: (velocity, screenExtent) => _onDragEnd(velocity, screenExtent),
         isAudio: item.kind == media_api.MediaKind.audio,
+        onFullscreenChanged: (fullscreen) {
+          if (!mounted || index != _currentIndex) return;
+          setState(() => _videoFullscreen = fullscreen);
+        },
+        onCaptureCover: item.kind == media_api.MediaKind.video
+            ? (positionMs) async {
+                final ok = await widget.viewModel.captureVideoFrameAsCover(
+                  item,
+                  positionMs: positionMs,
+                );
+                if (ok) {
+                  widget.viewModel.showSnack('成功', '已将当前画面设为封面');
+                }
+              }
+            : null,
+        controller: index == _currentIndex ? _videoController : null,
+        onPrev: _currentIndex > 0 ? () => _jumpInstant(-1) : null,
+        onNext: _currentIndex < widget.items.length - 1 ? () => _jumpInstant(1) : null,
+        canPrev: _currentIndex > 0,
+        canNext: _currentIndex < widget.items.length - 1,
+        controlsHidden: !_uiVisible,
       );
     }
     if (source == null || source.isEmpty) {
@@ -607,7 +727,13 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     final currDx = _isDraggingH ? offset : 0.0;
     final currDy = _isDraggingH ? 0.0 : offset;
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // 深色播放器上的状态栏图标固定为白色；沉浸时 SystemChrome 再隐藏状态栏。
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.black,
+      ),
+      child: Scaffold(
       // 查看器是沉浸式深色画布：黑底固定，不跟随明暗主题
       backgroundColor: s.mediaStage,
       body: Focus(
@@ -703,7 +829,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
             // ── 左边缘右滑返回（关闭预览回到列表）──────────────────────────
             // 压在翻页手势层之上，窄条独占指针；图片已缩放时让位给平移手势。
             // 仅移动端启用：桌面端鼠标从左侧拖拽是平移/框选习惯，不该关页面。
-            if (_isMobile && !_imageIsZoomed)
+            if (_isMobile && !_imageIsZoomed && !_videoFullscreen)
               Positioned(
                 left: 0,
                 top: 0,
@@ -757,57 +883,70 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
             ),
 
             // ── 左上角：返回按钮 + 文件名 ────────────────────────────────────
-            Positioned(
-              top: MediaQuery.viewPaddingOf(context).top + scaleW(4),
-              left: appMetrics.kSpace4,
-              right: appMetrics.kSpace4,
-              child: AnimatedOpacity(
-                opacity: _uiVisible ? 1.0 : 0.0,
-                duration: AppMotion.base,
-                child: IgnorePointer(
-                  ignoring: !_uiVisible,
-                  child: Row(
-                    children: [
-                      _GlassIconButton(
-                        icon: Icons.arrow_back_rounded,
-                        tooltip: '返回',
-                        onTap: () => Navigator.of(context).maybePop(),
-                      ),
-                      SizedBox(width: AppTheme.metrics.kSpace10),
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: AppTheme.metrics.radius10,
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
-                            child: Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: appMetrics.kSpace10,
-                                vertical: appMetrics.kSpace10,
-                              ),
-                              // 深色玻璃标题条上的白字不随明暗翻转
-                              color: s.immersivePanel,
-                              child: Text(
-                                widget.items[_currentIndex].title,
-                                style: AppTextStyles.role(
-                                  context,
-                                  color: s.onMedia,
-                                  fontSize: AppTheme.metrics.fontSize13,
-                                  weight: FontWeight.w500,
+            // 视频自己进入全屏时由它画返回栏，这里让位
+            if (!_videoFullscreen)
+              Positioned(
+                top: MediaQuery.viewPaddingOf(context).top + scaleW(4),
+                left: appMetrics.kSpace4,
+                right: appMetrics.kSpace4,
+                child: AnimatedOpacity(
+                  opacity: _uiVisible ? 1.0 : 0.0,
+                  duration: AppMotion.base,
+                  child: IgnorePointer(
+                    ignoring: !_uiVisible,
+                    child: Row(
+                      children: [
+                        _GlassIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: '返回',
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
+                        SizedBox(width: AppTheme.metrics.kSpace10),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: AppTheme.metrics.radius10,
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+                              child: Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: appMetrics.kSpace10,
+                                  vertical: appMetrics.kSpace10,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                // 深色玻璃标题条上的白字不随明暗翻转
+                                color: s.immersivePanel,
+                                child: Text(
+                                  widget.items[_currentIndex].title,
+                                  style: AppTextStyles.role(
+                                    context,
+                                    color: s.onMedia,
+                                    fontSize: AppTheme.metrics.fontSize13,
+                                    weight: FontWeight.w500,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                        // 更多位于 title 右侧；图片没有截图项，但仍可删除文件。
+                        // 始终保留入口，避免首帧控制器尚未绑定时图标闪没。
+                        _VideoMoreMenu(
+                          busy: _capturingCover || _deletingItem,
+                          onCaptureCover: _currentIsVideo
+                              ? _captureCurrentCoverFromTopBar
+                              : null,
+                          onDelete: _deleteCurrentItemFile,
+                          deleteLabel: _currentItemIsRemote ? '删除远程本地文件' : '删除文件',
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
+      ),
       ),
     );
   }

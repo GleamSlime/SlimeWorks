@@ -170,7 +170,10 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       bookList.insert(to, item);
       final orderedIds = bookList.map((b) => b.id).toList();
       // capture old orders before applying local update
-      final oldOrderMap = {for (final n in novels) n.id: n.customOrder};
+      final oldOrderMap = {
+        for (final n in novels) n.id: n.customOrder,
+        for (final n in remoteNovels) n.id: n.customOrder,
+      };
       _applyBookOrderLocally(orderedIds);
       // 拖拽排序后,切换到customOrder排序模式
       sortField.value = 'customOrder';
@@ -213,7 +216,10 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       final insertAt = bookList.indexWhere((b) => b.id == targetId);
       bookList.insert(insertAt == -1 ? bookList.length : insertAt, movedItem);
       final orderedIds = bookList.map((b) => b.id).toList();
-      final oldOrderMap = {for (final n in novels) n.id: n.customOrder};
+      final oldOrderMap = {
+        for (final n in novels) n.id: n.customOrder,
+        for (final n in remoteNovels) n.id: n.customOrder,
+      };
       _applyBookOrderLocally(orderedIds);
       // 拖拽排序后,切换到customOrder排序模式
       sortField.value = 'customOrder';
@@ -308,39 +314,80 @@ extension NovelLibraryActions on NovelLibraryViewModel {
     _logger.log('Local book order applied, novels updated count=${novels.length}', name: '书库');
   }
 
-  /// Persist only changed novel orders by calling `updateNovelOrder` per item.
-  /// This avoids a single large blocking native call and yields to the event loop
-  /// between batches so the UI remains responsive.
+  /// 持久化书籍拖拽排序。
+  ///
+  /// 本机书写 FFI，远程书写回节点 action；远程 id 带节点前缀，
+  /// 旧实现把它们也灌进本机 `updateNovelOrder`，对节点侧完全没效果。
+  /// 同一节点内的 order 从 0 重新连续编号，不把其它节点/文件夹的序号带进去。
   Future<void> _persistNovelOrdersChanged(
     Map<String, int?> oldOrderMap,
     List<String> orderedIds,
   ) async {
-    final changed = <MapEntry<String, int>>[];
-    for (int i = 0; i < orderedIds.length; i++) {
-      final id = orderedIds[i];
-      final newOrder = i;
+    final localChanged = <MapEntry<String, int>>[];
+    final remoteChanged = <String, List<MapEntry<String, int>>>{};
+    final nextOrder = <String, int>{};
+    var remoteCount = 0;
+
+    for (final id in orderedIds) {
+      final nodeId = getRemoteNodeId(id);
+      final bucketKey = nodeId ?? '';
+      final newOrder = nextOrder[bucketKey] ?? 0;
+      nextOrder[bucketKey] = newOrder + 1;
+
       final old = oldOrderMap[id];
-      if (old == null || old != newOrder) changed.add(MapEntry(id, newOrder));
+      if (old == newOrder) continue;
+
+      if (nodeId == null) {
+        localChanged.add(MapEntry(id, newOrder));
+      } else {
+        final rawId = getRemoteRawNovelId(id);
+        if (rawId == null) continue;
+        remoteCount++;
+        (remoteChanged[nodeId] ??= <MapEntry<String, int>>[])
+            .add(MapEntry(rawId, newOrder));
+      }
     }
 
-    _logger.log('persist changed count=${changed.length}', name: '书库');
-    if (changed.isEmpty) return;
+    _logger.log(
+      'persist changed: local=${localChanged.length} remote=$remoteCount',
+      name: '书库',
+    );
+    if (localChanged.isEmpty && remoteChanged.isEmpty) return;
 
     try {
       // update in small batches to give UI time to process events
       const batchSize = 50;
-      for (int i = 0; i < changed.length; i += batchSize) {
-        final end = (i + batchSize) < changed.length ? (i + batchSize) : changed.length;
-        final batch = changed.sublist(i, end);
+      for (int i = 0; i < localChanged.length; i += batchSize) {
+        final end = (i + batchSize) < localChanged.length
+            ? (i + batchSize)
+            : localChanged.length;
+        final batch = localChanged.sublist(i, end);
         for (final entry in batch) {
           try {
             rust_api.updateNovelOrder(novelId: entry.key, order: entry.value);
           } catch (err) {
-            _logger.log('updateNovelOrder failed for ${entry.key}: $err', name: '书库');
+            _logger.log(
+              'updateNovelOrder failed for ${entry.key}: $err',
+              name: '书库',
+            );
           }
         }
         // yield to event loop
         await Future.delayed(const Duration(milliseconds: 1));
+      }
+
+      for (final nodeEntry in remoteChanged.entries) {
+        for (final entry in nodeEntry.value) {
+          await nodeSettingsService.updateNodeNovelOrder(
+            nodeId: nodeEntry.key,
+            novelId: entry.key,
+            order: entry.value,
+          );
+        }
+      }
+      // 远程列表的 customOrder 以节点为准，重拉一次才能让拖拽结果立即生效。
+      if (remoteChanged.isNotEmpty) {
+        await refreshRemoteNovels();
       }
     } catch (e) {
       _logger.log('persistNovelOrdersChanged error: $e', name: '书库');

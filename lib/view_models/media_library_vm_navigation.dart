@@ -40,9 +40,13 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
             );
         itemsTrace.end(note: '条目=${payloads.length}');
         if (!_isCurrentLoad(generation, collectionId)) return;
-        currentItems.assignAll(
-          payloads.map((payload) => _buildRemoteItem(payload, collectionId)),
-        );
+        final items = payloads
+            .map((payload) => _buildRemoteItem(payload, collectionId))
+            .toList(growable: false);
+        currentItems.assignAll(items);
+        // 文件在节点侧：本机 stat 会把全部远程条目误判成丢失，
+        // 必须由节点批量确认。后台执行，不阻塞条目首屏出图。
+        unawaited(_prewarmRemoteItemLostCache(items, nodeId, collectionId));
       } else {
         final items = await media_api.getMediaCollectionItems(
           collectionId: collectionId,
@@ -63,6 +67,8 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
         // 外置/网络卷 stat 有真实唤醒开销，await 它等于让网格陪磁盘干等。
         unawaited(_prewarmItemLostCache(items));
       }
+      // 标签整表取回与条目加载并行，卡片先出图、标签随后补上
+      unawaited(ensureItemTagsLoaded());
     } catch (error) {
       // 旧集合的失败不能清空当前集合的列表
       if (!_isCurrentLoad(generation, collectionId)) return;
