@@ -102,7 +102,10 @@ class AppUpdateService {
 
   /// 当前平台是否参与应用内更新检查（全平台弹窗；macOS/Windows 额外支持全自动安装）
   static bool get supportsUpdateCheck =>
-      Platform.isMacOS || Platform.isWindows || Platform.isAndroid || Platform.isIOS;
+      Platform.isMacOS ||
+      Platform.isWindows ||
+      Platform.isAndroid ||
+      Platform.isIOS;
 
   /// 当前平台能否在应用内完成"下载→校验→替换/安装→重启"的全自动更新。
   /// macOS 走 DMG ditto 替换，Windows 走 Inno 静默安装；
@@ -153,10 +156,11 @@ class AppUpdateService {
     _backoffUntil = null;
     _checkBackoff = Duration.zero;
     if (!supportsUpdateCheck) return;
-    _idleCheckTimer = Timer.periodic(_idlePollInterval, (_) => _maybeIdleCheck());
-    _logger.info(
-      '[应用更新] 已启动自动检查（闲置阈值 ${_idleThreshold.inMinutes} 分钟）',
+    _idleCheckTimer = Timer.periodic(
+      _idlePollInterval,
+      (_) => _maybeIdleCheck(),
     );
+    _logger.info('[应用更新] 已启动自动检查（闲置阈值 ${_idleThreshold.inMinutes} 分钟）');
   }
 
   /// 停止自动检查
@@ -240,15 +244,16 @@ class AppUpdateService {
       return;
     }
 
-    _logger.info(
-      '[应用更新] 检测到闲置 ${idleDuration.inMinutes} 分钟且窗口未聚焦，开始自动检查',
-    );
+    _logger.info('[应用更新] 检测到闲置 ${idleDuration.inMinutes} 分钟且窗口未聚焦，开始自动检查');
     await _performCheck(showDialog: true, autoInstall: true);
   }
 
   /// 检查更新入口。[autoInstall] 为 true 时（闲置自动检查）macOS/Windows 直接全自动安装；
   /// 用户主动点按钮时保持弹窗确认，不静默重启。
-  Future<void> checkForUpdates({bool silent = true, bool autoInstall = false}) async {
+  Future<void> checkForUpdates({
+    bool silent = true,
+    bool autoInstall = false,
+  }) async {
     // Debug 模式下不弹更新提示
     if (kDebugMode) {
       _logger.info('[应用更新] Debug 模式，跳过更新检查');
@@ -278,7 +283,9 @@ class AppUpdateService {
       _backoffUntil = null;
 
       if (!_isNewer(info)) {
-        _logger.info('[应用更新] 检查：已是最新版本（远端 build=${info.remoteBuildCode ?? info.buildNumber}）');
+        _logger.info(
+          '[应用更新] 检查：已是最新版本（远端 build=${info.remoteBuildCode ?? info.buildNumber}）',
+        );
         return;
       }
 
@@ -320,7 +327,9 @@ class AppUpdateService {
         options: Options(responseType: ResponseType.plain),
       );
       if (resp.statusCode != 200 || resp.data == null) return null;
-      return parseRelease(jsonDecode(resp.data as String) as Map<String, dynamic>);
+      return parseRelease(
+        jsonDecode(resp.data as String) as Map<String, dynamic>,
+      );
     } catch (e) {
       _logger.error('[应用更新] 获取 Release 失败: $e');
       return null;
@@ -367,6 +376,10 @@ class AppUpdateService {
       if (lower.endsWith('.exe') && lower.contains('windows')) {
         exeUrl = asset['browser_download_url'] as String?;
         exeSha256 = sha;
+        final windowsCode = RegExp(r'\+(\d+)[_-]windows').firstMatch(name);
+        if (windowsCode != null) {
+          assetBuildCode ??= int.tryParse(windowsCode.group(1)!);
+        }
       }
       // iOS/Android 的包由各自平台的打包 job 产出；缺失说明该平台这一轮没打成，
       // 不能把它当成可更新版本（否则用户会被引导到不存在的安装包）。
@@ -408,17 +421,37 @@ class AppUpdateService {
     }
     final currentBuild = AppInfoService.buildCode;
     if (info.remoteBuildCode != null) {
-      return info.remoteBuildCode! > currentBuild;
+      final newer = isRemoteBuildNewer(
+        remoteBuildCode: info.remoteBuildCode,
+        currentBuildCode: currentBuild,
+      );
+      if (!newer) {
+        _logger.info(
+          '[应用更新] 检查：远端构建 ${info.remoteBuildCode} 不高于本地 $currentBuild，跳过',
+        );
+      }
+      return newer;
     }
     // tag 构建号形如 20261107.ae4a4a2：同日构建哈希不可序，但足以挡住跨日误判
     final remoteDate = int.tryParse(
-        RegExp(r'^(\d{8})').stringMatch(info.buildNumber) ?? '');
+      RegExp(r'^(\d{8})').stringMatch(info.buildNumber) ?? '',
+    );
     final localDate = int.tryParse(
-        RegExp(r'^(\d{8})').stringMatch(CiBuildInfo.buildNumber) ?? '');
+      RegExp(r'^(\d{8})').stringMatch(CiBuildInfo.buildNumber) ?? '',
+    );
     if (remoteDate != null && localDate != null) {
       return remoteDate > localDate;
     }
     return _versionGreaterThan(info.version, AppInfoService.version);
+  }
+
+  /// 数字构建号必须严格前进，避免 Release 回退时用旧包覆盖新安装。
+  @visibleForTesting
+  static bool isRemoteBuildNewer({
+    required int? remoteBuildCode,
+    required int currentBuildCode,
+  }) {
+    return remoteBuildCode != null && remoteBuildCode > currentBuildCode;
   }
 
   /// 当前平台对应的更新包类型；不参与应用内更新的平台返回 null。
@@ -484,7 +517,10 @@ class AppUpdateService {
 
   /// 弹窗主按钮：macOS/Windows 走应用内全自动安装；Android 跳 GitHub Release 页；
   /// iOS 跳蒲公英下载页。
-  Future<void> performUpdateAction(BuildContext context, AppUpdateInfo info) async {
+  Future<void> performUpdateAction(
+    BuildContext context,
+    AppUpdateInfo info,
+  ) async {
     if (supportsAutoInstall) {
       // 不关弹窗：全自动安装的下载进度与阶段文案就地展示，
       // 安装完成时应用会自动退出重启，无需用户再操作。
@@ -503,9 +539,9 @@ class AppUpdateService {
         _logger.error('[应用更新] 无法打开下载页面: $url');
         final ctx = navigatorKey.currentContext;
         if (ctx != null && ctx.mounted) {
-          ScaffoldMessenger.of(ctx).showSnackBar(
-            const SnackBar(content: Text('无法打开下载页面，请稍后重试')),
-          );
+          ScaffoldMessenger.of(
+            ctx,
+          ).showSnackBar(const SnackBar(content: Text('无法打开下载页面，请稍后重试')));
         }
       }
     } catch (e) {
@@ -519,7 +555,10 @@ class AppUpdateService {
   /// [autoTriggered] 为 true 表示由闲置自动检查发起（可能是用户不在电脑前）。
   /// 这种情况在真正安装重启前还要再确认一次「人确实不在」：下载可能要几分钟，
   /// 期间用户完全可能回来继续用，此时静默重启会直接打断他。
-  Future<void> _startAutoInstall(AppUpdateInfo info, {bool autoTriggered = false}) async {
+  Future<void> _startAutoInstall(
+    AppUpdateInfo info, {
+    bool autoTriggered = false,
+  }) async {
     // 重入闸：连点按钮/自动检查与手动点击撞在一起时，只允许一份下载在跑。
     // 不拦的话两份下载会同时写 downloadProgress，进度表在两个值之间跳。
     if (autoInstallBusy.value) {
@@ -533,15 +572,16 @@ class AppUpdateService {
       final context = navigatorKey.currentContext;
       if (context != null && context.mounted) {
         Navigator.of(context).pop();
-        await launchUrl(Uri.parse(info.releaseUrl),
-            mode: LaunchMode.externalApplication);
+        await launchUrl(
+          Uri.parse(info.releaseUrl),
+          mode: LaunchMode.externalApplication,
+        );
       }
       return;
     }
     autoInstallBusy.value = true;
-    final url = Platform.isWindows
-        ? info.windowsDownloadUrl!
-        : info.downloadUrl;
+    final url =
+        Platform.isWindows ? info.windowsDownloadUrl! : info.downloadUrl;
     final sha = Platform.isWindows ? info.windowsSha256 : info.sha256;
     try {
       installPhase.value = '正在下载更新…';
@@ -566,7 +606,7 @@ class AppUpdateService {
         return;
       }
       installPhase.value = '正在安装并重启…';
-      await _installAndRelaunch(pkgPath);
+      await _installAndRelaunch(pkgPath, info);
       // 接力脚本已接管：等主进程退出即可，正常情况下不会走到这里
       _logger.info('[应用更新] 安装脚本已接管，应用即将自动重启');
     } catch (e) {
@@ -606,12 +646,16 @@ class AppUpdateService {
   }
 
   /// 按平台委派"接管安装并重启"的脱离会话脚本
-  Future<void> _installAndRelaunch(String pkgPath) {
+  Future<void> _installAndRelaunch(String pkgPath, AppUpdateInfo info) {
     if (Platform.isWindows) {
+      final expectedCode = info.remoteBuildCode ?? 0;
       return WindowsUpdateInstaller(logger: _logger).installAndRelaunch(
         pkgPath,
         currentExe: Platform.resolvedExecutable,
         mainPid: pid,
+        expectedBuildCode: expectedCode,
+        expectedBuildNumber: info.buildNumber,
+        expectedSha256: info.windowsSha256,
       );
     }
     return MacosUpdateInstaller(logger: _logger).installAndRelaunch(pkgPath);
@@ -641,7 +685,11 @@ class AppUpdateService {
             shape: RoundedRectangleBorder(borderRadius: m.radius16),
             title: Row(
               children: [
-                DrawIcon(StrokeIcons.newReleases, size: m.iconSize20, color: s.accent),
+                DrawIcon(
+                  StrokeIcons.newReleases,
+                  size: m.iconSize20,
+                  color: s.accent,
+                ),
                 SizedBox(width: m.kSpace8),
                 Expanded(
                   child: Text(
@@ -675,7 +723,8 @@ class AppUpdateService {
                     ),
                   ),
                   // macOS 全自动安装的实时进度区
-                  if (supportsAutoInstall && (downloading || installPhase.value.isNotEmpty)) ...[
+                  if (supportsAutoInstall &&
+                      (downloading || installPhase.value.isNotEmpty)) ...[
                     SizedBox(height: m.kSpace12),
                     Text(
                       installPhase.value,
@@ -717,31 +766,40 @@ class AppUpdateService {
   }
 }
 
-
 class AppUpdateInfo {
   final String version;
   final String buildNumber;
   final String title;
   final String description;
+
   /// macOS 为 DMG 下载地址；其余平台回退为 Release 页面
   final String downloadUrl;
+
   /// GitHub Release 页面（Windows/Android"立即更新"跳转目标）
   final String releaseUrl;
+
   /// Windows Inno 安装包直链（*_windows_x64.exe），拿不到为 null；
   /// 仅 Windows 自动安装使用（其余平台仍走 downloadUrl/页面跳转）
   final String? windowsDownloadUrl;
+
   /// Windows 安装包的 sha256（GitHub API digest），拿不到为 null
   final String? windowsSha256;
-  /// CI 数字构建号（从 DMG 资产名的 +N 解出），拿不到为 null
+
+  /// CI 数字构建号（从 DMG/Windows 资产名的 +N 解出），拿不到为 null
   final int? remoteBuildCode;
+
   /// DMG 的 sha256（GitHub API digest），拿不到为 null
   final String? sha256;
+
   /// 该 Release 是否带 macOS DMG
   final bool hasDmg;
+
   /// 该 Release 是否带 Windows 安装包
   final bool hasWindowsInstaller;
+
   /// 该 Release 是否带 iOS ipa（由 build-ios 产出，缺失说明这一轮 iOS 没打成）
   final bool hasIpa;
+
   /// 该 Release 是否带 Android apk（Android 打包暂停期间恒为 false）
   final bool hasApk;
 
