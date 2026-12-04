@@ -134,7 +134,7 @@ fn secret_patterns() -> &'static [regex::Regex] {
     PATTERNS.get_or_init(|| {
         vec![
             regex::Regex::new(
-                r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+",
+                r"(?i)((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+",
             )
             .unwrap(),
             regex::Regex::new(
@@ -147,6 +147,10 @@ fn secret_patterns() -> &'static [regex::Regex] {
             .unwrap(),
             regex::Regex::new(
                 r#"(?i)(["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential|authorization)["']?\s*[:：]\s*)(?:"[^"]*"|'[^']*'|[^\s,"'&}]+)"#,
+            )
+            .unwrap(),
+            regex::Regex::new(
+                r#"(?i)((?:\\+["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential|authorization)\\+["']?\s*[:：]\s*\\?["']?)([^,"'\\}]+)"#,
             )
             .unwrap(),
         ]
@@ -1418,6 +1422,12 @@ mod tests {
         assert!(!spaced.contains("correct horse"));
         let auth = redact_text("\"Authorization\":\"Basic dXNlcjpwYXNz\"", 2000);
         assert!(!auth.contains("dXNlcjpwYXNz"));
+        let escaped = redact_text(
+            r#"config_json={\"password\":\"escaped-secret\",\"keyword\":\"保留\"}"#,
+            2000,
+        );
+        assert!(!escaped.contains("escaped-secret"));
+        assert!(escaped.contains("保留"));
     }
 
     #[test]

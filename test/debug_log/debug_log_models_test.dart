@@ -57,6 +57,15 @@ void main() {
         '"Authorization":"Basic dXNlcjpwYXNz"',
       );
       expect(auth, isNot(contains('dXNlcjpwYXNz')));
+      final basic = DebugLogRedactor.message(
+        'Authorization: Basic dXNlcjpwYXNz',
+      );
+      expect(basic, isNot(contains('dXNlcjpwYXNz')));
+      final escaped = DebugLogRedactor.message(
+        r'config_json={\"password\":\"escaped-secret\",\"keyword\":\"保留\"}',
+      );
+      expect(escaped, isNot(contains('escaped-secret')));
+      expect(escaped, contains('保留'));
     });
 
     test('超长值截断且保留原始长度', () {
