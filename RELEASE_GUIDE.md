@@ -312,6 +312,11 @@ bash scripts/release.sh 1.0.1 26
 - 补丁使用 Ed25519 签名。公钥在 `flutter_patcher.yaml`，私钥只在
   GitHub Secret `FLUTTER_PATCHER_KEYS` 和维护者离线密钥库中。
   **请立即离线备份私钥 bundle；丢失后无法为既有宿主签发兼容补丁。**
+- `flutter_patcher 1.1.3` 把 baseline JSON 限制为 64 MiB，而本项目
+  `interface_detailed.json` 约 71 MB。两个 OTA workflow 会通过
+  `scripts/ota/patch_patcher.py` 将这一处元数据上限临时放宽到 256 MiB；
+  插件升级后必须核对脚本的唯一匹配，优先改用上游可配置限制。
+  该调整不涉及签名校验或设备端 64 MiB 补丁条目限制。
 
 ### 9.2 首次构建 OTA 宿主
 
