@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
-import 'package:slime_works/src/rust/api/system_metrics.dart' as rust_sys;
+import 'package:slime_rust/rust/api/system_metrics.dart' as rust_sys;
 
 const Loggers _logger = Loggers(name: '系统指标');
 

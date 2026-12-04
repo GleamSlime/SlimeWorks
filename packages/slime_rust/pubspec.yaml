@@ -1,0 +1,19 @@
+name: slime_rust
+description: SlimeWorks Rust FRB 生成层；含 dart:ffi，由 OTA 宿主固定，不随 Dart 补丁热更。
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.0-87.0.dev
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_rust_bridge: 2.11.1
+  rust_lib_slime_works:
+    path: ../../rust_builder
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

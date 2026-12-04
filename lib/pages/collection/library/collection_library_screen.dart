@@ -25,7 +25,7 @@ import 'package:slime_works/pages/collection/library/components/library_reading_
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';

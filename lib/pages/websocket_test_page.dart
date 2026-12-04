@@ -11,7 +11,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/services/websocket_manager.dart';
-import 'package:slime_works/src/rust/api/websocket.dart';
+import 'package:slime_rust/rust/api/websocket.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:slime_works/components/icons/draw_icon.dart';

@@ -17,7 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/lan_transfer_service.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 class _FakePathProvider extends PathProviderPlatform {
   @override

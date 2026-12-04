@@ -78,7 +78,7 @@
 | `rust/ledger_module/` | 流水账（`storage.rs` SQLite、`parser.rs` 账单模板、`scheduler.rs` 收信调度、`api.rs` FFI 面） |
 | `rust/email_module/` | 邮件协议层（`imap.rs`/`pop3.rs`/`smtp.rs`、`mime.rs` 解码、`types.rs` TLS 准入策略） |
 | `rust/src/frb_generated.rs` | FRB 自动生成，**勿直接修改** |
-| `lib/src/rust/` | Dart FFI 自动生成，**勿直接修改** |
+| `packages/slime_rust/lib/rust/` | Dart FFI 自动生成（独立 path 包），**勿直接修改** |
 
 ---
 
@@ -162,7 +162,7 @@ lib/
 ├── components/               # window/buttons/dialogs/dropdown/animations
 ├── pages/                    # 页面模块（_screen.dart 结尾，继承 BasePage）
 ├── view_models/              # ViewModel 层（继承 BaseViewModel）
-└── src/rust/                 # FRB 自动生成（勿改）
+packages/slime_rust/lib/rust/ # FRB 自动生成（独立 path 包，勿改）
 
 rust/
 ├── src/                      # 主 crate（api/ 转发各子模块 + node_server/）

@@ -12,7 +12,7 @@ import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
 class MediaItemTile extends StatefulWidget {

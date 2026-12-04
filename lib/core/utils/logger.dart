@@ -10,7 +10,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-import '../../src/rust/api/capture.dart' show writeLogLines;
+import 'package:slime_rust/rust/api/capture.dart' show writeLogLines;
 
 // Loggers log = Loggers();
 Loggers logger = const Loggers();

@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:slime_works/src/rust/api/ffmpeg.dart';
+import 'package:slime_rust/rust/api/ffmpeg.dart';
 import 'package:slime_works/core/utils/logger.dart';
 const Loggers _logger = Loggers(name: 'FFmpeg');
 

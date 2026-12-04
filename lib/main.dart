@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:slime_works/core/services/ota_update_service.dart';
+import 'package:slime_works/core/services/update_check_coordinator.dart';
+import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -38,10 +41,10 @@ import 'package:window_manager/window_manager.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/capture.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart';
+import 'package:slime_rust/rust/api/capture.dart';
+import 'package:slime_rust/rust/api/media_collection.dart';
 import 'package:slime_works/mock/seams/sentry_api_seam.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 const Loggers _logger = Loggers(name: '主程序');
 
@@ -81,7 +84,10 @@ Future<void> main() async {
   // 启动时静默检查一次新版本（发现更新弹窗提示；macOS 自动模式为全自动安装）
   if (AppUpdateService.supportsUpdateCheck) {
     await getIt<AppUpdateService>().loadPrefs();
-    unawaited(getIt<AppUpdateService>().checkForUpdates());
+  }
+  // 补丁引导必须在 runApp 前完成；网络检查延后到首帧之后。
+  if (Platform.isIOS) {
+    await getIt<OtaUpdateService>().init();
   }
 
   // 必须在任何 Rust FFI 调用前初始化
@@ -155,12 +161,43 @@ Future<void> main() async {
     getIt<DebugLogService>().attachRouteAfterStartup();
   });
 
+  // 首帧后检查更新；整包优先，iOS 无整包时再询问 OTA。
+  unawaited(_checkUpdatesAfterStartup());
+
   // iOS 主屏长按快捷菜单：设备项依赖已加载的唤醒设备列表，启动后再同步
   if (Platform.isIOS) {
     unawaited(getIt<IosQuickActionsService>().init());
   }
 
   unawaited(_postAppInit(desktopTest));
+}
+
+Future<void> _checkUpdatesAfterStartup() async {
+  final updates = getIt<AppUpdateService>();
+  if (!AppUpdateService.supportsUpdateCheck) return;
+  if (!Platform.isIOS) {
+    await updates.checkForUpdates();
+    return;
+  }
+
+  final ota = getIt<OtaUpdateService>();
+  final coordinator = UpdateCheckCoordinator(
+    isIOS: true,
+    performFullCheck: updates.checkForUpdateResult,
+    ota: ota,
+  );
+  final result = await coordinator.checkStartup();
+  if (result != StartupCheckResult.otaUpdateAvailable) return;
+
+  // 等 Navigator 挂载；启动已有整包弹窗时不叠加。
+  for (var attempt = 0; attempt < 10; attempt++) {
+    final context = navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      await showOtaUpdateDialog(context, ota);
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
 }
 
 Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {

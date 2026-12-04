@@ -32,7 +32,7 @@ lib/
   core/services/ledger_stub_store.dart - 后端未接入那几样的进程级桩仓库（见下方边界）
   view_models/ledger/               - 9 个页面 VM
   core/routes/routes/ledger_routes.dart - 9 条 typed route（part of app_routes.dart）
-  src/rust/api/ledger.dart          - FRB 生成（勿改）
+  packages/slime_rust/lib/rust/api/ledger.dart - FRB 生成（独立 path 包，勿改）
 
 rust/
   email_module/                     - 邮件协议层（imap/pop3/smtp + MIME 解码 + TLS 策略）

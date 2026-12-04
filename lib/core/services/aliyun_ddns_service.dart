@@ -9,7 +9,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
 
-import 'package:slime_works/src/rust/api/aliyun_ddns.dart' as rust_api;
+import 'package:slime_rust/rust/api/aliyun_ddns.dart' as rust_api;
 
 const Loggers _logger = Loggers(name: '阿里云DDNS');
 

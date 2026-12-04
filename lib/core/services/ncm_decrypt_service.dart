@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:get/get.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
-import 'package:slime_works/src/rust/api/ncm_decrypt.dart' as rust_api;
+import 'package:slime_rust/rust/api/ncm_decrypt.dart' as rust_api;
 
 const Loggers _logger = Loggers(name: 'NCM解密服务');
 

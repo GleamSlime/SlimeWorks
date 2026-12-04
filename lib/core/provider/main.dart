@@ -25,6 +25,7 @@ import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
+import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/services/asr/subtitle_translate_service.dart';
@@ -136,6 +137,7 @@ void getItInit() {
 
   // 应用更新服务
   getIt.registerLazySingleton<AppUpdateService>(() => AppUpdateService());
+  getIt.registerLazySingleton<OtaUpdateService>(() => OtaUpdateService());
 
   // 语音识别任务队列
   getIt.registerLazySingleton<TranscriptionTaskQueue>(() => TranscriptionTaskQueue());

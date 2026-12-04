@@ -14,7 +14,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/utils/logger.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/view_models/sentry_log/app_log_viewmodel.dart';
 
 /// 只认 getLogDir 的 FRB mock：其余方法一律抛错，避免本文件意外依赖别的 FFI。

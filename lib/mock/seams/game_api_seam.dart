@@ -1,6 +1,6 @@
 import 'package:slime_works/mock/data/game_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/game_library.dart' as rust;
+import 'package:slime_rust/rust/api/game_library.dart' as rust;
 
 MockGameData get _m => MockGameData.instance;
 

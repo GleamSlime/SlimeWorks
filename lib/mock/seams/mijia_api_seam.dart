@@ -1,6 +1,6 @@
 import 'package:slime_works/mock/data/mijia_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/mijia.dart' as rust;
+import 'package:slime_rust/rust/api/mijia.dart' as rust;
 
 MockMijiaData get _m => MockMijiaData.instance;
 

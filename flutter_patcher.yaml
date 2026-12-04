@@ -1,0 +1,26 @@
+# flutter_patcher project settings. Commands read them when no flag is given.
+# Every setting is optional, and nothing here is secret.
+
+# The address FlutterPatcher.checkUpdate() uses when the app passes none;
+# build writes it into the app. Default: http://127.0.0.1:8686, where serve
+# offers patches while developing.
+url: https://works.gleamslime.com/ota/ios
+
+# publish 默认写项目内 .flutter_patcher/updates；发布脚本会把 CI 检出的
+# 绝对 file:// URI 写入临时配置，直接落到 GitHub Pages 的 docs/ota/ios。
+# baseline 同样由发布脚本通过 --baseline-store 指向项目内私有目录，
+# 再由 scripts/ota/baseline_store.py 备份到受控 Draft Release。
+
+# Sign with an external command (a KMS, Vault, a password manager) instead of
+# the key store or FLUTTER_PATCHER_KEYS. It reads the bytes to sign on stdin
+# and prints a base64 Ed25519 signature; FLUTTER_PATCHER_SIGN_ROLE is patch.
+# signing:
+#   command: my-signer --key "fp-$FLUTTER_PATCHER_SIGN_ROLE"
+
+# The project's patch key, written by `flutter_patcher init`. Its
+# private key is in the key store of the computer that ran init.
+trust:
+  patch: r5Lhp4TOJPR4DnMkRZZoyqRyQef425YuBQZ+lFZ8PHA=
+  # true: hosts built from now on accept only patch files signed by
+  # this key. Hosts already shipped keep what they were built with.
+  enabled: true
