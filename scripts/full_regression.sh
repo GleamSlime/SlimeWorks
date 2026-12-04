@@ -72,7 +72,7 @@ while [ $# -gt 0 ]; do
     --with-full-test) WITH_FULL_TEST=1 ;;
     --all)            WITH_APP=1; WITH_FULL_TEST=1 ;;
     --keep)           KEEP=1 ;;
-    --list)           echo "小节：A 环境自检 | B Rust 构建 | C 节点冷启动模块 | D 假成功契约 | E 条目ID稳定 | F 幽灵体积 | G 重新扫描 | H 文件上传 | I 账本口令 | J Sentry清空 | M 真实数据 | N 小说导入/进度/批注 | O AI任务重启恢复 | K 真App | L 全量测试"; exit 0 ;;
+    --list)           echo "小节：A 环境自检 | B Rust 构建 | C 节点冷启动模块 | D 假成功契约 | E 条目ID稳定 | F 幽灵体积 | G 重新扫描 | H 文件上传 | I 账本口令 | J Sentry清空 | Q 设备诊断日志 | M 真实数据 | N 小说导入/进度/批注 | O AI任务重启恢复 | K 真App | L 全量测试"; exit 0 ;;
     --only)           shift; [ $# -gt 0 ] || { echo "--only 需要一个值，例如 --only B,E"; exit 2; }; ONLY="$1" ;;
     --only=*)         ONLY="${1#--only=}" ;;
     --port)           shift; [ $# -gt 0 ] || { echo "--port 需要一个值"; exit 2; }; PORT="$1" ;;
@@ -270,10 +270,13 @@ start_node() {
   fi
   BASE="http://127.0.0.1:$PORT"
   local nd="$WORK_DIR/node-data"
-  rm -rf "$nd"; mkdir -p "$nd"
+  local ld="$WORK_DIR/node-logs"
+  rm -rf "$nd" "$ld"; mkdir -p "$nd" "$ld"
   # ★ 全新空 data-dir：这是本脚本的关键设计。用热进程测会让「模块未初始化」
   #   这类缺陷被完全掩盖（上一轮就是这么漏的）。
-  "$NODE_BIN" --host 127.0.0.1 --port "$PORT" --data-dir "$nd" --name 回归节点 \
+  # 日志目录也必须隔离：诊断日志访问开关与设备归档是持久化状态，不能读到
+  # 开发者本机此前开启的设置，否则 Q 小节的「默认关闭」会产生假失败。
+  "$NODE_BIN" --host 127.0.0.1 --port "$PORT" --data-dir "$nd" --log-dir "$ld" --name 回归节点 \
     >"$LOG_DIR/node.log" 2>&1 &
   NODE_PID=$!
   local i=0
@@ -1195,6 +1198,68 @@ if want J; then
     else
       bad "事件写入失败（total=${n0}）"
     fi
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Q. 设备诊断日志：冷启动写入、默认关闭、授权、筛选、脱敏与路径穿越
+# ═══════════════════════════════════════════════════════════════════════════
+if want Q; then
+  sec "Q 设备诊断日志"
+  if start_node; then
+    device='{"id":"dev_regression","name":"回归设备","platform":"macos","app_version":"test"}'
+    events='[{"timestamp_ms":'$(date +%s000)',"level":"info","category":"navigation","message":"进入设置"},{"level":"error","category":"node_action","message":"上传失败 token=leak-me","extra":{"password":"leak-me","keyword":"保留搜索词"}}]'
+    j="$(call report_debug_logs "{\"device\":$device,\"session\":\"regression\",\"events\":$events}")"
+    if [ "$(jget "$j" "d['data']['accepted']")" = "2" ]; then
+      ok "全新节点冷启动后接收并归档日志"
+    else
+      bad "冷启动上报失败: $(printf '%s' "$j" | head -c 240)"
+    fi
+
+    j="$(call get_debug_log_settings '{}')"
+    [ "$(jget "$j" "d['data']['http_enabled']")" = "false" ] \
+      && ok "节点日志 HTTP 访问默认关闭" || bad "默认访问开关异常: $j"
+    j="$(call list_debug_log_devices '{}')"
+    must_fail_with "$j" "未开启" && ok "关闭时设备列表 action 拒绝读取" || bad "关闭时仍可读取设备"
+
+    code="$(curl -s -o "$LOG_DIR/Q-closed.json" -w '%{http_code}' --max-time 10 "$BASE/logs/api/devices")"
+    [ "$code" = "403" ] && ok "关闭时 HTTP 设备 API=403" || bad "关闭时 HTTP 设备 API=$code（应为 403）"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/logs/api/devices?sw_auth=invalid")"
+    [ "$code" = "403" ] && ok "query 鉴权参数不能绕过访问开关" || bad "query 鉴权路径返回 $code"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/logs")"
+    [ "$code" = "200" ] && ok "日志页面壳可公开加载且不含日志数据" || bad "日志页面壳 HTTP $code"
+
+    j="$(call set_debug_log_access '{"enabled":true}')"
+    is_ok "$j" && ok "运行时开启日志访问" || bad "开启失败: $j"
+    j="$(call list_debug_log_devices '{}')"
+    [ "$(jget "$j" "len(d['data']['devices'])")" = "1" ] \
+      && ok "设备列表包含已归档设备" || bad "设备列表异常: $(printf '%s' "$j" | head -c 240)"
+    j="$(call query_debug_log_events '{"device_id":"dev_regression","levels":["error"],"query":"失败","limit":20}')"
+    if [ "$(jget "$j" "len(d['data']['events'])")" = "1" ] \
+      && [ "$(jget "$j" "'leak-me' not in json.dumps(d['data'],ensure_ascii=False)")" = "true" ] \
+      && [ "$(jget "$j" "'保留搜索词' in json.dumps(d['data'],ensure_ascii=False)")" = "true" ]; then
+      ok "设备+级别+关键词精确筛选，秘密打码且普通搜索词保留"
+    else
+      bad "筛选或脱敏不符合预期: $(printf '%s' "$j" | head -c 300)"
+    fi
+
+    j="$(call export_debug_log_events '{"device_id":"dev_regression","levels":["error"],"query":"失败"}')"
+    [ "$(jget "$j" "len(d['data']['events'])")" = "1" ] \
+      && ok "导出 action 返回当前筛选的全部结果" || bad "导出筛选异常: $(printf '%s' "$j" | head -c 240)"
+
+    j="$(call query_debug_log_events '{"device_id":"../../etc"}')"
+    must_fail_with "$j" "非法设备 ID" && ok "路径穿越设备 ID 被拒绝" || bad "路径穿越未拒绝"
+    j="$(call query_debug_log_events '{"date":"2026-13-99"}')"
+    must_fail_with "$j" "非法日期" && ok "伪造日期被拒绝" || bad "非法日期未拒绝"
+    j="$(call query_debug_log_events '{"levels":["on"]}')"
+    must_fail_with "$j" "非法日志级别" && ok "非法级别参数被拒绝" || bad "非法级别未拒绝"
+    j="$(call report_debug_logs '{"device":{"id":"dev_regression"},"events":[]}')"
+    must_fail_with "$j" "events 不能为空" && ok "空批次明确报错" || bad "空批次假成功"
+
+    j="$(call set_debug_log_access '{"enabled":false}')"
+    is_ok "$j" || bad "关闭日志访问失败: $j"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/logs/api/events")"
+    [ "$code" = "403" ] && ok "关闭后 HTTP 查询立即失效" || bad "关闭后 HTTP 查询仍开放: $code"
   fi
 fi
 

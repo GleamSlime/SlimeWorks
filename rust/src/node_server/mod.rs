@@ -1,3 +1,4 @@
+pub mod debug_logs;
 mod handlers;
 mod media_handler;
 mod path_guard;
@@ -129,7 +130,11 @@ fn is_authorized(
     path: &str,
 ) -> bool {
     let route = path.split('?').next().unwrap_or(path);
-    if route == "/health" || method.eq_ignore_ascii_case("OPTIONS") {
+    if route == "/health"
+        || route == "/logs"
+        || route == "/logs/"
+        || method.eq_ignore_ascii_case("OPTIONS")
+    {
         return true;
     }
     // 只有图片/视频这类由 <img>/播放器直接发起的 GET 才允许 query 鉴权：
@@ -528,7 +533,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
     // ── 授权校验 ─────────────────────────────────────────────────────────────
     // 刻意放在读 body 之前：未授权的请求连 body 都不必进内存，顺带堵掉
     // "用超大 Content-Length 打爆节点内存"这条最省事的打法。
-    if !is_authorized(&config, auth_header.as_deref(), &method, &path) {
+    let request_authorized = is_authorized(&config, auth_header.as_deref(), &method, &path);
+    if !request_authorized {
         let deny = types::NodeResponse::error("未授权：缺少或错误的 X-SW-Auth 请求头".to_string())
             .to_json();
         let _ = stream.write_all(
@@ -562,6 +568,40 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         let query = path.splitn(2, '?').nth(1).unwrap_or("").to_string();
         upload_handler::handle_file_upload(stream, &mut reader, &query, content_length);
         return;
+    }
+
+    if route == "/logs" || route == "/logs/" || route.starts_with("/logs/api/") {
+        if let Some(log_response) =
+            debug_logs::handle_http(&method, &path, &config, request_authorized)
+        {
+            let disposition = log_response
+                .download_name
+                .as_ref()
+                .map(|name| format!("Content-Disposition: attachment; filename=\"{name}\"\r\n"))
+                .unwrap_or_default();
+            let security = "X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:\r\nReferrer-Policy: no-referrer\r\n";
+            let status_text = match log_response.status {
+                200 => "OK",
+                400 => "Bad Request",
+                401 => "Unauthorized",
+                403 => "Forbidden",
+                405 => "Method Not Allowed",
+                _ => "Internal Server Error",
+            };
+            let header = format!(
+                "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{}{}{}Connection: close\r\n\r\n",
+                log_response.status,
+                status_text,
+                log_response.content_type,
+                log_response.body.len(),
+                cors_header,
+                security,
+                disposition,
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(&log_response.body);
+            return;
+        }
     }
 
     // 读 body
@@ -1350,6 +1390,7 @@ pub fn start_node_server(
     let listener = TcpListener::bind(format!("{}:{}", host, port))
         .map_err(|e| format!("绑定端口 {} 失败: {}", port, e))?;
 
+    debug_logs::initialize_http_access();
     let running = Arc::new(AtomicBool::new(true));
     let auth_code_hash = auth_code_hash(&auth_code);
     let config = Arc::new(NodeServerConfig {

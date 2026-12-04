@@ -19,6 +19,8 @@
 | `lib/pages/settings/components/game_settings_tab.dart` | 游戏设置 Tab（本机模式） |
 | `lib/pages/settings/components/music_player_settings_tab.dart` | 播放器设置 Tab（桌面端） |
 | `lib/pages/settings/components/sentry_settings_tab.dart` | Sentry 设置 Tab（桌面端本机模式） |
+| `lib/pages/settings/components/debug_log_settings_tab.dart` | 诊断日志开关、上报状态与节点日志访问开关 |
+| `lib/core/services/debug_log/` | 客户端操作采集、脱敏、有界队列和节点查询 |
 | `lib/pages/settings/components/mock_mode_tab.dart` | Mock 演示 Tab（debug 本机模式） |
 | `lib/pages/settings/components/settings_tab_placeholder.dart` | 占位 Tab（账户、通知） |
 | `lib/core/services/node/node_settings_service.dart` | 节点配置 Service（`GetxService`） |
@@ -39,6 +41,7 @@ SettingsPage（TabController，6 个 Tab）
 │   └── 阿里云   → AliyunSettingsTab
 └── 其他设置 → _OtherSettingsWrapper（嵌套 TabController）
     ├── 资源库     → _ResourcesSettingsTab → MediaSettingsTab
+    ├── 诊断日志   → DebugLogSettingsTab
     ├── Manga      → MangaSettingsTab（本机模式）
     ├── 游戏设置   → GameSettingsTab（本机模式）
     ├── 播放器设置 → MusicPlayerSettingsTab（桌面端）
@@ -47,6 +50,8 @@ SettingsPage（TabController，6 个 Tab）
 ```
 
 远程节点模式会隐藏 Manga / 游戏 / Sentry / Mock / 解压设置；移动端隐藏工具设置与播放器设置。
+
+诊断日志默认关闭。开启后记录导航、点击、输入、节点 action 和异常并批量上报当前节点；密码、授权码、Token、Cookie 等敏感值打码。PC 可在「日志中心 → 设备日志」筛选，或打开节点 `/logs` 网页。节点日志 HTTP 访问默认关闭，开启后仍需节点授权码；上报通道不受该开关影响。
 
 ---
 

@@ -53,6 +53,19 @@ class NodeSettingsService extends GetxService {
 
   final Loggers _logger = Loggers(name: 'NodeSettings');
 
+  /// debug 操作轨迹钩子，由 DebugLogService 注入。
+  static void Function({
+    required String action,
+    required Map<String, dynamic> params,
+    required int durationMs,
+    required bool success,
+    int attempts,
+    Object? error,
+    StackTrace? stackTrace,
+    bool silent,
+  })?
+  debugActionSink;
+
   final RxList<NodeEndpoint> remoteNodes = <NodeEndpoint>[].obs;
   final RxMap<String, bool> nodeConnectivity = <String, bool>{}.obs;
   final RxMap<String, String> nodeConnectivityError = <String, String>{}.obs;
@@ -2795,6 +2808,7 @@ class NodeSettingsService extends GetxService {
     final txBytes = _estimatePayloadBytes(requestPayload);
     // 【临时埋点】整次调用（含换地址重试、忙重试）的墙钟耗时
     final trace = TimingTrace('节点调用', scope: '${node.name} $action');
+    final actionStartedAt = DateTime.now();
     Object? lastError;
     StackTrace? lastStackTrace;
     int busyRetries = 0;
@@ -2826,6 +2840,16 @@ class NodeSettingsService extends GetxService {
           nodeConnectivityError[node.id] = '';
           await _persistResolvedNodeBaseUrl(node, _baseUrlFromNodeCallUrl(url));
           trace.end(note: 'bytes=$rxBytes');
+          try {
+            debugActionSink?.call(
+              action: action,
+              params: (requestPayload['params'] as Map?)?.cast<String, dynamic>() ?? const {},
+              durationMs: DateTime.now().difference(actionStartedAt).inMilliseconds,
+              success: true,
+              attempts: busyRetries + 1,
+              silent: silent,
+            );
+          } catch (_) {}
           return body;
         }
         throw Exception((body['error'] ?? '节点返回失败').toString());
@@ -2904,6 +2928,18 @@ class NodeSettingsService extends GetxService {
     }
 
     trace.end(note: '最终失败=${error.runtimeType}');
+    try {
+      debugActionSink?.call(
+        action: action,
+        params: (requestPayload['params'] as Map?)?.cast<String, dynamic>() ?? const {},
+        durationMs: DateTime.now().difference(actionStartedAt).inMilliseconds,
+        success: false,
+        attempts: busyRetries + 1,
+        error: error,
+        stackTrace: lastStackTrace,
+        silent: silent,
+      );
+    } catch (_) {}
     throw error;
   }
 

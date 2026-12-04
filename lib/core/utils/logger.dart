@@ -109,6 +109,9 @@ class Loggers {
   static final DeviceInfoPlugin _deviceInfo = DeviceInfoPlugin();
   static String? get _lokiUrl => dotenv.env['LOKI_URL'];
 
+  /// 远程 debug 日志桥接，由 DebugLogService 注册。
+  static void Function(String level, String message, Object? error, StackTrace? stackTrace)? debugSink;
+
   final String? name;
 
   const Loggers({this.name});
@@ -267,6 +270,9 @@ class Loggers {
     debugPrint(basicLogEntry);
     _appendLog(basicLogEntry);
     _enqueueForFile('[$name]', message);
+    try {
+      debugSink?.call('debug', '[$name] $message', error, stackTrace);
+    } catch (_) {}
 
     // 异步处理上报逻辑（不阻塞日志记录）
     if (reportToLoki) {
@@ -361,6 +367,9 @@ class Loggers {
     // 错误要立刻落盘：崩在这一刻就再也刷不出去了
     _enqueueForFile('[$name]', fullMessage);
     _flushLogs();
+    try {
+      debugSink?.call('error', '[$name] $message', error, stackTrace);
+    } catch (_) {}
 
     // 异步处理上报逻辑
     if (reportToLoki) {
