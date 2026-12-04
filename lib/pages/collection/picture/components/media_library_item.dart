@@ -1,5 +1,5 @@
 import 'package:slime_works/pages/collection/picture/components/smart_folder.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 
 sealed class MediaLibraryItem {
   String get id;

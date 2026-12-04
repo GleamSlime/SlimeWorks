@@ -88,3 +88,18 @@ scripts/*.py
 dist/
 SlimeWorks/**/*.bin
 scripts/PWD.md
+
+# flutter_patcher：私钥、baseline 与补丁只存本机受控目录或 Draft Release，
+# 公开仓库只提交 flutter_patcher.yaml 中的公钥。
+.flutter_patcher/
+**/.flutter_patcher/
+flutter_patcher_keys*.json
+flutter_patcher_keys*.base64
+**/flutter_patcher/keys/**/keys.json
+**/.flutter_patcher/**
+**/keys.json
+**/*.private-key.base64
+*.fptc
+!docs/ota/ios/*.fptc
+docs/ota/**/*.json
+!docs/ota/ios/*-release.json

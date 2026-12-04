@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
 
 const String kThumb = 'http://127.0.0.1:1/node/media?path=/a.jpg&width=240&mode=cover';

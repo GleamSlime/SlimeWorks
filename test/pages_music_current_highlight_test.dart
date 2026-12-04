@@ -8,7 +8,7 @@
 // 新判据按 id 比：currentItems[currentIndex]?.id == row.id。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/music_player/music_player_screen.dart';
-import 'package:slime_works/src/rust/api/music_player.dart' as music_api;
+import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 
 music_api.MusicItem song(String id) => music_api.MusicItem(
   id: id,

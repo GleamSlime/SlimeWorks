@@ -18,7 +18,7 @@ import 'package:slime_works/core/services/transcription_task_queue.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
-import 'package:slime_works/src/rust/api/music_player.dart' as music_api;
+import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 

@@ -13,7 +13,7 @@ import 'package:slime_works/pages/collection/library/components/library_book_car
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
 import 'helpers/page_golden.dart';

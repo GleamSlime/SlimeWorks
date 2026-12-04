@@ -31,8 +31,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import 'package:slime_works/src/rust/api/simple.dart' as simple_api;
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/api/simple.dart' as simple_api;
+import 'package:slime_rust/rust/frb_generated.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

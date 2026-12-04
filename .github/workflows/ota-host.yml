@@ -1,0 +1,258 @@
+name: ota-host
+
+# 构建带 flutter_patcher 运行时的 iOS 宿主。与桌面 Release 解耦，避免 OTA
+# 验证影响 macOS/Windows；baseline 只上传到私有的 Draft Release。
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "纯数字构建号（必须与宿主持久一致；留空使用 run_number）"
+        required: false
+      source_ref:
+        description: "构建的分支/tag/commit"
+        required: true
+        default: main
+      export_method:
+        description: "IPA 导出方式"
+        required: true
+        default: ad-hoc
+        type: choice
+        options: [ad-hoc, development, app-store]
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-host:
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      FLUTTER_VERSION: "3.50.0"
+      RUST_VERSION: "1.88.0"
+      FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
+      OTA_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          fetch-depth: 0
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: 安装 Rust iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios
+
+      - name: 缓存 Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-ios-ota-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-ios-
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          architecture: arm64
+
+      - name: 依赖、代码生成与构建信息
+        run: |
+          flutter pub get --enforce-lockfile
+          for attempt in 1 2; do
+            if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
+            code=$?
+            if [ "$code" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$code"; fi
+          done
+          dart run tool/stroke_icons/generate.dart
+          BUILD_TIME=$(TZ=Asia/Shanghai date +"%Y-%m-%d %H:%M UTC+8")
+          BUILD_NAME=$(grep '^version:' pubspec.yaml | head -1 | awk '{print $2}' | cut -d+ -f1)
+          # CFBundleVersion、patcher --version-code、baseline 必须是同一个 N。
+          sed -i '' -E "s/^version: .*/version: ${BUILD_NAME}+${OTA_VERSION_CODE}/" pubspec.yaml
+          cat > lib/core/build_info.dart <<EOF
+          class CiBuildInfo {
+            CiBuildInfo._();
+            static const String buildNumber = '${OTA_VERSION_CODE}';
+            static const String buildCode = '${OTA_VERSION_CODE}';
+            static const String buildTime = '${BUILD_TIME}';
+          }
+          EOF
+          cat > .env <<'ENVEOF'
+          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          ENVEOF
+          # 保存非密构建上下文（只有哈希），发布补丁时逐项比对。
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          context = {
+              'version_code': os.environ['OTA_VERSION_CODE'],
+              'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'flutter_version': os.environ['FLUTTER_VERSION'],
+              'target': 'lib/main.dart',
+              'defines_sha256': hashlib.sha256(pathlib.Path('.env').read_bytes()).hexdigest(),
+              'build_info_sha256': hashlib.sha256(pathlib.Path('lib/core/build_info.dart').read_bytes()).hexdigest(),
+          }
+          pathlib.Path('ota-build-context.json').write_text(json.dumps(context, indent=2))
+          PY
+
+      - name: 导入 Apple 签名资料
+        env:
+          IOS_CERTIFICATE_P12: ${{ secrets.IOS_CERTIFICATE_P12 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          test -n "$IOS_CERTIFICATE_P12"
+          test -n "$IOS_PROVISIONING_PROFILE"
+          CERT=$(printf '%s' "$IOS_CERTIFICATE_P12" | tr -d ' \t\r\n')
+          printf '%s' "$CERT" | base64 --decode > certificate.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security list-keychains -d user -s build.keychain login.keychain
+          if openssl pkcs12 -in certificate.p12 -info -noout -passin pass:"$IOS_CERTIFICATE_PASSWORD" 2>&1 | grep -q PBES2; then
+            openssl pkcs12 -in certificate.p12 -nodes -passin pass:"$IOS_CERTIFICATE_PASSWORD" -out cert.pem.tmp
+            openssl pkcs12 -export -out certificate.legacy.p12 -in cert.pem.tmp -passout pass:"$IOS_CERTIFICATE_PASSWORD" -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
+            mv certificate.legacy.p12 certificate.p12
+            rm -f cert.pem.tmp
+          fi
+          security import certificate.p12 -k build.keychain -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings build.keychain
+          IDENTITY=$(security find-identity -p codesigning -v build.keychain | sed -n 's/^[[:space:]]*[0-9]*)[[:space:]]*[A-Fa-f0-9]*[[:space:]]*"\(.*\)"$/\1/p' | head -1)
+          test -n "$IDENTITY"
+          echo "SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          PP_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$PP_DIR"
+          printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$PP_DIR/profile.mobileprovision"
+          security cms -D -i "$PP_DIR/profile.mobileprovision" > /tmp/profile.plist
+          PP_UUID=$(plutil -extract UUID raw -o - /tmp/profile.plist)
+          mv "$PP_DIR/profile.mobileprovision" "$PP_DIR/$PP_UUID.mobileprovision"
+          echo "PP_UUID=$PP_UUID" >> "$GITHUB_ENV"
+
+      - name: 安装 CocoaPods 与 libmpv
+        run: |
+          brew uninstall cocoapods 2>/dev/null || true
+          gem install cocoapods -n /usr/local/bin --no-document
+          cd ios
+          pod install --repo-update
+          PKG_DIR=$(ls -d "$HOME"/.pub-cache/hosted/pub.dev/media_kit_libs_ios_video-*/ios | tail -1)
+          VER=$(grep -oE 'MPV_XCFRAMEWORKS_VERSION=.*' "$PKG_DIR/Makefile" | cut -d= -f2 | tr -d '[:space:]')
+          SHA=$(grep -oE 'MPV_XCFRAMEWORKS_SHA256SUM=.*' "$PKG_DIR/Makefile" | cut -d= -f2 | tr -d '[:space:]')
+          URL="https://github.com/media-kit/libmpv-darwin-build/releases/download/${VER}/libmpv-xcframeworks_${VER}_ios-universal-video-default.tar.gz"
+          mkdir -p "$PKG_DIR/.cache/xcframeworks"
+          curl -fL --retry 5 --max-time 300 "$URL" -o /tmp/libmpv.tar.gz
+          echo "$SHA  /tmp/libmpv.tar.gz" | shasum -a 256 -c -
+          cp /tmp/libmpv.tar.gz "$PKG_DIR/.cache/xcframeworks/libmpv-xcframeworks-${VER}-ios-universal.tar.gz"
+          (cd "$PKG_DIR" && make) || true
+
+      - name: 配置 CI 手动签名
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          # 原工程 target 级 Automatic 会覆盖 xcconfig；只在 CI 检出中替换
+          # Runner Release 配置块，不把证书/签名改动提交回仓库。
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path('ios/Runner.xcodeproj/project.pbxproj')
+          text = path.read_text()
+          marker = '97C147071CF9000F007C117D /* Release */ = {'
+          start = text.index(marker)
+          end = text.index('\n\t\t};', start)
+          block = text[start:end]
+          replacements = {
+              'CODE_SIGN_IDENTITY = "Apple Development";': f'CODE_SIGN_IDENTITY = "{os.environ["SIGNING_IDENTITY"]}";',
+              'CODE_SIGN_STYLE = Automatic;': 'CODE_SIGN_STYLE = Manual;',
+              f'DEVELOPMENT_TEAM = {os.environ.get("ORIGINAL_TEAM", "768STVFH48")};': f'DEVELOPMENT_TEAM = {os.environ["IOS_TEAM_ID"]};',
+              'PROVISIONING_PROFILE_SPECIFIER = "";': f'PROVISIONING_PROFILE_SPECIFIER = "{os.environ["PP_UUID"]}";',
+          }
+          for old, new in replacements.items():
+              if old not in block and old.startswith('DEVELOPMENT_TEAM'):
+                  block = block.replace('DEVELOPMENT_TEAM = 768STVFH48;', f'DEVELOPMENT_TEAM = {os.environ["IOS_TEAM_ID"]};')
+              else:
+                  assert old in block, old
+                  block = block.replace(old, new)
+          block = block.replace('CODE_SIGN_ENTITLEMENTS = "";', '')
+          block = block.replace(
+              'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;',
+              'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/CIAdHoc.entitlements;',
+          )
+          text = text[:start] + block + text[end:]
+          path.write_text(text)
+          PY
+          cat > ios/Runner/CIAdHoc.entitlements <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict/></plist>
+          EOF
+
+      - name: 构建 OTA 宿主并归档 baseline
+        timeout-minutes: 90
+        env:
+          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+        run: |
+          security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_KEYCHAIN_PASSWORD" build.keychain
+          "$FLUTTER_ROOT/bin/flutter" --version
+          "$FLUTTER_ROOT/bin/dart" run flutter_patcher build ios \
+            --project . \
+            --version-code "$OTA_VERSION_CODE" \
+            --export-method "${{ inputs.export_method }}" \
+            --dart-define-from-file=.env \
+            --baseline-store "file://$PWD/.flutter_patcher/baselines" \
+            --flutter-sdk "$FLUTTER_ROOT" \
+            --out "$GITHUB_WORKSPACE/dist"
+
+      - name: 校验构建号并备份 baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA=$(find dist -name '*.ipa' -type f | head -1)
+          test -n "$IPA"
+          python3 - "$IPA" "$OTA_VERSION_CODE" <<'PY'
+          import plistlib, sys, zipfile
+          ipa, expected = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(ipa) as archive:
+              names = [n for n in archive.namelist() if n.startswith('Payload/') and n.endswith('.app/Info.plist')]
+              assert len(names) == 1, names
+              info = plistlib.loads(archive.read(names[0]))
+          actual = str(info['CFBundleVersion'])
+          assert actual == expected, (actual, expected)
+          print(f'✅ IPA CFBundleVersion={actual}')
+          PY
+          cp ota-build-context.json dist/build-context.json
+          cp lib/core/build_info.dart dist/host-build_info.dart
+          python3 scripts/ota/baseline_store.py verify-draft --repo "$GITHUB_REPOSITORY"
+          python3 scripts/ota/baseline_store.py upload \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "$OTA_VERSION_CODE" \
+            --baseline-dir "$PWD/.flutter_patcher/baselines" | tee dist/baseline-receipt.json
+          {
+            echo "### iOS OTA host"
+            echo "- versionCode: \`$OTA_VERSION_CODE\`"
+            echo "- source: \`${{ inputs.source_ref }}\`"
+            echo "- commit: \`$(git rev-parse HEAD)\`"
+            echo "- baseline: private Draft Release \`ota-baselines-private\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ota-host-${{ env.OTA_VERSION_CODE }}
+          path: |
+            dist/*.ipa
+            dist/baseline-receipt.json
+            dist/build-context.json
+            dist/host-build_info.dart
+          retention-days: 14
+
+      - name: 清理 Keychain
+        if: always()
+        run: security delete-keychain build.keychain 2>/dev/null || true

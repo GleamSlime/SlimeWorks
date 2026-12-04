@@ -1,3 +1,5 @@
 rust_input: crate::api
 rust_root: rust/
-dart_output: lib/src/rust
+# 生成到独立 slime_rust 包，避免 OTA 业务补丁携带 dart:ffi。
+dart_root: packages/slime_rust
+dart_output: packages/slime_rust/lib/rust

@@ -18,7 +18,7 @@ import 'package:slime_works/pages/collection/picture/components/media_folder_car
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
 import 'package:slime_works/pages/collection/picture/components/smart_folder.dart';
 import 'package:slime_works/pages/collection/picture/components/smart_folder_card.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 
 import 'helpers/page_golden.dart';
 

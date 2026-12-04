@@ -15,8 +15,9 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/mock/data/ledger_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/ledger.dart' as rust_api;
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/api/ledger.dart' as rust_api;
+import 'package:slime_rust/rust/frb_generated.dart';
+import 'package:slime_rust/rust/rust_runtime.dart';
 
 const Loggers _logger = Loggers(name: '流水账');
 
@@ -152,7 +153,7 @@ class LedgerService extends GetxService {
       ready.value = true;
       return;
     }
-    if (!RustLib.instance.initialized) await RustLib.init();
+    if (!RustRuntime.isInitialized) await RustLib.init();
     if (rust_api.ledgerIsReady()) {
       ready.value = true;
       return;

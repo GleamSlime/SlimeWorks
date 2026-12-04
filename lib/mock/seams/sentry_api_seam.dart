@@ -1,6 +1,6 @@
 import 'package:slime_works/mock/data/sentry_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/sentry_log.dart' as rust;
+import 'package:slime_rust/rust/api/sentry_log.dart' as rust;
 
 MockSentryData get _m => MockSentryData.instance;
 

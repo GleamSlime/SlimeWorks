@@ -9,7 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_works/mock/seams/lan_api_seam.dart' as rust_api;
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
+import 'package:slime_rust/rust/rust_runtime.dart';
 const Loggers _logger = Loggers(name: '局域网互传');
 
 /// 设备信息模型
@@ -295,7 +296,7 @@ class LanTransferService {
 
   Future<void> _ensureRustReady() async {
     // Already initialized by main.dart (or a prior call); skip to avoid "init twice" error.
-    if (RustLib.instance.initialized) return;
+    if (RustRuntime.isInitialized) return;
 
     final existing = _rustInitFuture;
     if (existing != null) {

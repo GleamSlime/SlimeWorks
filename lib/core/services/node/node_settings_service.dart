@@ -17,9 +17,9 @@ import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
-import 'package:slime_works/src/rust/api/http_bridge.dart' as http_bridge_api;
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
-import 'package:slime_works/src/rust/api/novel_reader.dart' as rust_api;
+import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/novel_reader.dart' as rust_api;
 
 import 'node_models.dart';
 

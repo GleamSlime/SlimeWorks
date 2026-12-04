@@ -8,7 +8,7 @@ import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/services/transcription_task_queue.dart';
-import 'package:slime_works/src/rust/api/asr.dart' as asr_api;
+import 'package:slime_rust/rust/api/asr.dart' as asr_api;
 
 /// 右键「识别字幕」的统一入口：校验文件 → 入队 → 识别结束后提示产出路径
 ///
