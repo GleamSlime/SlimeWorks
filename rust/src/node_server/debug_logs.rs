@@ -150,7 +150,7 @@ fn secret_patterns() -> &'static [regex::Regex] {
             )
             .unwrap(),
             regex::Regex::new(
-                r#"(?i)((?:\\+["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential|authorization)\\+["']?\s*[:：]\s*\\?["']?)([^,"'\\}]+)"#,
+                r#"(?i)((?:\\+["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential|authorization)\\+["']?\s*[:：]\s*\\?["']?))([^,"'\\}]+)"#,
             )
             .unwrap(),
         ]
@@ -474,9 +474,10 @@ fn append_at(
     if events.len() > MAX_BATCH_EVENTS {
         return Err(format!("单批最多 {MAX_BATCH_EVENTS} 条日志"));
     }
+    // 即使此前持锁线程因意外 panic，也不让后续日志永久无法写入。
     let _write_guard = WRITE_LOCK
         .lock()
-        .map_err(|_| "设备日志写入锁不可用".to_string())?;
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     fs::create_dir_all(root).map_err(|e| format!("创建设备日志根目录失败: {e}"))?;
     let id = device["id"].as_str().unwrap_or_default();
     let dir = device_dir(root, id)?;
