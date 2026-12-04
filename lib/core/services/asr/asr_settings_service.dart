@@ -10,7 +10,7 @@ import 'package:slime_works/core/services/asr/asr_service.dart';
 import 'package:slime_works/core/services/asr/subtitle_translate_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
-import 'package:slime_works/src/rust/api/asr.dart' as asr_api;
+import 'package:slime_rust/rust/api/asr.dart' as asr_api;
 
 const Loggers _logger = Loggers(name: '语音识别设置');
 

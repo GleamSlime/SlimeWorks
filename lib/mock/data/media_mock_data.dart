@@ -1,5 +1,5 @@
 import 'package:slime_works/mock/mock_assets.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart';
+import 'package:slime_rust/rust/api/media_collection.dart';
 
 /// 媒体库演示数据：多层文件夹 + 图片/视频/音频混合 + 收藏与智能文件夹。
 class MockMediaData {

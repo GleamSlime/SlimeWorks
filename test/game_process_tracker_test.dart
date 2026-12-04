@@ -11,7 +11,7 @@ import 'package:slime_works/core/services/game_launcher_track_state.dart';
 import 'package:slime_works/core/services/game_library_service.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 // ── 纯状态机测试 ─────────────────────────────────────────────────────────────
 

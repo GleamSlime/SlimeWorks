@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'dart:convert';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/src/rust/api/http_bridge.dart';
+import 'package:slime_rust/rust/api/http_bridge.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';

@@ -10,6 +10,10 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
+import 'package:slime_works/core/services/ota_update_service.dart';
+import 'package:slime_works/core/services/update_check_coordinator.dart';
+import 'package:slime_works/core/widgets/ota_update_dialog.dart';
+import 'package:slime_works/pages/about/widgets/ota_patch_section.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/gen/assets.gen.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -24,6 +28,7 @@ class AboutPage extends StatelessWidget {
   static const String _copyright = '© 2026 gleamslime.com';
 
   AppUpdateService get _service => getIt<AppUpdateService>();
+  OtaUpdateService get _otaService => getIt<OtaUpdateService>();
 
   // 全平台支持检查更新并弹窗；macOS 额外支持全自动安装重启
   bool get _supportsAutoUpdate => AppUpdateService.supportsUpdateCheck;
@@ -53,6 +58,7 @@ class AboutPage extends StatelessWidget {
                     _buildVersionInfo(context),
                     SizedBox(height: AppTheme.metrics.kSpace24),
                     _buildUpdateSection(context),
+                    if (Platform.isIOS) OtaPatchSection(service: _otaService),
                     SizedBox(height: AppTheme.metrics.kSpace32),
                     _buildCopyright(context),
                   ],
@@ -337,6 +343,25 @@ class AboutPage extends StatelessWidget {
                   onPressed: checking
                       ? null
                       : () async {
+                          if (Platform.isIOS) {
+                            final coordinator = UpdateCheckCoordinator(
+                              isIOS: true,
+                              performFullCheck: () => _service.checkForUpdateResult(silent: false),
+                              ota: _otaService,
+                            );
+                            final result = await coordinator.checkManual();
+                            if (!context.mounted) return;
+                            if (result == StartupCheckResult.otaUpdateAvailable) {
+                              await showOtaUpdateDialog(context, _otaService);
+                            } else if (result == StartupCheckResult.noUpdate) {
+                              if (_otaService.state.value == OtaPatchState.error) {
+                                EasyLoading.showInfo('补丁检查失败，请稍后重试');
+                              } else {
+                                EasyLoading.showInfo('当前已是最新版本');
+                              }
+                            }
+                            return;
+                          }
                           await _service.checkForUpdates(silent: false);
                           if (!_service.lastCheckHadUpdate) {
                             EasyLoading.showInfo('当前已是最新版本');

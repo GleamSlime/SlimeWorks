@@ -33,7 +33,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';

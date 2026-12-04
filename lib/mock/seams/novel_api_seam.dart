@@ -8,7 +8,7 @@ import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart'
+import 'package:slime_rust/rust/api/novel_reader.dart'
     show
         KeywordApplyBatchResult,
         KeywordRuleInput,
@@ -22,9 +22,9 @@ import 'package:slime_works/src/rust/api/novel_reader.dart'
         ScanBatchResult,
         SearchBatchResult,
         SearchMatch;
-import 'package:slime_works/src/rust/api/novel_reader.dart' as rust;
+import 'package:slime_rust/rust/api/novel_reader.dart' as rust;
 
-export 'package:slime_works/src/rust/api/novel_reader.dart'
+export 'package:slime_rust/rust/api/novel_reader.dart'
     show
         KeywordApplyBatchResult,
         KeywordRuleInput,

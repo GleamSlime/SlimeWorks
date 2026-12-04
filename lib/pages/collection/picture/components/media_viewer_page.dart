@@ -26,7 +26,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/pages/collection/picture/components/cover_decode_cache.dart';
 import 'package:slime_works/pages/music_player/components/waveform_seek_bar.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 
 part 'media_viewer_glass.dart';

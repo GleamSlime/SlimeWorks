@@ -31,7 +31,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';

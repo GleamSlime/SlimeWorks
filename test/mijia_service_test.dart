@@ -17,7 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 import 'helpers/fake_node_server.dart';
 

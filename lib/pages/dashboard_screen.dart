@@ -15,7 +15,7 @@ import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
-import 'package:slime_works/src/rust/api/system_metrics.dart' as rust_sys;
+import 'package:slime_rust/rust/api/system_metrics.dart' as rust_sys;
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/widgets/app_card.dart';

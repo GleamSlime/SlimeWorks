@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:get/get.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 
 class _DeferredNovelApi implements RustLibApi {

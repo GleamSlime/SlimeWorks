@@ -1,6 +1,6 @@
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/mock/mock_assets.dart';
-import 'package:slime_works/src/rust/api/novel_reader.dart';
+import 'package:slime_rust/rust/api/novel_reader.dart';
 
 /// 小说书架演示数据：多层文件夹、章节正文、收藏与标签。
 class MockNovelData {

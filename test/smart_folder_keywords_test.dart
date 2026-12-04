@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/collection/picture/components/smart_folder.dart';
-import 'package:slime_works/src/rust/api/media_collection.dart' show MediaCollection;
+import 'package:slime_rust/rust/api/media_collection.dart' show MediaCollection;
 
 /// 说明：
 /// MediaCollection 是 FRB 生成的纯数据类（const 构造函数，不触碰 RustLib），

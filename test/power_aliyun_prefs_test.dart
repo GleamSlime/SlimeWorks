@@ -10,7 +10,7 @@ import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
-import 'package:slime_works/src/rust/frb_generated.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 import 'helpers/fake_node_server.dart';
 

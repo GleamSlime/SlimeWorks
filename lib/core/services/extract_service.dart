@@ -5,7 +5,7 @@ import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
-import 'package:slime_works/src/rust/api/extract.dart' as rust_api;
+import 'package:slime_rust/rust/api/extract.dart' as rust_api;
 const Loggers _logger = Loggers(name: '解压服务');
 
 enum ExtractOutputMode { sameDirectory, flatToOutput, byArchiveName, preserveStructure }

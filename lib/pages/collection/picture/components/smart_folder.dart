@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:slime_works/src/rust/api/media_collection.dart' as media_api;
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 
 /// 正则匹配的目标字段。
 enum SmartFolderRegexTarget {

@@ -9,8 +9,8 @@ import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
-import 'package:slime_works/src/rust/api/asr.dart' as asr_api;
-import 'package:slime_works/src/rust/api/whisper.dart' as whisper_api;
+import 'package:slime_rust/rust/api/asr.dart' as asr_api;
+import 'package:slime_rust/rust/api/whisper.dart' as whisper_api;
 
 const Loggers _logger = Loggers(name: '识别队列');
 

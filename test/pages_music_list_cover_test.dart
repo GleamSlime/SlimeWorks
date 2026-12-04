@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/music_player/components/music_list_item.dart';
-import 'package:slime_works/src/rust/api/music_player.dart' as music_api;
+import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 
 music_api.MusicItem item({
   String id = 'm1',

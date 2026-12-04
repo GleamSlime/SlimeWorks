@@ -167,6 +167,45 @@ void main() {
       );
     });
 
+    test('区分独立 OTA 宿主与主 Release iOS 构建信息', () {
+      expect(
+        AppUpdateService.isIndependentOtaHost(
+          buildNumber: '31',
+          buildCode: '31',
+        ),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isIndependentOtaHost(
+          buildNumber: '20261205.ae4a4a2',
+          buildCode: '31',
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isIndependentOtaHost(buildNumber: '', buildCode: ''),
+        isFalse,
+      );
+    });
+
+    test('OTA 宿主不受桌面 DMG 构建号影响，只按营销版本判断整包', () {
+      expect(
+        AppUpdateService.isIosFullUpdateAvailable(
+          remoteVersion: '1.0.0',
+          localVersion: '1.0.0',
+        ),
+        isFalse,
+        reason: '桌面 run_number 更大也不能触发 iOS 整包拦截',
+      );
+      expect(
+        AppUpdateService.isIosFullUpdateAvailable(
+          remoteVersion: '1.1.0',
+          localVersion: '1.0.0',
+        ),
+        isTrue,
+      );
+    });
+
     test('缺 tag：解析失败返回 null', () {
       expect(AppUpdateService.parseRelease(<String, dynamic>{}), isNull);
     });

@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:slime_works/src/rust/api/capture.dart';
-import 'package:slime_works/src/rust/api/ffmpeg.dart';
+import 'package:slime_rust/rust/api/capture.dart';
+import 'package:slime_rust/rust/api/ffmpeg.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_works/pages/backup/capture_screen/models/recording_task.dart';
