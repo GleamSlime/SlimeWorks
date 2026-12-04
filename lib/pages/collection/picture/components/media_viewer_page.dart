@@ -930,15 +930,15 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
                           ),
                         ),
                         // 更多位于 title 右侧；图片没有截图项，但仍可删除文件。
-                        if (!_currentIsVideo || _videoController.canCaptureCover)
-                          _VideoMoreMenu(
-                            busy: _capturingCover || _deletingItem,
-                            onCaptureCover: _currentIsVideo
-                                ? _captureCurrentCoverFromTopBar
-                                : null,
-                            onDelete: _deleteCurrentItemFile,
-                            deleteLabel: _currentItemIsRemote ? '删除远程本地文件' : '删除文件',
-                          ),
+                        // 始终保留入口，避免首帧控制器尚未绑定时图标闪没。
+                        _VideoMoreMenu(
+                          busy: _capturingCover || _deletingItem,
+                          onCaptureCover: _currentIsVideo
+                              ? _captureCurrentCoverFromTopBar
+                              : null,
+                          onDelete: _deleteCurrentItemFile,
+                          deleteLabel: _currentItemIsRemote ? '删除远程本地文件' : '删除文件',
+                        ),
                       ],
                     ),
                   ),
