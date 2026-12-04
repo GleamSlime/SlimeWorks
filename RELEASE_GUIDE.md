@@ -136,8 +136,10 @@ SUPublicEDKey: yAXFDhgJ/LYFRcYsW/UT/gLJ4hm4IE2wT6aiJW71kNg=
   - **Windows / Android**：跳转 GitHub Release 页面；
   - **iOS**：跳转蒲公英页面 `https://www.pgyer.com/SlimeWork`；
 - macOS/Windows 使用 CI 数字构建号（`github.run_number`）：客户端读
-  `CiBuildInfo.buildCode`，远端从 DMG/Windows 资产名解出；iOS 只比较营销
-  版本，不套用桌面 run_number，避免桌面频繁发版挡住 OTA 检查；
+  `CiBuildInfo.buildCode`，远端从 DMG/Windows 资产名解出；独立 OTA 宿主
+ （`buildNumber == buildCode == N`）的 iOS 只比较营销版本，不套用桌面
+  run_number，避免桌面频繁发版挡住 OTA 检查；主 Release 的 buildNumber
+  是日期+commit、buildCode 是 N，仍按数字构建号比较；
 - appcast.xml 仍由 CI 维护：Sparkle/WinSparkle 的自动检查已停用（Info.plist
   未配 `SUFeedURL`、代码不再调 `setFeedURL`），保留它仅为兼容旧版本客户端。
 

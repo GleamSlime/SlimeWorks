@@ -432,10 +432,14 @@ class AppUpdateService {
       return false;
     }
     final currentBuild = AppInfoService.buildCode;
-    // iOS 的 OTA 宿主构建号与 CI run_number 不是同一序列，不能用数字大小
-    // 判断整包新旧。iOS 只比较营销版本；同版本的 CI 重建不提示整包，
-    // 这样也不会因桌面 run_number 更大而长期挡住 OTA。
-    if (platform == UpdatePlatform.ios) {
+    // 独立 OTA 宿主的构建号与桌面 run_number 不是同一序列，不能用桌面
+    // 数字大小判断整包新旧。此类宿主只比较营销版本；主 Release 的 iOS
+    // 包仍走下面的数字构建号比较。
+    if (platform == UpdatePlatform.ios &&
+        isIndependentOtaHost(
+          buildNumber: CiBuildInfo.buildNumber,
+          buildCode: CiBuildInfo.buildCode,
+        )) {
       final newer = isIosFullUpdateAvailable(
         remoteVersion: info.version,
         localVersion: AppInfoService.version,
@@ -469,7 +473,17 @@ class AppUpdateService {
     return _versionGreaterThan(info.version, AppInfoService.version);
   }
 
-  /// iOS 整包只按营销版本判断。
+  /// ota-host.yml 会把 buildNumber/buildCode 同时写成固定 N；
+  /// 主 Release 的 buildNumber 是“日期.commit”，不会与 run_number 相等。
+  @visibleForTesting
+  static bool isIndependentOtaHost({
+    required String buildNumber,
+    required String buildCode,
+  }) {
+    return buildCode.isNotEmpty && buildNumber == buildCode;
+  }
+
+  /// 独立 OTA 宿主的整包只按营销版本判断。
   ///
   /// 不能使用桌面 DMG 的 run_number：OTA 宿主可能长期固定构建号，桌面
   /// 发版编号更大并不代表存在新的 iOS 整包。
