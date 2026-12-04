@@ -25,6 +25,12 @@ class _VideoPreview extends StatefulWidget {
     this.onReady,
     this.onCaptureCover,
     this.onFullscreenChanged,
+    this.controller,
+    this.onPrev,
+    this.onNext,
+    this.canPrev = false,
+    this.canNext = false,
+    this.controlsHidden = false,
   });
 
   final String? source;
@@ -53,8 +59,34 @@ class _VideoPreview extends StatefulWidget {
   /// 移动端沉浸全屏切换：父级据此隐藏自己的返回栏，避免两层 chrome 打架
   final ValueChanged<bool>? onFullscreenChanged;
 
+  /// 查看器顶栏持有的当前视频控制器；仅当前页传入，翻页/复用时自动重绑。
+  final MediaViewerVideoController? controller;
+
+  /// 系统锁屏/耳机命令：上一个、下一个。
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
+  final bool canPrev;
+  final bool canNext;
+
+  /// 查看器顶栏/控件是否已自动隐藏（沉浸式）。
+  final bool controlsHidden;
+
   @override
   State<_VideoPreview> createState() => _VideoPreviewState();
+}
+
+/// 查看器顶栏可调用的当前视频能力。
+///
+/// 由当前视频页在 initState/didUpdateWidget 时绑定，dispose 时解绑；
+/// 父级不依赖私有 State 类型，也不会被旧页面的迟到注销误清空。
+class MediaViewerVideoController {
+  Future<void> Function()? _captureCover;
+
+  bool get canCaptureCover => _captureCover != null;
+
+  Future<void> captureCover() async {
+    await _captureCover?.call();
+  }
 }
 
 class _VideoPreviewState extends State<_VideoPreview> {
@@ -196,11 +228,15 @@ class _VideoPreviewState extends State<_VideoPreview> {
   // 音量面板是否展开
   bool _showVolumePanel = false;
 
-  /// 只听模式：隐藏画面只保留声音（远端视频无法只传音轨，这里先做到不显示画面）
+  /// 只听模式：隐藏画面只保留声音。初始值/切换都走媒体偏好，
+  /// 使切到下一个视频、退出重进后仍保持只听。
   bool _audioOnly = false;
 
   /// 移动端沉浸全屏：复用同一套控件与手势，不再走 media_kit 的另一条全屏 route
   bool _mobileFullscreen = false;
+
+  /// 父级查看器进入沉浸（顶栏自动隐藏）时，波形等自定义 chrome 同步隐藏。
+  bool _controlsHidden = false;
 
   /// 截取封面中：避免连点重复跑 ffmpeg
   bool _capturingCover = false;
@@ -218,6 +254,13 @@ class _VideoPreviewState extends State<_VideoPreview> {
 
   /// 续播：周期性记录进度的定时器
   Timer? _resumeTimer;
+
+  /// 锁屏进度周期性同步定时器（系统控件不会自己读 mpv）。
+  Timer? _nowPlayingTimer;
+
+  /// 封面只需读取/下载一次；定时刷新播放进度时不能重复拉整张图。
+  Uint8List? _nowPlayingArtBytes;
+  bool _nowPlayingArtLoaded = false;
 
   /// 桌面端全屏（窗口最大化 + 沉浸模式）是否处于本预览页开启的状态。
   ///
@@ -304,8 +347,12 @@ class _VideoPreviewState extends State<_VideoPreview> {
   @override
   void initState() {
     super.initState();
-    // 振幅进度条开关：跨会话沿用持久化偏好
-    _waveMode = getIt<MediaPrefsService>().videoWaveformSeek.value;
+    // 振幅进度条/只听开关：跨会话沿用持久化偏好
+    final prefs = getIt<MediaPrefsService>();
+    _waveMode = prefs.videoWaveformSeek.value;
+    _audioOnly = prefs.videoAudioOnly.value && !widget.isAudio;
+    _controlsHidden = widget.controlsHidden;
+    widget.controller?._captureCover = _captureCover;
     if (widget.isActive) {
       _claimPipChannel();
       _initPlayer();
@@ -342,7 +389,44 @@ class _VideoPreviewState extends State<_VideoPreview> {
         } else {
           await player.pause();
         }
+        unawaited(_updateNowPlaying());
       }
+      return null;
+    }
+    if (call.method == 'mediaCommand') {
+      final args = call.arguments is Map ? call.arguments as Map : const {};
+      final command = args['command'] as String? ?? '';
+      final player = _player;
+      switch (command) {
+        case 'play':
+          await player?.play();
+          break;
+        case 'pause':
+          await player?.pause();
+          break;
+        case 'toggle':
+          if (player != null) {
+            if (player.state.playing) {
+              await player.pause();
+            } else {
+              await player.play();
+            }
+          }
+          break;
+        case 'next':
+          widget.onNext?.call();
+          break;
+        case 'previous':
+          widget.onPrev?.call();
+          break;
+        case 'seek':
+          final ms = (args['position_ms'] as num?)?.toInt();
+          if (player != null && ms != null) {
+            await player.seek(Duration(milliseconds: ms));
+          }
+          break;
+      }
+      unawaited(_updateNowPlaying());
       return null;
     }
     if (call.method == 'pipFailed') {
@@ -420,12 +504,23 @@ class _VideoPreviewState extends State<_VideoPreview> {
         widget.onReady?.call();
       });
     }
+    _nowPlayingTimer?.cancel();
+    _nowPlayingTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) unawaited(_updateNowPlaying());
+    });
     _updateNowPlaying();
   }
 
   @override
   void didUpdateWidget(_VideoPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      if (oldWidget.controller?._captureCover == _captureCover) {
+        oldWidget.controller?._captureCover = null;
+      }
+      widget.controller?._captureCover = _captureCover;
+    }
+    _controlsHidden = widget.controlsHidden;
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
       _claimPipChannel();
@@ -492,6 +587,9 @@ class _VideoPreviewState extends State<_VideoPreview> {
 
   @override
   void dispose() {
+    if (widget.controller?._captureCover == _captureCover) {
+      widget.controller?._captureCover = null;
+    }
     // 原生 PiP 与本组件生命周期绑定：页面销毁时一并停掉
     if (_pipActive) {
       _pipActive = false;
@@ -513,6 +611,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
     _durSub?.cancel();
     _resumeSub?.cancel();
     _resumeTimer?.cancel();
+    _nowPlayingTimer?.cancel();
     // 销毁前把最后进度落盘（切视频/返回列表都会走这里）
     _flushResumePosition();
     _posMs.dispose();
@@ -535,21 +634,30 @@ class _VideoPreviewState extends State<_VideoPreview> {
   Future<void> _updateNowPlaying() async {
     if (!Platform.isAndroid && !Platform.isIOS) return;
     try {
-      Uint8List? artBytes;
-      final cover = widget.coverSource;
-      if (cover != null && cover.isNotEmpty) {
-        if (cover.startsWith('http')) {
-          final resp = await http.get(Uri.parse(cover)).timeout(const Duration(seconds: 10));
-          if (resp.statusCode == 200) artBytes = resp.bodyBytes;
-        } else {
-          final f = File(cover);
-          if (f.existsSync()) artBytes = await f.readAsBytes();
+      if (!_nowPlayingArtLoaded) {
+        _nowPlayingArtLoaded = true;
+        final cover = widget.coverSource;
+        if (cover != null && cover.isNotEmpty) {
+          if (cover.startsWith('http')) {
+            final resp = await http.get(Uri.parse(cover)).timeout(const Duration(seconds: 10));
+            if (resp.statusCode == 200) _nowPlayingArtBytes = resp.bodyBytes;
+          } else {
+            final f = File(cover);
+            if (f.existsSync()) _nowPlayingArtBytes = await f.readAsBytes();
+          }
         }
       }
+      final artBytes = _nowPlayingArtBytes;
+      final player = _player;
       await _mediaChannel.invokeMethod<void>('setNowPlaying', {
         'title': widget.title ?? '',
         'artist': '',
         'artwork': artBytes,
+        'duration_ms': player?.state.duration.inMilliseconds ?? 0,
+        'position_ms': player?.state.position.inMilliseconds ?? 0,
+        'playing': player?.state.playing ?? false,
+        'can_next': widget.canNext,
+        'can_previous': widget.canPrev,
       });
     } catch (_) {
       // 非致命：系统控件显示默认信息即可
@@ -634,7 +742,11 @@ class _VideoPreviewState extends State<_VideoPreview> {
     }
   }
 
-  void _toggleAudioOnly() => setState(() => _audioOnly = !_audioOnly);
+  void _toggleAudioOnly() {
+    final next = !_audioOnly;
+    setState(() => _audioOnly = next);
+    unawaited(getIt<MediaPrefsService>().setVideoAudioOnly(next));
+  }
 
   /// 移动端全屏：不再压 media_kit 的独立全屏 route，原地展开同一套控件与手势
   Future<void> _toggleMobileFullscreen() async {
@@ -844,6 +956,26 @@ class _VideoPreviewState extends State<_VideoPreview> {
     // 桌面端（MaterialDesktopVideoControls）底栏：AdaptiveVideoControls 在
     // macOS/Windows 走 desktop 分支且只认 MaterialDesktopVideoControlsTheme，
     // 之前只包了移动端那套主题，桌面端整条自定义栏（含振幅开关）都被默认栏顶掉了。
+    // 首帧就绪前不要让 media_kit 先闪出中央「播放」图标：它的 buffering
+    // 初值可能为 false，首个 buffering=true 事件到达前就会渲染播放按钮。
+    // 用本页自己的 _playerReady 把门，未就绪时中央主按钮栏留空，
+    // 由 bufferingIndicatorBuilder 统一显示 loading + 速率。
+    final primaryButtons = _playerReady
+        ? const [
+            Spacer(flex: 2),
+            media_controls.MaterialSkipPreviousButton(),
+            Spacer(),
+            media_controls.MaterialPlayOrPauseButton(iconSize: 56.0),
+            Spacer(),
+            media_controls.MaterialSkipNextButton(),
+            Spacer(flex: 2),
+          ]
+        : const <Widget>[SizedBox.shrink()];
+    final desktopPrimaryButtons = _playerReady
+        ? const [
+            media_controls.MaterialDesktopPlayOrPauseButton(iconSize: 48.0),
+          ]
+        : const <Widget>[SizedBox.shrink()];
     final desktopBottomBar = [
       const media_controls.MaterialDesktopPlayOrPauseButton(),
       const media_controls.MaterialDesktopPositionIndicator(),
@@ -858,6 +990,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
       normal: media_controls.MaterialDesktopVideoControlsThemeData(
         topButtonBar: const [],
         topButtonBarMargin: EdgeInsets.zero,
+        primaryButtonBar: desktopPrimaryButtons,
         // 振幅模式下关掉原生横条，由我们叠在正上方的波形条接管点击/拖动
         displaySeekBar: !waveCover,
         seekBarMargin: seekBarMargin,
@@ -878,6 +1011,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
         normal: media_controls.MaterialVideoControlsThemeData(
           topButtonBar: const [],
           topButtonBarMargin: EdgeInsets.zero,
+          primaryButtonBar: primaryButtons,
           // 振幅模式下关掉原生横条，由我们叠在正上方的波形条接管点击/拖动
           displaySeekBar: !waveCover,
           seekBarMargin: seekBarMargin,
@@ -895,7 +1029,9 @@ class _VideoPreviewState extends State<_VideoPreview> {
           bufferingIndicatorBuilder: (_) => _VideoLoadingSpeed(player: player),
         ),
         fullscreen: const media_controls.MaterialVideoControlsThemeData(),
-        child: Video(controller: controller, fit: _videoFit),
+        child: _audioOnly
+            ? const SizedBox.expand()
+            : Video(controller: controller, fit: _videoFit),
       ),
     );
 
@@ -1000,7 +1136,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
               ),
             ),
           ),
-        if (!widget.isAudio)
+        if (!widget.isAudio && !_audioOnly)
           Positioned.fill(
             child: IgnorePointer(
               child: AnimatedOpacity(
@@ -1061,6 +1197,37 @@ class _VideoPreviewState extends State<_VideoPreview> {
             ),
           ),
         ] else ...[
+          // 只听模式：纯黑底层铺满整个预览区，且必须位于视频与控件之下，
+          // 这样中央播放/暂停、底部按钮和进度条都照旧可见、可点；
+          // 若盖在控件之上，即使 IgnorePointer 也会把按钮视觉遮黑。
+          if (_audioOnly)
+            const Positioned.fill(child: ColoredBox(color: Colors.black)),
+          if (_audioOnly)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.headphones_rounded,
+                        color: s.onMediaTertiary,
+                        size: scaleW(56),
+                      ),
+                      SizedBox(height: AppTheme.metrics.kSpace12),
+                      Text(
+                        '只听模式',
+                        style: AppTextStyles.role(
+                          context,
+                          color: s.onMediaTertiary,
+                          fontSize: AppTheme.metrics.fontSize13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           // key 跟着波形模式走：media_kit 的控件主题不重建就不会切换
           // displaySeekBar，关掉波形后会出现「波形没了、原生条也没了」的空档
           IgnorePointer(
@@ -1070,40 +1237,6 @@ class _VideoPreviewState extends State<_VideoPreview> {
               child: videoWidget,
             ),
           ),
-          // 只听模式：盖住画面但放行点击，底部控制栏仍可用
-          if (_audioOnly)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: bottomInset + 12 + buttonBarH + 24,
-              child: IgnorePointer(
-                child: ColoredBox(
-                  color: s.mediaStage,
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.headphones_rounded,
-                          color: s.onMediaTertiary,
-                          size: scaleW(56),
-                        ),
-                        SizedBox(height: AppTheme.metrics.kSpace12),
-                        Text(
-                          '只听模式',
-                          style: AppTextStyles.role(
-                            context,
-                            color: s.onMediaTertiary,
-                            fontSize: AppTheme.metrics.fontSize13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
           // ── 右上角常驻下载速率角标 ────────────────────────────────────
           // 远程节点视频的加载速度要能一直看到（不只在缓冲圈出现时），
           // 因此独立于控制栏常驻。移动端顶部已有「返回 + 标题」玻璃条，
@@ -1120,7 +1253,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
           // 常驻叠在原生横条腾出的位置（同一 margin），不随控制栏隐藏：
           // 高声段顶天、安静段矮，一眼看出片源哪里响，点/拖即跳。
           // 波形条内部走 ValueNotifier 局部重建，高频 position 不惊动整页。
-          if (waveCover)
+          if (waveCover && !_controlsHidden)
             Positioned(
               left: AppTheme.metrics.kSpace12,
               right: AppTheme.metrics.kSpace12,
@@ -1202,21 +1335,11 @@ class _VideoPreviewState extends State<_VideoPreview> {
                 ),
               ),
             ),
-          // ── 右上角更多菜单：截取当前画面作为封面 ─────────────────────
-          // 放在手势层之后，否则拖拽 Listener 会先吃掉这里的点击
-          if (widget.onCaptureCover != null)
-            Positioned(
-              right: AppTheme.metrics.kSpace12,
-              // 让开查看器自己的顶部返回栏/下载角标
-              top: viewPad.top + AppTheme.metrics.kSpace56,
-              child: _VideoMoreMenu(
-                busy: _capturingCover,
-                onCaptureCover: _captureCover,
-              ),
-            ),
+          // 「更多」由查看器顶栏统一渲染（title 右侧），避免与返回栏重叠，
+          // 也避免这里的手势层抢点击；截图能力通过 onRegisterActions 暴露。
           // ── 移动端全屏的返回栏（父级返回栏此时已隐藏）────────────────
           // 同样压在最后，保证返回按钮不被手势层挡住
-          if (_mobileFullscreen)
+          if (_mobileFullscreen && !_controlsHidden)
             Positioned(
               top: viewPad.top + AppTheme.metrics.kSpace8,
               left: appMetrics.kSpace4,
@@ -1242,6 +1365,13 @@ class _VideoPreviewState extends State<_VideoPreview> {
                       ),
                     ),
                   ),
+                  if (widget.onCaptureCover != null)
+                    _VideoMoreMenu(
+                      busy: _capturingCover,
+                      onCaptureCover: _captureCover,
+                      onDelete: null,
+                      deleteLabel: '',
+                    ),
                 ],
               ),
             ),
@@ -1251,15 +1381,19 @@ class _VideoPreviewState extends State<_VideoPreview> {
   }
 }
 
-/// 视频右上角「更多」：目前只有截取当前画面作为封面
+/// 查看器标题右侧「更多」：截取封面（仅视频）+ 删除物理文件。
 class _VideoMoreMenu extends StatelessWidget {
   const _VideoMoreMenu({
     required this.busy,
-    required this.onCaptureCover,
+    this.onCaptureCover,
+    this.onDelete,
+    required this.deleteLabel,
   });
 
   final bool busy;
-  final Future<void> Function() onCaptureCover;
+  final Future<void> Function()? onCaptureCover;
+  final Future<void> Function()? onDelete;
+  final String deleteLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1286,12 +1420,32 @@ class _VideoMoreMenu extends StatelessWidget {
                   size: AppTheme.metrics.iconSize20,
                 ),
           color: s.mediaScrimStrong,
-          onSelected: (_) => onCaptureCover(),
-          itemBuilder: (_) => const [
-            PopupMenuItem<String>(
-              value: 'capture_cover',
-              child: Text('截取当前画面作为封面'),
-            ),
+          onSelected: (value) {
+            if (value == 'capture_cover') {
+              onCaptureCover?.call();
+            } else if (value == 'delete_file') {
+              onDelete?.call();
+            }
+          },
+          itemBuilder: (_) => [
+            if (onCaptureCover != null)
+              PopupMenuItem<String>(
+                value: 'capture_cover',
+                child: Text(
+                  '截取当前画面作为封面',
+                  // 与 PopupMenuButton 的 icon 使用同一套媒体前景色，
+                  // 不再沿用默认深色主题文字（深色玻璃底上会发暗看不清）。
+                  style: TextStyle(color: s.onMedia),
+                ),
+              ),
+            if (onDelete != null)
+              PopupMenuItem<String>(
+                value: 'delete_file',
+                child: Text(
+                  deleteLabel,
+                  style: TextStyle(color: s.danger.color),
+                ),
+              ),
           ],
         ),
       ),

@@ -117,6 +117,7 @@ class MediaPrefsService with WidgetsBindingObserver {
   static const _keyFakeCoverPath = 'media_fake_cover_path';
   static const _keyVideoVolume = 'media_video_volume';
   static const _keyVideoWaveformSeek = 'media_video_waveform_seek';
+  static const _keyVideoAudioOnly = 'media_video_audio_only';
   static const _keyDetailColumnCount = 'media_detail_column_count';
   static const _keyVideoResumePosition = 'media_video_resume_positions';
 
@@ -128,6 +129,10 @@ class MediaPrefsService with WidgetsBindingObserver {
   /// 开启后进度条从普通横条换成按音频振幅显示的波形条，高声段一眼可见、点击即跳；
   /// 跨会话沿用，每个预览页初始化时读取。仅桌面端本地文件有波形可显示。
   final videoWaveformSeek = false.obs;
+
+  /// 「只听」模式：开启后隐藏画面只保留声音。跨视频、跨会话沿用，
+  /// 否则翻到下一条又突然出画，不符合「只听」的连续使用预期。
+  final videoAudioOnly = false.obs;
 
   /// 集合详情页网格列数（默认 3，范围 1~10）。
   /// 原先只存在页面 State 里，切页即丢；持久化后跨会话沿用。
@@ -224,6 +229,7 @@ class MediaPrefsService with WidgetsBindingObserver {
     fakeCoverPath.value = prefs.getString(_keyFakeCoverPath) ?? defaultFakeCoverPath;
     videoVolume.value = (prefs.getDouble(_keyVideoVolume) ?? 100.0).clamp(0.0, 100.0);
     videoWaveformSeek.value = prefs.getBool(_keyVideoWaveformSeek) ?? false;
+    videoAudioOnly.value = prefs.getBool(_keyVideoAudioOnly) ?? false;
     detailColumnCount.value = (prefs.getInt(_keyDetailColumnCount) ?? 3).clamp(1, 10);
     // 续播表以 JSON 字符串存：路径当 key 可能含任意字符，单独建索引键太脏
     final resumeRaw = prefs.getString(_keyVideoResumePosition);
@@ -375,6 +381,13 @@ class MediaPrefsService with WidgetsBindingObserver {
     videoWaveformSeek.value = v;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyVideoWaveformSeek, v);
+  }
+
+  /// 设置视频预览「只听」开关，写入后切换视频/下次打开继续沿用。
+  Future<void> setVideoAudioOnly(bool v) async {
+    videoAudioOnly.value = v;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyVideoAudioOnly, v);
   }
 
   /// 保存集合详情页网格列数（1~10，跨会话沿用）。

@@ -13,26 +13,33 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
   }
 
   /// 删除物理文件并通过 Rust 重新导入集合目录以同步数据库。
-  Future<void> deleteItemFile(media_api.MediaItem item) async {
+  ///
+  /// 返回是否删除成功：查看器需要据此决定是否切到下一项，不能把失败当成功。
+  Future<bool> deleteItemFile(media_api.MediaItem item) async {
     try {
       media_api.deleteMediaItemFile(itemFilePath: item.filePath);
     } catch (e) {
       showSnack('错误', '删除文件失败: $e');
-      return;
+      return false;
     }
+    // 先同步移除当前列表中的条目，查看器/网格立刻响应；后续重新扫描再校准。
+    currentItems.removeWhere((it) => it.id == item.id);
     await loadCollections();
     await loadCurrentCollectionItems();
     showSnack('成功', '文件已删除');
+    return true;
   }
 
   /// 删除远程节点上的媒体文件（保留集合记录，仅删除节点本地磁盘上的物理文件）。
-  Future<void> deleteRemoteItemLocalFile(media_api.MediaItem item) async {
+  ///
+  /// 成功返回 true；失败时保留条目，查看器停在原视频并显示错误。
+  Future<bool> deleteRemoteItemLocalFile(media_api.MediaItem item) async {
     final collectionId = currentCollectionId.value ?? item.collectionId;
     final nodeId = getRemoteNodeId(collectionId);
     final rawCollectionId = getRemoteRawCollectionId(collectionId);
     if (nodeId == null || rawCollectionId == null) {
       showSnack('错误', '找不到对应的远程节点信息');
-      return;
+      return false;
     }
     try {
       await nodeSettingsService.callNodeAction(
@@ -40,10 +47,13 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
         action: 'delete_media_item_local_file',
         params: {'item_id': item.id, 'collection_id': rawCollectionId},
       );
+      currentItems.removeWhere((it) => it.id == item.id);
       await loadCurrentCollectionItems();
       showSnack('成功', '节点本地文件已删除');
+      return true;
     } catch (e) {
       showSnack('错误', '删除节点文件失败: $e');
+      return false;
     }
   }
 
