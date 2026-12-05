@@ -21,6 +21,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 
