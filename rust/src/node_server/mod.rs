@@ -792,19 +792,36 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             // 表现为「打开半天、之后断续」——有重封装副本就改发副本，
             // 没有就后台排一个（本次仍发原文件，下次命中）。
             let served_path = media_handler::prefer_faststart_variant(&file_path);
-            match media_handler::serve_media_file_with_range(&served_path, range_header.as_deref()) {
-                Ok((status, headers, body_bytes)) => {
+            match media_handler::prepare_media_file(&served_path, range_header.as_deref()) {
+                Ok(media) => {
+                    let status = media.status_line().to_string();
+                    let content_length = media.length();
                     let mut header = format!("HTTP/1.1 {}\r\n", status);
-                    for (k, v) in &headers {
+                    for (k, v) in media.headers() {
                         header.push_str(&format!("{}: {}\r\n", k, v));
                     }
                     header.push_str("Connection: close\r\n\r\n");
-                    let _ = stream.write_all(header.as_bytes());
-                    let _ = stream.write_all(&body_bytes);
-                    trace_elapsed(
-                        media_started,
-                        &format!("节点流媒体 {} bytes={}", file_path, body_bytes.len()),
-                    );
+                    // 先把响应头发出去再读文件：旧实现整块读完 2MiB 才写任何字节，
+                    // 磁盘慢时客户端迟迟收不到首字节。
+                    if stream.write_all(header.as_bytes()).is_ok() {
+                        // 整个分片最多发送 60s：只靠 set_write_timeout(30s) 无法约束
+                        // 「每次只读几字节」的慢速客户端，连接会被长期占用。
+                        let deadline = std::time::Instant::now()
+                            + std::time::Duration::from_secs(60);
+                        match media.write_to(&mut stream, Some(deadline)) {
+                            Ok(sent) => trace_elapsed(
+                                media_started,
+                                &format!("节点流媒体 {} bytes={}", file_path, sent),
+                            ),
+                            Err(e) => trace_elapsed(
+                                media_started,
+                                &format!(
+                                    "节点流媒体中断 {} expected={} err={}",
+                                    file_path, content_length, e
+                                ),
+                            ),
+                        }
+                    }
                     return;
                 }
                 Err(e) => {
