@@ -1294,22 +1294,30 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       right: AppTheme.metrics.kSpace8,
     );
     // 移动端（MaterialVideoControls）底栏。
-    // 窄屏（尤其是竖屏手机）放不下全部自定义按钮：只听/适应/音量收进
-    // 「更多」菜单，底栏保留播放暂停、时间、倍速、小窗和全屏。
+    // 窄屏（尤其是竖屏手机）放不下全部按钮：小窗/全屏与只听、适应、音量
+    // 一起收进「更多」菜单，底栏只保留播放暂停、时间、倍速和更多。
+    final compactMobileBar = isMobile && MediaQuery.sizeOf(context).width < 480;
     final mobileBottomBar = <Widget>[
       // 中央主按钮已统一交给状态层（避免首帧前闪播放键），底栏必须保留
       // 常驻的播放/暂停入口；否则暂停后控制栏还在时用户只能点画面中央。
       const media_controls.MaterialPlayOrPauseButton(),
-      const media_controls.MaterialPositionIndicator(),
-      const Spacer(),
+      // Expanded + FittedBox：超长片的「当前 / 总时长」也只能在剩余宽度内
+      // 缩小，不能把右侧按钮挤出屏幕。
+      const Expanded(
+        child: FittedBox(
+          alignment: Alignment.centerLeft,
+          fit: BoxFit.scaleDown,
+          child: media_controls.MaterialPositionIndicator(),
+        ),
+      ),
       _VideoSpeedButton(player: player),
-      if (isMobile)
+      if (isMobile && !compactMobileBar)
         _GlassControlIcon(
           icon: _miniMode ? Icons.close_fullscreen_rounded : Icons.picture_in_picture_alt_rounded,
           tooltip: _miniMode ? '退出画中画' : '画中画',
           onTap: _toggleMini,
         ),
-      if (isMobile)
+      if (isMobile && !compactMobileBar)
         _GlassControlIcon(
           icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
           tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
@@ -1334,9 +1342,25 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
               case 'wave':
                 _toggleWaveMode();
                 break;
+              case 'pip':
+                unawaited(_toggleMini());
+                break;
+              case 'fullscreen':
+                unawaited(_toggleMobileFullscreen());
+                break;
             }
           },
           itemBuilder: (_) => [
+            if (compactMobileBar) ...[
+              PopupMenuItem(
+                value: 'pip',
+                child: Text(_miniMode ? '退出画中画' : '画中画'),
+              ),
+              PopupMenuItem(
+                value: 'fullscreen',
+                child: Text(_mobileFullscreen ? '退出全屏' : '全屏'),
+              ),
+            ],
             PopupMenuItem(
               value: 'audio_only',
               child: Text(_audioOnly ? '退出只听模式' : '只听模式'),
