@@ -57,6 +57,9 @@ enum MediaItemSortOrder {
   };
 }
 
+/// 资源标签多选的匹配方式：或 = 任一命中，和 = 全部包含。
+enum MediaTagFilterMode { any, all }
+
 enum CollectionSortOrder {
   combinedSort,
   dateUpdated,
@@ -273,6 +276,12 @@ class MediaLibraryViewModel extends BaseViewModel {
   /// 进入集合时整表取回（本地 FFI / 远程节点 action），卡片按路径读取；
   /// 这样远程浏览时标签也能跨客户端保持一致，而不是只活在某台设备内存里。
   final itemTags = <String, List<String>>{}.obs;
+
+  /// 当前集合内已选中的标签；只过滤当前条目，不参与浏览层集合筛选。
+  final selectedTagFilters = <String>{}.obs;
+
+  /// 多标签匹配方式，默认「或」。
+  final tagFilterMode = MediaTagFilterMode.any.obs;
 
   /// 资源标签加载代数：切集合后旧请求返回直接丢弃。
   int _itemTagsGeneration = 0;
@@ -809,17 +818,33 @@ class MediaLibraryViewModel extends BaseViewModel {
   /// 是否为中文字符（CJK 统一表意文字 U+4E00-U+9FFF）。
   static bool _isCjkChar(int rune) => rune >= 0x4E00 && rune <= 0x9FFF;
 
+  /// 当前条目只按已生效的文件名搜索过滤，不含标签条件。
+  /// 标签候选用它跟随搜索范围，排序与标签匹配则继续在 [sortedCurrentItems] 中处理。
+  List<media_api.MediaItem> get _searchFilteredCurrentItems {
+    final searchQueryText = appliedSearchQuery.value.trim().toLowerCase();
+    if (searchQueryText.isEmpty) return [...currentItems];
+    return currentItems
+        .where((i) => i.title.toLowerCase().contains(searchQueryText))
+        .toList();
+  }
+
   /// \u5f53\u524d\u96c6\u5408\u5185\u8d44\u6e90\u6309 [itemSortOrder] \u6392\u5e8f\u540e\u7684\u5217\u8868\uff08\u54cd\u5e94\u5f0f\uff09\u3002
   List<media_api.MediaItem> get sortedCurrentItems {
     // \u8bfb\u53d6 itemSortOrder.value \u4ee5\u6ce8\u518c\u54cd\u5e94\u5f0f\u4f9d\u8d56
     final order = itemSortOrder.value;
     // 搜索激活时：按文件名模糊过滤资源列表（取防抖后的生效词）
-    final searchQueryText = appliedSearchQuery.value.trim().toLowerCase();
-    var items = [...currentItems];
-    if (searchQueryText.isNotEmpty) {
-      items = items
-          .where((i) => i.title.toLowerCase().contains(searchQueryText))
-          .toList();
+    var items = _searchFilteredCurrentItems;
+    // 标签与搜索是叠加关系；候选和匹配都只使用当前集合已加载的 tags 缓存，
+    // 远程模式同样走 ensureItemTagsLoaded 取回的节点数据，不在这里调用本机 FFI。
+    final selectedTags = selectedTagFilters.toSet();
+    if (selectedTags.isNotEmpty) {
+      final matchAll = tagFilterMode.value == MediaTagFilterMode.all;
+      items = items.where((item) {
+        final tags = itemTags[item.filePath] ?? const <String>[];
+        return matchAll
+            ? selectedTags.every(tags.contains)
+            : selectedTags.any(tags.contains);
+      }).toList();
     }
     switch (order) {
       case MediaItemSortOrder.nameAsc:
