@@ -1037,7 +1037,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             children: [
               const _GlassPulseLoader(),
               SizedBox(height: AppTheme.metrics.kSpace12),
-              _VideoLoadingSpeed(player: player, asBadge: true),
+              _VideoLoadingSpeed(player: player),
             ],
           ),
         ),
@@ -1293,27 +1293,69 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       left: AppTheme.metrics.kSpace8,
       right: AppTheme.metrics.kSpace8,
     );
-    // 移动端（MaterialVideoControls）底栏
-    final bottomBar = [
+    // 移动端（MaterialVideoControls）底栏。
+    // 窄屏（尤其是竖屏手机）放不下全部自定义按钮：只听/适应/音量收进
+    // 「更多」菜单，底栏保留播放暂停、时间、倍速、小窗和全屏。
+    final mobileBottomBar = <Widget>[
+      // 中央主按钮已统一交给状态层（避免首帧前闪播放键），底栏必须保留
+      // 常驻的播放/暂停入口；否则暂停后控制栏还在时用户只能点画面中央。
+      const media_controls.MaterialPlayOrPauseButton(),
       const media_controls.MaterialPositionIndicator(),
       const Spacer(),
-      ...customButtons,
-      // 应用内画中画（迷你悬浮窗）
+      _VideoSpeedButton(player: player),
       if (isMobile)
         _GlassControlIcon(
           icon: _miniMode ? Icons.close_fullscreen_rounded : Icons.picture_in_picture_alt_rounded,
           tooltip: _miniMode ? '退出画中画' : '画中画',
           onTap: _toggleMini,
         ),
-      // 全屏：与竖屏共用同一套组件（隐藏父级返回栏 + 系统栏），
-      // 不再交给 media_kit 的独立全屏 route，避免控制栏和手势全丢
       if (isMobile)
         _GlassControlIcon(
-          icon: _mobileFullscreen
-              ? Icons.fullscreen_exit_rounded
-              : Icons.fullscreen_rounded,
+          icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
           tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
           onTap: _toggleMobileFullscreen,
+        ),
+      if (isMobile)
+        PopupMenuButton<String>(
+          tooltip: '更多播放设置',
+          // 与倍速菜单一致：弹层用深色遮罩，避免亮色主题下浮在画面上刺眼。
+          color: s.mediaScrimStrong,
+          onSelected: (value) {
+            switch (value) {
+              case 'audio_only':
+                _toggleAudioOnly();
+                break;
+              case 'fit':
+                setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain);
+                break;
+              case 'volume':
+                setState(() => _showVolumePanel = !_showVolumePanel);
+                break;
+              case 'wave':
+                _toggleWaveMode();
+                break;
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'audio_only',
+              child: Text(_audioOnly ? '退出只听模式' : '只听模式'),
+            ),
+            PopupMenuItem(
+              value: 'fit',
+              child: Text(_videoFit == BoxFit.contain ? '填充屏幕' : '适应屏幕'),
+            ),
+            const PopupMenuItem(value: 'volume', child: Text('音量')),
+            if (_waveAvailable)
+              PopupMenuItem(
+                value: 'wave',
+                child: Text(_waveMode ? '关闭振幅进度条' : '开启振幅进度条'),
+              ),
+          ],
+          child: Padding(
+            padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
+            child: Icon(Icons.more_horiz_rounded, color: s.onMedia.withValues(alpha: 0.85)),
+          ),
         ),
     ];
     // 桌面端（MaterialDesktopVideoControls）底栏：AdaptiveVideoControls 在
@@ -1369,7 +1411,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           seekBarPositionColor: s.info.color,
           seekBarBufferColor: s.onMedia.withValues(alpha: 0.25),
           seekBarThumbColor: s.onMedia,
-          bottomButtonBar: bottomBar,
+          bottomButtonBar: mobileBottomBar,
           bottomButtonBarMargin: barMargin,
           buttonBarHeight: buttonBarH,
           buttonBarButtonColor: s.onMedia.withValues(alpha: 0.85),
@@ -2352,14 +2394,14 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
           vertical: AppTheme.metrics.kSpace4,
         ),
         decoration: BoxDecoration(
-          color: s.mediaStage.withValues(alpha: 0.45),
+          color: s.mediaStage.withValues(alpha: 0.30),
           borderRadius: AppTheme.metrics.radius8,
         ),
         child: Text(
           text,
           style: TextStyle(
             fontSize: AppTheme.metrics.fontSize12,
-            color: s.onMedia.withValues(alpha: 0.85),
+            color: s.onMedia.withValues(alpha: 0.60),
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -2375,8 +2417,8 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
             _speedText!,
             style: TextStyle(
               fontSize: AppTheme.metrics.fontSize13,
-              // 半透明小字：压在媒体深色底上，读得到但不抢画面
-              color: s.onMedia.withValues(alpha: 0.75),
+              // 半透明小字：压在画面上不抢进度/标题的注意力
+              color: s.onMedia.withValues(alpha: 0.55),
             ),
           ),
         ],
