@@ -40,6 +40,26 @@ def make_release(path: Path, fingerprint: str) -> None:
 
 
 class BaselineStoreTest(unittest.TestCase):
+    def test_verify_draft_reads_json_and_rejects_published_release(self) -> None:
+        calls = []
+
+        def fake_gh(args, *, check=True):
+            calls.append(args)
+            return mock.Mock(returncode=0, stdout='{"isDraft": true}', stderr="")
+
+        with mock.patch.object(store, "run_gh", side_effect=fake_gh):
+            store.ensure_draft_release("owner/repo")
+        self.assertIn("--json", calls[0])
+        self.assertIn("isDraft", calls[0])
+
+        with mock.patch.object(
+            store,
+            "run_gh",
+            return_value=mock.Mock(returncode=0, stdout='{"isDraft": false}', stderr=""),
+        ):
+            with self.assertRaises(RuntimeError):
+                store.ensure_draft_release("owner/repo")
+
     def test_only_compile_referenced_by_release_is_selected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
