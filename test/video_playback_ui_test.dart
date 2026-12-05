@@ -6,6 +6,51 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
 
 void main() {
+  group('videoBackgroundPlaybackPolicy', () {
+    test('iOS 关闭 media_kit 的退后台自动暂停，保留后台声音', () {
+      final policy = videoBackgroundPlaybackPolicy(TargetPlatform.iOS);
+      expect(policy.pauseUponEnteringBackground, isFalse);
+      expect(policy.activateAudioSessionOnPlay, isTrue);
+    });
+
+    test('Android/桌面保持 media_kit 默认的退后台暂停', () {
+      expect(
+        videoBackgroundPlaybackPolicy(TargetPlatform.android)
+            .pauseUponEnteringBackground,
+        isTrue,
+      );
+      expect(
+        videoBackgroundPlaybackPolicy(TargetPlatform.macOS)
+            .pauseUponEnteringBackground,
+        isTrue,
+      );
+    });
+  });
+
+  group('parsePipStartResult', () {
+    test('兼容旧原生层的 Bool 返回', () {
+      expect(parsePipStartResult(true).started, isTrue);
+      expect(parsePipStartResult(false).started, isFalse);
+    });
+
+    test('读取新原生层的 ok/message', () {
+      final ok = parsePipStartResult({'ok': true, 'message': null});
+      expect(ok.started, isTrue);
+      final failed = parsePipStartResult({
+        'ok': false,
+        'message': '视频加载失败，无法进入画中画',
+      });
+      expect(failed.started, isFalse);
+      expect(failed.message, contains('加载失败'));
+    });
+
+    test('空返回按失败处理且有可读原因', () {
+      final outcome = parsePipStartResult(null);
+      expect(outcome.started, isFalse);
+      expect(outcome.message, isNotNull);
+    });
+  });
+
   group('resolveVideoCenterStatus', () {
     test('首帧未到且 buffering 初值为 false 时仍显示加载，不显示播放键', () {
       expect(

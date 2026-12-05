@@ -2,6 +2,49 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+/// 播放器退后台策略。
+///
+/// media_kit 的 `Video` 默认在 `paused/detached` 时主动 pause；iOS 已声明
+/// `UIBackgroundModes: audio`，视频退到后台（含锁屏）时应继续出声，
+/// 否则用户一切后台就停。Android/桌面保持默认，避免后台偷偷播放。
+typedef VideoBackgroundPlaybackPolicy = ({
+  bool pauseUponEnteringBackground,
+  bool activateAudioSessionOnPlay,
+});
+
+VideoBackgroundPlaybackPolicy videoBackgroundPlaybackPolicy(
+  TargetPlatform platform,
+) {
+  final isIOS = platform == TargetPlatform.iOS;
+  return (
+    pauseUponEnteringBackground: !isIOS,
+    activateAudioSessionOnPlay: isIOS,
+  );
+}
+
+/// 原生 `enterPip` 返回结果。
+typedef PipStartOutcome = ({bool started, String? message});
+
+/// 同时兼容三种返回：旧版 Bool、新版 `{ok,message}`、空返回。
+PipStartOutcome parsePipStartResult(Object? result) {
+  if (result is bool) {
+    return (
+      started: result,
+      message: result ? null : '系统画中画未能启动',
+    );
+  }
+  if (result is Map) {
+    final started = result['ok'] == true;
+    final rawMessage = result['message'];
+    final message = rawMessage?.toString();
+    return (
+      started: started,
+      message: started ? null : (message ?? '系统画中画未能启动'),
+    );
+  }
+  return (started: false, message: '系统画中画未返回结果');
+}
+
 /// 锁屏封面的「只发送一次」追踪器。
 ///
 /// 播放器每 5 秒同步一次进度；如果每次都携带封面字节，MethodChannel 会
