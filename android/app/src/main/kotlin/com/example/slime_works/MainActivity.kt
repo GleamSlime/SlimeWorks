@@ -13,6 +13,10 @@ class MainActivity : FlutterActivity() {
 
     private var mediaSession: MediaSessionCompat? = null
 
+    /// 当前媒体源与已解码封面：进度更新不再重复传图/解码，换源时丢弃旧封面。
+    private var currentSource: String = ""
+    private var currentArtwork: android.graphics.Bitmap? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 初始化 MediaSession，供锁屏控件使用
@@ -47,18 +51,27 @@ class MainActivity : FlutterActivity() {
                     val args = call.arguments as? Map<*, *>
                     val title = args?.get("title") as? String ?: ""
                     val artist = args?.get("artist") as? String ?: ""
+                    val source = args?.get("source") as? String ?: ""
                     val artworkBytes = args?.get("artwork") as? ByteArray
+
+                    if (source != currentSource) {
+                        currentSource = source
+                        currentArtwork = null
+                    }
+                    if (artworkBytes != null) {
+                        val bmp = BitmapFactory.decodeByteArray(artworkBytes, 0, artworkBytes.size)
+                        if (bmp != null) {
+                            currentArtwork = bmp
+                        }
+                    }
 
                     val metaBuilder =
                         MediaMetadataCompat.Builder()
                             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
 
-                    if (artworkBytes != null) {
-                        val bmp = BitmapFactory.decodeByteArray(artworkBytes, 0, artworkBytes.size)
-                        if (bmp != null) {
-                            metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
-                        }
+                    currentArtwork?.let { bmp ->
+                        metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
                     }
                     mediaSession?.setMetadata(metaBuilder.build())
                     result.success(null)

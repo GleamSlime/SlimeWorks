@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
@@ -72,7 +75,7 @@ void main() {
       expect(policy.networkTimeoutSecs, 15);
     });
 
-    test('本地文件保留整段预读且不设置网络超时', () {
+    test('桌面本地文件保留整段预读且不设置网络超时', () {
       final policy = videoPreloadPolicy(isRemote: false);
       expect(policy.forwardBytes, 2 * 1024 * 1024 * 1024);
       expect(policy.backBytes, 512 * 1024 * 1024);
@@ -80,6 +83,66 @@ void main() {
       expect(policy.readaheadSecs, isNull);
       expect(policy.networkTimeoutSecs, isNull);
     });
+
+    test('移动端本地文件也必须有界缓存，不能按桌面策略吞掉数 GB 内存', () {
+      final policy = videoPreloadPolicy(isRemote: false, isMobile: true);
+      // 一小时以上的连续播放不能让 demuxer 缓存持续增长到 GB 级。
+      expect(policy.forwardBytes, lessThanOrEqualTo(256 * 1024 * 1024));
+      expect(policy.backBytes, lessThanOrEqualTo(64 * 1024 * 1024));
+      expect(policy.cacheSecs, isNotNull);
+      expect(policy.readaheadSecs, isNotNull);
+      expect(policy.networkTimeoutSecs, isNull);
+    });
+
+    test('移动端远程源沿用有界缓存并保留网络超时', () {
+      final policy = videoPreloadPolicy(isRemote: true, isMobile: true);
+      expect(policy.forwardBytes, lessThanOrEqualTo(256 * 1024 * 1024));
+      expect(policy.backBytes, lessThanOrEqualTo(64 * 1024 * 1024));
+      expect(policy.cacheSecs, 60);
+      expect(policy.readaheadSecs, 60);
+      expect(policy.networkTimeoutSecs, 15);
+    });
+  });
+
+  test('锁屏封面只在首次就绪、发送成功或换源后携带，失败允许重试', () {
+    final tracker = NowPlayingArtworkTracker();
+    final first = Uint8List.fromList([1, 2, 3]);
+    final second = Uint8List.fromList([4, 5, 6]);
+
+    expect(tracker.artworkForUpdate(null), isNull);
+    expect(tracker.artworkForUpdate(first), same(first));
+    // 通道尚未确认发送成功时，下一次 tick 仍需重试。
+    expect(tracker.artworkForUpdate(first), same(first));
+    tracker.markArtworkSent(first);
+    expect(tracker.artworkForUpdate(first), isNull);
+
+    // 换源/切换到另一个视频后允许发送新封面
+    expect(tracker.artworkForUpdate(second), same(second));
+    tracker.markArtworkSent(second);
+    expect(tracker.artworkForUpdate(second), isNull);
+
+    // 重建播放器后原生 NowPlaying 信息可能已被清空，允许重发
+    tracker.reset();
+    expect(tracker.artworkForUpdate(first), same(first));
+  });
+
+  test('异步任务闸门：上一次未结束时跳过本次，结束后恢复执行', () async {
+    final gate = AsyncTaskGate();
+    final firstDone = Completer<void>();
+    var runs = 0;
+
+    final first = gate.run(() async {
+      runs++;
+      await firstDone.future;
+    });
+    await Future<void>.delayed(Duration.zero);
+    await gate.run(() async => runs++);
+    expect(runs, 1);
+
+    firstDone.complete();
+    await first;
+    await gate.run(() async => runs++);
+    expect(runs, 2);
   });
 
   testWidgets('只听模式保留同一个控制子树，黑色画面层不拦截触摸', (tester) async {

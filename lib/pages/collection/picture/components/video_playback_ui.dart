@@ -1,4 +1,52 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
+
+/// 锁屏封面的「只发送一次」追踪器。
+///
+/// 播放器每 5 秒同步一次进度；如果每次都携带封面字节，MethodChannel 会
+/// 反复拷贝整张图，Android 还会反复解码 Bitmap。长时间播放时这是稳定的
+/// 内存/CPU 负担。封面只在首次就绪、换源或重建播放器后发送。
+class NowPlayingArtworkTracker {
+  Uint8List? _pending;
+  Uint8List? _sent;
+
+  /// 返回本次更新需要携带的封面；已成功发送或没有封面时返回 null。
+  Uint8List? artworkForUpdate(Uint8List? artwork) {
+    if (artwork == null || identical(artwork, _sent)) return null;
+    return _pending = artwork;
+  }
+
+  /// 通道调用成功后确认：同一封面之后不再重复传输。
+  void markArtworkSent(Uint8List? artwork) {
+    if (artwork == null || !identical(artwork, _pending)) return;
+    _sent = artwork;
+    _pending = null;
+  }
+
+  /// 换源或重建播放器后重置，允许新封面重新发送。
+  void reset() {
+    _pending = null;
+    _sent = null;
+  }
+}
+
+/// 防止定时异步任务重入：上一次没结束时直接跳过本次。
+///
+/// 返回的 Future 在任务被跳过时立即完成，调用方无需区分是否真正执行。
+class AsyncTaskGate {
+  bool _running = false;
+
+  Future<void> run(Future<void> Function() task) async {
+    if (_running) return;
+    _running = true;
+    try {
+      await task();
+    } finally {
+      _running = false;
+    }
+  }
+}
 
 /// mpv 预读与网络超时参数；秒数为 null 时使用无限预读且不设网络超时。
 typedef VideoPreloadPolicy = ({
@@ -9,22 +57,38 @@ typedef VideoPreloadPolicy = ({
   int? networkTimeoutSecs,
 });
 
-VideoPreloadPolicy videoPreloadPolicy({required bool isRemote}) {
-  if (!isRemote) {
+VideoPreloadPolicy videoPreloadPolicy({
+  required bool isRemote,
+  bool isMobile = false,
+}) {
+  if (isMobile) {
+    // 手机内存远小于桌面，且长时间连续播放会让 demuxer 缓存持续增长。
+    // 本地文件读取很快，不需要为「整段预读」牺牲内存：128MiB 前向 +
+    // 32MiB 回退已经足够覆盖拖动和 IO 抖动；远程源保留 60 秒预读目标，
+    // 但同样受字节上限约束，避免高码率片把缓存顶到数百 MB。
     return (
-      forwardBytes: 2 * 1024 * 1024 * 1024,
-      backBytes: 512 * 1024 * 1024,
-      cacheSecs: null,
-      readaheadSecs: null,
-      networkTimeoutSecs: null,
+      forwardBytes: 128 * 1024 * 1024,
+      backBytes: 32 * 1024 * 1024,
+      cacheSecs: isRemote ? 60 : 30,
+      readaheadSecs: isRemote ? 60 : 30,
+      networkTimeoutSecs: isRemote ? 15 : null,
+    );
+  }
+  if (isRemote) {
+    return (
+      forwardBytes: 256 * 1024 * 1024,
+      backBytes: 64 * 1024 * 1024,
+      cacheSecs: 60,
+      readaheadSecs: 60,
+      networkTimeoutSecs: 15,
     );
   }
   return (
-    forwardBytes: 256 * 1024 * 1024,
-    backBytes: 64 * 1024 * 1024,
-    cacheSecs: 60,
-    readaheadSecs: 60,
-    networkTimeoutSecs: 15,
+    forwardBytes: 2 * 1024 * 1024 * 1024,
+    backBytes: 512 * 1024 * 1024,
+    cacheSecs: null,
+    readaheadSecs: null,
+    networkTimeoutSecs: null,
   );
 }
 

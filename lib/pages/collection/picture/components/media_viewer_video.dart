@@ -133,23 +133,26 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
   }
 
-  // ── 预加载策略：默认整段缓冲到底 ─────────────────────────────────────
+  // ── 预加载策略：桌面尽量整段缓冲，移动端严格限内存 ───────────────────
 
   /// 让 libmpv 尽量把整片缓冲下来，而不是只留一小段前滚窗口。
   ///
-  /// media_kit 的 `PlayerConfiguration.bufferSize` 只作用于 Dart 侧的日志/事件
-  /// 环形缓冲，**管不到 libmpv 的解复用缓存**；真正的闸门是 mpv 的
-  /// `demuxer-max-bytes` / `demuxer-max-back-bytes` / `cache-secs`，默认只留
-  /// 150MiB 且到量就停 —— 表现就是"预加载只有一点"，往后拖还得等。
+  /// media_kit 初始化时会把 [PlayerConfiguration.bufferSize] 同时作为 mpv 的
+  /// `demuxer-max-bytes` / `demuxer-max-back-bytes` 初值；下面的显式
+  /// setProperty 会按平台/来源覆盖它们。真正的运行期闸门仍是 mpv 的
+  /// `demuxer-max-bytes` / `demuxer-max-back-bytes` / `cache-secs`。
   ///
-  /// 本地文件放开到 2GiB 并把 cache-secs 设为无限（inf），配合 `cache-pause=no`
-  /// 让它一路读到底；远程 HTTP 源改为 256MiB / 60 秒的有限预读，避免退出后仍
-  /// 长时间占用节点连接。上限仍需保留：无上限会让超长片把内存吃穿。
+  /// 桌面端本地文件放开到 2GiB 并把 cache-secs 设为无限（inf），配合
+  /// `cache-pause=no` 让它一路读到底；远程 HTTP 源改为 256MiB / 60 秒的有限
+  /// 预读，避免退出后仍长时间占用节点连接。移动端无论本地/远程都使用
+  /// 128MiB 前向 + 32MiB 回退的有界缓存：手机内存有限，超长片连续播放时
+  /// 不能让解复用缓存无限增长到 GB 级（有被系统 Jetsam 杀掉的风险）。
   Future<void> _applyFullPreload(Player player) async {
     final native = player.platform;
     if (native is! NativePlayer) return; // Web 播放器没有 mpv 属性
     final isRemote = (widget.source ?? '').startsWith('http');
-    final policy = videoPreloadPolicy(isRemote: isRemote);
+    final isMobile = Platform.isAndroid || Platform.isIOS;
+    final policy = videoPreloadPolicy(isRemote: isRemote, isMobile: isMobile);
     final networkTimeout = policy.networkTimeoutSecs;
     if (networkTimeout != null) {
       try {
@@ -229,6 +232,18 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     });
   }
 
+  /// 停止续播记录与锁屏同步定时器。
+  ///
+  /// 页面滑到相邻项后 Player 已释放，但 State 仍保留在查看器的三页缓存中；
+  /// 若不取消，两个周期定时器会一直空转，锁屏信息还会被空播放器覆盖。
+  /// 重新激活时 [_initPlayer] 会重新启动它们。
+  void _stopReportingTimers() {
+    _resumeTimer?.cancel();
+    _resumeTimer = null;
+    _nowPlayingTimer?.cancel();
+    _nowPlayingTimer = null;
+  }
+
   /// 退出时强制把当前进度落盘（切页/销毁时用，绕过节流免得丢最后这几秒）。
   void _flushResumePosition() {
     final player = _player;
@@ -292,6 +307,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   /// 封面只需读取/下载一次；定时刷新播放进度时不能重复拉整张图。
   Uint8List? _nowPlayingArtBytes;
   bool _nowPlayingArtLoaded = false;
+  final NowPlayingArtworkTracker _nowPlayingArtwork = NowPlayingArtworkTracker();
+  final AsyncTaskGate _nowPlayingGate = AsyncTaskGate();
 
   /// 桌面端全屏（窗口最大化 + 沉浸模式）是否处于本预览页开启的状态。
   ///
@@ -517,6 +534,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _isPlaying = false;
     _isBuffering = true;
     _playbackError = null;
+    // 新 Player/新源的系统 NowPlaying 信息需要重新加载并携带一次封面。
+    _nowPlayingArtwork.reset();
+    _nowPlayingArtLoaded = false;
+    _nowPlayingArtBytes = null;
     _audioReadySub?.cancel();
     _audioReadySub = null;
     _playingSub?.cancel();
@@ -650,6 +671,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       _errorSub?.cancel();
       _errorSub = null;
       _loadWatchdog?.cancel();
+      _resumeSub?.cancel();
+      _resumeSub = null;
+      _stopReportingTimers();
       _volumeSub?.cancel();
       _volumeSub = null;
       _flushVolume();
@@ -664,6 +688,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       _posMs.value = 0;
       _durMs.value = 0;
       _miniController = null;
+      // 定时器已停，切走前补一次进度，避免最后几秒只留在未 flush 的节流窗口里。
+      _flushResumePosition();
       unawaited(_disposePlayer(_player));
       _player = null;
       _videoController = null;
@@ -788,8 +814,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _posSub?.cancel();
     _durSub?.cancel();
     _resumeSub?.cancel();
-    _resumeTimer?.cancel();
-    _nowPlayingTimer?.cancel();
+    _stopReportingTimers();
     // 销毁前把最后进度落盘（切视频/返回列表都会走这里）
     _flushResumePosition();
     _posMs.dispose();
@@ -812,35 +837,47 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   /// MPNowPlayingInfoCenter (iOS) 或 MediaSession (Android)。
   Future<void> _updateNowPlaying() async {
     if (!Platform.isAndroid && !Platform.isIOS) return;
-    try {
-      if (!_nowPlayingArtLoaded) {
-        _nowPlayingArtLoaded = true;
-        final cover = widget.coverSource;
-        if (cover != null && cover.isNotEmpty) {
-          if (cover.startsWith('http')) {
-            final resp = await http.get(Uri.parse(cover)).timeout(const Duration(seconds: 10));
-            if (resp.statusCode == 200) _nowPlayingArtBytes = resp.bodyBytes;
-          } else {
-            final f = File(cover);
-            if (f.existsSync()) _nowPlayingArtBytes = await f.readAsBytes();
+    // MethodChannel 卡住（例如系统媒体服务异常）时，5 秒 tick 不能不断叠加
+    // 新的异步任务；跳过这一拍，等上一次结束。
+    await _nowPlayingGate.run(() async {
+      try {
+        if (!_nowPlayingArtLoaded) {
+          _nowPlayingArtLoaded = true;
+          final cover = widget.coverSource;
+          if (cover != null && cover.isNotEmpty) {
+            if (cover.startsWith('http')) {
+              final resp = await http.get(Uri.parse(cover)).timeout(const Duration(seconds: 10));
+              if (resp.statusCode == 200) _nowPlayingArtBytes = resp.bodyBytes;
+            } else {
+              final f = File(cover);
+              if (f.existsSync()) _nowPlayingArtBytes = await f.readAsBytes();
+            }
           }
         }
+        final artBytes = _nowPlayingArtBytes;
+        final player = _player;
+        final artwork = _nowPlayingArtwork.artworkForUpdate(artBytes);
+        await _mediaChannel
+            .invokeMethod<void>('setNowPlaying', {
+              'title': widget.title ?? '',
+              'artist': '',
+              // 原生侧按 source 识别换源并清除旧封面。
+              'source': widget.source ?? '',
+              // 只在首次/换源后携带封面：高频进度更新重复传整图会造成通道拷贝，
+              // Android 端还会每 5 秒重新解码一次 Bitmap。
+              'artwork': artwork,
+              'duration_ms': player?.state.duration.inMilliseconds ?? 0,
+              'position_ms': player?.state.position.inMilliseconds ?? 0,
+              'playing': player?.state.playing ?? false,
+              'can_next': widget.canNext,
+              'can_previous': widget.canPrev,
+            })
+            .timeout(const Duration(seconds: 3));
+        _nowPlayingArtwork.markArtworkSent(artwork);
+      } catch (_) {
+        // 非致命：系统控件显示默认信息即可；封面未确认发送时下一拍会重试。
       }
-      final artBytes = _nowPlayingArtBytes;
-      final player = _player;
-      await _mediaChannel.invokeMethod<void>('setNowPlaying', {
-        'title': widget.title ?? '',
-        'artist': '',
-        'artwork': artBytes,
-        'duration_ms': player?.state.duration.inMilliseconds ?? 0,
-        'position_ms': player?.state.position.inMilliseconds ?? 0,
-        'playing': player?.state.playing ?? false,
-        'can_next': widget.canNext,
-        'can_previous': widget.canPrev,
-      });
-    } catch (_) {
-      // 非致命：系统控件显示默认信息即可
-    }
+    });
   }
 
   /// 切换画中画。
@@ -2231,6 +2268,7 @@ class _VideoLoadingSpeed extends StatefulWidget {
 class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
   late StreamSubscription<bool> _bufferingSub;
   Timer? _pollTimer;
+  final AsyncTaskGate _sampleGate = AsyncTaskGate();
   /// 当前是否处于缓冲中（inline 模式下决定小字显隐）
   bool _buffering = true;
   /// 当前速度文本；null 表示还没采到样本。
@@ -2273,19 +2311,24 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
     });
   }
 
-  Future<void> _sampleSpeed(NativePlayer native) async {
-    try {
-      final raw = await native.getProperty('demuxer-cache-state');
-      if (!mounted || !_alive || raw.isEmpty) return;
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      final bps = videoDownloadRateBytesPerSec(json);
-      if (bps == null) return;
-      final text = formatVideoDownloadRate(bps);
-      if (text != _speedText) setState(() => _speedText = text);
-    } catch (e) {
-      // 属性暂不可用/换源竞态：静默跳过这一拍
-      debugPrint('[MVP] 读取 demuxer-cache-state 失败：$e');
-    }
+  Future<void> _sampleSpeed(NativePlayer native) {
+    return _sampleGate.run(() async {
+      try {
+        // 属性读取走 FFI；超时后不再等待，避免 mpv 阻塞时定时任务逐拍堆积。
+        final raw = await native
+            .getProperty('demuxer-cache-state')
+            .timeout(const Duration(seconds: 1));
+        if (!mounted || !_alive || raw.isEmpty) return;
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        final bps = videoDownloadRateBytesPerSec(json);
+        if (bps == null) return;
+        final text = formatVideoDownloadRate(bps);
+        if (text != _speedText) setState(() => _speedText = text);
+      } catch (e) {
+        // 属性暂不可用/换源竞态/读取超时：静默跳过这一拍
+        debugPrint('[MVP] 读取 demuxer-cache-state 失败：$e');
+      }
+    });
   }
 
   @override
