@@ -93,6 +93,8 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
       '[Scroll] enterCollection: saved browse offset to _savedBrowseScrollOffset=$_savedBrowseScrollOffset, _browseScrollOffsets[${currentFolderId.value}]=${_browseScrollOffsets[currentFolderId.value]}',
     );
     currentItems.clear();
+    // 新集合不能沿用旧集合的标签选中项。
+    _resetTagFiltersForCollection();
     // 搜索词只筛集合卡片，进内容就该看全量：先收起来，退出时再恢复
     _stashBrowseSearchForDetail(atLevel: currentFolderId.value);
     isLoadingItems.value = true;
@@ -144,6 +146,8 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
     // 退出即作废在途加载，并复位它留下的加载态，避免浏览层一直显示“加载中”
     _collectionLoadGeneration++;
     currentItems.clear();
+    // 退出详情同样清空标签条件，避免下次进入另一个集合时闪现旧筛选。
+    _resetTagFiltersForCollection();
     isLoadingItems.value = false;
     itemLoadProgress.value = null;
     // 回到浏览层：若正是收起搜索词的那一层，把结果原样还回来

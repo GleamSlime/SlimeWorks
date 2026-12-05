@@ -127,6 +127,8 @@ class PictureLibraryToolbar extends StatelessWidget {
                   viewModel: viewModel,
                   hintText: inDetail ? '搜索资源文件名' : '搜索文件夹/集合/资源',
                 ),
+                // 标签只对当前集合的条目生效；浏览层没有全库条目标签表，不提供该入口。
+                if (inDetail) _LibraryTagFilter(viewModel: viewModel),
                 // 「原路径软链」文件夹：顶栏增量重扫当前所在的软链根（磁盘 ↔ 库同步 + 封面重生成）
                 if (!isScanning && linkRootId != null)
                   Tooltip(
@@ -460,6 +462,134 @@ class _LibrarySearchFieldState extends State<_LibrarySearchField> {
             ),
           ),
         ],
+      );
+    });
+  }
+}
+
+/// 当前集合的标签筛选入口与多选面板。
+///
+/// 面板直接读写 ViewModel 的 Rx 状态，筛选立即作用于资源网格；
+/// 不在这里加载标签或调用 FFI，本地 / 远程共用同一份 itemTags 缓存。
+class _LibraryTagFilter extends StatelessWidget {
+  const _LibraryTagFilter({required this.viewModel});
+
+  final MediaLibraryViewModel viewModel;
+
+  Future<void> _showPanel(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return Obx(() {
+          final tags = viewModel.availableItemTags;
+          final selected = viewModel.selectedTagFilters;
+          final mode = viewModel.tagFilterMode.value;
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Expanded(child: Text('按标签筛选')),
+                IconButton(
+                  key: const ValueKey('media-tag-filter-close'),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  icon: const Icon(Icons.close),
+                  tooltip: '关闭',
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: scaleW(360),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (tags.isEmpty)
+                      Text(
+                        '当前条目暂无可筛选标签',
+                        style: AppTextStyles.caption(context),
+                      )
+                    else
+                      Wrap(
+                        spacing: appMetrics.kSpace8,
+                        runSpacing: appMetrics.kSpace8,
+                        children: [
+                          for (final tag in tags)
+                            FilterChip(
+                              label: Text(tag),
+                              selected: selected.contains(tag),
+                              onSelected: (_) => viewModel.toggleTagFilter(tag),
+                            ),
+                        ],
+                      ),
+                    if (tags.isNotEmpty) ...[
+                      SizedBox(height: appMetrics.kSpace16),
+                      Text('匹配方式', style: AppTextStyles.caption(context)),
+                      SizedBox(height: appMetrics.kSpace8),
+                      Row(
+                        children: [
+                          FilterChip(
+                            label: const Text('或'),
+                            selected: mode == MediaTagFilterMode.any,
+                            onSelected: (_) => viewModel.tagFilterMode.value =
+                                MediaTagFilterMode.any,
+                          ),
+                          SizedBox(width: appMetrics.kSpace8),
+                          FilterChip(
+                            label: const Text('和'),
+                            selected: mode == MediaTagFilterMode.all,
+                            onSelected: (_) => viewModel.tagFilterMode.value =
+                                MediaTagFilterMode.all,
+                          ),
+                          const Spacer(),
+                          TextButton(
+                            key: const ValueKey('media-tag-filter-clear'),
+                            onPressed: selected.isEmpty
+                                ? null
+                                : viewModel.clearTagFilters,
+                            child: const Text('清空'),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: appMetrics.kSpace8),
+                      Text(
+                        selected.isEmpty
+                            ? '未选择标签，显示全部条目'
+                            : '已选 ${selected.length} 个标签 · 当前 ${viewModel.sortedCurrentItems.length} 项',
+                        style: AppTextStyles.caption(context),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('完成'),
+              ),
+            ],
+          );
+        });
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final active = viewModel.selectedTagFilters.isNotEmpty;
+      final s = AppSemantic.of(context);
+      return Tooltip(
+        message: active ? '标签筛选（已选 ${viewModel.selectedTagFilters.length} 个）' : '标签筛选',
+        child: DesktopHeadToolsButton(
+          key: const ValueKey('media-tag-filter-button'),
+          icon: DrawIcon(
+            StrokeIcons.label,
+            color: active ? s.accent : null,
+          ),
+          size: AppTheme.metrics.kSpace40,
+          onTap: () => _showPanel(context),
+        ),
       );
     });
   }

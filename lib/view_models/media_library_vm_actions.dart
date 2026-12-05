@@ -279,6 +279,36 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
     return list;
   }
 
+  /// 当前条目里实际出现的标签，按条目与标签首次出现顺序排列。
+  /// 只遍历当前文件名搜索命中的条目，避免把其他集合的标签带进筛选面板；
+  /// 已选标签即使刚被全部移除也保留在候选里，方便用户取消该条件。
+  List<String> get availableItemTags {
+    final tags = <String>{};
+    for (final item in _searchFilteredCurrentItems) {
+      tags.addAll(itemTags[item.filePath] ?? const <String>[]);
+    }
+    tags.addAll(selectedTagFilters);
+    return tags.toList(growable: false);
+  }
+
+  /// 切换一个标签的选中状态；多选叠加，或/和含义见 [tagFilterMode]。
+  void toggleTagFilter(String tag) {
+    if (!selectedTagFilters.remove(tag)) selectedTagFilters.add(tag);
+    // RxSet 的增删在部分 GetX 版本不会通知到读取 .toSet() 的 getter，显式刷新。
+    selectedTagFilters.refresh();
+  }
+
+  /// 清空标签条件，但保留「或 / 和」偏好，方便继续选择。
+  void clearTagFilters() {
+    selectedTagFilters.clear();
+    selectedTagFilters.refresh();
+  }
+
+  /// 切换集合时作废旧标签条件：不同集合的标签体系可能完全不同。
+  void _resetTagFiltersForCollection() {
+    clearTagFilters();
+  }
+
   /// 拉取整张资源标签表（进入集合后调用）。
   Future<void> ensureItemTagsLoaded() async {
     final collectionId = currentCollectionId.value;
