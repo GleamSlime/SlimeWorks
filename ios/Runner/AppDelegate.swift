@@ -101,8 +101,11 @@ import UIKit
           url: url,
           positionMs: positionMs,
           playing: playing
-        ) { ok, _ in
-          result(ok)
+        ) { ok, message in
+          // 同时回传 ok 与失败原因：Dart 旧版本只认 Bool，新版本可据此
+          // 区分「设备不支持 / 媒体无法被 AVPlayer 打开 / 画面层不可见」，
+          // 而不是只显示一句笼统的「启动超时」。
+          result(["ok": ok, "message": message as Any])
         }
 
       case "stopPip":

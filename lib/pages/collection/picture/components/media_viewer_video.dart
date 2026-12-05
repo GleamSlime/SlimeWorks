@@ -103,6 +103,13 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   /// 直接显示无封面占位，不再让 Image 反复重试，也绝不画加载圈。
   bool _coverUnavailable = false;
 
+  /// 当前 Player 是否已激活过 iOS 音频会话。
+  ///
+  /// mpv 不会像 AVPlayer 那样自动把 AVAudioSession 切到 playback；只在
+  /// 首次真正出声时激活一次，避免每次 playing 事件都 setActive 而反复
+  /// 打断其他 App。
+  bool _audioSessionActivated = false;
+
   /// 纯音频的就绪监听（没有视频轨道，只能等 playing 事件）。
   StreamSubscription? _audioReadySub;
 
@@ -542,6 +549,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _isBuffering = true;
     _playbackError = null;
     _coverUnavailable = false;
+    _audioSessionActivated = false;
     // 新 Player/新源的系统 NowPlaying 信息需要重新加载并携带一次封面。
     _nowPlayingArtwork.reset();
     _nowPlayingArtLoaded = false;
@@ -578,6 +586,21 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }));
     _playingSub = _player!.stream.playing.listen((playing) {
       if (!mounted) return;
+      if (playing &&
+          !_audioSessionActivated &&
+          videoBackgroundPlaybackPolicy(defaultTargetPlatform)
+              .activateAudioSessionOnPlay) {
+        _audioSessionActivated = true;
+        // 不 await：激活失败不能阻塞播放状态更新；失败时用户仍可通过
+        // 中央「继续播放」按钮重试（那里会再次激活）。
+        unawaited(
+          _mediaChannel
+              .invokeMethod<void>('activateAudioSession')
+              .catchError((Object e) {
+                debugPrint('[MVP] 首次播放激活音频会话失败：$e');
+              }),
+        );
+      }
       setState(() {
         _isPlaying = playing;
         // 某些纯音频/无视频轨文件不会产生首帧渲染回调，但 playing=true 已能
@@ -933,18 +956,24 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             _pipPausePosition = position;
             _pipWasPlaying = wasPlaying;
             _pipStarting = true;
+            // 先激活音频会话：PiP 原生 AVPlayer 和后台继续播放都依赖它。
+            try {
+              await _mediaChannel.invokeMethod<void>('activateAudioSession');
+            } catch (e) {
+              debugPrint('[MVP] PiP 前激活音频会话失败：$e');
+            }
             // 先停 media_kit，避免和原生 PiP 两路声音叠在一起
             await player.pause();
             var pipError = '';
             try {
-              final started =
-                  await _mediaChannel.invokeMethod<bool>('enterPip', {
+              final rawResult =
+                  await _mediaChannel.invokeMethod<Object?>('enterPip', {
                     'url': source,
                     'position_ms': position.inMilliseconds,
                     'playing': wasPlaying,
-                  }).timeout(const Duration(seconds: 18)) ??
-                  false;
-              if (started) {
+                  }).timeout(const Duration(seconds: 18));
+              final outcome = parsePipStartResult(rawResult);
+              if (outcome.started) {
                 _pipStarting = false;
                 if (!mounted || !identical(_player, player)) {
                   unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
@@ -953,7 +982,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 }
                 return;
               }
-              pipError = '系统画中画未能启动';
+              pipError = outcome.message ?? '系统画中画未能启动';
             } on TimeoutException {
               pipError = '系统画中画启动超时';
               debugPrint('[MVP] iOS PiP: $pipError');
@@ -1513,6 +1542,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         child: Video(
           controller: controller,
           fit: _videoFit,
+          // iOS 声明了后台音频：退后台/锁屏继续播放，不能让 media_kit
+          // 在 AppLifecycleState.paused 时自动暂停。
+          pauseUponEnteringBackgroundMode: videoBackgroundPlaybackPolicy(
+            defaultTargetPlatform,
+          ).pauseUponEnteringBackground,
+          resumeUponEnteringForegroundMode: false,
           // 黑色层由 controls 构建器插在纹理之后、真正的控制栏之前；
           // 不能包在整个 Video 外层，否则会连同控制栏一起遮住。
           controls: (state) => buildVideoControls(
