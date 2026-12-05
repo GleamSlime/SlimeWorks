@@ -11,3 +11,25 @@ String formatFileSize(BigInt bytes) {
   }
   return '${size.toStringAsFixed(2)} ${suffixes[suffixIndex]}';
 }
+
+/// 从 mpv `demuxer-cache-state` JSON 中提取网络下载速率（字节/秒）。
+///
+/// 不同 mpv 版本的字段名不一致：新版用 `raw-input-rate`，部分版本只给
+/// `cache-speed`，旧实现曾读取并不存在的 `raw-bytes-per-sec`，导致速率角标
+/// 永远没有数据。按真实网络输入、缓存填充、旧字段的顺序兼容取值。
+double? videoDownloadRateBytesPerSec(Map<String, dynamic> cacheState) {
+  for (final key in const ['raw-input-rate', 'cache-speed', 'raw-bytes-per-sec']) {
+    final value = cacheState[key];
+    if (value is! num) continue;
+    final bytesPerSec = value.toDouble();
+    if (bytesPerSec.isFinite && bytesPerSec >= 0) return bytesPerSec;
+  }
+  return null;
+}
+
+/// 视频实时下载速率：小于 1 MB/s 用整数 KB/s，否则保留两位小数。
+String formatVideoDownloadRate(double bytesPerSec) {
+  final kbps = bytesPerSec / 1024.0;
+  if (kbps >= 1024) return '${(kbps / 1024).toStringAsFixed(2)} MB/s';
+  return '${kbps.toStringAsFixed(0)} KB/s';
+}

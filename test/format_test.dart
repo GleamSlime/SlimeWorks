@@ -88,4 +88,47 @@ void main() {
       }
     });
   });
+
+  group('videoDownloadRateBytesPerSec', () {
+    test('优先读取真实网络输入速率 raw-input-rate', () {
+      expect(
+        videoDownloadRateBytesPerSec({
+          'raw-input-rate': 1536.0,
+          'cache-speed': 99999.0,
+        }),
+        1536.0,
+      );
+    });
+
+    test('兼容 cache-speed 与旧版 raw-bytes-per-sec 字段', () {
+      expect(videoDownloadRateBytesPerSec({'cache-speed': 2048}), 2048.0);
+      expect(
+        videoDownloadRateBytesPerSec({'raw-bytes-per-sec': 4096}),
+        4096.0,
+      );
+    });
+
+    test('忽略负数、非数字和无穷值，避免角标显示异常', () {
+      expect(videoDownloadRateBytesPerSec({'raw-input-rate': -1}), isNull);
+      expect(videoDownloadRateBytesPerSec({'raw-input-rate': 'fast'}), isNull);
+      expect(
+        videoDownloadRateBytesPerSec({
+          'raw-input-rate': double.infinity,
+          'cache-speed': 100,
+        }),
+        100.0,
+      );
+    });
+  });
+
+  group('formatVideoDownloadRate', () {
+    test('零速率也显示明确文本，而不是隐藏角标', () {
+      expect(formatVideoDownloadRate(0), '0 KB/s');
+    });
+
+    test('按 KB/s 与 MB/s 格式化', () {
+      expect(formatVideoDownloadRate(1536), '2 KB/s');
+      expect(formatVideoDownloadRate(1536 * 1024), '1.50 MB/s');
+    });
+  });
 }

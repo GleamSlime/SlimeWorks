@@ -1868,8 +1868,8 @@ class _VideoWaveformBar extends StatelessWidget {
 
 /// 加载/缓冲时在脉冲圈下方显示半透明下载速度小字（XX MB/s）。
 ///
-/// 速度来自 libmpv 的 `demuxer-cache-state.raw-bytes-per-sec`（实时解复用速率，
-/// 与 mpv 自带 stats 同一口径）。本地秒开场景延迟一拍再出字，避免闪跳；
+/// 速度来自 libmpv 的 `demuxer-cache-state.raw-input-rate`（真实网络输入速率），
+/// 并兼容 `cache-speed` 等旧字段。本地秒开场景延迟一拍再出字，避免闪跳；
 /// Web/移动 WebPlayer 没有 NativePlayer，或属性读取失败时，静默退回纯脉冲圈。
 class _VideoLoadingSpeed extends StatefulWidget {
   const _VideoLoadingSpeed({required this.player, this.asBadge = false});
@@ -1932,21 +1932,14 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
       final raw = await native.getProperty('demuxer-cache-state');
       if (!mounted || !_alive || raw.isEmpty) return;
       final json = jsonDecode(raw) as Map<String, dynamic>;
-      final bps = (json['raw-bytes-per-sec'] as num?)?.toDouble();
+      final bps = videoDownloadRateBytesPerSec(json);
       if (bps == null) return;
-      final text = _formatSpeed(bps);
+      final text = formatVideoDownloadRate(bps);
       if (text != _speedText) setState(() => _speedText = text);
     } catch (e) {
       // 属性暂不可用/换源竞态：静默跳过这一拍
       debugPrint('[MVP] 读取 demuxer-cache-state 失败：$e');
     }
-  }
-
-  /// 与 dashboard 网络卡片同一格式化口径：≥1024 KB/s 走 MB/s，保留两位
-  static String _formatSpeed(double bytesPerSec) {
-    final kbps = bytesPerSec / 1024.0;
-    if (kbps >= 1024) return '${(kbps / 1024).toStringAsFixed(2)} MB/s';
-    return '${kbps.toStringAsFixed(0)} KB/s';
   }
 
   @override
