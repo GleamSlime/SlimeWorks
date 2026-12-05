@@ -155,6 +155,37 @@ Future<void> main() async {
   // 提前加载持久化主题配置（仅解析输入参数，不依赖 ScreenUtil）
   await AppTheme.loadSavedTheme();
 
+  // 捕获 build 期异常并写入内存日志。release 默认会把出错区域画成纯灰块，
+  // 用户只能看到「页面灰了」；这里保留原始异常到 Loggers，便于从
+  // 「日志中心 → 应用日志」直接定位是哪个页面、哪一行抛的。
+  final originalOnError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    _logger.error(
+      'UI build 异常: ${details.exceptionAsString()}\n${details.stack ?? StackTrace.empty}',
+    );
+    originalOnError?.call(details);
+  };
+  ErrorWidget.builder = (details) {
+    // 出错区域仍保持低调，但把关键信息显示出来，避免整页纯色无任何线索。
+    return ColoredBox(
+      color: const Color(0xFF1E1E1E),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: SingleChildScrollView(
+          child: Text(
+            '页面渲染异常：${details.exceptionAsString()}',
+            style: const TextStyle(
+              color: Color(0xFFFF8A80),
+              fontSize: 12,
+              decoration: TextDecoration.none,
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+
   // 运行应用
   runApp(const MyApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {

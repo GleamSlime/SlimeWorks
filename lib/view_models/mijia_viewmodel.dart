@@ -23,17 +23,57 @@ class MijiaDeviceCard {
   });
 
   factory MijiaDeviceCard.fromMap(Map<String, dynamic> m) {
-    final device = (m['device'] as Map?)?.cast<String, dynamic>() ?? {};
-    final latest = (m['latest'] as Map?)?.cast<String, dynamic>();
+    final device = _asStringKeyedMap(m['device']) ?? const <String, dynamic>{};
+    final latest = _asStringKeyedMap(m['latest']);
     return MijiaDeviceCard(
-      did: device['did'] as String? ?? '',
-      name: device['name'] as String? ?? '未命名设备',
-      model: device['model'] as String? ?? '',
-      supported: device['supported'] as bool? ?? false,
-      position: (device['position'] as num?)?.toInt() ?? 9999,
+      // 节点 JSON 经过不同版本/代理后，did 可能是数字；强转 String 会让
+      // 整个卡片列表在 Obx 里抛类型异常，页面直接变 release 灰屏。
+      did: _asString(device['did']),
+      name: _asString(device['name'], fallback: '未命名设备'),
+      model: _asString(device['model']),
+      supported: _asBool(device['supported']),
+      position: _asInt(device['position'], fallback: 9999),
       latest: latest == null ? null : MijiaLatest.fromMap(latest),
     );
   }
+}
+
+/// 容错读取节点 JSON：Map 可能是 `Map<dynamic, dynamic>`（jsonDecode 永远是
+/// String 键，但测试桩/某些平台通道会给 dynamic 键），不能直接 cast。
+Map<String, dynamic>? _asStringKeyedMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) {
+    return value.map((k, v) => MapEntry(k.toString(), v));
+  }
+  return null;
+}
+
+String _asString(Object? value, {String fallback = ''}) {
+  if (value == null) return fallback;
+  final text = value.toString();
+  return text.isEmpty ? fallback : text;
+}
+
+int _asInt(Object? value, {int fallback = 0}) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim()) ?? fallback;
+  return fallback;
+}
+
+double _asDouble(Object? value, {double fallback = -1}) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim()) ?? fallback;
+  return fallback;
+}
+
+bool _asBool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    final normalized = value.trim().toLowerCase();
+    return normalized == 'true' || normalized == '1' || normalized == 'yes';
+  }
+  return false;
 }
 
 /// 最新采样。Rust 侧 -1 表示设备没有该属性，UI 按「—」渲染。
@@ -59,14 +99,14 @@ class MijiaLatest {
   });
 
   factory MijiaLatest.fromMap(Map<String, dynamic> m) => MijiaLatest(
-    timestamp: (m['timestamp'] as num?)?.toInt() ?? 0,
-    powerW: (m['power_w'] as num?)?.toDouble() ?? -1,
-    cumulativeKwh: (m['cumulative_kwh'] as num?)?.toDouble() ?? -1,
-    todayKwh: (m['today_kwh'] as num?)?.toDouble() ?? -1,
-    voltage: (m['voltage'] as num?)?.toDouble() ?? -1,
-    currentA: (m['current_a'] as num?)?.toDouble() ?? -1,
-    temperature: (m['temperature'] as num?)?.toDouble() ?? -1,
-    switchOn: m['switch_on'] as bool? ?? false,
+    timestamp: _asInt(m['timestamp']),
+    powerW: _asDouble(m['power_w']),
+    cumulativeKwh: _asDouble(m['cumulative_kwh']),
+    todayKwh: _asDouble(m['today_kwh']),
+    voltage: _asDouble(m['voltage']),
+    currentA: _asDouble(m['current_a']),
+    temperature: _asDouble(m['temperature']),
+    switchOn: _asBool(m['switch_on']),
   );
 
   DateTime get time =>
