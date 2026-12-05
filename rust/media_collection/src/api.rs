@@ -7316,10 +7316,13 @@ mod tests {
 
         let first = generate_thumbnail_bytes(src_str.clone(), 240);
         assert!(first.is_none(), "无封面的音频不应产出缩略图");
-        let identity = std::fs::metadata(&src)
+        // 生产侧写入的是 node_thumb_identity（源身份 + 自定义封面 mtime），
+        // 测试必须用同一个身份读取，否则永远命中不了负缓存。
+        let source_identity = std::fs::metadata(&src)
             .ok()
             .map(|m| file_identity(&m))
             .unwrap_or_default();
+        let identity = node_thumb_identity(&src_str, 240, &source_identity);
         let key = format!("{}|{}", src_str, 240);
 
         // 第一轮失败后应当留下负缓存
