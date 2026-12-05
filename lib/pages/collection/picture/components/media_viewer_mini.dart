@@ -42,7 +42,12 @@ class _MiniPipWindow extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Video(controller: controller, fit: BoxFit.cover),
+              // 小窗只显示画面和进度，不叠加第二套播放控制/手势层。
+              Video(
+                controller: controller,
+                fit: BoxFit.cover,
+                controls: media_controls.NoVideoControls,
+              ),
               // 顶部播放状态半透明遮罩
               Positioned(
                 top: 0,
@@ -252,9 +257,6 @@ class _GlassPulseLoaderState extends State<_GlassPulseLoader> with SingleTickerP
         height: scaleW(68),
         child: CustomPaint(
           painter: _GlassPulsePainter(_ctrl, color: s.info.color),
-          child: Center(
-            child: Icon(Icons.play_arrow_rounded, color: s.onMediaTertiary, size: scaleW(24)),
-          ),
         ),
       ),
     );

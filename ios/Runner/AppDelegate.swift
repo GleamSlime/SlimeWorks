@@ -42,6 +42,7 @@ import UIKit
     mediaSessionChannel = channel
     MediaSessionBridge.shared.attach(channel)
     PipBridge.shared.attach(channel)
+    AudioInterruptionBridge.shared.attach(channel)
 
     channel.setMethodCallHandler { call, result in
       switch call.method {
@@ -49,6 +50,16 @@ import UIKit
         let args = call.arguments as? [String: Any]
         MediaSessionBridge.shared.updateNowPlaying(args)
         result(nil as AnyObject?)
+
+      case "activateAudioSession":
+        do {
+          let session = AVAudioSession.sharedInstance()
+          try session.setCategory(.playback, mode: .moviePlayback)
+          try session.setActive(true)
+          result(nil as AnyObject?)
+        } catch {
+          result(FlutterError(code: "audio_session", message: error.localizedDescription, details: nil))
+        }
 
       case "isPipSupported":
         if #available(iOS 14.0, *) {
@@ -232,6 +243,58 @@ final class MediaSessionBridge: NSObject {
         "position_ms": positionMs ?? lastPositionMs,
       ]
     )
+  }
+}
+
+// MARK: - 音频中断
+
+/// 将系统音频焦点变化与耳机拔出通知给 Dart。
+///
+/// mpv 被电话、其他 App 或路由变化打断时通常只暂停，不一定重建 Flutter 控件；
+/// Dart 收到事件后读取真实播放状态，并显示中央「继续播放」入口。
+final class AudioInterruptionBridge: NSObject {
+  static let shared = AudioInterruptionBridge()
+  private weak var channel: FlutterMethodChannel?
+
+  private override init() { super.init() }
+
+  func attach(_ channel: FlutterMethodChannel) {
+    self.channel = channel
+    let center = NotificationCenter.default
+    center.addObserver(
+      self,
+      selector: #selector(handleInterruption(_:)),
+      name: AVAudioSession.interruptionNotification,
+      object: nil
+    )
+    center.addObserver(
+      self,
+      selector: #selector(handleRouteChange(_:)),
+      name: AVAudioSession.routeChangeNotification,
+      object: nil
+    )
+  }
+
+  @objc private func handleInterruption(_ notification: Notification) {
+    guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber,
+          let type = AVAudioSession.InterruptionType(rawValue: rawType.uintValue) else { return }
+    switch type {
+    case .began:
+      channel?.invokeMethod("audioInterrupted", arguments: ["reason": "began"])
+    case .ended:
+      // 不自动恢复：是否应继续播放应由用户决定；只刷新中央按钮/锁屏状态。
+      channel?.invokeMethod("audioInterrupted", arguments: ["reason": "ended"])
+    @unknown default:
+      channel?.invokeMethod("audioInterrupted", arguments: ["reason": "unknown"])
+    }
+  }
+
+  @objc private func handleRouteChange(_ notification: Notification) {
+    guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber,
+          let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason.uintValue) else { return }
+    if reason == .oldDeviceUnavailable {
+      channel?.invokeMethod("audioInterrupted", arguments: ["reason": "route_unavailable"])
+    }
   }
 }
 
@@ -455,9 +518,14 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
   }
 
   private func fail(_ message: String) {
-    pendingCompletion?(false, message)
-    pendingCompletion = nil
-    channel?.invokeMethod("pipFailed", arguments: ["message": message])
+    // 启动失败已经通过 enterPip 的 completion 返回给 Dart；不要再发
+    // pipFailed，否则同一次失败会触发两次应用内小窗切换。
+    if let completion = pendingCompletion {
+      pendingCompletion = nil
+      completion(false, message)
+    } else {
+      channel?.invokeMethod("pipFailed", arguments: ["message": message])
+    }
     tearDown()
   }
 
@@ -529,9 +597,12 @@ final class PipBridge: NSObject, AVPictureInPictureControllerDelegate {
     failedToStartPictureInPictureWithError error: Error
   ) {
     let message = error.localizedDescription
-    pendingCompletion?(false, message)
-    pendingCompletion = nil
-    channel?.invokeMethod("pipFailed", arguments: ["message": message])
+    if let completion = pendingCompletion {
+      pendingCompletion = nil
+      completion(false, message)
+    } else {
+      channel?.invokeMethod("pipFailed", arguments: ["message": message])
+    }
     tearDown()
   }
 }
