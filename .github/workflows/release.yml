@@ -1724,3 +1724,143 @@ jobs:
           file_pattern: docs/appcast.xml
           commit_user_name: "github-actions[bot]"
           commit_user_email: "github-actions[bot]@users.noreply.github.com"
+
+  # ===== notify：汇总构建与发布结果，由 job 直接发送邮件 =====
+  # 不用 GitHub 的 Watch 通知：收件人、SMTP 都由仓库 Variables 配置，与个人通知设置无关。
+  # always() 保证上游失败/取消时仍能执行；所有 job 都是直接 needs，结果通过 toJSON 汇总。
+  notify:
+    if: always()
+    needs:
+      - detect-version
+      - test
+      - test-rust
+      - build-macos
+      - build-windows
+      - build-android
+      - build-ios
+      - build-headless-macos
+      - build-headless-linux
+      - build-headless-windows
+      - release
+      - publish-pgyer
+    runs-on: ubuntu-latest
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
+      RELEASE_VERSION: ${{ needs.detect-version.outputs.version }}
+      BUILD_NUMBER: ${{ needs.detect-version.outputs.build_number }}
+      RELEASE_TAG: ${{ needs.detect-version.outputs.tag }}
+      SMTP_SERVER: ${{ vars.SMTP_SERVER }}
+      SMTP_PORT: ${{ vars.SMTP_PORT }}
+      SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+      SMTP_USERNAME: ${{ vars.SMTP_USERNAME }}
+      MAIL_FROM: ${{ vars.MAIL_FROM }}
+      MAIL_TO: ${{ vars.MAIL_TO }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+    steps:
+      - name: 发送构建/发布结果邮件
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import smtplib
+          import ssl
+          import sys
+          from email.message import EmailMessage
+          from email.utils import formatdate, getaddresses, parseaddr
+
+          required = {
+              "SMTP_SERVER": os.environ.get("SMTP_SERVER", "").strip(),
+              "SMTP_PORT": os.environ.get("SMTP_PORT", "").strip(),
+              "MAIL_FROM": os.environ.get("MAIL_FROM", "").strip(),
+              "MAIL_TO": os.environ.get("MAIL_TO", "").strip(),
+          }
+          missing = [name for name, value in required.items() if not value]
+          username = os.environ.get("SMTP_USERNAME", "").strip()
+          password = os.environ.get("SMTP_PASSWORD", "")
+          if username and not password:
+              missing.append("SMTP_PASSWORD(secret)")
+          if missing:
+              print(f"::warning::邮件通知未配置完整，跳过发送：{', '.join(missing)}")
+              sys.exit(0)
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          results = {
+              name: str(data.get("result", "unknown"))
+              for name, data in needs.items()
+          }
+          unsuccessful = [
+              (name, result) for name, result in results.items()
+              if result != "success"
+          ]
+          succeeded = not unsuccessful
+          version = os.environ.get("RELEASE_VERSION") or "未知版本"
+          build_number = os.environ.get("BUILD_NUMBER") or "未知构建号"
+          tag = os.environ.get("RELEASE_TAG", "")
+          server = os.environ["GITHUB_SERVER_URL"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          run_url = f"{server}/{repo}/actions/runs/{run_id}"
+          release_url = f"{server}/{repo}/releases/tag/{tag}" if tag else ""
+
+          title = "发版成功" if succeeded else "构建/发布失败"
+          subject = f"[{'成功' if succeeded else '失败'}] SlimeWorks {version} {title} #{os.environ['GITHUB_RUN_NUMBER']}"
+          lines = [
+              f"结果：{title}",
+              f"版本：{version}",
+              f"构建号：{build_number}",
+              f"提交：{os.environ['GITHUB_SHA']}",
+              f"触发人：{os.environ['GITHUB_ACTOR']}",
+              f"Actions 运行：{run_url}",
+          ]
+          if release_url:
+              lines.append(f"GitHub Release：{release_url}")
+          lines.append("")
+          if succeeded:
+              lines.append("测试、各平台构建、GitHub Release/appcast 与 iOS/Android 蒲公英发布均成功。")
+          else:
+              lines.append("以下任务未成功（skipped 通常是上游失败导致）：")
+              lines.extend(f"- {name}: {result}" for name, result in unsuccessful)
+              lines.append("")
+              lines.append("请打开 Actions 运行页查看对应 job 日志。")
+
+          from_addr = parseaddr(required["MAIL_FROM"])[1]
+          recipients = [addr for _, addr in getaddresses([required["MAIL_TO"]]) if addr]
+          if not from_addr or not recipients:
+              print("::error::MAIL_FROM 或 MAIL_TO 不是有效邮箱地址")
+              sys.exit(1)
+
+          message = EmailMessage()
+          message["Subject"] = subject
+          message["From"] = required["MAIL_FROM"]
+          message["To"] = required["MAIL_TO"]
+          message["Date"] = formatdate(localtime=True)
+          message.set_content("\n".join(lines))
+
+          security = os.environ.get("SMTP_SECURITY", "ssl").strip().lower() or "ssl"
+          if security not in {"ssl", "starttls", "none"}:
+              print("::error::SMTP_SECURITY 只能是 ssl、starttls 或 none")
+              sys.exit(1)
+          try:
+              port = int(required["SMTP_PORT"])
+          except ValueError:
+              print("::error::SMTP_PORT 必须是数字")
+              sys.exit(1)
+
+          print(f"📧 发送{title}邮件给 {', '.join(recipients)}")
+          if security == "ssl":
+              client = smtplib.SMTP_SSL(
+                  required["SMTP_SERVER"], port, timeout=30,
+                  context=ssl.create_default_context(),
+              )
+          else:
+              client = smtplib.SMTP(required["SMTP_SERVER"], port, timeout=30)
+          with client:
+              if security == "starttls":
+                  client.ehlo()
+                  client.starttls(context=ssl.create_default_context())
+                  client.ehlo()
+              if username:
+                  client.login(username, password)
+              client.send_message(message, from_addr=from_addr, to_addrs=recipients)
+          print("✅ 邮件发送成功")
+          PY
