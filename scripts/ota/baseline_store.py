@@ -46,7 +46,11 @@ def run_gh(args: list[str], *, check: bool = True) -> subprocess.CompletedProces
 
 
 def ensure_draft_release(repo: str) -> None:
-    result = run_gh(["release", "view", RELEASE_TAG, "--repo", repo], check=False)
+    # 必须显式 --json：不带时 gh 输出的是人类可读文本，json.loads 会失败。
+    result = run_gh(
+        ["release", "view", RELEASE_TAG, "--repo", repo, "--json", "isDraft"],
+        check=False,
+    )
     if result.returncode == 0:
         payload = json.loads(result.stdout)
         if not payload.get("isDraft"):
