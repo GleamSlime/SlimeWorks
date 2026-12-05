@@ -4,8 +4,9 @@ use std::collections::HashSet;
 use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 /// 视频/音频流式传输的单次切片上限（2MB）
 const VIDEO_CHUNK_SIZE: u64 = 2 * 1024 * 1024;
@@ -650,17 +651,74 @@ pub fn is_image_path(path: &str) -> bool {
     is_image_file(path)
 }
 
-/// 支持 Range 请求的文件服务（供无 hyper 的原生 TCP 服务器调用）。
-/// 返回 (状态行, 头部 key-value 列表, 响应体字节)。
-/// 单次最大返回 VIDEO_CHUNK_SIZE，视频播放器通过多次 Range 请求流式拉取。
-pub fn serve_media_file_with_range(
-    file_path: &str,
-    range: Option<&str>,
-) -> Result<(String, Vec<(String, String)>, Vec<u8>), String> {
-    use std::io::{Read, Seek, SeekFrom};
+/// 流式媒体响应：已完成路径/Range 校验与文件打开，调用方先把响应头写出去，
+/// 再用 [MediaStream::write_to] 分块发送文件内容。
+///
+/// 为什么不再整块读入 `Vec<u8>`：单次 Range 最大 2MiB，旧实现必须先把这 2MiB
+/// 读完才写响应头。机械盘/网络盘或多连接并发时，首字节会被一次完整 IO 延迟；
+/// 而且每个连接都额外持有一份 2MiB 缓冲。分块 64KiB 写出后，首字节更快，
+/// 内存占用也与连接数无关。
+pub struct MediaStream {
+    file: fs::File,
+    remaining: u64,
+    status: &'static str,
+    headers: Vec<(String, String)>,
+}
 
-    // 与出图分支共用同一个入口校验：这条路径是真正的文件流服务，
-    // 同样不能接受相对路径/NUL/目录，且必须落在节点登记的库目录之内。
+impl MediaStream {
+    pub fn status_line(&self) -> &'static str {
+        self.status
+    }
+
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
+    pub fn length(&self) -> u64 {
+        self.remaining
+    }
+
+    /// 分块复制到 writer。
+    ///
+    /// `deadline` 是整个响应的总发送时限（不是单次 write 的超时）：
+    /// `set_write_timeout` 只约束「一次 write 阻塞多久」，对端每次只读几个字节时，
+    /// 每次 write 都能在超时前完成，连接仍可能被长期占用。总时限到点立即返回
+    /// `TimedOut`，避免 trickle 客户端把 128 个连接上限慢慢吃光。
+    pub fn write_to<W: std::io::Write>(
+        mut self,
+        writer: &mut W,
+        deadline: Option<Instant>,
+    ) -> std::io::Result<u64> {
+        use std::io::Read;
+        let mut buf = [0u8; 64 * 1024];
+        let mut sent = 0u64;
+        while self.remaining > 0 {
+            if let Some(deadline) = deadline {
+                if Instant::now() >= deadline {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "媒体响应超过总发送时限",
+                    ));
+                }
+            }
+            let want = (self.remaining as usize).min(buf.len());
+            self.file.read_exact(&mut buf[..want])?;
+            writer.write_all(&buf[..want])?;
+            self.remaining -= want as u64;
+            sent += want as u64;
+        }
+        writer.flush()?;
+        Ok(sent)
+    }
+}
+
+/// 准备一次原生 TCP 媒体请求（校验路径、解析 Range、打开并 seek 文件）。
+///
+/// 路径校验与错误文案必须与 [serve_media_file_with_range] 完全一致，
+/// 调用方按返回的错误字符串映射 403/404/500。
+pub fn prepare_media_file(file_path: &str, range: Option<&str>) -> Result<MediaStream, String> {
+    use std::io::{Seek, SeekFrom};
+
     let roots = super::path_guard::read_roots();
     let path = validate_media_path(file_path, &roots).map_err(|e| e.message())?;
     let metadata = std::fs::metadata(&path).map_err(|e| format!("metadata error: {}", e))?;
@@ -668,15 +726,19 @@ pub fn serve_media_file_with_range(
     let content_type = guess_media_content_type(file_path);
 
     // 0 字节文件（空字幕/空附件是常见情形）必须提前回 200 + Content-Length: 0。
-    // 走下面任何一条 Range 路径都会得到 (0, total_length-1) = (0,0) → 长度 1 →
-    // read_exact 撞 EOF 变成 500，客户端把「这个文件是空的」误判成「节点出错」。
     if total_length == 0 {
         let headers = vec![
             ("Content-Type".to_string(), content_type),
             ("Content-Length".to_string(), "0".to_string()),
             ("Accept-Ranges".to_string(), "bytes".to_string()),
         ];
-        return Ok(("200 OK".to_string(), headers, Vec::new()));
+        return Ok(MediaStream {
+            file: std::fs::File::open(&path)
+                .map_err(|e| format!("open file failed: {}", e))?,
+            remaining: 0,
+            status: "200 OK",
+            headers,
+        });
     }
 
     // 对视频/音频限制单次最大传输量，防止将整个大文件载入内存
@@ -706,14 +768,11 @@ pub fn serve_media_file_with_range(
             (0, total_length.saturating_sub(1))
         }
     };
-    let range_length = (capped_end - start + 1) as usize;
+    let range_length = capped_end - start + 1;
 
     let mut file = std::fs::File::open(&path).map_err(|e| format!("open file failed: {}", e))?;
     file.seek(SeekFrom::Start(start))
         .map_err(|e| format!("seek failed: {}", e))?;
-    let mut buffer = vec![0u8; range_length];
-    file.read_exact(&mut buffer)
-        .map_err(|e| format!("read failed: {}", e))?;
 
     // 非音视频且客户端没要 Range：这是「整份文件」的语义，回 200 才准确。
     // 回 206 会让严格实现的分片下载器认为「还有后续片段」，反复重拉同一段。
@@ -732,7 +791,29 @@ pub fn serve_media_file_with_range(
         ),
         ("Accept-Ranges".to_string(), "bytes".to_string()),
     ];
-    Ok((status.to_string(), headers, buffer))
+    Ok(MediaStream {
+        file,
+        remaining: range_length,
+        status,
+        headers,
+    })
+}
+
+/// 支持 Range 请求的文件服务（供无 hyper 的原生 TCP 服务器与测试使用）。
+/// 返回 (状态行, 头部 key-value 列表, 响应体字节)。
+/// 单次最大返回 VIDEO_CHUNK_SIZE，视频播放器通过多次 Range 请求流式拉取。
+pub fn serve_media_file_with_range(
+    file_path: &str,
+    range: Option<&str>,
+) -> Result<(String, Vec<(String, String)>, Vec<u8>), String> {
+    let stream = prepare_media_file(file_path, range)?;
+    let status = stream.status_line().to_string();
+    let headers = stream.headers().to_vec();
+    let mut body = Vec::with_capacity(stream.length() as usize);
+    stream
+        .write_to(&mut body, None)
+        .map_err(|e| format!("read failed: {}", e))?;
+    Ok((status, headers, body))
 }
 
 #[cfg(test)]
@@ -931,6 +1012,55 @@ mod tests {
     }
 
     // ── serve_media_file_with_range：无 hyper 的原生 TCP 路径 ─────────────
+
+    #[test]
+    fn media_stream_writes_exact_range_in_small_chunks() {
+        let dir = test_dir("stream");
+        let file = dir.join("f.mp4");
+        // 3 MiB 稀疏数据：足够让单次 Range 达到 2 MiB 上限
+        let payload = vec![0x5Au8; 3 * 1024 * 1024];
+        fs::write(&file, &payload).unwrap();
+        let path = file.to_str().unwrap();
+
+        let stream = prepare_media_file(path, Some("bytes=0-")).expect("准备媒体流");
+        assert_eq!(stream.length(), VIDEO_CHUNK_SIZE);
+        let mut out = Vec::new();
+        let sent = stream
+            .write_to(&mut out, None)
+            .expect("流式写出不应失败");
+        assert_eq!(sent, VIDEO_CHUNK_SIZE);
+        assert_eq!(out.len(), VIDEO_CHUNK_SIZE as usize);
+
+        // 带起点的 Range 也必须一字节不差
+        let stream = prepare_media_file(path, Some("bytes=5-14")).expect("准备范围流");
+        let mut out = Vec::new();
+        stream.write_to(&mut out, None).unwrap();
+        assert_eq!(out, payload[5..15].to_vec());
+
+        // 总发送时限已过时必须中止，避免 trickle 客户端长期占用连接
+        let stream = prepare_media_file(path, Some("bytes=0-")).unwrap();
+        let mut out = Vec::new();
+        let err = stream
+            .write_to(&mut out, Some(Instant::now()))
+            .expect_err("零时限应立即超时");
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(out.is_empty(), "超时后不应写出数据");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn faststart_worker_gate_allows_only_one_global_task() {
+        let gate = SingleWorkerGate::new();
+        let first = gate.try_acquire().expect("空闲时应允许一个任务");
+        assert!(
+            gate.try_acquire().is_none(),
+            "已有重封装任务时必须拒绝新的 ffmpeg，避免多路视频同时抢 CPU/IO"
+        );
+        drop(first);
+        let second = gate.try_acquire();
+        assert!(second.is_some(), "任务结束后应恢复名额");
+    }
 
     #[test]
     fn serve_with_range_hit_miss_and_bad_header() {
@@ -1462,6 +1592,54 @@ pub fn faststart_inflight_count() -> usize {
         .len()
 }
 
+/// 单任务闸门：同一时刻最多放行一个后台任务。
+///
+/// 守卫持有引用；静态实例得到的是 `'static` 借用，可以直接 move 进工作线程。
+/// 用原子变量而不是 `MutexGuard`，正是因为 guard 需要跨线程转移。
+pub struct SingleWorkerGate {
+    busy: AtomicBool,
+}
+
+pub struct SingleWorkerPermit<'a> {
+    gate: &'a SingleWorkerGate,
+}
+
+impl SingleWorkerGate {
+    pub const fn new() -> Self {
+        Self {
+            busy: AtomicBool::new(false),
+        }
+    }
+
+    /// 尝试占用唯一名额；已被占用时返回 None（不等待、不阻塞请求线程）。
+    pub fn try_acquire(&self) -> Option<SingleWorkerPermit<'_>> {
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return None;
+        }
+        Some(SingleWorkerPermit { gate: self })
+    }
+}
+
+impl Drop for SingleWorkerPermit<'_> {
+    fn drop(&mut self) {
+        self.gate.busy.store(false, Ordering::Release);
+    }
+}
+
+/// 全局 ffmpeg 重封装闸门。
+///
+/// 按源文件去重只解决「同一个视频被上百次 Range 请求重复起线程」；不同视频
+/// 同时首次播放时，旧逻辑仍会并行起多个 ffmpeg。`-c copy` 虽不做重编码，
+/// 但要持续读写整段文件，机械盘/NAS 上多个并发任务会把磁盘 IO 打满，
+/// 正在播放的视频分片反而拿不到带宽。这里限制为全局同时最多 1 个任务：
+/// 重封装是后台优化，不该和播放抢 IO；没拿到名额的视频本次仍走原文件，
+/// 下次请求再尝试排队。
+static FASTSTART_WORKER_GATE: SingleWorkerGate = SingleWorkerGate::new();
+
 /// 非 faststart 的 MP4 优先发送 `.SlimeWorks/faststart/<文件名>` 重封装副本。
 ///
 /// 行为约定（**绝不阻塞本次请求**）：
@@ -1506,12 +1684,19 @@ pub fn prefer_faststart_variant(file_path: &str) -> String {
         // 登记失败说明已有任务在跑，本次请求直接返回源路径即可——
         // 那个正在跑的任务完成后的下一次请求就会命中副本。
         if let Some(guard) = try_register_faststart_inflight(file_path) {
+            // 不同源文件之间也要限流：全局同时只跑一个 ffmpeg，避免多路视频
+            // 首次播放时后台重封装把磁盘 IO 抢光。拿不到名额就不登记在途，
+            // 本次直接发原文件；后续 Range 请求会再次尝试。
+            let Some(worker_permit) = FASTSTART_WORKER_GATE.try_acquire() else {
+                return file_path.to_string();
+            };
             let owned = file_path.to_string();
             let spawn_result = std::thread::Builder::new()
                 .name("faststart-ensure".into())
                 .spawn(move || {
                     // guard 必须 move 进线程：线程退出（含 panic 展开）时才摘 key
                     let _guard = guard;
+                    let _permit = worker_permit;
                     let _ = crate::api::media_collection::ensure_faststart_copy_blocking(&owned);
                 });
             // 线程起不来时 guard 已随 spawn 的 Err 一起被 drop（不进闭包），此处无需额外处理
