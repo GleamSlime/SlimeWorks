@@ -96,6 +96,13 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   bool _swiping = false;
   bool _playerReady = false;
 
+  /// 封面确认不可用（无封面 / 404 / 解码失败）。
+  ///
+  /// 不能把「封面地址存在」当成「有封面」：远程节点对抽不出帧的视频仍会
+  /// 返回 mode=cover 的 URL，只是响应 404。图片加载失败后置 true，封面层
+  /// 直接显示无封面占位，不再让 Image 反复重试，也绝不画加载圈。
+  bool _coverUnavailable = false;
+
   /// 纯音频的就绪监听（没有视频轨道，只能等 playing 事件）。
   StreamSubscription? _audioReadySub;
 
@@ -534,6 +541,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _isPlaying = false;
     _isBuffering = true;
     _playbackError = null;
+    _coverUnavailable = false;
     // 新 Player/新源的系统 NowPlaying 信息需要重新加载并携带一次封面。
     _nowPlayingArtwork.reset();
     _nowPlayingArtLoaded = false;
@@ -650,6 +658,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       widget.controller?._captureCover = _captureCover;
     }
     _controlsHidden = widget.controlsHidden;
+    // 翻页复用同一个 State 时封面地址会变，必须重新给新封面一次加载机会。
+    if (oldWidget.coverSource != widget.coverSource) {
+      _coverUnavailable = false;
+    }
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
       _claimPipChannel();
@@ -1017,6 +1029,61 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
   }
 
+  /// 视频/音频的封面层。
+  ///
+  /// 这里**不画加载圈**：播放器的缓冲状态统一由 [_buildCenterStatusOverlay]
+  /// 显示，否则封面层一个圈、中央层一个圈，看起来就是两个上下排列的圈。
+  /// 没有封面（地址为空、节点 404、解码失败）时直接显示视频图标占位，
+  /// 不做无意义的反复加载。
+  Widget _buildVideoCover(AppSemantic s) {
+    final rawCover = widget.coverSource;
+    // 本地视频经 buildMediaSource(isCover:true) 返回的是视频文件本身，
+    // 不是图片。拿它当封面解码必然失败，还会白等一轮 IO——直接按无封面处理。
+    // 远程 http 地址是节点抽出的真实封面帧，可以正常加载。
+    final cover = rawCover != null && rawCover.startsWith('http')
+        ? rawCover
+        : null;
+    final hasCoverUrl = !_coverUnavailable && cover != null && cover.isNotEmpty;
+    if (!hasCoverUrl) {
+      return ColoredBox(
+        color: s.mediaStage,
+        child: Center(
+          child: Icon(
+            Icons.movie_outlined,
+            color: s.onMediaTertiary.withValues(alpha: 0.55),
+            size: AppTheme.metrics.iconSize48,
+          ),
+        ),
+      );
+    }
+    // 封面加载中保持舞台底色，不叠加第二个进度圈；失败后显示无封面图标。
+    Widget coverErrorBuilder(
+      BuildContext context,
+      Object error,
+      StackTrace? stackTrace,
+    ) {
+      // errorBuilder 在 build 过程中被调用，不能当场 setState。
+      if (!_coverUnavailable) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _coverUnavailable = true);
+        });
+      }
+      return Center(
+        child: Icon(
+          Icons.movie_outlined,
+          color: s.onMediaTertiary.withValues(alpha: 0.55),
+          size: AppTheme.metrics.iconSize48,
+        ),
+      );
+    }
+    return ColoredBox(
+      color: s.mediaStage,
+      child: cover.startsWith('http')
+          ? Image.network(cover, fit: _videoFit, errorBuilder: coverErrorBuilder)
+          : Image.file(File(cover), fit: _videoFit, errorBuilder: coverErrorBuilder),
+    );
+  }
+
   /// 中央状态层：加载时绝不显示播放箭头；暂停/中断后显示始终可点的继续按钮。
   Widget _buildCenterStatusOverlay(Player player) {
     final status = resolveVideoCenterStatus(
@@ -1036,7 +1103,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             mainAxisSize: MainAxisSize.min,
             children: [
               const _GlassPulseLoader(),
-              SizedBox(height: AppTheme.metrics.kSpace12),
+              // 速率组件无数据时为 SizedBox.shrink，间距也一并收起。
               _VideoLoadingSpeed(player: player),
             ],
           ),
@@ -1567,14 +1634,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 // 避免不可见的脉冲加载动画仍每帧驱动重绘（隐形动画泄漏）
                 child: TickerMode(
                   enabled: !_playerReady,
-                  child: widget.coverSource != null && widget.coverSource!.isNotEmpty
-                      ? (widget.coverSource!.startsWith('http')
-                            ? Image.network(widget.coverSource!, fit: _videoFit)
-                            : Image.file(File(widget.coverSource!), fit: _videoFit))
-                      : Container(
-                          color: s.mediaStage,
-                          child: const Center(child: _GlassPulseLoader()),
-                        ),
+                  child: _buildVideoCover(s),
                 ),
               ),
             ),
@@ -2431,22 +2491,21 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
         ),
       );
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const _GlassPulseLoader(),
-        if (_buffering && _speedText != null) ...[
-          SizedBox(height: AppTheme.metrics.kSpace8),
-          Text(
-            _speedText!,
-            style: TextStyle(
-              fontSize: AppTheme.metrics.fontSize13,
-              // 半透明小字：压在画面上不抢进度/标题的注意力
-              color: s.onMedia.withValues(alpha: 0.55),
-            ),
-          ),
-        ],
-      ],
+    // 非角标模式只负责显示速率文字。加载圈由中央状态层统一绘制，
+    // 这里再画一个会变成上下两个圈。
+    if (!_buffering || _speedText == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: EdgeInsets.only(top: AppTheme.metrics.kSpace12),
+      child: Text(
+        _speedText!,
+        style: TextStyle(
+          fontSize: AppTheme.metrics.fontSize13,
+          // 半透明小字：压在画面上不抢进度/标题的注意力
+          color: s.onMedia.withValues(alpha: 0.55),
+        ),
+      ),
     );
   }
 }
