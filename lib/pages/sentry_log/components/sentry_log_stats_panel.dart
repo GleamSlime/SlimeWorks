@@ -67,13 +67,11 @@ class SentryLogStatsPanel extends StatelessWidget {
         );
       }
 
-      final totalEvents = stats['total_events'] as int? ?? 0;
-      final projects = (stats['projects'] as List<dynamic>? ?? [])
-          .map((e) => e as Map<String, dynamic>)
-          .toList();
-      final levelCounts = (stats['level_counts'] as List<dynamic>? ?? [])
-          .map((e) => e as Map<String, dynamic>)
-          .toList();
+      // 节点/代理返回的数字可能是字符串或 double（例如 123.0），直接
+      // `as int?` 会在 Obx 里抛类型异常，整个统计页变 release 灰屏。
+      final totalEvents = _asInt(stats['total_events']);
+      final projects = _asMapList(stats['projects']);
+      final levelCounts = _asMapList(stats['level_counts']);
 
       return SingleChildScrollView(
         padding: EdgeInsets.all(m.kSpace16),
@@ -560,6 +558,27 @@ class SentryLogStatsPanel extends StatelessWidget {
     if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
     return n.toString();
   }
+}
+
+/// 容错读取统计数字：兼容 int/double/数字字符串。
+int _asInt(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim()) ?? 0;
+  return 0;
+}
+
+/// 容错读取对象数组：跳过非对象项，避免一条脏数据让整个统计页 build 失败。
+List<Map<String, dynamic>> _asMapList(Object? value) {
+  if (value is! List) return const [];
+  final out = <Map<String, dynamic>>[];
+  for (final item in value) {
+    if (item is Map<String, dynamic>) {
+      out.add(item);
+    } else if (item is Map) {
+      out.add(item.map((k, v) => MapEntry(k.toString(), v)));
+    }
+  }
+  return out;
 }
 
 /// 统计卡片悬停效果组件

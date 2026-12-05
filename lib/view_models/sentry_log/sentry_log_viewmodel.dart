@@ -9,6 +9,34 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 const Loggers _logger = Loggers(name: 'Sentry日志VM');
 
+/// 容错解析节点返回的 JSON 对象：类型不符时返回 null，由调用方走空态，
+/// 不要让一条脏数据中断整轮刷新。
+Map<String, dynamic>? _asMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) {
+    return value.map((k, v) => MapEntry(k.toString(), v));
+  }
+  return null;
+}
+
+/// 容错解析对象数组，跳过非对象元素。
+List<Map<String, dynamic>> _asMapList(Object? value) {
+  if (value is! List) return const [];
+  final out = <Map<String, dynamic>>[];
+  for (final item in value) {
+    final map = _asMap(item);
+    if (map != null) out.add(map);
+  }
+  return out;
+}
+
+/// 兼容 int/double/数字字符串。
+int _asInt(Object? value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim()) ?? 0;
+  return 0;
+}
+
 class SentryLogViewModel extends GetxController {
   final RxList<Map<String, dynamic>> events = <Map<String, dynamic>>[].obs;
   final RxList<Map<String, dynamic>> projects = <Map<String, dynamic>>[].obs;
@@ -77,11 +105,9 @@ class SentryLogViewModel extends GetxController {
           limit: BigInt.from(pageSize),
         );
 
-        final parsed = jsonDecode(result) as Map<String, dynamic>;
-        final eventList =
-            (parsed['events'] as List<dynamic>?)?.map((e) => e as Map<String, dynamic>).toList() ??
-            [];
-        totalEvents.value = (parsed['total'] as num?)?.toInt() ?? 0;
+        final parsed = _asMap(jsonDecode(result));
+        final eventList = _asMapList(parsed?['events']);
+        totalEvents.value = _asInt(parsed?['total']);
         events.value = eventList;
       } else {
         final result = await _sentrySettings!.fetchRemoteLogs(
@@ -95,10 +121,8 @@ class SentryLogViewModel extends GetxController {
           limit: pageSize,
         );
 
-        final eventList =
-            (result['events'] as List<dynamic>?)?.map((e) => e as Map<String, dynamic>).toList() ??
-            [];
-        totalEvents.value = (result['total'] as num?)?.toInt() ?? 0;
+        final eventList = _asMapList(result['events']);
+        totalEvents.value = _asInt(result['total']);
         events.value = eventList;
       }
     } catch (e) {
@@ -111,8 +135,8 @@ class SentryLogViewModel extends GetxController {
     try {
       if (isLocal) {
         final result = await sentryLogGetProjects();
-        final parsed = jsonDecode(result) as List<dynamic>;
-        projects.value = parsed.map((e) => e as Map<String, dynamic>).toList();
+        final parsed = jsonDecode(result);
+        projects.value = parsed is List ? _asMapList(parsed) : const [];
       } else {
         final result = await _sentrySettings!.fetchRemoteProjects();
         projects.value = result;
@@ -126,7 +150,8 @@ class SentryLogViewModel extends GetxController {
     try {
       if (isLocal) {
         final result = await sentryLogGetStats();
-        stats.value = jsonDecode(result) as Map<String, dynamic>;
+        final parsed = _asMap(jsonDecode(result));
+        stats.value = parsed ?? <String, dynamic>{};
       } else {
         final result = await _sentrySettings!.fetchRemoteStats();
         stats.value = result;
@@ -167,10 +192,8 @@ class SentryLogViewModel extends GetxController {
           limit: BigInt.from(pageSize),
         );
 
-        final parsed = jsonDecode(result) as Map<String, dynamic>;
-        final eventList =
-            (parsed['events'] as List<dynamic>?)?.map((e) => e as Map<String, dynamic>).toList() ??
-            [];
+        final parsed = _asMap(jsonDecode(result));
+        final eventList = _asMapList(parsed?['events']);
         events.addAll(eventList);
       } else {
         final result = await _sentrySettings!.fetchRemoteLogs(
@@ -184,9 +207,7 @@ class SentryLogViewModel extends GetxController {
           limit: pageSize,
         );
 
-        final eventList =
-            (result['events'] as List<dynamic>?)?.map((e) => e as Map<String, dynamic>).toList() ??
-            [];
+        final eventList = _asMapList(result['events']);
         events.addAll(eventList);
       }
     } catch (e) {
