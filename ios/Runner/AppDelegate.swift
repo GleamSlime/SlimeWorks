@@ -128,6 +128,8 @@ final class MediaSessionBridge: NSObject {
   private var lastPositionMs = 0
   /// 单独持有最近一次有效封面，避免系统清空 nowPlayingInfo 后无法恢复。
   private var currentArtwork: MPMediaItemArtwork?
+  /// 当前媒体源：换源时必须丢弃上一个视频的封面。
+  private var currentSource = ""
 
   private override init() { super.init() }
 
@@ -139,12 +141,18 @@ final class MediaSessionBridge: NSObject {
   func updateNowPlaying(_ args: [String: Any]?) {
     let title = args?["title"] as? String ?? ""
     let artist = args?["artist"] as? String ?? ""
+    let source = args?["source"] as? String ?? ""
     let artworkBytes = args?["artwork"] as? FlutterStandardTypedData
     let durationMs = Self.intValue(args?["duration_ms"]) ?? 0
     let positionMs = Self.intValue(args?["position_ms"]) ?? 0
     let playing = Self.boolValue(args?["playing"]) ?? false
     let canNext = Self.boolValue(args?["can_next"]) ?? false
     let canPrevious = Self.boolValue(args?["can_previous"]) ?? false
+
+    if source != currentSource {
+      currentSource = source
+      currentArtwork = nil
+    }
 
     // 基于旧信息增量更新：高频进度/暂停更新没有封面字段时，不能把已有封面清掉。
     var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
@@ -158,9 +166,9 @@ final class MediaSessionBridge: NSObject {
     if let bytes = artworkBytes, let image = UIImage(data: bytes.data) {
       currentArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
-    // 本次没有有效封面时沿用旧对象；artwork 传空或解码失败均不清空。
+    // 本次没有有效封面时沿用当前源的封面；换源后 currentArtwork 已清空，
+    // 因此不会把上一个视频的封面带给新视频。
     info[MPMediaItemPropertyArtwork] = currentArtwork
-      ?? info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
     let commandCenter = MPRemoteCommandCenter.shared()
