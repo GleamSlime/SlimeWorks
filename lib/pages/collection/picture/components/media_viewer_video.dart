@@ -89,16 +89,28 @@ class MediaViewerVideoController {
   }
 }
 
-class _VideoPreviewState extends State<_VideoPreview> {
+class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserver {
   Player? _player;
   VideoController? _videoController;
   BoxFit _videoFit = BoxFit.contain;
   bool _swiping = false;
   bool _playerReady = false;
-  StreamSubscription? _readySub;
 
   /// 纯音频的就绪监听（没有视频轨道，只能等 playing 事件）。
   StreamSubscription? _audioReadySub;
+
+  /// 播放状态订阅：系统打断/缓冲/错误都要反映到中央按钮，不能只靠首帧事件。
+  StreamSubscription<bool>? _playingSub;
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<String>? _errorSub;
+
+  bool _isPlaying = false;
+  bool _isBuffering = true;
+  String? _playbackError;
+
+  /// 首帧等待超时后给出重试入口；不代表已经判定播放失败，网络慢时仍可继续等。
+  Timer? _loadWatchdog;
+  static const _firstFrameTimeout = Duration(seconds: 20);
 
   /// 播放器音量变化订阅：把用户调节结果写回持久化设置。
   StreamSubscription? _volumeSub;
@@ -130,21 +142,39 @@ class _VideoPreviewState extends State<_VideoPreview> {
   /// `demuxer-max-bytes` / `demuxer-max-back-bytes` / `cache-secs`，默认只留
   /// 150MiB 且到量就停 —— 表现就是"预加载只有一点"，往后拖还得等。
   ///
-  /// 这里放开到 2GiB 并把 cache-secs 设为无限（inf），配合 `cache-pause=no`
-  /// 让它一路读到底。上限仍需保留：无上限会让超长片把内存吃穿。
+  /// 本地文件放开到 2GiB 并把 cache-secs 设为无限（inf），配合 `cache-pause=no`
+  /// 让它一路读到底；远程 HTTP 源改为 256MiB / 60 秒的有限预读，避免退出后仍
+  /// 长时间占用节点连接。上限仍需保留：无上限会让超长片把内存吃穿。
   Future<void> _applyFullPreload(Player player) async {
     final native = player.platform;
     if (native is! NativePlayer) return; // Web 播放器没有 mpv 属性
+    final isRemote = (widget.source ?? '').startsWith('http');
+    final policy = videoPreloadPolicy(isRemote: isRemote);
+    final networkTimeout = policy.networkTimeoutSecs;
+    if (networkTimeout != null) {
+      try {
+        // 节点视频走 HTTP Range。网络断开/节点无响应时不能无限停在 0:00；
+        // mpv 的 network-timeout 会把卡住的连接变成可重试错误。
+        await native.setProperty('network-timeout', '$networkTimeout');
+      } catch (e) {
+        // 个别平台的 libmpv 未编译该选项，不能连缓存上限也一起跳过。
+        debugPrint('[MVP] network-timeout 不受支持：$e');
+      }
+    }
     try {
-      // 前向缓冲上限（字节）：2GiB 足够覆盖绝大多数长片
-      await native.setProperty('demuxer-max-bytes', '${2 * 1024 * 1024 * 1024}');
+      // 本地文件保持整段预读；远程节点必须收敛。旧配置对两者都用 2GiB + inf，
+      // 退出后短时间内仍可能有多个 HTTP 读流排队，PC 作为节点时容易把连接/IO 打满。
+      await native.setProperty('demuxer-max-bytes', '${policy.forwardBytes}');
       // 已播过的部分也保留，往回拖不用再下载
-      await native.setProperty('demuxer-max-back-bytes', '${512 * 1024 * 1024}');
-      // 不按"缓冲了多少秒"设限，只按字节上限收口
-      await native.setProperty('cache-secs', 'inf');
+      await native.setProperty('demuxer-max-back-bytes', '${policy.backBytes}');
+      // 不按"缓冲了多少秒"设限，只按字节上限收口；远程额外用秒数限制预读距离。
+      await native.setProperty('cache-secs', '${policy.cacheSecs ?? 'inf'}');
       // 缓冲未满时不要暂停播放等待，边播边继续读
       await native.setProperty('cache-pause', 'no');
-      await native.setProperty('demuxer-readahead-secs', 'inf');
+      await native.setProperty(
+        'demuxer-readahead-secs',
+        '${policy.readaheadSecs ?? 'inf'}',
+      );
     } catch (e) {
       // 属性不被支持时退回默认策略，不影响播放
       debugPrint('[MVP] 预加载属性设置失败（退回默认缓冲）: $e');
@@ -246,6 +276,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
 
   /// iOS 已进入系统画中画（原生 AVPlayer 在播，media_kit 已暂停）
   bool _pipActive = false;
+  bool _pipStarting = false;
   Duration _pipPausePosition = Duration.zero;
   bool _pipWasPlaying = false;
 
@@ -347,6 +378,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 振幅进度条/只听开关：跨会话沿用持久化偏好
     final prefs = getIt<MediaPrefsService>();
     _waveMode = prefs.videoWaveformSeek.value;
@@ -356,6 +388,22 @@ class _VideoPreviewState extends State<_VideoPreview> {
     if (widget.isActive) {
       _claimPipChannel();
       _initPlayer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 系统音频焦点被其他 App 抢走后，mpv 通常只会收到 pause。回到前台时主动
+    // 同步一次真实状态；若确实停住，中央「继续播放」按钮会保持可见。
+    if (state == AppLifecycleState.resumed && mounted) {
+      final player = _player;
+      if (player != null) {
+        setState(() {
+          _isPlaying = player.state.playing;
+          _isBuffering = player.state.buffering;
+        });
+      }
+      unawaited(_updateNowPlaying());
     }
   }
 
@@ -389,6 +437,17 @@ class _VideoPreviewState extends State<_VideoPreview> {
         } else {
           await player.pause();
         }
+        unawaited(_updateNowPlaying());
+      }
+      return null;
+    }
+    if (call.method == 'audioInterrupted') {
+      final player = _player;
+      if (player != null && mounted) {
+        setState(() {
+          _isPlaying = player.state.playing;
+          _isBuffering = player.state.buffering;
+        });
         unawaited(_updateNowPlaying());
       }
       return null;
@@ -438,7 +497,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
         // 原生解码不了该格式时退回应用内小窗，至少还能看
         if (mounted && !_miniMode) {
           setState(() {
-            _miniController = VideoController(player);
+            _miniController = _videoController;
             _miniMode = true;
           });
         }
@@ -455,7 +514,15 @@ class _VideoPreviewState extends State<_VideoPreview> {
     // 视频预览按需初始化 media_kit，避免应用启动就加载 libmpv
     MediaKit.ensureInitialized();
     _playerReady = false;
-    _readySub?.cancel();
+    _isPlaying = false;
+    _isBuffering = true;
+    _playbackError = null;
+    _audioReadySub?.cancel();
+    _audioReadySub = null;
+    _playingSub?.cancel();
+    _bufferingSub?.cancel();
+    _errorSub?.cancel();
+    _loadWatchdog?.cancel();
     _player = Player(configuration: const PlayerConfiguration(bufferSize: 128 * 1024 * 1024));
     _videoController = VideoController(_player!);
     _applyFullPreload(_player!);
@@ -475,31 +542,72 @@ class _VideoPreviewState extends State<_VideoPreview> {
       });
     });
     final uri = source.startsWith('http') ? source : Uri.file(source).toString();
-    _player!.open(Media(uri));
+    final openingPlayer = _player!;
+    unawaited(openingPlayer.open(Media(uri)).catchError((Object error) {
+      if (!mounted || !identical(_player, openingPlayer)) return;
+      setState(() => _playbackError = '视频打开失败：$error');
+    }));
+    _playingSub = _player!.stream.playing.listen((playing) {
+      if (!mounted) return;
+      setState(() {
+        _isPlaying = playing;
+        // 某些纯音频/无视频轨文件不会产生首帧渲染回调，但 playing=true 已能
+        // 证明解码和输出已启动，不能让中央加载圈一直转。
+        if (playing && !_playerReady && widget.isAudio) {
+          _playerReady = true;
+          widget.onReady?.call();
+        }
+        if (playing) {
+          _playbackError = null;
+          _loadWatchdog?.cancel();
+        }
+      });
+    });
+    _bufferingSub = _player!.stream.buffering.listen((buffering) {
+      if (!mounted) return;
+      setState(() => _isBuffering = buffering);
+    });
+    _errorSub = _player!.stream.error.listen((error) {
+      if (!mounted || error.trim().isEmpty) return;
+      debugPrint('[MVP] 播放错误：$error');
+      // 已出画且仍在播放时，ffmpeg 的单次重连/解码报错不一定是致命错误；
+      // 直接盖住画面会把可自行恢复的抖动误判成失败。
+      if (_playerReady && _isPlaying) return;
+      setState(() => _playbackError = error);
+    });
+    _loadWatchdog = Timer(_firstFrameTimeout, () {
+      if (!mounted || _playerReady || _isPlaying) return;
+      setState(() {
+        _playbackError ??= '加载时间较长，请检查节点连接后重试';
+      });
+    });
     // 振幅进度条：位置/时长订阅 + 提取当前源波形
     _bindPositionStreams(_player!);
     _startWaveExtraction();
     _restoreResumePosition();
     _startResumeTracking();
-    _readySub = _player!.stream.videoParams.listen((params) {
-      if ((params.dw ?? 0) > 0 && !_playerReady) {
-        _readySub?.cancel();
-        _readySub = null;
-        // 等播放器把尺寸真正定下来再揭界面：这是就绪等待，不是动效时长（§5.2）
-        Future.delayed(const Duration(milliseconds: 200), () {
-          if (!mounted) return;
-          _playerReady = true;
-          setState(() {});
-          widget.onReady?.call();
-        });
-      }
-    });
+    // videoParams 只说明解出了尺寸，不代表纹理已经渲染。直接等首帧渲染完成，
+    // 避免封面过早淡出后露出黑屏/播放键。
+    if (!widget.isAudio) {
+      unawaited(_videoController!.waitUntilFirstFrameRendered.then((_) {
+        if (!mounted || !identical(_player, openingPlayer) || _playerReady) return;
+        _playerReady = true;
+        _playbackError = null;
+        _loadWatchdog?.cancel();
+        setState(() {});
+        widget.onReady?.call();
+      }).catchError((Object error) {
+        debugPrint('[MVP] 等待首帧失败：$error');
+      }));
+    }
     // 纯音频没有视频轨道，videoParams 永远不会到：用「开始播放」当作就绪信号
     if (widget.isAudio) {
       _audioReadySub?.cancel();
       _audioReadySub = _player!.stream.playing.listen((playing) {
         if (!playing || !mounted || _playerReady) return;
         _playerReady = true;
+        _playbackError = null;
+        _loadWatchdog?.cancel();
         setState(() {});
         widget.onReady?.call();
       });
@@ -533,10 +641,15 @@ class _VideoPreviewState extends State<_VideoPreview> {
         unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
       }
       _releasePipChannel();
-      _readySub?.cancel();
-      _readySub?.cancel();
       _audioReadySub?.cancel();
       _audioReadySub = null;
+      _playingSub?.cancel();
+      _playingSub = null;
+      _bufferingSub?.cancel();
+      _bufferingSub = null;
+      _errorSub?.cancel();
+      _errorSub = null;
+      _loadWatchdog?.cancel();
       _volumeSub?.cancel();
       _volumeSub = null;
       _flushVolume();
@@ -551,12 +664,13 @@ class _VideoPreviewState extends State<_VideoPreview> {
       _posMs.value = 0;
       _durMs.value = 0;
       _miniController = null;
-      _player?.dispose();
+      unawaited(_disposePlayer(_player));
       _player = null;
       _videoController = null;
       _playerReady = false;
+      _playbackError = null;
       _miniMode = false;
-      _audioOnly = false;
+      // 保留 _audioOnly：这是用户的跨视频偏好，重新激活时继续只听。
       if (_mobileFullscreen) {
         _mobileFullscreen = false;
         widget.onFullscreenChanged?.call(false);
@@ -576,7 +690,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
       if ((oldEmpty && !newEmpty) || sourceChanged) {
         _miniController = null;
         _miniMode = false;
-        _player?.dispose();
+        unawaited(_disposePlayer(_player));
         _player = null;
         _videoController = null;
         _initPlayer();
@@ -585,8 +699,69 @@ class _VideoPreviewState extends State<_VideoPreview> {
     }
   }
 
+  /// 先 stop 再 dispose：dispose 内部也会 stop，但显式先发停止命令，
+  /// 让退出查看器/切页时尽快断开 HTTP 读流，而不是等播放器锁排队。
+  Future<void> _disposePlayer(Player? player) async {
+    if (player == null) return;
+    try {
+      await player.stop().timeout(const Duration(seconds: 2));
+    } catch (e) {
+      debugPrint('[MVP] 停止播放器失败，继续释放：$e');
+    }
+    try {
+      await player.dispose();
+    } catch (e) {
+      // 页面已经离开，不能让迟到的释放异常进 Zone 未处理错误。
+      debugPrint('[MVP] 释放播放器失败：$e');
+    }
+  }
+
+  /// 原地重试当前视频：重建 Player，避免 mpv 已进入致命错误状态后 play() 无效。
+  Future<void> _retryPlayback() async {
+    final oldPlayer = _player;
+    _loadWatchdog?.cancel();
+    setState(() {
+      _playbackError = null;
+      _playerReady = false;
+      _isPlaying = false;
+      _isBuffering = true;
+      _miniMode = false;
+      _miniController = null;
+    });
+    unawaited(_disposePlayer(oldPlayer));
+    _player = null;
+    _videoController = null;
+    _initPlayer();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _resumeAfterInterruption() async {
+    final player = _player;
+    if (player == null) return;
+    // 用户明确点击继续时重新激活音频会话，避免中断结束后 mpv 被系统静默拒绝。
+    if (Platform.isIOS) {
+      try {
+        await _mediaChannel.invokeMethod<void>('activateAudioSession');
+      } catch (e) {
+        debugPrint('[MVP] 激活音频会话失败：$e');
+      }
+    }
+    try {
+      await player.play();
+      if (mounted) {
+        setState(() {
+          _isPlaying = player.state.playing;
+          _playbackError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _playbackError = '无法继续播放：$e');
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (widget.controller?._captureCover == _captureCover) {
       widget.controller?._captureCover = null;
     }
@@ -604,8 +779,11 @@ class _VideoPreviewState extends State<_VideoPreview> {
       if (immersive.value) immersive.value = false;
       unawaited(windowManager.unmaximize());
     }
-    _readySub?.cancel();
     _audioReadySub?.cancel();
+    _playingSub?.cancel();
+    _bufferingSub?.cancel();
+    _errorSub?.cancel();
+    _loadWatchdog?.cancel();
     _volumeSub?.cancel();
     _posSub?.cancel();
     _durSub?.cancel();
@@ -625,7 +803,8 @@ class _VideoPreviewState extends State<_VideoPreview> {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
       unawaited(SystemChrome.setPreferredOrientations(DeviceOrientation.values));
     }
-    _player?.dispose();
+    unawaited(_disposePlayer(_player));
+    _player = null;
     super.dispose();
   }
 
@@ -671,7 +850,16 @@ class _VideoPreviewState extends State<_VideoPreview> {
   /// 退出时把进度回传给 media_kit 续播；原生解不了的格式再退回应用内小窗。
   Future<void> _toggleMini() async {
     final player = _player;
-    if (player == null) return;
+    final controller = _videoController;
+    if (player == null || controller == null || _pipStarting) return;
+    // 已在应用内小窗：本按钮的语义是「退出小窗、恢复全屏」，不能再走系统 PiP。
+    if (_miniMode) {
+      setState(() {
+        _miniMode = false;
+        _miniController = null;
+      });
+      return;
+    }
     if (Platform.isAndroid) {
       try {
         final supported =
@@ -695,25 +883,49 @@ class _VideoPreviewState extends State<_VideoPreview> {
             final wasPlaying = player.state.playing;
             _pipPausePosition = position;
             _pipWasPlaying = wasPlaying;
+            _pipStarting = true;
             // 先停 media_kit，避免和原生 PiP 两路声音叠在一起
             await player.pause();
+            var pipError = '';
             try {
               final started =
                   await _mediaChannel.invokeMethod<bool>('enterPip', {
                     'url': source,
                     'position_ms': position.inMilliseconds,
                     'playing': wasPlaying,
-                  }) ??
+                  }).timeout(const Duration(seconds: 18)) ??
                   false;
               if (started) {
-                _pipActive = true;
+                _pipStarting = false;
+                if (!mounted || !identical(_player, player)) {
+                  unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
+                } else {
+                  _pipActive = true;
+                }
                 return;
               }
-            } catch (_) {
-              // 落到下面恢复播放并退回应用内小窗
+              pipError = '系统画中画未能启动';
+            } on TimeoutException {
+              pipError = '系统画中画启动超时';
+              debugPrint('[MVP] iOS PiP: $pipError');
+              unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
+            } catch (e) {
+              pipError = '$e';
+              debugPrint('[MVP] iOS PiP 通道异常：$e');
+            } finally {
+              _pipStarting = false;
             }
+            if (!mounted || !identical(_player, player)) return;
             await player.seek(position);
             if (wasPlaying) await player.play();
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('$pipError，已切换为应用内小窗'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            }
           }
         } catch (_) {
           // 原生通道异常时继续走应用内小窗
@@ -725,7 +937,9 @@ class _VideoPreviewState extends State<_VideoPreview> {
       _miniController = null;
       setState(() => _miniMode = false);
     } else {
-      _miniController = VideoController(player);
+      // 小窗显示期间主 Video 会被卸载，因此可安全复用同一个控制器；
+      // 另建 VideoController 会重复初始化解码输出并可能导致小窗黑屏。
+      _miniController = controller;
       setState(() => _miniMode = true);
     }
   }
@@ -764,6 +978,118 @@ class _VideoPreviewState extends State<_VideoPreview> {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
+  }
+
+  /// 中央状态层：加载时绝不显示播放箭头；暂停/中断后显示始终可点的继续按钮。
+  Widget _buildCenterStatusOverlay(Player player) {
+    final status = resolveVideoCenterStatus(
+      hasFirstFrame: _playerReady,
+      isPlaying: _isPlaying,
+      isBuffering: _isBuffering,
+      hasError: _playbackError != null,
+    );
+    if (status == VideoCenterStatus.hidden || _miniMode) {
+      return const SizedBox.shrink();
+    }
+    final s = AppSemantic.of(context);
+    if (status == VideoCenterStatus.loading) {
+      return Center(
+        child: IgnorePointer(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _GlassPulseLoader(),
+              SizedBox(height: AppTheme.metrics.kSpace12),
+              _VideoLoadingSpeed(player: player, asBadge: true),
+            ],
+          ),
+        ),
+      );
+    }
+    if (status == VideoCenterStatus.error) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace40),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_rounded,
+                color: s.onMediaTertiary,
+                size: AppTheme.metrics.iconSize40,
+              ),
+              SizedBox(height: AppTheme.metrics.kSpace12),
+              Text(
+                '视频暂时无法加载',
+                style: AppTextStyles.role(
+                  context,
+                  color: s.onMedia,
+                  fontSize: AppTheme.metrics.fontSize15,
+                  weight: FontWeight.w500,
+                ),
+              ),
+              SizedBox(height: AppTheme.metrics.kSpace8),
+              Text(
+                _playbackError ?? '未知错误',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.role(
+                  context,
+                  color: s.onMediaTertiary,
+                  fontSize: AppTheme.metrics.fontSize12,
+                ),
+              ),
+              SizedBox(height: AppTheme.metrics.kSpace16),
+              FilledButton.icon(
+                onPressed: _retryPlayback,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('重新加载'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    // 普通暂停、播放结束或被其他 App/系统音频打断：按钮不依赖控制栏是否可见。
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            button: true,
+            label: '继续播放',
+            child: GestureDetector(
+              onTap: _resumeAfterInterruption,
+              child: Container(
+                width: scaleW(72),
+                height: scaleW(72),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: s.mediaScrimStrong,
+                  border: Border.all(color: s.immersiveBorder),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.play_arrow_rounded,
+                  color: s.onMedia,
+                  size: scaleW(44),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(height: AppTheme.metrics.kSpace12),
+          Text(
+            '继续播放',
+            style: AppTextStyles.role(
+              context,
+              color: s.onMediaSecondary,
+              fontSize: AppTheme.metrics.fontSize13,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ── 桌面端全屏（窗口语义）────────────────────────────────────────────
@@ -956,26 +1282,11 @@ class _VideoPreviewState extends State<_VideoPreview> {
     // 桌面端（MaterialDesktopVideoControls）底栏：AdaptiveVideoControls 在
     // macOS/Windows 走 desktop 分支且只认 MaterialDesktopVideoControlsTheme，
     // 之前只包了移动端那套主题，桌面端整条自定义栏（含振幅开关）都被默认栏顶掉了。
-    // 首帧就绪前不要让 media_kit 先闪出中央「播放」图标：它的 buffering
-    // 初值可能为 false，首个 buffering=true 事件到达前就会渲染播放按钮。
-    // 用本页自己的 _playerReady 把门，未就绪时中央主按钮栏留空，
-    // 由 bufferingIndicatorBuilder 统一显示 loading + 速率。
-    final primaryButtons = _playerReady
-        ? const [
-            Spacer(flex: 2),
-            media_controls.MaterialSkipPreviousButton(),
-            Spacer(),
-            media_controls.MaterialPlayOrPauseButton(iconSize: 56.0),
-            Spacer(),
-            media_controls.MaterialSkipNextButton(),
-            Spacer(flex: 2),
-          ]
-        : const <Widget>[SizedBox.shrink()];
-    final desktopPrimaryButtons = _playerReady
-        ? const [
-            media_controls.MaterialDesktopPlayOrPauseButton(iconSize: 48.0),
-          ]
-        : const <Widget>[SizedBox.shrink()];
+    // 中央播放/加载/重试统一由本页 _buildCenterStatusOverlay 绘制。
+    // media_kit 的 buffering 初值和控制栏自动隐藏都不可靠：首帧前可能闪播放键，
+    // 系统打断后控制栏若已隐藏，用户也找不到继续按钮。
+    const primaryButtons = <Widget>[SizedBox.shrink()];
+    const desktopPrimaryButtons = <Widget>[SizedBox.shrink()];
     final desktopBottomBar = [
       const media_controls.MaterialDesktopPlayOrPauseButton(),
       const media_controls.MaterialDesktopPositionIndicator(),
@@ -1004,7 +1315,7 @@ class _VideoPreviewState extends State<_VideoPreview> {
         bottomButtonBarMargin: barMargin,
         buttonBarHeight: buttonBarH,
         buttonBarButtonColor: s.onMedia.withValues(alpha: 0.85),
-        bufferingIndicatorBuilder: (_) => _VideoLoadingSpeed(player: player),
+        bufferingIndicatorBuilder: (_) => const SizedBox.shrink(),
       ),
       fullscreen: const media_controls.MaterialDesktopVideoControlsThemeData(),
       child: media_controls.MaterialVideoControlsTheme(
@@ -1026,12 +1337,19 @@ class _VideoPreviewState extends State<_VideoPreview> {
           buttonBarHeight: buttonBarH,
           buttonBarButtonColor: s.onMedia.withValues(alpha: 0.85),
           backdropColor: s.mediaStage.withValues(alpha: 0.45),
-          bufferingIndicatorBuilder: (_) => _VideoLoadingSpeed(player: player),
+          bufferingIndicatorBuilder: (_) => const SizedBox.shrink(),
         ),
         fullscreen: const media_controls.MaterialVideoControlsThemeData(),
-        child: _audioOnly
-            ? const SizedBox.expand()
-            : Video(controller: controller, fit: _videoFit),
+        child: Video(
+          controller: controller,
+          fit: _videoFit,
+          // 黑色层由 controls 构建器插在纹理之后、真正的控制栏之前；
+          // 不能包在整个 Video 外层，否则会连同控制栏一起遮住。
+          controls: (state) => buildVideoControls(
+            audioOnly: _audioOnly,
+            controls: media_controls.AdaptiveVideoControls(state),
+          ),
+        ),
       ),
     );
 
@@ -1202,32 +1520,6 @@ class _VideoPreviewState extends State<_VideoPreview> {
           // 若盖在控件之上，即使 IgnorePointer 也会把按钮视觉遮黑。
           if (_audioOnly)
             const Positioned.fill(child: ColoredBox(color: Colors.black)),
-          if (_audioOnly)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.headphones_rounded,
-                        color: s.onMediaTertiary,
-                        size: scaleW(56),
-                      ),
-                      SizedBox(height: AppTheme.metrics.kSpace12),
-                      Text(
-                        '只听模式',
-                        style: AppTextStyles.role(
-                          context,
-                          color: s.onMediaTertiary,
-                          fontSize: AppTheme.metrics.fontSize13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           // key 跟着波形模式走：media_kit 的控件主题不重建就不会切换
           // displaySeekBar，关掉波形后会出现「波形没了、原生条也没了」的空档
           IgnorePointer(
@@ -1247,7 +1539,13 @@ class _VideoPreviewState extends State<_VideoPreview> {
               right: AppTheme.metrics.kSpace12,
               top: viewPad.top +
                   (isMobile ? AppTheme.metrics.kSpace56 : AppTheme.metrics.kSpace12),
-              child: IgnorePointer(child: _VideoLoadingSpeed(player: player, asBadge: true)),
+              child: IgnorePointer(
+                child: _VideoLoadingSpeed(
+                  player: player,
+                  asBadge: true,
+                  remote: (widget.source ?? '').startsWith('http'),
+                ),
+              ),
             ),
           // ── 振幅进度条覆盖层 ──────────────────────────────────────────
           // 常驻叠在原生横条腾出的位置（同一 margin），不随控制栏隐藏：
@@ -1320,6 +1618,45 @@ class _VideoPreviewState extends State<_VideoPreview> {
                 final box = context.findRenderObject() as RenderBox;
                 return box.size.width;
               },
+            ),
+          ),
+          if (_audioOnly && _playerReady && _isPlaying && _playbackError == null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.headphones_rounded,
+                        color: s.onMediaTertiary,
+                        size: scaleW(56),
+                      ),
+                      SizedBox(height: AppTheme.metrics.kSpace12),
+                      Text(
+                        '只听模式',
+                        style: AppTextStyles.role(
+                          context,
+                          color: s.onMediaTertiary,
+                          fontSize: AppTheme.metrics.fontSize13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          // 中央加载/继续/重试放在手势层之上：暂停和错误按钮必须能收到点击。
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: resolveVideoCenterStatus(
+                    hasFirstFrame: _playerReady,
+                    isPlaying: _isPlaying,
+                    isBuffering: _isBuffering,
+                    hasError: _playbackError != null,
+                  ) == VideoCenterStatus.hidden ||
+                  _miniMode,
+              child: _buildCenterStatusOverlay(player),
             ),
           ),
           // 水平拖动快进/快退反馈层
@@ -1872,9 +2209,16 @@ class _VideoWaveformBar extends StatelessWidget {
 /// 并兼容 `cache-speed` 等旧字段。本地秒开场景延迟一拍再出字，避免闪跳；
 /// Web/移动 WebPlayer 没有 NativePlayer，或属性读取失败时，静默退回纯脉冲圈。
 class _VideoLoadingSpeed extends StatefulWidget {
-  const _VideoLoadingSpeed({required this.player, this.asBadge = false});
+  const _VideoLoadingSpeed({
+    required this.player,
+    this.asBadge = false,
+    this.remote = false,
+  });
 
   final Player player;
+
+  /// 是否为 HTTP 节点媒体；只有远程源需要常驻速率角标。
+  final bool remote;
 
   /// false = 挂在缓冲脉冲圈下方（只在缓冲时出现）；
   /// true = 常驻右上角角标（一直显示当前下载速率，供远程节点视频观察）。
@@ -1889,7 +2233,8 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
   Timer? _pollTimer;
   /// 当前是否处于缓冲中（inline 模式下决定小字显隐）
   bool _buffering = true;
-  /// 当前速度文本；null 表示还没采到样本
+  /// 当前速度文本；null 表示还没采到样本。
+  /// 远程角标初始化为占位符，避免 mpv 属性尚未就绪时整个右上角组件消失。
   String? _speedText;
   /// 组件销毁标志：await 回来的结果要过这道闸才允许 setState
   bool _alive = true;
@@ -1900,6 +2245,7 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
   @override
   void initState() {
     super.initState();
+    if (widget.asBadge && widget.remote) _speedText = '—';
     _schedulePolling();
     _bufferingSub = widget.player.stream.buffering.listen((value) {
       if (!mounted) return;
@@ -1954,8 +2300,8 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     if (widget.asBadge) {
-      final text = _speedText;
-      if (text == null) return const SizedBox.shrink();
+      if (!widget.remote) return const SizedBox.shrink();
+      final text = _speedText ?? '—';
       // 右上角常驻角标：半透明深底 + 半透明文字，压在画面上读得到但不抢戏
       return Container(
         padding: EdgeInsets.symmetric(
