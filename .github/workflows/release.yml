@@ -802,11 +802,12 @@ jobs:
           path: dist/**/*.exe
           retention-days: 7
 
-  # ===== build-ios：iOS 打包（Ad Hoc 签名 → 蒲公英分发） =====
+  # ===== build-ios：iOS 打包（Ad Hoc 签名，产物交 publish-pgyer 统一发布） =====
   # 依赖 secrets：IOS_CERTIFICATE_P12 / IOS_CERTIFICATE_PASSWORD / IOS_KEYCHAIN_PASSWORD /
-  #              IOS_PROVISIONING_PROFILE / IOS_TEAM_ID / IOS_BUNDLE_ID / PGYER_API_KEY
+  #              IOS_PROVISIONING_PROFILE / IOS_TEAM_ID / IOS_BUNDLE_ID
   # 注意：签名参数必须用 xcodebuild 命令行覆盖传入，不能只靠 -xcconfig（target 级设置优先级更高）
-  # 本 job 不被 release 依赖，iOS 失败不会阻塞桌面端发布
+  # release 不依赖本 job，iOS 失败不会阻塞桌面端 GitHub Release；
+  # publish-pgyer 依赖本 job，iOS 失败会阻止本次蒲公英发布。
 
   build-ios:
     needs: [detect-version, test]
@@ -820,9 +821,6 @@ jobs:
       FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
     steps:
       - uses: actions/checkout@v4
-        with:
-          # 蒲公英上传步骤生成"版本更新描述"要回溯提交范围（与 Release 正文同源）
-          fetch-depth: 0
 
       - name: 选择最新 Xcode（latest-stable；16.4 实验已证伪：exit 65 编译失败，工程依赖 Xcode 26 SDK）
         uses: maxim-lobanov/setup-xcode@v1
@@ -1356,47 +1354,6 @@ jobs:
             -exportOptionsPlist ios/ExportOptions.plist
           ls -la build/ios/ipa
 
-      - name: 上传到蒲公英
-        env:
-          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
-          PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
-        run: |
-          IPA_PATH=$(find build/ios/ipa -name "*.ipa" -type f | head -1)
-          if [ -z "$IPA_PATH" ]; then
-            echo "❌ 未找到 IPA 文件"
-            exit 1
-          fi
-          if [ -z "$PGYER_USER_KEY" ]; then
-            echo "❌ 未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
-            exit 1
-          fi
-          echo "📦 上传到蒲公英: $IPA_PATH"
-          # 版本更新描述与 GitHub Release 的提交清单同源（纯文本版）
-          export GITHUB_EVENT_BEFORE='${{ github.event.before || '' }}' 
-          bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
-          # 走 apiv1（与本地 scripts/publish_ios.py 一致）：
-          # apiv2/app/upload 在本账号返回 code=1 Missing parameters "password"，
-          # apiv1/app/upload 用 uKey + _api_key 可以正常上传。
-          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
-          printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
-          printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
-          RESPONSE=$(curl -s -F "file=@${IPA_PATH}" \
-            -F "uKey=<.pgyer_ukey" \
-            -F "_api_key=<.pgyer_apikey" \
-            -F "updateDescription=<pgyer_desc.txt" \
-            https://upload.pgyer.com/apiv1/app/upload)
-          rm -f .pgyer_ukey .pgyer_apikey
-          echo "📋 蒲公英响应: $RESPONSE"
-          CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
-          if [ "$CODE" = "0" ]; then
-            SHORT=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('appShortcutUrl',''))" 2>/dev/null || echo "")
-            echo "✅ 蒲公英上传成功: https://www.pgyer.com/${SHORT}"
-          else
-            MSG=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('message','未知错误'))" 2>/dev/null || echo "响应不是合法 JSON")
-            echo "❌ 蒲公英上传失败: $MSG"
-            exit 1
-          fi
-
       - name: 清理 Keychain
         if: always()
         run: |
@@ -1520,11 +1477,23 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7
 
-  # ===== publish-pgyer：Android APK 上传蒲公英 =====
-  # 与 build-ios 一致走 apiv1（uKey + _api_key）：apiv2/app/upload 在本账号
+  # ===== publish-pgyer：全部测试与打包成功后，统一上传 iOS / Android 到蒲公英 =====
+  # needs 覆盖所有构建链路：任一 job 失败都不发布移动端，避免只有个别平台成功
+  # 就把新版本推给已装 App。iOS 仍不阻塞桌面 GitHub Release，但必须通过这里。
+  # 两个平台共用 apiv1（uKey + _api_key）：apiv2/app/upload 在本账号
   # 会报 Missing parameters "password"。
   publish-pgyer:
-    needs: [detect-version, test, build-android]
+    needs:
+      - detect-version
+      - test
+      - test-rust
+      - build-macos
+      - build-windows
+      - build-android
+      - build-ios
+      - build-headless-macos
+      - build-headless-linux
+      - build-headless-windows
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -1532,49 +1501,80 @@ jobs:
           # 生成更新说明要回溯提交范围（与 GitHub Release 正文同源）
           fetch-depth: 0
 
-      - name: 下载 APK
+      - name: 下载 iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-ipa
+          path: ipa/
+
+      - name: 下载 Android APK
         uses: actions/download-artifact@v4
         with:
           name: android-apk
           path: apk/
 
-      - name: 上传到蒲公英
-        env:
-          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
-          PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
+      - name: 校验移动端产物
         run: |
+          IPA_PATH=$(find ipa/ -name "*.ipa" -type f | head -1)
           APK_PATH=$(find apk/ -name "*.apk" -type f | head -1)
+          if [ -z "$IPA_PATH" ]; then
+            echo "❌ 未找到 IPA 文件"
+            exit 1
+          fi
           if [ -z "$APK_PATH" ]; then
             echo "❌ 未找到 APK 文件"
             exit 1
           fi
+          echo "IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+
+      - name: 生成蒲公英更新说明
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
+        run: bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
+
+      - name: 上传 iOS / Android 到蒲公英
+        env:
+          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
+          PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
+        run: |
           if [ -z "$PGYER_USER_KEY" ]; then
             echo "❌ 未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
             exit 1
           fi
-          echo "📦 上传到蒲公英: $APK_PATH"
-          # 版本更新描述与 GitHub Release 的提交清单同源（纯文本版）
-          export GITHUB_EVENT_BEFORE='${{ github.event.before || '' }}'
-          bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
           # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
           printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
           printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
-          RESPONSE=$(curl -s -F "file=@${APK_PATH}" \
-            -F "uKey=<.pgyer_ukey" \
-            -F "_api_key=<.pgyer_apikey" \
-            -F "updateDescription=<pgyer_desc.txt" \
-            https://upload.pgyer.com/apiv1/app/upload)
-          rm -f .pgyer_ukey .pgyer_apikey
-          echo "📋 蒲公英响应: $RESPONSE"
-          CODE=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
-          if [ "$CODE" = "0" ]; then
-            SHORT=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('appShortcutUrl',''))" 2>/dev/null || echo "")
-            echo "✅ 蒲公英上传成功: https://www.pgyer.com/${SHORT}"
-          else
-            MSG=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin).get('message','未知错误'))" 2>/dev/null || echo "响应不是合法 JSON")
-            echo "❌ 蒲公英上传失败: $MSG"
-            exit 1
-          fi
+          trap 'rm -f .pgyer_ukey .pgyer_apikey' EXIT
+          failed=0
+          upload_pgyer() {
+            local platform="$1"
+            local package_path="$2"
+            local response code short msg
+            echo "📦 上传 $platform 到蒲公英: $package_path"
+            if ! response=$(curl -sS -F "file=@${package_path}" \
+              -F "uKey=<.pgyer_ukey" \
+              -F "_api_key=<.pgyer_apikey" \
+              -F "updateDescription=<pgyer_desc.txt" \
+              https://upload.pgyer.com/apiv1/app/upload); then
+              echo "❌ $platform 蒲公英上传请求失败"
+              failed=1
+              return
+            fi
+            echo "📋 $platform 蒲公英响应: $response"
+            code=$(echo "$response" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
+            if [ "$code" = "0" ]; then
+              short=$(echo "$response" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('appShortcutUrl',''))" 2>/dev/null || echo "")
+              echo "✅ $platform 蒲公英上传成功: https://www.pgyer.com/${short}"
+            else
+              msg=$(echo "$response" | python3 -c "import sys,json; print(json.load(sys.stdin).get('message','未知错误'))" 2>/dev/null || echo "响应不是合法 JSON")
+              echo "❌ $platform 蒲公英上传失败: $msg"
+              failed=1
+            fi
+          }
+          upload_pgyer iOS "$IPA_PATH"
+          upload_pgyer Android "$APK_PATH"
+          exit "$failed"
 
   release:
     needs: [detect-version, test, test-rust, build-macos, build-windows, build-android, build-headless-macos, build-headless-linux, build-headless-windows]
@@ -1633,7 +1633,7 @@ jobs:
       - name: 生成 Release 正文（本次推送的提交清单）
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
-        # 正文由共享脚本生成：蒲公英上传（build-ios / publish-pgyer）用同一
+        # 正文由共享脚本生成：蒲公英上传（publish-pgyer）用同一
         # 脚本的 plain 输出做"版本更新描述"，与 Release 正文保持完全一致。
         run: bash scripts/ci_release_body.sh release_body.md "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}"
 
