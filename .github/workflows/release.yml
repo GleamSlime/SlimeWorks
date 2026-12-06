@@ -1438,13 +1438,6 @@ jobs:
           path: build/ios/ipa/*.ipa
           retention-days: 7
 
-      - name: 上传 OTA 构建上下文
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-ota-context-${{ github.run_number }}
-          path: dist-ota-context/*
-          retention-days: 14
-
   # ===== build-android：Android APK 打包（debug 签名，供蒲公英分发） =====
   # Flutter 3.50 起要求 Gradle>=9.3.1、AGP>=9.1.1；AGP 9.3 的 lint 需 JDK 21，
   # 所以这里固定 JDK 21。android/gradle.properties 已关闭 newDsl / builtInKotlin，

@@ -327,8 +327,8 @@ bash scripts/release.sh 1.0.1 26
 1. 原有 `ios-ipa` artifact、蒲公英和 GitHub Release 使用的 IPA；
 2. 以本次 `github.run_number` 为 `CFBundleVersion`/OTA `versionCode` 的宿主；
 3. 私有 Draft Release 中该 N 的 release/compile baseline、context 和
-   `build_info`；
-4. artifact `ios-ota-context-<N>`（保留 14 天，仅作便捷副本）。
+   `build_info`（不进入公开 GitHub Release，也不作为额外 artifact 被
+   `release` 的“下载全部产物”混入发布资产）。
 
 展示用 `CiBuildInfo.buildNumber` 仍是 `YYYYMMDD.commit`，`buildCode` 与
 OTA `versionCode` 都是 `run_number`，不要把两者混为一谈。常规 Release 的
