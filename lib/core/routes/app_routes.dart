@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -193,7 +194,7 @@ class AppRoutes {
   ///
   /// 分开放三份的话，新页面很容易只登记进其中一处——症状是"能打开但侧栏没有"
   /// 或"侧栏有但面包屑断了一级"。
-  static final List<GoRouteData> knownRoutes = <GoRouteData>[
+  static final List<AppRouteData> knownRoutes = <AppRouteData>[
     const DashboardRoute(),
     const CaptureRoute(),
     const CollectionLibraryRoute(),
@@ -227,7 +228,25 @@ class AppRoutes {
     const MijiaRoute(),
     const MijiaStatsRoute(),
 
+    const NovelLibraryRoute(),
     const NovelReaderRoute(),
+    const ModuleManagementRoute(),
+    const ThemePreviewRoute(),
+    const HttpBridgeTestRoute(),
+    const WebSocketTestRoute(),
+    const ImageToolsRoute(),
+    const ImageToolboxRoute(),
+    const MediaLibraryRoute(),
+    const DatasourceRoute(),
+    const ClearwaterRoute(),
+    const CloudWordRoute(),
+    const DistributedRoute(),
+    const RequestHostRoute(),
+    const GooeyDemoRoute(),
+    const ViewModelDemoRoute(),
+    const MotionLabRoute(),
+    const InteractionLabRoute(),
+    const SurfaceLabRoute(),
     const MangaComicDetailRoute(comicId: ''),
     const MangaSearchRoute(),
     const MangaReaderRoute(comicId: '', epsOrder: 0),
@@ -243,12 +262,15 @@ class AppRoutes {
     AppRouteData? best;
     var bestLen = -1;
     for (final r in knownRoutes) {
-      if (r is! AppRouteData) continue;
       final base = r.location.endsWith('/')
           ? r.location.substring(0, r.location.length - 1)
           : r.location;
       if (base.isEmpty) continue;
-      if (location == base || location.startsWith('$base/')) {
+      final hasQuery = base.contains('?');
+      final matches = hasQuery
+          ? location.startsWith(base.split('?').first)
+          : location == base || location.startsWith('$base/');
+      if (matches) {
         if (base.length > bestLen) {
           best = r;
           bestLen = base.length;
@@ -307,8 +329,6 @@ class AppRoutes {
 
     final controller = Get.put(SidebarController());
 
-    final routeConstructors = knownRoutes;
-
     router = GoRouter(
       initialLocation: '/dashboard',
       routes: [
@@ -324,20 +344,17 @@ class AppRoutes {
       debugLogDiagnostics: true,
       redirect: (context, state) {
         final path = state.uri.path;
-        GoRouteData? matched;
-        for (final route in routeConstructors) {
-          if (route.location == path) {
-            matched = route;
-            break;
-          }
-        }
-
-        if (matched != null) {
-          final permission = (matched as dynamic).permission;
-          if (!RoleManager.canAccess(permission)) {
-            _logger.info('[路由] 无权限访问 $path (需要 $permission)，重定向到 /dashboard');
-            return '/dashboard';
-          }
+        final nodeSettings = GetIt.instance.isRegistered<NodeSettingsService>()
+            ? GetIt.instance<NodeSettingsService>()
+            : null;
+        final redirect = RouteAccessPolicy.redirectPath(
+          path,
+          remoteMode: nodeSettings?.isRemoteMode ?? false,
+          canAccess: RoleManager.canAccess,
+        );
+        if (redirect != null) {
+          _logger.info('[路由] 访问 $path 被策略拦截，重定向到 $redirect');
+          return redirect;
         }
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -452,10 +469,10 @@ final goRouter = AppRoutes.createRouter();
 abstract class AppRouteData extends GoRouteData {
   const AppRouteData();
 
-  String get title;
+  String get title => '';
 
   /// 侧栏那一行的图标；null 表示这一项不进侧栏。
-  StrokeIcon? get sidebarIcon;
+  StrokeIcon? get sidebarIcon => null;
 
   String get sidebarLabel => title;
 
@@ -483,7 +500,7 @@ abstract class AppRouteData extends GoRouteData {
   /// 是否仅桌面端显示（移动端隐藏侧边栏入口）
   bool get desktopOnly => false;
 
-  Permission? get permission => AppRouteData.routePermission;
+  Permission get permission => Permission.viewDashboard;
 
-  static Permission routePermission = Permission.viewDashboard;
+  static const Permission routePermission = Permission.viewDashboard;
 }

@@ -65,6 +65,20 @@ bool remoteUnsupportedPath(String location) => kRemoteUnsupportedPathPrefixes.an
   (base) => location == base || location.startsWith('$base/'),
 );
 
+/// 路由访问策略：权限与远程节点限制使用同一套判定，避免侧栏和深链行为不一致。
+abstract final class RouteAccessPolicy {
+  static String? redirectPath(
+    String location, {
+    required bool remoteMode,
+    required bool Function(Permission permission) canAccess,
+  }) {
+    final permission = AppRoutes.routeAt(location)?.permission;
+    if (permission != null && !canAccess(permission)) return '/dashboard';
+    if (remoteMode && remoteUnsupportedPath(location)) return '/dashboard';
+    return null;
+  }
+}
+
 /// 从路由元数据自动生成侧边栏分组
 ///
 /// [remoteMode] 为 true 时（已选中全局远程节点），隐藏没有节点侧实现的入口。
@@ -112,7 +126,7 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
   bool visible(AppRouteData route) {
     if (route.desktopOnly && isMobilePlatform) return false;
     if (remoteMode && remoteUnsupportedPath(route.location)) return false;
-    if (route.permission != null && !RoleManager.canAccess(route.permission!)) return false;
+    if (!RoleManager.canAccess(route.permission)) return false;
     return true;
   }
 
