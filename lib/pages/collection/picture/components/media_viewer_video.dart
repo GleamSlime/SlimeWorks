@@ -90,7 +90,7 @@ class MediaViewerVideoController {
 }
 
 class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserver {
-  Player? _player;
+  VideoPlaybackSession? _player;
   VideoController? _videoController;
   BoxFit _videoFit = BoxFit.contain;
   bool _swiping = false;
@@ -161,8 +161,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   /// 预读，避免退出后仍长时间占用节点连接。移动端无论本地/远程都使用
   /// 128MiB 前向 + 32MiB 回退的有界缓存：手机内存有限，超长片连续播放时
   /// 不能让解复用缓存无限增长到 GB 级（有被系统 Jetsam 杀掉的风险）。
-  Future<void> _applyFullPreload(Player player) async {
-    final native = player.platform;
+  Future<void> _applyFullPreload(VideoPlaybackSession session) async {
+    final native = session.mediaKitPlayer?.platform;
     if (native is! NativePlayer) return; // Web 播放器没有 mpv 属性
     final isRemote = (widget.source ?? '').startsWith('http');
     final isMobile = Platform.isAndroid || Platform.isIOS;
@@ -369,7 +369,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   }
 
   /// 重新挂位置/时长订阅（每个 Player 实例一次）
-  void _bindPositionStreams(Player player) {
+  void _bindPositionStreams(VideoPlaybackSession player) {
     _posSub?.cancel();
     _durSub?.cancel();
     _posMs.value = 0;
@@ -538,12 +538,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     return null;
   }
 
-  void _initPlayer() {
+  Future<void> _initPlayer({bool forceMediaKit = false}) async {
     final source = widget.source;
     if (source == null || source.isEmpty) return;
     debugPrint('[MVP] _VideoPreview._initPlayer source=$source');
-    // 视频预览按需初始化 media_kit，避免应用启动就加载 libmpv
-    MediaKit.ensureInitialized();
     _playerReady = false;
     _isPlaying = false;
     _isBuffering = true;
@@ -560,13 +558,32 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _bufferingSub?.cancel();
     _errorSub?.cancel();
     _loadWatchdog?.cancel();
-    _player = Player(configuration: const PlayerConfiguration(bufferSize: 128 * 1024 * 1024));
-    _videoController = VideoController(_player!);
-    _applyFullPreload(_player!);
-    // 套用上次记住的音量：Player 每个实例都是全新状态，不在这里恢复就会回到 100%
-    _player!
-      ..setVolume(_volumePrefs.videoVolume.value)
-      ..setPlaylistMode(PlaylistMode.single);
+
+    final VideoPlaybackSession session;
+    if (useAvVideoEngine && !forceMediaKit && !_avFallbackUsed) {
+      session = AvPlaybackSession(source: source);
+    } else {
+      // 视频预览按需初始化 media_kit，避免应用启动就加载 libmpv。
+      MediaKit.ensureInitialized();
+      final player = Player(
+        configuration: const PlayerConfiguration(
+          bufferSize: 128 * 1024 * 1024,
+        ),
+      );
+      final videoController = VideoController(player);
+      session = MediaKitPlaybackSession(player, videoController, source);
+    }
+    _player = session;
+    _videoController = session.mediaKitVideoController;
+    if (session.mediaKitPlayer != null) {
+      await _applyFullPreload(session);
+      // 套用上次记住的音量：Player 每个实例都是全新状态，不在这里恢复就会回到 100%
+      await session.setVolume(_volumePrefs.videoVolume.value);
+      await session.mediaKitPlayer!.setPlaylistMode(PlaylistMode.single);
+    } else {
+      await session.setVolume(_volumePrefs.videoVolume.value);
+    }
+    if (!mounted || !identical(_player, session)) return;
     // 用户在面板里拖动后写回设置，下次打开预览沿用。
     // 与 videoVolume 同值的事件直接跳过：既避免自己 setVolume 的回声，也防重入。
     _volumeSub?.cancel();
@@ -578,12 +595,23 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         _volumePrefs.setVideoVolume(v);
       });
     });
-    final uri = source.startsWith('http') ? source : Uri.file(source).toString();
     final openingPlayer = _player!;
-    unawaited(openingPlayer.open(Media(uri)).catchError((Object error) {
-      if (!mounted || !identical(_player, openingPlayer)) return;
-      setState(() => _playbackError = '视频打开失败：$error');
-    }));
+    unawaited(
+      openingPlayer.open().then((_) async {
+        if (!mounted || !identical(_player, openingPlayer)) return;
+        // 与原 media_kit 行为一致：打开后自动播放。AVPlayer 的 setDataSource
+        // 只完成加载，不会自动起播，必须显式调用。
+        await openingPlayer.play();
+      }).catchError((Object error) {
+        if (!mounted || !identical(_player, openingPlayer)) return;
+        debugPrint('[MVP] 视频打开失败，回退 mpv：$error');
+        if (openingPlayer.engine == VideoEngineKind.avPlayer) {
+          unawaited(_fallbackToMediaKitAfterAvFailure(openingPlayer, error));
+        } else {
+          setState(() => _playbackError = '视频打开失败：$error');
+        }
+      }),
+    );
     _playingSub = _player!.stream.playing.listen((playing) {
       if (!mounted) return;
       if (playing &&
@@ -625,10 +653,29 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       // 已出画且仍在播放时，ffmpeg 的单次重连/解码报错不一定是致命错误；
       // 直接盖住画面会把可自行恢复的抖动误判成失败。
       if (_playerReady && _isPlaying) return;
+      final current = _player;
+      if (current != null &&
+          current.engine == VideoEngineKind.avPlayer &&
+          !_avFallbackUsed) {
+        unawaited(_fallbackToMediaKitAfterAvFailure(current, error));
+        return;
+      }
       setState(() => _playbackError = error);
     });
     _loadWatchdog = Timer(_firstFrameTimeout, () {
       if (!mounted || _playerReady || _isPlaying) return;
+      final current = _player;
+      if (current != null &&
+          current.engine == VideoEngineKind.avPlayer &&
+          !_avFallbackUsed) {
+        // 某些 AVPlayer 不支持的容器既不报错也不发 initialized；不能让用户
+        // 只看到无限加载。超时后交给 mpv，至少保证能播。
+        unawaited(_fallbackToMediaKitAfterAvFailure(
+          current,
+          TimeoutException('AVPlayer 首帧超时'),
+        ));
+        return;
+      }
       setState(() {
         _playbackError ??= '加载时间较长，请检查节点连接后重试';
       });
@@ -641,7 +688,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     // videoParams 只说明解出了尺寸，不代表纹理已经渲染。直接等首帧渲染完成，
     // 避免封面过早淡出后露出黑屏/播放键。
     if (!widget.isAudio) {
-      unawaited(_videoController!.waitUntilFirstFrameRendered.then((_) {
+      unawaited(openingPlayer.waitUntilReady().then((_) {
         if (!mounted || !identical(_player, openingPlayer) || _playerReady) return;
         _playerReady = true;
         _playbackError = null;
@@ -671,6 +718,188 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _updateNowPlaying();
   }
 
+  /// AVPlayer 不支持 MKV/某些编码时，不能让整个视频变成不可用。
+  /// 销毁失败会话后用 media_kit 重新初始化；回退只允许一次，避免循环。
+  Future<void> _fallbackToMediaKitAfterAvFailure(
+    VideoPlaybackSession failed,
+    Object error,
+  ) async {
+    if (!mounted || !identical(_player, failed)) return;
+    if (_playerReady && _isPlaying) return;
+    _avFallbackUsed = true;
+    _player = null;
+    _videoController = null;
+    _playingSub?.cancel();
+    _bufferingSub?.cancel();
+    _errorSub?.cancel();
+    _audioReadySub?.cancel();
+    _resumeSub?.cancel();
+    await failed.dispose();
+    if (!mounted) return;
+    await _initPlayer(forceMediaKit: true);
+  }
+
+  /// 当前 State 是否已从 AVPlayer 回退到 mpv（翻页换源时重置）。
+  bool _avFallbackUsed = false;
+
+  final GlobalKey _viewerRenderKey = GlobalKey();
+
+  static String _formatAvTime(Duration value) {
+    final hours = value.inHours;
+    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  }
+
+  /// iOS AVPlayer 画面与控制条。
+  ///
+  /// 不用 better_player 的自带控制层：保留本项目的手势、中央状态、波形、
+  /// 音量和倍速 UI。底部栏只负责播放/暂停、进度与常用设置。
+  Widget _buildAvVideoWidget(
+    VideoPlaybackSession player,
+    AppSemantic s, {
+    required double bottomInset,
+    required double buttonBarH,
+    required bool waveCover,
+    required List<Widget> customButtons,
+    required List<Widget> mobileBottomBar,
+  }) {
+    final textureId = player.textureId;
+    final videoSize = player is AvPlaybackSession ? player.videoSize : null;
+    final aspect = (videoSize?.width ?? 0) > 0 && (videoSize?.height ?? 0) > 0
+        ? videoSize!.width / videoSize.height
+        : 16 / 9;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (textureId != null)
+          ColoredBox(
+            color: s.mediaStage,
+            child: FittedBox(
+              fit: _videoFit,
+              child: SizedBox(
+                width: aspect,
+                height: 1,
+                child: BetterPlayerPlatform.instance.buildView(textureId),
+              ),
+            ),
+          )
+        else
+          ColoredBox(color: s.mediaStage),
+        if (!waveCover)
+          Positioned(
+            left: AppTheme.metrics.kSpace12,
+            right: AppTheme.metrics.kSpace12,
+            bottom: bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
+            child: StreamBuilder<Duration>(
+              stream: player.stream.position,
+              initialData: player.state.position,
+              builder: (context, snapshot) {
+                final position = snapshot.data ?? Duration.zero;
+                return StreamBuilder<Duration>(
+                  stream: player.stream.duration,
+                  initialData: player.state.duration,
+                  builder: (context, durationSnapshot) {
+                    final duration = durationSnapshot.data ?? Duration.zero;
+                    final max = duration.inMilliseconds.toDouble();
+                    final value = position.inMilliseconds
+                        .toDouble()
+                        .clamp(0.0, max <= 0 ? 1.0 : max);
+                    return SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 3.2,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 7,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 14,
+                        ),
+                        activeTrackColor: s.info.color,
+                        inactiveTrackColor: s.onMedia.withValues(alpha: 0.18),
+                        thumbColor: s.onMedia,
+                      ),
+                      child: Slider(
+                        value: value,
+                        max: max <= 0 ? 1 : max,
+                        onChanged: max <= 0
+                            ? null
+                            : (v) => player.seek(
+                                Duration(milliseconds: v.round()),
+                              ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        Positioned(
+          left: AppTheme.metrics.kSpace8,
+          right: AppTheme.metrics.kSpace8,
+          bottom: bottomInset + AppTheme.metrics.kSpace12,
+          height: buttonBarH,
+          child: Row(
+            children: [
+              StreamBuilder<bool>(
+                stream: player.stream.playing,
+                initialData: player.state.playing,
+                builder: (context, snapshot) {
+                  final playing = snapshot.data ?? false;
+                  return IconButton(
+                    tooltip: playing ? '暂停' : '播放',
+                    color: s.onMedia,
+                    icon: Icon(
+                      playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                    ),
+                    onPressed: () => playing ? player.pause() : player.play(),
+                  );
+                },
+              ),
+              StreamBuilder<Duration>(
+                stream: player.stream.position,
+                initialData: player.state.position,
+                builder: (context, snapshot) {
+                  final pos = snapshot.data ?? Duration.zero;
+                  final dur = player.state.duration;
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppTheme.metrics.kSpace4,
+                    ),
+                    child: Text(
+                      '${_formatAvTime(pos)} / ${_formatAvTime(dur)}',
+                      style: AppTextStyles.role(
+                        context,
+                        color: s.onMedia.withValues(alpha: 0.85),
+                        fontSize: AppTheme.metrics.fontSize12,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const Spacer(),
+              ...customButtons,
+              if (Platform.isIOS)
+                _GlassControlIcon(
+                  icon: Icons.picture_in_picture_alt_rounded,
+                  tooltip: '画中画',
+                  onTap: _toggleMini,
+                ),
+              _GlassControlIcon(
+                icon: _mobileFullscreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+                tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
+                onTap: _toggleMobileFullscreen,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   void didUpdateWidget(_VideoPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -682,8 +911,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
     _controlsHidden = widget.controlsHidden;
     // 翻页复用同一个 State 时封面地址会变，必须重新给新封面一次加载机会。
-    if (oldWidget.coverSource != widget.coverSource) {
+    if (oldWidget.coverSource != widget.coverSource ||
+        oldWidget.source != widget.source) {
       _coverUnavailable = false;
+      _avFallbackUsed = false;
     }
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
@@ -762,10 +993,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
 
   /// 先 stop 再 dispose：dispose 内部也会 stop，但显式先发停止命令，
   /// 让退出查看器/切页时尽快断开 HTTP 读流，而不是等播放器锁排队。
-  Future<void> _disposePlayer(Player? player) async {
+  Future<void> _disposePlayer(VideoPlaybackSession? player) async {
     if (player == null) return;
     try {
-      await player.stop().timeout(const Duration(seconds: 2));
+      await player.pause().timeout(const Duration(seconds: 2));
     } catch (e) {
       debugPrint('[MVP] 停止播放器失败，继续释放：$e');
     }
@@ -922,8 +1153,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   /// 退出时把进度回传给 media_kit 续播；原生解不了的格式再退回应用内小窗。
   Future<void> _toggleMini() async {
     final player = _player;
-    final controller = _videoController;
-    if (player == null || controller == null || _pipStarting) return;
+    if (player == null || _pipStarting) return;
     // 已在应用内小窗：本按钮的语义是「退出小窗、恢复全屏」，不能再走系统 PiP。
     if (_miniMode) {
       setState(() {
@@ -944,7 +1174,39 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         // 进 PiP 失败就退回应用内小窗，别让按钮变成死键
       }
     }
-    if (Platform.isIOS) {
+    if (Platform.isIOS && player.engine == VideoEngineKind.avPlayer) {
+      if (!mounted) return;
+      _pipStarting = true;
+      final box = context.findRenderObject() as RenderBox?;
+      final sourceRect = box == null
+          ? Rect.zero
+          : box.localToGlobal(Offset.zero) & box.size;
+      try {
+        final supported = await player.isPipSupported();
+        if (!supported) {
+          throw StateError('当前设备或视频不支持系统画中画');
+        }
+        if (!mounted || !identical(_player, player)) return;
+        await player.enterPip(
+          sourceRect: sourceRect,
+        ).timeout(const Duration(seconds: 3));
+        _pipActive = true;
+        return;
+      } catch (e) {
+        debugPrint('[MVP] AVPlayer 系统 PiP 启动失败：$e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('系统画中画未能启动，已切换为应用内小窗：$e'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } finally {
+        _pipStarting = false;
+      }
+    }
+    if (Platform.isIOS && player.engine == VideoEngineKind.mediaKit) {
       final source = widget.source;
       if (source != null && source.isNotEmpty) {
         try {
@@ -1017,7 +1279,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     } else {
       // 小窗显示期间主 Video 会被卸载，因此可安全复用同一个控制器；
       // 另建 VideoController 会重复初始化解码输出并可能导致小窗黑屏。
-      _miniController = controller;
+      _miniController = _videoController;
       setState(() => _miniMode = true);
     }
   }
@@ -1114,7 +1376,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   }
 
   /// 中央状态层：加载时绝不显示播放箭头；暂停/中断后显示始终可点的继续按钮。
-  Widget _buildCenterStatusOverlay(Player player) {
+  Widget _buildCenterStatusOverlay(VideoPlaybackSession player) {
     final status = resolveVideoCenterStatus(
       hasFirstFrame: _playerReady,
       isPlaying: _isPlaying,
@@ -1311,7 +1573,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     final s = AppSemantic.of(context);
     final player = _player;
     final controller = _videoController;
-    if (player == null || controller == null) {
+    if (player == null ||
+        (player.engine == VideoEngineKind.mediaKit && controller == null)) {
       // 非活跃页（邻页预缓存）：显示黑色占位或封面缩略图
       if (!widget.isActive) {
         return SizedBox.expand(child: ColoredBox(color: s.mediaStage));
@@ -1496,7 +1759,17 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       // 互不知情：窗口被缩小后它仍认为"在全屏"，点一下就退出全屏）。
       _VideoFullscreenButton(onToggle: _toggleDesktopFullscreen),
     ];
-    final videoWidget = media_controls.MaterialDesktopVideoControlsTheme(
+    final videoWidget = player.engine == VideoEngineKind.avPlayer
+        ? _buildAvVideoWidget(
+            player,
+            s,
+            bottomInset: bottomInset,
+            buttonBarH: buttonBarH,
+            waveCover: waveCover,
+            customButtons: customButtons,
+            mobileBottomBar: mobileBottomBar,
+          )
+        : media_controls.MaterialDesktopVideoControlsTheme(
       normal: media_controls.MaterialDesktopVideoControlsThemeData(
         topButtonBar: const [],
         topButtonBarMargin: EdgeInsets.zero,
@@ -1540,7 +1813,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         ),
         fullscreen: const media_controls.MaterialVideoControlsThemeData(),
         child: Video(
-          controller: controller,
+          controller: controller!,
           fit: _videoFit,
           // iOS 声明了后台音频：退后台/锁屏继续播放，不能让 media_kit
           // 在 AppLifecycleState.paused 时自动暂停。
@@ -1559,6 +1832,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     );
 
     return Stack(
+      key: _viewerRenderKey,
       children: [
         if (widget.isAudio)
           Positioned.fill(
@@ -1675,7 +1949,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             ),
           ),
         // ── 迷你悬浮窗（画中画）──────────────────────────────────────
-        if (_miniMode && _miniController != null) ...[
+        if (_miniMode) ...[
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -1706,7 +1980,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             top: _miniOffset.dy
                 .clamp(0.0, (MediaQuery.sizeOf(context).height - 116.0 - viewPad.top - 60).clamp(0.0, 1e9)),
             child: _MiniPipWindow(
-              controller: _miniController!,
+              controller: _miniController,
+              textureId: player.textureId,
               player: player,
               onExpand: _toggleMini,
               onPan: (delta) => setState(() => _miniOffset += delta),
@@ -2138,7 +2413,7 @@ class _VideoSwipeListenerState extends State<_VideoSwipeListener> {
 
 class _VideoSpeedButton extends StatelessWidget {
   const _VideoSpeedButton({required this.player});
-  final Player player;
+  final VideoPlaybackSession player;
 
   @override
   Widget build(BuildContext context) {
@@ -2215,7 +2490,7 @@ class _VideoVolumeButton extends StatelessWidget {
     required this.panelOpen,
     required this.onTogglePanel,
   });
-  final Player player;
+  final VideoPlaybackSession player;
   final bool panelOpen;
   final VoidCallback onTogglePanel;
 
@@ -2245,7 +2520,7 @@ class _VideoVolumeButton extends StatelessWidget {
 
 class _VolumePanel extends StatelessWidget {
   const _VolumePanel({required this.player, required this.onClose});
-  final Player player;
+  final VideoPlaybackSession player;
   final VoidCallback onClose;
 
   @override
@@ -2413,7 +2688,7 @@ class _VideoLoadingSpeed extends StatefulWidget {
     this.remote = false,
   });
 
-  final Player player;
+  final VideoPlaybackSession player;
 
   /// 是否为 HTTP 节点媒体；只有远程源需要常驻速率角标。
   final bool remote;
@@ -2461,7 +2736,7 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
   void _schedulePolling() {
     _pollTimer?.cancel();
     if (!widget.asBadge && !_buffering) return;
-    final native = widget.player.platform;
+    final native = widget.player.mediaKitPlayer?.platform;
     if (native is! NativePlayer) return;
     // 首拍延迟出速度，避免本地文件一闪而过的缓冲把画面点缀成抽奖
     _pollTimer = Timer(_firstDelay, () {

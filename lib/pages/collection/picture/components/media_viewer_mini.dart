@@ -5,13 +5,15 @@ part of 'media_viewer_page.dart';
 class _MiniPipWindow extends StatelessWidget {
   const _MiniPipWindow({
     required this.controller,
+    required this.textureId,
     required this.player,
     required this.onExpand,
     required this.onPan,
   });
 
-  final VideoController controller;
-  final Player player;
+  final VideoController? controller;
+  final int? textureId;
+  final VideoPlaybackSession player;
   final VoidCallback onExpand;
   final ValueChanged<Offset> onPan;
 
@@ -43,11 +45,15 @@ class _MiniPipWindow extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               // 小窗只显示画面和进度，不叠加第二套播放控制/手势层。
-              Video(
-                controller: controller,
-                fit: BoxFit.cover,
-                controls: media_controls.NoVideoControls,
-              ),
+              if (player.engine == VideoEngineKind.mediaKit &&
+                  controller != null)
+                Video(
+                  controller: controller!,
+                  fit: BoxFit.cover,
+                  controls: media_controls.NoVideoControls,
+                )
+              else if (textureId != null)
+                BetterPlayerPlatform.instance.buildView(textureId),
               // 顶部播放状态半透明遮罩
               Positioned(
                 top: 0,
@@ -118,7 +124,7 @@ class _MiniPipBadge extends StatelessWidget {
 
 class _SeekIndicator extends StatelessWidget {
   const _SeekIndicator({required this.player, required this.target});
-  final Player player;
+  final VideoPlaybackSession player;
   final Duration? target;
 
   @override

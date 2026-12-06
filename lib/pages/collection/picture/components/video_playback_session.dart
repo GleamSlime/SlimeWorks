@@ -1,0 +1,450 @@
+import 'dart:async';
+
+import 'package:better_player_platform_interface/better_player_platform_interface.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+/// 视频播放内核。
+///
+/// iOS 使用 better_player 系列的 AVPlayer：系统 PiP 直接绑定当前
+/// AVPlayerLayer，不再需要「mpv 暂停 + 另起 AVPlayer」的双播放器桥接。
+/// 其他平台暂时保留 media_kit，避免影响桌面波形/下载速率等 mpv 专属能力。
+enum VideoEngineKind { mediaKit, avPlayer }
+
+VideoEngineKind videoEngineForPlatform(TargetPlatform platform) {
+  return platform == TargetPlatform.iOS
+      ? VideoEngineKind.avPlayer
+      : VideoEngineKind.mediaKit;
+}
+
+double avVolumeFromMediaKit(double value) => (value / 100).clamp(0.0, 1.0);
+
+double mediaKitVolumeFromAv(double value) => value.clamp(0.0, 1.0) * 100;
+
+DataSource avDataSourceForSource(String source) {
+  if (source.startsWith('http://') || source.startsWith('https://')) {
+    return DataSource(sourceType: DataSourceType.network, uri: source);
+  }
+  final uri = source.startsWith('file://')
+      ? source
+      : Uri.file(source).toString();
+  return DataSource(sourceType: DataSourceType.file, uri: uri);
+}
+
+/// 控制条所需的最小播放状态。
+abstract interface class VideoPlaybackState {
+  Duration get position;
+  Duration get duration;
+  double get volume;
+  double get rate;
+  bool get playing;
+  bool get buffering;
+}
+
+/// 控制条所需的流，字段名与 media_kit 的 `player.stream` 保持一致。
+abstract interface class VideoPlaybackStreams {
+  Stream<Duration> get position;
+  Stream<Duration> get duration;
+  Stream<double> get volume;
+  Stream<double> get rate;
+  Stream<bool> get playing;
+  Stream<bool> get buffering;
+  Stream<String> get error;
+}
+
+class _MediaKitStreams implements VideoPlaybackStreams {
+  const _MediaKitStreams(this._player);
+
+  final Player _player;
+
+  @override
+  Stream<Duration> get position => _player.stream.position;
+  @override
+  Stream<Duration> get duration => _player.stream.duration;
+  @override
+  Stream<double> get volume => _player.stream.volume;
+  @override
+  Stream<double> get rate => _player.stream.rate;
+  @override
+  Stream<bool> get playing => _player.stream.playing;
+  @override
+  Stream<bool> get buffering => _player.stream.buffering;
+  @override
+  Stream<String> get error => _player.stream.error;
+}
+
+class _AvStreams implements VideoPlaybackStreams {
+  const _AvStreams(this._session);
+
+  final AvPlaybackSession _session;
+
+  @override
+  Stream<Duration> get position => _session._position.stream;
+  @override
+  Stream<Duration> get duration => _session._duration.stream;
+  @override
+  Stream<double> get volume => _session._volume.stream;
+  @override
+  Stream<double> get rate => _session._rate.stream;
+  @override
+  Stream<bool> get playing => _session._playing.stream;
+  @override
+  Stream<bool> get buffering => _session._buffering.stream;
+  @override
+  Stream<String> get error => _session._errors.stream;
+}
+
+abstract interface class VideoPlaybackSession {
+  VideoEngineKind get engine;
+
+  VideoPlaybackState get state;
+
+  VideoPlaybackStreams get stream;
+
+  /// media_kit 专属播放器；AVPlayer 实现返回 null。
+  Player? get mediaKitPlayer;
+
+  /// media_kit 视频输出；AVPlayer 实现返回 null。
+  VideoController? get mediaKitVideoController;
+
+  /// 重建视频表面时变化；AVPlayer 为 textureId。
+  int? get textureId;
+
+  Future<void> open();
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+  Future<void> setVolume(double mediaKitVolume);
+  Future<void> setRate(double rate);
+  Future<void> dispose();
+
+  /// 等待首帧/初始化完成。
+  Future<void> waitUntilReady();
+
+  Future<bool> isPipSupported();
+
+  /// 使用当前播放器进入系统 PiP，不暂停、不创建第二个播放器。
+  Future<void> enterPip({required Rect sourceRect});
+  Future<void> exitPip();
+}
+
+class MediaKitPlaybackState implements VideoPlaybackState {
+  const MediaKitPlaybackState(this._state);
+
+  final PlayerState _state;
+
+  @override
+  Duration get position => _state.position;
+  @override
+  Duration get duration => _state.duration;
+  @override
+  double get volume => _state.volume;
+  @override
+  double get rate => _state.rate;
+  @override
+  bool get playing => _state.playing;
+  @override
+  bool get buffering => _state.buffering;
+}
+
+class MediaKitPlaybackSession implements VideoPlaybackSession {
+  MediaKitPlaybackSession(this.player, this.videoController, this.source);
+
+  final Player player;
+  final VideoController videoController;
+  final String source;
+
+  @override
+  VideoEngineKind get engine => VideoEngineKind.mediaKit;
+
+  @override
+  VideoPlaybackState get state => MediaKitPlaybackState(player.state);
+
+  @override
+  VideoPlaybackStreams get stream => _MediaKitStreams(player);
+
+  @override
+  Player? get mediaKitPlayer => player;
+
+  @override
+  VideoController? get mediaKitVideoController => videoController;
+
+  @override
+  int? get textureId => null;
+
+  @override
+  Future<void> open() {
+    final uri = source.startsWith('http') ? source : Uri.file(source).toString();
+    return player.open(Media(uri));
+  }
+
+  @override
+  Future<void> play() => player.play();
+
+  @override
+  Future<void> pause() => player.pause();
+
+  @override
+  Future<void> seek(Duration position) => player.seek(position);
+
+  @override
+  Future<void> setVolume(double mediaKitVolume) =>
+      player.setVolume(mediaKitVolume);
+
+  @override
+  Future<void> setRate(double rate) => player.setRate(rate);
+
+  @override
+  Future<void> dispose() => player.dispose();
+
+  @override
+  Future<void> waitUntilReady() =>
+      videoController.waitUntilFirstFrameRendered;
+
+  @override
+  Future<bool> isPipSupported() async => false;
+
+  @override
+  Future<void> enterPip({required Rect sourceRect}) async {
+    throw UnsupportedError('media_kit 不使用本接口进入系统 PiP');
+  }
+
+  @override
+  Future<void> exitPip() async {}
+}
+
+/// 基于 better_player_platform_interface 的 AVPlayer 会话。
+///
+/// 直接使用平台接口而不是 `BetterPlayerController`：高层控制器会在
+/// AppLifecycleState 非 resumed 时拒绝 play，这与后台继续播放冲突。
+class AvPlaybackSession implements VideoPlaybackSession {
+  AvPlaybackSession({required this.source});
+
+  final String source;
+  final BetterPlayerPlatform _platform = BetterPlayerPlatform.instance;
+  final StreamController<Duration> _position = StreamController.broadcast();
+  final StreamController<Duration> _duration = StreamController.broadcast();
+  final StreamController<double> _volume = StreamController.broadcast();
+  final StreamController<double> _rate = StreamController.broadcast();
+  final StreamController<bool> _playing = StreamController.broadcast();
+  final StreamController<bool> _buffering = StreamController.broadcast();
+  final StreamController<String> _errors = StreamController.broadcast();
+
+  int? _textureId;
+  StreamSubscription<VideoEvent>? _eventSub;
+  Timer? _positionTimer;
+  bool _disposed = false;
+  double _volumeValue = 100;
+  double _rateValue = 1;
+  Duration _positionValue = Duration.zero;
+  Duration _durationValue = Duration.zero;
+  Size? videoSize;
+  bool _playingValue = false;
+  bool _bufferingValue = true;
+  final Completer<void> _ready = Completer<void>();
+  final StreamController<bool> _pip = StreamController<bool>.broadcast();
+  Completer<void>? _pipStartCompleter;
+
+  @override
+  VideoEngineKind get engine => VideoEngineKind.avPlayer;
+
+  @override
+  VideoPlaybackState get state => _AvState(this);
+
+  @override
+  VideoPlaybackStreams get stream => _AvStreams(this);
+
+  @override
+  Player? get mediaKitPlayer => null;
+
+  @override
+  VideoController? get mediaKitVideoController => null;
+
+  @override
+  int? get textureId => _textureId;
+
+  Future<void> create() async {
+    _textureId = await _platform.create();
+    if (_disposed) return;
+    _eventSub = _platform.videoEventsFor(_textureId).listen(
+      _onEvent,
+      onError: (Object error) {
+        _errors.add(error.toString());
+        if (!_ready.isCompleted) _ready.completeError(error);
+      },
+    );
+    await _platform.setDataSource(_textureId, avDataSourceForSource(source));
+  }
+
+  void _onEvent(VideoEvent event) {
+    if (_disposed) return;
+    switch (event.eventType) {
+      case VideoEventType.initialized:
+        _durationValue = event.duration ?? Duration.zero;
+        videoSize = event.size;
+        _duration.add(_durationValue);
+        _setBuffering(false);
+        if (!_ready.isCompleted) _ready.complete();
+        _positionTimer?.cancel();
+        _positionTimer = Timer.periodic(const Duration(milliseconds: 500), (
+          _,
+        ) async {
+          if (_disposed || !_playingValue) return;
+          try {
+            final value = await _platform.getPosition(_textureId);
+            if (_disposed) return;
+            _positionValue = value;
+            _position.add(value);
+          } catch (_) {
+            // 位置轮询失败不影响播放，下一拍继续。
+          }
+        });
+      case VideoEventType.play:
+        _setPlaying(true);
+      case VideoEventType.pause:
+      case VideoEventType.completed:
+        _setPlaying(false);
+      case VideoEventType.bufferingStart:
+        _setBuffering(true);
+      case VideoEventType.bufferingEnd:
+        _setBuffering(false);
+      case VideoEventType.seek:
+        final value = event.position;
+        if (value != null) {
+          _positionValue = value;
+          _position.add(value);
+        }
+      case VideoEventType.bufferingUpdate:
+      case VideoEventType.changedSize:
+        if (event.size != null) videoSize = event.size;
+      case VideoEventType.pipStart:
+        _pip.add(true);
+        if (_pipStartCompleter != null && !_pipStartCompleter!.isCompleted) {
+          _pipStartCompleter!.complete();
+        }
+      case VideoEventType.pipStop:
+        _pip.add(false);
+      case VideoEventType.captionUpdate:
+      case VideoEventType.unknown:
+        break;
+    }
+  }
+
+  void _setPlaying(bool value) {
+    if (_playingValue == value) return;
+    _playingValue = value;
+    _playing.add(value);
+  }
+
+  void _setBuffering(bool value) {
+    if (_bufferingValue == value) return;
+    _bufferingValue = value;
+    _buffering.add(value);
+  }
+
+  @override
+  Future<void> open() => create();
+
+  @override
+  Future<void> play() async {
+    await _platform.play(_textureId);
+    _setPlaying(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    await _platform.pause(_textureId);
+    _setPlaying(false);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    await _platform.seekTo(_textureId, position);
+    _positionValue = position;
+    _position.add(position);
+  }
+
+  @override
+  Future<void> setVolume(double mediaKitVolume) async {
+    _volumeValue = mediaKitVolume;
+    _volume.add(mediaKitVolume);
+    await _platform.setVolume(_textureId, avVolumeFromMediaKit(mediaKitVolume));
+  }
+
+  @override
+  Future<void> setRate(double rate) async {
+    _rateValue = rate;
+    _rate.add(rate);
+    await _platform.setSpeed(_textureId, rate);
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _positionTimer?.cancel();
+    await _eventSub?.cancel();
+    if (_textureId != null) {
+      await _platform.dispose(_textureId);
+    }
+    await _position.close();
+    await _duration.close();
+    await _volume.close();
+    await _rate.close();
+    await _playing.close();
+    await _buffering.close();
+    await _errors.close();
+    await _pip.close();
+  }
+
+  @override
+  Future<void> waitUntilReady() => _ready.future;
+
+  @override
+  Future<bool> isPipSupported() async {
+    return await _platform.isPictureInPictureSupported(_textureId) ?? false;
+  }
+
+  @override
+  Future<void> enterPip({required Rect sourceRect}) async {
+    final started = Completer<void>();
+    _pipStartCompleter = started;
+    await _platform.enablePictureInPicture(
+      _textureId,
+      sourceRect.left,
+      sourceRect.top,
+      sourceRect.width,
+      sourceRect.height,
+    );
+    // 方法返回只代表请求已发出；必须等 pipStart，否则会出现「没反应却显示成功」。
+    await started.future.timeout(const Duration(seconds: 3));
+  }
+
+  @override
+  Future<void> exitPip() => _platform.disablePictureInPicture(_textureId);
+}
+
+class _AvState implements VideoPlaybackState {
+  _AvState(this._session);
+
+  final AvPlaybackSession _session;
+
+  @override
+  Duration get position => _session._positionValue;
+  @override
+  Duration get duration => _session._durationValue;
+  @override
+  double get volume => _session._volumeValue;
+  @override
+  double get rate => _session._rateValue;
+  @override
+  bool get playing => _session._playingValue;
+  @override
+  bool get buffering => _session._bufferingValue;
+}
+
+/// 当前平台是否应启用 better_player AVPlayer 引擎。
+bool get useAvVideoEngine =>
+    !kIsWeb && videoEngineForPlatform(defaultTargetPlatform) == VideoEngineKind.avPlayer;
