@@ -47,10 +47,10 @@ def select_host(
     return max(eligible, key=lambda host: int(host["version_code"]))
 
 
-def _write_output(path: pathlib.Path | None, values: dict[str, str]) -> None:
+def _write_output(path: pathlib.Path | str | None, values: dict[str, str]) -> None:
     if path is None:
         return
-    with path.open("a", encoding="utf-8") as handle:
+    with pathlib.Path(path).open("a", encoding="utf-8") as handle:
         for key, value in values.items():
             # GitHub output 使用单行 key=value；决策值均为受控枚举或数字。
             if "\n" in value or "\r" in value:
@@ -58,10 +58,10 @@ def _write_output(path: pathlib.Path | None, values: dict[str, str]) -> None:
             handle.write(f"{key}={value}\n")
 
 
-def _append_summary(path: pathlib.Path | None, lines: Iterable[str]) -> None:
+def _append_summary(path: pathlib.Path | str | None, lines: Iterable[str]) -> None:
     if path is None:
         return
-    with path.open("a", encoding="utf-8") as handle:
+    with pathlib.Path(path).open("a", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")
 
 
