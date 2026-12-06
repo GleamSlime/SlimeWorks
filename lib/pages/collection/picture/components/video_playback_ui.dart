@@ -14,6 +14,38 @@ double videoSliderValueMs({
   return (scrubMs ?? positionMs.toDouble()).clamp(0.0, max).toDouble();
 }
 
+/// 桌面窗口与移动端共用 600 断点；窄窗口必须折叠按钮，不能只看平台。
+bool isCompactVideoWidth(double width) => width <= 600;
+
+/// 桌面全屏以窗口真实最大化为准。
+///
+/// 用户手动取消最大化后，即使 [ownFullscreen] 还没来得及清除，下一次点击
+/// 也必须是重新进入，而不是执行退出分支。查看器自身已进入沉浸模式，因此
+/// “最大化 + 沉浸”仍视为正在全屏，保留第一次点击退出的行为。
+bool shouldExitDesktopFullscreen({
+  required bool maximized,
+  required bool ownFullscreen,
+  required bool immersive,
+}) {
+  return maximized && (ownFullscreen || immersive);
+}
+
+/// 系统窗口已经离开最大化时，本页不再拥有“主动全屏”状态。
+bool shouldKeepDesktopFullscreenOwnership({
+  required bool maximized,
+  required bool ownFullscreen,
+}) {
+  return maximized || !ownFullscreen;
+}
+
+/// 速率角标位于查看器顶栏下方，避免与右上角“更多”按钮重叠。
+double videoStatsBadgeTopBelowTitleBar({
+  required double viewPaddingTop,
+  required double titleBarExtent,
+}) {
+  return viewPaddingTop + titleBarExtent;
+}
+
 /// 本地封面字段可能指向媒体文件本身，不能当图片读取。
 bool isNowPlayingArtworkSource(String? source) {
   if (source == null || source.isEmpty) return false;

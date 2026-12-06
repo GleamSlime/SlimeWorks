@@ -45,6 +45,82 @@ void main() {
     });
   });
 
+  group('video desktop layout', () {
+    test('1920/2560 宽屏保持完整按钮，窄桌面窗口按 600 断点折叠', () {
+      expect(isCompactVideoWidth(1920), isFalse);
+      expect(isCompactVideoWidth(2560), isFalse);
+      expect(isCompactVideoWidth(601), isFalse);
+      expect(isCompactVideoWidth(600), isTrue);
+      expect(isCompactVideoWidth(360), isTrue);
+    });
+
+    test('手动取消最大化后，下一次点击仍是进入而不是退出全屏', () {
+      expect(
+        shouldExitDesktopFullscreen(
+          maximized: false,
+          ownFullscreen: true,
+          immersive: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldExitDesktopFullscreen(
+          maximized: true,
+          ownFullscreen: true,
+          immersive: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldExitDesktopFullscreen(
+          maximized: true,
+          ownFullscreen: false,
+          immersive: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldExitDesktopFullscreen(
+          maximized: false,
+          ownFullscreen: false,
+          immersive: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldKeepDesktopFullscreenOwnership(
+          maximized: false,
+          ownFullscreen: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldKeepDesktopFullscreenOwnership(
+          maximized: true,
+          ownFullscreen: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('下载速率角标统一放在查看器顶栏下方，避免与更多按钮重叠', () {
+      expect(
+        videoStatsBadgeTopBelowTitleBar(
+          viewPaddingTop: 0,
+          titleBarExtent: 56,
+        ),
+        56,
+      );
+      expect(
+        videoStatsBadgeTopBelowTitleBar(
+          viewPaddingTop: 47,
+          titleBarExtent: 56,
+        ),
+        103,
+      );
+    });
+  });
+
   group('isNowPlayingArtworkSource', () {
     test('远程封面与本地图片可读取', () {
       expect(isNowPlayingArtworkSource('http://node/node/cover?path=/a.mp4'), isTrue);
