@@ -5,6 +5,9 @@ import 'debug_log_models.dart';
 /// 发送器：返回是否已被节点接受。实现方不得抛异常到队列外。
 typedef DebugLogSender = Future<bool> Function(List<DebugLogEvent> batch);
 
+/// 一次冲刷的明确结果，供“立即发送”给出即时反馈。
+enum DebugLogFlushResult { sent, failed, empty, skipped }
+
 /// 有界批次队列。只在事件循环中运行，不做磁盘持久化，避免额外 I/O 影响 UI。
 class DebugLogQueue {
   DebugLogQueue({
@@ -59,15 +62,18 @@ class DebugLogQueue {
     if (_events.length >= batchSize) unawaited(flush());
   }
 
-  Future<void> flush({bool force = false}) async {
-    if (_disposed || _flushing || _events.isEmpty) return;
+  Future<DebugLogFlushResult> flush({bool force = false}) async {
+    if (_disposed || _events.isEmpty) return DebugLogFlushResult.empty;
+    if (_flushing) return DebugLogFlushResult.skipped;
     final now = DateTime.now();
-    if (!force && _retryAt != null && now.isBefore(_retryAt!)) return;
+    if (!force && _retryAt != null && now.isBefore(_retryAt!)) {
+      return DebugLogFlushResult.skipped;
+    }
 
     _flushing = true;
     try {
       final batch = _takeBatch();
-      if (batch.isEmpty) return;
+      if (batch.isEmpty) return DebugLogFlushResult.empty;
       bool ok = false;
       try {
         ok = await sender(batch);
@@ -75,13 +81,14 @@ class DebugLogQueue {
         _lastError = DebugLogRedactor.message(e);
         ok = false;
       }
-      if (_disposed) return;
+      if (_disposed) return DebugLogFlushResult.skipped;
       if (ok) {
         _consecutiveFailures = 0;
         _retryAt = null;
         _lastSuccessAt = DateTime.now();
         _lastError = '';
         _sentEvents += batch.length;
+        return DebugLogFlushResult.sent;
       } else {
         // 失败批次放回队首；容量不足时丢最旧的事件。
         _events.insertAll(0, batch);
@@ -93,6 +100,7 @@ class DebugLogQueue {
         final exponent = _consecutiveFailures.clamp(1, 6);
         final delay = backoffBase * (1 << (exponent - 1));
         _retryAt = DateTime.now().add(delay > backoffMax ? backoffMax : delay);
+        return DebugLogFlushResult.failed;
       }
     } finally {
       _flushing = false;

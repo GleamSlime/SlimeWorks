@@ -68,6 +68,36 @@ void main() {
     await queue.dispose(flushRemaining: false);
   });
 
+  test('手动发送会强制重试，并区分空队列、成功与失败', () async {
+    var calls = 0;
+    var accepted = true;
+    final queue = DebugLogQueue(
+      sender: (batch) async {
+        calls++;
+        return accepted;
+      },
+      backoffBase: const Duration(minutes: 1),
+    );
+
+    expect(await queue.flush(force: true), DebugLogFlushResult.empty);
+
+    queue.add(event('a'));
+    expect(await queue.flush(force: true), DebugLogFlushResult.sent);
+    expect(queue.sentEvents, 1);
+
+    queue.add(event('b'));
+    accepted = false;
+    expect(await queue.flush(force: true), DebugLogFlushResult.failed);
+    expect(queue.pendingCount, 1);
+
+    // 上一次失败设置了退避；用户再次点击“立即发送”必须允许立刻重试。
+    accepted = true;
+    expect(await queue.flush(force: true), DebugLogFlushResult.sent);
+    expect(calls, 3);
+    expect(queue.pendingCount, 0);
+    await queue.dispose(flushRemaining: false);
+  });
+
   test('批次按大小切分', () async {
     final batches = <int>[];
     final queue = DebugLogQueue(

@@ -195,6 +195,51 @@ void main() {
     Get.reset();
   });
 
+  testWidgets('立即发送失败时显示可见错误，而不是静默无反应', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final preferences = await SharedPreferences.getInstance();
+    final service = FakeDebugLogService(
+      settings: DebugLogSettings(preferences: preferences),
+    );
+    await service.settings.init();
+    service.nodeSettings.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(
+        id: 'remote-a',
+        name: '不可达测试节点',
+        apiBaseUrl: 'http://127.0.0.1:9',
+      ),
+    ]);
+    service.nodeSettings.activeNodeId.value = 'remote-a';
+    if (getIt.isRegistered<DebugLogService>()) {
+      getIt.unregister<DebugLogService>();
+    }
+    getIt.registerSingleton<DebugLogService>(service);
+    addTearDown(() async {
+      await service.dispose();
+      getIt.unregister<DebugLogService>();
+    });
+
+    await pumpAppPage(
+      tester,
+      const DebugLogSettingsTab(),
+      size: const Size(360, 760),
+      designSize: const Size(375, 815),
+    );
+    await advance(tester);
+    await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    expect(find.text('立即发送'), findsOneWidget);
+
+    await tester.tap(find.text('立即发送'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await advance(tester);
+
+    expect(find.textContaining('发送失败'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    Get.reset();
+  });
+
   testWidgets('设置页开关即时更新且窄屏操作区不溢出', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final preferences = await SharedPreferences.getInstance();

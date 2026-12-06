@@ -190,10 +190,16 @@ class DebugLogService {
 
   Future<bool> _sendBatch(List<DebugLogEvent> batch) async {
     final target = _resolveTarget();
-    if (target == null) return false;
+    if (target == null) {
+      throw StateError(
+        MockMode.enabled ? '演示模式不支持上报日志' : '当前没有可用的上报目标，请启动本机节点或选择远程节点',
+      );
+    }
     sending.value = true;
     try {
-      final response = await _postAction(
+      // _postAction 已校验外层 success；这里返回的是业务 data，
+      // report_debug_logs 的 data 为 {accepted, received_at_ms}，没有 success 字段。
+      await _postAction(
         target,
         action: 'report_debug_logs',
         params: <String, dynamic>{
@@ -208,7 +214,7 @@ class DebugLogService {
         },
         timeout: const Duration(seconds: 12),
       );
-      return response['success'] == true;
+      return true;
     } finally {
       sending.value = false;
       pending.value = queue.pendingCount;

@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -25,6 +26,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
   late final DebugLogService _debugLog;
   late final NodeSettingsService _nodes;
   bool _loadingAccess = false;
+  bool _sendingLogs = false;
   bool? _httpEnabled;
   String? _accessError;
   Worker? _nodeWorker;
@@ -82,6 +84,58 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
       setState(() => _accessError = _friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingAccess = false);
+    }
+  }
+
+  Future<void> _sendNow() async {
+    if (_sendingLogs) return;
+    setState(() => _sendingLogs = true);
+    final before = _debugLog.queue.sentEvents;
+    try {
+      final result = await _debugLog.queue.flush(force: true);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+      switch (result) {
+        case DebugLogFlushResult.sent:
+          final count = _debugLog.queue.sentEvents - before;
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text('已发送 $count 条日志到 ${_debugLog.targetName.value}'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          break;
+        case DebugLogFlushResult.empty:
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('暂无待发送日志，操作后会自动生成新日志'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          break;
+        case DebugLogFlushResult.failed:
+          final reason = _debugLog.queue.lastError;
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                reason.isEmpty ? '发送失败，日志仍保留在本机队列中' : '发送失败：$reason',
+              ),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 6),
+            ),
+          );
+          break;
+        case DebugLogFlushResult.skipped:
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('日志正在发送，请稍候'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          break;
+      }
+    } finally {
+      if (mounted) setState(() => _sendingLogs = false);
     }
   }
 
@@ -144,9 +198,18 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                       '运行状态',
                       _debugLog.lastStatus.value,
                       trailing: _debugLog.settings.enabled
-                          ? TextButton(
-                              onPressed: () => _debugLog.queue.flush(),
-                              child: const Text('立即发送'),
+                          ? TextButton.icon(
+                              onPressed: _sendingLogs ? null : _sendNow,
+                              icon: _sendingLogs
+                                  ? SizedBox(
+                                      width: m.iconSize16,
+                                      height: m.iconSize16,
+                                      child: const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                              label: Text(_sendingLogs ? '发送中…' : '立即发送'),
                             )
                           : null,
                     ),
