@@ -966,7 +966,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       return;
     }
     if (!widget.isActive && oldWidget.isActive) {
-      if (_pipActive) {
+      if (_pipActive &&
+          _player?.engine == VideoEngineKind.mediaKit) {
         _pipActive = false;
         unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
       }
@@ -1101,7 +1102,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       widget.controller?._captureCover = null;
     }
     // 原生 PiP 与本组件生命周期绑定：页面销毁时一并停掉
-    if (_pipActive) {
+    if (_pipActive &&
+        _player?.engine == VideoEngineKind.mediaKit) {
       _pipActive = false;
       unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
     }
