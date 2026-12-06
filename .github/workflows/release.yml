@@ -7,6 +7,9 @@ on:
       - "docs/**"
       - "**.md"
       - ".gitignore"
+  # CI/OTA 脚本或纯文档修复可能被 paths-ignore 跳过；允许维护者手动发版，
+  # 同时也为失败的 Release 提供不改代码即可重跑的入口。
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.ref }}
