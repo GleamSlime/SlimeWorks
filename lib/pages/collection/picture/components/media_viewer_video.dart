@@ -1550,7 +1550,13 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     final immersive = getIt<DesktopScreenProvider>().desktopImmersiveMode;
     // 窗口态现查：用户可能用系统按钮/快捷键改过，缓存值不可信
     final maximized = await windowManager.isMaximized();
-    if (_ownFullscreen || (immersive.value && maximized)) {
+    // 手动取消最大化后，即使 _ownFullscreen 尚未清除，也必须重新进入；
+    // 否则第一次点击只改掉沉浸状态，窗口仍保持小窗，和按钮图标不符。
+    if (shouldExitDesktopFullscreen(
+      maximized: maximized,
+      ownFullscreen: _ownFullscreen,
+      immersive: immersive.value,
+    )) {
       _ownFullscreen = false;
       immersive.value = false;
       if (maximized) await windowManager.unmaximize();
@@ -1560,6 +1566,18 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       if (!maximized) await windowManager.maximize();
     }
     if (mounted) setState(() {});
+  }
+
+  /// 用户通过系统按钮/快捷键改变窗口状态后，同步本页的全屏归属与角标显隐。
+  void _handleDesktopWindowStateChanged(bool maximized) {
+    final keepOwnership = shouldKeepDesktopFullscreenOwnership(
+      maximized: maximized,
+      ownFullscreen: _ownFullscreen,
+    );
+    if (!keepOwnership && _ownFullscreen) {
+      _ownFullscreen = false;
+      if (mounted) setState(() {});
+    }
   }
 
   void _beginSeek() {
@@ -1658,6 +1676,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       );
     }
     final isMobile = Platform.isAndroid || Platform.isIOS;
+    final videoWidth = MediaQuery.sizeOf(context).width;
+    final compactDesktopBar =
+        !isMobile && isCompactVideoWidth(videoWidth);
     final viewPad = MediaQuery.viewPaddingOf(context);
     final bottomInset = isMobile ? viewPad.bottom : 0.0;
 
@@ -1670,27 +1691,32 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     const double buttonBarH = 52.0;
     // 自定义功能按钮组（两套控件共用）：只听 + 振幅开关 + 速度 + 适应 + 音量
     final customButtons = <Widget>[
-      // 只听模式：放在振幅开关左侧；开启后隐藏画面，声音继续
-      if (!widget.isAudio)
-        _GlassControlIcon(
-          icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
-          tooltip: _audioOnly ? '退出只听模式' : '只听模式',
-          onTap: _toggleAudioOnly,
-        ),
-      // 振幅进度条开关：仅桌面端本地文件可见（远程/移动端无解码兜底，藏起来免得点了没反应）
-      if (_waveAvailable)
-        _VideoWaveButton(active: _waveMode, onToggle: _toggleWaveMode),
+      // 窄桌面窗口把次要功能收进“更多”，避免按钮总宽超过窗口。
+      if (!compactDesktopBar) ...[
+        // 只听模式：放在振幅开关左侧；开启后隐藏画面，声音继续
+        if (!widget.isAudio)
+          _GlassControlIcon(
+            icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
+            tooltip: _audioOnly ? '退出只听模式' : '只听模式',
+            onTap: _toggleAudioOnly,
+          ),
+        // 振幅进度条开关：仅桌面端本地文件可见（远程/移动端无解码兜底，藏起来免得点了没反应）
+        if (_waveAvailable)
+          _VideoWaveButton(active: _waveMode, onToggle: _toggleWaveMode),
+      ],
       _VideoSpeedButton(player: player),
-      _VideoFitButton(
-        currentFit: _videoFit,
-        onToggle: () =>
-            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
-      ),
-      _VideoVolumeButton(
-        player: player,
-        panelOpen: _showVolumePanel,
-        onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
-      ),
+      if (!compactDesktopBar) ...[
+        _VideoFitButton(
+          currentFit: _videoFit,
+          onToggle: () =>
+              setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
+        ),
+        _VideoVolumeButton(
+          player: player,
+          panelOpen: _showVolumePanel,
+          onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
+        ),
+      ],
     ];
     final seekBarMargin = EdgeInsets.only(
       bottom: bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
@@ -1779,13 +1805,56 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     const desktopPrimaryButtons = <Widget>[SizedBox.shrink()];
     final desktopBottomBar = [
       const media_controls.MaterialDesktopPlayOrPauseButton(),
-      const media_controls.MaterialDesktopPositionIndicator(),
-      const Spacer(),
+      if (compactDesktopBar)
+        const Expanded(
+          child: FittedBox(
+            alignment: Alignment.centerLeft,
+            fit: BoxFit.scaleDown,
+            child: media_controls.MaterialDesktopPositionIndicator(),
+          ),
+        )
+      else
+        const media_controls.MaterialDesktopPositionIndicator(),
+      if (!compactDesktopBar) const Spacer(),
       ...customButtons,
+      if (compactDesktopBar)
+        PopupMenuButton<String>(
+          tooltip: '更多播放设置',
+          color: s.mediaScrimStrong,
+          onSelected: (value) {
+            switch (value) {
+              case 'audio_only':
+                _toggleAudioOnly();
+              case 'fit':
+                setState(() => _videoFit =
+                    _videoFit == BoxFit.contain
+                        ? BoxFit.cover
+                        : BoxFit.contain);
+              case 'volume':
+                setState(() => _showVolumePanel = !_showVolumePanel);
+              case 'wave':
+                _toggleWaveMode();
+            }
+          },
+          itemBuilder: (_) => _videoPopupItems(
+            s,
+            includePipAndFullscreen: false,
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
+            child: Icon(
+              Icons.more_horiz_rounded,
+              color: s.onMedia.withValues(alpha: 0.85),
+            ),
+          ),
+        ),
       // 桌面端全屏 = 窗口最大化 + 沉浸模式，不能用 media_kit 的
       // MaterialDesktopFullscreenButton（它只会压一条全屏 route，与窗口状态
       // 互不知情：窗口被缩小后它仍认为"在全屏"，点一下就退出全屏）。
-      _VideoFullscreenButton(onToggle: _toggleDesktopFullscreen),
+      _VideoFullscreenButton(
+        onToggle: _toggleDesktopFullscreen,
+        onWindowStateChanged: _handleDesktopWindowStateChanged,
+      ),
     ];
     final videoWidget = player.engine == VideoEngineKind.avPlayer
         ? _buildAvVideoWidget(
@@ -1992,14 +2061,16 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           ),
           // ── 右上角常驻下载速率角标 ────────────────────────────────────
           // 远程节点视频的加载速度要能一直看到（不只在缓冲圈出现时），
-          // 因此独立于控制栏常驻。移动端顶部已有「返回 + 标题」玻璃条，
-          // 角标放到它下方，避免被标题条盖住；桌面端仍贴右上角。
-          // 桌面沉浸式全屏时隐藏，避免挡画面。
+          // 因此独立于控制栏常驻。顶部已有「返回 + 标题 + 更多」玻璃条，
+          // 角标统一放到它下方，桌面宽屏也不能与右上角更多按钮重叠。
+          // 桌面播放器主动全屏时隐藏，避免挡画面。
           if (!PlatformUtil.isDesktop || !_ownFullscreen)
             Positioned(
               right: AppTheme.metrics.kSpace12,
-              top: viewPad.top +
-                  (isMobile ? AppTheme.metrics.kSpace56 : AppTheme.metrics.kSpace12),
+              top: videoStatsBadgeTopBelowTitleBar(
+                viewPaddingTop: viewPad.top,
+                titleBarExtent: AppTheme.metrics.kSpace56,
+              ),
               child: IgnorePointer(
                 child: _VideoLoadingSpeed(
                   player: player,
@@ -2849,9 +2920,13 @@ class _VideoWaveButton extends StatelessWidget {
 /// 图标按窗口真实最大化状态切换，而不是按"有没有全屏 route"——
 /// 用户拖窗口缩小后窗口态立刻变回非全屏，图标也跟着变回去，不再自说自话。
 class _VideoFullscreenButton extends StatefulWidget {
-  const _VideoFullscreenButton({required this.onToggle});
+  const _VideoFullscreenButton({
+    required this.onToggle,
+    required this.onWindowStateChanged,
+  });
 
   final Future<void> Function() onToggle;
+  final ValueChanged<bool> onWindowStateChanged;
 
   @override
   State<_VideoFullscreenButton> createState() => _VideoFullscreenButtonState();
@@ -2870,10 +2945,12 @@ class _VideoFullscreenButtonState extends State<_VideoFullscreenButton> with Win
 
   Future<void> _refresh() async {
     final value = await windowManager.isMaximized();
-    if (mounted && value != _maximized) setState(() => _maximized = value);
+    if (!mounted) return;
+    widget.onWindowStateChanged(value);
+    if (value != _maximized) setState(() => _maximized = value);
   }
 
-  // 用户用系统按钮/快捷键改窗口态时，图标跟着变
+  // 用户用系统按钮/快捷键改窗口态时，图标和父级全屏归属一起更新。
   @override
   void onWindowMaximize() => _refresh();
 
