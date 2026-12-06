@@ -7,8 +7,9 @@ on:
         description: "目标 iOS 宿主纯数字构建号"
         required: true
       host_run_id:
-        description: "ota-host 成功运行 ID（提供 build-context 与 host-build_info）"
-        required: true
+        description: "ota-host 成功运行 ID（持久上下文存在时可留空）"
+        required: false
+        default: ""
       fix_ref:
         description: "包含纯 Dart/资源修复的分支、tag 或 commit"
         required: true
@@ -16,6 +17,7 @@ on:
       diff_ref:
         description: "差异守卫基线；留空使用宿主 commit"
         required: false
+        default: ""
       withdraw:
         description: "生成撤回补丁（不编译新代码）"
         required: true
@@ -24,6 +26,36 @@ on:
       dry_run:
         description: "只编译和验证，不签名发布"
         required: true
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      version_code:
+        description: "目标 iOS 宿主纯数字构建号"
+        required: true
+        type: string
+      host_run_id:
+        description: "兼容旧入口的宿主运行 ID；自动模式留空"
+        required: false
+        default: ""
+        type: string
+      fix_ref:
+        description: "包含纯 Dart/资源修复的 commit"
+        required: true
+        type: string
+      diff_ref:
+        description: "差异守卫基线；留空使用宿主 commit"
+        required: false
+        default: ""
+        type: string
+      withdraw:
+        description: "生成撤回补丁"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "只编译和验证，不签名发布"
+        required: false
         default: false
         type: boolean
 
@@ -55,6 +87,9 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/download-artifact@v4
+        # 自动模式没有 host_run_id；持久 Draft Release 是主路径，artifact
+        # 只是独立 ota-host 的备用副本，不能因缺少 run-id 让整个任务失败。
+        if: ${{ inputs.host_run_id != '' }}
         continue-on-error: true
         with:
           name: ios-ota-host-${{ inputs.version_code }}
@@ -82,8 +117,14 @@ jobs:
           test -f "$BUILD_INFO"
           HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
           VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version_code"])' "$CONTEXT")
+          DEFINES_PROFILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("defines_profile", "picacg_ci_v1"))' "$CONTEXT")
           test "$VERSION" = "${{ inputs.version_code }}"
+          case "$DEFINES_PROFILE" in
+            picacg_ci_v1|app_name_ci_v1) ;;
+            *) echo "不支持的宿主 defines_profile: $DEFINES_PROFILE" >&2; exit 2 ;;
+          esac
           echo "host_commit=$HOST_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "OTA_DEFINES_PROFILE=$DEFINES_PROFILE" >> "$GITHUB_ENV"
           echo "OTA_BUILD_CONTEXT=$CONTEXT" >> "$GITHUB_ENV"
           echo "OTA_HOST_BUILD_INFO=$BUILD_INFO" >> "$GITHUB_ENV"
 
@@ -101,6 +142,9 @@ jobs:
           "$FLUTTER_ROOT/bin/flutter" --version
 
       - name: 安装依赖与代码生成
+        env:
+          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           flutter pub get --enforce-lockfile
           for attempt in 1 2; do
@@ -109,10 +153,19 @@ jobs:
             if [ "$code" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$code"; fi
           done
           dart run tool/stroke_icons/generate.dart
-          cat > .env <<'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
-          ENVEOF
+          case "$OTA_DEFINES_PROFILE" in
+            picacg_ci_v1)
+              printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\n' \
+                "$PICACG_API_KEY" "$PICACG_SIGN_KEY" > .env
+              ;;
+            app_name_ci_v1)
+              printf 'APP_NAME = 史莱姆工坊\n' > .env
+              ;;
+            *)
+              echo "不支持的宿主 defines_profile: $OTA_DEFINES_PROFILE" >&2
+              exit 2
+              ;;
+          esac
 
       - name: 生成并签名补丁
         env:
@@ -140,7 +193,8 @@ jobs:
           test -f "$OTA_PATCH_FILE"
           AUDIT="$PWD/docs/ota/ios/${{ inputs.version_code }}-release.json"
           cp "$OTA_AUDIT_FILE" "$AUDIT"
-          python3 - "$AUDIT" "${{ steps.context.outputs.host_commit }}" "${{ github.sha }}" <<'PY'
+          FIX_COMMIT=$(git rev-parse HEAD)
+          python3 - "$AUDIT" "${{ steps.context.outputs.host_commit }}" "$FIX_COMMIT" <<'PY'
           import json, pathlib, sys
           path = pathlib.Path(sys.argv[1])
           data = json.loads(path.read_text())
@@ -149,11 +203,35 @@ jobs:
           path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
           PY
           git add -- "$OTA_PATCH_FILE" "$AUDIT"
-          git commit -m "chore(ota): 发布 iOS 构建 ${{ inputs.version_code }} 补丁"
-          git log -1 --oneline
-          git push origin HEAD:main
-          git fetch origin main
-          test -z "$(git rev-list HEAD..origin/main --count)"
+          if git diff --cached --quiet; then
+            echo "本次没有新的 OTA 文件变更（可能是 already_published），跳过提交"
+          else
+            git commit -m "chore(ota): 发布 iOS 构建 ${{ inputs.version_code }} 补丁"
+            # release_patch.sh 为复现宿主上下文会覆盖 build_info，并向
+            # flutter_patcher.yaml 追加本机 store；它们都不是本次发布内容。
+            # rebase 前恢复到修复提交版本，避免脏工作区阻断 rebase。
+            git show "HEAD:lib/core/build_info.dart" > lib/core/build_info.dart
+            git show "HEAD:flutter_patcher.yaml" > flutter_patcher.yaml
+            # Release 的 appcast 机器人可能同时推送 main。只 rebase OTA 这一个
+            # 提交，绝不 force push；若同一审计文件冲突则保留现场并失败。
+            PUSHED=0
+            for attempt in 1 2 3; do
+              git fetch origin main
+              BEHIND=$(git rev-list --count HEAD..origin/main)
+              if [ "$BEHIND" -ne 0 ]; then
+                git rebase origin/main
+              fi
+              if git push origin HEAD:main; then
+                PUSHED=1
+                break
+              fi
+              echo "推送未成功，重新获取 main 后重试（$attempt/3）"
+            done
+            test "$PUSHED" -eq 1
+            git log -1 --oneline
+            git fetch origin main
+            test -z "$(git rev-list HEAD..origin/main --count)"
+          fi
 
       - name: 回读公开 URL 并校验哈希
         if: ${{ !inputs.dry_run }}

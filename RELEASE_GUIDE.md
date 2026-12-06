@@ -318,9 +318,45 @@ bash scripts/release.sh 1.0.1 26
   插件升级后必须核对脚本的唯一匹配，优先改用上游可配置限制。
   该调整不涉及签名校验或设备端 64 MiB 补丁条目限制。
 
-### 9.2 首次构建 OTA 宿主
+### 9.2 每次 Release 自动构建宿主并尝试自动补丁
 
-运行 GitHub Actions `ota-host`：
+常规 `Release` 推送到 `main` 时，`build-ios` 已直接使用
+`flutter_patcher build ios`，不再走独立的裸 `xcodebuild archive`。因此每个
+成功的 iOS Release 都会同时得到：
+
+1. 原有 `ios-ipa` artifact、蒲公英和 GitHub Release 使用的 IPA；
+2. 以本次 `github.run_number` 为 `CFBundleVersion`/OTA `versionCode` 的宿主；
+3. 私有 Draft Release 中该 N 的 release/compile baseline、context 和
+   `build_info`；
+4. artifact `ios-ota-context-<N>`（保留 14 天，仅作便捷副本）。
+
+展示用 `CiBuildInfo.buildNumber` 仍是 `YYYYMMDD.commit`，`buildCode` 与
+OTA `versionCode` 都是 `run_number`，不要把两者混为一谈。常规 Release 的
+`.env` 继续使用非敏感 `APP_NAME` 占位，context 中标记为
+`app_name_ci_v1`；独立 `ota-host` 使用 `picacg_ci_v1`，两者的 defines
+不能交叉复现。
+
+`build-ios`、GitHub Release 成功后，`ota-auto-plan` 会选择**小于当前 N 的
+最大完整宿主**（context、build_info、release baseline 三者齐全），比较
+该宿主 commit 到当前 commit 的完整差异：
+
+- 只有普通 Dart/已声明资源变化：调用可复用的 `ota-patch` 工作流，自动生成、
+  签名、提交并回读验证累计补丁；
+- 含 Rust、原生、插件、依赖锁、`pubspec.yaml`、`.env` 或资源删除：
+  **跳过本轮自动补丁**，Actions 摘要列出阻断路径，新 IPA 和新宿主 baseline
+  照常发布。不会只比较最近一次 commit 来绕过整包边界；
+- 没有旧宿主、没有实际补丁输入，或同一 `fix_commit` 已发布：成功跳过；
+- 宿主 commit 不是当前提交祖先、Git 历史不足、baseline/context 损坏，或
+  真正编译/签名/发布失败：任务失败，需要人工处理。
+
+自动补丁面向旧宿主；当前新宿主 N 的首个补丁应等下一次 Release（或手动
+指定它）。同一旧宿主后续仍可继续累计发布，seq 由 patcher 递增。重跑前先
+查看 `docs/ota/ios/<N>-release.json` 与最近 `chore(ota)` 提交，避免重复
+操作；自动决策会按相同 `fix_commit` 的成功审计跳过重复发布。
+
+### 9.3 手动重建指定宿主
+
+如需为指定 commit 重建宿主，运行 GitHub Actions `ota-host`：
 
 - `version_code`：纯数字且该宿主生命周期内固定；留空使用本次 `run_number`。
   它会同步写入 `pubspec +N`、`CFBundleVersion`、patcher 和 baseline。
@@ -341,7 +377,7 @@ bash scripts/release.sh 1.0.1 26
 记录 `version_code`、`host_run_id` 和 `source_commit`。后续所有补丁都必须
 对应这个 N，不能用新的 run_number 替代。
 
-### 9.3 发布补丁
+### 9.4 手动发布补丁
 
 准备只含允许 Dart/资源改动的 `fix_ref`，然后运行 `ota-patch`：
 
@@ -359,7 +395,7 @@ bash scripts/release.sh 1.0.1 26
 工作流提交并推送后，会从 `https://works.gleamslime.com/ota/ios/` 实际下载，
 核对长度与 SHA-256。`*-release.json` 是审计回执，客户端不读取它。
 
-### 9.4 撤回、崩溃保护与手动恢复
+### 9.5 撤回、崩溃保护与手动恢复
 
 - **撤回线上补丁**：对同一 N 运行 `ota-patch` 并勾选 `withdraw`。
   已下载补丁的客户端检查到更高 seq 的撤回文件后会丢弃补丁；未重新联网的
@@ -371,12 +407,13 @@ bash scripts/release.sh 1.0.1 26
 - **整包升级后**：构建号不匹配的旧补丁会被丢弃。新版本需要自己的 baseline，
   不要把旧 N 的补丁发布给新 N。
 
-### 9.5 本地脚本与测试
+### 9.6 本地脚本与测试
 
 ```bash
 # 守卫与 baseline 离线测试
 python3 test/ota/patch_guard_test.py -v
 python3 test/ota/baseline_store_test.py -v
+python3 test/ota/auto_patch_test.py -v
 flutter test test/ota
 
 # baseline 必须在 arm64 macOS、与宿主一致的 Flutter 3.50.0 下使用；
