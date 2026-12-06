@@ -2097,12 +2097,21 @@ jobs:
               for name, data in needs.items()
           }
           # 没有旧宿主、不可热更或没有补丁输入时，发布 job 按设计 skipped；
-          # 这不是构建失败。ota-auto-plan 若 failure 仍会进入失败列表。
-          unsuccessful = [
-              (name, result) for name, result in results.items()
-              if result != "success"
-              and not (name == "ota-auto-publish" and result == "skipped")
-          ]
+          # OTA baseline 未就绪时，plan/publish 的跳过也属于保护性跳过。
+          # ota-auto-plan 若 failure 仍会进入失败列表。
+          ota_ready = str(
+              needs.get("build-ios", {}).get("outputs", {}).get("ota_ready", "")
+          ).lower()
+          ota_unavailable = ota_ready == "false"
+          unsuccessful = []
+          for name, result in results.items():
+              if result == "success":
+                  continue
+              if name == "ota-auto-publish" and result == "skipped":
+                  continue
+              if name == "ota-auto-plan" and result == "skipped" and ota_unavailable:
+                  continue
+              unsuccessful.append((name, result))
           succeeded = not unsuccessful
           version = os.environ.get("RELEASE_VERSION") or "未知版本"
           build_number = os.environ.get("BUILD_NUMBER") or "未知构建号"
@@ -2128,6 +2137,8 @@ jobs:
           lines.append("")
           if succeeded:
               lines.append("测试、各平台构建、GitHub Release/appcast 与 iOS/Android 蒲公英发布均成功。")
+              if ota_unavailable:
+                  lines.append("注意：常规 IPA 已发布，但本次 OTA 宿主/baseline 未归档，已跳过自动补丁；请查看 build-ios 的 OTA 日志。")
           else:
               lines.append("以下任务未成功（skipped 通常是上游失败导致）：")
               lines.extend(f"- {name}: {result}" for name, result in unsuccessful)
