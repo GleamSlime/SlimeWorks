@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:better_player_ios/better_player_ios.dart';
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -242,6 +243,9 @@ class AvPlaybackSession implements VideoPlaybackSession {
   final StreamController<String> _errors = StreamController.broadcast();
 
   int? _textureId;
+  static const MethodChannel _pipChannel = MethodChannel(
+    'slime_works/media_session',
+  );
   StreamSubscription<VideoEvent>? _eventSub;
   Timer? _positionTimer;
   bool _disposed = false;
@@ -413,23 +417,23 @@ class AvPlaybackSession implements VideoPlaybackSession {
 
   @override
   Future<bool> isPipSupported() async {
-    return await _platform.isPictureInPictureSupported(_textureId) ?? false;
+    return await _pipChannel.invokeMethod<bool>('isPipSupported') ?? false;
   }
 
   @override
   Future<void> enterPip({required Rect sourceRect}) async {
-    final started = Completer<void>();
-    _pipStartCompleter = started;
-    await _platform.enablePictureInPicture(
-      _textureId,
-      // 平台接口形参依次为 top、left；iOS 实现分别写入 origin.y、origin.x。
-      sourceRect.top,
-      sourceRect.left,
-      sourceRect.width,
-      sourceRect.height,
-    );
-    // 方法返回只代表请求已发出；必须等 pipStart，否则会出现「没反应却显示成功」。
-    await started.future.timeout(const Duration(seconds: 3));
+    // better_player 自带实现会新建 layer 并在固定 0.2s 后盲启 PiP，失败也不
+    // 回传原因。这里把同一个 AVPlayer 交给项目原生桥，等待 possible 和
+    // didStart，真正失败时返回可读错误。
+    final result = await _pipChannel.invokeMethod<Object?>('enterSharedPip', {
+      'texture_id': _textureId,
+    });
+    if (result is Map && result['ok'] != true) {
+      throw StateError(result['message']?.toString() ?? '系统画中画未能启动');
+    }
+    if (result is bool && !result) {
+      throw StateError('系统画中画未能启动');
+    }
   }
 
   @override
@@ -457,4 +461,4 @@ class _AvState implements VideoPlaybackState {
 
 /// 当前平台是否应启用 better_player AVPlayer 引擎。
 bool get useAvVideoEngine =>
-    !kIsWeb && videoEngineForPlatform(defaultTargetPlatform) == VideoEngineKind.avPlayer;
+    !kIsWeb && Platform.isIOS;

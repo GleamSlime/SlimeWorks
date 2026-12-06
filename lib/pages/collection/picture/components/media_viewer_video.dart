@@ -274,11 +274,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     unawaited(_volumePrefs.flushVideoResumePositions());
   }
 
-  // 应用内迷你悬浮窗（画中画）：复用同一 Player 的第二个视频输出
-  VideoController? _miniController;
-  bool _miniMode = false;
-  Offset _miniOffset = const Offset(16, 88);
-
   // 水平拖动快进/快退
   bool _seeking = false;
   double _seekAccumDx = 0.0;
@@ -303,11 +298,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   /// 当前持有原生 PiP 通道的预览器（同屏可能有多个 Video 状态实例）
   static _VideoPreviewState? _pipOwner;
 
-  /// iOS 已进入系统画中画（原生 AVPlayer 在播，media_kit 已暂停）
+  /// iOS 系统画中画是否已启动（仅用于离开页面时释放旧桥状态）。
   bool _pipActive = false;
   bool _pipStarting = false;
-  Duration _pipPausePosition = Duration.zero;
-  bool _pipWasPlaying = false;
 
   /// 续播：等待时长就绪后 seek 一次即退订
   StreamSubscription<Duration>? _resumeSub;
@@ -453,23 +446,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
 
   Future<dynamic> _handleNativeMediaCall(MethodCall call) async {
     if (call.method == 'pipStopped') {
-      final args = call.arguments is Map ? call.arguments as Map : null;
-      final ms =
-          (args?['position_ms'] as num?)?.toInt() ??
-          _pipPausePosition.inMilliseconds;
-      final shouldPlay =
-          args?['playing'] as bool? ?? _pipWasPlaying;
       _pipActive = false;
-      final player = _player;
-      if (player != null) {
-        await player.seek(Duration(milliseconds: ms));
-        if (shouldPlay) {
-          await player.play();
-        } else {
-          await player.pause();
-        }
-        unawaited(_updateNowPlaying());
-      }
       return null;
     }
     if (call.method == 'audioInterrupted') {
@@ -521,24 +498,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
     if (call.method == 'pipFailed') {
       _pipActive = false;
-      final player = _player;
-      if (player != null) {
-        await player.seek(_pipPausePosition);
-        if (_pipWasPlaying) await player.play();
-        // 原生解码不了该格式时退回应用内小窗，至少还能看
-        if (mounted && !_miniMode) {
-          setState(() {
-            _miniController = _videoController;
-            _miniMode = true;
-          });
-        }
-      }
       return null;
     }
     return null;
   }
 
-  Future<void> _initPlayer({bool forceMediaKit = false}) async {
+  Future<void> _initPlayer() async {
     final source = widget.source;
     if (source == null || source.isEmpty) return;
     debugPrint('[MVP] _VideoPreview._initPlayer source=$source');
@@ -560,7 +525,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _loadWatchdog?.cancel();
 
     final VideoPlaybackSession session;
-    if (useAvVideoEngine && !forceMediaKit && !_avFallbackUsed) {
+    if (useAvVideoEngine) {
       session = AvPlaybackSession(source: source);
     } else {
       // 视频预览按需初始化 media_kit，避免应用启动就加载 libmpv。
@@ -575,6 +540,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
     _player = session;
     _videoController = session.mediaKitVideoController;
+    debugPrint(
+      '[MVP] 播放内核=${session.engine.name}, source=$source, '
+      'texture=${session.textureId}',
+    );
     if (session.mediaKitPlayer != null) {
       await _applyFullPreload(session);
       // 套用上次记住的音量：Player 每个实例都是全新状态，不在这里恢复就会回到 100%
@@ -604,12 +573,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         await openingPlayer.play();
       }).catchError((Object error) {
         if (!mounted || !identical(_player, openingPlayer)) return;
-        debugPrint('[MVP] 视频打开失败，回退 mpv：$error');
-        if (openingPlayer.engine == VideoEngineKind.avPlayer) {
-          unawaited(_fallbackToMediaKitAfterAvFailure(openingPlayer, error));
-        } else {
-          setState(() => _playbackError = '视频打开失败：$error');
-        }
+        debugPrint('[MVP] 视频打开失败：$error');
+        setState(() => _playbackError = '视频打开失败：$error');
       }),
     );
     _playingSub = _player!.stream.playing.listen((playing) {
@@ -653,27 +618,16 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       // 已出画且仍在播放时，ffmpeg 的单次重连/解码报错不一定是致命错误；
       // 直接盖住画面会把可自行恢复的抖动误判成失败。
       if (_playerReady && _isPlaying) return;
-      final current = _player;
-      if (current != null &&
-          current.engine == VideoEngineKind.avPlayer &&
-          !_avFallbackUsed) {
-        unawaited(_fallbackToMediaKitAfterAvFailure(current, error));
-        return;
-      }
       setState(() => _playbackError = error);
     });
     _loadWatchdog = Timer(_firstFrameTimeout, () {
       if (!mounted || _playerReady || _isPlaying) return;
       final current = _player;
       if (current != null &&
-          current.engine == VideoEngineKind.avPlayer &&
-          !_avFallbackUsed) {
-        // 某些 AVPlayer 不支持的容器既不报错也不发 initialized；不能让用户
-        // 只看到无限加载。超时后交给 mpv，至少保证能播。
-        unawaited(_fallbackToMediaKitAfterAvFailure(
-          current,
-          TimeoutException('AVPlayer 首帧超时'),
-        ));
+          current.engine == VideoEngineKind.avPlayer) {
+        setState(() {
+          _playbackError ??= 'AVPlayer 首帧超时，请检查视频编码或节点连接';
+        });
         return;
       }
       setState(() {
@@ -717,30 +671,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     });
     _updateNowPlaying();
   }
-
-  /// AVPlayer 不支持 MKV/某些编码时，不能让整个视频变成不可用。
-  /// 销毁失败会话后用 media_kit 重新初始化；回退只允许一次，避免循环。
-  Future<void> _fallbackToMediaKitAfterAvFailure(
-    VideoPlaybackSession failed,
-    Object error,
-  ) async {
-    if (!mounted || !identical(_player, failed)) return;
-    if (_playerReady && _isPlaying) return;
-    _avFallbackUsed = true;
-    _player = null;
-    _videoController = null;
-    _playingSub?.cancel();
-    _bufferingSub?.cancel();
-    _errorSub?.cancel();
-    _audioReadySub?.cancel();
-    _resumeSub?.cancel();
-    await failed.dispose();
-    if (!mounted) return;
-    await _initPlayer(forceMediaKit: true);
-  }
-
-  /// 当前 State 是否已从 AVPlayer 回退到 mpv（翻页换源时重置）。
-  bool _avFallbackUsed = false;
 
   final GlobalKey _viewerRenderKey = GlobalKey();
 
@@ -905,7 +835,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 itemBuilder: (_) => [
                   PopupMenuItem(
                     value: 'pip',
-                    child: Text(_miniMode ? '退出画中画' : '画中画'),
+                    child: const Text('系统画中画'),
                   ),
                   PopupMenuItem(
                     value: 'fullscreen',
@@ -957,7 +887,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     if (oldWidget.coverSource != widget.coverSource ||
         oldWidget.source != widget.source) {
       _coverUnavailable = false;
-      _avFallbackUsed = false;
     }
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
@@ -997,7 +926,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       _durSub = null;
       _posMs.value = 0;
       _durMs.value = 0;
-      _miniController = null;
       // 定时器已停，切走前补一次进度，避免最后几秒只留在未 flush 的节流窗口里。
       _flushResumePosition();
       unawaited(_disposePlayer(_player));
@@ -1005,7 +933,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       _videoController = null;
       _playerReady = false;
       _playbackError = null;
-      _miniMode = false;
       // 保留 _audioOnly：这是用户的跨视频偏好，重新激活时继续只听。
       if (_mobileFullscreen) {
         _mobileFullscreen = false;
@@ -1024,8 +951,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         '[MVP] _VideoPreview.didUpdateWidget oldSource=${oldWidget.source}, newSource=${widget.source}, oldEmpty=$oldEmpty, newEmpty=$newEmpty, sourceChanged=$sourceChanged',
       );
       if ((oldEmpty && !newEmpty) || sourceChanged) {
-        _miniController = null;
-        _miniMode = false;
         unawaited(_disposePlayer(_player));
         _player = null;
         _videoController = null;
@@ -1061,8 +986,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       _playerReady = false;
       _isPlaying = false;
       _isBuffering = true;
-      _miniMode = false;
-      _miniController = null;
     });
     unawaited(_disposePlayer(oldPlayer));
     _player = null;
@@ -1191,142 +1114,69 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     });
   }
 
-  /// 切换画中画。
-  ///
-  /// Android：Activity 整体缩窗，Flutter 画面随之显示。
-  /// iOS：media_kit 走纹理无法直接进 PiP，原生另起 AVPlayer 接同一媒体地址播放，
-  /// 退出时把进度回传给 media_kit 续播；原生解不了的格式再退回应用内小窗。
+  /// 进入系统画中画。失败只提示原因，不再生成应用内悬浮小窗。
   Future<void> _toggleMini() async {
     final player = _player;
-    if (player == null || _pipStarting) return;
-    // 已在应用内小窗：本按钮的语义是「退出小窗、恢复全屏」，不能再走系统 PiP。
-    if (_miniMode) {
-      setState(() {
-        _miniMode = false;
-        _miniController = null;
-      });
+    if (player == null) {
+      _showPipFailure('播放器尚未就绪，请开始播放后再试');
       return;
     }
+    if (_pipStarting) return;
     if (Platform.isAndroid) {
       try {
         final supported =
             await _mediaChannel.invokeMethod<bool>('isPipSupported') ?? false;
-        if (supported) {
-          await _mediaChannel.invokeMethod<void>('enterPip');
+        if (!supported) {
+          _showPipFailure('当前设备不支持系统画中画');
           return;
         }
-      } catch (_) {
-        // 进 PiP 失败就退回应用内小窗，别让按钮变成死键
-      }
-    }
-    if (Platform.isIOS && player.engine == VideoEngineKind.avPlayer) {
-      if (!mounted) return;
-      _pipStarting = true;
-      final box = context.findRenderObject() as RenderBox?;
-      final sourceRect = box == null
-          ? Rect.zero
-          : box.localToGlobal(Offset.zero) & box.size;
-      try {
-        final supported = await player.isPipSupported();
-        if (!supported) {
-          throw StateError('当前设备或视频不支持系统画中画');
-        }
-        if (!mounted || !identical(_player, player)) return;
-        await player.enterPip(
-          sourceRect: sourceRect,
-        ).timeout(const Duration(seconds: 3));
-        _pipActive = true;
+        await _mediaChannel.invokeMethod<void>('enterPip');
         return;
       } catch (e) {
-        debugPrint('[MVP] AVPlayer 系统 PiP 启动失败：$e');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('系统画中画未能启动，已切换为应用内小窗：$e'),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      } finally {
-        _pipStarting = false;
+        _showPipFailure('系统画中画启动失败：$e');
+        return;
       }
     }
-    if (Platform.isIOS && player.engine == VideoEngineKind.mediaKit) {
-      final source = widget.source;
-      if (source != null && source.isNotEmpty) {
-        try {
-          final supported =
-              await _mediaChannel.invokeMethod<bool>('isPipSupported') ?? false;
-          if (supported) {
-            final position = player.state.position;
-            final wasPlaying = player.state.playing;
-            _pipPausePosition = position;
-            _pipWasPlaying = wasPlaying;
-            _pipStarting = true;
-            // 先激活音频会话：PiP 原生 AVPlayer 和后台继续播放都依赖它。
-            try {
-              await _mediaChannel.invokeMethod<void>('activateAudioSession');
-            } catch (e) {
-              debugPrint('[MVP] PiP 前激活音频会话失败：$e');
-            }
-            // 先停 media_kit，避免和原生 PiP 两路声音叠在一起
-            await player.pause();
-            var pipError = '';
-            try {
-              final rawResult =
-                  await _mediaChannel.invokeMethod<Object?>('enterPip', {
-                    'url': source,
-                    'position_ms': position.inMilliseconds,
-                    'playing': wasPlaying,
-                  }).timeout(const Duration(seconds: 18));
-              final outcome = parsePipStartResult(rawResult);
-              if (outcome.started) {
-                _pipStarting = false;
-                if (!mounted || !identical(_player, player)) {
-                  unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
-                } else {
-                  _pipActive = true;
-                }
-                return;
-              }
-              pipError = outcome.message ?? '系统画中画未能启动';
-            } on TimeoutException {
-              pipError = '系统画中画启动超时';
-              debugPrint('[MVP] iOS PiP: $pipError');
-              unawaited(_mediaChannel.invokeMethod<void>('stopPip'));
-            } catch (e) {
-              pipError = '$e';
-              debugPrint('[MVP] iOS PiP 通道异常：$e');
-            } finally {
-              _pipStarting = false;
-            }
-            if (!mounted || !identical(_player, player)) return;
-            await player.seek(position);
-            if (wasPlaying) await player.play();
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('$pipError，已切换为应用内小窗'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            }
-          }
-        } catch (_) {
-          // 原生通道异常时继续走应用内小窗
-        }
-      }
-    }
+    if (!Platform.isIOS) return;
+
     if (!mounted) return;
-    if (_miniMode) {
-      _miniController = null;
-      setState(() => _miniMode = false);
-    } else {
-      // 小窗显示期间主 Video 会被卸载，因此可安全复用同一个控制器；
-      // 另建 VideoController 会重复初始化解码输出并可能导致小窗黑屏。
-      _miniController = _videoController;
-      setState(() => _miniMode = true);
+    _pipStarting = true;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('正在启动系统画中画…'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    try {
+      await _mediaChannel.invokeMethod<void>('activateAudioSession');
+      if (!mounted || !identical(_player, player)) return;
+      final supported = await player.isPipSupported();
+      if (!supported) {
+        throw StateError('当前设备或视频不支持系统画中画');
+      }
+      await player
+          .enterPip(sourceRect: Rect.zero)
+          .timeout(const Duration(seconds: 18));
+      _pipActive = true;
+    } catch (e) {
+      debugPrint('[MVP] 系统 PiP 启动失败：$e');
+      _showPipFailure('系统画中画未能启动：$e');
+    } finally {
+      _pipStarting = false;
     }
+  }
+
+  void _showPipFailure(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   /// 截取当前画面作为封面（交给父级写回本地缓存或远程节点）
@@ -1428,7 +1278,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       isBuffering: _isBuffering,
       hasError: _playbackError != null,
     );
-    if (status == VideoCenterStatus.hidden || _miniMode) {
+    if (status == VideoCenterStatus.hidden) {
       return const SizedBox.shrink();
     }
     final s = AppSemantic.of(context);
@@ -1717,8 +1567,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       _VideoSpeedButton(player: player),
       if (isMobile && !compactMobileBar)
         _GlassControlIcon(
-          icon: _miniMode ? Icons.close_fullscreen_rounded : Icons.picture_in_picture_alt_rounded,
-          tooltip: _miniMode ? '退出画中画' : '画中画',
+          icon: Icons.picture_in_picture_alt_rounded,
+          tooltip: '系统画中画',
           onTap: _toggleMini,
         ),
       if (isMobile && !compactMobileBar)
@@ -1758,7 +1608,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             if (compactMobileBar) ...[
               PopupMenuItem(
                 value: 'pip',
-                child: Text(_miniMode ? '退出画中画' : '画中画'),
+                child: const Text('系统画中画'),
               ),
               PopupMenuItem(
                 value: 'fullscreen',
@@ -1993,49 +1843,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
               ),
             ),
           ),
-        // ── 迷你悬浮窗（画中画）──────────────────────────────────────
-        if (_miniMode) ...[
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggleMini,
-              child: Container(
-                color: s.mediaStage,
-                alignment: Alignment.center,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.fullscreen_rounded, color: s.onMediaTertiary, size: scaleW(56)),
-                    SizedBox(height: AppTheme.metrics.kSpace12),
-                    Text(
-                      '已进入画中画，点击画面或小窗恢复全屏',
-                      style: AppTextStyles.role(
-                        context,
-                        color: s.onMediaTertiary,
-                        fontSize: AppTheme.metrics.fontSize13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: _miniOffset.dx.clamp(0.0, (MediaQuery.sizeOf(context).width - 200.0).clamp(0.0, 1e9)),
-            top: _miniOffset.dy
-                .clamp(0.0, (MediaQuery.sizeOf(context).height - 116.0 - viewPad.top - 60).clamp(0.0, 1e9)),
-            child: _MiniPipWindow(
-              controller: _miniController,
-              textureId: player.textureId,
-              player: player,
-              onExpand: _toggleMini,
-              onPan: (delta) => setState(() => _miniOffset += delta),
-            ),
-          ),
-        ] else ...[
-          // 只听模式：纯黑底层铺满整个预览区，且必须位于视频与控件之下，
-          // 这样中央播放/暂停、底部按钮和进度条都照旧可见、可点；
-          // 若盖在控件之上，即使 IgnorePointer 也会把按钮视觉遮黑。
+        // 只听模式：纯黑底层铺满整个预览区，且必须位于视频与控件之下，
+        // 这样中央播放/暂停、底部按钮和进度条都照旧可见、可点；
+        // 若盖在控件之上，即使 IgnorePointer 也会把按钮视觉遮黑。
           if (_audioOnly)
             const Positioned.fill(child: ColoredBox(color: Colors.black)),
           // key 跟着波形模式走：media_kit 的控件主题不重建就不会切换
@@ -2172,8 +1982,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                     isPlaying: _isPlaying,
                     isBuffering: _isBuffering,
                     hasError: _playbackError != null,
-                  ) == VideoCenterStatus.hidden ||
-                  _miniMode,
+                  ) == VideoCenterStatus.hidden,
               child: _buildCenterStatusOverlay(player),
             ),
           ),
@@ -2230,7 +2039,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 ],
               ),
             ),
-        ],
       ],
     );
   }
