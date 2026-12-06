@@ -879,19 +879,62 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 },
               ),
               const Spacer(),
-              ...customButtons,
-              if (Platform.isIOS)
-                _GlassControlIcon(
-                  icon: Icons.picture_in_picture_alt_rounded,
-                  tooltip: '画中画',
-                  onTap: _toggleMini,
+              _VideoSpeedButton(player: player),
+              PopupMenuButton<String>(
+                tooltip: '更多播放设置',
+                color: s.mediaScrimStrong,
+                onSelected: (value) {
+                  switch (value) {
+                    case 'audio_only':
+                      _toggleAudioOnly();
+                    case 'fit':
+                      setState(() => _videoFit =
+                          _videoFit == BoxFit.contain
+                              ? BoxFit.cover
+                              : BoxFit.contain);
+                    case 'volume':
+                      setState(() => _showVolumePanel = !_showVolumePanel);
+                    case 'wave':
+                      _toggleWaveMode();
+                    case 'pip':
+                      unawaited(_toggleMini());
+                    case 'fullscreen':
+                      unawaited(_toggleMobileFullscreen());
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'pip',
+                    child: Text(_miniMode ? '退出画中画' : '画中画'),
+                  ),
+                  PopupMenuItem(
+                    value: 'fullscreen',
+                    child: Text(_mobileFullscreen ? '退出全屏' : '全屏'),
+                  ),
+                  PopupMenuItem(
+                    value: 'audio_only',
+                    child: Text(_audioOnly ? '退出只听模式' : '只听模式'),
+                  ),
+                  PopupMenuItem(
+                    value: 'fit',
+                    child: Text(
+                      _videoFit == BoxFit.contain ? '填充屏幕' : '适应屏幕',
+                    ),
+                  ),
+                  const PopupMenuItem(value: 'volume', child: Text('音量')),
+                  if (_waveAvailable)
+                    PopupMenuItem(
+                      value: 'wave',
+                      child: Text(_waveMode ? '关闭振幅进度条' : '开启振幅进度条'),
+                    ),
+                ],
+                child: Padding(
+                  padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
+                  child: Icon(
+                    Icons.more_horiz_rounded,
+                    color: s.onMedia.withValues(alpha: 0.85),
+                  ),
                 ),
-              _GlassControlIcon(
-                icon: _mobileFullscreen
-                    ? Icons.fullscreen_exit_rounded
-                    : Icons.fullscreen_rounded,
-                tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
-                onTap: _toggleMobileFullscreen,
               ),
             ],
           ),
