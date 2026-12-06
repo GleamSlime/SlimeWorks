@@ -152,6 +152,34 @@ def collect_upload_files(
     return [release, compile_object]
 
 
+def available_hosts(assets: dict[str, dict]) -> list[dict]:
+    """返回 context、build_info 与 release baseline 都齐全的宿主，新到旧排序。
+
+    只有上传到一半的构建不能作为自动补丁目标：缺少 release 时无法恢复
+    compile 引用，缺少 context/build_info 时无法复现旧宿主编译输入。
+    """
+    hosts: list[dict] = []
+    for name in assets:
+        match = CONTEXT_RE.fullmatch(name)
+        if not match:
+            continue
+        code = match.group("code")
+        release = release_name(code)
+        build_info = f"host-build-info-{code}.dart"
+        if release not in assets or build_info not in assets:
+            continue
+        hosts.append(
+            {
+                "version_code": code,
+                "release": release,
+                "context": f"host-context-{code}.json",
+                "build_info": f"host-build-info-{code}.dart",
+            }
+        )
+    hosts.sort(key=lambda host: int(host["version_code"]), reverse=True)
+    return hosts
+
+
 def upload(repo: str, files: list[pathlib.Path]) -> list[dict]:
     ensure_draft_release(repo)
     existing = list_assets(repo)
@@ -324,6 +352,7 @@ def main() -> int:
             "verify-draft",
             "upload-context",
             "download-context",
+            "list-hosts",
         ],
     )
     parser.add_argument("--repo", default="GleamSlime/SlimeWorks")
@@ -338,6 +367,10 @@ def main() -> int:
         if args.action == "verify-draft":
             ensure_draft_release(args.repo)
             print(f"✅ {RELEASE_TAG} 为 Draft")
+            return 0
+        if args.action == "list-hosts":
+            hosts = available_hosts(list_assets(args.repo))
+            print(json.dumps(hosts, ensure_ascii=False, indent=2))
             return 0
         if not args.version_code:
             parser.error("需要 --version-code")

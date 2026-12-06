@@ -149,6 +149,21 @@ class BaselineStoreTest(unittest.TestCase):
             self.assertEqual(selected, [release_name, compile_name])
             self.assertEqual((destination / compile_name).read_bytes(), b"compile")
 
+    def test_available_hosts_sorts_numerically_and_ignores_incomplete_sets(self) -> None:
+        assets = {
+            "host-context-31.json": {},
+            "host-build-info-31.dart": {},
+            "release-default-31-ios-arm64.tar.gz": {},
+            "host-context-100.json": {},
+            "host-build-info-100.dart": {},
+            "release-default-100-ios-arm64.tar.gz": {},
+            # 缺 build_info，不能复现编译上下文。
+            "host-context-101.json": {},
+            "release-default-101-ios-arm64.tar.gz": {},
+        }
+        hosts = store.available_hosts(assets)
+        self.assertEqual([host["version_code"] for host in hosts], ["100", "31"])
+
     def test_host_context_round_trip_uses_versioned_names(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

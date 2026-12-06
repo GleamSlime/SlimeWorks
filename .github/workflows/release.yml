@@ -812,6 +812,9 @@ jobs:
   build-ios:
     needs: [detect-version, test]
     runs-on: macos-15
+    permissions:
+      # 上传 OTA baseline/context 到私有 Draft Release。
+      contents: write
     env:
       # 3.47.5 起 stable 通道默认开启 SPM（3.41 及以前是默认关的）。开启后 podhelper 会把
       # 带 Package.swift 的插件从 Pods 里摘掉，而本 job 用裸 xcodebuild archive 出包，
@@ -819,6 +822,9 @@ jobs:
       # archive 直接 fatal error: module 'audio_session' not found（退出码 65）。
       # 钉死走 CocoaPods，与仓库里 ios/Podfile.lock 的形态一致。
       FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
+      # 常规 Release 的 run_number 同时作为 iOS CFBundleVersion 与 OTA 宿主
+      # versionCode；CiBuildInfo.buildNumber 仍保留日期.commit 展示格式。
+      OTA_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -859,6 +865,13 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
+
+      - name: 固定 Flutter SDK 路径
+        run: |
+          FLUTTER_BIN=$(command -v flutter)
+          export FLUTTER_ROOT=$(cd "$(dirname "$FLUTTER_BIN")/.." && pwd)
+          echo "FLUTTER_ROOT=$FLUTTER_ROOT" >> "$GITHUB_ENV"
+          "$FLUTTER_ROOT/bin/flutter" --version
 
       - name: Flutter 依赖 + 代码生成
         shell: bash
@@ -903,11 +916,26 @@ jobs:
           EOF
           grep "static const" lib/core/build_info.dart
 
-      - name: 创建 .env 文件（非凭据占位）
+      - name: 创建 OTA 编译变量与宿主上下文
         run: |
-          cat > .env << 'ENVEOF'
-          APP_NAME = 史莱姆工坊
-          ENVEOF
+          # 保持常规 Release 原有运行配置，不因 OTA 改用另一套 PICACG defines。
+          # 后续补丁按 context 的 app_name_ci_v1 恢复同一份文件。
+          printf 'APP_NAME = 史莱姆工坊\n' > .env
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          context = {
+              'version_code': os.environ['OTA_VERSION_CODE'],
+              'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
+              'flutter_version': os.environ['FLUTTER_VERSION'],
+              'target': 'lib/main.dart',
+              'defines_sha256': hashlib.sha256(pathlib.Path('.env').read_bytes()).hexdigest(),
+              'build_info_sha256': hashlib.sha256(pathlib.Path('lib/core/build_info.dart').read_bytes()).hexdigest(),
+              # 常规 Release 使用非敏感 APP_NAME 占位；旧 31 宿主没有此字段，
+              # 发布脚本按 ota-host 的 PICACG 配置恢复。
+              'defines_profile': 'app_name_ci_v1',
+          }
+          pathlib.Path('ota-build-context.json').write_text(json.dumps(context, indent=2))
+          PY
 
       - name: 预缓存 iOS 引擎（Flutter.xcframework）
         run: flutter precache --ios
@@ -1208,14 +1236,71 @@ jobs:
           echo "=== All certificates in keychain ==="
           security find-certificate -a build.keychain | grep -E '"labl"|"cnam"' || true
 
-      - name: Xcode archive（生成 .xcarchive）
-        # 挂起保护：正常冷编译约 20~40 分钟，超 45 分钟按失败处理，避免烧满 6 小时
-        timeout-minutes: 45
-        working-directory: ios
+      - name: 配置 OTA 宿主的临时手动签名
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          PP_UUID: ${{ env.PP_UUID }}
+        run: |
+          # flutter_patcher 内部执行 flutter build ipa，不能接收原来裸
+          # xcodebuild archive 的签名参数。只修改本次 CI checkout 的 Release
+          # target，不把签名配置提交回仓库。
+          python3 - <<'PY'
+          import os, pathlib
+          path = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
+          text = path.read_text()
+          marker = '97C147071CF9000F007C117D /* Release */ = {'
+          start = text.index(marker)
+          end = text.index('\n\t\t};', start)
+          block = text[start:end]
+          identity = os.environ['SIGNING_IDENTITY']
+          team = os.environ['IOS_TEAM_ID']
+          profile = os.environ['PP_UUID']
+          replacements = {
+              'CODE_SIGN_IDENTITY = "Apple Development";':
+                  f'CODE_SIGN_IDENTITY = "{identity}";',
+              'CODE_SIGN_STYLE = Automatic;': 'CODE_SIGN_STYLE = Manual;',
+              'DEVELOPMENT_TEAM = 768STVFH48;': f'DEVELOPMENT_TEAM = {team};',
+              'PROVISIONING_PROFILE_SPECIFIER = "";':
+                  f'PROVISIONING_PROFILE_SPECIFIER = "{profile}";',
+          }
+          for old, new in replacements.items():
+              if old not in block:
+                  raise SystemExit(f'Release 签名配置缺少预期项: {old}')
+              block = block.replace(old, new)
+          anchor = 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;'
+          additions = (
+              '\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/CIAdHoc.entitlements;'
+              '\n\t\t\t\tCLANG_ENABLE_EXPLICIT_MODULES = NO;'
+              '\n\t\t\t\tSWIFT_ENABLE_EXPLICIT_MODULES = NO;'
+          )
+          if 'CODE_SIGN_ENTITLEMENTS' not in block:
+              block = block.replace(anchor, anchor + additions, 1)
+          text = text[:start] + block + text[end:]
+          path.write_text(text)
+          PY
+          cat > ios/Runner/CIAdHoc.entitlements <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict/></plist>
+          EOF
+          # 与独立 ota-host 相同：放宽插件 baseline manifest 的 64 MiB 限制，
+          # 并补齐 Cargokit 对 rust/ 的相对路径。只修改 runner pub cache。
+          PATCHER_ROOT=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -type d -path '*/flutter_patcher-1.1.3' | head -1)
+          test -n "$PATCHER_ROOT"
+          python3 scripts/ota/patch_patcher.py \
+            "$PATCHER_ROOT/lib/src/cli/baseline/manifest.dart" \
+            "$PATCHER_ROOT/lib/src/cli/build/workspace.dart"
+          mkdir -p "$RUNNER_TEMP/ota-host"
+          cp lib/core/build_info.dart "$RUNNER_TEMP/ota-host/host-build-info.dart"
+
+      - name: 构建 OTA 宿主、IPA 与 baseline
+        # patcher 还要生成动态接口和编译基线，比普通 archive 更慢。
+        timeout-minutes: 90
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           PP_UUID: ${{ env.PP_UUID }}
+          FLUTTER_PATCHER_KEYS: ""
         run: |
           # 解锁 keychain 确保私钥可访问
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
@@ -1250,24 +1335,13 @@ jobs:
               echo "⚠️ codesign 预检返回非零，仅告警："; cat /tmp/sigcheck.log
             fi
           fi
-          # 签名参数必须走 xcodebuild 命令行覆盖（优先级最高）。
-          # 用 -xcconfig 无效：ios/Runner.xcodeproj 的 target 级设置
-          #   CODE_SIGN_STYLE=Automatic / CODE_SIGN_IDENTITY="Apple Development" / DEVELOPMENT_TEAM
-          # 会覆盖 -xcconfig，导致仍按 automatic + 开发证书签名而失败。
-          # PROVISIONING_PROFILE_SPECIFIER 用 profile 的 UUID（与文件名一致，匹配最稳）。
-          # 显式钉死 entitlements：工程里没有 Runner.entitlements，Xcode 会自行合成，
-          # 结果多出一个 aps-environment（Push），而两个 Ad Hoc profile 都不含该授权 →
-          # archive 报 "Push Notifications capabilities are present in the app's entitlements,
-          # but not in the profile"。
-          # 本工程没有任何 APNs/推送代码，给一份空 entitlements 即可消除这个不确定性。
-          cat > Runner/CIAdHoc.entitlements << 'EOLEOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-          </dict>
-          </plist>
-          EOLEOF
+          # 与独立 ota-host 一致：patcher 内部执行 flutter build ipa，
+          # 仍需确保 codesign 能非交互访问临时钥匙串。
+          security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$IOS_KEYCHAIN_PASSWORD" build.keychain
+          # 空 entitlements 已在上一步写入。工程没有 APNs/推送代码，避免
+          # Xcode 自行合成 profile 不包含的 aps-environment。
           # 后台 CPU 监控：每 60 秒打印一次占用最高的进程，
           # 用于判断卡住时是真在编译（clang/swift 高 CPU）还是死锁（全员 0%）
           # 附带磁盘余量检查：macOS runner 磁盘打满会让链接阶段假死
@@ -1286,73 +1360,70 @@ jobs:
               df -h /System/Volumes/Data | tail -1
               sleep 60
             done ) & MON_PID=$!
-          mkdir -p build
           set +e
-          xcodebuild archive \
-            -workspace Runner.xcworkspace \
-            -scheme Runner \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -archivePath build/Runner.xcarchive \
-            "CODE_SIGN_STYLE=Manual" \
-            "CODE_SIGN_IDENTITY=${SIGNING_IDENTITY}" \
-            "DEVELOPMENT_TEAM=${IOS_TEAM_ID}" \
-            "PROVISIONING_PROFILE_SPECIFIER=${PP_UUID}" \
-            "CODE_SIGN_ENTITLEMENTS=Runner/CIAdHoc.entitlements" \
-            "CLANG_ENABLE_EXPLICIT_MODULES=NO" \
-            "SWIFT_ENABLE_EXPLICIT_MODULES=NO"
-          ARCHIVE_EXIT=$?
+          "$FLUTTER_ROOT/bin/dart" run flutter_patcher build ios \
+            --project . \
+            --version-code "$OTA_VERSION_CODE" \
+            --export-method ad-hoc \
+            --dart-define-from-file=.env \
+            --target lib/main.dart \
+            --baseline-store "file://$PWD/.flutter_patcher/baselines" \
+            --flutter-sdk "$FLUTTER_ROOT" \
+            --verbose \
+            --out "$GITHUB_WORKSPACE/dist-ota"
+          BUILD_EXIT=$?
           kill $MON_PID 2>/dev/null || true
           set -e
-          if [ $ARCHIVE_EXIT -ne 0 ]; then
-            echo "❌ xcodebuild archive 失败，退出码 $ARCHIVE_EXIT"
-            exit $ARCHIVE_EXIT
+          if [ $BUILD_EXIT -ne 0 ]; then
+            echo "❌ flutter_patcher iOS 宿主构建失败，退出码 $BUILD_EXIT"
+            exit $BUILD_EXIT
           fi
 
-      - name: 生成 ExportOptions.plist
+      - name: 校验 IPA 并归档 OTA 基线
         env:
-          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          GH_TOKEN: ${{ github.token }}
           IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
-          PP_UUID: ${{ env.PP_UUID }}
         run: |
-          BUNDLE_ID="${IOS_BUNDLE_ID:-com.gleamslime.works}"
-          # provisioningProfiles 的值用 profile UUID；bitcode 相关键在 Xcode 14+ 已废弃，不再写
-          cat > ios/ExportOptions.plist << EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>method</key>
-              <string>release-testing</string>
-              <key>teamID</key>
-              <string>${IOS_TEAM_ID}</string>
-              <key>signingStyle</key>
-              <string>manual</string>
-              <key>provisioningProfiles</key>
-              <dict>
-                  <key>${BUNDLE_ID}</key>
-                  <string>${PP_UUID}</string>
-              </dict>
-              <key>stripSwiftSymbols</key>
-              <true/>
-              <key>uploadSymbols</key>
-              <true/>
-          </dict>
-          </plist>
-          EOF
-
-      - name: Xcode exportArchive（生成 IPA）
-        env:
-          IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
-        run: |
-          # exportArchive 会重新签名，keychain 锁住时报 errSecInteractionNotAllowed
-          security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
-          mkdir -p build/ios/ipa
-          xcodebuild -exportArchive \
-            -archivePath ios/build/Runner.xcarchive \
-            -exportPath build/ios/ipa \
-            -exportOptionsPlist ios/ExportOptions.plist
-          ls -la build/ios/ipa
+          set -euo pipefail
+          IPA_SRC="$GITHUB_WORKSPACE/dist-ota/app-release.ipa"
+          test -f "$IPA_SRC"
+          mkdir -p build/ios/ipa dist-ota-context
+          VERSION="${{ needs.detect-version.outputs.version }}"
+          BUILD_NUMBER="${{ needs.detect-version.outputs.build_number }}"
+          IPA_NAME="slime_works-${VERSION}+${BUILD_NUMBER}-ios.ipa"
+          cp "$IPA_SRC" "build/ios/ipa/$IPA_NAME"
+          python3 - "$IPA_SRC" "$OTA_VERSION_CODE" "${IOS_BUNDLE_ID:-com.gleamslime.works}" <<'PY'
+          import plistlib, sys, zipfile
+          ipa, expected, bundle_id = sys.argv[1:4]
+          with zipfile.ZipFile(ipa) as archive:
+              names = [n for n in archive.namelist() if n.startswith('Payload/') and n.endswith('.app/Info.plist')]
+              assert len(names) == 1, names
+              info = plistlib.loads(archive.read(names[0]))
+          assert str(info['CFBundleVersion']) == expected, (info['CFBundleVersion'], expected)
+          assert info['CFBundleIdentifier'] == bundle_id, (info['CFBundleIdentifier'], bundle_id)
+          print(f'✅ IPA CFBundleVersion={expected}, bundle={bundle_id}')
+          PY
+          cp ota-build-context.json dist-ota-context/build-context.json
+          cp lib/core/build_info.dart dist-ota-context/host-build_info.dart
+          python3 scripts/ota/baseline_store.py verify-draft --repo "$GITHUB_REPOSITORY"
+          python3 scripts/ota/baseline_store.py upload \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "$OTA_VERSION_CODE" \
+            --baseline-dir "$PWD/.flutter_patcher/baselines" \
+            | tee dist-ota-context/baseline-receipt.json
+          python3 scripts/ota/baseline_store.py upload-context \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "$OTA_VERSION_CODE" \
+            --context ota-build-context.json \
+            --build-info lib/core/build_info.dart
+          IPA_SHA=$(shasum -a 256 "$IPA_SRC" | awk '{print $1}')
+          {
+            echo "### iOS OTA 宿主"
+            echo "- versionCode: \`$OTA_VERSION_CODE\`"
+            echo "- source: \`$(git rev-parse HEAD)\`"
+            echo "- IPA SHA-256: \`$IPA_SHA\`"
+            echo "- baseline: 私有 Draft Release \`ota-baselines-private\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 清理 Keychain
         if: always()
@@ -1366,6 +1437,13 @@ jobs:
           name: ios-ipa
           path: build/ios/ipa/*.ipa
           retention-days: 7
+
+      - name: 上传 OTA 构建上下文
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ota-context-${{ github.run_number }}
+          path: dist-ota-context/*
+          retention-days: 14
 
   # ===== build-android：Android APK 打包（debug 签名，供蒲公英分发） =====
   # Flutter 3.50 起要求 Gradle>=9.3.1、AGP>=9.1.1；AGP 9.3 的 lint 需 JDK 21，
@@ -1725,6 +1803,83 @@ jobs:
           commit_user_name: "github-actions[bot]"
           commit_user_email: "github-actions[bot]@users.noreply.github.com"
 
+  # ===== ota-auto-patch：为最近旧宿主自动发布当前累计修复 =====
+  # 新宿主 baseline 已在 build-ios 中归档；这里只决定是否给更早宿主补补丁。
+  # 不可热更、无 Dart/资源输入或没有旧宿主均为成功跳过，不能影响整包 Release。
+  ota-auto-plan:
+    needs: [build-ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version_code: ${{ steps.select.outputs.version_code }}
+      should_publish: ${{ steps.decide.outputs.should_publish }}
+      skip_reason: ${{ steps.decide.outputs.skip_reason }}
+      host_commit: ${{ steps.decide.outputs.host_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: 选择最近旧宿主
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ota/baseline_store.py list-hosts \
+            --repo "$GITHUB_REPOSITORY" > ota-hosts.json
+          python3 scripts/ota/auto_patch.py select \
+            --hosts-file ota-hosts.json \
+            --current-version-code "${{ github.run_number }}" \
+            --github-output "$GITHUB_OUTPUT" \
+            --step-summary "$GITHUB_STEP_SUMMARY"
+      - name: 恢复旧宿主上下文并判断完整差异
+        id: decide
+        if: ${{ steps.select.outputs.version_code != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CODE="${{ steps.select.outputs.version_code }}"
+          mkdir -p "$RUNNER_TEMP/ota-old"
+          python3 scripts/ota/baseline_store.py download-context \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "$CODE" \
+            --destination "$RUNNER_TEMP/ota-old"
+          CONTEXT="$RUNNER_TEMP/ota-old/host-context-$CODE.json"
+          HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
+          AUDIT="docs/ota/ios/$CODE-release.json"
+          # checkout 固定在本次修复 SHA，可能早于 main 上最近的 OTA 审计提交；
+          # 从最新 origin/main 读取旧审计，不能因工作区没有文件而重复发布。
+          PRIOR_AUDIT="$RUNNER_TEMP/ota-old/prior-release.json"
+          git fetch origin main
+          if git cat-file -e "origin/main:$AUDIT" 2>/dev/null; then
+            git show "origin/main:$AUDIT" > "$PRIOR_AUDIT"
+          fi
+          python3 scripts/ota/auto_patch.py decide \
+            --repo-root . \
+            --version-code "$CODE" \
+            --host-commit "$HOST_COMMIT" \
+            --fix-commit "${{ github.sha }}" \
+            --prior-audit "$PRIOR_AUDIT" \
+            --github-output "$GITHUB_OUTPUT" \
+            --step-summary "$GITHUB_STEP_SUMMARY"
+
+  ota-auto-publish:
+    needs: [ota-auto-plan]
+    if: ${{ needs.ota-auto-plan.outputs.should_publish == 'true' }}
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/ota-patch.yml
+    with:
+      version_code: ${{ needs.ota-auto-plan.outputs.version_code }}
+      host_run_id: ""
+      fix_ref: ${{ github.sha }}
+      diff_ref: ""
+      withdraw: false
+      dry_run: false
+    secrets: inherit
+
   # ===== notify：汇总构建与发布结果，由 job 直接发送邮件 =====
   # 不用 GitHub 的 Watch 通知：收件人、SMTP 都由仓库 Variables 配置，与个人通知设置无关。
   # always() 保证上游失败/取消时仍能执行；所有 job 都是直接 needs，结果通过 toJSON 汇总。
@@ -1743,6 +1898,8 @@ jobs:
       - build-headless-windows
       - release
       - publish-pgyer
+      - ota-auto-plan
+      - ota-auto-publish
     runs-on: ubuntu-latest
     env:
       NEEDS_JSON: ${{ toJSON(needs) }}
@@ -1788,9 +1945,12 @@ jobs:
               name: str(data.get("result", "unknown"))
               for name, data in needs.items()
           }
+          # 没有旧宿主、不可热更或没有补丁输入时，发布 job 按设计 skipped；
+          # 这不是构建失败。ota-auto-plan 若 failure 仍会进入失败列表。
           unsuccessful = [
               (name, result) for name, result in results.items()
               if result != "success"
+              and not (name == "ota-auto-publish" and result == "skipped")
           ]
           succeeded = not unsuccessful
           version = os.environ.get("RELEASE_VERSION") or "未知版本"

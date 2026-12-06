@@ -107,6 +107,7 @@ jobs:
               'target': 'lib/main.dart',
               'defines_sha256': hashlib.sha256(pathlib.Path('.env').read_bytes()).hexdigest(),
               'build_info_sha256': hashlib.sha256(pathlib.Path('lib/core/build_info.dart').read_bytes()).hexdigest(),
+              'defines_profile': 'picacg_ci_v1',
           }
           pathlib.Path('ota-build-context.json').write_text(json.dumps(context, indent=2))
           PY
