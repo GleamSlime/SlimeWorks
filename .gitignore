@@ -33,6 +33,7 @@ migrate_working_dir/
 /build/
 /coverage/
 **/build/
+/android/build/reports/
 
 # golden 不匹配时 Flutter 吐的 diff 图，临时产物
 /test/failures/
