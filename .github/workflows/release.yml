@@ -1482,9 +1482,9 @@ jobs:
           if [ $BUILD_EXIT -ne 0 ]; then
             echo "❌ flutter_patcher iOS 宿主构建失败，退出码 $BUILD_EXIT"
             echo "=== 查找 patcher/Flutter 诊断文件 ==="
-            find "$HOME/.flutter_patcher/builds" -maxdepth 4 -type f \
-              \( -name '*.log' -o -name '*.json' -o -name '*.yaml' \) \
-              -print 2>/dev/null | tail -40 || true
+            find "$HOME/.flutter_patcher/builds" -type f \
+              \( -name '*.log' -o -name 'failure.json' -o -name 'receipt.json' \) \
+              -print 2>/dev/null | tail -60 || true
             echo "=== 原始工程与隔离副本 IPA/archive 目录 ==="
             find "$PWD/build/ios" "$HOME/.flutter_patcher/builds" \
               -maxdepth 6 \( -name '*.ipa' -o -name '*.xcarchive' \) \
@@ -1493,10 +1493,16 @@ jobs:
               -path '*/project/build/ios/ipa' -type d \
               -print -exec ls -la {} \; 2>/dev/null | tail -60 || true
             echo "=== 最近的 Xcode/Flutter 错误行 ==="
-            find "$HOME/.flutter_patcher/builds" -maxdepth 4 -type f -name '*.log' \
+            find "$HOME/.flutter_patcher/builds" -type f -name '*.log' \
               -print0 2>/dev/null | xargs -0 -r grep -H -E \
               'error:|Error Domain|exportArchive|Provisioning|CodeSign|FAILED|Exception' \
               2>/dev/null | tail -100 || true
+            LATEST_ASSEMBLE=$(find "$HOME/.flutter_patcher/builds" -type f \
+              -name '*-assemble.log' -print 2>/dev/null | tail -1)
+            if [ -n "$LATEST_ASSEMBLE" ]; then
+              echo "=== assemble 日志末尾：$LATEST_ASSEMBLE ==="
+              tail -200 "$LATEST_ASSEMBLE" || true
+            fi
             exit $BUILD_EXIT
           fi
 
