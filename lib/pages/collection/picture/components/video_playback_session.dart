@@ -422,8 +422,9 @@ class AvPlaybackSession implements VideoPlaybackSession {
     _pipStartCompleter = started;
     await _platform.enablePictureInPicture(
       _textureId,
-      sourceRect.left,
+      // 平台接口形参依次为 top、left；iOS 实现分别写入 origin.y、origin.x。
       sourceRect.top,
+      sourceRect.left,
       sourceRect.width,
       sourceRect.height,
     );
