@@ -1,10 +1,11 @@
 part of '../app_routes.dart';
 
 @TypedGoRoute<ImageToolsRoute>(path: '/image-tools')
-class ImageToolsRoute extends GoRouteData with $ImageToolsRoute {
+class ImageToolsRoute extends AppRouteData with $ImageToolsRoute {
   const ImageToolsRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => ImageToolsRoute.routePermission;
 
   @override
@@ -14,10 +15,11 @@ class ImageToolsRoute extends GoRouteData with $ImageToolsRoute {
 }
 
 @TypedGoRoute<ImageToolboxRoute>(path: '/image-toolbox')
-class ImageToolboxRoute extends GoRouteData with $ImageToolboxRoute {
+class ImageToolboxRoute extends AppRouteData with $ImageToolboxRoute {
   const ImageToolboxRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => ImageToolboxRoute.routePermission;
 
   @override
@@ -27,10 +29,11 @@ class ImageToolboxRoute extends GoRouteData with $ImageToolboxRoute {
 }
 
 @TypedGoRoute<MediaLibraryRoute>(path: '/media-library')
-class MediaLibraryRoute extends GoRouteData with $MediaLibraryRoute {
+class MediaLibraryRoute extends AppRouteData with $MediaLibraryRoute {
   const MediaLibraryRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => MediaLibraryRoute.routePermission;
 
   @override

@@ -2,10 +2,11 @@ part of '../app_routes.dart';
 
 /// 占位路由：Datasource、Clearwater、CloudWord、Distributed、RequestHost
 @TypedGoRoute<DatasourceRoute>(path: '/datasource')
-class DatasourceRoute extends GoRouteData with $DatasourceRoute {
+class DatasourceRoute extends AppRouteData with $DatasourceRoute {
   const DatasourceRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => DatasourceRoute.routePermission;
 
   @override
@@ -15,10 +16,11 @@ class DatasourceRoute extends GoRouteData with $DatasourceRoute {
 }
 
 @TypedGoRoute<ClearwaterRoute>(path: '/clearwater')
-class ClearwaterRoute extends GoRouteData with $ClearwaterRoute {
+class ClearwaterRoute extends AppRouteData with $ClearwaterRoute {
   const ClearwaterRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => ClearwaterRoute.routePermission;
 
   @override
@@ -28,10 +30,11 @@ class ClearwaterRoute extends GoRouteData with $ClearwaterRoute {
 }
 
 @TypedGoRoute<CloudWordRoute>(path: '/cloud-word')
-class CloudWordRoute extends GoRouteData with $CloudWordRoute {
+class CloudWordRoute extends AppRouteData with $CloudWordRoute {
   const CloudWordRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => CloudWordRoute.routePermission;
 
   @override
@@ -41,10 +44,11 @@ class CloudWordRoute extends GoRouteData with $CloudWordRoute {
 }
 
 @TypedGoRoute<DistributedRoute>(path: '/distributed')
-class DistributedRoute extends GoRouteData with $DistributedRoute {
+class DistributedRoute extends AppRouteData with $DistributedRoute {
   const DistributedRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => DistributedRoute.routePermission;
 
   @override
@@ -54,10 +58,11 @@ class DistributedRoute extends GoRouteData with $DistributedRoute {
 }
 
 @TypedGoRoute<RequestHostRoute>(path: '/request-host')
-class RequestHostRoute extends GoRouteData with $RequestHostRoute {
+class RequestHostRoute extends AppRouteData with $RequestHostRoute {
   const RequestHostRoute();
 
   static const Permission routePermission = Permission.viewDashboard;
+  @override
   Permission get permission => RequestHostRoute.routePermission;
 
   @override

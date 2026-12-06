@@ -29,7 +29,7 @@ class LanTransferRoute extends AppRouteData with $LanTransferRoute {
 /// 局域网聊天页路由（与指定设备的传输会话）
 /// [peerId] 对端设备 ID，[peerName] 对端设备名称（均作为 URL query 参数传递）
 @TypedGoRoute<LanChatRoute>(path: '/lan-chat')
-class LanChatRoute extends GoRouteData with $LanChatRoute {
+class LanChatRoute extends AppRouteData with $LanChatRoute {
   final String peerId;
   final String peerName;
 

@@ -1,0 +1,81 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/routes/app_sidebars.dart';
+import 'package:slime_works/core/routes/role_manager.dart';
+
+void main() {
+  group('路由注册表契约', () {
+    test('真实路由树中的每个页面都能被 routeAt 识别', () {
+      final missing = <String>[];
+
+      void visit(List<RouteBase> routes, String parentPath) {
+        for (final route in routes) {
+          if (route is! GoRoute) continue;
+          final fullPath = route.path.startsWith('/')
+              ? route.path
+              : '$parentPath/${route.path}';
+          final samplePath = fullPath.replaceAll(RegExp(r':[^/]+'), 'contract-value');
+          // 非 typed 的手工路由没有 AppRouteData，不参与权限和面包屑反查。
+          if (samplePath == '/style-showcase') continue;
+          if (AppRoutes.routeAt(samplePath) == null) {
+            missing.add(fullPath);
+          }
+          visit(route.routes, fullPath);
+        }
+      }
+
+      visit($appRoutes, '');
+      expect(missing, isEmpty, reason: '以下路由未登记到 knownRoutes: ${missing.join(', ')}');
+    });
+
+    test('侧栏父级必须能反查到已登记路由', () {
+      final invalidParents = <String>[];
+      for (final route in AppRoutes.knownRoutes.whereType<AppRouteData>()) {
+        final parent = route.sidebarParent;
+        if (parent != null && AppRoutes.routeAt(parent) == null) {
+          invalidParents.add('${route.location} -> $parent');
+        }
+      }
+      expect(invalidParents, isEmpty, reason: invalidParents.join(', '));
+    });
+  });
+
+  group('路由访问策略', () {
+    test('远程模式直接访问本机专属深链时统一回概览', () {
+      for (final path in ['/music', '/game/home', '/lan-transfer', '/ncm-decrypt']) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: true,
+            canAccess: (_) => true,
+          ),
+          '/dashboard',
+          reason: path,
+        );
+      }
+    });
+
+    test('本机模式与有权限的普通页面不被拦截', () {
+      expect(
+        RouteAccessPolicy.redirectPath('/music', remoteMode: false, canAccess: (_) => true),
+        isNull,
+      );
+      expect(
+        RouteAccessPolicy.redirectPath('/settings', remoteMode: true, canAccess: (_) => true),
+        isNull,
+      );
+    });
+
+    test('无权限页面仍按原规则回概览', () {
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/module-management',
+          remoteMode: false,
+          canAccess: (permission) => permission != Permission.manageModules,
+        ),
+        '/dashboard',
+      );
+    });
+  });
+}

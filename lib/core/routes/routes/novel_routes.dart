@@ -2,10 +2,11 @@ part of '../app_routes.dart';
 
 /// 书籍相关路由：NovelLibrary、NovelReader
 @TypedGoRoute<NovelLibraryRoute>(path: '/novel-library')
-class NovelLibraryRoute extends GoRouteData with $NovelLibraryRoute {
+class NovelLibraryRoute extends AppRouteData with $NovelLibraryRoute {
   const NovelLibraryRoute();
 
   static const Permission routePermission = Permission.accessNovelLibrary;
+  @override
   Permission get permission => NovelLibraryRoute.routePermission;
 
   @override
@@ -15,12 +16,13 @@ class NovelLibraryRoute extends GoRouteData with $NovelLibraryRoute {
 }
 
 @TypedGoRoute<NovelReaderRoute>(path: '/novel-reader')
-class NovelReaderRoute extends GoRouteData with $NovelReaderRoute {
+class NovelReaderRoute extends AppRouteData with $NovelReaderRoute {
   const NovelReaderRoute({this.$extra});
 
   final NovelMetadata? $extra;
 
   static const Permission routePermission = Permission.accessNovelReader;
+  @override
   Permission get permission => NovelReaderRoute.routePermission;
 
   @override
