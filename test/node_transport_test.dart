@@ -69,5 +69,5 @@ void main() {
 
 class _Unestimated {
   @override
-  String toString() => 'payload';
+  String toString() => throw StateError('无法估算');
 }
