@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:better_player_ios/better_player_ios.dart';
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -220,7 +221,13 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
 /// 直接使用平台接口而不是 `BetterPlayerController`：高层控制器会在
 /// AppLifecycleState 非 resumed 时拒绝 play，这与后台继续播放冲突。
 class AvPlaybackSession implements VideoPlaybackSession {
-  AvPlaybackSession({required this.source});
+  AvPlaybackSession({required this.source}) {
+    // better_player_ios 是 better_player 的 federated 实现包；应用没有依赖
+    // better_player 主包时不会自动注册，必须显式指定平台实例。
+    if (BetterPlayerPlatform.instance is! BetterPlayerIOS) {
+      BetterPlayerIOS.registerWith();
+    }
+  }
 
   final String source;
   final BetterPlayerPlatform _platform = BetterPlayerPlatform.instance;
