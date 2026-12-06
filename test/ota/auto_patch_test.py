@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -58,6 +59,19 @@ class HostSelectionTest(unittest.TestCase):
             auto.select_host(hosts, "307", "999")
         with self.assertRaises(auto.DecisionError):
             auto.select_host(hosts, "306", "306")
+
+    def test_github_output_and_summary_accept_string_paths(self) -> None:
+        # argparse 传给 _run_select/_run_decide 的是字符串，不能假设为 Path。
+        with tempfile.TemporaryDirectory() as directory:
+            output = str(Path(directory) / "github-output")
+            summary = str(Path(directory) / "step-summary")
+            auto._write_output(output, {"version_code": "309"})
+            auto._append_summary(summary, ["### iOS OTA 自动补丁"])
+            self.assertEqual(
+                Path(output).read_text(encoding="utf-8"),
+                "version_code=309\n",
+            )
+            self.assertIn("iOS OTA", Path(summary).read_text(encoding="utf-8"))
 
 
 class PatchDecisionTest(unittest.TestCase):
