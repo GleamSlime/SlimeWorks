@@ -232,7 +232,14 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
 
     // 处理 Range 请求（视频/音频流式切片）
     if let Some(ref range) = range_header {
-        return serve_range_request(&path, range, total_length, &content_type);
+        return serve_range_request(
+            &path,
+            range,
+            total_length,
+            &content_type,
+            is_video_file(&file_path) || is_audio_file(&file_path),
+        )
+        .await;
     }
 
     // 视频/音频的普通 GET 必须是完整 200：206 只能用于响应 Range 请求。
@@ -398,25 +405,63 @@ fn resolve_range(
     Some(clamp_range(start, requested_end, total_length, limit_chunk))
 }
 
-/// 处理 Range 请求：使用文件 seek 只读取所需字节范围，避免将整个大文件载入内存
-/// 同时限制单次响应体积（VIDEO_CHUNK_SIZE），让视频播放器通过多个 Range 请求流式播放
-fn serve_range_request(
+/// 处理 Range 请求：使用文件 seek 只读取所需字节范围，避免将整个大文件载入内存。
+/// 非音视频限制单次响应体积；音视频严格遵守请求区间并分块流式发送，
+/// 不能截断开放区间后仍返回与实际长度不符的 206。
+async fn serve_range_request(
     path: &Path,
     range: &str,
     total_length: u64,
     content_type: &str,
+    is_av: bool,
 ) -> Result<Response<Body>, Infallible> {
     use std::io::{Read, Seek, SeekFrom};
 
     // 解析 Range: bytes=start-end
-    // 切片上限对所有类型生效（不只音视频）：vec![0u8; range_length] 是按请求
-    // 长度直接分配的，非 AV 不限长会让一个 Range 请求把 10GB 文件整块拉进内存。
-    // 客户端收到短于请求的 206 后按 Content-Range 继续拉下一段即可。
-    if let Some((start, capped_end)) = resolve_range(range, total_length, true)
-    {
-        let range_length = (capped_end - start + 1) as usize;
+    // 非 AV 的切片上限必须保留：vec![0u8; range_length] 按请求长度直接分配，
+    // 不限长会让一个 Range 请求把 10GB 文件整块拉进内存。AV 走文件流，
+    // 可以按播放器请求返回完整区间，不需要这个内存保护上限。
+    let limit_chunk = !is_av;
+    if let Some((start, capped_end)) = resolve_range(range, total_length, limit_chunk) {
+        let range_length = capped_end - start + 1;
+        let builder = Response::builder()
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header("Content-Type", content_type)
+            .header("Content-Length", range_length.to_string())
+            .header(
+                "Content-Range",
+                format!("bytes {}-{}/{}", start, capped_end, total_length),
+            )
+            .header("Accept-Ranges", "bytes");
 
-        // 打开文件并 seek 到 start，只读取所需字节
+        if is_av {
+            // AVPlayer 的 bytes=start- 会一直请求到 EOF，不能再按 2MiB 截断。
+            // 长响应必须流式发送，不能为遵守 Range 把整部电影读进内存。
+            use tokio::io::{AsyncReadExt, AsyncSeekExt};
+            let mut file = match tokio::fs::File::open(path).await {
+                Ok(f) => f,
+                Err(_) => {
+                    return Ok(error_plain(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "failed to open file",
+                    ));
+                }
+            };
+            if file.seek(SeekFrom::Start(start)).await.is_err() {
+                return Ok(error_plain(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "failed to seek in file",
+                ));
+            }
+            let stream = tokio_util::io::ReaderStream::with_capacity(
+                file.take(range_length),
+                256 * 1024,
+            );
+            return Ok(builder.body(Body::wrap_stream(stream)).unwrap());
+        }
+
+        let range_length = range_length as usize;
+        // 非 AV 的 Range 已由 limit_chunk 限制在 2MiB 内，可以继续使用同步读。
         let mut file = match fs::File::open(path) {
             Ok(f) => f,
             Err(_) => {
@@ -442,17 +487,7 @@ fn serve_range_request(
             ));
         }
 
-        Ok(Response::builder()
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header("Content-Type", content_type)
-            .header("Content-Length", range_length.to_string())
-            .header(
-                "Content-Range",
-                format!("bytes {}-{}/{}", start, capped_end, total_length),
-            )
-            .header("Accept-Ranges", "bytes")
-            .body(Body::from(buffer))
-            .unwrap())
+        Ok(builder.body(Body::from(buffer)).unwrap())
     } else {
         Ok(error_plain(StatusCode::BAD_REQUEST, "invalid range header"))
     }
@@ -592,6 +627,11 @@ fn is_audio_file(path: &str) -> bool {
 /// 判断是否是音频/视频文件（统一判断）
 fn is_av_file(path: &str) -> bool {
     is_video_file(path) || is_audio_file(path)
+}
+
+/// 供发送层判断是否应对长音视频响应套用总发送时限。
+pub fn is_av_path(path: &str) -> bool {
+    is_av_file(path)
 }
 
 /// 简单媒体请求处理器（不依赖 hyper Request）。
@@ -780,12 +820,11 @@ pub fn prepare_media_file(file_path: &str, range: Option<&str>) -> Result<MediaS
         });
     }
 
-    // 对视频/音频限制单次最大传输量，防止将整个大文件载入内存
+    // 音视频按请求区间流式发送；非音视频保留单次 2MiB 上限，避免整块分配。
     let is_av = is_video_file(file_path) || is_audio_file(file_path);
     let (start, capped_end) = match range {
-        // 切片上限对所有类型生效：buffer 按请求长度直接分配，
         // 非 AV 不限长时一个 Range 请求即可让节点按 10GB 级分配内存（远程 OOM）。
-        Some(range_str) => resolve_range(range_str, total_length, true)
+        Some(range_str) => resolve_range(range_str, total_length, !is_av)
             .ok_or_else(|| "invalid range header".to_string())?,
         // 无 Range 时的分档：
         // - 音视频：返回完整文件。历史上这里只回首个切片并搭配 206，
@@ -1003,6 +1042,36 @@ mod tests {
     }
 
     #[test]
+    fn av_open_ended_range_returns_through_eof_without_truncation() {
+        // AVFoundation 把 bytes=0- 解释为到 EOF。若只回 2MiB 却仍使用 206，
+        // 真机报 CoreMediaErrorDomain -12939 content range mismatch。
+        let dir = test_dir("open_ended");
+        let file = dir.join("large.mp4");
+        let payload = vec![7u8; 3 * 1024 * 1024];
+        fs::write(&file, &payload).unwrap();
+
+        let resp = media_request(&media_uri(file.to_str().unwrap()), Some("bytes=0-"));
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            resp.headers().get("Content-Range").unwrap().to_str().unwrap(),
+            format!("bytes 0-{}/{}", payload.len() - 1, payload.len())
+        );
+        assert_eq!(
+            resp.headers().get("Content-Length").unwrap().to_str().unwrap(),
+            payload.len().to_string()
+        );
+        assert_eq!(body_bytes(resp), payload);
+
+        let stream = prepare_media_file(file.to_str().unwrap(), Some("bytes=1048576-"))
+            .expect("原生 TCP 媒体流");
+        assert_eq!(stream.length(), (payload.len() - 1048576) as u64);
+        let mut out = Vec::new();
+        stream.write_to(&mut out, None).unwrap();
+        assert_eq!(out, payload[1048576..]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn suffix_range_returns_file_tail() {
         // moov 在文件尾的 MP4 常请求 bytes=-N；必须按 RFC 7233 解释成
         // “最后 N 字节”，而不是把空前缀解析成 0 后从头返回。
@@ -1079,19 +1148,19 @@ mod tests {
     fn media_stream_writes_exact_range_in_small_chunks() {
         let dir = test_dir("stream");
         let file = dir.join("f.mp4");
-        // 3 MiB 稀疏数据：足够让单次 Range 达到 2 MiB 上限
         let payload = vec![0x5Au8; 3 * 1024 * 1024];
         fs::write(&file, &payload).unwrap();
         let path = file.to_str().unwrap();
 
+        // 音视频 bytes=0- 必须到 EOF，不能停在历史 2MiB 分片边界。
         let stream = prepare_media_file(path, Some("bytes=0-")).expect("准备媒体流");
-        assert_eq!(stream.length(), VIDEO_CHUNK_SIZE);
+        assert_eq!(stream.length(), payload.len() as u64);
         let mut out = Vec::new();
         let sent = stream
             .write_to(&mut out, None)
             .expect("流式写出不应失败");
-        assert_eq!(sent, VIDEO_CHUNK_SIZE);
-        assert_eq!(out.len(), VIDEO_CHUNK_SIZE as usize);
+        assert_eq!(sent, payload.len() as u64);
+        assert_eq!(out.len(), payload.len());
 
         // 带起点的 Range 也必须一字节不差
         let stream = prepare_media_file(path, Some("bytes=5-14")).expect("准备范围流");
