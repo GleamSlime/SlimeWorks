@@ -43,6 +43,27 @@ String? avVideoExtensionForSource(String source) {
   return RegExp(r'^[a-z0-9]{1,5}$').hasMatch(extension) ? extension : null;
 }
 
+/// 展开 AVPlayer 的 PlatformException。
+///
+/// 截图里只能看到 `NSURLErrorDomain Code=-1`，真正的状态码、底层 OSStatus 和
+/// 失败 URL 在 `details`。界面与调试日志都必须带上它，否则后续排查只能猜。
+/// 节点 URL 的 `sw_auth` 是授权摘要，写入日志前必须打码。
+String avPlaybackErrorText(Object error) {
+  final String text;
+  if (error is PlatformException) {
+    final parts = <String>[
+      error.code,
+      if (error.message != null && error.message!.isNotEmpty) error.message!,
+      if (error.details != null && error.details.toString().isNotEmpty)
+        error.details.toString(),
+    ];
+    text = parts.join(': ');
+  } else {
+    text = error.toString();
+  }
+  return text.replaceAll(RegExp(r'([?&]sw_auth=)[^&\s"}]+'), r'$1<redacted>');
+}
+
 DataSource avDataSourceForSource(String source) {
   final videoExtension = avVideoExtensionForSource(source);
   if (source.startsWith('http://') || source.startsWith('https://')) {
@@ -314,7 +335,7 @@ class AvPlaybackSession implements VideoPlaybackSession {
         .listen(
           _onEvent,
           onError: (Object error) {
-            _errors.add(error.toString());
+            _errors.add(avPlaybackErrorText(error));
             if (!_ready.isCompleted) _ready.completeError(error);
           },
         );

@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'video_playback_session.dart';
+
 /// 播放器退后台策略。
 ///
 /// media_kit 的 `Video` 默认在 `paused/detached` 时主动 pause；iOS 已声明
@@ -22,16 +24,28 @@ VideoBackgroundPlaybackPolicy videoBackgroundPlaybackPolicy(
   );
 }
 
+/// AVPlayer 打开失败或首帧超时后，是否应换 mpv 再试一次。
+///
+/// 已出画/播放后的单次解码或网络抖动不重建播放器；已经回退过也不再循环。
+bool shouldFallbackFromAvPlayback({
+  required VideoEngineKind engine,
+  required bool alreadyUsed,
+  required bool hasFirstFrame,
+  required bool isPlaying,
+}) {
+  return engine == VideoEngineKind.avPlayer &&
+      !alreadyUsed &&
+      !hasFirstFrame &&
+      !isPlaying;
+}
+
 /// 原生 `enterPip` 返回结果。
 typedef PipStartOutcome = ({bool started, String? message});
 
 /// 同时兼容三种返回：旧版 Bool、新版 `{ok,message}`、空返回。
 PipStartOutcome parsePipStartResult(Object? result) {
   if (result is bool) {
-    return (
-      started: result,
-      message: result ? null : '系统画中画未能启动',
-    );
+    return (started: result, message: result ? null : '系统画中画未能启动');
   }
   if (result is Map) {
     final started = result['ok'] == true;
