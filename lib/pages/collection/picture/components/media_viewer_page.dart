@@ -134,11 +134,14 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     if (!_uiVisible) {
       setState(() => _uiVisible = true);
     }
+    // 只有视频页需要同步控制条；图片页调用时控制器没有绑定，空操作。
+    _videoController.setControlsHidden(false);
     // 顶栏可见时保留白色状态栏；进入沉浸后连同系统状态栏一起隐藏。
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _immersiveTimer = Timer(_kImmersiveDelay, () {
       if (!mounted) return;
       setState(() => _uiVisible = false);
+      _videoController.setControlsHidden(true);
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     });
   }
@@ -147,6 +150,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     if (!_isMobile) return; // PC 端点击不隐藏 UI
     _immersiveTimer?.cancel();
     setState(() => _uiVisible = !_uiVisible);
+    _videoController.setControlsHidden(!_uiVisible);
     unawaited(SystemChrome.setEnabledSystemUIMode(
       _uiVisible ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
     ));
@@ -154,6 +158,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
       _immersiveTimer = Timer(_kImmersiveDelay, () {
         if (!mounted) return;
         setState(() => _uiVisible = false);
+        _videoController.setControlsHidden(true);
         unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
       });
     }
@@ -558,7 +563,18 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
         isAudio: item.kind == media_api.MediaKind.audio,
         onFullscreenChanged: (fullscreen) {
           if (!mounted || index != _currentIndex) return;
-          setState(() => _videoFullscreen = fullscreen);
+          if (fullscreen) {
+            _immersiveTimer?.cancel();
+            setState(() {
+              _videoFullscreen = true;
+              _uiVisible = false;
+            });
+            _videoController.setControlsHidden(true);
+            unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+          } else {
+            setState(() => _videoFullscreen = false);
+            _resetImmersiveTimer();
+          }
         },
         onCaptureCover: item.kind == media_api.MediaKind.video
             ? (positionMs) async {

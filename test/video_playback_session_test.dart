@@ -91,6 +91,14 @@ void main() {
     });
   });
 
+  group('isSeekPositionSettled', () {
+    test('丢弃 seek 前的旧位置，接受目标附近的真实进度', () {
+      expect(isSeekPositionSettled(positionMs: 12000, targetMs: 60000), isFalse);
+      expect(isSeekPositionSettled(positionMs: 59000, targetMs: 60000), isTrue);
+      expect(isSeekPositionSettled(positionMs: 60800, targetMs: 60000), isTrue);
+    });
+  });
+
   test('media_kit 的 0-100 音量与 AVPlayer 的 0-1 正确互换', () {
     expect(avVolumeFromMediaKit(80), closeTo(0.8, 1e-9));
     expect(mediaKitVolumeFromAv(0.8), closeTo(80, 1e-9));

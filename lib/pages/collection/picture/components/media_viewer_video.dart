@@ -81,12 +81,17 @@ class _VideoPreview extends StatefulWidget {
 /// 父级不依赖私有 State 类型，也不会被旧页面的迟到注销误清空。
 class MediaViewerVideoController {
   Future<void> Function()? _captureCover;
+  void Function(bool hidden)? _setControlsHidden;
 
   bool get canCaptureCover => _captureCover != null;
 
   Future<void> captureCover() async {
     await _captureCover?.call();
   }
+
+  /// 父级缓存当前页 Widget 时 didUpdateWidget 可能不触发，
+  /// 沉浸状态通过控制器直接同步给视频 State。
+  void setControlsHidden(bool hidden) => _setControlsHidden?.call(hidden);
 }
 
 class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserver {
@@ -279,6 +284,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   double _seekAccumDx = 0.0;
   Duration _seekStart = Duration.zero;
 
+  /// AVPlayer 进度条拖动预览；松手后保留目标值直到真实位置追上。
+  double? _avScrubMs;
+  Timer? _avScrubGuardTimer;
+
   // 音量面板是否展开
   bool _showVolumePanel = false;
 
@@ -310,6 +319,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
 
   /// 锁屏进度周期性同步定时器（系统控件不会自己读 mpv）。
   Timer? _nowPlayingTimer;
+  int _lastNowPlayingPositionMs = -1;
+  bool? _lastNowPlayingPlaying;
+  bool? _lastNowPlayingCanNext;
+  bool? _lastNowPlayingCanPrevious;
+  int? _lastNowPlayingDurationMs;
+  String? _lastNowPlayingTitle;
 
   /// 封面只需读取/下载一次；定时刷新播放进度时不能重复拉整张图。
   Uint8List? _nowPlayingArtBytes;
@@ -365,9 +380,20 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   void _bindPositionStreams(VideoPlaybackSession player) {
     _posSub?.cancel();
     _durSub?.cancel();
+    _avScrubGuardTimer?.cancel();
+    _avScrubGuardTimer = null;
+    _avScrubMs = null;
     _posMs.value = 0;
     _durMs.value = 0;
-    _posSub = player.stream.position.listen((d) => _posMs.value = d.inMilliseconds);
+    _posSub = player.stream.position.listen((d) {
+      _posMs.value = d.inMilliseconds;
+      final scrub = _avScrubMs;
+      if (scrub != null &&
+          isSeekPositionSettled(positionMs: d.inMilliseconds, targetMs: scrub.round()) &&
+          mounted) {
+        setState(() => _avScrubMs = null);
+      }
+    });
     _durSub = player.stream.duration.listen((d) => _durMs.value = d.inMilliseconds);
   }
 
@@ -396,6 +422,33 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     if (next && _waveform == null && !_waveFailed) _startWaveExtraction();
   }
 
+  /// 更多菜单条目：material_ui 的 M3 菜单忽略 item.textStyle，
+  /// 必须用 labelTextStyle 才能让深色弹层上的文字保持浅色。
+  List<PopupMenuEntry<String>> _videoPopupItems(
+    AppSemantic s, {
+    bool includePipAndFullscreen = true,
+  }) {
+    PopupMenuItem<String> item(String value, String text) {
+      return PopupMenuItem<String>(
+        value: value,
+        labelTextStyle: WidgetStatePropertyAll(TextStyle(color: s.onMedia)),
+        child: Text(text),
+      );
+    }
+
+    return [
+      if (includePipAndFullscreen) ...[
+        item('pip', '系统画中画'),
+        item('fullscreen', _mobileFullscreen ? '退出全屏' : '全屏'),
+      ],
+      item('audio_only', _audioOnly ? '退出只听模式' : '只听模式'),
+      item('fit', _videoFit == BoxFit.contain ? '填充屏幕' : '适应屏幕'),
+      item('volume', '音量'),
+      if (_waveAvailable)
+        item('wave', _waveMode ? '关闭振幅进度条' : '开启振幅进度条'),
+    ];
+  }
+
   /// 原生 Media Session / Now Playing 通道（iOS + Android）
   static const _mediaChannel = MethodChannel('slime_works/media_session');
 
@@ -409,6 +462,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _audioOnly = prefs.videoAudioOnly.value && !widget.isAudio;
     _controlsHidden = widget.controlsHidden;
     widget.controller?._captureCover = _captureCover;
+    widget.controller?._setControlsHidden = _setControlsHidden;
     if (widget.isActive) {
       _claimPipChannel();
       _initPlayer();
@@ -517,6 +571,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _nowPlayingArtwork.reset();
     _nowPlayingArtLoaded = false;
     _nowPlayingArtBytes = null;
+    _lastNowPlayingPositionMs = -1;
+    _lastNowPlayingPlaying = null;
+    _lastNowPlayingTitle = null;
+    _lastNowPlayingCanNext = null;
+    _lastNowPlayingCanPrevious = null;
+    _lastNowPlayingDurationMs = null;
     _audioReadySub?.cancel();
     _audioReadySub = null;
     _playingSub?.cancel();
@@ -769,7 +829,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             left: AppTheme.metrics.kSpace12,
             right: AppTheme.metrics.kSpace12,
             bottom: bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
-            child: StreamBuilder<Duration>(
+            child: _immersiveChrome(StreamBuilder<Duration>(
               stream: player.stream.position,
               initialData: player.state.position,
               builder: (context, snapshot) {
@@ -780,9 +840,11 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                   builder: (context, durationSnapshot) {
                     final duration = durationSnapshot.data ?? Duration.zero;
                     final max = duration.inMilliseconds.toDouble();
-                    final value = position.inMilliseconds
-                        .toDouble()
-                        .clamp(0.0, max <= 0 ? 1.0 : max);
+                    final value = videoSliderValueMs(
+                      scrubMs: _avScrubMs,
+                      positionMs: position.inMilliseconds,
+                      durationMs: duration.inMilliseconds,
+                    );
                     return SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         trackHeight: 3.2,
@@ -799,24 +861,39 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                       child: Slider(
                         value: value,
                         max: max <= 0 ? 1 : max,
+                        onChangeStart: max <= 0
+                            ? null
+                            : (v) => setState(() => _avScrubMs = v),
                         onChanged: max <= 0
                             ? null
-                            : (v) => player.seek(
-                                Duration(milliseconds: v.round()),
-                              ),
+                            : (v) => setState(() => _avScrubMs = v),
+                        onChangeEnd: max <= 0
+                            ? null
+                            : (v) {
+                                // 松手后保留目标值，等真实进度接近后再清除，
+                                // 避免远程关键帧 seek 期间进度条回跳。
+                                setState(() => _avScrubMs = v);
+                                unawaited(player.seek(Duration(milliseconds: v.round())));
+                                _avScrubGuardTimer?.cancel();
+                                _avScrubGuardTimer = Timer(const Duration(seconds: 5), () {
+                                  if (mounted && _avScrubMs == v) {
+                                    setState(() => _avScrubMs = null);
+                                  }
+                                });
+                              },
                       ),
                     );
                   },
                 );
               },
-            ),
+            )),
           ),
         Positioned(
           left: AppTheme.metrics.kSpace8,
           right: AppTheme.metrics.kSpace8,
           bottom: bottomInset + AppTheme.metrics.kSpace12,
           height: buttonBarH,
-          child: Row(
+          child: _immersiveChrome(Row(
             children: [
               StreamBuilder<bool>(
                 stream: player.stream.playing,
@@ -880,32 +957,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                       unawaited(_toggleMobileFullscreen());
                   }
                 },
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    value: 'pip',
-                    child: const Text('系统画中画'),
-                  ),
-                  PopupMenuItem(
-                    value: 'fullscreen',
-                    child: Text(_mobileFullscreen ? '退出全屏' : '全屏'),
-                  ),
-                  PopupMenuItem(
-                    value: 'audio_only',
-                    child: Text(_audioOnly ? '退出只听模式' : '只听模式'),
-                  ),
-                  PopupMenuItem(
-                    value: 'fit',
-                    child: Text(
-                      _videoFit == BoxFit.contain ? '填充屏幕' : '适应屏幕',
-                    ),
-                  ),
-                  const PopupMenuItem(value: 'volume', child: Text('音量')),
-                  if (_waveAvailable)
-                    PopupMenuItem(
-                      value: 'wave',
-                      child: Text(_waveMode ? '关闭振幅进度条' : '开启振幅进度条'),
-                    ),
-                ],
+                itemBuilder: (_) => _videoPopupItems(s),
                 child: Padding(
                   padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
                   child: Icon(
@@ -915,7 +967,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 ),
               ),
             ],
-          ),
+          )),
         ),
       ],
     );
@@ -930,7 +982,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       }
       widget.controller?._captureCover = _captureCover;
     }
-    _controlsHidden = widget.controlsHidden;
+    widget.controller?._setControlsHidden = _setControlsHidden;
+    if (oldWidget.controlsHidden != widget.controlsHidden) {
+      _setControlsHidden(widget.controlsHidden);
+    }
     // 翻页复用同一个 State 时封面地址会变，必须重新给新封面一次加载机会。
     if (oldWidget.coverSource != widget.coverSource ||
         oldWidget.source != widget.source) {
@@ -1078,6 +1133,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     if (widget.controller?._captureCover == _captureCover) {
       widget.controller?._captureCover = null;
     }
+    if (widget.controller?._setControlsHidden == _setControlsHidden) {
+      widget.controller?._setControlsHidden = null;
+    }
+    _avScrubGuardTimer?.cancel();
     // 原生 PiP 与本组件生命周期绑定：页面销毁时一并停掉
     if (_pipActive &&
         _player?.engine == VideoEngineKind.mediaKit) {
@@ -1132,12 +1191,13 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         if (!_nowPlayingArtLoaded) {
           _nowPlayingArtLoaded = true;
           final cover = widget.coverSource;
-          if (cover != null && cover.isNotEmpty) {
+          // 本地视频/音频的封面字段就是媒体文件本身，不能整段读入内存。
+          if (cover != null && isNowPlayingArtworkSource(cover)) {
             if (cover.startsWith('http')) {
               final resp = await http.get(Uri.parse(cover)).timeout(const Duration(seconds: 10));
               if (resp.statusCode == 200) _nowPlayingArtBytes = resp.bodyBytes;
             } else {
-              final f = File(cover);
+              final f = File(cover.startsWith('file://') ? Uri.parse(cover).path : cover);
               if (f.existsSync()) _nowPlayingArtBytes = await f.readAsBytes();
             }
           }
@@ -1145,23 +1205,45 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         final artBytes = _nowPlayingArtBytes;
         final player = _player;
         final artwork = _nowPlayingArtwork.artworkForUpdate(artBytes);
+        final positionMs = player?.state.position.inMilliseconds ?? 0;
+        final playing = player?.state.playing ?? false;
+        final durationMs = player?.state.duration.inMilliseconds ?? 0;
+        final title = widget.title ?? '';
+        final canNext = widget.canNext;
+        final canPrevious = widget.canPrev;
+        // 状态没有变化时不重复写 NowPlayingInfo，避免和 AVPlayer 自带的
+        // 秒级进度更新互相覆盖。
+        final unchanged = artwork == null &&
+            title == _lastNowPlayingTitle &&
+            playing == _lastNowPlayingPlaying &&
+            canNext == _lastNowPlayingCanNext &&
+            canPrevious == _lastNowPlayingCanPrevious &&
+            durationMs == _lastNowPlayingDurationMs &&
+            (positionMs - _lastNowPlayingPositionMs).abs() < 800;
+        if (unchanged) return;
         await _mediaChannel
             .invokeMethod<void>('setNowPlaying', {
-              'title': widget.title ?? '',
+              'title': title,
               'artist': '',
               // 原生侧按 source 识别换源并清除旧封面。
               'source': widget.source ?? '',
               // 只在首次/换源后携带封面：高频进度更新重复传整图会造成通道拷贝，
               // Android 端还会每 5 秒重新解码一次 Bitmap。
               'artwork': artwork,
-              'duration_ms': player?.state.duration.inMilliseconds ?? 0,
-              'position_ms': player?.state.position.inMilliseconds ?? 0,
-              'playing': player?.state.playing ?? false,
-              'can_next': widget.canNext,
-              'can_previous': widget.canPrev,
+              'duration_ms': durationMs,
+              'position_ms': positionMs,
+              'playing': playing,
+              'can_next': canNext,
+              'can_previous': canPrevious,
             })
             .timeout(const Duration(seconds: 3));
         _nowPlayingArtwork.markArtworkSent(artwork);
+        _lastNowPlayingPositionMs = positionMs;
+        _lastNowPlayingPlaying = playing;
+        _lastNowPlayingCanNext = canNext;
+        _lastNowPlayingCanPrevious = canPrevious;
+        _lastNowPlayingDurationMs = durationMs;
+        _lastNowPlayingTitle = title;
       } catch (_) {
         // 非致命：系统控件显示默认信息即可；封面未确认发送时下一拍会重试。
       }
@@ -1258,15 +1340,34 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     setState(() => _mobileFullscreen = next);
     widget.onFullscreenChanged?.call(next);
     if (next) {
+      if (mounted) setState(() => _controlsHidden = true);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ]);
     } else {
+      if (mounted) setState(() => _controlsHidden = false);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     }
+  }
+
+  void _setControlsHidden(bool hidden) {
+    if (_controlsHidden == hidden || !mounted) return;
+    setState(() => _controlsHidden = hidden);
+  }
+
+  /// 沉浸时隐藏底部控制条；波形层单独处理，保证贴底可见。
+  Widget _immersiveChrome(Widget child) {
+    return IgnorePointer(
+      ignoring: _controlsHidden,
+      child: AnimatedOpacity(
+        opacity: _controlsHidden ? 0 : 1,
+        duration: AppMotion.base,
+        child: child,
+      ),
+    );
   }
 
   /// 视频/音频的封面层。
@@ -1342,7 +1443,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const _GlassPulseLoader(),
+              const _VideoLoadingSpinner(),
               // 速率组件无数据时为 SizedBox.shrink，间距也一并收起。
               _VideoLoadingSpeed(player: player),
             ],
@@ -1402,12 +1503,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         children: [
           Semantics(
             button: true,
-            label: '继续播放',
+            label: _mobileFullscreen ? '播放' : '继续播放',
             child: GestureDetector(
               onTap: _resumeAfterInterruption,
               child: Container(
-                width: scaleW(72),
-                height: scaleW(72),
+                width: AppTheme.metrics.iconSize48,
+                height: AppTheme.metrics.iconSize48,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: s.mediaScrimStrong,
@@ -1417,14 +1518,14 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 child: Icon(
                   Icons.play_arrow_rounded,
                   color: s.onMedia,
-                  size: scaleW(44),
+                  size: AppTheme.metrics.iconSize28,
                 ),
               ),
             ),
           ),
           SizedBox(height: AppTheme.metrics.kSpace12),
           Text(
-            '继续播放',
+            _mobileFullscreen ? '播放' : '继续播放',
             style: AppTextStyles.role(
               context,
               color: s.onMediaSecondary,
@@ -1658,32 +1759,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                 break;
             }
           },
-          itemBuilder: (_) => [
-            if (compactMobileBar) ...[
-              PopupMenuItem(
-                value: 'pip',
-                child: const Text('系统画中画'),
-              ),
-              PopupMenuItem(
-                value: 'fullscreen',
-                child: Text(_mobileFullscreen ? '退出全屏' : '全屏'),
-              ),
-            ],
-            PopupMenuItem(
-              value: 'audio_only',
-              child: Text(_audioOnly ? '退出只听模式' : '只听模式'),
-            ),
-            PopupMenuItem(
-              value: 'fit',
-              child: Text(_videoFit == BoxFit.contain ? '填充屏幕' : '适应屏幕'),
-            ),
-            const PopupMenuItem(value: 'volume', child: Text('音量')),
-            if (_waveAvailable)
-              PopupMenuItem(
-                value: 'wave',
-                child: Text(_waveMode ? '关闭振幅进度条' : '开启振幅进度条'),
-              ),
-          ],
+          itemBuilder: (_) => _videoPopupItems(
+            s,
+            includePipAndFullscreen: compactMobileBar,
+          ),
           child: Padding(
             padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
             child: Icon(Icons.more_horiz_rounded, color: s.onMedia.withValues(alpha: 0.85)),
@@ -1930,14 +2009,16 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
               ),
             ),
           // ── 振幅进度条覆盖层 ──────────────────────────────────────────
-          // 常驻叠在原生横条腾出的位置（同一 margin），不随控制栏隐藏：
-          // 高声段顶天、安静段矮，一眼看出片源哪里响，点/拖即跳。
+          // 沉浸隐藏控制条后贴到屏幕底部；普通状态仍位于进度条上方。
           // 波形条内部走 ValueNotifier 局部重建，高频 position 不惊动整页。
-          if (waveCover && !_controlsHidden)
+          if (waveCover)
             Positioned(
               left: AppTheme.metrics.kSpace12,
               right: AppTheme.metrics.kSpace12,
-              bottom: bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
+              // 沉浸隐藏控制条后贴到屏幕底部；唤出控制条时仍位于其上方。
+              bottom: _controlsHidden
+                  ? bottomInset + AppTheme.metrics.kSpace12
+                  : bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
               child: Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: AppTheme.metrics.kSpace8,
@@ -2148,20 +2229,14 @@ class _VideoMoreMenu extends StatelessWidget {
             if (onCaptureCover != null)
               PopupMenuItem<String>(
                 value: 'capture_cover',
-                child: Text(
-                  '截取当前画面作为封面',
-                  // 与 PopupMenuButton 的 icon 使用同一套媒体前景色，
-                  // 不再沿用默认深色主题文字（深色玻璃底上会发暗看不清）。
-                  style: TextStyle(color: s.onMedia),
-                ),
+                labelTextStyle: WidgetStatePropertyAll(TextStyle(color: s.onMedia)),
+                child: const Text('截取当前画面作为封面'),
               ),
             if (onDelete != null)
               PopupMenuItem<String>(
                 value: 'delete_file',
-                child: Text(
-                  deleteLabel,
-                  style: TextStyle(color: s.danger.color),
-                ),
+                labelTextStyle: WidgetStatePropertyAll(TextStyle(color: s.danger.color)),
+                child: Text(deleteLabel),
               ),
           ],
         ),
@@ -2339,12 +2414,11 @@ class _VideoSpeedButton extends StatelessWidget {
               .map(
                 (r) => PopupMenuItem<double>(
                   value: r,
+                  labelTextStyle: WidgetStatePropertyAll(
+                    TextStyle(color: r == rate ? s.accent : s.onMedia),
+                  ),
                   child: Text(
                     (r == r.truncateToDouble()) ? '${r.toInt()}x' : '${r}x',
-                    // 仅覆盖选中字色、其余继承弹出菜单默认字阶，保留裸构造
-                    style: TextStyle(
-                      color: r == rate ? AppSemantic.of(context).accent : null,
-                    ),
                   ),
                 ),
               )
@@ -2644,32 +2718,38 @@ class _VideoLoadingSpeedState extends State<_VideoLoadingSpeed> {
     _pollTimer?.cancel();
     if (!widget.asBadge && !_buffering) return;
     final native = widget.player.mediaKitPlayer?.platform;
-    if (native is! NativePlayer) return;
+    final mpv = native is NativePlayer ? native : null;
+    if (mpv == null && widget.player.engine != VideoEngineKind.avPlayer) return;
     // 首拍延迟出速度，避免本地文件一闪而过的缓冲把画面点缀成抽奖
     _pollTimer = Timer(_firstDelay, () {
-      unawaited(_sampleSpeed(native));
+      unawaited(_sampleSpeed(mpv));
       if (!mounted) return;
       _pollTimer?.cancel();
-      _pollTimer = Timer.periodic(_pollPeriod, (_) => unawaited(_sampleSpeed(native)));
+      _pollTimer = Timer.periodic(_pollPeriod, (_) => unawaited(_sampleSpeed(mpv)));
     });
   }
 
-  Future<void> _sampleSpeed(NativePlayer native) {
+  Future<void> _sampleSpeed(NativePlayer? native) {
     return _sampleGate.run(() async {
       try {
-        // 属性读取走 FFI；超时后不再等待，避免 mpv 阻塞时定时任务逐拍堆积。
-        final raw = await native
-            .getProperty('demuxer-cache-state')
-            .timeout(const Duration(seconds: 1));
-        if (!mounted || !_alive || raw.isEmpty) return;
-        final json = jsonDecode(raw) as Map<String, dynamic>;
-        final bps = videoDownloadRateBytesPerSec(json);
-        if (bps == null) return;
+        double? bps;
+        if (native != null) {
+          // 属性读取走 FFI；超时后不再等待，避免 mpv 阻塞时定时任务逐拍堆积。
+          final raw = await native
+              .getProperty('demuxer-cache-state')
+              .timeout(const Duration(seconds: 1));
+          if (raw.isEmpty) return;
+          final json = jsonDecode(raw) as Map<String, dynamic>;
+          bps = videoDownloadRateBytesPerSec(json);
+        } else {
+          bps = await widget.player.getDownloadRateBytesPerSec();
+        }
+        if (!mounted || !_alive || bps == null) return;
         final text = formatVideoDownloadRate(bps);
         if (text != _speedText) setState(() => _speedText = text);
       } catch (e) {
         // 属性暂不可用/换源竞态/读取超时：静默跳过这一拍
-        debugPrint('[MVP] 读取 demuxer-cache-state 失败：$e');
+        if (native != null) debugPrint('[MVP] 读取 demuxer-cache-state 失败：$e');
       }
     });
   }

@@ -3,6 +3,7 @@ import AVKit
 import Flutter
 import MediaPlayer
 import UIKit
+import better_player_ios
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -43,6 +44,7 @@ import UIKit
     MediaSessionBridge.shared.attach(channel)
     PipBridge.shared.attach(channel)
     AudioInterruptionBridge.shared.attach(channel)
+    PlayerStatsBridge.shared.attach(messenger: messenger)
 
     channel.setMethodCallHandler { call, result in
       if SharedPipBridge.shared.handle(call: call, result: result) {
@@ -136,15 +138,26 @@ final class MediaSessionBridge: NSObject {
   private var currentArtwork: MPMediaItemArtwork?
   /// 当前媒体源：换源时必须丢弃上一个视频的封面。
   private var currentSource = ""
+  /// 视频引擎自带锁屏更新时，会用空标题覆盖 Dart 写入的元数据。
+  /// 这里在每次写入后拦截插件的下一次覆盖，并恢复本页的完整信息。
+  private var restoreWorkItem: DispatchWorkItem?
+  private var lastInfo: [String: Any]?
+  private var lastCanNext = false
+  private var lastCanPrevious = false
 
   private override init() { super.init() }
 
   func attach(_ channel: FlutterMethodChannel) {
     self.channel = channel
     installRemoteCommandsIfNeeded()
+    // 不调用这个方法，锁屏/控制中心可能完全不展示远程命令。
+    UIApplication.shared.beginReceivingRemoteControlEvents()
   }
 
   func updateNowPlaying(_ args: [String: Any]?) {
+    // better_player 关闭自带通知时会 endReceivingRemoteControlEvents，
+    // 每次写入元数据都重新注册，确保锁屏命令保持可用。
+    UIApplication.shared.beginReceivingRemoteControlEvents()
     let title = args?["title"] as? String ?? ""
     let artist = args?["artist"] as? String ?? ""
     let source = args?["source"] as? String ?? ""
@@ -175,11 +188,28 @@ final class MediaSessionBridge: NSObject {
     // 本次没有有效封面时沿用当前源的封面；换源后 currentArtwork 已清空，
     // 因此不会把上一个视频的封面带给新视频。
     info[MPMediaItemPropertyArtwork] = currentArtwork
+    lastInfo = info
+    lastCanNext = canNext
+    lastCanPrevious = canPrevious
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
     let commandCenter = MPRemoteCommandCenter.shared()
     commandCenter.nextTrackCommand.isEnabled = canNext
     commandCenter.previousTrackCommand.isEnabled = canPrevious
+
+    // better_player 未配置通知时仍会在 setDataSource 中清空锁屏信息；
+    // 下一个主循环恢复一次，避免标题/封面刚写入就被清掉。
+    restoreWorkItem?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, let info = self.lastInfo else { return }
+      if (MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String)?.isEmpty != false {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+      }
+      MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = self.lastCanNext
+      MPRemoteCommandCenter.shared().previousTrackCommand.isEnabled = self.lastCanPrevious
+    }
+    restoreWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
   }
 
   private static func intValue(_ value: Any?) -> Int? {
@@ -206,8 +236,9 @@ final class MediaSessionBridge: NSObject {
     center.playCommand.isEnabled = true
     center.pauseCommand.isEnabled = true
     center.togglePlayPauseCommand.isEnabled = true
-    center.nextTrackCommand.isEnabled = false
-    center.previousTrackCommand.isEnabled = false
+    // 是否可切换由 Dart 按当前列表位置更新；不能默认关闭，否则锁屏不显示上下首。
+    center.nextTrackCommand.isEnabled = true
+    center.previousTrackCommand.isEnabled = true
     center.changePlaybackPositionCommand.isEnabled = true
 
     center.playCommand.addTarget { [weak self] _ in
@@ -257,6 +288,41 @@ final class MediaSessionBridge: NSObject {
         "position_ms": positionMs ?? lastPositionMs,
       ]
     )
+  }
+}
+
+// MARK: - 播放器下载统计
+
+/// 读取 better_player AVPlayer 的累计网络传输量，供 Dart 计算实时下载速率。
+///
+/// 只依赖 better_player 公开的 `BetterPlayerApi.players`，不修改 Pod 源码。
+final class PlayerStatsBridge: NSObject, FlutterPlugin {
+  static let shared = PlayerStatsBridge()
+  private var channel: FlutterMethodChannel?
+
+  private override init() { super.init() }
+
+  static func register(with registrar: FlutterPluginRegistrar) {}
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "slime_works/player_stats",
+      binaryMessenger: messenger
+    )
+    self.channel = channel
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "mediaDownloadStats",
+            let args = call.arguments as? [String: Any],
+            let textureId = (args["texture_id"] as? NSNumber)?.int64Value,
+            let player = BetterPlayerApi.players[textureId] else {
+        result(nil)
+        return
+      }
+      // accessLog 只对网络资源有值；本地文件返回 -1，Dart 侧保留上一次速率。
+      let events = player.player.currentItem?.accessLog()?.events ?? []
+      let bytes = events.map { $0.numberOfBytesTransferred }.max() ?? -1
+      result(["bytes": bytes])
+    }
   }
 }
 

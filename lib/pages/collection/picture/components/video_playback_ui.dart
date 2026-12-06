@@ -4,6 +4,31 @@ import 'package:material_ui/material_ui.dart';
 
 import 'video_playback_session.dart';
 
+/// 进度条当前值；新视频 duration 未就绪时也必须落在合法范围内。
+double videoSliderValueMs({
+  double? scrubMs,
+  required int positionMs,
+  required int durationMs,
+}) {
+  final max = durationMs > 0 ? durationMs.toDouble() : 1.0;
+  return (scrubMs ?? positionMs.toDouble()).clamp(0.0, max).toDouble();
+}
+
+/// 本地封面字段可能指向媒体文件本身，不能当图片读取。
+bool isNowPlayingArtworkSource(String? source) {
+  if (source == null || source.isEmpty) return false;
+  if (source.startsWith('http://') || source.startsWith('https://')) return true;
+  final rawPath = source.startsWith('file://')
+      ? (Uri.tryParse(source)?.path ?? source)
+      : source;
+  final dot = rawPath.lastIndexOf('.');
+  if (dot < 0) return false;
+  const imageExtensions = {
+    'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif',
+  };
+  return imageExtensions.contains(rawPath.substring(dot + 1).toLowerCase());
+}
+
 /// 播放器退后台策略。
 ///
 /// media_kit 的 `Video` 默认在 `paused/detached` 时主动 pause；iOS 已声明

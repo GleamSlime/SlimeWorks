@@ -28,6 +28,38 @@ void main() {
     });
   });
 
+  group('videoSliderValueMs', () {
+    test('旧拖动目标在换源后收敛到新 duration，避免 Slider 越界', () {
+      expect(
+        videoSliderValueMs(scrubMs: 60000, positionMs: 0, durationMs: 1000),
+        1000,
+      );
+      expect(
+        videoSliderValueMs(positionMs: 5000, durationMs: 0),
+        1,
+      );
+      expect(
+        videoSliderValueMs(scrubMs: 20000, positionMs: 10000, durationMs: 60000),
+        20000,
+      );
+    });
+  });
+
+  group('isNowPlayingArtworkSource', () {
+    test('远程封面与本地图片可读取', () {
+      expect(isNowPlayingArtworkSource('http://node/node/cover?path=/a.mp4'), isTrue);
+      expect(isNowPlayingArtworkSource('/tmp/folder.jpg'), isTrue);
+      expect(isNowPlayingArtworkSource('file:///tmp/folder.PNG'), isTrue);
+    });
+
+    test('本地媒体文件不能当封面整段读取', () {
+      expect(isNowPlayingArtworkSource('/tmp/video.mp4'), isFalse);
+      expect(isNowPlayingArtworkSource('/tmp/audio.flac'), isFalse);
+      expect(isNowPlayingArtworkSource(null), isFalse);
+      expect(isNowPlayingArtworkSource(''), isFalse);
+    });
+  });
+
   group('parsePipStartResult', () {
     test('兼容旧原生层的 Bool 返回', () {
       expect(parsePipStartResult(true).started, isTrue);
