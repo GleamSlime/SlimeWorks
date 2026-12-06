@@ -788,7 +788,8 @@ pub fn prepare_media_file(file_path: &str, range: Option<&str>) -> Result<MediaS
         Some(range_str) => resolve_range(range_str, total_length, true)
             .ok_or_else(|| "invalid range header".to_string())?,
         // 无 Range 时的分档：
-        // - 音视频：主动只回首个切片，促使播放器改用 Range 请求，避免整片进内存；
+        // - 音视频：返回完整文件。历史上这里只回首个切片并搭配 206，
+        //   严格播放器会认为响应异常；完整传输仍按块读写，不整片载入内存；
         // - 其它文件（字幕、文档、小图）：**整份给完**。历史上这里不分档，
         //   一律截到 2 MB，结果超过 2 MB 的非音视频文件被静默截断——
         //   客户端拿到的是一份残缺文件却仍然 206，属于静默数据损坏。
