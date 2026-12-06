@@ -894,7 +894,27 @@ jobs:
 
       - name: 写入 CI 构建信息
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # 同一 run_number 重跑时复用首次归档的 build_info（尤其 buildTime），
+          # 否则 context 哈希变化会触发 baseline 的不可变覆盖保护。
+          mkdir -p "$RUNNER_TEMP/ota-existing"
+          EXISTING_INFO="$RUNNER_TEMP/ota-existing/host-build-info-$OTA_VERSION_CODE.dart"
+          if python3 scripts/ota/baseline_store.py download-context \
+            --repo "$GITHUB_REPOSITORY" \
+            --version-code "$OTA_VERSION_CODE" \
+            --destination "$RUNNER_TEMP/ota-existing"; then
+            python3 - "$RUNNER_TEMP/ota-existing/host-context-$OTA_VERSION_CODE.json" "$GITHUB_SHA" <<'PY'
+          import json, pathlib, sys
+          context = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          if context.get('source_commit') != sys.argv[2]:
+              raise SystemExit('同一 OTA 构建号已绑定到其他 source_commit，拒绝复用')
+          PY
+            cp "$EXISTING_INFO" lib/core/build_info.dart
+            echo "♻️ 复用构建号 $OTA_VERSION_CODE 已归档的 build_info"
+          fi
+          if [ ! -f "$EXISTING_INFO" ]; then
           # 构建号直接取 detect-version 的输出：各 job 自己算日期/哈希会在跨零点时
           # 与 Release tag 对不上；buildCode 是更新比较用的纯数字（GitHub run_number）。
           # 直接整份重写 build_info.dart（BSD/GNU sed 的 -i 语法不通用）。
@@ -914,6 +934,7 @@ jobs:
           static const String buildTime = '${BUILD_TIME}';
           }
           EOF
+          fi
           grep "static const" lib/core/build_info.dart
 
       - name: 创建 OTA 编译变量与宿主上下文
