@@ -9,23 +9,15 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:get/get.dart' hide FormData, MultipartFile;
-import 'package:get_it/get_it.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/mock_mode.dart';
-import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
-import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
-import 'package:slime_rust/rust/api/novel_reader.dart' as rust_api;
 
 import 'node_models.dart';
-
-part 'node_http_handler.dart';
-part 'node_media_handler.dart';
 
 class NodeSettingsService extends GetxService {
   static const String _keyRemoteNodes = 'node_remote_nodes';
@@ -246,15 +238,6 @@ class NodeSettingsService extends GetxService {
     }.where((b) => b.isNotEmpty).toList(growable: false);
     return <String>[for (final base in bases) ..._candidateNodeCallUrls(base)];
   }
-
-  /// 已缩放图片的内存缓存（key = cacheKey，LRU 淘汰，总字节上限 80MB）。
-  final Map<String, Uint8List> _resizedBytesCache = {};
-
-  /// 当前缓存总字节数，用于 LRU 淘汰判断。
-  int _resizedBytesCacheSize = 0;
-
-  /// 缓存总字节上限：80MB，防止大量远程封面导致内存飙升。
-  static const int _kBytesCacheMaxBytes = 80 * 1024 * 1024;
 
   Future<void> init() async {
     if (_isInitialized) {
@@ -2728,7 +2711,12 @@ class NodeSettingsService extends GetxService {
     }
 
     final bytes = await File(imagePath).readAsBytes();
-    final ext = _extractImageExt(imagePath);
+    final lower = imagePath.toLowerCase();
+    final ext = lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+        ? 'jpg'
+        : lower.endsWith('.webp')
+            ? 'webp'
+            : 'png';
     final encoded = base64Encode(bytes);
 
     await _callNode(
