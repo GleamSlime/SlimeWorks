@@ -16,6 +16,8 @@ import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 
+import 'node_actions.dart';
+import 'node_json.dart';
 import 'node_models.dart';
 import 'node_protocol.dart';
 import 'node_transport.dart';
@@ -1605,14 +1607,7 @@ class NodeSettingsService extends GetxService {
       params: const <String, dynamic>{},
     );
 
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return NodeJson.mapList(response['data']);
   }
 
   Future<List<Map<String, dynamic>>> fetchNodeMediaFolders(
@@ -1620,18 +1615,11 @@ class NodeSettingsService extends GetxService {
   ) async {
     final response = await _callNode(
       node: node,
-      action: 'list_media_folders',
+      action: NodeActions.listMediaFolders,
       params: const <String, dynamic>{},
     );
 
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return NodeJson.mapList(response['data']);
   }
 
   Future<List<Map<String, dynamic>>> fetchNodeSmartFolders(
@@ -1639,18 +1627,11 @@ class NodeSettingsService extends GetxService {
   ) async {
     final response = await _callNode(
       node: node,
-      action: 'list_smart_folders',
+      action: NodeActions.listSmartFolders,
       params: const <String, dynamic>{},
     );
 
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return NodeJson.mapList(response['data']);
   }
 
   Future<List<Map<String, dynamic>>> fetchNodeMediaCollectionItems({
@@ -1667,33 +1648,26 @@ class NodeSettingsService extends GetxService {
     if (onReceiveProgress != null) {
       // 需要报告进度时直接走 _performNodeCall，绕过去重缓存
       final payload = <String, dynamic>{
-        'action': 'get_media_collection_items',
+        'action': NodeActions.getMediaCollectionItems,
         'params': _sanitizeJsonMap(<String, dynamic>{
           'collection_id': collectionId,
         }),
       };
       response = await _performNodeCall(
         node: node,
-        action: 'get_media_collection_items',
+        action: NodeActions.getMediaCollectionItems,
         requestPayload: payload,
         onReceiveProgress: onReceiveProgress,
       );
     } else {
       response = await _callNode(
         node: node,
-        action: 'get_media_collection_items',
+        action: NodeActions.getMediaCollectionItems,
         params: <String, dynamic>{'collection_id': collectionId},
       );
     }
 
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return NodeJson.mapList(response['data']);
   }
 
   /// 批量查询节点侧媒体文件是否仍然存在。
@@ -1712,7 +1686,7 @@ class NodeSettingsService extends GetxService {
     }
     final response = await _callNode(
       node: node,
-      action: 'check_media_paths_exist',
+      action: NodeActions.checkMediaPathsExist,
       params: <String, dynamic>{'paths': paths},
     );
     final data = response['data'];
@@ -1733,18 +1707,11 @@ class NodeSettingsService extends GetxService {
 
     final response = await _callNode(
       node: node,
-      action: 'scan_media_folders',
+      action: NodeActions.scanMediaFolders,
       params: <String, dynamic>{'folder_path': folderPath},
     );
 
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return NodeJson.mapList(response['data']);
   }
 
   /// 让节点重新扫描**已被导入过**的媒体目录，返回与导入同形状的集合 JSON。
@@ -1773,7 +1740,7 @@ class NodeSettingsService extends GetxService {
 
     final response = await _callNode(
       node: node,
-      action: 'rescan_media_folder',
+      action: NodeActions.rescanMediaFolder,
       params: <String, dynamic>{
         'folder_path': folderPath,
         'generate_thumbnails': generateThumbnails,
@@ -1797,12 +1764,10 @@ class NodeSettingsService extends GetxService {
     if (node == null) throw StateError('节点不存在: $nodeId');
     final response = await _callNode(
       node: node,
-      action: 'list_directories',
+      action: NodeActions.listDirectories,
       params: <String, dynamic>{'path': path},
     );
-    final data = response['data'];
-    if (data is! List) return <String>[];
-    return data.whereType<String>().toList();
+    return NodeJson.stringList(response['data']);
   }
 
   /// 在节点 [path] 创建物理目录，成功返回 true。
@@ -1814,7 +1779,7 @@ class NodeSettingsService extends GetxService {
     if (node == null) throw StateError('节点不存在: $nodeId');
     final response = await _callNode(
       node: node,
-      action: 'create_directory',
+      action: NodeActions.createDirectory,
       params: <String, dynamic>{'path': path},
     );
     return response['data'] == true;
@@ -1830,7 +1795,7 @@ class NodeSettingsService extends GetxService {
     if (node == null) throw StateError('节点不存在: $nodeId');
     final response = await _callNode(
       node: node,
-      action: 'rename_directory',
+      action: NodeActions.renameDirectory,
       params: <String, dynamic>{'old_path': oldPath, 'new_path': newPath},
     );
     return response['data'] == true;
@@ -1852,7 +1817,7 @@ class NodeSettingsService extends GetxService {
 
     final response = await _callNode(
       node: node,
-      action: 'import_media_folder',
+      action: NodeActions.importMediaFolder,
       params: <String, dynamic>{
         'folder_path': folderPath,
         'generate_thumbnails': generateThumbnails,
@@ -1922,7 +1887,7 @@ class NodeSettingsService extends GetxService {
     if (data is! Map) return null;
     final arr = data['data'];
     if (arr is! List || arr.isEmpty) return null;
-    return arr.map((e) => (e as num).toDouble()).toList(growable: false);
+    return NodeJson.doubleList(arr);
   }
 
   /// 让节点重新检查指定范围内的集合封面，缺失的由节点后台补生成。
@@ -2305,9 +2270,7 @@ class NodeSettingsService extends GetxService {
       params: <String, dynamic>{'collection_id': rawCollectionId},
     );
     final data = response['data'];
-    if (data is Map) {
-      return (data['deleted'] as num?)?.toInt() ?? 0;
-    }
+    if (data is Map) return NodeJson.intValue(data['deleted']);
     return 0;
   }
 
@@ -2403,14 +2366,7 @@ class NodeSettingsService extends GetxService {
       action: 'search_in_novel',
       params: <String, dynamic>{'file_path': filePath, 'keyword': keyword},
     );
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return NodeJson.mapList(response['data']);
   }
 
   Future<void> deleteNodeNovel({
