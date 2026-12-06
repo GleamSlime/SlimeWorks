@@ -224,13 +224,15 @@ class AvPlaybackSession implements VideoPlaybackSession {
   AvPlaybackSession({required this.source}) {
     // better_player_ios 是 better_player 的 federated 实现包；应用没有依赖
     // better_player 主包时不会自动注册，必须显式指定平台实例。
+    // 注意：_platform 必须在注册之后赋值，不能用字段初始化器提前取旧实例。
     if (BetterPlayerPlatform.instance is! BetterPlayerIOS) {
       BetterPlayerIOS.registerWith();
     }
+    _platform = BetterPlayerPlatform.instance;
   }
 
   final String source;
-  final BetterPlayerPlatform _platform = BetterPlayerPlatform.instance;
+  late final BetterPlayerPlatform _platform;
   final StreamController<Duration> _position = StreamController.broadcast();
   final StreamController<Duration> _duration = StreamController.broadcast();
   final StreamController<double> _volume = StreamController.broadcast();
