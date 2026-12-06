@@ -137,9 +137,12 @@ fn is_authorized(
     {
         return true;
     }
-    // 只有图片/视频这类由 <img>/播放器直接发起的 GET 才允许 query 鉴权：
+    // 只有图片/视频这类由 <img>/播放器直接发起的 GET/HEAD 才允许 query 鉴权：
     // 写 API 必须带 X-SW-Auth 请求头，避免授权摘要被写进 URL 日志后被用来改数据。
-    let query_auth_allowed = method.eq_ignore_ascii_case("GET")
+    // HEAD 是 AVPlayer/AVFoundation 探测 HTTP 媒体的常规动作（只取头部不取正文），
+    // 与 GET 同为只读语义，必须走同一套鉴权口径，否则 iOS 会判定媒体不可用。
+    let query_auth_allowed = (method.eq_ignore_ascii_case("GET")
+        || method.eq_ignore_ascii_case("HEAD"))
         && matches!(route, "/node/media" | "/node/novel_cover" | "/manga/img");
     let provided = header_value.or_else(|| {
         if query_auth_allowed {
@@ -717,7 +720,10 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             }
         }
 
-        ("GET", "/node/media") => {
+        ("GET" | "HEAD", "/node/media") => {
+            // HEAD 只回响应头：iOS AVFoundation 播放 HTTP 媒体前会先探测
+            // Content-Length/Accept-Ranges，只支持 GET 时会被判成资源不可用。
+            let is_head = method == "HEAD";
             // 提取 query string（不依赖 hyper）
             let query = path.splitn(2, '?').nth(1).unwrap_or("").to_string();
             let file_path = query
@@ -751,7 +757,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                             response_bytes.len()
                         );
                         let _ = stream.write_all(header.as_bytes());
-                        let _ = stream.write_all(&response_bytes);
+                        if !is_head {
+                            let _ = stream.write_all(&response_bytes);
+                        }
                         trace_elapsed(
                             media_started,
                             &format!("节点出图 {} bytes={}", file_path, response_bytes.len()),
@@ -780,7 +788,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                             err_body.len()
                         );
                         let _ = stream.write_all(header.as_bytes());
-                        let _ = stream.write_all(err_body.as_bytes());
+                        if !is_head {
+                            let _ = stream.write_all(err_body.as_bytes());
+                        }
                         trace_elapsed(media_started, &format!("节点出图失败 {}", file_path));
                         return;
                     }
@@ -804,11 +814,23 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                     // 先把响应头发出去再读文件：旧实现整块读完 2MiB 才写任何字节，
                     // 磁盘慢时客户端迟迟收不到首字节。
                     if stream.write_all(header.as_bytes()).is_ok() {
-                        // 整个分片最多发送 60s：只靠 set_write_timeout(30s) 无法约束
-                        // 「每次只读几字节」的慢速客户端，连接会被长期占用。
-                        let deadline = std::time::Instant::now()
-                            + std::time::Duration::from_secs(60);
-                        match media.write_to(&mut stream, Some(deadline)) {
+                        // HEAD 只需要头部；不读文件正文，避免为一次探测做整块 IO。
+                        if is_head {
+                            return;
+                        }
+                        // Range 分片仍受 60s 总时限约束。无 Range 的完整 200
+                        // 可能是一整部电影，不能套用这个上限，否则播放到一半
+                        // 会被节点主动断开；每次 write_all 仍有 30s socket 写超时，
+                        // 慢速/停滞连接不会无限占用线程。
+                        let deadline = if range_header.is_some() {
+                            Some(
+                                std::time::Instant::now()
+                                    + std::time::Duration::from_secs(60),
+                            )
+                        } else {
+                            None
+                        };
+                        match media.write_to(&mut stream, deadline) {
                             Ok(sent) => trace_elapsed(
                                 media_started,
                                 &format!("节点流媒体 {} bytes={}", file_path, sent),
@@ -843,7 +865,9 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                         err_body.len()
                     );
                     let _ = stream.write_all(header.as_bytes());
-                    let _ = stream.write_all(err_body.as_bytes());
+                    if !is_head {
+                        let _ = stream.write_all(err_body.as_bytes());
+                    }
                     return;
                 }
             }
@@ -1973,6 +1997,60 @@ mod tests {
             "库外路径必须 403，实际: {}",
             &denied[..denied.len().min(60)]
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// HEAD /node/media 与 GET 同一路由与鉴权口径：只回头部、不回正文。
+    /// iOS AVFoundation 拉流前会先探测头部，缺了这条会直接报 NSURLErrorDomain -1。
+    #[test]
+    fn media_head_returns_headers_without_body() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        path_guard::allow_temp_dir_for_test();
+        let config = Arc::new(config_with_code("slime-node"));
+        let digest = config.auth_code_hash.clone().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let server_cfg = Arc::clone(&config);
+        let _server = std::thread::spawn(move || {
+            for incoming in listener.incoming() {
+                match incoming {
+                    Ok(stream) => handle_connection(stream, Arc::clone(&server_cfg)),
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!("sw_node_head_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("clip.mp4");
+        let payload = vec![0u8; 1024];
+        std::fs::write(&video, &payload).unwrap();
+
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        ser.append_pair("path", video.to_str().unwrap());
+        ser.append_pair("sw_auth", &digest);
+        let request = format!(
+            "HEAD /node/media?{} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            ser.finish()
+        );
+        let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
+        stream.write_all(request.as_bytes()).expect("write");
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).expect("read");
+        let text = String::from_utf8_lossy(&response).into_owned();
+
+        assert!(
+            text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.1 206"),
+            "HEAD 必须成功，实际: {}",
+            &text[..text.len().min(60)]
+        );
+        assert!(text.contains("Accept-Ranges: bytes"), "实际: {text}");
+        // 头部与正文以空行分隔；HEAD 不允许携带正文。
+        let body = text.split("\r\n\r\n").nth(1).unwrap_or("");
+        assert!(body.is_empty(), "HEAD 不应有正文，实际 {} 字节", body.len());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

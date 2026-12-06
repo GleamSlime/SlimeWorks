@@ -25,14 +25,41 @@ double avVolumeFromMediaKit(double value) => (value / 100).clamp(0.0, 1.0);
 
 double mediaKitVolumeFromAv(double value) => value.clamp(0.0, 1.0) * 100;
 
+/// 从播放源推断容器扩展名（不带点，如 `mp4`）。
+///
+/// 远程节点 URL 形如 `/node/media?path=/x/y.mp4`，URL 路径本身没有扩展名；
+/// 而 AVFoundation 靠 URL 扩展名判断容器格式，拿不到就会直接加载失败
+/// （表现是 `NSURLErrorDomain Code=-1 unknown error`）。这里从 `path`
+/// 查询参数或本地路径里取真实文件名的扩展名，交给 videoExtension。
+String? avVideoExtensionForSource(String source) {
+  final uri = Uri.tryParse(source);
+  if (uri == null) return null;
+  final rawPath = uri.queryParameters['path'] ?? uri.path;
+  final name = rawPath.split(RegExp(r'[/\\]')).last;
+  final dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot == name.length - 1) return null;
+  final extension = name.substring(dot + 1).toLowerCase();
+  // 只接受短的字母数字扩展名，避免把带点的章节名、参数误当格式提示。
+  return RegExp(r'^[a-z0-9]{1,5}$').hasMatch(extension) ? extension : null;
+}
+
 DataSource avDataSourceForSource(String source) {
+  final videoExtension = avVideoExtensionForSource(source);
   if (source.startsWith('http://') || source.startsWith('https://')) {
-    return DataSource(sourceType: DataSourceType.network, uri: source);
+    return DataSource(
+      sourceType: DataSourceType.network,
+      uri: source,
+      videoExtension: videoExtension,
+    );
   }
   final uri = source.startsWith('file://')
       ? source
       : Uri.file(source).toString();
-  return DataSource(sourceType: DataSourceType.file, uri: uri);
+  return DataSource(
+    sourceType: DataSourceType.file,
+    uri: uri,
+    videoExtension: videoExtension,
+  );
 }
 
 /// 控制条所需的最小播放状态。
@@ -178,7 +205,9 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
 
   @override
   Future<void> open() {
-    final uri = source.startsWith('http') ? source : Uri.file(source).toString();
+    final uri = source.startsWith('http')
+        ? source
+        : Uri.file(source).toString();
     return player.open(Media(uri));
   }
 
@@ -202,8 +231,7 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
   Future<void> dispose() => player.dispose();
 
   @override
-  Future<void> waitUntilReady() =>
-      videoController.waitUntilFirstFrameRendered;
+  Future<void> waitUntilReady() => videoController.waitUntilFirstFrameRendered;
 
   @override
   Future<bool> isPipSupported() async => false;
@@ -281,13 +309,15 @@ class AvPlaybackSession implements VideoPlaybackSession {
   Future<void> create() async {
     _textureId = await _platform.create();
     if (_disposed) return;
-    _eventSub = _platform.videoEventsFor(_textureId).listen(
-      _onEvent,
-      onError: (Object error) {
-        _errors.add(error.toString());
-        if (!_ready.isCompleted) _ready.completeError(error);
-      },
-    );
+    _eventSub = _platform
+        .videoEventsFor(_textureId)
+        .listen(
+          _onEvent,
+          onError: (Object error) {
+            _errors.add(error.toString());
+            if (!_ready.isCompleted) _ready.completeError(error);
+          },
+        );
     await _platform.setDataSource(_textureId, avDataSourceForSource(source));
   }
 
@@ -460,5 +490,4 @@ class _AvState implements VideoPlaybackState {
 }
 
 /// 当前平台是否应启用 better_player AVPlayer 引擎。
-bool get useAvVideoEngine =>
-    !kIsWeb && Platform.isIOS;
+bool get useAvVideoEngine => !kIsWeb && Platform.isIOS;

@@ -3384,6 +3384,7 @@ dependencies = [
  "sysinfo",
  "tar",
  "tokio",
+ "tokio-util",
  "url",
  "whisper_module",
  "winapi",

@@ -55,8 +55,17 @@ pub async fn route_request(
             Ok(log_hyper_response(response))
         }
 
-        // 媒体文件服务
+        // 媒体文件服务。HEAD 与 GET 同路由：AVFoundation 会在正式拉流前先探测
+        // 头部（Content-Length/Accept-Ranges），只回 404/405 会让播放器直接报
+        // NSURLErrorDomain Code=-1。
         (Method::GET, "/node/media") => super::media_handler::handle_media_request(req).await,
+        (Method::HEAD, "/node/media") => {
+            let response = super::media_handler::handle_media_request(req).await?;
+            // HEAD 语义：保留状态码与全部响应头（含 Content-Length/Content-Range），
+            // 只丢弃正文。
+            let (parts, _) = response.into_parts();
+            Ok(Response::from_parts(parts, Body::empty()))
+        }
 
         // 小说封面按需流（生产路径在 mod.rs 原生 TCP 分支，这里保持双路由一致）
         (Method::GET, "/node/novel_cover") => handle_novel_cover_request(req).await,
