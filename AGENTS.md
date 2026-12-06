@@ -83,25 +83,33 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 ## 校验与提交（硬性门槛）
 
-顺序是**先提交推送、后门禁**：改完先提交推送，再跑校验脚本，有问题就修、再提交推送、再跑门禁，直到全绿后再推送。
+最终验收以 **GitHub Actions** 为准，不再把本地 `scripts/precommit_gate.sh`、全量 golden 基线比对或本地 `fastforge` 打包作为放行条件。本地 analyze、定向测试和脚本只用于快速反馈与排查，不能替代 Actions 结论；涉及上面列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`。
+
+顺序是**先提交推送，再追踪 Actions**：
 
 ```bash
-git commit -m "..."             # 1. 先提交本次改动
-bash scripts/precommit_gate.sh  # 2. 提交后立即跑完整校验
-git push                        # 3. 三道门全绿后再推送
+git add <显式文件路径>
+git commit -m "..."
+git log -1 --oneline              # 回读提交 sha
+git push origin main
+git fetch origin main
+git log origin/main..HEAD --oneline  # 必须为空
+
+# 找到本次 sha 对应的 Release run，再持续跟踪
+gh run list --branch main --limit 10
+gh run view <run-id>
+gh run watch <run-id> --exit-status
 ```
 
-脚本把三道门固定在同一套环境里（SDK 读 `.dart_tool/version`、补镜像变量、`--no-pub`、打包前清旧产物），只输出结论摘要，完整日志落在 `$TMPDIR/slime_works_gate/<时间戳>/`。工作区在 `HEAD` 干净状态下运行时，测试门自动拿 `HEAD^` 当基线，失败集合只要求本次提交不新增失败。
+判定口径：
 
-脚本内部的三道门：
-
-1. **`flutter analyze` 干净** —— 不许有 error，warning/info 也尽量清零。
-2. **全量 `flutter test`** —— 必须是全量，不是只跑改动相关的文件。golden 基线失败属既有环境问题，判定标准是**对比基线失败集合**：用 `git worktree` 起基线 commit，两边用同一 SDK 跑全量，head 侧不得新增任何失败。
-3. **打包能过** —— `fastforge`，命令与本机姿势见 [docs/dev-environment.md](docs/dev-environment.md)。
-
-`--skip-package` / `--skip-test` 只用于临时排查，**收尾必须补跑完整的一遍**；脚本退出码非 0 即视为不通过。
-
-门禁失败时：修问题 → 提交（新 commit，不用 amend/force push）→ 重跑 `precommit_gate.sh`，循环到达标为止。三道门全绿即结束，无需再询问。
+- 必须查看**最新 `main` 提交对应 run** 的 `test`、`test-rust` 和各 `build-*` / `build-headless-*` 结果；需要发布时继续跟踪 `release`、`publish-pgyer` 等后续 job。
+- 旧 run 被 `cancelled` 时，先 `git fetch` 并用 `gh run list` 检查是否已有更新提交。若有，说明可能是被新提交的并发策略取消，**不要重跑旧 run，也不要把它算成失败**，改为跟踪最新 `main` 的 run。
+- 没有更新提交但 run 被取消时，可重跑该 run 或重新触发 workflow；最终仍以最新 run 的结论为准。
+- 只有最新 `main` 对应 run 的实际 `failure` 才是门禁失败。用 `gh run view --job <job-id> --log` 或 `gh run view <run-id> --log-failed` 定位，不要只看 Release 的汇总状态。
+- 失败后：修问题 → 新 commit（不 amend/force push）→ 推送 → 跟踪新的 Actions run，直到相关检查通过。
+- 纯文档等被 `paths-ignore` 跳过的改动不要求必须产生 Release run；需要验证 CI/发布流程时用 `gh workflow run release.yml --ref main` 手动触发。
+- 改动依赖后，提交前用 `.github/workflows/release.yml` 中 `FLUTTER_VERSION` 对应的 SDK，并以 `PUB_HOSTED_URL=https://pub.dev flutter pub get --enforce-lockfile` 校验；`pubspec.lock` 的 hosted URL 保持 `pub.dev`，避免镜像源导致 CI 判定依赖整体变化。
 
 **分支规则**：后续功能/修复直接在默认分支 `main` 上开发、提交和推送，不再创建功能分支。
 
@@ -112,10 +120,10 @@ git push                        # 3. 三道门全绿后再推送
 ```bash
 git add <显式文件路径>            # 不用 git add -A / .
 git commit -m "..."
-git log -1 --oneline              # 4. 回读：HEAD 必须是本次新提交
-git status --porcelain -uno       # 5. 回读：已跟踪改动应为空
-git push
-git log origin/main..HEAD --oneline  # 6. 回读：应为空，否则就是没推上去
+git log -1 --oneline              # 回读：HEAD 必须是本次新提交
+git status --porcelain -uno       # 回读：确认没有误带文件；用户已有改动不要求清空
+git push origin main
+git ls-remote origin refs/heads/main  # 回读：远端 SHA 必须等于本次 HEAD
 ```
 
 判定口径：
@@ -123,14 +131,14 @@ git log origin/main..HEAD --oneline  # 6. 回读：应为空，否则就是没�
 - `git commit` 退出码非 0（钩子拦截、`nothing to commit`、身份/索引锁问题）→ **未提交**，修完重新 `git commit`（新 commit，不 amend），不得对外称已提交。
 - pre-commit / commit-msg 钩子失败时提交根本没发生，必须先看 `git log -1` 确认。
 - 只 `git add` 不 commit、或 commit 后没回读，一律按"未提交"处理。
-- 推送成功以 `origin/main..HEAD` 为空为准，而不是以 `git push` 无报错为准（远端拒绝、非快进、网络中断都可能静默失败）。
+- 推送成功以 `git ls-remote origin refs/heads/main` 回读到的远端 SHA 等于本次 HEAD 为准，而不是以 `git push` 无报错或本地 `origin/main` 引用为准（远端拒绝、非快进、网络中断、remote-tracking 未刷新都可能造成误判）。
 - 一次汇报多个提交时逐条列 sha，不要笼统说"以上改动已提交"。
 
 ---
 
 ## 开工前必读
 
-- 跑 flutter/cargo/打包命令前，先读 [docs/dev-environment.md](docs/dev-environment.md)：SDK 选择（现读 `.dart_tool/version`）、镜像 env、Xcode/签名、打包门。
+- 跑 flutter/cargo/打包命令前，先读 [docs/dev-environment.md](docs/dev-environment.md)：SDK 选择、镜像 env、Xcode/签名与本地打包方法。最终打包结果以 GitHub Actions 为准。
 - 定位模块代码前，先读 [docs/README.md](docs/README.md)：导航索引，减少盲目搜索。
 
 ## AI 开发工具
