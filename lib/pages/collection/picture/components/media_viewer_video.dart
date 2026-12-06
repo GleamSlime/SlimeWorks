@@ -503,7 +503,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     return null;
   }
 
-  Future<void> _initPlayer() async {
+  Future<void> _initPlayer({bool forceMediaKit = false}) async {
     final source = widget.source;
     if (source == null || source.isEmpty) return;
     debugPrint('[MVP] _VideoPreview._initPlayer source=$source');
@@ -525,7 +525,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _loadWatchdog?.cancel();
 
     final VideoPlaybackSession session;
-    if (useAvVideoEngine) {
+    if (useAvVideoEngine && !forceMediaKit && !_avFallbackUsed) {
       session = AvPlaybackSession(source: source);
     } else {
       // 视频预览按需初始化 media_kit，避免应用启动就加载 libmpv。
@@ -573,8 +573,13 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         await openingPlayer.play();
       }).catchError((Object error) {
         if (!mounted || !identical(_player, openingPlayer)) return;
-        debugPrint('[MVP] 视频打开失败：$error');
-        setState(() => _playbackError = '视频打开失败：$error');
+        final detail = avPlaybackErrorText(error);
+        debugPrint('[MVP] 视频打开失败：$detail');
+        if (_shouldFallback(openingPlayer)) {
+          unawaited(_fallbackToMediaKitAfterAvFailure(openingPlayer, detail));
+        } else {
+          setState(() => _playbackError = '视频打开失败：$detail');
+        }
       }),
     );
     _playingSub = _player!.stream.playing.listen((playing) {
@@ -614,20 +619,28 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     });
     _errorSub = _player!.stream.error.listen((error) {
       if (!mounted || error.trim().isEmpty) return;
-      debugPrint('[MVP] 播放错误：$error');
+      final detail = avPlaybackErrorText(error);
+      debugPrint('[MVP] 播放错误：$detail');
       // 已出画且仍在播放时，ffmpeg 的单次重连/解码报错不一定是致命错误；
       // 直接盖住画面会把可自行恢复的抖动误判成失败。
       if (_playerReady && _isPlaying) return;
-      setState(() => _playbackError = error);
+      final current = _player;
+      if (current != null && _shouldFallback(current)) {
+        unawaited(_fallbackToMediaKitAfterAvFailure(current, detail));
+        return;
+      }
+      setState(() => _playbackError = detail);
     });
     _loadWatchdog = Timer(_firstFrameTimeout, () {
       if (!mounted || _playerReady || _isPlaying) return;
       final current = _player;
-      if (current != null &&
-          current.engine == VideoEngineKind.avPlayer) {
-        setState(() {
-          _playbackError ??= 'AVPlayer 首帧超时，请检查视频编码或节点连接';
-        });
+      if (current != null && _shouldFallback(current)) {
+        // 某些 AVPlayer 不支持的容器既不报错也不发 initialized；不能让用户
+        // 只看到无限加载。超时后交给 mpv，至少保证能播。
+        unawaited(_fallbackToMediaKitAfterAvFailure(
+          current,
+          'AVPlayer 首帧超时',
+        ));
         return;
       }
       setState(() {
@@ -671,6 +684,41 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     });
     _updateNowPlaying();
   }
+
+  bool _shouldFallback(VideoPlaybackSession session) {
+    return shouldFallbackFromAvPlayback(
+      engine: session.engine,
+      alreadyUsed: _avFallbackUsed,
+      hasFirstFrame: _playerReady,
+      isPlaying: _isPlaying,
+    );
+  }
+
+  /// AVPlayer 不支持某些容器/编码，或远程资源无法加载时，不能让整个视频
+  /// 变成不可用。销毁失败会话后用 media_kit 重新初始化；每个视频只回退一次。
+  Future<void> _fallbackToMediaKitAfterAvFailure(
+    VideoPlaybackSession failed,
+    Object error,
+  ) async {
+    if (!mounted || !identical(_player, failed)) return;
+    if (!_shouldFallback(failed)) return;
+    debugPrint('[MVP] AVPlayer 播放失败，自动回退 mpv：$error');
+    _avFallbackUsed = true;
+    _player = null;
+    _videoController = null;
+    _playingSub?.cancel();
+    _bufferingSub?.cancel();
+    _errorSub?.cancel();
+    _audioReadySub?.cancel();
+    _resumeSub?.cancel();
+    _loadWatchdog?.cancel();
+    await failed.dispose();
+    if (!mounted) return;
+    await _initPlayer(forceMediaKit: true);
+  }
+
+  /// 当前 State 是否已从 AVPlayer 回退到 mpv（翻页换源时重置）。
+  bool _avFallbackUsed = false;
 
   final GlobalKey _viewerRenderKey = GlobalKey();
 
@@ -887,6 +935,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     if (oldWidget.coverSource != widget.coverSource ||
         oldWidget.source != widget.source) {
       _coverUnavailable = false;
+      if (oldWidget.source != widget.source) {
+        // 翻到下一个视频后重新获得一次 AVPlayer 优先和自动回退机会。
+        _avFallbackUsed = false;
+      }
     }
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
@@ -990,6 +1042,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     unawaited(_disposePlayer(oldPlayer));
     _player = null;
     _videoController = null;
+    // 用户主动重试时重新尝试 AVPlayer；自动回退仍只发生一次。
+    _avFallbackUsed = false;
     _initPlayer();
     if (mounted) setState(() {});
   }

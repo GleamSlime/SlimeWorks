@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
 
 void main() {
@@ -48,6 +49,52 @@ void main() {
       final outcome = parsePipStartResult(null);
       expect(outcome.started, isFalse);
       expect(outcome.message, isNotNull);
+    });
+  });
+
+  group('shouldFallbackFromAvPlayback', () {
+    test('仅尚未出画/播放的 AVPlayer 允许自动回退一次', () {
+      expect(
+        shouldFallbackFromAvPlayback(
+          engine: VideoEngineKind.avPlayer,
+          alreadyUsed: false,
+          hasFirstFrame: false,
+          isPlaying: false,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldFallbackFromAvPlayback(
+          engine: VideoEngineKind.avPlayer,
+          alreadyUsed: true,
+          hasFirstFrame: false,
+          isPlaying: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('media_kit 不回退，已正常出画/播放的抖动也不重建播放器', () {
+      expect(
+        shouldFallbackFromAvPlayback(
+          engine: VideoEngineKind.mediaKit,
+          alreadyUsed: false,
+          hasFirstFrame: false,
+          isPlaying: false,
+        ),
+        isFalse,
+      );
+      for (final values in [(true, false), (false, true), (true, true)]) {
+        expect(
+          shouldFallbackFromAvPlayback(
+            engine: VideoEngineKind.avPlayer,
+            alreadyUsed: false,
+            hasFirstFrame: values.$1,
+            isPlaying: values.$2,
+          ),
+          isFalse,
+        );
+      }
     });
   });
 

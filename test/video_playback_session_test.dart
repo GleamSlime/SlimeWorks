@@ -1,5 +1,5 @@
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 
@@ -64,6 +64,29 @@ void main() {
       expect(
         avVideoExtensionForSource('http://node/node/media?path=/a/第1.2集'),
         isNull,
+      );
+    });
+  });
+
+  group('avPlaybackErrorText', () {
+    test('保留底层错误详情并去掉媒体 URL 中的授权摘要', () {
+      final error = PlatformException(
+        code: 'VideoError',
+        message: 'Failed to load video: unknown error',
+        details:
+            'Error Domain=NSURLErrorDomain Code=-1 '
+            'NSURL=http://node/media?path=/a.mp4&sw_auth=secret-token',
+      );
+      final text = avPlaybackErrorText(error);
+      expect(text, contains('NSURLErrorDomain Code=-1'));
+      expect(text, contains('path=/a.mp4'));
+      expect(text, isNot(contains('secret-token')));
+    });
+
+    test('普通异常保留原始文本', () {
+      expect(
+        avPlaybackErrorText(StateError('bad source')),
+        contains('bad source'),
       );
     });
   });
