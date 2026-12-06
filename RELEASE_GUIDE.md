@@ -320,12 +320,14 @@ bash scripts/release.sh 1.0.1 26
 
 ### 9.2 每次 Release 自动构建宿主并尝试自动补丁
 
-常规 `Release` 推送到 `main` 时，`build-ios` 已直接使用
-`flutter_patcher build ios`，不再走独立的裸 `xcodebuild archive`。因此每个
-成功的 iOS Release 都会同时得到：
+常规 `Release` 推送到 `main` 时，先用已验证的 `xcodebuild archive/exportArchive`
+生成原有 IPA，再单独执行 `flutter_patcher build ios` 生成 OTA 宿主。常规 IPA
+是发布硬门槛；OTA 宿主或 baseline 失败会在 Actions 中明确标红并输出隔离构建
+日志，但不阻断 IPA 上传和其他平台发布。只有 OTA baseline 完整归档后，
+`ota-auto-plan` 才会启动。每个 OTA 成功的 iOS Release 会得到：
 
 1. 原有 `ios-ipa` artifact、蒲公英和 GitHub Release 使用的 IPA；
-2. 以本次 `github.run_number` 为 `CFBundleVersion`/OTA `versionCode` 的宿主；
+2. 以本次 `github.run_number` 为 `CFBundleVersion`/OTA `versionCode` 的 OTA 宿主；
 3. 私有 Draft Release 中该 N 的 release/compile baseline、context 和
    `build_info`（不进入公开 GitHub Release，也不作为额外 artifact 被
    `release` 的“下载全部产物”混入发布资产）。
