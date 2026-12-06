@@ -45,6 +45,9 @@ import UIKit
     AudioInterruptionBridge.shared.attach(channel)
 
     channel.setMethodCallHandler { call, result in
+      if SharedPipBridge.shared.handle(call: call, result: result) {
+        return
+      }
       switch call.method {
       case "setNowPlaying":
         let args = call.arguments as? [String: Any]
@@ -740,4 +743,165 @@ final class QuickActionsSceneDelegate: NSObject, FlutterSceneLifeCycleDelegate {
     completionHandler(true)
     return true
   }
+}
+import AVKit
+import Flutter
+import UIKit
+import better_player_ios
+
+/// 复用 better_player 当前 AVPlayer 的系统画中画桥。
+///
+/// 插件自带实现新建 layer 后只等待固定 0.2 秒，且 start 失败不回传原因；
+/// 这里等待 `isPictureInPicturePossible`，并把失败原因通过 FlutterResult
+/// 返回给 Dart。不会创建第二个播放器，因此不存在双路声音/进度不同步。
+final class SharedPipBridge: NSObject, AVPictureInPictureControllerDelegate {
+    static let shared = SharedPipBridge()
+
+    private var controller: AVPictureInPictureController?
+    private var playerLayer: AVPlayerLayer?
+    private var startCompletion: (([String: Any]) -> Void)?
+    private var timeoutWorkItem: DispatchWorkItem?
+    private var isStarting = false
+
+    func handle(call: FlutterMethodCall, result: @escaping FlutterResult) -> Bool {
+        switch call.method {
+        case "enterSharedPip":
+            let args = call.arguments as? [String: Any]
+            let textureId = (args?["texture_id"] as? NSNumber)?.int64Value
+            start(textureId: textureId, result: result)
+            return true
+        case "stopSharedPip":
+            controller?.stopPictureInPicture()
+            result(nil)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func start(textureId: Int64?, result: @escaping FlutterResult) {
+        DispatchQueue.main.async {
+            if self.isStarting {
+                result(["ok": false, "message": "画中画正在启动中"])
+                return
+            }
+            guard let textureId,
+                  let player = BetterPlayerApi.players[textureId]?.player else {
+                result(["ok": false, "message": "找不到当前 AVPlayer（textureId=\(textureId.map(String.init) ?? "nil")）"])
+                return
+            }
+            guard AVPictureInPictureController.isPictureInPictureSupported() else {
+                result(["ok": false, "message": "当前设备不支持系统画中画"])
+                return
+            }
+
+            self.tearDownLayerOnly()
+            // 优先使用正在显示的真实 AVPlayerLayer；对不可见/透明小 layer，
+            // iOS 可能一直把 possible 保持为 false。
+            let visibleLayer = (BetterPlayerApi.players[textureId]?.playerView as? BetterPlayerView)?.playerLayer
+            let layer: AVPlayerLayer
+            let ownsLayer: Bool
+            if let visibleLayer, visibleLayer.superlayer != nil {
+                layer = visibleLayer
+                ownsLayer = false
+            } else {
+                layer = AVPlayerLayer(player: player)
+                layer.videoGravity = .resizeAspect
+                // 挂到当前窗口的可见视图层级。PiP 不要求 layer 占满屏幕，但必须
+                // 属于 window；完全离屏的 layer 会导致 possible 一直为 false。
+                guard let window = self.keyWindow(), let rootView = window.rootViewController?.view else {
+                    result(["ok": false, "message": "找不到可见窗口，无法初始化画中画"])
+                    return
+                }
+                layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+                layer.opacity = 0.01
+                rootView.layer.addSublayer(layer)
+                ownsLayer = true
+            }
+            self.playerLayer = ownsLayer ? layer : nil
+
+            guard let pip = AVPictureInPictureController(playerLayer: layer) else {
+                if self.playerLayer === layer {
+                    layer.removeFromSuperlayer()
+                    self.playerLayer = nil
+                }
+                result(["ok": false, "message": "无法创建 AVPictureInPictureController"])
+                return
+            }
+            pip.delegate = self
+            if #available(iOS 14.2, *) {
+              pip.canStartPictureInPictureAutomaticallyFromInline = true
+            }
+            self.controller = pip
+            self.isStarting = true
+            self.startCompletion = result
+
+            let deadline = Date().addingTimeInterval(12)
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.isStarting else { return }
+                self.finishStarting(
+                    ok: false,
+                    message: "等待系统画中画就绪超时（possible=\(pip.isPictureInPicturePossible)）"
+                )
+            }
+            self.timeoutWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
+
+            self.pollPossible(pip: pip, deadline: deadline)
+        }
+    }
+
+    private func pollPossible(pip: AVPictureInPictureController, deadline: Date) {
+        guard isStarting, controller === pip else { return }
+        if pip.isPictureInPicturePossible {
+            pip.startPictureInPicture()
+            return
+        }
+        if Date() >= deadline { return } // 超时 workItem 负责回调
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.pollPossible(pip: pip, deadline: deadline)
+        }
+    }
+
+    private func finishStarting(ok: Bool, message: String?) {
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
+        isStarting = false
+        let completion = startCompletion
+        startCompletion = nil
+        completion?(["ok": ok, "message": message as Any])
+        if !ok {
+            controller?.delegate = nil
+            controller = nil
+            tearDownLayerOnly()
+        }
+    }
+
+    private func tearDownLayerOnly() {
+        playerLayer?.removeFromSuperlayer()
+        playerLayer = nil
+    }
+
+    private func keyWindow() -> UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+    }
+
+    // MARK: AVPictureInPictureControllerDelegate
+
+    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        finishStarting(ok: true, message: nil)
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                    failedToStartPictureInPictureWithError error: Error) {
+        finishStarting(ok: false, message: "系统拒绝启动画中画：\(error.localizedDescription)")
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        controller = nil
+        tearDownLayerOnly()
+    }
 }
