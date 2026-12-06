@@ -4,7 +4,6 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -18,6 +17,8 @@ import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 
 import 'node_models.dart';
+import 'node_protocol.dart';
+import 'node_transport.dart';
 
 class NodeSettingsService extends GetxService {
   static const String _keyRemoteNodes = 'node_remote_nodes';
@@ -30,7 +31,6 @@ class NodeSettingsService extends GetxService {
   /// 本机节点授权码：明文只进钥匙串，请求时以 sha256 摘要发给节点
   static const String _keyLocalAuthCode = 'node_local_auth_code';
   static const String _authCodeKeyPrefix = 'node_auth_code_';
-  static const int _defaultRemoteNodePort = 17888;
   static const SecureStore _secure = SecureStore();
 
   /// 远端节点授权码的钥匙串键：节点 id 由本端生成且不可变，适合做键。
@@ -63,8 +63,10 @@ class NodeSettingsService extends GetxService {
   final RxMap<String, String> nodeConnectivityError = <String, String>{}.obs;
   final RxList<WakeDevice> wakeDevices = <WakeDevice>[].obs;
   final RxMap<String, WakeStatus> wakeStatus = <String, WakeStatus>{}.obs;
-  final RxDouble appRxKbps = 0.0.obs;
-  final RxDouble appTxKbps = 0.0.obs;
+  final NodeTrafficMeter _trafficMeter = NodeTrafficMeter();
+
+  RxDouble get appRxKbps => _trafficMeter.rxKbps;
+  RxDouble get appTxKbps => _trafficMeter.txKbps;
   final RxInt nodeRequestCount = 0.obs;
   final RxInt libraryMutationTick = 0.obs;
   final RxBool localNodeEnabled = false.obs;
@@ -118,11 +120,7 @@ class NodeSettingsService extends GetxService {
   /// 节点回「并发已满」(503/429) 时的重试次数：连接是通的，只是服务端在背压。
   static const int _nodeBusyRetries = 2;
 
-  /// 授权码摘要的请求头名（需与 Rust `node_server::AUTH_HEADER` 一致）。
-  static const String _authHeaderName = 'X-SW-Auth';
-
-  /// 媒体流 URL 携带摘要的查询参数名（需与 Rust `node_server::AUTH_QUERY_PARAM` 一致）。
-  static const String _authQueryParamName = 'sw_auth';
+  static const String _authQueryParamName = NodeAuth.queryParamName;
 
   /// 本机节点授权码明文；空串表示不启用校验。
   final RxString localNodeAuthCode = ''.obs;
@@ -158,9 +156,7 @@ class NodeSettingsService extends GetxService {
   }
 
   /// 授权码明文 → sha256 十六进制摘要（与节点侧存储/比对的形态一致）。
-  static String authCodeDigest(String authCode) {
-    return sha256.convert(utf8.encode(authCode.trim())).toString();
-  }
+  static String authCodeDigest(String authCode) => NodeAuth.digest(authCode);
 
   /// 找出 [url] 归属的节点并取其授权码（内网地址优先，取最长匹配）。
   String? authCodeForUrl(String url) {
@@ -193,7 +189,7 @@ class NodeSettingsService extends GetxService {
     if (code.isEmpty) {
       return const <String, String>{};
     }
-    return <String, String>{_authHeaderName: authCodeDigest(code)};
+    return <String, String>{NodeAuth.headerName: authCodeDigest(code)};
   }
 
   /// 是否为节点返回的 401（授权码缺失/错误）。
@@ -202,10 +198,6 @@ class NodeSettingsService extends GetxService {
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
-  DateTime? _trafficWindowStartAt;
-  DateTime? _lastTrafficAt;
-  int _trafficWindowRxBytes = 0;
-  int _trafficWindowTxBytes = 0;
   final Map<String, Future<Map<String, dynamic>>> _inFlightNodeCalls =
       <String, Future<Map<String, dynamic>>>{};
 
@@ -2990,42 +2982,11 @@ class NodeSettingsService extends GetxService {
     return '$nodeId|$action|${jsonEncode(params)}';
   }
 
-  List<String> _candidateNodeCallUrls(String baseUrl) {
-    final normalized = _normalizeBaseUrl(baseUrl);
-    if (normalized.isEmpty) {
-      return const <String>[];
-    }
+  List<String> _candidateNodeCallUrls(String baseUrl) => NodeUrls.callCandidates(baseUrl);
 
-    final uri = Uri.tryParse(normalized);
-    if (uri == null) {
-      return <String>[_nodeCallUrl(normalized)];
-    }
+  bool _shouldTryFallbackUrl(Object error) => NodeRetryPolicy.canFallback(error);
 
-    final candidates = <String>{_nodeCallUrl(uri.toString())};
-    if (!uri.hasPort) {
-      candidates.add(
-        _nodeCallUrl(uri.replace(port: _defaultRemoteNodePort).toString()),
-      );
-    }
-    return candidates.toList(growable: false);
-  }
-
-  bool _shouldTryFallbackUrl(Object error) {
-    if (error is! DioException) {
-      return false;
-    }
-    // 只对「连接还没建立」的失败换地址重试。
-    // receiveTimeout / sendTimeout 表示请求可能已经被对端收下并执行，
-    // 写操作（导入、删除、排序）重放到另一个地址会造成重复提交。
-    return error.type == DioExceptionType.connectionError ||
-        error.type == DioExceptionType.connectionTimeout;
-  }
-
-  /// 节点在说「我忙」（并发打满时回 503，限流回 429）：连接是通的，节点也是活的。
-  bool _isNodeBusyError(DioException error) {
-    final status = error.response?.statusCode;
-    return status == 503 || status == 429;
-  }
+  bool _isNodeBusyError(DioException error) => NodeRetryPolicy.isBusy(error);
 
   /// 从 HTTP 失败的响应体里还原节点写给用户的 error 文案；不是这种形状返回 null。
   ///
@@ -3051,11 +3012,7 @@ class NodeSettingsService extends GetxService {
     return NodeBusinessException(status, message);
   }
 
-  String _baseUrlFromNodeCallUrl(String url) {
-    return url.endsWith('/node/call')
-        ? url.substring(0, url.length - '/node/call'.length)
-        : url;
-  }
+  String _baseUrlFromNodeCallUrl(String url) => NodeUrls.baseFromCall(url);
 
   /// 把「应答成功的那一路地址」回写到节点配置。
   ///
@@ -3092,7 +3049,7 @@ class NodeSettingsService extends GetxService {
   }
 
   /// 取 baseUrl 的 host（不含端口/scheme），解析失败返回空串。
-  String _hostOf(String baseUrl) => Uri.tryParse(baseUrl)?.host ?? '';
+  String _hostOf(String baseUrl) => NodeUrls.hostOf(baseUrl);
 
   Map<String, dynamic> _sanitizeJsonMap(Map<String, dynamic> source) {
     final output = <String, dynamic>{};
@@ -3132,117 +3089,17 @@ class NodeSettingsService extends GetxService {
   /// 误差说明：ASCII 平均 1.0 字节/码元、中文按 UTF-8 三字节估 2.4（含少量
   /// ASCII 混排折中）。整数按十进制位数、布尔按 4/5 字节、容器按每项 2 字节
   /// 开销（引号/冒号/逗号）计入。整份估算只与 payload 规模成正比，不做任何分配。
-  int _estimatePayloadBytes(dynamic payload) {
-    try {
-      return _estimateValueBytes(payload);
-    } catch (_) {
-      return 0;
-    }
-  }
+  int _estimatePayloadBytes(dynamic payload) => NodePayloadBytes.estimate(payload);
 
   /// 单测入口：直接量估算口径（生产方法是私有的）。
   @visibleForTesting
-  int estimatePayloadBytesForTest(dynamic payload) =>
-      _estimatePayloadBytes(payload);
-
-  int _estimateValueBytes(dynamic value) {
-    if (value == null) return 4; // null
-    if (value is String) return _estimateStringBytes(value) + 2; // + 两侧引号
-    if (value is bool) return value ? 4 : 5;
-    if (value is num) return value.toString().length;
-    if (value is BigInt) return value.toString().length;
-    if (value is DateTime) return 26; // ISO8601 定长（含微秒与 Z）
-    if (value is Uint8List) {
-      // 二进制会被 sanitize 成 base64 上送：3 字节 → 4 个 ASCII 字符。
-      // 只认 Uint8List：普通 List<int> 是 JSON 数字数组，按数字位数算才对
-      return (value.length + 2) ~/ 3 * 4 + 2;
-    }
-    if (value is Map) {
-      var total = 2; // {} 或 []
-      value.forEach((key, inner) {
-        total += _estimateStringBytes(key.toString()) + 2 + 1; // key + 引号 + 冒号
-        total += _estimateValueBytes(inner) + 1; // 值 + 逗号
-      });
-      return total;
-    }
-    if (value is Iterable) {
-      var total = 2;
-      for (final inner in value) {
-        total += _estimateValueBytes(inner) + 1;
-      }
-      return total;
-    }
-    // Duration / 自定义对象等：上游请求体里不存在，按 toString 估
-    return _estimateStringBytes(value.toString()) + 2;
-  }
-
-  /// 字符串字节估算：非 ASCII 码元按 UTF-8 三字节算（中文 CJK 正是 3 字节）。
-  int _estimateStringBytes(String text) {
-    var ascii = 0;
-    var wide = 0;
-    for (var i = 0; i < text.length; i++) {
-      if (text.codeUnitAt(i) < 0x80) {
-        ascii++;
-      } else {
-        wide++;
-      }
-    }
-    // 宽字符按 2.4 字节/码元折中：UTF-8 下 BMP 汉字是 3 字节，但混合标点/数字
-    // 平均下来落在 2.4 附近；用整数运算避免浮点（×12/5）
-    return ascii + wide * 12 ~/ 5;
-  }
+  int estimatePayloadBytesForTest(dynamic payload) => _estimatePayloadBytes(payload);
 
   void _recordAppTraffic({required int txBytes, required int rxBytes}) {
-    final now = DateTime.now();
-    _lastTrafficAt = now;
-    final windowStart = _trafficWindowStartAt;
-    if (windowStart == null) {
-      _trafficWindowStartAt = now;
-      _trafficWindowTxBytes = txBytes;
-      _trafficWindowRxBytes = rxBytes;
-      appTxKbps.value = txBytes / 1024.0;
-      appRxKbps.value = rxBytes / 1024.0;
-      return;
-    }
-
-    _trafficWindowTxBytes += txBytes;
-    _trafficWindowRxBytes += rxBytes;
-
-    final elapsedSeconds = now.difference(windowStart).inMilliseconds / 1000.0;
-    if (elapsedSeconds < 0.5) {
-      final safeElapsed = elapsedSeconds <= 0 ? 0.1 : elapsedSeconds;
-      appTxKbps.value = (_trafficWindowTxBytes / 1024.0) / safeElapsed;
-      appRxKbps.value = (_trafficWindowRxBytes / 1024.0) / safeElapsed;
-      return;
-    }
-
-    appTxKbps.value = (_trafficWindowTxBytes / 1024.0) / elapsedSeconds;
-    appRxKbps.value = (_trafficWindowRxBytes / 1024.0) / elapsedSeconds;
-
-    _trafficWindowStartAt = now;
-    _trafficWindowTxBytes = 0;
-    _trafficWindowRxBytes = 0;
+    _trafficMeter.record(txBytes: txBytes, rxBytes: rxBytes);
   }
 
-  void syncTrafficDisplayNow() {
-    final lastTrafficAt = _lastTrafficAt;
-    if (lastTrafficAt == null) {
-      appTxKbps.value = 0;
-      appRxKbps.value = 0;
-      return;
-    }
-
-    final idleSeconds =
-        DateTime.now().difference(lastTrafficAt).inMilliseconds / 1000.0;
-    if (idleSeconds >= 1.5) {
-      appTxKbps.value = 0;
-      appRxKbps.value = 0;
-      _lastTrafficAt = null;
-      _trafficWindowStartAt = DateTime.now();
-      _trafficWindowTxBytes = 0;
-      _trafficWindowRxBytes = 0;
-    }
-  }
+  void syncTrafficDisplayNow() => _trafficMeter.syncDisplay();
 
   void _emitLibraryMutation() {
     libraryMutationTick.value++;
@@ -3408,40 +3265,7 @@ class NodeSettingsService extends GetxService {
     }
   }
 
-  String _normalizeBaseUrl(String input) {
-    final trimmed = input.trim();
-    if (trimmed.isEmpty) {
-      return '';
-    }
-
-    String withScheme =
-        trimmed.startsWith('http://') || trimmed.startsWith('https://')
-        ? trimmed
-        : 'http://$trimmed';
-    if (withScheme.endsWith('/node/call')) {
-      withScheme = withScheme.substring(
-        0,
-        withScheme.length - '/node/call'.length,
-      );
-    }
-    if (withScheme.endsWith('/health')) {
-      withScheme = withScheme.substring(
-        0,
-        withScheme.length - '/health'.length,
-      );
-    }
-    if (withScheme.endsWith('/node')) {
-      withScheme = withScheme.substring(0, withScheme.length - '/node'.length);
-    }
-    return withScheme.endsWith('/')
-        ? withScheme.substring(0, withScheme.length - 1)
-        : withScheme;
-  }
-
-  String _nodeCallUrl(String baseUrl) {
-    final normalized = _normalizeBaseUrl(baseUrl);
-    return '$normalized/node/call';
-  }
+  String _normalizeBaseUrl(String input) => NodeUrls.normalize(input);
 
   String _createNodeId() {
     final now = DateTime.now().microsecondsSinceEpoch;
@@ -3570,7 +3394,7 @@ class _NodeAuthInterceptor extends Interceptor {
       (k) => k.toLowerCase() == 'x-sw-auth',
     );
     if (digest != null && !alreadySet) {
-      options.headers[NodeSettingsService._authHeaderName] = digest;
+      options.headers[NodeAuth.headerName] = digest;
     }
     handler.next(options);
   }
