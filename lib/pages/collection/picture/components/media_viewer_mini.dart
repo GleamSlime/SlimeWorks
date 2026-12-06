@@ -82,68 +82,21 @@ class _GlassControlIcon extends StatelessWidget {
   }
 }
 
-class _GlassPulseLoader extends StatefulWidget {
-  const _GlassPulseLoader();
-  @override
-  State<_GlassPulseLoader> createState() => _GlassPulseLoaderState();
-}
-
-/// 脉冲加载指示器画笔：通过 repaint 直接监听动画，
-/// 每帧只重绘合成层，不触发 element rebuild（避免查看器大树上每帧 markNeedsBuild）。
-class _GlassPulsePainter extends CustomPainter {
-  _GlassPulsePainter(this.animation, {required this.color}) : super(repaint: animation);
-
-  final Animation<double> animation;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = animation.value;
-    final scale = 0.8 + 0.4 * (0.5 + 0.5 * t);
-    final opacity = 0.4 + 0.4 * t;
-    final diameter = 56.0 * scale;
-    final center = size.center(Offset.zero);
-    final radius = diameter / 2;
-    // 半透明填充
-    final fill = Paint()..color = color.withValues(alpha: opacity * 0.15);
-    canvas.drawCircle(center, radius, fill);
-    // 边框
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = AppTheme.metrics.strokeRegular
-      ..color = color.withValues(alpha: opacity * 0.5);
-    canvas.drawCircle(center, radius, stroke);
-  }
-
-  @override
-  bool shouldRepaint(_GlassPulsePainter oldDelegate) => false;
-}
-
-class _GlassPulseLoaderState extends State<_GlassPulseLoader> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: AppMotion.pulse)..repeat();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
+/// 视频缓冲指示：统一的小尺寸旋转环，不使用缩放/透明度脉冲。
+class _VideoLoadingSpinner extends StatelessWidget {
+  const _VideoLoadingSpinner();
 
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    // RepaintBoundary 限定重绘范围；播放图标保持静态，不随动画重建
-    return RepaintBoundary(
-      child: SizedBox(
-        width: scaleW(68),
-        height: scaleW(68),
-        child: CustomPaint(
-          painter: _GlassPulsePainter(_ctrl, color: s.info.color),
-        ),
+    final size = AppTheme.metrics.iconSize32;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CircularProgressIndicator(
+        strokeWidth: AppTheme.metrics.strokeThin,
+        strokeCap: StrokeCap.round,
+        color: s.onMedia.withValues(alpha: 0.85),
       ),
     );
   }

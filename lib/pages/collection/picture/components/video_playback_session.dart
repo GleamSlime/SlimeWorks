@@ -21,6 +21,14 @@ VideoEngineKind videoEngineForPlatform(TargetPlatform platform) {
       : VideoEngineKind.mediaKit;
 }
 
+/// seek 后读到的进度是否已接近目标位置。
+///
+/// AVPlayer 轮询可能在 seek 完成前返回旧位置；只有接近目标的事件才能
+/// 结束位置保护，避免进度条先跳回旧位置再前进。
+bool isSeekPositionSettled({required int positionMs, required int targetMs}) {
+  return (positionMs - targetMs).abs() <= 1500;
+}
+
 double avVolumeFromMediaKit(double value) => (value / 100).clamp(0.0, 1.0);
 
 double mediaKitVolumeFromAv(double value) => value.clamp(0.0, 1.0) * 100;
@@ -180,6 +188,14 @@ abstract interface class VideoPlaybackSession {
   Future<void> exitPip();
 }
 
+/// 下载统计的可选能力；未实现的内核按不支持处理。
+extension VideoDownloadStats on VideoPlaybackSession {
+  Future<double?> getDownloadRateBytesPerSec() async {
+    final self = this;
+    return self is AvPlaybackSession ? self.sampleDownloadRateBytesPerSec() : null;
+  }
+}
+
 class MediaKitPlaybackState implements VideoPlaybackState {
   const MediaKitPlaybackState(this._state);
 
@@ -295,6 +311,9 @@ class AvPlaybackSession implements VideoPlaybackSession {
   static const MethodChannel _pipChannel = MethodChannel(
     'slime_works/media_session',
   );
+  static const MethodChannel _statsChannel = MethodChannel(
+    'slime_works/player_stats',
+  );
   StreamSubscription<VideoEvent>? _eventSub;
   Timer? _positionTimer;
   bool _disposed = false;
@@ -308,6 +327,13 @@ class AvPlaybackSession implements VideoPlaybackSession {
   final Completer<void> _ready = Completer<void>();
   final StreamController<bool> _pip = StreamController<bool>.broadcast();
   Completer<void>? _pipStartCompleter;
+
+  /// seek 尚未落到 AVPlayer 的真实进度前，界面保持目标位置。
+  Duration? _pendingSeek;
+  Timer? _seekGuardTimer;
+  int? _lastDownloadBytes;
+  double? _lastDownloadRate;
+  DateTime? _lastDownloadSampleAt;
 
   @override
   VideoEngineKind get engine => VideoEngineKind.avPlayer;
@@ -342,6 +368,23 @@ class AvPlaybackSession implements VideoPlaybackSession {
     await _platform.setDataSource(_textureId, avDataSourceForSource(source));
   }
 
+  void _emitPosition(Duration value) {
+    final pending = _pendingSeek;
+    if (pending != null) {
+      if (!isSeekPositionSettled(
+        positionMs: value.inMilliseconds,
+        targetMs: pending.inMilliseconds,
+      )) {
+        return;
+      }
+      _pendingSeek = null;
+      _seekGuardTimer?.cancel();
+      _seekGuardTimer = null;
+    }
+    _positionValue = value;
+    _position.add(value);
+  }
+
   void _onEvent(VideoEvent event) {
     if (_disposed) return;
     switch (event.eventType) {
@@ -359,8 +402,7 @@ class AvPlaybackSession implements VideoPlaybackSession {
           try {
             final value = await _platform.getPosition(_textureId);
             if (_disposed) return;
-            _positionValue = value;
-            _position.add(value);
+            _emitPosition(value);
           } catch (_) {
             // 位置轮询失败不影响播放，下一拍继续。
           }
@@ -376,10 +418,7 @@ class AvPlaybackSession implements VideoPlaybackSession {
         _setBuffering(false);
       case VideoEventType.seek:
         final value = event.position;
-        if (value != null) {
-          _positionValue = value;
-          _position.add(value);
-        }
+        if (value != null) _emitPosition(value);
       case VideoEventType.bufferingUpdate:
       case VideoEventType.changedSize:
         if (event.size != null) videoSize = event.size;
@@ -425,9 +464,45 @@ class AvPlaybackSession implements VideoPlaybackSession {
 
   @override
   Future<void> seek(Duration position) async {
-    await _platform.seekTo(_textureId, position);
+    _pendingSeek = position;
     _positionValue = position;
     _position.add(position);
+    _seekGuardTimer?.cancel();
+    // 远程关键帧 seek 可能较慢：最多保持目标位置 5 秒，之后接受真实进度。
+    _seekGuardTimer = Timer(const Duration(seconds: 5), () {
+      _pendingSeek = null;
+      _seekGuardTimer = null;
+    });
+    await _platform.seekTo(_textureId, position);
+  }
+
+  /// 读取累计传输量并换算成采样间隔内的速率。
+  Future<double?> sampleDownloadRateBytesPerSec() async {
+    final textureId = _textureId;
+    if (textureId == null) return null;
+    try {
+      final stats = await _statsChannel
+          .invokeMapMethod<String, Object?>('mediaDownloadStats', {'texture_id': textureId})
+          .timeout(const Duration(seconds: 1));
+      if (stats == null) return _lastDownloadRate;
+      final rawBytes = stats['bytes'];
+      final bytes = rawBytes is num ? rawBytes.toInt() : int.tryParse('$rawBytes');
+      if (bytes == null || bytes < 0) return _lastDownloadRate;
+      final now = DateTime.now();
+      final previousBytes = _lastDownloadBytes;
+      final previousAt = _lastDownloadSampleAt;
+      _lastDownloadBytes = bytes;
+      _lastDownloadSampleAt = now;
+      if (previousBytes != null && previousAt != null && bytes >= previousBytes) {
+        final elapsed = now.difference(previousAt).inMicroseconds / 1e6;
+        if (elapsed > 0.05) {
+          _lastDownloadRate = (bytes - previousBytes) / elapsed;
+        }
+      }
+      return _lastDownloadRate;
+    } catch (_) {
+      return _lastDownloadRate;
+    }
   }
 
   @override
@@ -449,6 +524,7 @@ class AvPlaybackSession implements VideoPlaybackSession {
     if (_disposed) return;
     _disposed = true;
     _positionTimer?.cancel();
+    _seekGuardTimer?.cancel();
     await _eventSub?.cancel();
     if (_textureId != null) {
       await _platform.dispose(_textureId);
