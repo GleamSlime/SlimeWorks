@@ -818,11 +818,12 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                         if is_head {
                             return;
                         }
-                        // Range 分片仍受 60s 总时限约束。无 Range 的完整 200
-                        // 可能是一整部电影，不能套用这个上限，否则播放到一半
-                        // 会被节点主动断开；每次 write_all 仍有 30s socket 写超时，
-                        // 慢速/停滞连接不会无限占用线程。
-                        let deadline = if range_header.is_some() {
+                        // 非音视频 Range 分片仍受 60s 总时限约束。音视频无论是否
+                        // 带 Range，都可能连续发送到 EOF（AVPlayer 的 bytes=start-），
+                        // 不能套用这个上限，否则长视频播放到一半会被节点主动断开；
+                        // 每次 write_all 仍有 30s socket 写超时，停滞连接不会无限占用线程。
+                        let is_av = media_handler::is_av_path(&file_path);
+                        let deadline = if range_header.is_some() && !is_av {
                             Some(
                                 std::time::Instant::now()
                                     + std::time::Duration::from_secs(60),
