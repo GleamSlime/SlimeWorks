@@ -1082,6 +1082,11 @@ jobs:
           fi
           # 用 UUID 重命名（codesign 按文件名匹配）
           mv "$PP_DIR/profile.mobileprovision" "$PP_DIR/${PP_UUID}.mobileprovision"
+          # Flutter 3.50 生成手动签名 ExportOptions 时读取 Xcode UserData；
+          # 只放 MobileDevice 会 archive 成功但 exportArchive 找不到 profile。
+          XCODE_PP_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$XCODE_PP_DIR"
+          cp "$PP_DIR/${PP_UUID}.mobileprovision" "$XCODE_PP_DIR/${PP_UUID}.mobileprovision"
           echo "PP_UUID=$PP_UUID" >> $GITHUB_ENV
           echo "PP_NAME=$PP_NAME" >> $GITHUB_ENV
           echo "Profile UUID: $PP_UUID"
