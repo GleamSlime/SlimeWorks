@@ -1983,7 +1983,9 @@ jobs:
   # 不可热更、无 Dart/资源输入或没有旧宿主均为成功跳过，不能影响整包 Release。
   ota-auto-plan:
     needs: [build-ios]
-    if: ${{ needs.build-ios.outputs.ota_ready == 'true' }}
+    # 即使常规 IPA 后置校验失败，只要 OTA baseline 已完整归档，仍可尝试补丁。
+    # always() 用于覆盖 GitHub 默认的 success() 上游判定。
+    if: ${{ always() && needs.build-ios.outputs.ota_ready == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       # Draft Release 只对有 push 权限的身份可见；这里仅读取 baseline 资产。
@@ -2043,7 +2045,7 @@ jobs:
 
   ota-auto-publish:
     needs: [ota-auto-plan]
-    if: ${{ needs.ota-auto-plan.outputs.should_publish == 'true' }}
+    if: ${{ always() && needs.ota-auto-plan.result == 'success' && needs.ota-auto-plan.outputs.should_publish == 'true' }}
     permissions:
       contents: write
       actions: read
