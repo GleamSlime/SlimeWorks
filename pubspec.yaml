@@ -83,7 +83,11 @@ dependencies:
   path_drawing: ^1.0.1 # 描边图标：SVG path d 字符串 -> ui.Path
   desktop_drop: ^0.5.0 # 桌面端拖拽文件支持
   video_player: ^2.10.1 # 图片/视频预览（Android/iOS/macOS/Web）
-  media_kit: ^1.2.6 # 跨平台视频播放（Windows/Linux + 全平台）
+  # iOS 使用 better_player 同系列 AVPlayer 原生引擎；只引入平台实现，
+  # 不引入整套自带 UI/锁屏依赖，避免与现有 file_picker/share_plus 的 win32 冲突。
+  better_player_ios: ^1.16.0
+  better_player_platform_interface: ^1.8.1
+  media_kit: ^1.2.6 # 桌面端/Android 视频及音乐播放
   media_kit_video: ^2.0.1 # media_kit 视频渲染
   media_kit_libs_windows_video: ^1.0.10 # Windows 平台 FFmpeg 解码支持
   media_kit_libs_macos_video: ^1.1.4 # macOS 平台 MPV 解码支持
@@ -113,11 +117,11 @@ dependencies:
   qr_flutter: ^4.1.0
 
 dependency_overrides:
-  objective_c: 7.0.0
+  objective_c: ^9.5.0
   path_provider_foundation: 2.4.0
-  # 2.6.x 改用 objective_c 9.x 的 ObjCObjectImpl，与上面的 7.0.0 覆盖冲突；
-  # 依赖解析一漂到 2.6.1，四平台编译都会报 "ObjCObjectImpl isn't a type"
-  shared_preferences_foundation: 2.5.7
+  # objective_c 9.x 的 ObjCObjectImpl 需要与之匹配的 Foundation 插件；
+  # 旧的 2.5.7 仍按 7.x 生成代码，必须一起放开。
+  shared_preferences_foundation: ^2.6.1
 
 dev_dependencies:
   flutter_test:

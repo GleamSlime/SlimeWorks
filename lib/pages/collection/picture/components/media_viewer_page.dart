@@ -15,6 +15,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart'
     as media_controls;
+import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -23,6 +24,7 @@ import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
+import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:window_manager/window_manager.dart';
 
