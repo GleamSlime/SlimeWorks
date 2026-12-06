@@ -1827,7 +1827,8 @@ jobs:
     needs: [build-ios]
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # Draft Release 只对有 push 权限的身份可见；这里仅读取 baseline 资产。
+      contents: write
     outputs:
       version_code: ${{ steps.select.outputs.version_code }}
       should_publish: ${{ steps.decide.outputs.should_publish }}
