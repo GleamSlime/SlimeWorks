@@ -830,7 +830,7 @@ jobs:
       OTA_VERSION_CODE: ${{ github.run_number }}
     outputs:
       # patcher/baseline 失败时保留常规 IPA，但不启动自动补丁。
-      ota_ready: ${{ steps.ota_baseline.conclusion == 'success' }}
+      ota_ready: ${{ steps.ota_baseline.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -1278,6 +1278,27 @@ jobs:
           PP_UUID: ${{ env.PP_UUID }}
         run: |
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings build.keychain
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$IOS_KEYCHAIN_PASSWORD" build.keychain
+          # 与原常规发布一致，先探测私钥能否非交互 codesign，避免 archive 挂死。
+          printf 'int main(void){return 0;}\n' > /tmp/regular-sigcheck.c
+          clang -arch arm64 /tmp/regular-sigcheck.c -o /tmp/regular-sigcheck 2>/dev/null || true
+          if [ -f /tmp/regular-sigcheck ]; then
+            codesign --force --sign "$SIGNING_IDENTITY" /tmp/regular-sigcheck \
+              >/tmp/regular-sigcheck.log 2>&1 &
+            CS_PID=$!
+            WAITED=0
+            while kill -0 $CS_PID 2>/dev/null; do
+              if [ "$WAITED" -ge 120 ]; then
+                echo "❌ 常规 archive 的 codesign 预检超时"
+                kill -9 $CS_PID 2>/dev/null || true
+                exit 1
+              fi
+              sleep 5; WAITED=$((WAITED + 5))
+            done
+            wait $CS_PID || cat /tmp/regular-sigcheck.log
+          fi
           cat > Runner/CIAdHoc.entitlements <<'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -1344,6 +1365,8 @@ jobs:
           cp "$RUNNER_TEMP/regular-ipa"/*.ipa build/ios/ipa/
 
       - name: 配置 OTA 宿主的临时手动签名
+        id: ota_config
+        continue-on-error: true
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           PP_UUID: ${{ env.PP_UUID }}
@@ -1404,6 +1427,7 @@ jobs:
         id: ota_build
         # patcher 还要生成动态接口和编译基线，比普通 archive 更慢。
         # 失败不阻断已完成的常规 IPA；由 ota_ready 控制后续自动补丁。
+        if: ${{ steps.ota_config.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 90
         env:
@@ -1514,6 +1538,7 @@ jobs:
       - name: 校验 IPA 并归档 OTA 基线
         id: ota_baseline
         if: ${{ steps.ota_build.outcome == 'success' }}
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
