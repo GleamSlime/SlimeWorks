@@ -38,6 +38,34 @@ void main() {
       expect(dataSource.uri, startsWith('file:///tmp/'));
       expect(dataSource.uri, contains('%E8%A7%86%E9%A2%91'));
     });
+
+    test('节点媒体 URL 从 path 参数补出容器扩展名', () {
+      // /node/media 自身没有扩展名，AVFoundation 必须靠这个提示判断容器。
+      final dataSource = avDataSourceForSource(
+        'http://node.local:8080/node/media?path=%2Fdata%2Fvideo.mp4',
+      );
+      expect(dataSource.videoExtension, 'mp4');
+    });
+
+    test('本地文件与无扩展名源', () {
+      expect(avVideoExtensionForSource('/tmp/a.MOV'), 'mov');
+      expect(
+        avVideoExtensionForSource('http://node/node/media?path=/a/b.m4v'),
+        'm4v',
+      );
+      expect(
+        avVideoExtensionForSource('http://node/node/media?path=/a/noext'),
+        isNull,
+      );
+      expect(
+        avVideoExtensionForSource('http://node/node/media?path=/a/b.c'),
+        'c',
+      );
+      expect(
+        avVideoExtensionForSource('http://node/node/media?path=/a/第1.2集'),
+        isNull,
+      );
+    });
   });
 
   test('media_kit 的 0-100 音量与 AVPlayer 的 0-1 正确互换', () {

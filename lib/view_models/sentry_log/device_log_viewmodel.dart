@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 
@@ -75,8 +76,11 @@ class DeviceLogViewModel extends GetxController {
   DeviceLogViewModel({
     DebugLogService? service,
     NodeSettingsService? nodeSettings,
-  }) : _service = service ?? Get.find<DebugLogService>(),
-       _nodeSettings = nodeSettings ?? Get.find<NodeSettingsService>();
+  }) : // 这两个服务按约定注册在 GetIt，不是 GetX。用 Get.find 会直接抛
+       // “DebugLogService not found”，导致日志中心整页渲染失败。
+       _service = service ?? GetIt.instance.get<DebugLogService>(),
+       _nodeSettings =
+           nodeSettings ?? GetIt.instance.get<NodeSettingsService>();
 
   final DebugLogService _service;
   final NodeSettingsService _nodeSettings;

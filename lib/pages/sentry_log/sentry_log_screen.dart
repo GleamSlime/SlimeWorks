@@ -76,7 +76,10 @@ class _SentryLogScreenState extends State<SentryLogScreen>
       vsync: this,
       duration: AppMotion.entrance,
     );
-    _entranceAnimation = CurvedAnimation(parent: _entranceController, curve: AppMotion.decelerate);
+    _entranceAnimation = CurvedAnimation(
+      parent: _entranceController,
+      curve: AppMotion.decelerate,
+    );
 
     _nodeListSub = _nodeService!.remoteNodes.listen((_) {
       if (mounted) setState(() {});
@@ -129,15 +132,16 @@ class _SentryLogScreenState extends State<SentryLogScreen>
             SizedBox(width: m.kSpace8),
           ],
           if (_showDeviceLogs)
-            Obx(
-              () => _nodeService!.isRemoteMode
-                  ? const SizedBox.shrink()
-                  : NodeSwitcherButton(
-                      nodeService: _nodeService!,
-                      currentNodeId: _deviceLogViewModel.selectedNodeId.value,
-                      onNodeSelected: _deviceLogViewModel.switchNode,
-                    ),
-            ),
+            Obx(() {
+              // 先订阅选中节点，保证远程/本机切换时按钮与可见性都会重建。
+              final selectedNodeId = _deviceLogViewModel.selectedNodeId.value;
+              if (_nodeService!.isRemoteMode) return const SizedBox.shrink();
+              return NodeSwitcherButton(
+                nodeService: _nodeService!,
+                currentNodeId: selectedNodeId,
+                onNodeSelected: _deviceLogViewModel.switchNode,
+              );
+            }),
           if (_showDeviceLogs) ...[
             SizedBox(width: m.kSpace8),
             _buildActionButton(
@@ -220,18 +224,29 @@ class _SentryLogScreenState extends State<SentryLogScreen>
   }
 
   /// 构建毛玻璃风格 TabBar
-  Widget _buildTabBar(BuildContext context, ThemeData theme, ThemeMetrics m, AppSemantic s) {
+  Widget _buildTabBar(
+    BuildContext context,
+    ThemeData theme,
+    ThemeMetrics m,
+    AppSemantic s,
+  ) {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: m.kSpace16),
       child: ClipRRect(
         borderRadius: m.radius12,
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+          filter: ImageFilter.blur(
+            sigmaX: AppGlass.blurSoft,
+            sigmaY: AppGlass.blurSoft,
+          ),
           child: Container(
             decoration: BoxDecoration(
               color: s.glassTint,
               borderRadius: m.radius12,
-              border: Border.all(color: s.glassBorder, width: AppTheme.metrics.strokeUltraThin),
+              border: Border.all(
+                color: s.glassBorder,
+                width: AppTheme.metrics.strokeUltraThin,
+              ),
               boxShadow: [
                 m.boxShadow10,
                 BoxShadow(
@@ -250,7 +265,9 @@ class _SentryLogScreenState extends State<SentryLogScreen>
               ),
               labelColor: s.accent,
               unselectedLabelColor: s.textTertiary,
-              labelStyle: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              labelStyle: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
               unselectedLabelStyle: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w400,
               ),
@@ -351,7 +368,10 @@ class _SentryLogScreenState extends State<SentryLogScreen>
         child: AnimatedContainer(
           duration: AppMotion.base,
           curve: AppMotion.standard,
-          padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace6),
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace10,
+            vertical: m.kSpace6,
+          ),
           decoration: BoxDecoration(
             gradient: _showAppLogs
                 ? LinearGradient(
@@ -365,9 +385,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
             border: Border.all(
               color: _showAppLogs
                   ? activeRole.containerBorder
-                  : (_appLogToggleHovered
-                        ? s.accent.withAlpha(40)
-                        : s.border),
+                  : (_appLogToggleHovered ? s.accent.withAlpha(40) : s.border),
               width: _showAppLogs ? 1 : 0.5,
             ),
             boxShadow: _showAppLogs
@@ -415,7 +433,12 @@ class _SentryLogScreenState extends State<SentryLogScreen>
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: activeColor,
-                    boxShadow: [BoxShadow(color: activeColor.withAlpha(50), blurRadius: scaleW(4))],
+                    boxShadow: [
+                      BoxShadow(
+                        color: activeColor.withAlpha(50),
+                        blurRadius: scaleW(4),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -429,18 +452,27 @@ class _SentryLogScreenState extends State<SentryLogScreen>
   bool _appLogToggleHovered = false;
 
   /// 构建节点切换器
-  Widget _buildNodeSwitcher(BuildContext context, ThemeData theme, ThemeMetrics m, AppSemantic s) {
-    if (_sentrySettings == null || _nodeService == null) return const SizedBox.shrink();
+  Widget _buildNodeSwitcher(
+    BuildContext context,
+    ThemeData theme,
+    ThemeMetrics m,
+    AppSemantic s,
+  ) {
+    if (_sentrySettings == null || _nodeService == null) {
+      return const SizedBox.shrink();
+    }
 
-    return Obx(
-      () => _nodeService!.isRemoteMode
-          ? const SizedBox.shrink()
-          : NodeSwitcherButton(
-              nodeService: _nodeService!,
-              currentNodeId: _viewModel.currentNodeId.value,
-              onNodeSelected: (nodeId) => _viewModel.switchNode(nodeId),
-            ),
-    );
+    return Obx(() {
+      // 同上：先读可观察量注册依赖，远程模式提前返回时才不会触发
+      // “improper use of a GetX” 断言。
+      final currentNodeId = _viewModel.currentNodeId.value;
+      if (_nodeService!.isRemoteMode) return const SizedBox.shrink();
+      return NodeSwitcherButton(
+        nodeService: _nodeService!,
+        currentNodeId: currentNodeId,
+        onNodeSelected: (nodeId) => _viewModel.switchNode(nodeId),
+      );
+    });
   }
 
   /// 构建操作按钮（带悬停发光效果）
@@ -450,7 +482,11 @@ class _SentryLogScreenState extends State<SentryLogScreen>
     required String tooltip,
     required VoidCallback onPressed,
   }) {
-    return _ActionButtonWidget(icon: icon, tooltip: tooltip, onPressed: onPressed);
+    return _ActionButtonWidget(
+      icon: icon,
+      tooltip: tooltip,
+      onPressed: onPressed,
+    );
   }
 
   /// 把当前日志上报到远程节点（节点侧落盘到 logs/client_<日期>.log）
@@ -491,7 +527,9 @@ class _SentryLogScreenState extends State<SentryLogScreen>
           SnackBar(
             content: const Text('没有可导出的日志'),
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius8),
+            shape: RoundedRectangleBorder(
+              borderRadius: AppTheme.metrics.radius8,
+            ),
           ),
         );
         return;
@@ -583,7 +621,11 @@ class _ActionButtonWidgetState extends State<_ActionButtonWidget> {
             scale: _hovered ? 1.08 : 1.0,
             duration: AppMotion.fast,
             curve: AppMotion.standard,
-            child: DrawIcon(widget.icon, size: m.iconSize18, color: s.textPrimary),
+            child: DrawIcon(
+              widget.icon,
+              size: m.iconSize18,
+              color: s.textPrimary,
+            ),
           ),
         ),
       ),

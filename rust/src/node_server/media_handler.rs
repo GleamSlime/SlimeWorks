@@ -235,16 +235,26 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
         return serve_range_request(&path, range, total_length, &content_type);
     }
 
-    // 视频/音频文件：无 Range 请求时主动返回 206 首切片（促使客户端改用 Range 请求）
-    // 这样视频播放器可以立即开始播放而无需等待整个文件传输完毕
+    // 视频/音频的普通 GET 必须是完整 200：206 只能用于响应 Range 请求。
+    // 用 tokio 文件流按块发送，不能为了修正状态码把整部电影读进内存。
     if is_video_file(&file_path) || is_audio_file(&file_path) {
-        let end = (VIDEO_CHUNK_SIZE - 1).min(total_length.saturating_sub(1));
-        return serve_range_request(
-            &path,
-            &format!("bytes=0-{}", end),
-            total_length,
-            &content_type,
-        );
+        let file = match tokio::fs::File::open(&path).await {
+            Ok(file) => file,
+            Err(_) => {
+                return Ok(error_plain(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "failed to open file",
+                ));
+            }
+        };
+        let stream = tokio_util::io::ReaderStream::with_capacity(file, 256 * 1024);
+        return Ok(Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", &content_type)
+            .header("Content-Length", total_length.to_string())
+            .header("Accept-Ranges", "bytes")
+            .body(Body::wrap_stream(stream))
+            .unwrap());
     }
 
     // 图片/普通文件：在后台线程异步读取，避免阻塞 tokio worker，并限制单次内存读取上限
@@ -350,12 +360,41 @@ fn resolve_range(
     total_length: u64,
     limit_chunk: bool,
 ) -> Option<(u64, u64)> {
+    if total_length == 0 {
+        // 空文件由调用方走既有的 200 + Content-Length: 0 分支，避免 total-1 下溢。
+        return Some((0, 0));
+    }
     let captures = range_regex().captures(range)?;
-    let start: u64 = captures.get(1)?.as_str().parse().ok()?;
-    let requested_end: u64 = captures
-        .get(2)
-        .and_then(|m| m.as_str().parse().ok())
-        .unwrap_or(total_length.saturating_sub(1));
+    let first = captures.get(1)?.as_str();
+    let last = captures.get(2)?.as_str();
+
+    // RFC 7233 suffix-range：bytes=-N 表示最后 N 字节。
+    // N=0 或空文件没有可返回的内容；不能回退成 bytes=0- 从头发送。
+    if first.is_empty() {
+        let suffix_length: u64 = last.parse().ok()?;
+        if suffix_length == 0 {
+            return None;
+        }
+        let bounded_suffix = if limit_chunk {
+            suffix_length.min(VIDEO_CHUNK_SIZE)
+        } else {
+            suffix_length
+        };
+        let start = total_length.saturating_sub(bounded_suffix);
+        return Some(clamp_range(
+            start,
+            total_length - 1,
+            total_length,
+            limit_chunk,
+        ));
+    }
+
+    let start: u64 = first.parse().ok()?;
+    let requested_end: u64 = if last.is_empty() {
+        total_length - 1
+    } else {
+        last.parse().ok()?
+    };
     Some(clamp_range(start, requested_end, total_length, limit_chunk))
 }
 
@@ -755,12 +794,7 @@ pub fn prepare_media_file(file_path: &str, range: Option<&str>) -> Result<MediaS
         //   客户端拿到的是一份残缺文件却仍然 206，属于静默数据损坏。
         //   但整读必须先卡 MAX_DIRECT_READ_BYTES（与 hyper 分支同阈值），
         //   超限回 413 让客户端改用 Range 分片拉取，而不是按文件全长分配。
-        None if is_av => clamp_range(
-            0,
-            (VIDEO_CHUNK_SIZE - 1).min(total_length.saturating_sub(1)),
-            total_length,
-            false,
-        ),
+        None if is_av => (0, total_length - 1),
         None => {
             if total_length > MAX_DIRECT_READ_BYTES {
                 return Err(payload_too_large_message(total_length));
@@ -774,23 +808,25 @@ pub fn prepare_media_file(file_path: &str, range: Option<&str>) -> Result<MediaS
     file.seek(SeekFrom::Start(start))
         .map_err(|e| format!("seek failed: {}", e))?;
 
-    // 非音视频且客户端没要 Range：这是「整份文件」的语义，回 200 才准确。
-    // 回 206 会让严格实现的分片下载器认为「还有后续片段」，反复重拉同一段。
-    let whole_file = range.is_none() && !is_av;
-    let status = if whole_file {
-        "200 OK"
-    } else {
+    // 没有 Range 时一律是完整 200（音视频也一样）；206 + Content-Range
+    // 只属于真实的范围请求。普通 GET 若收到 206，严格的播放器会认为响应异常。
+    let is_range = range.is_some();
+    let status = if is_range {
         "206 Partial Content"
+    } else {
+        "200 OK"
     };
-    let headers = vec![
+    let mut headers = vec![
         ("Content-Type".to_string(), content_type),
         ("Content-Length".to_string(), range_length.to_string()),
-        (
-            "Content-Range".to_string(),
-            format!("bytes {}-{}/{}", start, capped_end, total_length),
-        ),
         ("Accept-Ranges".to_string(), "bytes".to_string()),
     ];
+    if is_range {
+        headers.push((
+            "Content-Range".to_string(),
+            format!("bytes {}-{}/{}", start, capped_end, total_length),
+        ));
+    }
     Ok(MediaStream {
         file,
         remaining: range_length,
@@ -942,14 +978,39 @@ mod tests {
     }
 
     #[test]
-    fn media_request_av_without_range_returns_first_chunk() {
-        // 视频文件无 Range 时主动回 206 首切片，促使播放器走流式拉取
+    fn media_request_av_without_range_returns_complete_200() {
+        // 206 只能用于带 Range 的请求。普通 GET 必须是完整 200，
+        // 否则 AVFoundation 的首个探测请求会把截断的响应当成无效媒体。
         let dir = test_dir("av_first");
         let file = dir.join("c.mp4");
         let payload = vec![42u8; 100];
         fs::write(&file, &payload).unwrap();
 
         let resp = media_request(&media_uri(file.to_str().unwrap()), None);
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers().get("Content-Range").is_none());
+        assert_eq!(
+            resp.headers()
+                .get("Content-Length")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "100"
+        );
+        assert_eq!(body_bytes(resp), payload);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn suffix_range_returns_file_tail() {
+        // moov 在文件尾的 MP4 常请求 bytes=-N；必须按 RFC 7233 解释成
+        // “最后 N 字节”，而不是把空前缀解析成 0 后从头返回。
+        let dir = test_dir("suffix");
+        let file = dir.join("tail.mp4");
+        let payload: Vec<u8> = (0..300u16).map(|i| (i % 251) as u8).collect();
+        fs::write(&file, &payload).unwrap();
+
+        let resp = media_request(&media_uri(file.to_str().unwrap()), Some("bytes=-128"));
         assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(
             resp.headers()
@@ -957,9 +1018,9 @@ mod tests {
                 .unwrap()
                 .to_str()
                 .unwrap(),
-            "bytes 0-99/100"
+            "bytes 172-299/300"
         );
-        assert_eq!(body_bytes(resp), payload);
+        assert_eq!(body_bytes(resp), payload[172..].to_vec());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1084,17 +1145,10 @@ mod tests {
         assert_eq!(get("Content-Length").as_deref(), Some("10"));
         assert_eq!(body, payload[5..15].to_vec());
 
-        // 命中无 Range：整文件首切片语义，仍回 206
+        // 命中无 Range：完整 200，不应出现 Content-Range
         let (status2, headers2, body2) = serve_media_file_with_range(path, None).unwrap();
-        assert_eq!(status2, "206 Partial Content");
-        assert_eq!(
-            headers2
-                .iter()
-                .find(|(n, _)| n == "Content-Range")
-                .unwrap()
-                .1,
-            "bytes 0-299/300"
-        );
+        assert_eq!(status2, "200 OK");
+        assert!(headers2.iter().all(|(n, _)| n != "Content-Range"));
         assert_eq!(body2, payload);
 
         // 未命中：Err(file not found)，对应连接层 404
@@ -1262,20 +1316,20 @@ mod tests {
         assert_eq!(content_length, payload.len().to_string());
         assert_eq!(body.len(), payload.len(), "非音视频文件被截断了");
 
-        // 音视频仍保留 2 MiB 首切片的行为，不受这条改动影响
+        // 音视频普通 GET 也必须完整 200；发送过程仍是分块流式，不会整块进内存。
         let av = dir.join("clip.mp4");
         fs::write(&av, vec![0u8; 3 * 1024 * 1024]).unwrap();
         let (av_status, av_headers, av_body) =
             serve_media_file_with_range(av.to_str().unwrap(), None).unwrap();
-        assert_eq!(av_status, "206 Partial Content");
-        assert_eq!(av_body.len(), (VIDEO_CHUNK_SIZE) as usize);
+        assert_eq!(av_status, "200 OK");
+        assert_eq!(av_body.len(), 3 * 1024 * 1024);
         assert_eq!(
             av_headers
                 .iter()
                 .find(|(k, _)| k == "Content-Length")
                 .unwrap()
                 .1,
-            VIDEO_CHUNK_SIZE.to_string()
+            (3 * 1024 * 1024).to_string()
         );
 
         let _ = fs::remove_dir_all(&dir);
