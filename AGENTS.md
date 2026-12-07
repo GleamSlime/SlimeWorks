@@ -95,20 +95,18 @@ git push origin main
 git fetch origin main
 git log origin/main..HEAD --oneline  # 必须为空
 
-# 找到本次 sha 对应的 Release run，再持续跟踪
-gh run list --branch main --limit 10
-gh run view <run-id>
-gh run watch <run-id> --exit-status
+# 后台脚本每分钟轮询；Agent 等待完成通知，不要定时醒来查状态
+bash scripts/watch_actions.sh --sha "$(git rev-parse HEAD)"
+# 已知 run id 时：bash scripts/watch_actions.sh --run-id <run-id>
 ```
 
 判定口径：
 
 - 必须查看**最新 `main` 提交对应 run** 的 `test`、`test-rust` 和各 `build-*` / `build-headless-*` 结果；需要发布时继续跟踪 `release`、`publish-pgyer` 等后续 job。
-- 旧 run 被 `cancelled` 时，先 `git fetch` 并用 `gh run list` 检查是否已有更新提交。若有，说明可能是被新提交的并发策略取消，**不要重跑旧 run，也不要把它算成失败**，改为跟踪最新 `main` 的 run。
-- 没有更新提交但 run 被取消时，可重跑该 run 或重新触发 workflow；最终仍以最新 run 的结论为准。
-- **必须主动定时轮询，不能启动 `gh run watch` 后就静默等待结束**：开始跟踪后的前 30 分钟至少每 2 分钟查询一次；超过 30 分钟后改为每 5 分钟查询一次，并向用户简报仍在运行的 job 和已完成结果。run 完成、出现 `failure` 或 `cancelled` 时立即读取状态与日志，不等下一个轮询周期。
-- 只有最新 `main` 对应 run 的实际 `failure` 才是门禁失败。用 `gh run view --job <job-id> --log` 或 `gh run view <run-id> --log-failed` 定位，不要只看 Release 的汇总状态。
-- 失败后：立即告知失败 job 和关键错误，修问题 → 新 commit（不 amend/force push）→ 推送 → 按上述节奏跟踪新的 Actions run，直到相关检查通过。
+- **轮询交给 `scripts/watch_actions.sh`，不要让 Agent 每 1/2/5 分钟唤醒查询**：用后台命令启动，默认每 60 秒查一次，等待期间不反复调用 `gh`、不轮询后台任务、不读取进度。脚本只在 run 结束、失败、取消、超时或连续查询失败时退出并通知 Agent；最终输出全部 job 结论及过滤后的失败摘要，完整日志落在 `$TMPDIR/slime_works_actions/`。
+- 脚本发现更新的 `main` run 会自动切换。旧 run 被 `cancelled` 且已有新提交时，**不要重跑旧 run，也不要把它算成失败**；没有更新提交但最新 run 被取消时，再重跑或重新触发 workflow。
+- 只有最新 `main` 对应 run 的实际 `failure` 才是门禁失败。Agent 优先读脚本输出的摘要；需要更多上下文时，只按输出中的 job id / 日志目录读取对应片段，不要拉取整份日志。
+- 失败后：立即告知失败 job 和关键错误，修问题 → 新 commit（不 amend/force push）→ 推送 → 再由脚本跟踪新的 Actions run，直到相关检查通过。
 - 纯文档等被 `paths-ignore` 跳过的改动不要求必须产生 Release run；需要验证 CI/发布流程时用 `gh workflow run release.yml --ref main` 手动触发。
 - 改动依赖后，提交前用 `.github/workflows/release.yml` 中 `FLUTTER_VERSION` 对应的 SDK，并以 `PUB_HOSTED_URL=https://pub.dev flutter pub get --enforce-lockfile` 校验；`pubspec.lock` 的 hosted URL 保持 `pub.dev`，避免镜像源导致 CI 判定依赖整体变化。
 
