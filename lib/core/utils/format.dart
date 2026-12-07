@@ -18,13 +18,18 @@ String formatFileSize(BigInt bytes) {
 /// `cache-speed`，旧实现曾读取并不存在的 `raw-bytes-per-sec`，导致速率角标
 /// 永远没有数据。按真实网络输入、缓存填充、旧字段的顺序兼容取值。
 double? videoDownloadRateBytesPerSec(Map<String, dynamic> cacheState) {
+  double? firstFinite;
   for (final key in const ['raw-input-rate', 'cache-speed', 'raw-bytes-per-sec']) {
     final value = cacheState[key];
     if (value is! num) continue;
     final bytesPerSec = value.toDouble();
-    if (bytesPerSec.isFinite && bytesPerSec >= 0) return bytesPerSec;
+    if (!bytesPerSec.isFinite || bytesPerSec < 0) continue;
+    // 某些 mpv 版本在起播/缓存命中时先报 0，后面的 cache-speed 才有值。
+    // 不能拿到第一个 0 就返回，否则角标会长期显示 0KB/s。
+    if (bytesPerSec > 0) return bytesPerSec;
+    firstFinite ??= bytesPerSec;
   }
-  return null;
+  return firstFinite;
 }
 
 /// 视频实时下载速率：小于 1 MB/s 用整数 KB/s，否则保留两位小数。

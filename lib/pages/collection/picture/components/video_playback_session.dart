@@ -282,6 +282,49 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
   Future<void> exitPip() async {}
 }
 
+/// AVPlayer 下载速率采样器。
+///
+/// `accessLog.numberOfBytesTransferred` 是累计值，但在 HLS/部分远程 MP4 上
+/// 可能长时间不刷新。若每次差值为 0 都直接展示，角标就会固定成 0KB/s。
+/// 有真实新增字节时以差值为准；字段停滞时退回 accessLog 的 observedBitrate；
+/// 字段缺失/回退则保留最近一次有效速率，避免数字无故归零。
+class AvDownloadRateSampler {
+  int? _lastBytes;
+  DateTime? _lastAt;
+  double? _lastRate;
+
+  double? sample({
+    required int bytes,
+    required DateTime at,
+    double? observedBitrate,
+  }) {
+    final previousBytes = _lastBytes;
+    final previousAt = _lastAt;
+    if (bytes >= 0) {
+      _lastBytes = bytes;
+      _lastAt = at;
+      if (previousBytes != null && previousAt != null && bytes >= previousBytes) {
+        final elapsed = at.difference(previousAt).inMicroseconds / 1e6;
+        if (elapsed > 0.05 && bytes > previousBytes) {
+          _lastRate = (bytes - previousBytes) / elapsed;
+          return _lastRate;
+        }
+      }
+    }
+
+    final bitrateBytes = observedBitrate != null &&
+            observedBitrate.isFinite &&
+            observedBitrate > 0
+        ? observedBitrate / 8.0
+        : null;
+    if (bitrateBytes != null) {
+      _lastRate = bitrateBytes;
+    }
+    // 首次采样没有前值可算，且 observedBitrate 也不可用时保持 null。
+    return _lastRate;
+  }
+}
+
 /// 基于 better_player_platform_interface 的 AVPlayer 会话。
 ///
 /// 直接使用平台接口而不是 `BetterPlayerController`：高层控制器会在
@@ -321,6 +364,7 @@ class AvPlaybackSession implements VideoPlaybackSession {
   double _rateValue = 1;
   Duration _positionValue = Duration.zero;
   Duration _durationValue = Duration.zero;
+  final AvDownloadRateSampler _downloadRateSampler = AvDownloadRateSampler();
   Size? videoSize;
   bool _playingValue = false;
   bool _bufferingValue = true;
@@ -331,9 +375,7 @@ class AvPlaybackSession implements VideoPlaybackSession {
   /// seek 尚未落到 AVPlayer 的真实进度前，界面保持目标位置。
   Duration? _pendingSeek;
   Timer? _seekGuardTimer;
-  int? _lastDownloadBytes;
   double? _lastDownloadRate;
-  DateTime? _lastDownloadSampleAt;
 
   @override
   VideoEngineKind get engine => VideoEngineKind.avPlayer;
@@ -487,18 +529,15 @@ class AvPlaybackSession implements VideoPlaybackSession {
       if (stats == null) return _lastDownloadRate;
       final rawBytes = stats['bytes'];
       final bytes = rawBytes is num ? rawBytes.toInt() : int.tryParse('$rawBytes');
-      if (bytes == null || bytes < 0) return _lastDownloadRate;
-      final now = DateTime.now();
-      final previousBytes = _lastDownloadBytes;
-      final previousAt = _lastDownloadSampleAt;
-      _lastDownloadBytes = bytes;
-      _lastDownloadSampleAt = now;
-      if (previousBytes != null && previousAt != null && bytes >= previousBytes) {
-        final elapsed = now.difference(previousAt).inMicroseconds / 1e6;
-        if (elapsed > 0.05) {
-          _lastDownloadRate = (bytes - previousBytes) / elapsed;
-        }
-      }
+      final rawBitrate = stats['observed_bitrate'];
+      final observedBitrate =
+          rawBitrate is num ? rawBitrate.toDouble() : double.tryParse('$rawBitrate');
+      final rate = _downloadRateSampler.sample(
+        bytes: bytes ?? -1,
+        at: DateTime.now(),
+        observedBitrate: observedBitrate,
+      );
+      if (rate != null) _lastDownloadRate = rate;
       return _lastDownloadRate;
     } catch (_) {
       return _lastDownloadRate;
