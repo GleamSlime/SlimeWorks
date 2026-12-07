@@ -247,7 +247,8 @@ extension MediaLibrarySearchExt on MediaLibraryViewModel {
     try {
       while (_remotePathQueue.isNotEmpty) {
         // 用户已退出搜索（收起搜索词、进集合看内容）就别再打节点
-        if (appliedSearchQuery.value.isEmpty) {
+        // 搜索词为空但标签筛选开启时，队列服务于标签匹配，也必须继续消费。
+        if (appliedSearchQuery.value.isEmpty && selectedTagFilters.isEmpty) {
           _remotePathQueue.clear();
           break;
         }
@@ -259,7 +260,10 @@ extension MediaLibrarySearchExt on MediaLibraryViewModel {
         final results = await Future.wait(batch.map(_fetchRemoteItemPaths));
         // 一批数据落地推一次重建（同窗口内的后续批次由 VM 合并），
         // 既不让结果干等到最后一批，也不让 600 个集合各触发一次全网格重算
-        if (results.any((ok) => ok)) _notifySearchChanged();
+        if (results.any((ok) => ok)) {
+          if (selectedTagFilters.isNotEmpty) libraryTagVersion.value++;
+          _notifySearchChanged();
+        }
       }
     } finally {
       _remotePathPumping = false;

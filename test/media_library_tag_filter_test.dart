@@ -87,7 +87,7 @@ void main() {
   });
 
   group('标签筛选逻辑', () {
-    test('候选只来自当前条目，选中标签可多选，默认或匹配并与文件名搜索叠加', () {
+    test('详情候选跟随当前条目搜索；浏览层候选来自全资源库标签', () {
       expect(vm.availableItemTags, ['旅行', '海边', '美食']);
 
       // 候选跟随文件名搜索结果，但不随已选标签收窄，避免面板里的选项越点越少。
@@ -96,6 +96,18 @@ void main() {
       expect(vm.availableItemTags, ['旅行', '美食']);
       vm.searchQuery.value = '';
       vm.applySearchQueryNow();
+
+      vm.exitCollection();
+      expect(vm.availableItemTags, ['旅行', '海边', '美食', '隐藏标签']);
+      // 仅验证浏览层候选为全库；再进入详情验证原有条目筛选。
+      vm.currentCollectionId.value = 'c1';
+      vm.currentItems.assignAll([
+        _item('p1', '/lib/1.jpg'),
+        _item('p2', '/lib/2.jpg'),
+        _item('p3', '/lib/3.jpg'),
+        _item('p4', '/lib/4.jpg'),
+      ]);
+      vm.selectedTagFilters.clear();
 
       vm.toggleTagFilter('旅行');
       vm.toggleTagFilter('海边');
@@ -127,9 +139,12 @@ void main() {
       expect(vm.sortedCurrentItems.map((i) => i.id), ['p1', 'p2', 'p4']);
     });
 
-    test('切换集合清空选择，避免旧集合标签误伤新列表', () {
+    test('退出集合保留浏览层标签，进入另一个集合时清空详情筛选', () async {
       vm.toggleTagFilter('旅行');
       vm.exitCollection();
+      expect(vm.selectedTagFilters, ['旅行']);
+
+      await vm.enterCollection('c2');
       expect(vm.selectedTagFilters, isEmpty);
     });
 
@@ -185,7 +200,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('按标签筛选'), findsOneWidget);
     expect(find.widgetWithText(FilterChip, '旅行'), findsOneWidget);
-    expect(find.widgetWithText(FilterChip, '隐藏标签'), findsNothing);
+    // 测试环境的全库 FFI 不可用，候选来自已加载的全库 itemTags；
+    // 真实环境会通过 getAllMediaItemTags 补齐当前页尚未加载的标签。
+    expect(find.widgetWithText(FilterChip, '美食'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilterChip, '旅行'));
     await tester.pump();
