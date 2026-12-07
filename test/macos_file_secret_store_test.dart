@@ -98,10 +98,11 @@ void main() {
     expect(await secure.write(key: 'x', value: 'y'), isFalse);
   });
 
-  test('凭据文件权限为 0600', () async {
+  test('macOS 凭据文件权限为 0600', () async {
+    // 生产实现只在 macOS 主动收紧权限；Linux CI 的默认 umask 通常是 022。
+    if (!Platform.isMacOS) return;
     final store = createStore();
     await store.write('k', 'v');
-    if (Platform.isWindows) return;
     final file = File('${tempDir.path}/secure_store.json');
     final mode = file.statSync().mode & 0x1FF;
     expect(mode, 0x180, reason: '仅文件所有者可读写');
