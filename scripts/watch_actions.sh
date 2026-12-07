@@ -239,7 +239,7 @@ while :; do
     LATEST_STATE="$(fetch_latest_run || true)"
     LATEST_ID="${LATEST_STATE%%$'\t'*}"
     if [ -n "$LATEST_ID" ] && [ "$LATEST_ID" != "$RUN_ID" ]; then
-      echo "[watch] 发现更新的 run=$LATEST_ID（旧 run=$RUN_ID conclusion=$CONCLUSION），自动切换"
+      echo "[watch] 发现更新的 run=${LATEST_ID}（旧 run=${RUN_ID} conclusion=${CONCLUSION}），自动切换"
       RUN_ID="$LATEST_ID"
       LAST_STATUS=""
       LOG_DIR="$LOG_ROOT/$START_STAMP-$RUN_ID"
@@ -271,7 +271,7 @@ while :; do
 
   if [ "$TIMEOUT" -gt 0 ] && [ "$((SECONDS - START_SECONDS))" -ge "$TIMEOUT" ]; then
     echo "ACTIONS_RESULT=timeout"
-    echo "等待超过 ${TIMEOUT}s，当前 run=$RUN_ID status=$STATUS；请手动检查 $RUN_URL"
+    echo "等待超过 ${TIMEOUT}s，当前 run=${RUN_ID} status=${STATUS}；请手动检查 ${RUN_URL}"
     exit 4
   fi
 
