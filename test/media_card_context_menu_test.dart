@@ -191,6 +191,95 @@ void main() {
     expect(opened, 0);
   });
 
+  testWidgets('移动端普通点击文件夹仍打开卡片', (tester) async {
+    var opened = 0;
+    final card = MediaFolderCard(
+      folder: media_api.MediaFolder(
+          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+      coverSource: null,
+      itemCount: 7,
+      resourceCount: 214,
+      totalSize: BigInt.zero,
+      typeLabel: '文件夹',
+      isSelected: false,
+      isRemote: false,
+      nodeName: null,
+      onTap: () => opened++,
+      onLongPress: () {},
+      onRename: () {},
+      onDelete: () {},
+    );
+    await _mount(tester, card, platform: TargetPlatform.iOS);
+
+    await tester.tap(find.byType(MediaFolderCard));
+    await tester.pump();
+
+    expect(opened, 1);
+    expect(find.text('重命名文件夹'), findsNothing);
+  });
+
+  testWidgets('移动端普通点击集合卡仍打开集合', (tester) async {
+    var opened = 0;
+    final card = MediaCollectionCard(
+      collection: media_api.MediaCollection(
+        id: 'c-1',
+        title: '黄昏城市实拍集',
+        folderPath: '/Users/test/Movies/黄昏城市实拍集',
+        itemCount: BigInt.from(128),
+        createdAt: 0,
+        updatedAt: 0,
+      ),
+      coverSource: null,
+      isSelected: false,
+      isSelecting: false,
+      isRemote: false,
+      nodeName: null,
+      resourceCount: 96,
+      totalSize: BigInt.zero,
+      isFavorited: false,
+      onTap: () => opened++,
+      onLongPress: () {},
+      onRename: () {},
+      onDelete: () {},
+      onMove: () {},
+      onOpenFolder: () {},
+      onToggleFavorite: () {},
+    );
+    await _mount(tester, card, platform: TargetPlatform.iOS);
+
+    await tester.tap(find.byType(MediaCollectionCard));
+    await tester.pump();
+
+    expect(opened, 1);
+    expect(find.text('重命名集合'), findsNothing);
+  });
+
+  testWidgets('移动端普通点击资源卡仍打开查看器', (tester) async {
+    var opened = 0;
+    final card = MediaItemTile(
+      item: media_api.MediaItem(
+        id: 'i-1',
+        collectionId: 'c-1',
+        title: 'IMG_2087',
+        filePath: '/Users/test/Movies/IMG_2087.png',
+        kind: media_api.MediaKind.image,
+        fileSize: BigInt.from(6433792),
+        modifiedAt: 1759200000,
+        order: 0,
+      ),
+      source: null,
+      onTap: () => opened++,
+      onEditTags: () {},
+    );
+    await _mount(tester, card, platform: TargetPlatform.iOS);
+
+    await tester.tap(find.byType(MediaItemTile));
+    await tester.pump();
+
+    expect(opened, 1);
+    expect(find.text('标签'), findsNothing);
+  });
+
   testWidgets('资源卡：识别字幕使用二级语言菜单并回传语言代码', (tester) async {
     String? language;
     var opened = 0;

@@ -302,58 +302,59 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         !widget.isSelecting &&
         (widget.hoverCoverSources?.length ?? 0) > 1;
 
-    return GestureDetector(
-      onTap: widget.onTap,
-      onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
-      // ── 移动端水平滑动预览 ──────────────────────────────────────────────
-      onHorizontalDragStart:
-          PlatformUtil.isMobile &&
-              (widget.hoverCoverSources?.isNotEmpty ?? false)
-          ? (d) {
-              // 触发预取（对应鼠标 onHoverEnter）
-              if (!_hoverPreviewActive) {
-                _hoverPreviewActive = true;
-                widget.onHoverEnter?.call();
+    return MediaCardContextMenu(
+      items: _menuItems(),
+      onPreviewTap: widget.onTap,
+      // 点击/横滑识别必须位于菜单手势检测器内层，避免移动端普通点击被吞。
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
+        // ── 移动端水平滑动预览 ──────────────────────────────────────────────
+        onHorizontalDragStart:
+            PlatformUtil.isMobile &&
+                (widget.hoverCoverSources?.isNotEmpty ?? false)
+            ? (d) {
+                // 触发预取（对应鼠标 onHoverEnter）
+                if (!_hoverPreviewActive) {
+                  _hoverPreviewActive = true;
+                  widget.onHoverEnter?.call();
+                }
+                setState(() {
+                  _swipePreviewActive = true;
+                  _swipeFraction = (d.localPosition.dx / _cardWidth).clamp(
+                    0.0,
+                    1.0,
+                  );
+                });
               }
-              setState(() {
-                _swipePreviewActive = true;
-                _swipeFraction = (d.localPosition.dx / _cardWidth).clamp(
-                  0.0,
-                  1.0,
-                );
-              });
-            }
-          : null,
-      onHorizontalDragUpdate:
-          PlatformUtil.isMobile &&
-              (widget.hoverCoverSources?.isNotEmpty ?? false)
-          ? (d) {
-              if (!_swipePreviewActive) return;
-              setState(() {
-                _swipeFraction = (d.localPosition.dx / _cardWidth).clamp(
-                  0.0,
-                  1.0,
-                );
-              });
-            }
-          : null,
-      onHorizontalDragEnd:
-          PlatformUtil.isMobile &&
-              (widget.hoverCoverSources?.isNotEmpty ?? false)
-          ? (_) {
-              setState(() => _swipePreviewActive = false);
-            }
-          : null,
-      onHorizontalDragCancel:
-          PlatformUtil.isMobile &&
-              (widget.hoverCoverSources?.isNotEmpty ?? false)
-          ? () {
-              setState(() => _swipePreviewActive = false);
-            }
-          : null,
-      child: MediaCardContextMenu(
-        items: _menuItems(),
-        onPreviewTap: widget.onTap,
+            : null,
+        onHorizontalDragUpdate:
+            PlatformUtil.isMobile &&
+                (widget.hoverCoverSources?.isNotEmpty ?? false)
+            ? (d) {
+                if (!_swipePreviewActive) return;
+                setState(() {
+                  _swipeFraction = (d.localPosition.dx / _cardWidth).clamp(
+                    0.0,
+                    1.0,
+                  );
+                });
+              }
+            : null,
+        onHorizontalDragEnd:
+            PlatformUtil.isMobile &&
+                (widget.hoverCoverSources?.isNotEmpty ?? false)
+            ? (_) {
+                setState(() => _swipePreviewActive = false);
+              }
+            : null,
+        onHorizontalDragCancel:
+            PlatformUtil.isMobile &&
+                (widget.hoverCoverSources?.isNotEmpty ?? false)
+            ? () {
+                setState(() => _swipePreviewActive = false);
+              }
+            : null,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) {

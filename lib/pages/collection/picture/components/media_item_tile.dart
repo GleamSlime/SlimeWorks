@@ -492,11 +492,12 @@ class _MediaItemTileState extends State<MediaItemTile> {
         widget.onEditTags != null;
     final menuItems =
         hasMenuActions ? _menuItems() : const <SmartContextMenuItem>[];
-    final tile = GestureDetector(
-      onTap: widget.onTap,
-      child: MediaCardContextMenu(
-        items: menuItems,
-        onPreviewTap: widget.onTap,
+    final tile = MediaCardContextMenu(
+      items: menuItems,
+      onPreviewTap: widget.onTap,
+      // 点击识别位于菜单手势内层，避免移动端普通点击被菜单抢走。
+      child: GestureDetector(
+        onTap: widget.onTap,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) {
