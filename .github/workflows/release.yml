@@ -841,7 +841,8 @@ jobs:
       # versionCode；CiBuildInfo.buildNumber 仍保留日期.commit 展示格式。
       OTA_VERSION_CODE: ${{ github.run_number }}
     outputs:
-      # patcher/baseline 失败时保留常规 IPA，但不启动自动补丁。
+      # 标记本次新宿主/baseline 是否完整归档，供通知说明；旧宿主补丁计划
+      # 不读取此输出，避免 build-ios 排队或失败阻塞既有宿主的热修复。
       ota_ready: ${{ steps.ota_baseline.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
@@ -894,6 +895,9 @@ jobs:
       - name: Flutter 依赖 + 代码生成
         shell: bash
         run: |
+          # .env 已声明为 Flutter 资源，必须先于 build_runner 创建，否则
+          # FlutterGen 会删掉入库 assets.gen.dart 中的 Assets.aEnv。
+          printf 'APP_NAME = 史莱姆工坊\n' > .env
           # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
           flutter pub get --enforce-lockfile
           # 描边图标是构建期产物，*.g.dart 不入库，缺了它编译直接断
@@ -957,9 +961,8 @@ jobs:
 
       - name: 创建 OTA 编译变量与宿主上下文
         run: |
-          # 保持常规 Release 原有运行配置，不因 OTA 改用另一套 PICACG defines。
+          # .env 已在代码生成前按 app_name_ci_v1 写入；这里只记录上下文。
           # 后续补丁按 context 的 app_name_ci_v1 恢复同一份文件。
-          printf 'APP_NAME = 史莱姆工坊\n' > .env
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           context = {
@@ -1439,7 +1442,7 @@ jobs:
       - name: 构建 OTA 宿主、IPA 与 baseline
         id: ota_build
         # patcher 还要生成动态接口和编译基线，比普通 archive 更慢。
-        # 失败不阻断已完成的常规 IPA；由 ota_ready 控制后续自动补丁。
+        # 失败不阻断已完成的常规 IPA；ota_ready 只记录新宿主是否归档成功。
         if: ${{ steps.ota_config.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 90
@@ -1994,10 +1997,11 @@ jobs:
   # 新宿主 baseline 已在 build-ios 中归档；这里只决定是否给更早宿主补补丁。
   # 不可热更、无 Dart/资源输入或没有旧宿主均为成功跳过，不能影响整包 Release。
   ota-auto-plan:
-    needs: [build-ios]
-    # 即使常规 IPA 后置校验失败，只要 OTA baseline 已完整归档，仍可尝试补丁。
-    # always() 用于覆盖 GitHub 默认的 success() 上游判定。
-    if: ${{ always() && needs.build-ios.outputs.ota_ready == 'true' }}
+    # 只需要源码、测试门禁和当前 run_number；旧宿主 baseline/context 从私有
+    # Draft Release 读取。不能等待 build-ios：托管 macOS runner 容量不足时，
+    # 新宿主排队 15 分钟未分配会被取消，进而无谓阻塞旧宿主补丁。
+    needs: [test]
+    if: ${{ always() && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       # Draft Release 只对有 push 权限的身份可见；这里仅读取 baseline 资产。
@@ -2136,22 +2140,29 @@ jobs:
               name: str(data.get("result", "unknown"))
               for name, data in needs.items()
           }
-          # 没有旧宿主、不可热更或没有补丁输入时，发布 job 按设计 skipped；
-          # OTA baseline 未就绪时，plan/publish 的跳过也属于保护性跳过。
-          # ota-auto-plan 若 failure 仍会进入失败列表。
-          ota_ready = str(
-              needs.get("build-ios", {}).get("outputs", {}).get("ota_ready", "")
-          ).lower()
-          ota_unavailable = ota_ready == "false"
+          # 没有旧宿主、不可热更或没有补丁输入时，发布 job 按设计 skipped。
+          # ota-auto-plan 只依赖 test；test 成功后它若 skipped/failure 必须进入
+          # 失败列表，不能再用 build-ios 的 ota_ready 为其跳过背书。
           unsuccessful = []
+          test_result = results.get("test", "unknown")
           for name, result in results.items():
               if result == "success":
                   continue
               if name == "ota-auto-publish" and result == "skipped":
                   continue
-              if name == "ota-auto-plan" and result == "skipped" and ota_unavailable:
+              if (
+                  name == "ota-auto-plan"
+                  and result == "skipped"
+                  and test_result != "success"
+              ):
                   continue
               unsuccessful.append((name, result))
+          # 仅用于成功邮件里提示新宿主/baseline 未就绪，不参与失败判定，
+          # 也不再豁免 ota-auto-plan 的 skipped。
+          ota_ready = str(
+              needs.get("build-ios", {}).get("outputs", {}).get("ota_ready", "")
+          ).lower()
+          ota_unavailable = ota_ready == "false"
           succeeded = not unsuccessful
           version = os.environ.get("RELEASE_VERSION") or "未知版本"
           build_number = os.environ.get("BUILD_NUMBER") or "未知构建号"

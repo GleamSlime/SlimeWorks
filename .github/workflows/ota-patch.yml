@@ -165,13 +165,10 @@ jobs:
           PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
           PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
-          flutter pub get --enforce-lockfile
-          for attempt in 1 2; do
-            if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
-            code=$?
-            if [ "$code" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$code"; fi
-          done
-          dart run tool/stroke_icons/generate.dart
+          # 必须先按宿主 profile 恢复 .env，再跑 build_runner：.env 已声明为
+          # Flutter 资源且 assets.gen.dart 入库；顺序反了会生成掉 Assets.aEnv，
+          # 随后被 release_patch.sh 的脏工作区保护拒绝。文件内容必须与宿主一致，
+          # 不能为了让生成器干净而使用其他占位值。
           case "$OTA_DEFINES_PROFILE" in
             picacg_ci_v1)
               printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\n' \
@@ -185,6 +182,13 @@ jobs:
               exit 2
               ;;
           esac
+          flutter pub get --enforce-lockfile
+          for attempt in 1 2; do
+            if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
+            code=$?
+            if [ "$code" -ne 75 ] || [ "$attempt" -eq 2 ]; then exit "$code"; fi
+          done
+          dart run tool/stroke_icons/generate.dart
 
       - name: 生成并签名补丁
         env:

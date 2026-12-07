@@ -72,6 +72,12 @@ jobs:
 
       - name: 依赖、代码生成与构建信息
         run: |
+          # .env 是已声明的 Flutter 资源，必须先于 build_runner 创建，避免
+          # FlutterGen 因文件尚不存在而删除 Assets.aEnv、改写受跟踪的生成文件。
+          cat > .env <<'ENVEOF'
+          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
+          ENVEOF
           flutter pub get --enforce-lockfile
           for attempt in 1 2; do
             if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
@@ -93,10 +99,6 @@ jobs:
             static const String buildTime = '${BUILD_TIME}';
           }
           EOF
-          cat > .env <<'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
-          ENVEOF
           # 保存非密构建上下文（只有哈希），发布补丁时逐项比对。
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
