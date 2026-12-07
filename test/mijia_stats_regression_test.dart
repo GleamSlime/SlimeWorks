@@ -2,13 +2,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
 
+import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
+import 'package:slime_works/pages/mijia/mijia_shared.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
+import 'package:slime_works/view_models/mijia_viewmodel.dart';
 
 void main() {
+  setUp(() async {
+    Get.reset();
+    await GetIt.instance.reset();
+    GetIt.instance.registerSingleton<MijiaService>(_FakeMijiaService());
+  });
+
+  tearDown(() async {
+    Get.reset();
+    await GetIt.instance.reset();
+  });
+
   testWidgets('PsGlassCard 在网格紧宽度下填满整格，而不是收缩成内容宽度', (
     tester,
   ) async {
@@ -142,4 +157,88 @@ void main() {
     expect(find.byType(ErrorWidget), findsNothing);
     expect(find.byType(MjTrendChart), findsOneWidget);
   });
+
+  testWidgets('注册表没有 MijiaViewModel 时设备卡开关仍正常构建', (
+    tester,
+  ) async {
+    final viewModel = MijiaViewModel();
+    const card = MijiaDeviceCard(
+      did: 'plug-1',
+      name: '米家智能插座3',
+      model: 'cuco.plug.v3',
+      supported: true,
+      position: 0,
+      latest: MijiaLatest(
+        timestamp: 1765000000,
+        powerW: 659,
+        cumulativeKwh: 12,
+        todayKwh: 0.1,
+        voltage: 220,
+        currentA: 3,
+        temperature: 30,
+        switchOn: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(800, 600),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: MijiaDeviceTile(
+                card: card,
+                viewModel: viewModel,
+                onTap: () {},
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    expect(Get.isRegistered<MijiaViewModel>(), isFalse);
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(find.byType(Switch), findsOneWidget);
+  });
+
+  test('共享 ViewModel 等最后一个页面退出才销毁，旧页面不能误删新实例', () {
+    final first = MijiaViewModel.acquireForPage();
+    final second = MijiaViewModel.acquireForPage();
+    expect(identical(first, second), isTrue);
+
+    first.releaseFromPage();
+    expect(Get.isRegistered<MijiaViewModel>(), isTrue);
+    expect(identical(Get.find<MijiaViewModel>(), first), isTrue);
+
+    // 模拟路由重建：旧实例的延迟 dispose 不得删掉后来注册的新实例。
+    final replacement = MijiaViewModel();
+    Get.delete<MijiaViewModel>(force: true);
+    Get.put<MijiaViewModel>(replacement);
+    second.releaseFromPage();
+    expect(identical(Get.find<MijiaViewModel>(), replacement), isTrue);
+
+    MijiaViewModel.acquireForPage();
+    replacement.releaseFromPage();
+    expect(Get.isRegistered<MijiaViewModel>(), isFalse);
+  });
+}
+
+/// 只绕过平台初始化和网络刷新；ViewModel 生命周期仍走真实实现。
+class _FakeMijiaService extends MijiaService {
+  @override
+  Future<void> ensureInitialized() async {}
+
+  @override
+  Future<void> refreshStatus() async {}
+
+  @override
+  Future<void> refreshOverviews() async {}
+
+  @override
+  Future<void> refreshLogs() async {}
 }

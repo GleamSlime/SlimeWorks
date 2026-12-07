@@ -34,7 +34,6 @@ class MijiaStatsScreen extends StatefulWidget {
 class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     with SingleTickerProviderStateMixin {
   late MijiaViewModel _viewModel;
-  bool _ownsViewModel = false;
 
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
@@ -74,12 +73,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   @override
   void initState() {
     super.initState();
-    if (Get.isRegistered<MijiaViewModel>()) {
-      _viewModel = Get.find<MijiaViewModel>();
-    } else {
-      _viewModel = Get.put(MijiaViewModel());
-      _ownsViewModel = true;
-    }
+    _viewModel = MijiaViewModel.acquireForPage();
 
     _entranceController = AnimationController(
       vsync: this,
@@ -112,11 +106,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   @override
   void dispose() {
     _entranceController.dispose();
-    if (_ownsViewModel) {
-      try {
-        Get.delete<MijiaViewModel>(force: true);
-      } catch (_) {}
-    }
+    _viewModel.releaseFromPage();
     super.dispose();
   }
 

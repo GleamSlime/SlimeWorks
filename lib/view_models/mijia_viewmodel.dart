@@ -160,10 +160,34 @@ class MijiaViewModel extends GetxController {
 
   Timer? _autoRefreshTimer;
 
+  /// 列表、详情、统计可能同时位于路由栈中，按页面持有数共享同一个实例。
+  int _pageReferences = 0;
+  bool _closed = false;
+
+  /// 页面进入时获取共享实例；深链直达且尚未注册时才自行创建。
+  static MijiaViewModel acquireForPage() {
+    final viewModel = Get.isRegistered<MijiaViewModel>()
+        ? Get.find<MijiaViewModel>()
+        : Get.put(MijiaViewModel());
+    viewModel._pageReferences++;
+    return viewModel;
+  }
+
+  /// 页面退出时释放引用；最后一个页面退出且注册表仍是本实例时才销毁。
+  void releaseFromPage() {
+    if (_pageReferences > 0) _pageReferences--;
+    if (_pageReferences > 0) return;
+    if (!Get.isRegistered<MijiaViewModel>()) return;
+    if (!identical(Get.find<MijiaViewModel>(), this)) return;
+    Get.delete<MijiaViewModel>(force: true);
+  }
+
   @override
   void onInit() {
     super.onInit();
     _service.ensureInitialized().then((_) {
+      // 深链页面可能在异步初始化完成前就退出；已销毁实例不能再订阅或起定时器。
+      if (_closed) return;
       _bindService();
       _loadFromService();
       currentNodeId.value = _service.selectedNodeId.value;
@@ -363,6 +387,7 @@ class MijiaViewModel extends GetxController {
 
   @override
   void onClose() {
+    _closed = true;
     _autoRefreshTimer?.cancel();
     _enabledSub?.cancel();
     _intervalSub?.cancel();
