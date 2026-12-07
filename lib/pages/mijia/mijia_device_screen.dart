@@ -23,7 +23,7 @@ import 'package:slime_works/view_models/mijia_viewmodel.dart';
 /// 米家设备详情页：实时功率大数、开关、电压/电流/温度与近端功率趋势。
 ///
 /// 与统计页分工：这里看"现在"，统计页看"历史"。数据都来自同一个共享
-/// ViewModel（列表页创建；深链直达时本页自建并在退出时销毁）。
+/// ViewModel（各页面引用计数；深链直达时由本页创建实例）。
 class MijiaDeviceScreen extends StatefulWidget {
   const MijiaDeviceScreen({super.key, required this.did});
 

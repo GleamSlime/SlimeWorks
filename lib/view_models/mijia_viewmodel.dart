@@ -115,7 +115,7 @@ class MijiaLatest {
 
 /// 米家页面共用的状态层：绑定服务、30 秒自动刷新、错误可见。
 ///
-/// 列表页负责创建/销毁；详情页与统计页从属在同一栈里，直接 find 复用，
+/// 列表、详情与统计页通过 acquireForPage/releaseFromPage 引用计数共享，
 /// 免得三层页面各起一个轮询定时器打同一批节点动作。
 class MijiaViewModel extends GetxController {
   final MijiaService _service = GetIt.instance.get<MijiaService>();
