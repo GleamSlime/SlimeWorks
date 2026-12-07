@@ -41,9 +41,11 @@ bool shouldKeepDesktopFullscreenOwnership({
 /// 速率角标位于查看器顶栏下方，避免与右上角“更多”按钮重叠。
 double videoStatsBadgeTopBelowTitleBar({
   required double viewPaddingTop,
-  required double titleBarExtent,
+  required double titleBarTop,
+  required double titleBarHeight,
+  required double gap,
 }) {
-  return viewPaddingTop + titleBarExtent;
+  return viewPaddingTop + titleBarTop + titleBarHeight + gap;
 }
 
 /// 本地封面字段可能指向媒体文件本身，不能当图片读取。
