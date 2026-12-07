@@ -61,7 +61,7 @@ class _MijiaScreenState extends State<MijiaScreen>
   @override
   void initState() {
     super.initState();
-    _viewModel = Get.put(MijiaViewModel());
+    _viewModel = MijiaViewModel.acquireForPage();
     _nodeService = GetIt.instance.get<NodeSettingsService>();
 
     _entranceController = AnimationController(
@@ -106,9 +106,7 @@ class _MijiaScreenState extends State<MijiaScreen>
     _entranceController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
-    try {
-      Get.delete<MijiaViewModel>(force: true);
-    } catch (_) {}
+    _viewModel.releaseFromPage();
     super.dispose();
   }
 
@@ -644,6 +642,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               MijiaDeviceTile(
                 key: ValueKey(card.did),
                 card: card,
+                viewModel: _viewModel,
                 onTap: () => MijiaDeviceRoute(did: card.did).push<void>(context),
               ),
               SizedBox(height: m.kSpace10),

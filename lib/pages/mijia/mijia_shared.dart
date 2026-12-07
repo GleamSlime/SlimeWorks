@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:get/get.dart';import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
@@ -19,11 +19,15 @@ class MijiaDeviceTile extends StatelessWidget {
   const MijiaDeviceTile({
     super.key,
     required this.card,
+    required this.viewModel,
     required this.onTap,
     this.showChevron = true,
   });
 
   final MijiaDeviceCard card;
+
+  /// 由页面显式传入，避免路由销毁期间再从 GetX 注册表查找。
+  final MijiaViewModel viewModel;
   final VoidCallback onTap;
   final bool showChevron;
 
@@ -83,7 +87,7 @@ class MijiaDeviceTile extends StatelessWidget {
           ),
           SizedBox(width: m.kSpace8),
           if (card.supported && latest != null)
-            _TileSwitch(card: card)
+            _TileSwitch(card: card, viewModel: viewModel)
           else
             Text(
               '未适配',
@@ -101,9 +105,10 @@ class MijiaDeviceTile extends StatelessWidget {
 
 /// 卡片内嵌开关：操作走 ViewModel，成功后回读概览而不是乐观翻转。
 class _TileSwitch extends StatefulWidget {
-  const _TileSwitch({required this.card});
+  const _TileSwitch({required this.card, required this.viewModel});
 
   final MijiaDeviceCard card;
+  final MijiaViewModel viewModel;
 
   @override
   State<_TileSwitch> createState() => _TileSwitchState();
@@ -114,7 +119,7 @@ class _TileSwitchState extends State<_TileSwitch> {
 
   @override
   Widget build(BuildContext context) {
-    final vm = Get.find<MijiaViewModel>();
+    final vm = widget.viewModel;
     final on = widget.card.latest?.switchOn ?? false;
     return SizedBox(
       height: AppTheme.metrics.kSpace32,

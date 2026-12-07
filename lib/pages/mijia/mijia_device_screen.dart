@@ -36,7 +36,6 @@ class MijiaDeviceScreen extends StatefulWidget {
 class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
     with SingleTickerProviderStateMixin {
   late MijiaViewModel _viewModel;
-  bool _ownsViewModel = false;
 
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
@@ -49,13 +48,8 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   @override
   void initState() {
     super.initState();
-    if (Get.isRegistered<MijiaViewModel>()) {
-      _viewModel = Get.find<MijiaViewModel>();
-    } else {
-      // 深链直达时列表页不在栈里，自己创建一个（退出时自己销毁）
-      _viewModel = Get.put(MijiaViewModel());
-      _ownsViewModel = true;
-    }
+    // 深链直达时列表页不在栈里，由 acquireForPage 自建并记录本页持有数。
+    _viewModel = MijiaViewModel.acquireForPage();
 
     _entranceController = AnimationController(
       vsync: this,
@@ -82,11 +76,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   void dispose() {
     _trendTimer?.cancel();
     _entranceController.dispose();
-    if (_ownsViewModel) {
-      try {
-        Get.delete<MijiaViewModel>(force: true);
-      } catch (_) {}
-    }
+    _viewModel.releaseFromPage();
     super.dispose();
   }
 
