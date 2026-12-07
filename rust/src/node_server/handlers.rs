@@ -1152,6 +1152,9 @@ pub async fn dispatch_action(
             result
         }
         "get_debug_log_settings" => Ok(super::debug_logs::get_settings(config)),
+        "create_debug_log_read_token" => {
+            super::debug_logs::create_read_token(config)
+        }
         "set_debug_log_access" => {
             let enabled = params["enabled"]
                 .as_bool()

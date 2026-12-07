@@ -73,11 +73,12 @@ class _GlassControlIcon extends StatelessWidget {
       icon: Icon(
         icon,
         color: s.onMedia.withValues(alpha: 0.85),
-        size: AppTheme.metrics.iconSize20,
+        // 底栏操作图标统一放大 1.5 倍，便于手机触控与辨认。
+        size: AppTheme.metrics.iconSize20 * 1.5,
       ),
       onPressed: onTap,
-      splashRadius: 18,
-      padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
+      splashRadius: 24,
+      padding: EdgeInsets.all(AppTheme.metrics.kSpace4),
     );
   }
 }

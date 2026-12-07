@@ -1208,9 +1208,9 @@ if want Q; then
   sec "Q 设备诊断日志"
   if start_node; then
     device='{"id":"dev_regression","name":"回归设备","platform":"macos","app_version":"test"}'
-    events='[{"timestamp_ms":'$(date +%s000)',"level":"info","category":"navigation","message":"进入设置"},{"level":"error","category":"node_action","message":"上传失败 token=leak-me","extra":{"password":"leak-me","keyword":"保留搜索词"}}]'
+    events='[{"timestamp_ms":'$(date +%s000)',"level":"info","category":"navigation","message":"进入设置"},{"level":"error","category":"node_action","message":"上传失败 token=leak-me","extra":{"password":"leak-me","keyword":"保留搜索词"}},{"level":"warn","category":"node_action","message":"上传失败重试"}]'
     j="$(call report_debug_logs "{\"device\":$device,\"session\":\"regression\",\"events\":$events}")"
-    if [ "$(jget "$j" "d['data']['accepted']")" = "2" ]; then
+    if [ "$(jget "$j" "d['data']['accepted']")" = "3" ]; then
       ok "全新节点冷启动后接收并归档日志"
     else
       bad "冷启动上报失败: $(printf '%s' "$j" | head -c 240)"
@@ -1221,6 +1221,8 @@ if want Q; then
       && ok "节点日志 HTTP 访问默认关闭" || bad "默认访问开关异常: $j"
     j="$(call list_debug_log_devices '{}')"
     must_fail_with "$j" "未开启" && ok "关闭时设备列表 action 拒绝读取" || bad "关闭时仍可读取设备"
+    j="$(call create_debug_log_read_token '{}')"
+    must_fail_with "$j" "未开启" && ok "关闭时不能签发临时只读链接" || bad "关闭时仍可签发临时链接"
 
     code="$(curl -s -o "$LOG_DIR/Q-closed.json" -w '%{http_code}' --max-time 10 "$BASE/logs/api/devices")"
     [ "$code" = "403" ] && ok "关闭时 HTTP 设备 API=403" || bad "关闭时 HTTP 设备 API=$code（应为 403）"
@@ -1234,7 +1236,24 @@ if want Q; then
     j="$(call list_debug_log_devices '{}')"
     [ "$(jget "$j" "len(d['data']['devices'])")" = "1" ] \
       && ok "设备列表包含已归档设备" || bad "设备列表异常: $(printf '%s' "$j" | head -c 240)"
+    j="$(call create_debug_log_read_token '{}')"
+    read_token="$(jget "$j" "d['data']['token']")"
+    if [ "$read_token" != "__EVAL_ERR__" ] && [ "$read_token" != "None" ] && [ -n "$read_token" ]; then
+      code="$(curl -s -o "$LOG_DIR/Q-token-devices.json" -w '%{http_code}' --max-time 10 \
+        -H "X-SW-Auth: $read_token" "$BASE/logs/api/devices")"
+      [ "$code" = "200" ] && ok "临时 token 可读取日志 HTTP API" || bad "临时 token HTTP=$code"
+    else
+      bad "开启后签发临时 token 失败: $(printf '%s' "$j" | head -c 240)"
+    fi
+
     j="$(call query_debug_log_events '{"device_id":"dev_regression","levels":["error"],"query":"失败","limit":20}')"
+    if [ "$(jget "$j" "d['data']['counts']['error']")" = "1" ] \
+      && [ "$(jget "$j" "d['data']['counts']['warn']")" = "1" ] \
+      && [ "$(jget "$j" "d['data']['counts']['info']")" = "0" ]; then
+      ok "级别统计保留关键词但忽略当前级别筛选"
+    else
+      bad "级别统计异常: $(jget "$j" "d['data'].get('counts')")"
+    fi
     if [ "$(jget "$j" "len(d['data']['events'])")" = "1" ] \
       && [ "$(jget "$j" "'leak-me' not in json.dumps(d['data'],ensure_ascii=False)")" = "true" ] \
       && [ "$(jget "$j" "'保留搜索词' in json.dumps(d['data'],ensure_ascii=False)")" = "true" ]; then

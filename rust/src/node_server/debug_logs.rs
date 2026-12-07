@@ -6,8 +6,9 @@
 use super::NodeServerConfig;
 use base64::Engine as _;
 use chrono::{Local, NaiveDate};
+use hmac::{Hmac, Mac};
 use serde_json::{json, Map, Value};
-use sha2::Digest as _;
+use sha2::{Digest as _, Sha256};
 use std::cmp::Ordering;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -33,6 +34,104 @@ const DEFAULT_DAILY_BYTES: u64 = 20 * 1024 * 1024;
 // 即使授权码泄露，也不能通过无限伪造设备目录把节点磁盘写满。
 const DEFAULT_GLOBAL_DAILY_BYTES: u64 = 200 * 1024 * 1024;
 const DEFAULT_MAX_DEVICES: usize = 200;
+const READ_TOKEN_TTL_MS: i64 = 30 * 60_000;
+const READ_TOKEN_VERSION: u8 = 1;
+type ReadTokenMac = Hmac<Sha256>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadTokenClaims {
+    pub expires_at_ms: i64,
+}
+
+fn read_token_secret() -> Result<&'static [u8; 32], String> {
+    static SECRET: OnceLock<Option<[u8; 32]>> = OnceLock::new();
+    SECRET
+        .get_or_init(|| {
+            let mut bytes = [0u8; 32];
+            // 绝不退回时间种子或全零密钥；随机源失败时拒绝签发临时链接。
+            getrandom::getrandom(&mut bytes).ok().map(|_| bytes)
+        })
+        .as_ref()
+        .ok_or_else(|| "节点安全随机源不可用，无法生成临时日志链接".to_string())
+}
+
+fn encode_read_token_payload(expires_at_ms: i64) -> String {
+    let mut payload = Vec::with_capacity(9);
+    payload.push(READ_TOKEN_VERSION);
+    payload.extend_from_slice(&expires_at_ms.to_be_bytes());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload)
+}
+
+fn sign_read_token(secret: &[u8; 32], payload: &str) -> String {
+    let mut mac = ReadTokenMac::new_from_slice(secret).unwrap_or_else(|_| {
+        panic!("HMAC-SHA256 接受 32 字节密钥")
+    });
+    mac.update(payload.as_bytes());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(mac.finalize().into_bytes())
+}
+
+fn issue_read_token_at(secret: &[u8; 32], now_ms: i64, ttl_ms: i64) -> String {
+    let expires_at_ms = now_ms.saturating_add(ttl_ms.max(1));
+    let payload = encode_read_token_payload(expires_at_ms);
+    let signature = sign_read_token(secret, &payload);
+    format!("swlog1.{payload}.{signature}")
+}
+
+fn verify_read_token_at(
+    secret: &[u8; 32],
+    token: &str,
+    now_ms: i64,
+) -> Result<ReadTokenClaims, String> {
+    let mut parts = token.split('.');
+    if parts.next() != Some("swlog1") {
+        return Err("日志临时链接无效".to_string());
+    }
+    let payload = parts.next().unwrap_or_default();
+    let signature = parts.next().unwrap_or_default();
+    if parts.next().is_some() || payload.is_empty() || signature.is_empty() {
+        return Err("日志临时链接无效".to_string());
+    }
+    let expected = sign_read_token(secret, payload);
+    if !super::fixed_time_eq(signature.as_bytes(), expected.as_bytes()) {
+        return Err("日志临时链接签名无效".to_string());
+    }
+    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.as_bytes())
+        .map_err(|_| "日志临时链接内容无效".to_string())?;
+    if decoded.len() != 9 || decoded[0] != READ_TOKEN_VERSION {
+        return Err("日志临时链接版本无效".to_string());
+    }
+    let mut expiry_bytes = [0u8; 8];
+    expiry_bytes.copy_from_slice(&decoded[1..]);
+    let expires_at_ms = i64::from_be_bytes(expiry_bytes);
+    if now_ms > expires_at_ms {
+        return Err("日志临时链接已过期，请回到 App 重新复制".to_string());
+    }
+    Ok(ReadTokenClaims { expires_at_ms })
+}
+
+/// 仅供节点日志 GET API 判断受限只读凭据；不能用于 `/node/call` 等写操作。
+pub fn verify_http_read_token(token: &str) -> bool {
+    read_token_secret()
+        .map(|secret| verify_read_token_at(secret, token, now_ms()).is_ok())
+        .unwrap_or(false)
+}
+
+pub fn create_read_token(_config: &NodeServerConfig) -> Result<Value, String> {
+    if !HTTP_ACCESS_ENABLED.load(AtomicOrdering::SeqCst) {
+        return Err("节点日志访问未开启".to_string());
+    }
+    let secret = read_token_secret()?;
+    let token = issue_read_token_at(secret, now_ms(), READ_TOKEN_TTL_MS);
+    Ok(json!({
+        "token": token,
+        "token_type": "header",
+        "expires_in_secs": READ_TOKEN_TTL_MS / 1000,
+        "web_path": "/logs",
+        "url_fragment": format!("token={token}"),
+    }))
+}
 
 #[derive(Debug, Clone)]
 struct Limits {
@@ -860,6 +959,10 @@ struct Query {
     start_ms: Option<i64>,
     end_ms: Option<i64>,
     levels: Vec<String>,
+    /// 是否在响应中附带级别统计；导出不需要统计，避免重复扫描。
+    include_counts: bool,
+    /// 仅统计扫描时为 false，让四档计数不受当前勾选级别影响。
+    apply_level_filter: bool,
     query: String,
     limit: usize,
     cursor: Option<String>,
@@ -942,6 +1045,8 @@ impl Query {
             start_ms,
             end_ms,
             levels,
+            include_counts: !for_export,
+            apply_level_filter: true,
             query,
             limit,
             cursor,
@@ -966,7 +1071,7 @@ impl Query {
             }
         }
         let level = event["level"].as_str().unwrap_or("info");
-        if !self.levels.iter().any(|l| l == level) {
+        if self.apply_level_filter && !self.levels.iter().any(|l| l == level) {
             return false;
         }
         if !self.query.is_empty() {
@@ -1056,8 +1161,29 @@ fn decode_cursor(cursor: &str, query: &Query) -> Result<Value, String> {
     Ok(value)
 }
 
-fn query_at(root: &Path, query: Query) -> Result<Value, String> {
-    cleanup_at(root, RETENTION_DAYS);
+struct ScanResult {
+    events: Vec<IndexedEvent>,
+    scanned: usize,
+    truncated: bool,
+    level_counts: [u64; 4],
+    total: u64,
+}
+
+fn level_index(level: &str) -> Option<usize> {
+    match level {
+        "debug" => Some(0),
+        "info" => Some(1),
+        "warn" => Some(2),
+        "error" => Some(3),
+        _ => None,
+    }
+}
+
+fn scan_events(
+    root: &Path,
+    query: &Query,
+    collect_events: bool,
+) -> Result<ScanResult, String> {
     let ids = if query.device_id.is_empty() {
         device_ids(root)
     } else {
@@ -1069,6 +1195,8 @@ fn query_at(root: &Path, query: Query) -> Result<Value, String> {
     let mut events = Vec::new();
     let mut scanned = 0usize;
     let mut truncated = false;
+    let mut level_counts = [0u64; 4];
+    let mut total = 0u64;
     'outer: for id in ids {
         let dir = device_dir(root, &id)?;
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -1109,21 +1237,62 @@ fn query_at(root: &Path, query: Query) -> Result<Value, String> {
                 if !query.matches(&event, &file_date) {
                     continue;
                 }
-                events.push(IndexedEvent {
-                    timestamp: event["timestamp_ms"].as_i64().unwrap_or(0),
-                    received: event["received_at_ms"].as_i64().unwrap_or(0),
-                    device: id.clone(),
-                    file_date: file_date.clone(),
-                    line: line_index,
-                    event,
-                });
-                if events.len() >= MAX_MATCHED_EVENTS {
+                let level = event["level"].as_str().unwrap_or("info");
+                let Some(level_index) = level_index(level) else {
+                    continue;
+                };
+                total = total.saturating_add(1);
+                level_counts[level_index] = level_counts[level_index].saturating_add(1);
+                if collect_events {
+                    events.push(IndexedEvent {
+                        timestamp: event["timestamp_ms"].as_i64().unwrap_or(0),
+                        received: event["received_at_ms"].as_i64().unwrap_or(0),
+                        device: id.clone(),
+                        file_date: file_date.clone(),
+                        line: line_index,
+                        event,
+                    });
+                }
+                if total as usize >= MAX_MATCHED_EVENTS {
                     truncated = true;
                     break 'outer;
                 }
             }
         }
     }
+    Ok(ScanResult {
+        events,
+        scanned,
+        truncated,
+        level_counts,
+        total,
+    })
+}
+
+fn query_at(root: &Path, query: Query) -> Result<Value, String> {
+    cleanup_at(root, RETENTION_DAYS);
+    let counts = if query.include_counts && query.cursor.is_none() {
+        let mut count_query = query.clone();
+        count_query.include_counts = false;
+        count_query.apply_level_filter = false;
+        count_query.cursor = None;
+        count_query.limit = MAX_MATCHED_EVENTS;
+        let summary = scan_events(root, &count_query, false)?;
+        Some(json!({
+            "debug": summary.level_counts[0],
+            "info": summary.level_counts[1],
+            "warn": summary.level_counts[2],
+            "error": summary.level_counts[3],
+            "total": summary.total,
+            "truncated": summary.truncated,
+        }))
+    } else {
+        None
+    };
+    let scan = scan_events(root, &query, true)?;
+    let mut events = scan.events;
+    let scanned = scan.scanned;
+    let truncated = scan.truncated;
     events.sort_by(|a, b| {
         let ord = a.compare(b);
         if query.order_desc {
@@ -1168,6 +1337,7 @@ fn query_at(root: &Path, query: Query) -> Result<Value, String> {
         "has_more": has_more,
         "scanned": scanned.min(MAX_SCAN_LINES),
         "truncated": truncated,
+        "counts": counts,
         "order": if query.order_desc { "desc" } else { "asc" },
     }))
 }
@@ -1674,6 +1844,116 @@ mod tests {
         )
         .unwrap();
         assert_eq!(bad_number.status, 400);
+    }
+
+    #[test]
+    fn signed_read_token_is_other_action_and_expiry_bound() {
+        let secret = [7u8; 32];
+        let now = 1_800_000_000_000i64;
+        let token = issue_read_token_at(&secret, now, 30 * 60_000);
+        let claims = verify_read_token_at(&secret, &token, now + 60_000).unwrap();
+        assert!(claims.expires_at_ms > now);
+        assert!(verify_read_token_at(&secret, &token, claims.expires_at_ms + 1).is_err());
+        assert!(verify_read_token_at(&[8u8; 32], &token, now + 60_000).is_err());
+        assert!(verify_read_token_at(&secret, &format!("{token}x"), now + 60_000).is_err());
+        assert!(verify_read_token_at(&secret, "not-a-token", now + 60_000).is_err());
+    }
+
+    #[test]
+    fn level_counts_ignore_level_filter_but_keep_other_filters() {
+        let test = TestRoot::new();
+        let root = test.path();
+        append_at(
+            root,
+            &device("dev_count_test"),
+            "s",
+            &[
+                event("error", "同一关键词 失败"),
+                event("error", "其它错误"),
+                event("warn", "同一关键词 警告"),
+                event("info", "同一关键词 信息"),
+            ],
+            &Limits::default(),
+        )
+        .unwrap();
+        let data = query_at(
+            root,
+            Query::from_value(
+                &json!({
+                    "device_id": "dev_count_test",
+                    "query": "同一关键词",
+                    "levels": ["error"]
+                }),
+                false,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(data["events"].as_array().unwrap().len(), 1);
+        assert_eq!(data["counts"]["error"], 1);
+        assert_eq!(data["counts"]["warn"], 1);
+        assert_eq!(data["counts"]["info"], 1);
+        assert_eq!(data["counts"]["debug"], 0);
+        assert_eq!(data["counts"]["total"], 3);
+    }
+
+    #[test]
+    fn export_keeps_level_filter_without_computing_counts() {
+        let test = TestRoot::new();
+        let root = test.path();
+        append_at(
+            root,
+            &device("dev_export_levels"),
+            "s",
+            &[
+                event("error", "上传失败"),
+                event("warn", "上传失败重试"),
+                event("info", "上传失败"),
+            ],
+            &Limits::default(),
+        )
+        .unwrap();
+        let params = json!({
+            "device_id": "dev_export_levels",
+            "levels": ["error"],
+            "query": "失败"
+        });
+        let query = Query::from_value(&params, true).unwrap();
+        let page = query_at(root, query).unwrap();
+        let events = page["events"].as_array().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["level"], "error");
+    }
+
+    #[test]
+    fn token_authorizes_only_log_reads_not_node_actions() {
+        let test = TestRoot::new();
+        TEST_HTTP_ROOT.set(test.path().to_path_buf()).ok();
+        let config = NodeServerConfig {
+            host: "127.0.0.1".into(),
+            port: 1,
+            name: "test".into(),
+            auth_code_hash: Some("expected-digest".into()),
+        };
+        HTTP_ACCESS_ENABLED.store(true, AtomicOrdering::SeqCst);
+        let now = now_ms();
+        let token = issue_read_token_at(read_token_secret().unwrap(), now, 30 * 60_000);
+        let path = "/logs/api/devices";
+        assert!(super::super::is_authorized(
+            &config,
+            Some(&token),
+            "GET",
+            path
+        ));
+        assert!(!super::super::is_authorized(
+            &config,
+            Some(&token),
+            "POST",
+            "/node/call"
+        ));
+        let response = handle_http("GET", path, &config, true).unwrap();
+        assert_eq!(response.status, 200);
+        assert!(!String::from_utf8_lossy(&response.body).contains(&token));
     }
 
     #[allow(dead_code)]

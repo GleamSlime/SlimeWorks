@@ -5,18 +5,18 @@ import 'package:slime_works/core/utils/logger.dart';
 
 const Loggers _logger = Loggers(name: '凭据存储');
 
-/// 统一的钥匙串实例：全部凭据存储点都必须走这里，不要各自 new。
+/// 非 macOS 平台的统一系统安全存储实例。
 ///
-/// **为什么关掉 macOS 数据保护钥匙串**：flutter_secure_storage v10 默认
-/// `usesDataProtectionKeychain: true`，它要求二进制带 App Identifier 授权；
-/// 本机调试构建是 ad-hoc 签名没有该授权，读写直接报 -34018（没有所需的授权）。
-/// 退回经典登录钥匙串（Security.framework 老 API），ad-hoc 与正式签名都可用。
+/// macOS 在 `main()` 启动早期会把 flutter_secure_storage 的平台实现替换为
+/// 加密文件后端，不再访问经典登录钥匙串；这里的 options 仅用于其他平台
+/// 以及 macOS 上尚未完成替换的极早期调用。
 const FlutterSecureStorage kSecureStorage = FlutterSecureStorage(
   mOptions: MacOsOptions(usesDataProtectionKeychain: false),
 );
 
-/// 凭据的统一落盘处：系统钥匙串（macOS Keychain / Windows 凭据管理器 /
-/// Android Keystore / Linux libsecret），不是 SharedPreferences 的明文文件。
+/// 凭据的统一落盘处：macOS 使用 AES-GCM 加密文件，其他平台使用系统安全存储
+/// （Windows 凭据管理器 / Android Keystore / Linux libsecret），不写
+/// SharedPreferences 明文。
 ///
 /// **为什么要搬**：口令、令牌、AccessKey、节点授权码过去都躺在
 /// SharedPreferences 里——那在 macOS 上是一个明文 plist、在 Android 上是一个

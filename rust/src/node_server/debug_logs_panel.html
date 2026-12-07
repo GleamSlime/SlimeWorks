@@ -7,7 +7,7 @@
 <title>SlimeWorks 设备日志</title>
 <style>
 :root{color-scheme:dark;--bg:#101318;--panel:#181d25;--panel2:#202732;--line:#2d3644;--text:#e7edf5;--muted:#93a1b3;--accent:#7aa7ff;--error:#ff7b7b;--warn:#ffbd66;--debug:#8b98aa;--ok:#63d29b}
-*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}header{padding:18px 24px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}h1{font-size:18px;margin:0;font-weight:650}.sub{color:var(--muted);font-size:12px}.wrap{padding:18px 24px;max-width:1600px;margin:auto}.auth{display:flex;gap:8px;align-items:center;margin-left:auto}input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);padding:8px 10px;min-height:36px;min-width:0;max-width:100%}.filters>*{width:100%;min-width:0}input:focus,select:focus{outline:2px solid #7aa7ff55;border-color:var(--accent)}button{cursor:pointer}button.primary{background:var(--accent);color:#101318;border-color:var(--accent);font-weight:600}button.ghost{background:transparent}button:disabled{opacity:.5;cursor:wait}.filters{display:grid;grid-template-columns:minmax(180px,1.4fr) minmax(135px,.8fr) minmax(145px,.9fr) minmax(145px,.9fr) minmax(180px,1.4fr) auto;gap:10px;margin-bottom:12px}.levels{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}.levels label{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:12px}.levels input{min-height:auto}.spacer{flex:1}.status{padding:28px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line);border-radius:12px}.status.error{color:var(--error)}.status h2{color:var(--text);font-size:16px;margin:0 0 8px}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.count{color:var(--muted);font-size:12px}.log{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:7px;overflow:hidden}.row{display:grid;grid-template-columns:142px 58px 110px 92px 1fr;gap:10px;padding:10px 12px;align-items:start;cursor:pointer}.time,.device,.cat{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.level{font-size:11px;font-weight:700;letter-spacing:.04em}.level.error{color:var(--error)}.level.warn{color:var(--warn)}.level.debug{color:var(--debug)}.level.info{color:var(--accent)}.msg{white-space:pre-wrap;word-break:break-word;min-width:0}.detail{display:none;border-top:1px solid var(--line);padding:10px 14px;background:#11161d;color:#b8c5d5;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.log.open .detail{display:block}.empty{padding:40px 20px;text-align:center;color:var(--muted)}.more{display:flex;justify-content:center;padding:14px}.hint{font-size:12px;color:var(--muted)}a{color:var(--accent)}@media(max-width:900px){.wrap{padding:12px}.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}header{padding:14px}.auth{margin-left:0;width:100%}.auth input{flex:1;min-width:0}.row{grid-template-columns:92px 48px minmax(0,1fr);gap:6px}.device,.cat{display:none}.msg{grid-column:1/-1;padding-top:2px}.levels .spacer{display:none}}@media(max-width:560px){.filters{grid-template-columns:minmax(0,1fr)}.levels{gap:8px}.toolbar{min-width:0}.row{grid-template-columns:86px 46px minmax(0,1fr)}}
+*{box-sizing:border-box}html,body{max-width:100%;overflow-x:hidden}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}header{padding:18px 24px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}h1{font-size:18px;margin:0;font-weight:650}.sub{color:var(--muted);font-size:12px}.wrap{padding:18px 24px;max-width:1600px;margin:auto}.auth{display:flex;gap:8px;align-items:center;margin-left:auto}input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);padding:8px 10px;min-height:36px;min-width:0;max-width:100%}.filters>*{width:100%;min-width:0}input:focus,select:focus{outline:2px solid #7aa7ff55;border-color:var(--accent)}button{cursor:pointer}button.primary{background:var(--accent);color:#101318;border-color:var(--accent);font-weight:600}button.ghost{background:transparent}button:disabled{opacity:.5;cursor:wait}.filters{display:grid;grid-template-columns:minmax(180px,1.4fr) minmax(135px,.8fr) minmax(145px,.9fr) minmax(145px,.9fr) minmax(180px,1.4fr) auto;gap:10px;margin-bottom:12px}.levels{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}.levels label{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:12px}.levels input{min-height:auto}.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:0 0 12px}.stat{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:9px;color:var(--muted);font-size:12px}.stat strong{font-size:18px;font-variant-numeric:tabular-nums;color:var(--text)}.stat.error strong{color:var(--error)}.stat.warn strong{color:var(--warn)}.stat.info strong{color:var(--accent)}.stat.debug strong{color:var(--debug)}.stat.total strong{color:var(--ok)}.spacer{flex:1}.status{padding:28px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line);border-radius:12px}.status.error{color:var(--error)}.status h2{color:var(--text);font-size:16px;margin:0 0 8px}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.count{color:var(--muted);font-size:12px}.log{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:7px;overflow:hidden}.row{display:grid;grid-template-columns:142px 58px 110px 92px 1fr;gap:10px;padding:10px 12px;align-items:start;cursor:pointer}.time,.device,.cat{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.level{font-size:11px;font-weight:700;letter-spacing:.04em}.level.error{color:var(--error)}.level.warn{color:var(--warn)}.level.debug{color:var(--debug)}.level.info{color:var(--accent)}.msg{white-space:pre-wrap;word-break:break-word;min-width:0}.detail{display:none;border-top:1px solid var(--line);padding:10px 14px;background:#11161d;color:#b8c5d5;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto}.log.open .detail{display:block}.empty{padding:40px 20px;text-align:center;color:var(--muted)}.more{display:flex;justify-content:center;padding:14px}.hint{font-size:12px;color:var(--muted)}a{color:var(--accent)}@media(max-width:900px){.wrap{padding:12px}.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}header{padding:14px}.auth{margin-left:0;width:100%}.auth input{flex:1;min-width:0}.row{grid-template-columns:92px 48px minmax(0,1fr);gap:6px}.device,.cat{display:none}.msg{grid-column:1/-1;padding-top:2px}.levels .spacer{display:none}}@media(max-width:560px){.filters{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{padding:8px 10px}.stat.total{grid-column:1/-1}.levels{gap:8px}.toolbar{min-width:0}.row{grid-template-columns:86px 46px minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -24,15 +24,23 @@
     <input id="query" type="search" placeholder="搜索消息、页面、错误…">
     <button id="search" class="primary">查询</button>
   </section>
+  <div id="stats" class="stats" aria-live="polite">
+    <div class="stat total"><span>全部</span><strong id="stat-total">-</strong></div>
+    <div class="stat debug"><span>DEBUG</span><strong id="stat-debug">-</strong></div>
+    <div class="stat info"><span>INFO</span><strong id="stat-info">-</strong></div>
+    <div class="stat warn"><span>WARN</span><strong id="stat-warn">-</strong></div>
+    <div class="stat error"><span>ERROR</span><strong id="stat-error">-</strong></div>
+  </div>
   <div class="levels">
     <label><input type="checkbox" value="debug" checked>DEBUG</label>
     <label><input type="checkbox" value="info" checked>INFO</label>
     <label><input type="checkbox" value="warn" checked>WARN</label>
     <label><input type="checkbox" value="error" checked>ERROR</label>
-    <label><input id="auto" type="checkbox">10 秒自动刷新</label>
+    <label><input id="auto" type="checkbox" checked>5 秒实时刷新</label>
     <span class="spacer"></span>
     <button id="order" class="ghost">最新在前</button>
     <button id="reset" class="ghost">重置</button>
+    <button id="copy-link" class="ghost">复制临时链接</button>
     <button id="download" class="ghost">下载筛选结果</button>
   </div>
   <div class="toolbar"><span id="count" class="count"></span><span class="spacer"></span><span id="notice" class="hint"></span></div>
@@ -42,7 +50,9 @@
 </main>
 <script>
 'use strict';
-let digest='', devices=[], cursor='', hasMore=false, loading=false, generation=0, timer=null, firstLoad=true;
+let digest='', devices=[], cursor='', hasMore=false, loading=false, generation=0, timer=null, firstLoad=true, tokenExpiresAt=0, lastStats=null;
+const openEvents=new Set();
+function eventKey(e){return [e.received_at_ms,e.timestamp_ms,e.device_id,e.category,e.message].join('|');}
 const $=id=>document.getElementById(id);
 const enc=new TextEncoder();
 async function sha256(text){
@@ -72,10 +82,17 @@ function sha256Fallback(ascii){
   return H.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
 }
 function authHeaders(){return digest?{'X-SW-Auth':digest}:{};}
+function consumeFragmentToken(){
+  const hash=new URLSearchParams(location.hash.replace(/^#/,''));
+  const token=hash.get('token')||'';
+  // fragment 不会发送给节点，也不会进入 Referer；读取后立刻从地址栏移除。
+  if(token)history.replaceState(null,'',location.pathname+location.search);
+  return token.trim();
+}
 async function api(path,options={}){
   const resp=await fetch(path,{...options,headers:{...authHeaders(),...(options.headers||{})},cache:'no-store'});
   let body=null; try{body=await resp.json();}catch(e){}
-  if(resp.status===401){showStatus('授权失败','请检查节点授权码。',true);throw new Error('401');}
+  if(resp.status===401){showStatus(tokenExpiresAt?'临时链接已失效':'授权失败',tokenExpiresAt?'请回到 App 重新复制日志地址，或在下方输入节点授权码。':'请检查节点授权码。',true);tokenExpiresAt=0;digest='';throw new Error('401');}
   if(resp.status===403){
     showStatus('节点日志访问未开启','开启后仍需授权码；客户端上报不受影响。',false,true);
     const err=new Error('403');err.disabled=true;throw err;
@@ -125,6 +142,11 @@ function updateDates(){
   $('date').title=[...dates].sort().reverse().join('、')||'YYYY-MM-DD';
   if(current&&![...dates].includes(current)&&id)$('date').value='';
 }
+function renderStats(counts){
+  if(!counts)return;lastStats=counts;
+  for(const key of ['total','debug','info','warn','error'])$('stat-'+key).textContent=Number(counts[key]||0).toLocaleString();
+  $('notice').textContent=counts.truncated?'统计已达到扫描上限，缩小筛选可获得准确计数':'';
+}
 function eventTime(ms){if(!ms)return '-';const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;}
 function text(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;el.textContent=value==null?'':String(value);return el;}
 function renderEvent(e){
@@ -138,24 +160,39 @@ function renderEvent(e){
   const detail=document.createElement('div');detail.className='detail';
   const context={page:e.page,module:e.module,duration_ms:e.duration_ms,error:e.error,stack:e.stack,extra:e.extra,session:e.session,received_at_ms:e.received_at_ms};
   detail.textContent=Object.entries(context).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>`${k}: ${typeof v==='string'?v:JSON.stringify(v,null,2)}`).join('\n')||'无更多上下文';
-  main.onclick=()=>row.classList.toggle('open');row.append(main,detail);return row;
+  const key=eventKey(e);if(openEvents.has(key))row.classList.add('open');
+  main.onclick=()=>{row.classList.toggle('open');if(row.classList.contains('open'))openEvents.add(key);else openEvents.delete(key);};row.append(main,detail);return row;
 }
-async function search(reset){
+async function search(reset,keepList){
   if(loading)return;loading=true;const gen=++generation;$('search').disabled=true;
-  if(reset){cursor='';hasMore=false;$('list').replaceChildren();}
+  if(reset){cursor='';hasMore=false;if(!keepList)$('list').replaceChildren();}
   try{
     const data=await api('/logs/api/events?'+params(reset?'':false).toString());
     if(gen!==generation)return;clearStatus();
     const events=data.events||[];const frag=document.createDocumentFragment();events.forEach(e=>frag.append(renderEvent(e)));
     if(reset)$('list').replaceChildren(frag);else $('list').append(frag);
     cursor=data.next_cursor||'';hasMore=!!data.has_more;$('more').hidden=!hasMore;
-    $('count').textContent=`本次 ${document.querySelectorAll('.log').length} 条${data.truncated?' · 已达到扫描上限，请缩小时间范围':''}`;
+    renderStats(data.counts);
+    $('count').textContent=`当前已加载 ${document.querySelectorAll('.log').length} 条${data.truncated?' · 已达到扫描上限，请缩小时间范围':''}`;
     if(!events.length&&reset){showStatus(devices.length?'没有符合条件的日志':'该节点还没有设备日志',devices.length?'试试调整设备、时间、级别或关键词。':'在 App 设置中开启调试日志模式并操作后再刷新。',false);}
   }catch(e){if(!e.disabled)showStatus('查询失败',e.message,true);}finally{loading=false;$('search').disabled=false;}
 }
 async function unlock(){
-  digest=await sha256($('auth').value.trim());$('auth').value='';
-  try{await loadDevices();clearStatus();await search(true);firstLoad=false;}catch(e){if(!e.disabled&&e.message!=='401')showStatus('连接失败',e.message,true);}
+  const fragmentToken=consumeFragmentToken();
+  if(fragmentToken){digest=fragmentToken;tokenExpiresAt=Date.now()+30*60*1000;}
+  else if(!digest){digest=await sha256($('auth').value.trim());tokenExpiresAt=0;}
+  $('auth').value='';
+  try{await loadDevices();clearStatus();await search(true);firstLoad=false;startAutoRefresh();}catch(e){if(!e.disabled&&e.message!=='401')showStatus('连接失败',e.message,true);}
+}
+function startAutoRefresh(){
+  clearInterval(timer);
+  if(!$('auto').checked)return;
+  timer=setInterval(()=>{
+    if(loading)return;
+    if(tokenExpiresAt&&Date.now()>tokenExpiresAt){clearInterval(timer);showStatus('临时链接已过期','请回到 App 重新复制日志地址，或输入节点授权码继续。',false);return;}
+    // 每轮都重置到第一页，新日志才会实时出现；用户展开的详情会在刷新时重建。
+    search(true,true);
+  },5000);
 }
 $('connect').onclick=unlock;$('auth').addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
 $('search').onclick=()=>search(true);$('query').addEventListener('keydown',e=>{if(e.key==='Enter')search(true);});
@@ -176,8 +213,19 @@ $('download').onclick=()=>{
     a.href=url;a.download='device_logs.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   }).catch(e=>showStatus('下载失败',e.message,true));
 };
-$('auto').onchange=e=>{clearInterval(timer);if(e.target.checked)timer=setInterval(()=>{if(!loading&&!document.hidden)search(true);},10000);};
-showStatus('需要节点授权','输入授权码后查询；未配置授权码的回环节点可直接解锁。');
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&digest&&$('auto').checked&&!loading)search(true,true);});
+$('auto').onchange=startAutoRefresh;
+$('copy-link').onclick=async()=>{
+  try{
+    const data=await api('/node/call',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'create_debug_log_read_token',params:{}})});
+    const url=location.origin+location.pathname+'#'+data.url_fragment;
+    await navigator.clipboard.writeText(url);
+    $('notice').textContent='临时只读链接已复制，30 分钟内有效';
+  }catch(e){showStatus('复制失败',e.message,true);}
+};
+const initialToken=consumeFragmentToken();
+if(initialToken){digest=initialToken;$('auth').placeholder='临时链接已就绪，正在连接…';unlock();}
+else showStatus('需要节点授权','输入授权码后查询；未配置授权码的回环节点可直接解锁。');
 </script>
 </body>
 </html>

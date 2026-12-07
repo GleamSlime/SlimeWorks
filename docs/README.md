@@ -109,7 +109,7 @@ bool desktop = SizeUtils.isDesktop; // Platform.isMacOS  || Platform.isWindows
 | 路由导航 | `context.go('/path')` 或 `context.push('/path')`（GoRouter） |
 | 弹窗/对话框 | `showDialog(context: context, ...)` 而非 `Get.dialog`（GoRouter 兼容） |
 
-结构化设备诊断日志由 `lib/core/services/debug_log/` 采集并批量上报 `report_debug_logs`，节点按设备写入日志目录下的 `debug_devices/<设备ID>/`。PC「日志中心 → 设备日志」和节点 `/logs` 页面支持设备、客户端时间、级别与关键词筛选；HTTP 读取默认关闭，可由 `get/set_debug_log_*` action 或节点启动参数控制，且始终需要节点授权。查询与导出均有限额，敏感值在客户端和节点两侧打码。
+结构化设备诊断日志由 `lib/core/services/debug_log/` 采集并批量上报 `report_debug_logs`，节点按设备写入日志目录下的 `debug_devices/<设备ID>/`。PC「日志中心 → 设备日志」和节点 `/logs` 页面支持设备、客户端时间、级别与关键词筛选，默认每 5 秒刷新，并显示忽略级别勾选的分级别计数；HTTP 读取默认关闭，可由 `get/set_debug_log_*` action 或节点启动参数控制。设置页可通过 `create_debug_log_read_token` 生成 30 分钟有效的只读临时链接，token 仅放在 URL fragment 并由网页转入 `X-SW-Auth` 请求头，节点重启失效，不能调用 `/node/call`；普通地址仍需节点授权。查询与导出均有限额，敏感值在客户端和节点两侧打码。
 
 ---
 

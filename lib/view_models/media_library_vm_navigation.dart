@@ -93,8 +93,14 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
       '[Scroll] enterCollection: saved browse offset to _savedBrowseScrollOffset=$_savedBrowseScrollOffset, _browseScrollOffsets[${currentFolderId.value}]=${_browseScrollOffsets[currentFolderId.value]}',
     );
     currentItems.clear();
-    // 新集合不能沿用旧集合的标签选中项。
-    _resetTagFiltersForCollection();
+    // 标签同时用于浏览层集合和详情媒体筛选。从命中文件夹进入集合时必须
+    // 保留条件，否则会出现“文件夹已筛选，点进去却显示全部资源”。
+    // 仅当条件是在另一个集合详情里选择的时候才清空；从浏览层带来的条件
+    // （tagFilterCollectionId == null）必须继续筛当前集合媒体。
+    if (tagFilterCollectionId != null &&
+        tagFilterCollectionId != collectionId) {
+      _resetTagFiltersForCollection();
+    }
     // 搜索词只筛集合卡片，进内容就该看全量：先收起来，退出时再恢复
     _stashBrowseSearchForDetail(atLevel: currentFolderId.value);
     isLoadingItems.value = true;
@@ -146,8 +152,7 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
     // 退出即作废在途加载，并复位它留下的加载态，避免浏览层一直显示“加载中”
     _collectionLoadGeneration++;
     currentItems.clear();
-    // 退出详情同样清空标签条件，避免下次进入另一个集合时闪现旧筛选。
-    _resetTagFiltersForCollection();
+    // 标签现在同时用于浏览层集合/文件夹筛选，返回浏览层时必须保留条件。
     isLoadingItems.value = false;
     itemLoadProgress.value = null;
     // 回到浏览层：若正是收起搜索词的那一层，把结果原样还回来

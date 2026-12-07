@@ -151,6 +151,17 @@ fn is_authorized(
             None
         }
     });
+    // 诊断日志临时链接是独立的只读凭据：仅允许 GET/HEAD 日志 API，
+    // 不能访问 /node/call、上传、媒体或其它数据接口。
+    let log_read_route = matches!(route, "/logs/api/devices" | "/logs/api/events" | "/logs/api/download");
+    let log_read_method = method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD");
+    if log_read_route && log_read_method {
+        if let Some(token) = header_value {
+            if debug_logs::verify_http_read_token(token.trim()) {
+                return true;
+            }
+        }
+    }
     match (&config.auth_code_hash, provided) {
         // 节点未配置授权码：保持旧行为，不校验。对外裸监听由
         // [start_node_server] 的 host/授权码组合守卫挡在前面。

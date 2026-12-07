@@ -3356,6 +3356,8 @@ dependencies = [
  "flate2",
  "flutter_rust_bridge",
  "game_library",
+ "getrandom 0.2.17",
+ "hmac 0.12.1",
  "http_bridge",
  "hyper 0.14.32",
  "lan_transfer",
