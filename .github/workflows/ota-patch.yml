@@ -86,16 +86,35 @@ jobs:
           # 发布后需要推送回 main；fix_ref 必须是 main 或可快进的发布分支。
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/download-artifact@v4
+      - name: 下载指定运行的备用宿主 artifact
         # 自动模式没有 host_run_id；持久 Draft Release 是主路径，artifact
-        # 只是独立 ota-host 的备用副本，不能因缺少 run-id 让整个任务失败。
+        # 只是独立 ota-host 的备用副本，不能因缺少 run-id 或下载失败让整个任务失败。
+        # 不使用 actions/download-artifact：即使 if 条件会跳过该步骤，Runner 仍会在
+        # Set up job 阶段下载 action 仓库；codeload.github.com 的瞬时 DNS 故障曾使
+        # 任务在执行任何 OTA 脚本前失败。gh 随 macOS runner 预装，无需额外拉取。
         if: ${{ inputs.host_run_id != '' }}
-        continue-on-error: true
-        with:
-          name: ios-ota-host-${{ inputs.version_code }}
-          run-id: ${{ inputs.host_run_id }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/ota-host
+        shell: bash
+        env:
+          HOST_RUN_ID: ${{ inputs.host_run_id }}
+          OTA_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          if [[ ! "$HOST_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::host_run_id 必须是纯数字运行 ID"
+            exit 2
+          fi
+          for attempt in 1 2 3; do
+            if gh run download "$HOST_RUN_ID" \
+              --repo "$GITHUB_REPOSITORY" \
+              --name "ios-ota-host-$OTA_VERSION_CODE" \
+              --dir "$RUNNER_TEMP/ota-host"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::warning::备用 artifact 下载失败，继续尝试持久 Draft Release 上下文"
+              exit 0
+            fi
+            sleep 5
+          done
 
       - name: 恢复持久化宿主上下文
         id: context
