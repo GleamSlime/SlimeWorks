@@ -27,6 +27,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
   late final NodeSettingsService _nodes;
   bool _loadingAccess = false;
   bool _sendingLogs = false;
+  bool _preparingWebUrl = false;
   bool? _httpEnabled;
   String? _accessError;
   Worker? _nodeWorker;
@@ -263,7 +264,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                     ),
                     SizedBox(height: m.kSpace4),
                     Text(
-                      '默认关闭。开启后，浏览器和 PC 日志中心仍需节点授权码；客户端日志上报不受此开关影响。',
+                      '默认关闭。开启后，普通网页地址仍需节点授权码；复制或打开地址时会生成 30 分钟有效的临时只读 token，节点重启后失效。客户端日志上报不受此开关影响。',
                       style: _hintStyle(context),
                     ),
                     if (_accessError != null) ...[
@@ -291,7 +292,9 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 420),
                           child: SelectableText(
-                            _webUrl(),
+                            _debugLog.webLogBaseUrl(
+                              nodeId: _nodes.activeNodeId.value,
+                            ),
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize12,
@@ -300,16 +303,24 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                           ),
                         ),
                         TextButton.icon(
-                          onPressed: _copyWebUrl,
-                          icon: DrawIcon(
-                            StrokeIcons.copy,
-                            size: m.iconSize16,
-                            color: s.textSecondary,
-                          ),
-                          label: const Text('复制地址'),
+                          onPressed: _preparingWebUrl ? null : _copyWebUrl,
+                          icon: _preparingWebUrl
+                              ? SizedBox(
+                                  width: m.iconSize16,
+                                  height: m.iconSize16,
+                                  child: const CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : DrawIcon(
+                                  StrokeIcons.copy,
+                                  size: m.iconSize16,
+                                  color: s.textSecondary,
+                                ),
+                          label: Text(_preparingWebUrl ? '生成链接中' : '复制临时地址'),
                         ),
                         TextButton.icon(
-                          onPressed: _openWebPanel,
+                          onPressed: _preparingWebUrl ? null : _openWebPanel,
                           icon: DrawIcon(
                             StrokeIcons.openInNew,
                             size: m.iconSize16,
@@ -417,28 +428,45 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
     );
   }
 
-  String _webUrl() {
-    final active = _nodes.activeNode;
-    var base = active == null
-        ? 'http://127.0.0.1:${_nodes.localNodePort.value}'
-        : _nodes.getNodeEffectiveBaseUrl(active.id);
-    if (base.isEmpty) base = 'http://节点地址:端口';
-    return '$base/logs';
+  Future<String?> _temporaryWebUrl() async {
+    if (_preparingWebUrl) return null;
+    setState(() => _preparingWebUrl = true);
+    try {
+      final uri = await _debugLog.createWebLogUri(
+        nodeId: _nodes.activeNodeId.value,
+      );
+      return uri.toString();
+    } catch (e) {
+      if (!mounted) return null;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('生成临时链接失败：${_friendlyError(e)}'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return null;
+    } finally {
+      if (mounted) setState(() => _preparingWebUrl = false);
+    }
   }
 
   Future<void> _copyWebUrl() async {
-    await Clipboard.setData(ClipboardData(text: _webUrl()));
+    final url = await _temporaryWebUrl();
+    if (url == null) return;
+    await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('日志页地址已复制'),
+        content: Text('临时只读地址已复制，30 分钟内有效；打开后会自动清除地址栏中的 token'),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
   Future<void> _openWebPanel() async {
-    final uri = Uri.tryParse(_webUrl());
+    final url = await _temporaryWebUrl();
+    if (url == null) return;
+    final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasScheme) return;
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }

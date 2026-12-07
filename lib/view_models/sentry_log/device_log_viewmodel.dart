@@ -97,18 +97,28 @@ class DeviceLogViewModel extends GetxController {
   final RxBool httpEnabled = false.obs;
   final RxString errorText = ''.obs;
   final RxBool hasMore = false.obs;
-  final RxBool autoRefresh = false.obs;
+  final RxBool autoRefresh = true.obs;
   final RxBool descending = true.obs;
   final RxBool truncated = false.obs;
+  final RxMap<String, int> levelCounts = <String, int>{}.obs;
+  final RxInt totalCount = 0.obs;
+  final RxBool countsTruncated = false.obs;
+
+  /// 实时刷新间隔。统计和列表使用同一次查询响应，避免两个请求口径不一致。
+  static const Duration refreshInterval = Duration(seconds: 5);
 
   String? _cursor;
   int _generation = 0;
   Timer? _timer;
+  bool _refreshing = false;
   Worker? _nodeWorker;
   DateTime? start;
   DateTime? end;
 
   NodeSettingsService get nodeSettings => _nodeSettings;
+
+  Future<Uri> createWebLogUri() =>
+      _service.createWebLogUri(nodeId: _effectiveNodeId());
 
   @override
   void onInit() {
@@ -119,6 +129,7 @@ class DeviceLogViewModel extends GetxController {
       _clearResultsForNodeChange();
       loadInitial();
     });
+    toggleAutoRefresh(true);
   }
 
   Future<void> loadInitial() async {
@@ -161,8 +172,32 @@ class DeviceLogViewModel extends GetxController {
     await loadInitial();
   }
 
+  /// 定时任务只刷新第一页和统计，不重复读取节点设置与设备列表。
+  Future<void> refreshEvents() async {
+    if (_refreshing ||
+        loading.value ||
+        loadingMore.value ||
+        !httpEnabled.value) {
+      return;
+    }
+    _refreshing = true;
+    final generation = _generation;
+    final previousCursor = _cursor;
+    try {
+      _cursor = null;
+      await _queryEvents(reset: true, generation: generation);
+    } catch (_) {
+      if (generation == _generation) _cursor = previousCursor;
+      // 后台轮询失败保留现有列表，下一轮继续；不要每 5 秒打断用户阅读。
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   Future<void> loadMore() async {
-    if (loadingMore.value || !hasMore.value || _cursor == null) return;
+    if (_refreshing || loadingMore.value || !hasMore.value || _cursor == null) {
+      return;
+    }
     loadingMore.value = true;
     final generation = _generation;
     try {
@@ -227,6 +262,20 @@ class DeviceLogViewModel extends GetxController {
     _cursor = data['next_cursor']?.toString();
     hasMore.value = data['has_more'] == true && _cursor != null;
     truncated.value = data['truncated'] == true;
+    final counts = data['counts'];
+    if (counts is Map) {
+      for (final level in const ['debug', 'info', 'warn', 'error']) {
+        levelCounts[level] = _countValue(counts[level]);
+      }
+      totalCount.value = _countValue(counts['total']);
+      countsTruncated.value = counts['truncated'] == true;
+    }
+  }
+
+  int _countValue(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   /// 导出与查询共用筛选条件，但不带分页游标。
@@ -276,6 +325,8 @@ class DeviceLogViewModel extends GetxController {
     httpEnabled.value = false;
     devices.clear();
     events.clear();
+    levelCounts.clear();
+    totalCount.value = 0;
     selectedDeviceId.value = '';
     selectedDate.value = '';
   }
@@ -304,9 +355,7 @@ class DeviceLogViewModel extends GetxController {
     _timer?.cancel();
     _timer = null;
     if (value) {
-      _timer = Timer.periodic(const Duration(seconds: 10), (_) {
-        if (!loading.value) query();
-      });
+      _timer = Timer.periodic(refreshInterval, (_) => refreshEvents());
     }
   }
 
