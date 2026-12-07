@@ -25,6 +25,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
   final TextEditingController _search = TextEditingController();
   final ScrollController _scroll = ScrollController();
   bool _exporting = false;
+  bool _copyingWebUrl = false;
 
   @override
   void initState() {
@@ -254,9 +255,22 @@ class _DeviceLogViewState extends State<DeviceLogView> {
             runSpacing: m.kSpace4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              Padding(
+                padding: EdgeInsets.only(right: m.kSpace4),
+                child: Text(
+                  '共 ${vm.totalCount.value}${vm.countsTruncated.value ? '+' : ''} 条',
+                  style: AppTextStyles.role(
+                    context,
+                    fontSize: m.fontSize12,
+                    color: AppSemantic.of(context).textSecondary,
+                  ),
+                ),
+              ),
               for (final level in const ['debug', 'info', 'warn', 'error'])
                 FilterChip(
-                  label: Text(level.toUpperCase()),
+                  label: Text(
+                    '${level.toUpperCase()} ${vm.levelCounts[level] ?? 0}',
+                  ),
                   selected: vm.levels.contains(level),
                   onSelected: (v) {
                     vm.setLevel(level, v);
@@ -286,6 +300,13 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                 label: Text(_exporting ? '正在导出' : '导出全部'),
               ),
               TextButton.icon(
+                onPressed: _copyingWebUrl
+                    ? null
+                    : () => _copyWebAddress(context, vm),
+                icon: const Icon(Icons.link, size: 16),
+                label: Text(_copyingWebUrl ? '生成中' : '网页地址'),
+              ),
+              TextButton.icon(
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: vm.exportText()));
                   ScaffoldMessenger.of(
@@ -298,7 +319,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('自动刷新'),
+                  const Text('5 秒实时刷新'),
                   Switch(
                     value: vm.autoRefresh.value,
                     onChanged: (value) {
@@ -313,6 +334,32 @@ class _DeviceLogViewState extends State<DeviceLogView> {
         ],
       ),
     );
+  }
+
+  Future<void> _copyWebAddress(
+    BuildContext context,
+    DeviceLogViewModel vm,
+  ) async {
+    if (_copyingWebUrl) return;
+    setState(() => _copyingWebUrl = true);
+    try {
+      final uri = await vm.createWebLogUri();
+      await Clipboard.setData(ClipboardData(text: uri.toString()));
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('临时只读网页地址已复制，30 分钟内有效'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('生成网页地址失败：$e')));
+    } finally {
+      if (mounted) setState(() => _copyingWebUrl = false);
+    }
   }
 
   Future<void> _pickTimeRange(

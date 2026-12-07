@@ -18,6 +18,8 @@ libloading = "0.8" # 动态库加载
 chrono = { version = "0.4", features = ["serde"] }
 md5 = "0.7" # MD5 校验
 sha2 = "0.10" # 节点授权码摘要（X-SW-Auth）
+hmac = "0.12" # 诊断日志临时只读链接签名
+getrandom = "0.2" # 临时只读 token 的进程级随机签名密钥
 # 节点 JSON 响应的 gzip 压缩。刻意锁 rust_backend：flate2 的 zlib 特性会裸链系统 libz。
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 anyhow = "1.0" # 错误处理
