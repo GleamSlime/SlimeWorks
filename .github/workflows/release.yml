@@ -643,6 +643,10 @@ jobs:
       - name: Sparkle EdDSA 签名
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          # auto_updater 已从 App 依赖移除，但旧客户端仍通过 appcast 升级。
+          # 签名工具与 App 运行时依赖解耦，固定官方发行包并校验 SHA-256。
+          SPARKLE_VERSION: "2.9.2"
+          SPARKLE_ARCHIVE_SHA256: "1cb340cbbef04c6c0d162078610c25e2221031d794a3449d89f2f56f4df77c95"
         run: |
           if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
             echo "::error::缺少 SPARKLE_PRIVATE_KEY secret：需放入 generate_keys -x 导出的私钥内容，否则 Sparkle 会判定更新未正确签名"
@@ -653,17 +657,25 @@ jobs:
             echo "::error::未找到 DMG，无法签名"
             exit 1
           fi
-          KEY_FILE="$RUNNER_TEMP/sparkle_private_key"
-          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
-          SIGN_TOOL=$(find macos/Pods -name sign_update -type f | head -1)
-          if [ -z "$SIGN_TOOL" ]; then
-            echo "::error::pod install 后未找到 Sparkle 的 sign_update"
+          SPARKLE_ARCHIVE="$RUNNER_TEMP/Sparkle-${SPARKLE_VERSION}.tar.xz"
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz" \
+            -o "$SPARKLE_ARCHIVE"
+          echo "$SPARKLE_ARCHIVE_SHA256  $SPARKLE_ARCHIVE" | shasum -a 256 -c -
+          SPARKLE_TOOLS="$RUNNER_TEMP/sparkle-tools"
+          mkdir -p "$SPARKLE_TOOLS"
+          tar -xJf "$SPARKLE_ARCHIVE" -C "$SPARKLE_TOOLS" "bin/sign_update"
+          SIGN_TOOL="$SPARKLE_TOOLS/bin/sign_update"
+          if [ ! -x "$SIGN_TOOL" ]; then
+            echo "::error::官方 Sparkle 包中未找到可执行的 sign_update"
             exit 1
           fi
+          KEY_FILE="$RUNNER_TEMP/sparkle_private_key"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
           # 必须在 Ad-hoc 代码签名之后：codesign 会改动 DMG 字节，先签就验不过
           "$SIGN_TOOL" --ed-key-file "$KEY_FILE" -p "$DMG_PATH" > dist/sparkle_ed_signature.txt
-          rm -f "$KEY_FILE"
           echo "✅ EdDSA 签名: $(cat dist/sparkle_ed_signature.txt)"
 
       - name: 上传 macOS 产物
