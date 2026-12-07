@@ -209,6 +209,10 @@ class PsGlassCard extends StatelessWidget {
     );
 
     card = Stack(
+      // 保留父级约束：网格会给每个格子紧宽度，默认 loose 会让玻璃卡只按
+      // 内容收缩，出现“格子很高、卡片却窄成一条”。passthrough 在纵向
+      // 滚动的无界高度下仍把松高度传给内容，不能用 expand。
+      fit: StackFit.passthrough,
       children: [
         card,
         Positioned(

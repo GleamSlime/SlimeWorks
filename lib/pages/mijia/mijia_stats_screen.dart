@@ -316,9 +316,15 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                 else ...[
                   PsStagger(index: 0, child: _buildDevicePicker(m, supported)),
                   SizedBox(height: m.kSpace12),
-                  PsStagger(index: 1, child: _buildSummaryRow(m, isNarrow)),
+                  PsStagger(
+                    index: 1,
+                    child: Obx(() => _buildSummaryRow(m, isNarrow)),
+                  ),
                   SizedBox(height: m.kSpace12),
-                  PsStagger(index: 2, child: _buildEnergyCard(m, isNarrow)),
+                  PsStagger(
+                    index: 2,
+                    child: Obx(() => _buildEnergyCard(m, isNarrow)),
+                  ),
                   SizedBox(height: m.kSpace12),
                   PsStagger(index: 3, child: _buildTrendCard(m, isNarrow)),
                   if (supported.length > 1) ...[
@@ -600,15 +606,18 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
             ],
           ),
           SizedBox(height: m.kSpace12),
-          Obx(
-            () => MjEnergyBars(
-              points: _energyBuckets,
+          Obx(() {
+            // 必须在 Obx 闭包内读取 RxList；只把 _energyBuckets 当参数传
+            // 给子组件不会建立订阅，GetX 会报 improper use of a GetX。
+            final points = _energyBuckets.toList(growable: false);
+            return MjEnergyBars(
+              points: points,
               height: isNarrow ? scaleW(170) : scaleW(210),
               trigger: '$_selectedDid|$_preset|$_anchorStr',
               highlightIndex: highlight,
               labelEvery: labelEvery,
-            ),
-          ),
+            );
+          }),
         ],
       ),
     );
@@ -707,14 +716,16 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
             ],
           ),
           SizedBox(height: m.kSpace12),
-          Obx(
-            () => MjTrendChart(
-              points: _trend,
+          Obx(() {
+            // 同上：在订阅闭包内生成快照，轮询替换同长度数据时也会重绘。
+            final points = _trend.toList(growable: false);
+            return MjTrendChart(
+              points: points,
               color: viz.sky.base,
               height: isNarrow ? scaleW(200) : scaleW(250),
               trigger: '$_selectedDid|$_trendRange',
-            ),
-          ),
+            );
+          }),
         ],
       ),
     );
