@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:slime_works/core/utils/logger.dart';
 
 /// 视频播放内核。
 ///
@@ -14,6 +15,9 @@ import 'package:media_kit_video/media_kit_video.dart';
 /// AVPlayerLayer，不再需要「mpv 暂停 + 另起 AVPlayer」的双播放器桥接。
 /// 其他平台暂时保留 media_kit，避免影响桌面波形/下载速率等 mpv 专属能力。
 enum VideoEngineKind { mediaKit, avPlayer }
+
+/// 播放器诊断日志；error() 使用实例上的 name 作为文件日志标签。
+const _playbackLogger = Loggers(name: 'PLAYER');
 
 VideoEngineKind videoEngineForPlatform(TargetPlatform platform) {
   return platform == TargetPlatform.iOS
@@ -216,11 +220,27 @@ class MediaKitPlaybackState implements VideoPlaybackState {
 }
 
 class MediaKitPlaybackSession implements VideoPlaybackSession {
-  MediaKitPlaybackSession(this.player, this.videoController, this.source);
+  MediaKitPlaybackSession(this.player, this.videoController, this.source) {
+    _audioWatchdog = MediaKitAudioWatchdog(
+      player,
+      onReport: (kind, message) {
+        if (kind == 'AUDIO_STALL') {
+          // 异常快照立即刷盘，避免进程随后崩溃丢失唯一现场。
+          unawaited(_playbackLogger.error(
+            '[$kind] $message',
+            reportToLoki: false,
+          ));
+        } else {
+          _playbackLogger.log('[$kind] $message');
+        }
+      },
+    )..start();
+  }
 
   final Player player;
   final VideoController videoController;
   final String source;
+  late final MediaKitAudioWatchdog _audioWatchdog;
 
   @override
   VideoEngineKind get engine => VideoEngineKind.mediaKit;
@@ -265,7 +285,10 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
   Future<void> setRate(double rate) => player.setRate(rate);
 
   @override
-  Future<void> dispose() => player.dispose();
+  Future<void> dispose() async {
+    _audioWatchdog.dispose();
+    await player.dispose();
+  }
 
   @override
   Future<void> waitUntilReady() => videoController.waitUntilFirstFrameRendered;
@@ -280,6 +303,385 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
 
   @override
   Future<void> exitPip() async {}
+}
+
+/// 一次音频时钟采样的判定结果。
+class AudioStallEvaluation {
+  const AudioStallEvaluation({
+    required this.stalled,
+    required this.stallDuration,
+    required this.positionAdvance,
+    required this.audioClockSeen,
+  });
+
+  final bool stalled;
+  final Duration stallDuration;
+  final double positionAdvance;
+  final bool audioClockSeen;
+}
+
+/// 画面继续前进但音频时钟停滞的状态机。
+///
+/// 只使用播放状态与 mpv `audio-pts`，便于单元测试。暂停、缓冲、静音、
+/// 关闭音轨、尚未读到音频时钟、画面进度不走以及 seek/切音轨均不判故障。
+class AudioStallDetector {
+  AudioStallDetector({
+    this.stallAfter = const Duration(seconds: 6),
+    this.minPositionAdvance = 1.0,
+    this.audioMovementEpsilon = 0.005,
+  });
+
+  final Duration stallAfter;
+  final double minPositionAdvance;
+  final double audioMovementEpsilon;
+
+  String? _trackId;
+  bool _audioClockSeen = false;
+  double? _lastAudioPts;
+  double? _lastPosition;
+  DateTime? _lastSampleAt;
+  DateTime? _noAudioSince;
+  double? _positionAtStallStart;
+
+  AudioStallEvaluation sample({
+    required DateTime at,
+    required bool playing,
+    required bool buffering,
+    required double volume,
+    required String audioTrackId,
+    bool muted = false,
+    required Duration position,
+    required double? audioPts,
+  }) {
+    final positionSeconds = position.inMilliseconds / 1000.0;
+    // auto 是 media_kit 的自动选轨策略，不代表没有音轨；no 才是关闭音频。
+    final trackReady = audioTrackId.isNotEmpty && audioTrackId != 'no';
+
+    if (!playing || buffering || muted || volume <= 0.01 || !trackReady) {
+      _clearStall();
+      _lastAudioPts = audioPts;
+      _lastPosition = positionSeconds;
+      _lastSampleAt = at;
+      return _evaluation(stalled: false, positionAdvance: 0);
+    }
+
+    if (_trackId != audioTrackId) {
+      _trackId = audioTrackId;
+      _resetAudioClock(audioPts, positionSeconds, at);
+      return _evaluation(stalled: false, positionAdvance: 0);
+    }
+
+    final previousPosition = _lastPosition;
+    final previousSampleAt = _lastSampleAt;
+    if (previousPosition != null && previousSampleAt != null) {
+      final elapsed = at.difference(previousSampleAt).inMilliseconds / 1000.0;
+      final positionDelta = positionSeconds - previousPosition;
+      // 回退是 seek；大幅向前跳也通常是拖动/续播。阈值留出倍速与进度事件
+      // 抖动空间，不能把正常播放的位置增量当成 seek。
+      final maxReasonableAdvance = (elapsed * 4 + 3).clamp(4.0, 30.0);
+      if (positionDelta < -0.5 || positionDelta > maxReasonableAdvance) {
+        _resetAudioClock(audioPts, positionSeconds, at);
+        return _evaluation(stalled: false, positionAdvance: 0);
+      }
+    }
+    _lastPosition = positionSeconds;
+    _lastSampleAt = at;
+
+    if (audioPts != null && audioPts.isFinite) {
+      final moved = _lastAudioPts == null ||
+          (audioPts - _lastAudioPts!).abs() > audioMovementEpsilon;
+      _lastAudioPts = audioPts;
+      if (!_audioClockSeen) {
+        _audioClockSeen = true;
+        _clearStall();
+        return _evaluation(stalled: false, positionAdvance: 0);
+      }
+      if (moved) {
+        _clearStall();
+        return _evaluation(stalled: false, positionAdvance: 0);
+      }
+    } else if (!_audioClockSeen) {
+      // 启动初期或本身没有可用音频时钟的文件，不推断“从未有过声音”。
+      _lastAudioPts = null;
+      return _evaluation(stalled: false, positionAdvance: 0);
+    }
+
+    _noAudioSince ??= at;
+    _positionAtStallStart ??= positionSeconds;
+    final stallDuration = at.difference(_noAudioSince!);
+    final positionAdvance = positionSeconds - _positionAtStallStart!;
+    final stalled = stallDuration >= stallAfter &&
+        positionAdvance >= minPositionAdvance;
+    return _evaluation(
+      stalled: stalled,
+      stallDuration: stallDuration,
+      positionAdvance: positionAdvance,
+    );
+  }
+
+  void _resetAudioClock(double? audioPts, double position, DateTime at) {
+    _audioClockSeen = audioPts != null && audioPts.isFinite;
+    _lastAudioPts = audioPts;
+    _lastPosition = position;
+    _lastSampleAt = at;
+    _clearStall();
+  }
+
+  AudioStallEvaluation _evaluation({
+    required bool stalled,
+    Duration stallDuration = Duration.zero,
+    required double positionAdvance,
+  }) {
+    return AudioStallEvaluation(
+      stalled: stalled,
+      stallDuration: stallDuration,
+      positionAdvance: positionAdvance,
+      audioClockSeen: _audioClockSeen,
+    );
+  }
+
+  void _clearStall() {
+    _noAudioSince = null;
+    _positionAtStallStart = null;
+  }
+}
+
+/// 诊断日志中的节点鉴权、CDN 签名与 URL 用户信息不能落盘。
+String redactPlayerDiagnostics(String message) {
+  return message
+      .replaceAllMapped(
+        RegExp(
+          r'([?&](?:sw_auth|token|access_token|auth|sign|signature|authorization|(?:x-[a-z0-9-]+-)?(?:signature|security-token|credential))=)[^&\s"}]+',
+          caseSensitive: false,
+        ),
+        (match) => '${match.group(1)}<redacted>',
+      )
+      .replaceAllMapped(
+        RegExp(
+          r'(https?://[^/\s?&]+):[^@/\s]+@',
+          caseSensitive: false,
+        ),
+        (match) => '${match.group(1)}:<redacted>@',
+      );
+}
+
+/// Windows media_kit 音频故障现场采集器。
+///
+/// 每 2 秒只读一次 `audio-pts`，异常时再读取少量 mpv 属性并附带最近的
+/// WASAPI/解码/渲染警告。这里不执行恢复命令，避免破坏故障现场；日志用于
+/// 区分输出设备丢失、音轨切换、解码停滞和显示设备重置。
+class MediaKitAudioWatchdog {
+  MediaKitAudioWatchdog(this.player, {this.onReport});
+
+  final Player player;
+  final void Function(String kind, String message)? onReport;
+
+  static const Duration sampleInterval = Duration(seconds: 2);
+  static const Duration propertyTimeout = Duration(milliseconds: 800);
+  static const int maxRecentLogs = 12;
+
+  NativePlayer? _native;
+  Timer? _timer;
+  StreamSubscription<PlayerLog>? _logSub;
+  final AudioStallDetector _detector = AudioStallDetector();
+  final List<String> _recentWarnings = <String>[];
+
+  bool _disposed = false;
+  bool _sampling = false;
+  bool _reportedForCurrentStall = false;
+  String? _lastAudioDevice;
+  String? _lastImmediateLogKey;
+  DateTime? _lastImmediateLogAt;
+
+  void start() {
+    if (_disposed || _timer != null || !Platform.isWindows) return;
+    final native = player.platform;
+    if (native is! NativePlayer) return;
+    _native = native;
+    _logSub = player.stream.log.listen(
+      _onPlayerLog,
+      onError: (Object error, StackTrace stack) {
+        // 日志流自身异常不能影响播放与页面。
+      },
+    );
+    _timer = Timer.periodic(sampleInterval, (_) => unawaited(_sample()));
+  }
+
+  Future<String> _getProperty(String key) {
+    final native = _native;
+    if (native == null) return Future<String>.value('');
+    return native
+        .getProperty(key, waitForInitialization: false)
+        .timeout(propertyTimeout);
+  }
+
+  Future<void> _sample() async {
+    if (_disposed || _sampling) return;
+    _sampling = true;
+    try {
+      final rawAudioPts = await _getProperty('audio-pts');
+      if (_disposed) return;
+      // state.track.audio 在自动选轨时可能一直是 auto；aid 直接问 mpv。
+      final rawAid = (await _getProperty('aid')).trim();
+      final rawMute = (await _getProperty('mute')).trim().toLowerCase();
+      if (_disposed || rawMute.isEmpty) return;
+
+      // 有些“没声音”并非音频时钟停住，而是默认输出设备切走了。保留设备
+      // 基线与变化轨迹，便于把这类情况和 WASAPI 卡死区分开。
+      final audioDevice = (await _getProperty('audio-device')).trim();
+      if (audioDevice.isNotEmpty && audioDevice != _lastAudioDevice) {
+        final previous = _lastAudioDevice;
+        _lastAudioDevice = audioDevice;
+        if (previous == null) {
+          _emit('AUDIO_DEVICE', '初始音频输出设备：$audioDevice');
+        } else {
+          _emit(
+            'AUDIO_DEVICE_CHANGED',
+            '音频输出设备变化：$previous -> $audioDevice',
+          );
+        }
+      }
+
+      final state = player.state;
+      final evaluation = _detector.sample(
+        at: DateTime.now(),
+        playing: state.playing,
+        buffering: state.buffering,
+        volume: state.volume,
+        audioTrackId: rawAid.isNotEmpty ? rawAid : state.track.audio.id,
+        muted: rawMute == 'yes' || rawMute == 'true' || rawMute == '1',
+        position: state.position,
+        audioPts: double.tryParse(rawAudioPts.trim()),
+      );
+
+      if (!evaluation.stalled) {
+        _reportedForCurrentStall = false;
+        return;
+      }
+      if (_reportedForCurrentStall) return;
+      _reportedForCurrentStall = true;
+
+      final snapshot = await _readSnapshot();
+      if (_disposed) return;
+      final message = StringBuffer()
+        ..write('画面进度仍在前进但音频时钟停滞：')
+        ..write('持续=${evaluation.stallDuration.inMilliseconds}ms, ')
+        ..write('进度增量=${evaluation.positionAdvance.toStringAsFixed(2)}s, ')
+        ..write('position=${state.position.inMilliseconds}ms, ')
+        ..write('volume=${state.volume.toStringAsFixed(1)}, ')
+        ..write('aid=${state.track.audio.id}');
+      snapshot.forEach((key, value) {
+        message.write('; $key=$value');
+      });
+      message.write('; 最近 mpv 警告/错误：');
+      if (_recentWarnings.isEmpty) {
+        message.write('无');
+      } else {
+        message.write(_recentWarnings.map(_oneLine).join(' || '));
+      }
+      _emit('AUDIO_STALL', message.toString());
+    } catch (_) {
+      // 属性超时/读取失败不等于音频故障，跳过本轮；诊断不能影响播放。
+    } finally {
+      _sampling = false;
+    }
+  }
+
+  Future<Map<String, String>> _readSnapshot() async {
+    const keys = <String>[
+      'audio-pts',
+      'audio-buffer',
+      'audio-device',
+      'audio-params',
+      'current-ao',
+      'aid',
+      'mute',
+      'volume',
+      'speed',
+      'pause',
+      'paused-for-cache',
+      'core-idle',
+      'demuxer-cache-time',
+      'cache-buffering-state',
+      'frame-drop-count',
+      'vo-delayed-frame-count',
+    ];
+    final result = <String, String>{};
+    for (final key in keys) {
+      if (_disposed) break;
+      try {
+        result[key] = await _getProperty(key);
+      } catch (error) {
+        result[key] = '<读取失败: $error>';
+      }
+    }
+    return result;
+  }
+
+  void _onPlayerLog(PlayerLog log) {
+    if (_disposed) return;
+    if (log.level != 'warn' && log.level != 'error' && log.level != 'fatal') {
+      return;
+    }
+    final line = '[${log.level}] ${log.prefix}: ${log.text}';
+    _recentWarnings.add(line);
+    if (_recentWarnings.length > maxRecentLogs) {
+      _recentWarnings.removeAt(0);
+    }
+
+    final prefix = log.prefix.toLowerCase();
+    final text = log.text.toLowerCase();
+    final audioRelated = prefix == 'ao' ||
+        prefix.startsWith('ao/') ||
+        prefix.startsWith('ad') ||
+        prefix.contains('audio') ||
+        text.contains('wasapi') ||
+        text.contains('audclnt') ||
+        text.contains('audio device') ||
+        text.contains('audio output');
+    final renderRelated = prefix == 'vo' ||
+        prefix.startsWith('vo/') ||
+        prefix.contains('gpu') ||
+        prefix.contains('d3d') ||
+        prefix.contains('dxgi') ||
+        text.contains('device removed') ||
+        text.contains('dxgi_error');
+    if (!audioRelated && !renderRelated) return;
+
+    final now = DateTime.now();
+    final key = '${log.prefix}:${log.text}';
+    if (key == _lastImmediateLogKey &&
+        _lastImmediateLogAt != null &&
+        now.difference(_lastImmediateLogAt!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastImmediateLogKey = key;
+    _lastImmediateLogAt = now;
+    _emit(renderRelated && !audioRelated ? 'MPV_RENDER' : 'MPV_AUDIO', line);
+  }
+
+  void _emit(String kind, String message) {
+    if (_disposed) return;
+    try {
+      onReport?.call(kind, redactPlayerDiagnostics(_oneLine(message)));
+    } catch (_) {
+      // 日志回调失败不影响检测。
+    }
+  }
+
+  static String _oneLine(String value) {
+    return value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _timer?.cancel();
+    _timer = null;
+    unawaited(_logSub?.cancel());
+    _logSub = null;
+    _recentWarnings.clear();
+  }
 }
 
 /// AVPlayer 下载速率采样器。
