@@ -36,6 +36,7 @@ import 'package:slime_works/core/services/initialize/ffmpeg.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/core/provider/main.dart';
@@ -53,6 +54,9 @@ Future<void> main() async {
 
   // 确保 Flutter 绑定初始化
   WidgetsFlutterBinding.ensureInitialized();
+
+  // macOS 使用加密文件后端，避免更新后反复弹经典登录钥匙串授权框。
+  await configureMacOSSecureStorage();
 
   // 初始化应用信息（版本号等）
   await AppInfoService.init();
