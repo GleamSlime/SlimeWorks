@@ -66,6 +66,13 @@ import better_player_ios
           result(FlutterError(code: "audio_session", message: error.localizedDescription, details: nil))
         }
 
+      case "setKeepScreenOn":
+        let args = call.arguments as? [String: Any]
+        let enabled = args?["enabled"] as? Bool ?? false
+        // 只在视频实际播放期间保持常亮；暂停、退出页面必须恢复系统自动锁屏。
+        UIApplication.shared.isIdleTimerDisabled = enabled
+        result(nil as AnyObject?)
+
       case "isPipSupported":
         if #available(iOS 14.0, *) {
           result(AVPictureInPictureController.isPictureInPictureSupported())

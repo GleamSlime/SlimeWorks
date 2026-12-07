@@ -124,6 +124,11 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   StreamSubscription<String>? _errorSub;
 
   bool _isPlaying = false;
+
+  final VideoKeepScreenOnController _keepScreenOn = VideoKeepScreenOnController();
+
+  Future<void> _setKeepScreenOn(bool enabled) => _keepScreenOn.setEnabled(enabled);
+
   bool _isBuffering = true;
   String? _playbackError;
 
@@ -617,6 +622,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     );
     _playingSub = _player!.stream.playing.listen((playing) {
       if (!mounted) return;
+      // 播放期间禁止自动熄屏；暂停/缓冲暂停时恢复系统锁屏策略。
+      unawaited(_setKeepScreenOn(playing));
       if (playing &&
           !_audioSessionActivated &&
           videoBackgroundPlaybackPolicy(defaultTargetPlatform)
@@ -737,6 +744,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     if (!_shouldFallback(failed)) return;
     debugPrint('[MVP] AVPlayer 播放失败，自动回退 mpv：$error');
     _avFallbackUsed = true;
+    unawaited(_setKeepScreenOn(false));
     _player = null;
     _videoController = null;
     _playingSub?.cancel();
@@ -1139,6 +1147,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
     _audioReadySub?.cancel();
     _playingSub?.cancel();
+    // 离开播放器必须恢复自动锁屏，不能让整个 App 一直常亮。
+    unawaited(_setKeepScreenOn(false));
     _bufferingSub?.cancel();
     _errorSub?.cancel();
     _loadWatchdog?.cancel();
@@ -2440,6 +2450,7 @@ class _VideoSpeedButton extends StatelessWidget {
         final label = (rate == rate.truncateToDouble()) ? '${rate.toInt()}x' : '${rate}x';
         return PopupMenuButton<double>(
           tooltip: '播放速度',
+          padding: EdgeInsets.zero,
           // 速度菜单浮在播放画面上，底色必须是恒定的深遮罩而非主题表面
           color: s.mediaScrimStrong,
           itemBuilder: (_) => [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
@@ -2457,10 +2468,7 @@ class _VideoSpeedButton extends StatelessWidget {
               .toList(),
           onSelected: player.setRate,
           child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace8,
-              vertical: AppTheme.metrics.kSpace12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Text(
               label,
               style: AppTextStyles.role(context, color: s.onMedia, fontSize: AppTheme.metrics.fontSize13),
@@ -2485,10 +2493,13 @@ class _VideoFitButton extends StatelessWidget {
     final isCover = currentFit == BoxFit.cover;
     return IconButton(
       tooltip: isCover ? '适应屏幕' : '填充屏幕',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
       icon: Icon(
         isCover ? Icons.fit_screen_rounded : Icons.crop_rounded,
         color: s.onMedia,
-        size: AppTheme.metrics.iconSize22,
+        size: AppTheme.metrics.iconSize22 * 1.5,
       ),
       onPressed: onToggle,
     );
@@ -2520,7 +2531,10 @@ class _VideoVolumeButton extends StatelessWidget {
             : (vol < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
         return IconButton(
           tooltip: '音量',
-          icon: Icon(icon, color: s.onMedia, size: AppTheme.metrics.iconSize22),
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+          icon: Icon(icon, color: s.onMedia, size: AppTheme.metrics.iconSize22 * 1.5),
           onPressed: onTogglePanel,
           color: panelOpen ? AppSemantic.of(context).info.color : null,
         );
@@ -2871,7 +2885,7 @@ class _VideoWaveButton extends StatelessWidget {
           Icons.graphic_eq_rounded,
           // 开启时用 info 紫点亮，一眼看出当前处于哪种进度条
           color: on ? s.info.color : s.onMedia.withValues(alpha: 0.85),
-          size: AppTheme.metrics.iconSize22,
+          size: AppTheme.metrics.iconSize22 * 1.5,
         ),
         onPressed: onToggle,
       );
@@ -2937,7 +2951,7 @@ class _VideoFullscreenButtonState extends State<_VideoFullscreenButton> with Win
       icon: Icon(
         _maximized ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
         color: s.onMedia.withValues(alpha: 0.85),
-        size: AppTheme.metrics.iconSize22,
+        size: AppTheme.metrics.iconSize22 * 1.5,
       ),
       onPressed: () async {
         await widget.onToggle();

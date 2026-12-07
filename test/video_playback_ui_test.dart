@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
@@ -350,6 +350,29 @@ void main() {
     await first;
     await gate.run(() async => runs++);
     expect(runs, 2);
+  });
+
+  test('常亮控制器合并重复状态，并在暂停/退出时恢复', () async {
+    const channel = MethodChannel('test/keep_screen_on');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final controller = VideoKeepScreenOnController(channel: channel);
+    await controller.setEnabled(true);
+    await controller.setEnabled(true);
+    await controller.setEnabled(false);
+
+    expect(calls.map((c) => c.method).toList(), ['setKeepScreenOn', 'setKeepScreenOn']);
+    expect(calls[0].arguments, {'enabled': true});
+    expect(calls[1].arguments, {'enabled': false});
   });
 
   test('横屏全屏波形高度收紧，竖屏保持 28', () {
