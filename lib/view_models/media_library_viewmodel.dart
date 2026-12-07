@@ -277,11 +277,25 @@ class MediaLibraryViewModel extends BaseViewModel {
   /// 这样远程浏览时标签也能跨客户端保持一致，而不是只活在某台设备内存里。
   final itemTags = <String, List<String>>{}.obs;
 
-  /// 当前集合内已选中的标签；只过滤当前条目，不参与浏览层集合筛选。
+  /// 当前集合内已选中的标签；浏览层同时用它筛选集合及其祖先文件夹。
   final selectedTagFilters = <String>{}.obs;
+
+  /// 标签条件当前作用于哪个集合。null 表示条件来自浏览层，
+  /// 进入任意集合时都应保留；直接切换集合时则清空，避免旧条件串用。
+  String? tagFilterCollectionId;
 
   /// 多标签匹配方式，默认「或」。
   final tagFilterMode = MediaTagFilterMode.any.obs;
+
+  /// 浏览层标签匹配结果使用的路径版本：集合路径异步到货后自增。
+  final libraryTagVersion = 0.obs;
+
+  /// 测试/已确认场景下直接指定集合命中；正常流程由路径与 [itemTags] 计算。
+  Set<String>? debugTagMatchedCollectionIds;
+
+  /// 全库标签加载是否已启动（本地表一次取回；远程按节点分别缓存）。
+  bool _allLocalItemTagsRequested = false;
+  final Set<String> _allRemoteItemTagsRequestedNodes = <String>{};
 
   /// 资源标签加载代数：切集合后旧请求返回直接丢弃。
   int _itemTagsGeneration = 0;
@@ -555,6 +569,9 @@ class MediaLibraryViewModel extends BaseViewModel {
       ever<int>(collectionOrderVersion, (_) => _invalidateVisible()),
       ever<bool>(showFavoritesOnly, (_) => _invalidateVisible()),
       ever<Set<String>>(favoriteCollectionIds, (_) => _invalidateVisible()),
+      ever<Set<String>>(selectedTagFilters, (_) => _invalidateVisible()),
+      ever<MediaTagFilterMode>(tagFilterMode, (_) => _invalidateVisible()),
+      ever<int>(libraryTagVersion, (_) => _invalidateVisible()),
       ever<List<media_api.MediaFolder>>(folders, (_) => _invalidateVisible()),
       ever<List<media_api.MediaFolder>>(
         remoteFolders,

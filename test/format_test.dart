@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/utils/format.dart';
+import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 
 void main() {
   group('formatFileSize', () {
@@ -117,6 +118,83 @@ void main() {
           'cache-speed': 100,
         }),
         100.0,
+      );
+    });
+  });
+
+  group('videoDownloadRateBytesPerSec', () {
+    test('首个字段为 0 时继续使用后面的有效缓存速度', () {
+      final rate = videoDownloadRateBytesPerSec({
+        'raw-input-rate': 0,
+        'cache-speed': 512 * 1024,
+      });
+      expect(rate, 512 * 1024);
+    });
+
+    test('所有字段都为 0 时仍返回 0', () {
+      expect(
+        videoDownloadRateBytesPerSec({
+          'raw-input-rate': 0,
+          'cache-speed': 0,
+        }),
+        0,
+      );
+    });
+  });
+
+  group('AvDownloadRateSampler', () {
+    test('累计字节停止增长时不立刻把真实速度判为 0', () {
+      final sampler = AvDownloadRateSampler();
+      final t0 = DateTime(2026, 12, 7, 12, 0, 0);
+
+      expect(sampler.sample(bytes: 1000, at: t0), isNull);
+      expect(
+        sampler.sample(
+          bytes: 1000,
+          at: t0.add(const Duration(milliseconds: 500)),
+          observedBitrate: 16 * 1024 * 1024,
+        ),
+        2 * 1024 * 1024,
+      );
+    });
+
+    test('有新增传输字节时优先使用真实差值', () {
+      final sampler = AvDownloadRateSampler();
+      final t0 = DateTime(2026, 12, 7, 12, 0, 0);
+
+      sampler.sample(bytes: 1000, at: t0);
+      final rate = sampler.sample(
+        bytes: 3072,
+        at: t0.add(const Duration(seconds: 1)),
+        observedBitrate: 99 * 1024 * 1024,
+      );
+      expect(rate, closeTo(2072, 0.01));
+    });
+
+    test('字节回退或缺失时保留上一次有效速率，而不是归零', () {
+      final sampler = AvDownloadRateSampler();
+      final t0 = DateTime(2026, 12, 7, 12, 0, 0);
+
+      sampler.sample(bytes: 1000, at: t0);
+      final first = sampler.sample(
+        bytes: 5120,
+        at: t0.add(const Duration(seconds: 1)),
+      );
+      expect(first, 4120);
+
+      expect(
+        sampler.sample(
+          bytes: -1,
+          at: t0.add(const Duration(seconds: 2)),
+        ),
+        first,
+      );
+      expect(
+        sampler.sample(
+          bytes: 100,
+          at: t0.add(const Duration(seconds: 3)),
+        ),
+        first,
       );
     });
   });

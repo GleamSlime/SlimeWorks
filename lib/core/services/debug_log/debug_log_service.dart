@@ -250,6 +250,36 @@ class DebugLogService {
     params: <String, dynamic>{'enabled': enabled},
   );
 
+  /// 申请 30 分钟有效的只读网页链接 token。节点重启后旧 token 自动失效。
+  Future<Map<String, dynamic>> createReadToken({String? nodeId}) =>
+      query(nodeId: nodeId, action: 'create_debug_log_read_token');
+
+  String webLogBaseUrl({String? nodeId}) {
+    final active = nodeSettings.activeNode;
+    final base = active == null
+        ? 'http://127.0.0.1:${nodeSettings.localNodePort.value}'
+        : nodeSettings.getNodeEffectiveBaseUrl(active.id);
+    if (base.isEmpty) return 'http://节点地址:端口/logs';
+    final uri = Uri.parse(base);
+    final prefix = uri.path.endsWith('/')
+        ? uri.path.substring(0, uri.path.length - 1)
+        : uri.path;
+    return uri
+        .replace(path: '$prefix/logs', query: null, fragment: null)
+        .toString();
+  }
+
+  /// 生成当前节点的临时只读网页地址。token 放在 fragment，避免进入 HTTP 日志。
+  Future<Uri> createWebLogUri({String? nodeId}) async {
+    final effectiveNodeId = nodeId ?? nodeSettings.activeNodeId.value;
+    final data = await createReadToken(nodeId: effectiveNodeId);
+    final token = data['token']?.toString() ?? '';
+    if (token.isEmpty) throw StateError('节点未返回临时访问 token');
+    return Uri.parse(
+      webLogBaseUrl(nodeId: effectiveNodeId),
+    ).replace(fragment: 'token=${Uri.encodeComponent(token)}');
+  }
+
   Future<Map<String, dynamic>> listDevices({String? nodeId}) =>
       query(nodeId: nodeId, action: 'list_debug_log_devices');
 

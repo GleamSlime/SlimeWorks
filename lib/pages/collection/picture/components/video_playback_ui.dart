@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'video_playback_session.dart';
@@ -41,9 +40,42 @@ bool shouldKeepDesktopFullscreenOwnership({
 /// 速率角标位于查看器顶栏下方，避免与右上角“更多”按钮重叠。
 double videoStatsBadgeTopBelowTitleBar({
   required double viewPaddingTop,
-  required double titleBarExtent,
+  required double titleBarTop,
+  required double titleBarHeight,
+  required double gap,
 }) {
-  return viewPaddingTop + titleBarExtent;
+  return viewPaddingTop + titleBarTop + titleBarHeight + gap;
+}
+
+/// 视频播放期间保持屏幕常亮，暂停/退出时恢复系统自动锁屏。
+///
+/// 同状态重复调用会被合并；桌面端或旧宿主没有该方法时静默忽略，
+/// 不能因为系统通道缺失而影响播放。
+class VideoKeepScreenOnController {
+  VideoKeepScreenOnController({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('slime_works/media_session');
+
+  final MethodChannel _channel;
+  bool? _enabled;
+
+  Future<void> setEnabled(bool enabled) async {
+    if (_enabled == enabled) return;
+    _enabled = enabled;
+    try {
+      await _channel.invokeMethod<void>('setKeepScreenOn', {
+        'enabled': enabled,
+      });
+    } on MissingPluginException {
+      // 非移动端没有这个通道。
+    } on PlatformException {
+      // 系统不支持时不影响播放。
+    }
+  }
+}
+
+/// 视频波形条高度：竖屏保留 28，横屏沉浸全屏时压低，避免遮住画面。
+double videoWaveformBarHeight({required bool isFullscreen}) {
+  return isFullscreen ? 20 : 28;
 }
 
 /// 本地封面字段可能指向媒体文件本身，不能当图片读取。

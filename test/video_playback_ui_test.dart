@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
@@ -103,20 +103,27 @@ void main() {
       );
     });
 
-    test('下载速率角标统一放在查看器顶栏下方，避免与更多按钮重叠', () {
-      expect(
-        videoStatsBadgeTopBelowTitleBar(
-          viewPaddingTop: 0,
-          titleBarExtent: 56,
-        ),
-        56,
+    test('下载速率角标按未缩放的菜单按钮高度让位，覆盖 601px 窄桌面', () {
+      // 601px 时 scaleW(4)/scaleW(8) 约为 1.4/2.9；IconButton 仍保留
+      // Material 最小触摸高度，不能用缩放后的 56 作为整个顶栏高度。
+      const titleBarTop = 1.4;
+      const titleBarHeight = kMinInteractiveDimension;
+      final top = videoStatsBadgeTopBelowTitleBar(
+        viewPaddingTop: 0,
+        titleBarTop: titleBarTop,
+        titleBarHeight: titleBarHeight,
+        gap: 2.9,
       );
+      expect(top, greaterThan(titleBarTop + titleBarHeight));
+      expect(top, closeTo(52.3, 0.01));
       expect(
         videoStatsBadgeTopBelowTitleBar(
           viewPaddingTop: 47,
-          titleBarExtent: 56,
+          titleBarTop: titleBarTop,
+          titleBarHeight: titleBarHeight,
+          gap: 2.9,
         ),
-        103,
+        closeTo(99.3, 0.01),
       );
     });
   });
@@ -343,6 +350,35 @@ void main() {
     await first;
     await gate.run(() async => runs++);
     expect(runs, 2);
+  });
+
+  test('常亮控制器合并重复状态，并在暂停/退出时恢复', () async {
+    const channel = MethodChannel('test/keep_screen_on');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final controller = VideoKeepScreenOnController(channel: channel);
+    await controller.setEnabled(true);
+    await controller.setEnabled(true);
+    await controller.setEnabled(false);
+
+    expect(calls.map((c) => c.method).toList(), ['setKeepScreenOn', 'setKeepScreenOn']);
+    expect(calls[0].arguments, {'enabled': true});
+    expect(calls[1].arguments, {'enabled': false});
+  });
+
+  test('横屏全屏波形高度收紧，竖屏保持 28', () {
+    expect(videoWaveformBarHeight(isFullscreen: false), 28);
+    expect(videoWaveformBarHeight(isFullscreen: true), lessThan(28));
+    expect(videoWaveformBarHeight(isFullscreen: true), 20);
   });
 
   testWidgets('只听模式保留同一个控制子树，黑色画面层不拦截触摸', (tester) async {

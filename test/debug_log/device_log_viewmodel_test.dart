@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/pages/sentry_log/components/device_log_view.dart';
@@ -21,9 +22,12 @@ class FakeDebugLogService extends DebugLogService {
   Map<String, dynamic> lastExportParams = {};
   int queryCalls = 0;
   int exportCalls = 0;
+  int settingsCalls = 0;
+  bool failReadToken = false;
 
   @override
   Future<Map<String, dynamic>> getSettings({String? nodeId}) async {
+    settingsCalls++;
     lastNodeId = nodeId;
     return <String, dynamic>{'http_enabled': true};
   }
@@ -67,6 +71,25 @@ class FakeDebugLogService extends DebugLogService {
       ],
       'has_more': false,
       'next_cursor': null,
+      'counts': <String, dynamic>{
+        'debug': 2,
+        'info': 5,
+        'warn': 3,
+        'error': 7,
+        'total': 17,
+      },
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> createReadToken({String? nodeId}) async {
+    if (failReadToken) {
+      throw StateError('节点不支持临时链接');
+    }
+    return <String, dynamic>{
+      'token': 'test-token',
+      'expires_in_secs': 1800,
+      'web_path': '/logs',
     };
   }
 
@@ -108,6 +131,7 @@ void main() {
     final service = FakeDebugLogService();
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
+    addTearDown(vm.onClose);
 
     await vm.switchNode('remote-b');
     expect(service.lastNodeId, 'remote-a', reason: '远程模式不允许页面覆盖全局节点');
@@ -130,7 +154,30 @@ void main() {
     );
     expect(vm.events.single.message, '点击 设置');
     expect(vm.devices.single.name, 'iPhone');
+    expect(vm.levelCounts['error'], 7);
+    expect(vm.levelCounts['warn'], 3);
+    expect(vm.levelCounts['info'], 5);
+    expect(vm.levelCounts['debug'], 2);
+    expect(vm.totalCount.value, 17);
+    expect(vm.autoRefresh.value, isTrue, reason: '打开日志页默认实时刷新');
     Get.reset();
+  });
+
+  test('定时实时刷新只查事件，不重复读取设置和设备列表', () async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService();
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    addTearDown(vm.onClose);
+    await vm.loadInitial();
+    final beforeQueries = service.queryCalls;
+    final beforeSettings = service.settingsCalls;
+
+    await vm.refreshEvents();
+
+    expect(service.queryCalls, beforeQueries + 1);
+    expect(service.settingsCalls, beforeSettings);
+    expect(vm.events, hasLength(1));
   });
 
   test('自定义时间进入查询，导出复用筛选且不携带分页游标', () async {
@@ -142,6 +189,7 @@ void main() {
     final service = FakeDebugLogService();
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
+    addTearDown(vm.onClose);
     await vm.loadInitial();
     vm
       ..selectedDeviceId.value = 'dev_1'
@@ -177,6 +225,7 @@ void main() {
     final service = FakeDebugLogService();
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
+    addTearDown(vm.onClose);
     await vm.loadInitial();
     await pumpAppPage(
       tester,
@@ -189,6 +238,10 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('设备日志'), findsNothing);
     expect(find.text('导出全部'), findsOneWidget);
+    expect(find.text('网页地址'), findsOneWidget);
+    expect(find.textContaining('ERROR 7'), findsOneWidget);
+    expect(find.textContaining('WARN 3'), findsOneWidget);
+    expect(find.textContaining('共 17 条'), findsOneWidget);
     await tester.drag(find.byType(ListView).first, const Offset(0, -120));
     await tester.pump();
     expect(tester.takeException(), isNull);
@@ -237,6 +290,57 @@ void main() {
 
     expect(find.textContaining('发送失败'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    Get.reset();
+  });
+
+  testWidgets('复制日志地址会请求临时 token 并放在 URL fragment', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final preferences = await SharedPreferences.getInstance();
+    final service = FakeDebugLogService(
+      settings: DebugLogSettings(preferences: preferences),
+    );
+    await service.settings.init();
+    if (getIt.isRegistered<DebugLogService>()) {
+      getIt.unregister<DebugLogService>();
+    }
+    getIt.registerSingleton<DebugLogService>(service);
+    addTearDown(() async {
+      await service.dispose();
+      getIt.unregister<DebugLogService>();
+    });
+    final clipboard = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard.add((call.arguments as Map)['text'].toString());
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    await pumpAppPage(
+      tester,
+      const DebugLogSettingsTab(),
+      size: const Size(900, 900),
+      designSize: const Size(1440, 900),
+    );
+    await advance(tester);
+    await tester.tap(find.text('复制临时地址'));
+    await tester.pump();
+
+    expect(clipboard, hasLength(1));
+    final uri = Uri.parse(clipboard.single);
+    expect(uri.path, endsWith('/logs'));
+    expect(uri.query, isEmpty);
+    expect(uri.fragment, contains('token=test-token'));
+    expect(uri.fragment, isNot(contains('auth=')));
     Get.reset();
   });
 

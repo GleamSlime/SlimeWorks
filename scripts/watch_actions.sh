@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# 后台跟踪 GitHub Actions，轮询期间不打扰 Agent，结束时只输出结论与失败摘要。
+#
+# 用法：
+#   bash scripts/watch_actions.sh                         # 跟踪当前 HEAD 的 Release run
+#   bash scripts/watch_actions.sh --run-id 47715287509    # 已知 run id 时直接跟踪
+#   bash scripts/watch_actions.sh --sha <commit>          # 等待指定 SHA 的 run 出现
+#   bash scripts/watch_actions.sh --interval 60           # 默认 60 秒查询一次
+#   bash scripts/watch_actions.sh --timeout 14400         # 默认最多等待 4 小时，0 为不限
+#
+# 出现更新的 main run 时自动切换，旧 run 因并发取消不会唤醒 Agent。
+# 完整日志：$TMPDIR/slime_works_actions/<时间戳>-<run-id>/
+# 退出码：0 成功；1 有失败 job；2 查询/参数异常；3 最新 run 被取消；4 等待超时。
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 2
+
+BRANCH="main"
+WORKFLOW="release.yml"
+EXPECTED_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+RUN_ID=""
+INTERVAL=60
+TIMEOUT=14400
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --run-id)
+      [ "$#" -ge 2 ] || { echo "缺少 --run-id 参数"; exit 2; }
+      RUN_ID="$2"; shift 2 ;;
+    --sha)
+      [ "$#" -ge 2 ] || { echo "缺少 --sha 参数"; exit 2; }
+      EXPECTED_SHA="$2"; shift 2 ;;
+    --branch)
+      [ "$#" -ge 2 ] || { echo "缺少 --branch 参数"; exit 2; }
+      BRANCH="$2"; shift 2 ;;
+    --workflow)
+      [ "$#" -ge 2 ] || { echo "缺少 --workflow 参数"; exit 2; }
+      WORKFLOW="$2"; shift 2 ;;
+    --interval)
+      [ "$#" -ge 2 ] || { echo "缺少 --interval 参数"; exit 2; }
+      INTERVAL="$2"; shift 2 ;;
+    --timeout)
+      [ "$#" -ge 2 ] || { echo "缺少 --timeout 参数"; exit 2; }
+      TIMEOUT="$2"; shift 2 ;;
+    -h|--help)
+      awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print} NR>1 && !/^#/ {exit}' "${BASH_SOURCE[0]}"
+      exit 0 ;;
+    *) echo "未知参数: $1（--help 查看用法）"; exit 2 ;;
+  esac
+done
+
+if ! [[ "$INTERVAL" =~ ^[0-9]+$ ]] || [ "$INTERVAL" -lt 10 ]; then
+  echo "--interval 必须是 >=10 的整数秒"; exit 2
+fi
+if ! [[ "$TIMEOUT" =~ ^[0-9]+$ ]]; then
+  echo "--timeout 必须是非负整数秒"; exit 2
+fi
+if ! command -v gh >/dev/null 2>&1; then
+  echo "未找到 gh，请先安装并登录 GitHub CLI"; exit 2
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "未找到 python3，无法解析 Actions 结果"; exit 2
+fi
+
+LOG_ROOT="${TMPDIR:-/tmp}/slime_works_actions"
+mkdir -p "$LOG_ROOT"
+START_STAMP="$(date +%Y%m%d-%H%M%S)"
+LOG_DIR="$LOG_ROOT/$START_STAMP-${RUN_ID:-pending}"
+mkdir -p "$LOG_DIR"
+GH_ERR_LOG="$LOG_DIR/gh-errors.log"
+
+echo "[watch] 每 ${INTERVAL}s 查询一次，完整日志目录：$LOG_DIR"
+
+# 刚推送时 run 可能尚未创建；最多等 30 秒，避免把短暂延迟误判为没有触发。
+if [ -z "$RUN_ID" ]; then
+  if [ -z "$EXPECTED_SHA" ]; then
+    echo "无法读取当前 HEAD，请显式传 --sha 或 --run-id"; exit 2
+  fi
+  for _ in 1 2 3 4 5 6; do
+    RUN_ID="$(gh run list --branch "$BRANCH" --workflow "$WORKFLOW" \
+      --commit "$EXPECTED_SHA" --limit 1 --json databaseId \
+      --jq '.[0].databaseId // empty' 2>>"$GH_ERR_LOG" || true)"
+    [ -n "$RUN_ID" ] && break
+    sleep 5
+  done
+  if [ -z "$RUN_ID" ]; then
+    echo "ACTIONS_RESULT=no_run"
+    echo "未找到 $EXPECTED_SHA 对应的 $WORKFLOW run；纯文档改动可能被 paths-ignore 跳过。"
+    exit 2
+  fi
+fi
+
+echo "[watch] 跟踪 run=$RUN_ID sha=${EXPECTED_SHA:-unknown}"
+START_SECONDS=$SECONDS
+CONSECUTIVE_GH_ERRORS=0
+LAST_STATUS=""
+
+fetch_latest_run() {
+  gh run list --branch "$BRANCH" --workflow "$WORKFLOW" --limit 1 \
+    --json databaseId,headSha --jq '.[0] | [.databaseId,.headSha] | @tsv' \
+    2>>"$GH_ERR_LOG"
+}
+
+print_jobs_and_failures() {
+  local run_json="$LOG_DIR/run-$RUN_ID.json"
+  if ! gh run view "$RUN_ID" --json status,conclusion,headSha,url,jobs >"$run_json" 2>>"$GH_ERR_LOG"; then
+    echo "读取 run 详情失败，见 $GH_ERR_LOG"
+    return 1
+  fi
+
+  python3 - "$run_json" "$LOG_DIR" <<'PY'
+import json
+import os
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+log_dir = sys.argv[2]
+print("JOBS:")
+failed = []
+for job in data.get("jobs", []):
+    conclusion = job.get("conclusion") or "-"
+    print(f"- {job.get('name')}: {job.get('status')}/{conclusion}")
+    if conclusion == "failure":
+        failed.append((str(job.get("databaseId")), job.get("name", "unknown")))
+with open(os.path.join(log_dir, "failed-jobs.tsv"), "w", encoding="utf-8") as f:
+    for job_id, name in failed:
+        f.write(f"{job_id}\t{name}\n")
+PY
+
+  local repo failed_file="$LOG_DIR/failed-jobs.tsv"
+  repo="$(gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>>"$GH_ERR_LOG" || true)"
+  [ -f "$failed_file" ] || return 0
+
+  local shown=0
+  while IFS=$'\t' read -r job_id job_name; do
+    [ -n "$job_id" ] || continue
+    shown=$((shown + 1))
+    if [ "$shown" -gt 3 ]; then
+      echo "其余失败 job 的完整日志未展开，可用 gh run view --job <job-id> --log 查看。"
+      break
+    fi
+
+    local steps_file="$LOG_DIR/job-$job_id.failed-steps"
+    : > "$steps_file"
+    if [ -n "$repo" ]; then
+      gh api "repos/$repo/actions/jobs/$job_id" \
+        --jq '.steps[] | select(.conclusion == "failure") | .name' \
+        >>"$steps_file" 2>>"$GH_ERR_LOG" || true
+    fi
+
+    local job_log="$LOG_DIR/job-$job_id.log"
+    if gh run view --job "$job_id" --log >"$job_log" 2>>"$GH_ERR_LOG"; then
+      echo "--- 失败摘要：$job_name (job $job_id) ---"
+      python3 - "$job_log" "$steps_file" <<'PY'
+import re
+import sys
+
+log_path, steps_path = sys.argv[1], sys.argv[2]
+with open(steps_path, encoding="utf-8", errors="replace") as f:
+    failed_steps = {line.strip() for line in f if line.strip()}
+
+ansi = re.compile(r"(?:\x1b|\^\[)\[[0-9;?]*[ -/]*[@-~]")
+error = re.compile(
+    r"##\[error\]|process completed with exit code|fatal error|"
+    r"(^|[\s:])(error|failed|failure|exception|panic|timed? out)([\s:]|$)|"
+    r"no such file or directory|not found|could not|unable to",
+    re.IGNORECASE,
+)
+noise = re.compile(r"^(##\[group\]|##\[endgroup\]|shell: |env: )")
+redact = re.compile(
+    r"(?i)((?:token|secret|password|private[_ ]?key)\s*[=:]\s*)\S+"
+)
+
+lines = []
+with open(log_path, encoding="utf-8", errors="replace") as f:
+    for raw in f:
+        parts = raw.rstrip("\n").split("\t", 2)
+        if len(parts) == 3:
+            step, body = parts[1], parts[2]
+            if failed_steps and step not in failed_steps:
+                continue
+        else:
+            body = raw.rstrip("\n")
+        body = ansi.sub("", body).lstrip("\ufeff")
+        body = re.sub(r"^\d{4}-\d\d-\d\dT\S+\s*", "", body)
+        if not body.strip() or noise.search(body):
+            continue
+        # workflow 的 `echo "::error::..."` 是命令回显，不是实际失败事件。
+        if re.search(r'(?:echo|printf).*::error::', body):
+            continue
+        lines.append(redact.sub(r"\1***", body))
+
+key_indexes = [i for i, line in enumerate(lines) if error.search(line)]
+selected = set()
+for i in key_indexes:
+    for j in range(max(0, i - 2), min(len(lines), i + 4)):
+        selected.add(j)
+if not selected:
+    selected = set(range(max(0, len(lines) - 60), len(lines)))
+
+indexes = sorted(selected)[-120:]
+for i in indexes:
+    print(lines[i])
+if len(indexes) >= 120:
+    print("... 摘要已截断；完整失败日志见上方日志目录。")
+PY
+    else
+      echo "失败 job $job_name 的日志暂不可读：gh run view --job $job_id --log"
+    fi
+  done < "$failed_file"
+}
+
+while :; do
+  if ! RUN_STATE="$(gh run view "$RUN_ID" \
+      --json status,conclusion,headSha,url \
+      --jq '[.status,.conclusion,.headSha,.url] | @tsv' 2>>"$GH_ERR_LOG")"; then
+    CONSECUTIVE_GH_ERRORS=$((CONSECUTIVE_GH_ERRORS + 1))
+    echo "[watch] 查询失败 ${CONSECUTIVE_GH_ERRORS}/10，详见 $GH_ERR_LOG"
+    if [ "$CONSECUTIVE_GH_ERRORS" -ge 10 ]; then
+      echo "ACTIONS_RESULT=query_error"
+      exit 2
+    fi
+    sleep "$INTERVAL"
+    continue
+  fi
+  CONSECUTIVE_GH_ERRORS=0
+  IFS=$'\t' read -r STATUS CONCLUSION RUN_SHA RUN_URL <<< "$RUN_STATE"
+
+  if [ "$STATUS" != "$LAST_STATUS" ]; then
+    echo "[watch] $(date +%H:%M:%S) run=$RUN_ID status=$STATUS conclusion=${CONCLUSION:-pending}"
+    LAST_STATUS="$STATUS"
+  fi
+
+  if [ "$STATUS" = "completed" ]; then
+    # 终态时始终看一眼分支最新 run：若期间有新提交，旧 run 的失败/取消不算结论。
+    LATEST_STATE="$(fetch_latest_run || true)"
+    LATEST_ID="${LATEST_STATE%%$'\t'*}"
+    if [ -n "$LATEST_ID" ] && [ "$LATEST_ID" != "$RUN_ID" ]; then
+      echo "[watch] 发现更新的 run=${LATEST_ID}（旧 run=${RUN_ID} conclusion=${CONCLUSION}），自动切换"
+      RUN_ID="$LATEST_ID"
+      LAST_STATUS=""
+      LOG_DIR="$LOG_ROOT/$START_STAMP-$RUN_ID"
+      mkdir -p "$LOG_DIR"
+      continue
+    fi
+
+    echo "================ ACTIONS SUMMARY ================"
+    echo "ACTIONS_RUN_ID=$RUN_ID"
+    echo "ACTIONS_SHA=${RUN_SHA:-unknown}"
+    echo "ACTIONS_URL=${RUN_URL:-https://github.com/GleamSlime/SlimeWorks/actions/runs/$RUN_ID}"
+    echo "ACTIONS_CONCLUSION=$CONCLUSION"
+    echo "LOG_DIR=$LOG_DIR"
+    print_jobs_and_failures
+
+    case "$CONCLUSION" in
+      success)
+        echo "ACTIONS_RESULT=success"
+        exit 0 ;;
+      cancelled)
+        echo "ACTIONS_RESULT=cancelled"
+        echo "最新 run 已取消且没有更新的 run；请确认是否手动重跑或重新触发 workflow。"
+        exit 3 ;;
+      *)
+        echo "ACTIONS_RESULT=failure"
+        exit 1 ;;
+    esac
+  fi
+
+  if [ "$TIMEOUT" -gt 0 ] && [ "$((SECONDS - START_SECONDS))" -ge "$TIMEOUT" ]; then
+    echo "ACTIONS_RESULT=timeout"
+    echo "等待超过 ${TIMEOUT}s，当前 run=${RUN_ID} status=${STATUS}；请手动检查 ${RUN_URL}"
+    exit 4
+  fi
+
+  sleep "$INTERVAL"
+done

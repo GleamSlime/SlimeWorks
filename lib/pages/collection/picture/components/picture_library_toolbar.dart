@@ -127,8 +127,8 @@ class PictureLibraryToolbar extends StatelessWidget {
                   viewModel: viewModel,
                   hintText: inDetail ? '搜索资源文件名' : '搜索文件夹/集合/资源',
                 ),
-                // 标签只对当前集合的条目生效；浏览层没有全库条目标签表，不提供该入口。
-                if (inDetail) _LibraryTagFilter(viewModel: viewModel),
+                // 标签候选来自整张标签表；浏览层筛集合与递归文件夹，详情层筛媒体。
+                _LibraryTagFilter(viewModel: viewModel),
                 // 「原路径软链」文件夹：顶栏增量重扫当前所在的软链根（磁盘 ↔ 库同步 + 封面重生成）
                 if (!isScanning && linkRootId != null)
                   Tooltip(

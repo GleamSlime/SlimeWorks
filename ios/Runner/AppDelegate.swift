@@ -66,6 +66,13 @@ import better_player_ios
           result(FlutterError(code: "audio_session", message: error.localizedDescription, details: nil))
         }
 
+      case "setKeepScreenOn":
+        let args = call.arguments as? [String: Any]
+        let enabled = args?["enabled"] as? Bool ?? false
+        // 只在视频实际播放期间保持常亮；暂停、退出页面必须恢复系统自动锁屏。
+        UIApplication.shared.isIdleTimerDisabled = enabled
+        result(nil as AnyObject?)
+
       case "isPipSupported":
         if #available(iOS 14.0, *) {
           result(AVPictureInPictureController.isPictureInPictureSupported())
@@ -321,7 +328,10 @@ final class PlayerStatsBridge: NSObject, FlutterPlugin {
       // accessLog 只对网络资源有值；本地文件返回 -1，Dart 侧保留上一次速率。
       let events = player.player.currentItem?.accessLog()?.events ?? []
       let bytes = events.map { $0.numberOfBytesTransferred }.max() ?? -1
-      result(["bytes": bytes])
+      // numberOfBytesTransferred 在 HLS/部分 MP4 上可能长期不刷新；
+      // observedBitrate 是 AVPlayer 估算的实际网络码率（bit/s），作为兜底。
+      let observedBitrate = events.map { $0.observedBitrate }.max() ?? -1
+      result(["bytes": bytes, "observed_bitrate": observedBitrate])
     }
   }
 }

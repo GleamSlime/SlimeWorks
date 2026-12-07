@@ -279,20 +279,114 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
     return list;
   }
 
-  /// 当前条目里实际出现的标签，按条目与标签首次出现顺序排列。
-  /// 只遍历当前文件名搜索命中的条目，避免把其他集合的标签带进筛选面板；
-  /// 已选标签即使刚被全部移除也保留在候选里，方便用户取消该条件。
+  /// 标签候选始终来自整张资源标签表，而不是当前文件夹/当前搜索结果。
+  /// 已选标签即使当前结果为 0 也保留，方便用户取消该条件。
   List<String> get availableItemTags {
     final tags = <String>{};
-    for (final item in _searchFilteredCurrentItems) {
-      tags.addAll(itemTags[item.filePath] ?? const <String>[]);
-    }
+    tags.addAll(itemTags.values.expand((values) => values));
+    _ensureAllLocalItemTagsLoaded();
+    unawaited(ensureAllRemoteItemTagsLoaded());
     tags.addAll(selectedTagFilters);
-    return tags.toList(growable: false);
+    final list = tags.toList();
+    list.sort((a, b) => a.compareTo(b));
+    return list;
+  }
+
+  /// 浏览层：当前选中标签命中的集合 id。
+  ///
+  /// 本地/远程标签表本身就是全量的；还需要集合的文件路径快照才能判断某个
+  /// 集合是否包含命中资源。路径未就绪时后台加载，到货后由 [libraryTagVersion]
+  /// 驱动网格重算，本轮只展示已确认命中的集合。
+  Set<String> get tagMatchedCollectionIds {
+    if (debugTagMatchedCollectionIds != null) {
+      return debugTagMatchedCollectionIds!;
+    }
+    final selected = selectedTagFilters.toSet();
+    if (selected.isEmpty) return const <String>{};
+    // 注册响应式依赖：标签、模式或任一路径到货后重新计算。
+    itemTags.length;
+    tagFilterMode.value;
+    libraryTagVersion.value;
+    final matchAll = tagFilterMode.value == MediaTagFilterMode.all;
+    final matched = <String>{};
+    for (final collection in mergedCollections) {
+      final paths = isRemoteCollection(collection.id)
+          ? (_remoteCollectionItemPaths[collection.id] ?? const <String>[])
+          : _getCollectionItemPaths(collection.id);
+      if (paths.isEmpty && collection.itemCount > BigInt.zero) {
+        if (isRemoteCollection(collection.id)) {
+          _requestRemoteItemPaths(collection.id);
+        } else {
+          requestCollectionItemPaths(collection.id);
+        }
+        continue;
+      }
+      final hit = paths.any((path) {
+        final tags = itemTags[path] ?? const <String>[];
+        return matchAll
+            ? selected.every(tags.contains)
+            : selected.any(tags.contains);
+      });
+      if (hit) matched.add(collection.id);
+    }
+    if (isRemoteCollection(currentCollectionId.value ?? '') == false) {
+      _ensureAllLocalItemTagsLoaded();
+    }
+    _kickRemotePathPump();
+    return matched;
+  }
+
+  /// 本地标签表是全库数据，只需在浏览层首次打开标签面板时请求一次。
+  Future<void> _ensureAllLocalItemTagsLoaded() async {
+    if (_allLocalItemTagsRequested) return;
+    _allLocalItemTagsRequested = true;
+    try {
+      final entries = await media_api.getAllMediaItemTags();
+      if (entries.isEmpty) return;
+      itemTags.addEntries(entries.map((e) => MapEntry(e.$1, e.$2)));
+      libraryTagVersion.value++;
+    } catch (_) {
+      _allLocalItemTagsRequested = false;
+    }
+  }
+
+  /// 远程标签表按节点取一次，并合并到公共路径索引。
+  Future<void> ensureAllRemoteItemTagsLoaded() async {
+    for (final nodeId in remoteFolderNodeId.values.toSet()) {
+      if (!_allRemoteItemTagsRequestedNodes.add(nodeId)) continue;
+      try {
+        final response = await nodeSettingsService.callNodeAction(
+          nodeId: nodeId,
+          action: 'get_media_item_tags',
+          silent: true,
+        );
+        final raw = response['data']?['entries'] ?? response['entries'];
+        if (raw is! List) continue;
+        final entries = <(String, List<String>)>[];
+        for (final entry in raw) {
+          if (entry is! List || entry.length < 2) continue;
+          final path = entry[0]?.toString() ?? '';
+          final tagsRaw = entry[1];
+          if (path.isEmpty || tagsRaw is! List) continue;
+          entries.add((path, tagsRaw.map((t) => t.toString()).toList()));
+        }
+        itemTags.addEntries(entries.map((e) => MapEntry(e.$1, e.$2)));
+        libraryTagVersion.value++;
+      } catch (_) {
+        _allRemoteItemTagsRequestedNodes.remove(nodeId);
+      }
+    }
+  }
+
+  /// 测试直接注入集合命中结果，避免构造完整路径缓存。
+  void debugSetTagMatchedCollectionIdsForTest(Set<String> ids) {
+    debugTagMatchedCollectionIds = ids;
+    libraryTagVersion.value++;
   }
 
   /// 切换一个标签的选中状态；多选叠加，或/和含义见 [tagFilterMode]。
   void toggleTagFilter(String tag) {
+    tagFilterCollectionId = currentCollectionId.value;
     if (!selectedTagFilters.remove(tag)) selectedTagFilters.add(tag);
     // RxSet 的增删在部分 GetX 版本不会通知到读取 .toSet() 的 getter，显式刷新。
     selectedTagFilters.refresh();
@@ -300,6 +394,7 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
 
   /// 清空标签条件，但保留「或 / 和」偏好，方便继续选择。
   void clearTagFilters() {
+    tagFilterCollectionId = null;
     selectedTagFilters.clear();
     selectedTagFilters.refresh();
   }

@@ -269,9 +269,42 @@ extension MediaLibraryBrowseExt on MediaLibraryViewModel {
     // Smart folders have no sub-folders
     if (currentSmartFolder != null) return [];
     final folderId = currentFolderId.value;
-    return mergedFolders
+    var folders = mergedFolders
         .where((folder) => folder.parentId == folderId)
         .toList(growable: false);
+    if (selectedTagFilters.isEmpty) return folders;
+    // 标签筛选是全库递归的：只保留自己或后代包含命中集合的文件夹。
+    final matchedCollectionIds = tagMatchedCollectionIds;
+    final retained = _foldersWithMatchedDescendantCollections(
+      matchedCollectionIds,
+    );
+    folders = folders.where((folder) => retained.contains(folder.id)).toList();
+    return folders;
+  }
+
+  /// 返回所有“自身或后代目录中有命中集合”的文件夹 id。
+  ///
+  /// 从命中集合的直接父目录沿 parentId 向上走到根，沿途所有祖先都保留；
+  /// 没有命中的分支自然不会出现在结果里，因此支持任意深度的嵌套目录。
+  Set<String> _foldersWithMatchedDescendantCollections(
+    Set<String> matchedCollectionIds,
+  ) {
+    if (matchedCollectionIds.isEmpty) return const <String>{};
+    final byId = {for (final folder in mergedFolders) folder.id: folder};
+    final retained = <String>{};
+    for (final collection in mergedCollections) {
+      if (!matchedCollectionIds.contains(collection.id)) continue;
+      var parentId = collection.folderId;
+      final visited = <String>{};
+      while (parentId != null && visited.add(parentId)) {
+        if (!retained.add(parentId)) {
+          // 该祖先已由另一条命中路径登记，更上层必然也已处理过。
+          break;
+        }
+        parentId = byId[parentId]?.parentId;
+      }
+    }
+    return retained;
   }
 
   /// 判断集合是否匹配智能文件夹。
@@ -374,9 +407,10 @@ extension MediaLibraryBrowseExt on MediaLibraryViewModel {
     // 同名集合分组：直接返回该分组登记的集合列表（标题相同且父文件夹一致）
     if (folderId != null && isDupGroup(folderId)) {
       final grouped = dupGroupCollections(folderId);
-      final filtered = favOnly
+      var filtered = favOnly
           ? grouped.where((c) => favIds.contains(c.id)).toList(growable: true)
           : grouped.toList(growable: true);
+      filtered = _applyTagCollectionFilter(filtered);
       return _applySortOrder(filtered, folderId);
     }
     // Smart folder: 按智能文件夹规则过滤集合（远程集合忽略文件夹范围）
@@ -392,6 +426,7 @@ extension MediaLibraryBrowseExt on MediaLibraryViewModel {
       if (favOnly) {
         filtered = filtered.where((c) => favIds.contains(c.id)).toList();
       }
+      filtered = _applyTagCollectionFilter(filtered);
       return _applySortOrder(filtered, folderId);
     }
     var filtered = mergedCollections
@@ -400,7 +435,16 @@ extension MediaLibraryBrowseExt on MediaLibraryViewModel {
     if (favOnly) {
       filtered = filtered.where((c) => favIds.contains(c.id)).toList();
     }
+    filtered = _applyTagCollectionFilter(filtered);
     return _applySortOrder(filtered, folderId ?? 'root');
+  }
+
+  List<media_api.MediaCollection> _applyTagCollectionFilter(
+    List<media_api.MediaCollection> collections,
+  ) {
+    if (selectedTagFilters.isEmpty) return collections;
+    final matched = tagMatchedCollectionIds;
+    return collections.where((c) => matched.contains(c.id)).toList();
   }
 
   List<media_api.MediaCollection> _applySortOrder(
