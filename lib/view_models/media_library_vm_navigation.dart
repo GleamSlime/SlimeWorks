@@ -146,8 +146,7 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
     // 退出即作废在途加载，并复位它留下的加载态，避免浏览层一直显示“加载中”
     _collectionLoadGeneration++;
     currentItems.clear();
-    // 退出详情同样清空标签条件，避免下次进入另一个集合时闪现旧筛选。
-    _resetTagFiltersForCollection();
+    // 标签现在同时用于浏览层集合/文件夹筛选，返回浏览层时必须保留条件。
     isLoadingItems.value = false;
     itemLoadProgress.value = null;
     // 回到浏览层：若正是收起搜索词的那一层，把结果原样还回来

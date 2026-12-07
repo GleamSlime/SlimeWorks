@@ -849,6 +849,48 @@ void main() {
 
   // ── currentCollections：过滤 + 收藏 + 排序 ────────────────────────────────
 
+  group('标签筛选与文件夹树', () {
+    test('递归保留命中集合的祖先文件夹，并剪掉没有命中的分支', () {
+      vm.folders.assignAll([
+        folder('a'),
+        folder('a1', parentId: 'a'),
+        folder('a2', parentId: 'a'),
+        folder('a1x', parentId: 'a1'),
+        folder('empty'),
+        folder('e1', parentId: 'empty'),
+        folder('b'),
+      ]);
+      vm.collections.assignAll([
+        col('hit-deep', folderId: 'a1x'),
+        col('hit-a', folderId: 'a'),
+        col('hit-b', folderId: 'b'),
+        col('hit-root', folderId: null),
+        col('miss', folderId: 'a2'),
+        col('miss-e', folderId: 'e1'),
+      ]);
+      vm.itemTags.assignAll({
+        '/lib/deep.jpg': ['旅行'],
+        '/lib/a.jpg': ['旅行'],
+        '/lib/b.jpg': ['旅行'],
+      });
+      // 直接用集合 id 表达命中，避免把本测试绑死在路径异步加载上。
+      vm.debugSetTagMatchedCollectionIdsForTest({'hit-deep', 'hit-a', 'hit-b', 'hit-root'});
+      vm.selectedTagFilters.assignAll({'旅行'});
+
+      vm.currentFolderId.value = null;
+      expect(vm.currentChildFolders.map((f) => f.id), ['a', 'b']);
+      expect(vm.currentCollections.map((c) => c.id), ['hit-root']);
+
+      vm.currentFolderId.value = 'a';
+      expect(vm.currentChildFolders.map((f) => f.id), ['a1']);
+      expect(vm.currentCollections.map((c) => c.id), ['hit-a']);
+
+      vm.currentFolderId.value = 'a1';
+      expect(vm.currentChildFolders.map((f) => f.id), ['a1x']);
+      expect(vm.currentCollections, isEmpty);
+    });
+  });
+
   group('currentCollections 排序与过滤', () {
     test('按当前文件夹过滤；根目录只含 folderId==null 的集合', () {
       vm.collections.assignAll([

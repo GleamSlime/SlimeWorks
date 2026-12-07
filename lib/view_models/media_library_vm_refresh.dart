@@ -293,6 +293,8 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
         // 路径到货会让文件名匹配/悬停源换结果，丢弃它们的派生缓存
         _hoverSourcesCache.remove(collectionId);
         _sfMatchCache.clear();
+        // 浏览层标签筛选依赖“集合 -> 文件路径”，路径到货后需要重算命中集合。
+        if (selectedTagFilters.isNotEmpty) libraryTagVersion.value++;
         _invalidateVisible();
         return paths;
       } catch (e) {

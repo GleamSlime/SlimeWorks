@@ -909,6 +909,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                   );
                 },
               ),
+              // 播放键和时间固定在左，其余图标作为整体靠右。
+              const Spacer(),
               Flexible(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -1709,20 +1711,18 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     // 移动端底栏：只听/适应/音量/画中画/全屏均为直接图标，
     // 不再用三点 popup 把已有入口藏起来。
     final mobileBottomBar = <Widget>[
-      // 整体可缩放：横屏全屏和窄屏手机都不会因图标总宽超出而 overflow。
-      // FittedBox 只在确实放不下时缩小，宽屏保持原始触控尺寸。
-      Expanded(
+      // 播放与时间固定在左，剩余空间把功能图标整体推到右侧；
+      // 空间不足时只缩放右侧图标组，不挤压左侧状态文案。
+      const media_controls.MaterialPlayOrPauseButton(),
+      const media_controls.MaterialPositionIndicator(),
+      const Spacer(),
+      Flexible(
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerRight,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 中央主按钮已统一交给状态层（避免首帧前闪播放键），底栏必须保留
-              // 常驻的播放/暂停入口；否则暂停后控制栏还在时用户只能点画面中央。
-              const media_controls.MaterialPlayOrPauseButton(),
-              // 时间码占用剩余空间，不再与右侧图标抢固定宽度。
-              const media_controls.MaterialPositionIndicator(),
               if (!widget.isAudio)
                 _GlassControlIcon(
                   icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
@@ -1767,36 +1767,34 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     const desktopPrimaryButtons = <Widget>[SizedBox.shrink()];
     final desktopBottomBar = [
       const media_controls.MaterialDesktopPlayOrPauseButton(),
-      if (compactDesktopBar)
-        const Expanded(
-          child: FittedBox(
-            alignment: Alignment.centerLeft,
-            fit: BoxFit.scaleDown,
-            child: media_controls.MaterialDesktopPositionIndicator(),
-          ),
-        )
-      else
-        const media_controls.MaterialDesktopPositionIndicator(),
-      if (!compactDesktopBar) const Spacer(),
-      // 窄桌面也保持与移动端一致的直接图标，不再收进三点菜单；
-      // 整体交给 FittedBox 缩放，避免按钮总宽超出窗口。
+      const media_controls.MaterialDesktopPositionIndicator(),
+      const Spacer(),
+      // 播放/时间在左，功能图标和全屏按钮整体靠右；
+      // 窄桌面只缩放右侧图标组，避免按钮总宽超出窗口。
       if (compactDesktopBar)
         Flexible(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
-            child: Row(mainAxisSize: MainAxisSize.min, children: customButtons),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...customButtons,
+                _VideoFullscreenButton(
+                  onToggle: _toggleDesktopFullscreen,
+                  onWindowStateChanged: _handleDesktopWindowStateChanged,
+                ),
+              ],
+            ),
           ),
         )
-      else
+      else ...[
         ...customButtons,
-      // 桌面端全屏 = 窗口最大化 + 沉浸模式，不能用 media_kit 的
-      // MaterialDesktopFullscreenButton（它只会压一条全屏 route，与窗口状态
-      // 互不知情：窗口被缩小后它仍认为"在全屏"，点一下就退出全屏）。
-      _VideoFullscreenButton(
-        onToggle: _toggleDesktopFullscreen,
-        onWindowStateChanged: _handleDesktopWindowStateChanged,
-      ),
+        _VideoFullscreenButton(
+          onToggle: _toggleDesktopFullscreen,
+          onWindowStateChanged: _handleDesktopWindowStateChanged,
+        ),
+      ],
     ];
     final videoWidget = player.engine == VideoEngineKind.avPlayer
         ? _buildAvVideoWidget(
