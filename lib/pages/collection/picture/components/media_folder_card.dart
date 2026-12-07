@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:smart_context_menu/smart_context_menu.dart';
 
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
+import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -78,7 +80,9 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
   @override
   void initState() {
     super.initState();
-    final prefs = getIt.isRegistered<MediaPrefsService>() ? getIt.get<MediaPrefsService>() : null;
+    final prefs = getIt.isRegistered<MediaPrefsService>()
+        ? getIt.get<MediaPrefsService>()
+        : null;
     if (prefs != null) {
       _privacyWorker = ever(prefs.privacyMode, (_) {
         if (mounted) setState(() {});
@@ -92,130 +96,123 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
     super.dispose();
   }
 
-  void _showContextMenu(BuildContext context, Offset globalPosition) async {
-    final overlayState = Overlay.of(context);
-    final overlayBox = overlayState.context.findRenderObject()! as RenderBox;
-    final localPos = overlayBox.globalToLocal(globalPosition);
-    final overlaySize = overlayBox.size;
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        localPos.dx,
-        localPos.dy,
-        overlaySize.width - localPos.dx,
-        overlaySize.height - localPos.dy,
-      ),
-      items: [
-        GlassMenuItem<String>(
-          value: 'rename',
-          label: '重命名文件夹',
-          icon: StrokeIcons.driveFileRenameOutline,
-        ),
-        if (widget.onTransfer != null)
-          GlassMenuItem<String>(
-            value: 'transfer',
-            label: '转移集合到...',
-            icon: StrokeIcons.driveFolderUpload,
-          ),
-        if (widget.onRescan != null)
-          GlassMenuItem<String>(
-            value: 'rescan',
-            label: '重新扫描（软链源目录）',
-            icon: StrokeIcons.link,
-          ),
-        if (widget.isRemote && widget.onPullToLocal != null)
-          GlassMenuItem<String>(
-            value: 'pull_to_local',
-            label: '拉取到本地',
-            icon: StrokeIcons.download,
-          ),
-        if (PlatformUtil.isMobile)
-          GlassMenuItem<String>(
-            value: 'select',
-            label: '进入多选',
-            icon: StrokeIcons.checklist,
-          ),
-        const PopupMenuDivider(),
-        if (widget.isRemote && widget.onDeleteNodeFiles != null)
-          GlassMenuItem<String>(
-            value: 'delete_node_files',
+  List<SmartContextMenuItem> _menuItems() {
+    final destructive = <SmartContextMenuItem>[
+      if (widget.isRemote && widget.onDeleteNodeFiles != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'delete_node_files',
             label: '删除节点本地文件',
             icon: StrokeIcons.cloudOff,
             destructive: true,
+            onTap: widget.onDeleteNodeFiles!,
           ),
-        GlassMenuItem<String>(
-          value: 'delete',
+        ),
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'delete',
           label: '删除文件夹',
           icon: StrokeIcons.deleteOutline,
           destructive: true,
+          onTap: widget.onDelete,
         ),
-      ],
-    );
-    if (action == 'rename') {
-      widget.onRename();
-    } else if (action == 'transfer') {
-      widget.onTransfer?.call();
-    } else if (action == 'rescan') {
-      widget.onRescan?.call();
-    } else if (action == 'pull_to_local') {
-      widget.onPullToLocal?.call();
-    } else if (action == 'delete_node_files') {
-      widget.onDeleteNodeFiles?.call();
-    } else if (action == 'delete') {
-      widget.onDelete();
-    } else if (action == 'select') {
-      widget.onLongPress();
-    }
+      ),
+    ];
+    return [
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'rename',
+          label: '重命名文件夹',
+          icon: StrokeIcons.driveFileRenameOutline,
+          onTap: widget.onRename,
+        ),
+      ),
+      if (widget.onTransfer != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'transfer',
+            label: '转移集合到...',
+            icon: StrokeIcons.driveFolderUpload,
+            onTap: widget.onTransfer!,
+          ),
+        ),
+      if (widget.onRescan != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+              id: 'rescan',
+              label: '重新扫描（软链源目录）',
+              icon: StrokeIcons.link,
+              onTap: widget.onRescan!),
+        ),
+      if (widget.isRemote && widget.onPullToLocal != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'pull_to_local',
+            label: '拉取到本地',
+            icon: StrokeIcons.download,
+            onTap: widget.onPullToLocal!,
+          ),
+        ),
+      if (mediaCardIsMobile)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+              id: 'select',
+              label: '进入多选',
+              icon: StrokeIcons.checklist,
+              onTap: widget.onLongPress),
+        ),
+      // 重命名是必有普通项，删除组前始终保留分隔。
+      mediaCardMenuDivider('destructive_group'),
+      ...destructive,
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: widget.onTap,
-      onLongPress: PlatformUtil.isMobile ? null : widget.onLongPress,
-      onLongPressStart: PlatformUtil.isMobile
-          ? (details) => _showContextMenu(context, details.globalPosition)
-          : null,
-      onSecondaryTapDown: (details) =>
-          _showContextMenu(context, details.globalPosition),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovering = true),
-        onExit: (_) => setState(() => _hovering = false),
-        child: MediaCutoutCard(
-          selected: widget.isSelected,
-          hovered: _hovering,
-          label: widget.typeLabel,
-          // 「N 项」是点开能看到的卡片数，和正文里的「共 N 资源」两个口径，
-          // 分放右上标签和正文正好各自说一件事
-          tagLabel: '${widget.itemCount} 项',
-          tagIcon: StrokeIcons.folder,
-          title: widget.folder.name,
-          body: widget.resourceCount > 0
-              ? '共 ${widget.resourceCount} 资源'
-              : '暂无资源',
-          footIcon: widget.isRemote ? StrokeIcons.cloud : StrokeIcons.computer,
-          footName: widget.isRemote ? (widget.nodeName ?? '远程节点') : '本机',
-          footReadout: formatFileSize(widget.totalSize),
-          media: MediaCardCover(
-            source: widget.coverSource,
-            placeholderIcon: StrokeIcons.folder,
-            lostIcon: StrokeIcons.folderOff,
-            isLost: widget.isLost,
-            loading: widget.coverLoading,
-          ),
-          mediaOverlay: widget.isLost
-              ? Align(
-                  alignment: Alignment.topLeft,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: appMetrics.kSpace8,
-                      top: appMetrics.kSpace8,
+      onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
+      child: MediaCardContextMenu(
+        items: _menuItems(),
+        onPreviewTap: widget.onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovering = true),
+          onExit: (_) => setState(() => _hovering = false),
+          child: MediaCutoutCard(
+            selected: widget.isSelected,
+            hovered: _hovering,
+            label: widget.typeLabel,
+            // 「N 项」是点开能看到的卡片数，和正文里的「共 N 资源」两个口径，
+            // 分放右上标签和正文正好各自说一件事
+            tagLabel: '${widget.itemCount} 项',
+            tagIcon: StrokeIcons.folder,
+            title: widget.folder.name,
+            body: widget.resourceCount > 0
+                ? '共 ${widget.resourceCount} 资源'
+                : '暂无资源',
+            footIcon:
+                widget.isRemote ? StrokeIcons.cloud : StrokeIcons.computer,
+            footName: widget.isRemote ? (widget.nodeName ?? '远程节点') : '本机',
+            footReadout: formatFileSize(widget.totalSize),
+            media: MediaCardCover(
+              source: widget.coverSource,
+              placeholderIcon: StrokeIcons.folder,
+              lostIcon: StrokeIcons.folderOff,
+              isLost: widget.isLost,
+              loading: widget.coverLoading,
+            ),
+            mediaOverlay: widget.isLost
+                ? Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                          left: appMetrics.kSpace8, top: appMetrics.kSpace8),
+                      child: const LostBadge(),
                     ),
-                    child: const LostBadge(),
-                  ),
-                )
-              : null,
+                  )
+                : null,
+          ),
         ),
       ),
     );
