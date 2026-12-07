@@ -106,8 +106,9 @@ gh run watch <run-id> --exit-status
 - 必须查看**最新 `main` 提交对应 run** 的 `test`、`test-rust` 和各 `build-*` / `build-headless-*` 结果；需要发布时继续跟踪 `release`、`publish-pgyer` 等后续 job。
 - 旧 run 被 `cancelled` 时，先 `git fetch` 并用 `gh run list` 检查是否已有更新提交。若有，说明可能是被新提交的并发策略取消，**不要重跑旧 run，也不要把它算成失败**，改为跟踪最新 `main` 的 run。
 - 没有更新提交但 run 被取消时，可重跑该 run 或重新触发 workflow；最终仍以最新 run 的结论为准。
+- **必须主动定时轮询，不能启动 `gh run watch` 后就静默等待结束**：开始跟踪后的前 30 分钟至少每 2 分钟查询一次；超过 30 分钟后改为每 5 分钟查询一次，并向用户简报仍在运行的 job 和已完成结果。run 完成、出现 `failure` 或 `cancelled` 时立即读取状态与日志，不等下一个轮询周期。
 - 只有最新 `main` 对应 run 的实际 `failure` 才是门禁失败。用 `gh run view --job <job-id> --log` 或 `gh run view <run-id> --log-failed` 定位，不要只看 Release 的汇总状态。
-- 失败后：修问题 → 新 commit（不 amend/force push）→ 推送 → 跟踪新的 Actions run，直到相关检查通过。
+- 失败后：立即告知失败 job 和关键错误，修问题 → 新 commit（不 amend/force push）→ 推送 → 按上述节奏跟踪新的 Actions run，直到相关检查通过。
 - 纯文档等被 `paths-ignore` 跳过的改动不要求必须产生 Release run；需要验证 CI/发布流程时用 `gh workflow run release.yml --ref main` 手动触发。
 - 改动依赖后，提交前用 `.github/workflows/release.yml` 中 `FLUTTER_VERSION` 对应的 SDK，并以 `PUB_HOSTED_URL=https://pub.dev flutter pub get --enforce-lockfile` 校验；`pubspec.lock` 的 hosted URL 保持 `pub.dev`，避免镜像源导致 CI 判定依赖整体变化。
 
