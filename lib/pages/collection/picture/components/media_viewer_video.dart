@@ -422,33 +422,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     if (next && _waveform == null && !_waveFailed) _startWaveExtraction();
   }
 
-  /// 更多菜单条目：material_ui 的 M3 菜单忽略 item.textStyle，
-  /// 必须用 labelTextStyle 才能让深色弹层上的文字保持浅色。
-  List<PopupMenuEntry<String>> _videoPopupItems(
-    AppSemantic s, {
-    bool includePipAndFullscreen = true,
-  }) {
-    PopupMenuItem<String> item(String value, String text) {
-      return PopupMenuItem<String>(
-        value: value,
-        labelTextStyle: WidgetStatePropertyAll(TextStyle(color: s.onMedia)),
-        child: Text(text),
-      );
-    }
-
-    return [
-      if (includePipAndFullscreen) ...[
-        item('pip', '系统画中画'),
-        item('fullscreen', _mobileFullscreen ? '退出全屏' : '全屏'),
-      ],
-      item('audio_only', _audioOnly ? '退出只听模式' : '只听模式'),
-      item('fit', _videoFit == BoxFit.contain ? '填充屏幕' : '适应屏幕'),
-      item('volume', '音量'),
-      if (_waveAvailable)
-        item('wave', _waveMode ? '关闭振幅进度条' : '开启振幅进度条'),
-    ];
-  }
-
   /// 原生 Media Session / Now Playing 通道（iOS + Android）
   static const _mediaChannel = MethodChannel('slime_works/media_session');
 
@@ -810,7 +783,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (textureId != null)
+        // 只听模式直接不挂载 AV 纹理，黑底与控件都留在同一层。
+        if (_audioOnly)
+          const Positioned.fill(child: ColoredBox(color: Colors.black))
+        else if (textureId != null)
           ColoredBox(
             color: s.mediaStage,
             child: FittedBox(
@@ -933,36 +909,43 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                   );
                 },
               ),
-              const Spacer(),
-              _VideoSpeedButton(player: player),
-              PopupMenuButton<String>(
-                tooltip: '更多播放设置',
-                color: s.mediaScrimStrong,
-                onSelected: (value) {
-                  switch (value) {
-                    case 'audio_only':
-                      _toggleAudioOnly();
-                    case 'fit':
-                      setState(() => _videoFit =
-                          _videoFit == BoxFit.contain
-                              ? BoxFit.cover
-                              : BoxFit.contain);
-                    case 'volume':
-                      setState(() => _showVolumePanel = !_showVolumePanel);
-                    case 'wave':
-                      _toggleWaveMode();
-                    case 'pip':
-                      unawaited(_toggleMini());
-                    case 'fullscreen':
-                      unawaited(_toggleMobileFullscreen());
-                  }
-                },
-                itemBuilder: (_) => _videoPopupItems(s),
-                child: Padding(
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
-                  child: Icon(
-                    Icons.more_horiz_rounded,
-                    color: s.onMedia.withValues(alpha: 0.85),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!widget.isAudio)
+                        _GlassControlIcon(
+                          icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
+                          tooltip: _audioOnly ? '退出只听模式' : '只听模式',
+                          onTap: _toggleAudioOnly,
+                        ),
+                      _VideoSpeedButton(player: player),
+                      _VideoFitButton(
+                        currentFit: _videoFit,
+                        onToggle: () =>
+                            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
+                      ),
+                      _VideoVolumeButton(
+                        player: player,
+                        panelOpen: _showVolumePanel,
+                        onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
+                      ),
+                      _GlassControlIcon(
+                        icon: Icons.picture_in_picture_alt_rounded,
+                        tooltip: '系统画中画',
+                        onTap: _toggleMini,
+                      ),
+                      _GlassControlIcon(
+                        icon: _mobileFullscreen
+                            ? Icons.fullscreen_exit_rounded
+                            : Icons.fullscreen_rounded,
+                        tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
+                        onTap: _toggleMobileFullscreen,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1691,32 +1674,27 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     const double buttonBarH = 52.0;
     // 自定义功能按钮组（两套控件共用）：只听 + 振幅开关 + 速度 + 适应 + 音量
     final customButtons = <Widget>[
-      // 窄桌面窗口把次要功能收进“更多”，避免按钮总宽超过窗口。
-      if (!compactDesktopBar) ...[
-        // 只听模式：放在振幅开关左侧；开启后隐藏画面，声音继续
-        if (!widget.isAudio)
-          _GlassControlIcon(
-            icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
-            tooltip: _audioOnly ? '退出只听模式' : '只听模式',
-            onTap: _toggleAudioOnly,
-          ),
-        // 振幅进度条开关：仅桌面端本地文件可见（远程/移动端无解码兜底，藏起来免得点了没反应）
-        if (_waveAvailable)
-          _VideoWaveButton(active: _waveMode, onToggle: _toggleWaveMode),
-      ],
+      // 只听/适应/音量始终直接显示为图标，不收进三点菜单。
+      if (!widget.isAudio)
+        _GlassControlIcon(
+          icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
+          tooltip: _audioOnly ? '退出只听模式' : '只听模式',
+          onTap: _toggleAudioOnly,
+        ),
+      // 振幅进度条开关：仅桌面端本地文件可见（远程/移动端无解码兜底，藏起来免得点了没反应）
+      if (_waveAvailable)
+        _VideoWaveButton(active: _waveMode, onToggle: _toggleWaveMode),
       _VideoSpeedButton(player: player),
-      if (!compactDesktopBar) ...[
-        _VideoFitButton(
-          currentFit: _videoFit,
-          onToggle: () =>
-              setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
-        ),
-        _VideoVolumeButton(
-          player: player,
-          panelOpen: _showVolumePanel,
-          onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
-        ),
-      ],
+      _VideoFitButton(
+        currentFit: _videoFit,
+        onToggle: () =>
+            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
+      ),
+      _VideoVolumeButton(
+        player: player,
+        panelOpen: _showVolumePanel,
+        onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
+      ),
     ];
     final seekBarMargin = EdgeInsets.only(
       bottom: bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
@@ -1728,72 +1706,56 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       left: AppTheme.metrics.kSpace8,
       right: AppTheme.metrics.kSpace8,
     );
-    // 移动端（MaterialVideoControls）底栏。
-    // 窄屏（尤其是竖屏手机）放不下全部按钮：小窗/全屏与只听、适应、音量
-    // 一起收进「更多」菜单，底栏只保留播放暂停、时间、倍速和更多。
-    final compactMobileBar = isMobile && MediaQuery.sizeOf(context).width < 480;
+    // 移动端底栏：只听/适应/音量/画中画/全屏均为直接图标，
+    // 不再用三点 popup 把已有入口藏起来。
     final mobileBottomBar = <Widget>[
-      // 中央主按钮已统一交给状态层（避免首帧前闪播放键），底栏必须保留
-      // 常驻的播放/暂停入口；否则暂停后控制栏还在时用户只能点画面中央。
-      const media_controls.MaterialPlayOrPauseButton(),
-      // Expanded + FittedBox：超长片的「当前 / 总时长」也只能在剩余宽度内
-      // 缩小，不能把右侧按钮挤出屏幕。
-      const Expanded(
+      // 整体可缩放：横屏全屏和窄屏手机都不会因图标总宽超出而 overflow。
+      // FittedBox 只在确实放不下时缩小，宽屏保持原始触控尺寸。
+      Expanded(
         child: FittedBox(
-          alignment: Alignment.centerLeft,
           fit: BoxFit.scaleDown,
-          child: media_controls.MaterialPositionIndicator(),
+          alignment: Alignment.centerRight,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 中央主按钮已统一交给状态层（避免首帧前闪播放键），底栏必须保留
+              // 常驻的播放/暂停入口；否则暂停后控制栏还在时用户只能点画面中央。
+              const media_controls.MaterialPlayOrPauseButton(),
+              // 时间码占用剩余空间，不再与右侧图标抢固定宽度。
+              const media_controls.MaterialPositionIndicator(),
+              if (!widget.isAudio)
+                _GlassControlIcon(
+                  icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
+                  tooltip: _audioOnly ? '退出只听模式' : '只听模式',
+                  onTap: _toggleAudioOnly,
+                ),
+              _VideoSpeedButton(player: player),
+              _VideoFitButton(
+                currentFit: _videoFit,
+                onToggle: () =>
+                    setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
+              ),
+              _VideoVolumeButton(
+                player: player,
+                panelOpen: _showVolumePanel,
+                onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
+              ),
+              if (isMobile)
+                _GlassControlIcon(
+                  icon: Icons.picture_in_picture_alt_rounded,
+                  tooltip: '系统画中画',
+                  onTap: _toggleMini,
+                ),
+              if (isMobile)
+                _GlassControlIcon(
+                  icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                  tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
+                  onTap: _toggleMobileFullscreen,
+                ),
+            ],
+          ),
         ),
       ),
-      _VideoSpeedButton(player: player),
-      if (isMobile && !compactMobileBar)
-        _GlassControlIcon(
-          icon: Icons.picture_in_picture_alt_rounded,
-          tooltip: '系统画中画',
-          onTap: _toggleMini,
-        ),
-      if (isMobile && !compactMobileBar)
-        _GlassControlIcon(
-          icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-          tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
-          onTap: _toggleMobileFullscreen,
-        ),
-      if (isMobile)
-        PopupMenuButton<String>(
-          tooltip: '更多播放设置',
-          // 与倍速菜单一致：弹层用深色遮罩，避免亮色主题下浮在画面上刺眼。
-          color: s.mediaScrimStrong,
-          onSelected: (value) {
-            switch (value) {
-              case 'audio_only':
-                _toggleAudioOnly();
-                break;
-              case 'fit':
-                setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain);
-                break;
-              case 'volume':
-                setState(() => _showVolumePanel = !_showVolumePanel);
-                break;
-              case 'wave':
-                _toggleWaveMode();
-                break;
-              case 'pip':
-                unawaited(_toggleMini());
-                break;
-              case 'fullscreen':
-                unawaited(_toggleMobileFullscreen());
-                break;
-            }
-          },
-          itemBuilder: (_) => _videoPopupItems(
-            s,
-            includePipAndFullscreen: compactMobileBar,
-          ),
-          child: Padding(
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
-            child: Icon(Icons.more_horiz_rounded, color: s.onMedia.withValues(alpha: 0.85)),
-          ),
-        ),
     ];
     // 桌面端（MaterialDesktopVideoControls）底栏：AdaptiveVideoControls 在
     // macOS/Windows 走 desktop 分支且只认 MaterialDesktopVideoControlsTheme，
@@ -1816,38 +1778,18 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       else
         const media_controls.MaterialDesktopPositionIndicator(),
       if (!compactDesktopBar) const Spacer(),
-      ...customButtons,
+      // 窄桌面也保持与移动端一致的直接图标，不再收进三点菜单；
+      // 整体交给 FittedBox 缩放，避免按钮总宽超出窗口。
       if (compactDesktopBar)
-        PopupMenuButton<String>(
-          tooltip: '更多播放设置',
-          color: s.mediaScrimStrong,
-          onSelected: (value) {
-            switch (value) {
-              case 'audio_only':
-                _toggleAudioOnly();
-              case 'fit':
-                setState(() => _videoFit =
-                    _videoFit == BoxFit.contain
-                        ? BoxFit.cover
-                        : BoxFit.contain);
-              case 'volume':
-                setState(() => _showVolumePanel = !_showVolumePanel);
-              case 'wave':
-                _toggleWaveMode();
-            }
-          },
-          itemBuilder: (_) => _videoPopupItems(
-            s,
-            includePipAndFullscreen: false,
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Row(mainAxisSize: MainAxisSize.min, children: customButtons),
           ),
-          child: Padding(
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace8),
-            child: Icon(
-              Icons.more_horiz_rounded,
-              color: s.onMedia.withValues(alpha: 0.85),
-            ),
-          ),
-        ),
+        )
+      else
+        ...customButtons,
       // 桌面端全屏 = 窗口最大化 + 沉浸模式，不能用 media_kit 的
       // MaterialDesktopFullscreenButton（它只会压一条全屏 route，与窗口状态
       // 互不知情：窗口被缩小后它仍认为"在全屏"，点一下就退出全屏）。
@@ -2064,7 +2006,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           // 因此独立于控制栏常驻。顶部已有「返回 + 标题 + 更多」玻璃条，
           // 角标统一放到它下方，桌面宽屏也不能与右上角更多按钮重叠。
           // 桌面播放器主动全屏时隐藏，避免挡画面。
-          if (!PlatformUtil.isDesktop || !_ownFullscreen)
+          if ((!PlatformUtil.isDesktop || !_ownFullscreen) && !_mobileFullscreen)
             Positioned(
               right: AppTheme.metrics.kSpace12,
               top: videoStatsBadgeTopBelowTitleBar(
@@ -2109,6 +2051,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                   loading: _waveform == null,
                   posMs: _posMs,
                   durMs: _durMs,
+                  isFullscreen: _mobileFullscreen || _ownFullscreen,
                   onSeek: (ms) => player.seek(Duration(milliseconds: ms)),
                 ),
               ),
@@ -2211,6 +2154,18 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             ),
           // 「更多」由查看器顶栏统一渲染（title 右侧），避免与返回栏重叠，
           // 也避免这里的手势层抢点击；截图能力通过 onRegisterActions 暴露。
+          if (_mobileFullscreen)
+            Positioned(
+              // 常驻右上角：沉浸模式下底部控制条和顶部返回栏都会隐藏，
+              // 不能把退出全屏的唯一入口也一起藏掉。
+              top: viewPad.top + AppTheme.metrics.kSpace8,
+              right: appMetrics.kSpace8,
+              child: _GlassIconButton(
+                icon: Icons.fullscreen_exit_rounded,
+                tooltip: '退出全屏',
+                onTap: _toggleMobileFullscreen,
+              ),
+            ),
           // ── 移动端全屏的返回栏（父级返回栏此时已隐藏）────────────────
           // 同样压在最后，保证返回按钮不被手势层挡住
           if (_mobileFullscreen && !_controlsHidden)
@@ -2240,11 +2195,15 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                     ),
                   ),
                   if (widget.onCaptureCover != null)
-                    _VideoMoreMenu(
-                      busy: _capturingCover,
-                      onCaptureCover: _captureCover,
-                      onDelete: null,
-                      deleteLabel: '',
+                    Padding(
+                      // 给常驻的右上角“退出全屏”按钮留出位置。
+                      padding: const EdgeInsets.only(right: kMinInteractiveDimension),
+                      child: _VideoMoreMenu(
+                        busy: _capturingCover,
+                        onCaptureCover: _captureCover,
+                        onDelete: null,
+                        deleteLabel: '',
+                      ),
                     ),
                 ],
               ),
@@ -2673,6 +2632,7 @@ class _VideoWaveformBar extends StatelessWidget {
     required this.loading,
     required this.posMs,
     required this.durMs,
+    required this.isFullscreen,
     required this.onSeek,
   });
 
@@ -2689,14 +2649,18 @@ class _VideoWaveformBar extends StatelessWidget {
   /// 点击/拖动跳转（毫秒）
   final ValueChanged<int> onSeek;
 
+  /// 横屏全屏时压低波形高度。
+  final bool isFullscreen;
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final wave = waveform;
+    final height = videoWaveformBarHeight(isFullscreen: isFullscreen);
     if (wave == null || loading) {
       // 提取中：转圈占位（配色跟波形自己一致，压在深底上才看得见）
       return SizedBox(
-        height: scaleW(28),
+        height: height,
         child: Center(
           child: SizedBox(
             width: AppTheme.metrics.iconSize20,
@@ -2723,7 +2687,7 @@ class _VideoWaveformBar extends StatelessWidget {
           inactiveColor: s.onMedia.withValues(alpha: 0.30),
           // 视频画面上的波形自带描边感，条间距收紧一点显得密而清晰
           barGap: 1.0,
-          height: scaleW(28),
+          height: height,
         ),
       ),
     );

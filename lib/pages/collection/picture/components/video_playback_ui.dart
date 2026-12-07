@@ -48,6 +48,11 @@ double videoStatsBadgeTopBelowTitleBar({
   return viewPaddingTop + titleBarTop + titleBarHeight + gap;
 }
 
+/// 视频波形条高度：竖屏保留 28，横屏沉浸全屏时压低，避免遮住画面。
+double videoWaveformBarHeight({required bool isFullscreen}) {
+  return isFullscreen ? 20 : 28;
+}
+
 /// 本地封面字段可能指向媒体文件本身，不能当图片读取。
 bool isNowPlayingArtworkSource(String? source) {
   if (source == null || source.isEmpty) return false;

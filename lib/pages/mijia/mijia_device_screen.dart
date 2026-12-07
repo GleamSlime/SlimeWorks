@@ -218,23 +218,23 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                 ),
               ),
               if (card != null && card.supported)
-                Obx(
-                  () => Switch(
-                    value: on,
-                    onChanged: _submittingSwitch
-                        ? null
-                        : (v) async {
-                            setState(() => _submittingSwitch = true);
-                            try {
-                              await _viewModel.setSwitch(card.did, v);
-                            } catch (_) {
-                              // ErrorBanner 已经说话
-                            } finally {
-                              if (mounted) setState(() => _submittingSwitch = false);
-                            }
-                          },
-                    activeThumbColor: s.success.color,
-                  ),
+                // value 已由外层 Obx 随 cards/latest 重建，这里不再套
+                // 不读取任何 Rx 的 Obx，否则 GetX 会报 improper use。
+                Switch(
+                  value: on,
+                  onChanged: _submittingSwitch
+                      ? null
+                      : (v) async {
+                          setState(() => _submittingSwitch = true);
+                          try {
+                            await _viewModel.setSwitch(card.did, v);
+                          } catch (_) {
+                            // ErrorBanner 已经说话
+                          } finally {
+                            if (mounted) setState(() => _submittingSwitch = false);
+                          }
+                        },
+                  activeThumbColor: s.success.color,
                 ),
             ],
           ),

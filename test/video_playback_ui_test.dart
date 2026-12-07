@@ -352,6 +352,12 @@ void main() {
     expect(runs, 2);
   });
 
+  test('横屏全屏波形高度收紧，竖屏保持 28', () {
+    expect(videoWaveformBarHeight(isFullscreen: false), 28);
+    expect(videoWaveformBarHeight(isFullscreen: true), lessThan(28));
+    expect(videoWaveformBarHeight(isFullscreen: true), 20);
+  });
+
   testWidgets('只听模式保留同一个控制子树，黑色画面层不拦截触摸', (tester) async {
     final controlsKey = GlobalKey();
     final controls = SizedBox(key: controlsKey, child: const Text('controls'));
