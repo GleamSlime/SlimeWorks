@@ -366,14 +366,16 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
             ],
           ),
           SizedBox(height: m.kSpace12),
-          Obx(
-            () => MjTrendChart(
-              points: _trend,
+          Obx(() {
+            // 在 Obx 内读取 RxList，否则不仅不订阅，还会触发 GetX 误用兜底页。
+            final points = _trend.toList(growable: false);
+            return MjTrendChart(
+              points: points,
               color: viz.sky.base,
               height: isNarrow ? scaleW(180) : scaleW(220),
               trigger: '${widget.did}|$_trendRange',
-            ),
-          ),
+            );
+          }),
         ],
       ),
     );
