@@ -231,7 +231,7 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
             reportToLoki: false,
           ));
         } else {
-          _playbackLogger.log('[$kind] $message');
+          _playbackLogger.log('[$kind] $message', name: 'PLAYER');
         }
       },
     )..start();
