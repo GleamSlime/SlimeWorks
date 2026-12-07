@@ -169,12 +169,14 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onTap,
-      onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
-      child: MediaCardContextMenu(
-        items: _menuItems(),
-        onPreviewTap: widget.onTap,
+    return MediaCardContextMenu(
+      items: _menuItems(),
+      onPreviewTap: widget.onTap,
+      // 点击识别必须位于菜单 RawGestureDetector 的内层；放在外层会在
+      // 移动端被菜单的 TapGestureRecognizer 抢走，导致普通点击无效。
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hovering = true),
