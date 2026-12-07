@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:smart_context_menu/smart_context_menu.dart';
 
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
+import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -178,120 +180,110 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
     return widget.coverSource;
   }
 
-  void _showContextMenu(BuildContext context, Offset globalPosition) async {
-    if (!mounted) return;
-    // 将全局坐标转为 Overlay 的本地坐标，正确处理侧边栏等布局偏移
-    final overlayState = Overlay.of(context);
-    final overlayBox = overlayState.context.findRenderObject()! as RenderBox;
-    final localPos = overlayBox.globalToLocal(globalPosition);
-    final overlaySize = overlayBox.size;
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        localPos.dx,
-        localPos.dy,
-        overlaySize.width - localPos.dx,
-        overlaySize.height - localPos.dy,
-      ),
-      items: [
-        GlassMenuItem<String>(
-          value: 'rename',
+  List<SmartContextMenuItem> _menuItems() {
+    return [
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'rename',
           label: '重命名集合',
           icon: StrokeIcons.driveFileRenameOutline,
+          onTap: widget.onRename,
         ),
-        GlassMenuItem<String>(
-          value: 'move',
+      ),
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'move',
           label: '移动到文件夹',
           icon: StrokeIcons.driveFileMove,
+          onTap: widget.onMove,
         ),
-        if (!widget.isRemote)
-          GlassMenuItem<String>(
-            value: 'open_folder',
-            label: '打开所在文件夹',
-            icon: StrokeIcons.folderOpen,
-          ),
-        if (widget.isRemote)
-          GlassMenuItem<String>(
-            value: 'open_folder',
-            label: '查看远程路径',
-            icon: StrokeIcons.link,
-          ),
-        if (!widget.isRemote && widget.onOpenConfigDir != null)
-          GlassMenuItem<String>(
-            value: 'open_config_dir',
+      ),
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'open_folder',
+          label: widget.isRemote ? '查看远程路径' : '打开所在文件夹',
+          icon: widget.isRemote ? StrokeIcons.link : StrokeIcons.folderOpen,
+          onTap: widget.onOpenFolder,
+        ),
+      ),
+      if (!widget.isRemote && widget.onOpenConfigDir != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'open_config_dir',
             label: '打开配置目录',
             icon: StrokeIcons.settingsSuggest,
+            onTap: widget.onOpenConfigDir!,
           ),
-        GlassMenuItem<String>(
-          value: 'favorite',
+        ),
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'favorite',
           label: widget.isFavorited ? '取消收藏' : '收藏',
           icon: widget.isFavorited
               ? StrokeIcons.favorite
               : StrokeIcons.favoriteBorder,
+          onTap: widget.onToggleFavorite,
         ),
-        if (widget.onSimilarSearch != null)
-          const PopupMenuItem<String>(value: 'similar', child: Text('相似查找')),
-        if (widget.isRemote && widget.onPullToLocal != null)
-          GlassMenuItem<String>(
-            value: 'pull_to_local',
+      ),
+      if (widget.onSimilarSearch != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'similar',
+            label: '相似查找',
+            icon: StrokeIcons.search,
+            onTap: widget.onSimilarSearch!,
+          ),
+        ),
+      if (widget.isRemote && widget.onPullToLocal != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'pull_to_local',
             label: '拉取到本地',
             icon: StrokeIcons.download,
+            onTap: widget.onPullToLocal!,
           ),
-        if (PlatformUtil.isMobile)
-          GlassMenuItem<String>(
-            value: 'select',
+        ),
+      if (mediaCardIsMobile)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'select',
             label: '进入多选',
             icon: StrokeIcons.checklist,
+            onTap: widget.onLongPress,
           ),
-        // 三个删除项统一收到最后，中间断一行：这条菜单十项、原来近 500 高，
-        // 删除混在普通操作里最容易误点。
-        const PopupMenuDivider(),
-        GlassMenuItem<String>(
-          value: 'delete',
+        ),
+      // 三个删除项统一收到最后，中间断一行，避免混在普通操作里误点。
+      mediaCardMenuDivider('destructive_group'),
+      buildMediaCardMenuAction(
+        MediaCardMenuAction(
+          id: 'delete',
           label: '删除集合',
           icon: StrokeIcons.deleteOutline,
           destructive: true,
+          onTap: widget.onDelete,
         ),
-        if (widget.onDeleteFolder != null)
-          GlassMenuItem<String>(
-            value: 'delete_folder',
+      ),
+      if (widget.onDeleteFolder != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'delete_folder',
             label: '删除文件夹',
             icon: StrokeIcons.deleteSweep,
             destructive: true,
+            onTap: widget.onDeleteFolder!,
           ),
-        if (widget.isRemote && widget.onDeleteNodeFiles != null)
-          GlassMenuItem<String>(
-            value: 'delete_node_files',
+        ),
+      if (widget.isRemote && widget.onDeleteNodeFiles != null)
+        buildMediaCardMenuAction(
+          MediaCardMenuAction(
+            id: 'delete_node_files',
             label: '删除节点本地文件',
             icon: StrokeIcons.cloudOff,
             destructive: true,
+            onTap: widget.onDeleteNodeFiles!,
           ),
-      ],
-    );
-    if (!mounted) return;
-    if (action == 'rename') {
-      widget.onRename();
-    } else if (action == 'move') {
-      widget.onMove();
-    } else if (action == 'open_folder') {
-      widget.onOpenFolder();
-    } else if (action == 'open_config_dir') {
-      widget.onOpenConfigDir?.call();
-    } else if (action == 'favorite') {
-      widget.onToggleFavorite();
-    } else if (action == 'similar') {
-      widget.onSimilarSearch?.call();
-    } else if (action == 'pull_to_local') {
-      widget.onPullToLocal?.call();
-    } else if (action == 'delete') {
-      widget.onDelete();
-    } else if (action == 'delete_folder') {
-      widget.onDeleteFolder?.call();
-    } else if (action == 'delete_node_files') {
-      widget.onDeleteNodeFiles?.call();
-    } else if (action == 'select') {
-      widget.onLongPress();
-    }
+        ),
+    ];
   }
 
   @override
@@ -301,9 +293,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
     final previewing =
         (_hovering && _hoverPreviewActive) || _swipePreviewActive;
     final timelineFraction = _cardWidth > 0
-        ? (_swipePreviewActive
-                  ? _swipeFraction
-                  : _hoverLocalX / _cardWidth)
+        ? (_swipePreviewActive ? _swipeFraction : _hoverLocalX / _cardWidth)
               .clamp(0.0, 1.0)
         : 0.0;
     // 时间线只在"真的在翻封面序列"时画；多选态下框选会打断它，不如不画
@@ -314,12 +304,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
 
     return GestureDetector(
       onTap: widget.onTap,
-      onLongPress: PlatformUtil.isMobile ? null : widget.onLongPress,
-      onLongPressStart: PlatformUtil.isMobile
-          ? (details) => _showContextMenu(context, details.globalPosition)
-          : null,
-      onSecondaryTapDown: (details) =>
-          _showContextMenu(context, details.globalPosition),
+      onLongPress: mediaCardIsMobile ? null : widget.onLongPress,
       // ── 移动端水平滑动预览 ──────────────────────────────────────────────
       onHorizontalDragStart:
           PlatformUtil.isMobile &&
@@ -366,113 +351,121 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
               setState(() => _swipePreviewActive = false);
             }
           : null,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) {
-          setState(() => _hovering = true);
-          // 3s 后触发预取，避免进入就拉满 CPU
-          _hoverTimer?.cancel();
-          _hoverPreviewActive = false;
-          _hoverTimer = Timer(const Duration(seconds: 3), () {
-            if (!mounted) return;
-            setState(() => _hoverPreviewActive = true);
-            widget.onHoverEnter?.call();
-          });
-        },
-        onExit: (_) {
-          _hoverTimer?.cancel();
-          _hoverTimer = null;
-          setState(() {
-            _hovering = false;
-            _hoverLocalX = 0;
-            _realtimeVideoFrame = null;
+      child: MediaCardContextMenu(
+        items: _menuItems(),
+        onPreviewTap: widget.onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) {
+            setState(() => _hovering = true);
+            // 3s 后触发预取，避免进入就拉满 CPU
+            _hoverTimer?.cancel();
             _hoverPreviewActive = false;
-          });
-        },
-        onHover: (e) {
-          setState(() => _hoverLocalX = e.localPosition.dx);
-          if (_hoverPreviewActive &&
-              widget.onRequestVideoFrame != null &&
-              _cardWidth > 0) {
-            final fraction = (e.localPosition.dx / _cardWidth).clamp(
-              0.0,
-              1.0,
-            );
-            final frame = widget.onRequestVideoFrame!(fraction);
-            if (frame != null && frame != _realtimeVideoFrame) {
-              setState(() => _realtimeVideoFrame = frame);
-            }
-          }
-        },
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            _cardWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 1;
-            return MediaCutoutCard(
-              selected: widget.isSelected,
-              hovered: _hovering || _swipePreviewActive,
-              label: '集合',
-              // 主读数走右上标签：条数是这一格最该被扫见的数
-              tagLabel: '${widget.resourceCount} 项',
-              tagIcon: StrokeIcons.photoLibrary,
-              // 同名分组内的集合卡显示父级目录名（xxx/1/哈哈哈 → 1），组内才分得清来源
-              title: widget.displayTitle ?? widget.collection.title,
-              // 目录整条留给正文：以前它哪都没露，恰恰是找文件时最想要的
-              body: widget.collection.folderPath,
-              footIcon: widget.isRemote ? StrokeIcons.cloud : StrokeIcons.computer,
-              footName: widget.isRemote ? (widget.nodeName ?? '远程节点') : '本机',
-              footReadout: formatFileSize(widget.totalSize),
-              trailingIcon: widget.isFavorited
-                  ? StrokeIcons.favorite
-                  : StrokeIcons.favoriteBorder,
-              trailingOnTap: widget.onToggleFavorite,
-              // 已收藏的要一直看得见，不能只在悬停时露一下
-              trailingAtRest: widget.isFavorited,
-              media: AnimatedSwitcher(
-                duration: AppMotion.fast,
-                // 默认 layoutBuilder 用 Stack 的松约束，子级会按图片自身尺寸排布，
-                // BoxFit.cover 就变成「按原图宽度铺」，撑不满格子；
-                // 收紧成 StackFit.expand 才能和文件夹卡一样按格宽铺满裁切。
-                layoutBuilder: (currentChild, previousChildren) => Stack(
-                  fit: StackFit.expand,
-                  children: [...previousChildren, ?currentChild],
-                ),
-                // 悬停翻封面时按图源换页，不做淡入淡出会变成硬切闪屏
-                child: MediaCardCover(
-                  key: ValueKey('${widget.collection.id}_$displaySource'),
-                  source: displaySource,
-                  placeholderIcon: StrokeIcons.collections,
-                  lostIcon: StrokeIcons.brokenImage,
-                  isLost: widget.isLost,
-                  loading: widget.coverLoading,
-                ),
-              ),
-              mediaOverlay: (widget.isLost || showTimeline)
-                  ? Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (widget.isLost)
-                          Positioned(
-                            left: appMetrics.kSpace8,
-                            top: appMetrics.kSpace8,
-                            child: const LostBadge(),
-                          ),
-                        if (showTimeline)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: LinearProgressIndicator(
-                              value: timelineFraction,
-                              minHeight: scaleW(3),
-                              backgroundColor: s.surface,
-                              valueColor: AlwaysStoppedAnimation<Color>(s.accent),
-                            ),
-                          ),
-                      ],
-                    )
-                  : null,
-            );
+            _hoverTimer = Timer(const Duration(seconds: 3), () {
+              if (!mounted) return;
+              setState(() => _hoverPreviewActive = true);
+              widget.onHoverEnter?.call();
+            });
           },
+          onExit: (_) {
+            _hoverTimer?.cancel();
+            _hoverTimer = null;
+            setState(() {
+              _hovering = false;
+              _hoverLocalX = 0;
+              _realtimeVideoFrame = null;
+              _hoverPreviewActive = false;
+            });
+          },
+          onHover: (e) {
+            setState(() => _hoverLocalX = e.localPosition.dx);
+            if (_hoverPreviewActive &&
+                widget.onRequestVideoFrame != null &&
+                _cardWidth > 0) {
+              final fraction = (e.localPosition.dx / _cardWidth).clamp(
+                0.0,
+                1.0,
+              );
+              final frame = widget.onRequestVideoFrame!(fraction);
+              if (frame != null && frame != _realtimeVideoFrame) {
+                setState(() => _realtimeVideoFrame = frame);
+              }
+            }
+          },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              _cardWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 1;
+              return MediaCutoutCard(
+                selected: widget.isSelected,
+                hovered: _hovering || _swipePreviewActive,
+                label: '集合',
+                // 主读数走右上标签：条数是这一格最该被扫见的数
+                tagLabel: '${widget.resourceCount} 项',
+                tagIcon: StrokeIcons.photoLibrary,
+                // 同名分组内的集合卡显示父级目录名（xxx/1/哈哈哈 → 1），组内才分得清来源
+                title: widget.displayTitle ?? widget.collection.title,
+                // 目录整条留给正文：以前它哪都没露，恰恰是找文件时最想要的
+                body: widget.collection.folderPath,
+                footIcon: widget.isRemote
+                    ? StrokeIcons.cloud
+                    : StrokeIcons.computer,
+                footName: widget.isRemote ? (widget.nodeName ?? '远程节点') : '本机',
+                footReadout: formatFileSize(widget.totalSize),
+                trailingIcon: widget.isFavorited
+                    ? StrokeIcons.favorite
+                    : StrokeIcons.favoriteBorder,
+                trailingOnTap: widget.onToggleFavorite,
+                // 已收藏的要一直看得见，不能只在悬停时露一下
+                trailingAtRest: widget.isFavorited,
+                media: AnimatedSwitcher(
+                  duration: AppMotion.fast,
+                  // 默认 layoutBuilder 用 Stack 的松约束，子级会按图片自身尺寸排布，
+                  // BoxFit.cover 就变成「按原图宽度铺」，撑不满格子；
+                  // 收紧成 StackFit.expand 才能和文件夹卡一样按格宽铺满裁切。
+                  layoutBuilder: (currentChild, previousChildren) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previousChildren, ?currentChild],
+                  ),
+                  // 悬停翻封面时按图源换页，不做淡入淡出会变成硬切闪屏
+                  child: MediaCardCover(
+                    key: ValueKey('${widget.collection.id}_$displaySource'),
+                    source: displaySource,
+                    placeholderIcon: StrokeIcons.collections,
+                    lostIcon: StrokeIcons.brokenImage,
+                    isLost: widget.isLost,
+                    loading: widget.coverLoading,
+                  ),
+                ),
+                mediaOverlay: (widget.isLost || showTimeline)
+                    ? Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (widget.isLost)
+                            Positioned(
+                              left: appMetrics.kSpace8,
+                              top: appMetrics.kSpace8,
+                              child: const LostBadge(),
+                            ),
+                          if (showTimeline)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: LinearProgressIndicator(
+                                value: timelineFraction,
+                                minHeight: scaleW(3),
+                                backgroundColor: s.surface,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  s.accent,
+                                ),
+                              ),
+                            ),
+                        ],
+                      )
+                    : null,
+              );
+            },
+          ),
         ),
       ),
     );

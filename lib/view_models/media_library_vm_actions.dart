@@ -279,20 +279,13 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
     return list;
   }
 
-  /// 标签候选：详情页跟随当前文件名搜索；浏览层使用全资源库标签。
-  /// 已选标签即使刚被全部移除也保留在候选里，方便用户取消该条件。
+  /// 标签候选始终来自整张资源标签表，而不是当前文件夹/当前搜索结果。
+  /// 已选标签即使当前结果为 0 也保留，方便用户取消该条件。
   List<String> get availableItemTags {
     final tags = <String>{};
-    if (isInDetail) {
-      for (final item in _searchFilteredCurrentItems) {
-        tags.addAll(itemTags[item.filePath] ?? const <String>[]);
-      }
-    } else {
-      tags.addAll(itemTags.values.expand((values) => values));
-      // 浏览层打开面板时主动拉取本地全量标签；远程按节点补齐。
-      _ensureAllLocalItemTagsLoaded();
-      unawaited(ensureAllRemoteItemTagsLoaded());
-    }
+    tags.addAll(itemTags.values.expand((values) => values));
+    _ensureAllLocalItemTagsLoaded();
+    unawaited(ensureAllRemoteItemTagsLoaded());
     tags.addAll(selectedTagFilters);
     final list = tags.toList();
     list.sort((a, b) => a.compareTo(b));
@@ -393,6 +386,7 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
 
   /// 切换一个标签的选中状态；多选叠加，或/和含义见 [tagFilterMode]。
   void toggleTagFilter(String tag) {
+    tagFilterCollectionId = currentCollectionId.value;
     if (!selectedTagFilters.remove(tag)) selectedTagFilters.add(tag);
     // RxSet 的增删在部分 GetX 版本不会通知到读取 .toSet() 的 getter，显式刷新。
     selectedTagFilters.refresh();
@@ -400,6 +394,7 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
 
   /// 清空标签条件，但保留「或 / 和」偏好，方便继续选择。
   void clearTagFilters() {
+    tagFilterCollectionId = null;
     selectedTagFilters.clear();
     selectedTagFilters.refresh();
   }

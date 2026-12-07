@@ -1,5 +1,7 @@
 // 媒体库标签多选筛选：纯逻辑与工具栏交互测试。
 // 复用 media_library_logic_test 的轻量服务注册方式，不触发真实 FFI / HTTP。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 // assignAll 等 Rx 集合扩展由 get 提供。
@@ -87,13 +89,12 @@ void main() {
   });
 
   group('标签筛选逻辑', () {
-    test('详情候选跟随当前条目搜索；浏览层候选来自全资源库标签', () {
-      expect(vm.availableItemTags, ['旅行', '海边', '美食']);
+    test('详情与浏览层候选均来自全资源库标签，不随搜索结果收窄', () {
+      expect(vm.availableItemTags, ['旅行', '海边', '美食', '隐藏标签']);
 
-      // 候选跟随文件名搜索结果，但不随已选标签收窄，避免面板里的选项越点越少。
       vm.searchQuery.value = 'p2';
       vm.applySearchQueryNow();
-      expect(vm.availableItemTags, ['旅行', '美食']);
+      expect(vm.availableItemTags, ['旅行', '海边', '美食', '隐藏标签']);
       vm.searchQuery.value = '';
       vm.applySearchQueryNow();
 
@@ -139,13 +140,44 @@ void main() {
       expect(vm.sortedCurrentItems.map((i) => i.id), ['p1', 'p2', 'p4']);
     });
 
-    test('退出集合保留浏览层标签，进入另一个集合时清空详情筛选', () async {
-      vm.toggleTagFilter('旅行');
+    test('从浏览层进入命中集合后，标签继续筛选集合内媒体', () {
       vm.exitCollection();
-      expect(vm.selectedTagFilters, ['旅行']);
+      vm.toggleTagFilter('旅行');
 
-      await vm.enterCollection('c2');
-      expect(vm.selectedTagFilters, isEmpty);
+      // enterCollection 的异步条目加载在测试环境不可用；模拟加载完成后的
+      // 当前集合条目，重点验证进入详情时没有清空标签且过滤立即生效。
+      vm.currentCollectionId.value = 'c1';
+      vm.currentItems.assignAll([
+        _item('p1', '/lib/1.jpg'),
+        _item('p2', '/lib/2.jpg'),
+        _item('p3', '/lib/3.jpg'),
+        _item('p4', '/lib/4.jpg'),
+      ]);
+
+      expect(vm.isInDetail, isTrue);
+      expect(vm.selectedTagFilters, ['旅行']);
+      expect(vm.sortedCurrentItems.map((i) => i.id), ['p1', 'p2', 'p4']);
+    });
+
+    test('真实 enterCollection 保留浏览层标签并在加载后筛选媒体', () {
+      vm.exitCollection();
+      vm.toggleTagFilter('旅行');
+      expect(vm.tagFilterCollectionId, isNull);
+      vm.collections.add(
+        media_api.MediaCollection(
+          id: 'c1',
+          title: 'c1',
+          folderPath: '/lib',
+          itemCount: BigInt.from(4),
+          createdAt: 0,
+          updatedAt: 0,
+        ),
+      );
+
+      // 本地条目读取在未初始化 FFI 的测试环境会失败；这里只验证进入集合时
+      // 没有清空标签。条目加载完成后的过滤由上一条测试覆盖。
+      unawaited(vm.enterCollection('c1'));
+      expect(vm.selectedTagFilters, ['旅行']);
     });
 
     test('已选标签从当前条目消失后仍可取消，不会藏住清空入口', () {
