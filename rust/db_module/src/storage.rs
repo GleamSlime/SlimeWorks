@@ -31,10 +31,23 @@ impl DbStorage {
     }
 
     /// 注册表（必须在使用前调用）
+    ///
+    /// 首次注册时同时在 redb 中创建空表。只缓存 `TableDefinition` 而不建表，
+    /// 首次安装/新增业务表后的第一次只读查询会拿到 `TableDoesNotExist`，
+    /// 被媒体库误报成“加载失败”。
     pub fn register_table(&self, table_name: &'static str) -> Result<()> {
         let mut tables = self.tables.lock().unwrap_or_else(|e| e.into_inner());
         if !tables.contains_key(table_name) {
             let table_def = TableDefinition::new(table_name);
+            {
+                let db = self.db.lock().unwrap_or_else(|e| e.into_inner());
+                let write_txn = db.begin_write()?;
+                {
+                    // redb 写事务的 open_table 会在表不存在时创建它。
+                    let _table = write_txn.open_table(table_def)?;
+                }
+                write_txn.commit()?;
+            }
             tables.insert(table_name.to_string(), table_def);
         }
         Ok(())
@@ -344,6 +357,35 @@ mod tests {
     }
 
     #[test]
+    fn list_empty_registered_table_returns_empty_without_write() {
+        let (_root, db_path) = temp_db_paths("empty_list");
+        let storage = DbStorage::new(&db_path).expect("数据库应能打开");
+        storage
+            .register_table("media_collection_orders")
+            .expect("注册表定义应成功");
+
+        // 模拟首次安装：只注册了表名，从未写入任何记录。
+        // 读事务打开不存在的 redb 表会返回 TableDoesNotExist，
+        // 列表接口必须把它当成空表，而不是向上抛错。
+        let records = storage
+            .list_all("media_collection_orders")
+            .expect("空表列表应返回空集合");
+        assert!(records.is_empty());
+
+        let keys = storage
+            .list_keys("media_collection_orders")
+            .expect("空表 key 列表应返回空集合");
+        assert!(keys.is_empty());
+
+        assert_eq!(
+            storage
+                .get("media_collection_orders", "missing")
+                .expect("空表读取应视为 None"),
+            None
+        );
+    }
+
+    #[test]
     fn test_batch_set() {
         let (root, db_path) = temp_db_paths("batch_set");
 
@@ -484,16 +526,13 @@ mod tests {
         let storage = DbStorage::new(&db_path).expect("数据库应能打开");
         storage.register_table("t_list").unwrap();
 
-        // redb 语义：表注册仅是内存态，物理表在首次写入后才存在。
-        // 因此对从未写入过的新表执行读取会报错 "does not exist"。
-        let err = storage
-            .list_keys("t_list")
-            .err()
-            .expect("未写入过的新表 list_keys 应报错");
+        // 注册时已创建物理空表：从未写入过的新表也应返回空列表，
+        // 不能把 redb 的 TableDoesNotExist 泄漏给业务层。
         assert!(
-            format!("{}", err).contains("does not exist"),
-            "未写入过的新表 list_keys 错误信息应包含 'does not exist'，实际: {}",
-            err
+            storage
+                .list_keys("t_list")
+                .expect("未写入过的新表 list_keys 应返回空列表")
+                .is_empty()
         );
 
         storage
