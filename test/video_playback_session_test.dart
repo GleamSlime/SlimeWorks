@@ -105,4 +105,174 @@ void main() {
     expect(avVolumeFromMediaKit(150), 1.0);
     expect(avVolumeFromMediaKit(-1), 0.0);
   });
+
+  test('播放器诊断日志脱敏节点与 CDN 凭据', () {
+    final redacted = redactPlayerDiagnostics(
+      'ao error https://user:password@node.local/media?path=/a.mp4'
+      '&sw_auth=node-secret&X-Amz-Signature=aws-secret&token=token-secret',
+    );
+    expect(redacted, contains('sw_auth=<redacted>'));
+    expect(redacted, contains('X-Amz-Signature=<redacted>'));
+    expect(redacted, contains('token=<redacted>'));
+    expect(redacted, isNot(contains('password')));
+    expect(redacted, isNot(contains('node-secret')));
+    expect(redacted, isNot(contains('aws-secret')));
+    expect(redacted, isNot(contains('token-secret')));
+  });
+
+  group('AudioStallDetector', () {
+    final start = DateTime(2026, 12, 7, 21, 30);
+
+    AudioStallEvaluation sample(
+      AudioStallDetector detector, {
+      required int second,
+      required double position,
+      double? audioPts,
+      bool playing = true,
+      bool buffering = false,
+      double volume = 70,
+      String trackId = '1',
+      bool muted = false,
+    }) {
+      return detector.sample(
+        at: start.add(Duration(seconds: second)),
+        playing: playing,
+        buffering: buffering,
+        volume: volume,
+        audioTrackId: trackId,
+        muted: muted,
+        position: Duration(milliseconds: (position * 1000).round()),
+        audioPts: audioPts,
+      );
+    }
+
+    test('音频时钟随画面前进时不报警', () {
+      final detector = AudioStallDetector();
+      for (var i = 0; i < 10; i++) {
+        final result = sample(
+          detector,
+          second: i * 2,
+          position: 10 + i * 2,
+          audioPts: 10 + i * 2,
+        );
+        expect(result.stalled, isFalse);
+      }
+    });
+
+    test('曾正常出声后，画面前进而音频时钟停滞约 6 秒才报警', () {
+      final detector = AudioStallDetector();
+      expect(
+        sample(detector, second: 0, position: 10, audioPts: 10).stalled,
+        isFalse,
+      );
+      expect(
+        sample(detector, second: 2, position: 12, audioPts: 12).stalled,
+        isFalse,
+      );
+      expect(
+        sample(detector, second: 4, position: 14, audioPts: 12).stalled,
+        isFalse,
+      );
+      expect(
+        sample(detector, second: 6, position: 16, audioPts: 12).stalled,
+        isFalse,
+      );
+      final result = sample(detector, second: 10, position: 20, audioPts: 12);
+      expect(result.stalled, isTrue);
+      expect(result.stallDuration.inSeconds, 6);
+      expect(result.positionAdvance, closeTo(6, 1e-9));
+      expect(result.audioClockSeen, isTrue);
+    });
+
+    test('音频时钟在正常播放中突然变为不可用也能报警', () {
+      final detector = AudioStallDetector();
+      sample(detector, second: 0, position: 10, audioPts: 10);
+      sample(detector, second: 2, position: 12, audioPts: 12);
+      sample(detector, second: 4, position: 14);
+      sample(detector, second: 6, position: 16);
+      final result = sample(detector, second: 10, position: 20);
+      expect(result.stalled, isTrue);
+      expect(result.audioClockSeen, isTrue);
+    });
+
+    test('从未读到音频时钟时不推断为故障', () {
+      final detector = AudioStallDetector();
+      for (var i = 0; i < 8; i++) {
+        final result = sample(
+          detector,
+          second: i * 2,
+          position: i * 2,
+          audioPts: null,
+        );
+        expect(result.stalled, isFalse);
+        expect(result.audioClockSeen, isFalse);
+      }
+    });
+
+    test('暂停、缓冲、静音和关闭音轨都不报警', () {
+      final detector = AudioStallDetector();
+      sample(detector, second: 0, position: 10, audioPts: 10);
+      sample(detector, second: 2, position: 12, audioPts: 12);
+      final cases = <AudioStallEvaluation>[
+        sample(detector, second: 4, position: 12, audioPts: 12, playing: false),
+        sample(detector, second: 6, position: 14, audioPts: 12, buffering: true),
+        sample(detector, second: 8, position: 16, audioPts: 12, volume: 0),
+        sample(detector, second: 10, position: 18, audioPts: 12, muted: true),
+        sample(detector, second: 12, position: 20, audioPts: null, trackId: 'no'),
+        sample(detector, second: 14, position: 22, audioPts: null, trackId: ''),
+      ];
+      for (final result in cases) {
+        expect(result.stalled, isFalse);
+      }
+    });
+
+    test('seek 造成的位置跳变会重置基线', () {
+      final detector = AudioStallDetector();
+      sample(detector, second: 0, position: 10, audioPts: 10);
+      sample(detector, second: 2, position: 12, audioPts: 12);
+      sample(detector, second: 4, position: 14, audioPts: 12);
+      sample(detector, second: 6, position: 16, audioPts: 12);
+      expect(
+        sample(detector, second: 8, position: 120, audioPts: 120).stalled,
+        isFalse,
+      );
+      expect(
+        sample(detector, second: 10, position: 118, audioPts: 118).stalled,
+        isFalse,
+      );
+    });
+
+    test('切换音轨后重新建立音频时钟基线', () {
+      final detector = AudioStallDetector();
+      sample(detector, second: 0, position: 10, audioPts: 10, trackId: '1');
+      sample(detector, second: 2, position: 12, audioPts: 12, trackId: '1');
+      final switched = sample(
+        detector,
+        second: 4,
+        position: 14,
+        audioPts: 14,
+        trackId: '2',
+      );
+      expect(switched.stalled, isFalse);
+      expect(switched.audioClockSeen, isTrue);
+      expect(
+        sample(detector, second: 6, position: 16, audioPts: 16, trackId: '2')
+            .stalled,
+        isFalse,
+      );
+    });
+
+    test('自动音轨策略不是关闭音频', () {
+      final detector = AudioStallDetector();
+      final first = sample(
+        detector,
+        second: 0,
+        position: 10,
+        audioPts: 10,
+        trackId: 'auto',
+      );
+      expect(first.audioClockSeen, isTrue);
+      expect(first.stalled, isFalse);
+    });
+  });
 }

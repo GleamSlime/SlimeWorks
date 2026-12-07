@@ -569,8 +569,11 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       // 视频预览按需初始化 media_kit，避免应用启动就加载 libmpv。
       MediaKit.ensureInitialized();
       final player = Player(
-        configuration: const PlayerConfiguration(
+        configuration: PlayerConfiguration(
           bufferSize: 128 * 1024 * 1024,
+          // Windows 音频丢失/闪屏排查需要 WASAPI 与渲染设备重置警告；
+          // 其他平台保持 media_kit 默认的 error 级别。
+          logLevel: Platform.isWindows ? MPVLogLevel.warn : MPVLogLevel.error,
         ),
       );
       final videoController = VideoController(player);
