@@ -1,0 +1,269 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_context_menu/smart_context_menu.dart';
+
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_folder_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
+import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
+
+import 'helpers/page_golden.dart';
+
+/// 三类资源卡片的统一上下文菜单回归测试。
+void main() {
+  setUpAll(() {
+    if (!getIt.isRegistered<MediaPrefsService>()) {
+      getIt.registerSingleton<MediaPrefsService>(MediaPrefsService());
+    }
+  });
+
+  tearDownAll(() {
+    if (getIt.isRegistered<MediaPrefsService>()) {
+      getIt.unregister<MediaPrefsService>();
+    }
+  });
+
+  testWidgets('文件夹卡：右键使用悬浮预览菜单并执行重命名', (tester) async {
+    var renamed = 0;
+    final card = MediaFolderCard(
+      folder: media_api.MediaFolder(
+          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+      coverSource: null,
+      itemCount: 7,
+      resourceCount: 214,
+      totalSize: BigInt.from(34567890123),
+      typeLabel: '文件夹',
+      isSelected: false,
+      isRemote: false,
+      nodeName: null,
+      onTap: () {},
+      onLongPress: () {},
+      onRename: () => renamed++,
+      onDelete: () {},
+    );
+    await _mount(tester, card);
+
+    expect(find.byType(SmartContextMenu), findsOneWidget);
+    await _openWithSecondaryClick(tester, find.byType(MediaFolderCard));
+    expect(find.text('重命名文件夹'), findsOneWidget);
+
+    await _tapMenuItem(tester, '重命名文件夹');
+    expect(renamed, 1);
+  });
+
+  testWidgets('集合卡：右键保留收藏与删除操作', (tester) async {
+    var favoriteToggles = 0;
+    var deletions = 0;
+    final card = MediaCollectionCard(
+      collection: media_api.MediaCollection(
+        id: 'c-1',
+        title: '黄昏城市实拍集',
+        folderPath: '/Users/test/Movies/黄昏城市实拍集',
+        itemCount: BigInt.from(128),
+        createdAt: 0,
+        updatedAt: 0,
+      ),
+      coverSource: null,
+      isSelected: false,
+      isSelecting: false,
+      isRemote: false,
+      nodeName: null,
+      resourceCount: 96,
+      totalSize: BigInt.from(8123456789),
+      isFavorited: false,
+      onTap: () {},
+      onLongPress: () {},
+      onRename: () {},
+      onDelete: () => deletions++,
+      onMove: () {},
+      onOpenFolder: () {},
+      onToggleFavorite: () => favoriteToggles++,
+    );
+    await _mount(tester, card);
+
+    expect(find.byType(SmartContextMenu), findsOneWidget);
+    await _openWithSecondaryClick(tester, find.byType(MediaCollectionCard));
+    expect(find.text('收藏'), findsOneWidget);
+    expect(find.text('删除集合'), findsOneWidget);
+
+    await _tapMenuItem(tester, '收藏');
+    expect(favoriteToggles, 1);
+    expect(deletions, 0);
+  });
+
+  testWidgets('资源卡：右键打开标签操作并执行编辑', (tester) async {
+    var editTags = 0;
+    final card = MediaItemTile(
+      item: media_api.MediaItem(
+        id: 'i-1',
+        collectionId: 'c-1',
+        title: 'IMG_2087',
+        filePath: '/Users/test/Movies/IMG_2087.png',
+        kind: media_api.MediaKind.image,
+        fileSize: BigInt.from(6433792),
+        modifiedAt: 1759200000,
+        order: 0,
+      ),
+      source: null,
+      onTap: () {},
+      onEditTags: () => editTags++,
+    );
+    await _mount(tester, card);
+
+    expect(find.byType(SmartContextMenu), findsOneWidget);
+    await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
+    expect(find.text('标签'), findsOneWidget);
+
+    await _tapMenuItem(tester, '标签');
+    expect(editTags, 1);
+  });
+
+  testWidgets('桌面端长按文件夹仍直接进入多选，不被新菜单接管', (tester) async {
+    var selection = 0;
+    final card = MediaFolderCard(
+      folder: media_api.MediaFolder(
+          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+      coverSource: null,
+      itemCount: 7,
+      resourceCount: 214,
+      totalSize: BigInt.zero,
+      typeLabel: '文件夹',
+      isSelected: false,
+      isRemote: false,
+      nodeName: null,
+      onTap: () {},
+      onLongPress: () => selection++,
+      onRename: () {},
+      onDelete: () {},
+    );
+    await _mount(tester, card);
+
+    final gesture = await tester
+        .startGesture(tester.getCenter(find.byType(MediaFolderCard)));
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.up();
+    await _settleMenuAnimation(tester);
+
+    expect(selection, 1);
+    expect(find.text('重命名文件夹'), findsNothing);
+  });
+
+  testWidgets('移动端长按文件夹打开悬浮菜单，不再直接触发多选', (tester) async {
+    var selection = 0;
+    var renamed = 0;
+    var opened = 0;
+    final card = MediaFolderCard(
+      folder: media_api.MediaFolder(
+          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+      coverSource: null,
+      itemCount: 7,
+      resourceCount: 214,
+      totalSize: BigInt.zero,
+      typeLabel: '文件夹',
+      isSelected: false,
+      isRemote: false,
+      nodeName: null,
+      onTap: () => opened++,
+      onLongPress: () => selection++,
+      onRename: () => renamed++,
+      onDelete: () {},
+    );
+    await _mount(tester, card, platform: TargetPlatform.iOS);
+
+    final gesture = await tester
+        .startGesture(tester.getCenter(find.byType(MediaFolderCard)));
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 500));
+    await gesture.up();
+    await _settleMenuAnimation(tester);
+
+    expect(selection, 0);
+    expect(opened, 0);
+    expect(find.text('重命名文件夹'), findsOneWidget);
+    expect(find.text('进入多选'), findsOneWidget);
+
+    await _tapMenuItem(tester, '重命名文件夹');
+    expect(renamed, 1);
+    expect(opened, 0);
+  });
+
+  testWidgets('资源卡：识别字幕使用二级语言菜单并回传语言代码', (tester) async {
+    String? language;
+    var opened = 0;
+    final card = MediaItemTile(
+      item: media_api.MediaItem(
+        id: 'i-1',
+        collectionId: 'c-1',
+        title: 'IMG_2087',
+        filePath: '/Users/test/Movies/IMG_2087.png',
+        kind: media_api.MediaKind.video,
+        fileSize: BigInt.from(6433792),
+        modifiedAt: 1759200000,
+        order: 0,
+      ),
+      source: null,
+      onTap: () => opened++,
+      onEditTags: () {},
+      onRecognizeSubtitle: (code) => language = code,
+    );
+    await _mount(tester, card);
+
+    await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
+    await tester.tap(find.text('识别字幕').last);
+    await _settleMenuAnimation(tester);
+    expect(find.text('日语'), findsOneWidget);
+
+    await _tapMenuItem(tester, '日语');
+    expect(language, 'ja');
+
+    await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
+    await tester.tap(find.text('标签').last);
+    await _settleMenuAnimation(tester);
+    expect(opened, 0);
+  });
+}
+
+Future<void> _mount(WidgetTester tester, Widget card,
+    {TargetPlatform platform = TargetPlatform.macOS}) async {
+  // flutter_test 默认目标平台是 Android；用例显式指定平台。
+  // 此 addTearDown 必须注册在 testWidgets body 内：它比框架的 postTest
+  // 先执行，才能在 debug 变量校验前恢复。
+  debugDefaultTargetPlatformOverride = platform;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  final mobile =
+      platform == TargetPlatform.iOS || platform == TargetPlatform.android;
+  await pumpAppPage(
+    tester,
+    Center(child: SizedBox(width: 260, height: 340, child: card)),
+    size: mobile ? const Size(390, 844) : const Size(1440, 900),
+    designSize: mobile ? const Size(390, 844) : const Size(1920, 1080),
+  );
+  await tester.pump();
+}
+
+Future<void> _openWithSecondaryClick(WidgetTester tester, Finder card) async {
+  final gesture = await tester.startGesture(tester.getCenter(card),
+      buttons: kSecondaryButton);
+  await tester.pump(const Duration(milliseconds: 50));
+  await gesture.up();
+  await _settleMenuAnimation(tester);
+}
+
+Future<void> _tapMenuItem(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label).last);
+  await _settleMenuAnimation(tester);
+}
+
+Future<void> _settleMenuAnimation(WidgetTester tester) async {
+  // 打开时的 RepaintBoundary.toImage() 只在真实异步时间中完成；
+  // 与组件官方测试一致，pump 之间穿插 runAsync。
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  }
+}
