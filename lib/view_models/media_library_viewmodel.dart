@@ -280,6 +280,10 @@ class MediaLibraryViewModel extends BaseViewModel {
   /// 当前集合内已选中的标签；浏览层同时用它筛选集合及其祖先文件夹。
   final selectedTagFilters = <String>{}.obs;
 
+  /// 标签条件当前作用于哪个集合。null 表示条件来自浏览层，
+  /// 进入任意集合时都应保留；直接切换集合时则清空，避免旧条件串用。
+  String? tagFilterCollectionId;
+
   /// 多标签匹配方式，默认「或」。
   final tagFilterMode = MediaTagFilterMode.any.obs;
 

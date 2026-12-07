@@ -2,6 +2,7 @@ package com.gleamslime.slime_works
 
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.view.WindowManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -74,6 +75,16 @@ class MainActivity : FlutterActivity() {
                         metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
                     }
                     mediaSession?.setMetadata(metaBuilder.build())
+                    result.success(null)
+                }
+
+                "setKeepScreenOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    if (enabled) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
                     result.success(null)
                 }
 
