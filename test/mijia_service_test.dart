@@ -530,6 +530,27 @@ void main() {
       expect(server.requests.where((r) => r.action == 'mijia_start_polling'), isEmpty);
     });
 
+    test('setIntervalSecs 远程：只提交间隔补丁，不回传空账号', () async {
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+
+      await svc.setIntervalSecs(600);
+
+      final params = requestFor(server, 'mijia_update_config').params;
+      final config = jsonDecode(params['config_json'] as String) as Map<String, dynamic>;
+      expect(config, {'interval_secs': 600});
+      expect(config.containsKey('username'), isFalse);
+    });
+
+    test('refreshStatus 远程：同步节点实际轮询间隔', () async {
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
+        'logged_in': true,
+        'polling': false,
+        'interval_secs': 600,
+      });
+      await svc.refreshStatus();
+      expect(svc.intervalSecs.value, 600);
+    });
+
     test('refreshStatus 远程：解析 data 各字段写入响应式状态', () async {
       server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
         'logged_in': true,

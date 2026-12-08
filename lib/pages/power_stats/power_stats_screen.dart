@@ -95,7 +95,9 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       // 首帧回调可能在页面销毁后才执行：先确认仍然 mounted，
       // 否则会去碰已 dispose 的 Controller / 启动无人取消的定时器。
       if (!mounted) return;
-      _viewModel.refreshAll();
+      _viewModel.refreshAll().then((_) {
+        if (mounted) _meterIdController.text = _viewModel.meterId.value;
+      });
       _entranceController.forward();
       _meterIdController.text = _viewModel.meterId.value;
     });
@@ -775,7 +777,6 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
 
   // ── 配置卡片 ────────────────────────────────────────────────────────────
   Widget _buildConfigCard(BuildContext context, ThemeMetrics m) {
-    if (!_viewModel.isLocal) return const SizedBox.shrink();
     final s = AppSemantic.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {

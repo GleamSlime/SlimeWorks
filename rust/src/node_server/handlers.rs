@@ -141,12 +141,30 @@ fn load_saved_node_config(module: &str) -> Option<Value> {
     }
 }
 
-fn normalize_node_config(module: &str, raw: &Value) -> Result<Value, String> {
+fn normalize_node_config(
+    module: &str,
+    raw: &Value,
+    current: Option<String>,
+) -> Result<Value, String> {
     let mut config = match raw.as_str() {
         Some(text) => serde_json::from_str::<Value>(text)
             .map_err(|e| format!("解析 {module} 配置失败: {e}"))?,
         None => raw.clone(),
     };
+    if let Some(current) = current {
+        let current = serde_json::from_str::<Value>(&current)
+            .map_err(|e| format!("读取 {module} 当前配置失败: {e}"))?;
+        let patch = config
+            .as_object()
+            .ok_or_else(|| format!("{module} 配置必须是 JSON 对象"))?;
+        let mut merged = current
+            .as_object()
+            .ok_or_else(|| format!("{module} 当前配置格式错误"))?
+            .clone();
+        // 客户端现在可以只提交 interval_secs 等改动；未提供的账号/表号保留节点值。
+        merged.extend(patch.clone());
+        config = Value::Object(merged);
+    }
     let object = config
         .as_object_mut()
         .ok_or_else(|| format!("{module} 配置必须是 JSON 对象"))?;
@@ -248,7 +266,7 @@ fn ensure_power_stats_ready() -> Result<(), String> {
         "enabled": false,
         "interval_secs": 60,
     }));
-    let cfg = normalize_node_config("power_stats", &saved)?;
+    let cfg = normalize_node_config("power_stats", &saved, None)?;
     power_stats::api::power_stats_init(cfg.to_string())?;
     Ok(())
 }
@@ -268,7 +286,7 @@ fn ensure_mijia_ready() -> Result<(), String> {
         "enabled": false,
         "interval_secs": 300,
     }));
-    let cfg = normalize_node_config("mijia", &saved)?;
+    let cfg = normalize_node_config("mijia", &saved, None)?;
     mijia_module::api::mijia_init(cfg.to_string())?;
     Ok(())
 }
@@ -2082,7 +2100,17 @@ pub async fn dispatch_action(
         }
 
         // ── 电力定时统计操作 ───────────────────────────────────────────────────
+        "power_stats_get_config" => {
+            ensure_power_stats_ready()?;
+            let config = power_stats::api::power_stats_get_config()
+                .map_err(|e| format!("读取电力统计配置失败: {}", e))?;
+            let parsed: Value = serde_json::from_str(&config)
+                .map_err(|e| format!("解析电力统计配置失败: {}", e))?;
+            Ok(parsed)
+        }
+
         "power_stats_get_status" => {
+            ensure_power_stats_ready()?;
             let status = power_stats::api::power_stats_get_status()
                 .map_err(|e| format!("获取电力统计状态失败: {}", e))?;
             let parsed: Value =
@@ -2116,7 +2144,13 @@ pub async fn dispatch_action(
         }
 
         "power_stats_update_config" => {
-            let normalized = normalize_node_config("power_stats", &params["config_json"])?;
+            ensure_power_stats_ready()?;
+            let current = power_stats::api::power_stats_get_config().ok();
+            let normalized = normalize_node_config(
+                "power_stats",
+                &params["config_json"],
+                current,
+            )?;
             power_stats::api::power_stats_update_config(normalized.to_string())
                 .map_err(|e| format!("更新电力统计配置失败: {}", e))?;
             save_current_node_config("power_stats", &normalized)?;
@@ -2152,7 +2186,7 @@ pub async fn dispatch_action(
                 .map_err(|e| format!("设置电力统计开关失败: {}", e))?;
             let config = power_stats::api::power_stats_get_config()
                 .map_err(|e| format!("读取电力统计配置失败: {}", e))?;
-            let config = normalize_node_config("power_stats", &Value::String(config))?;
+            let config = normalize_node_config("power_stats", &Value::String(config), None)?;
             save_current_node_config("power_stats", &config)?;
             Ok(json!({"ok": true}))
         }
@@ -2164,7 +2198,9 @@ pub async fn dispatch_action(
 
         "mijia_update_config" => {
             // 口令不在 config 里：节点只透传非敏感字段，并自己决定持久化路径。
-            let config = normalize_node_config("mijia", &params["config_json"])?;
+            ensure_mijia_ready()?;
+            let current = mijia_module::api::mijia_get_config().ok();
+            let config = normalize_node_config("mijia", &params["config_json"], current)?;
             mijia_void(
                 mijia_module::api::mijia_update_config(config.to_string()),
                 "更新米家配置",
@@ -2178,7 +2214,7 @@ pub async fn dispatch_action(
             mijia_void(mijia_module::api::mijia_set_enabled(enabled), "设置米家开关")?;
             let config = mijia_module::api::mijia_get_config()
                 .map_err(|e| format!("读取米家配置失败: {}", e))?;
-            let config = normalize_node_config("mijia", &Value::String(config))?;
+            let config = normalize_node_config("mijia", &Value::String(config), None)?;
             save_current_node_config("mijia", &config)?;
             Ok(json!({"ok": true}))
         }

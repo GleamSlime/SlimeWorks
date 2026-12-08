@@ -266,7 +266,14 @@ class PowerStatsService extends GetxService {
   Future<void> setIntervalSecs(int value) async {
     intervalSecs.value = value;
     await _savePrefs();
-    await updateConfig();
+    if (isLocal) {
+      await updateConfig();
+    } else {
+      await _remoteCall('power_stats_update_config', {
+        'config_json': jsonEncode({'interval_secs': value}),
+      });
+    }
+    if (isPolling.value) await startPolling();
   }
 
   Future<void> setEnabled(bool value) async {
@@ -369,6 +376,24 @@ class PowerStatsService extends GetxService {
   }
 
   /// 刷新运行时状态
+  /// 远程表号/间隔的权威值在节点；进页面时读取，避免客户端空 prefs 遮住已有配置。
+  Future<void> refreshRemoteConfig() async {
+    if (isLocal) return;
+    try {
+      final config = await _remoteCall('power_stats_get_config', {});
+      final remoteMeterId = config['meter_id'] as String? ?? '';
+      if (remoteMeterId.isNotEmpty) meterId.value = remoteMeterId;
+      final remoteInterval = (config['interval_secs'] as num?)?.toInt();
+      if (remoteInterval != null && remoteInterval > 0) {
+        intervalSecs.value = remoteInterval;
+      }
+      final remoteEnabled = config['enabled'] as bool?;
+      if (remoteEnabled != null) enabled.value = remoteEnabled;
+    } catch (e) {
+      _logger.error('获取远程电力配置失败: $e');
+    }
+  }
+
   Future<void> refreshStatus() async {
     try {
       if (isLocal) {

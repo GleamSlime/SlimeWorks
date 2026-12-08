@@ -417,6 +417,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         if (columns > tiles.length) columns = tiles.length;
         return GridView.builder(
           shrinkWrap: true,
+          // 外层 SingleChildScrollView 已按悬浮底栏预留底部空间；
+          // 不显式清零时，GridView 会再次消费 MediaQuery.padding.bottom。
+          padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
