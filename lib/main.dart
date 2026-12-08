@@ -503,6 +503,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
       final _ = AppTheme.metricsVersion.value;
       final themeMode = AppTheme.themeModeObs.value;
       final fontScale = AppTheme.fontScaleObs.value;
+      // 订阅强调色预设；切换后与字号/明暗一样重建 MaterialApp。
+      AppTheme.accentPresetObs.value;
       return ScreenMetricsScope(
         designSize: isDesktop
             ? desktopScreen.isMobile.value
