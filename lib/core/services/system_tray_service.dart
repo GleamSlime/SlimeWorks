@@ -45,6 +45,8 @@ class SystemTrayService extends GetxService with TrayListener {
     );
 
     await trayManager.setContextMenu(menu);
+    // 托盘菜单可用后再拦截原生关闭，onWindowClose 才能安全隐藏到托盘。
+    await windowManager.setPreventClose(true);
   }
 
   @override

@@ -187,6 +187,10 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
     // 关闭窗口时隐藏到系统托盘，而非退出应用
     if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
       getIt<SystemMetricsService>().setBackground(true);
+      // 隐藏前落盘；存储失败不能挡住隐藏。
+      try {
+        await _positionService?.savePosition();
+      } catch (_) {}
       await windowManager.hide();
     } else {
       await windowManager.destroy();
