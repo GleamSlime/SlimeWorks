@@ -15,7 +15,6 @@ import 'package:slime_works/pages/collection/picture/components/lost_badge.dart'
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
-import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
 class MediaItemTile extends StatefulWidget {
@@ -344,7 +343,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
     }
   }
 
-  List<SmartContextMenuItem> _menuItems() {
+  List<SmartContextMenuItem> _menuItems(BuildContext context) {
     final hasDestructive =
         widget.onDeleteFile != null || widget.onDeleteNodeLocalFile != null;
     final hasPlainActions = widget.onOpenFolder != null ||
@@ -355,6 +354,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
     return [
       if (widget.onOpenFolder != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'open_folder',
             label: '打开所在文件夹',
@@ -364,6 +364,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
         ),
       if (widget.onSaveToGallery != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'save',
             label: '保存到相册',
@@ -375,15 +376,21 @@ class _MediaItemTileState extends State<MediaItemTile> {
         SmartContextMenuItem.submenu(
           id: 'recognize_subtitle',
           title: '识别字幕',
-          leading: SizedBox(
-            width: appMetrics.iconSize16 + appMetrics.kSpace8,
-            child: DrawIcon(StrokeIcons.recordVoiceOver,
-                size: appMetrics.iconSize16, trigger: StrokeTrigger.none),
+          leading: buildMediaCardMenuLeading(
+            StrokeIcons.recordVoiceOver,
+            color: AppSemantic.of(context).textPrimary,
           ),
+          titleStyle: buildMediaCardMenuTitleStyle(
+            context,
+            color: AppSemantic.of(context).textPrimary,
+          ),
+          padding: kMediaCardMenuItemPadding,
+          childrenGap: 14,
           children: _subtitleLanguageItems(),
         ),
       if (widget.onTranslateSubtitle != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'translate_subtitle',
             label: '翻译字幕为中文',
@@ -393,6 +400,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
         ),
       if (widget.onEditTags != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
               id: 'edit_tags',
               label: '标签',
@@ -404,6 +412,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
         if (hasPlainActions) mediaCardMenuDivider('destructive_group'),
         if (widget.onDeleteFile != null)
           buildMediaCardMenuAction(
+            context,
             MediaCardMenuAction(
               id: 'delete',
               label: '删除本地文件',
@@ -414,6 +423,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
           ),
         if (widget.onDeleteNodeLocalFile != null)
           buildMediaCardMenuAction(
+            context,
             MediaCardMenuAction(
               id: 'delete_node_local',
               label: widget.deleteNodeLocalFileLabel ?? '删除节点本地文件',
@@ -436,6 +446,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
     return [
       for (final option in kAsrLanguages)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'language_${option.code}',
             label: option.label,
@@ -491,7 +502,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
         widget.onTranslateSubtitle != null ||
         widget.onEditTags != null;
     final menuItems =
-        hasMenuActions ? _menuItems() : const <SmartContextMenuItem>[];
+        hasMenuActions ? _menuItems(context) : const <SmartContextMenuItem>[];
     final tile = MediaCardContextMenu(
       items: menuItems,
       onPreviewTap: widget.onTap,

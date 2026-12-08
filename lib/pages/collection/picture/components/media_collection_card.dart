@@ -180,9 +180,10 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
     return widget.coverSource;
   }
 
-  List<SmartContextMenuItem> _menuItems() {
+  List<SmartContextMenuItem> _menuItems(BuildContext context) {
     return [
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'rename',
           label: '重命名集合',
@@ -191,6 +192,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         ),
       ),
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'move',
           label: '移动到文件夹',
@@ -199,6 +201,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         ),
       ),
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'open_folder',
           label: widget.isRemote ? '查看远程路径' : '打开所在文件夹',
@@ -208,6 +211,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
       ),
       if (!widget.isRemote && widget.onOpenConfigDir != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'open_config_dir',
             label: '打开配置目录',
@@ -216,6 +220,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
           ),
         ),
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'favorite',
           label: widget.isFavorited ? '取消收藏' : '收藏',
@@ -227,6 +232,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
       ),
       if (widget.onSimilarSearch != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'similar',
             label: '相似查找',
@@ -236,6 +242,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         ),
       if (widget.isRemote && widget.onPullToLocal != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'pull_to_local',
             label: '拉取到本地',
@@ -245,6 +252,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         ),
       if (mediaCardIsMobile)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'select',
             label: '进入多选',
@@ -255,6 +263,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
       // 三个删除项统一收到最后，中间断一行，避免混在普通操作里误点。
       mediaCardMenuDivider('destructive_group'),
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'delete',
           label: '删除集合',
@@ -265,6 +274,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
       ),
       if (widget.onDeleteFolder != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'delete_folder',
             label: '删除文件夹',
@@ -275,6 +285,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         ),
       if (widget.isRemote && widget.onDeleteNodeFiles != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'delete_node_files',
             label: '删除节点本地文件',
@@ -303,7 +314,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
         (widget.hoverCoverSources?.length ?? 0) > 1;
 
     return MediaCardContextMenu(
-      items: _menuItems(),
+      items: _menuItems(context),
       onPreviewTap: widget.onTap,
       // 点击/横滑识别必须位于菜单手势检测器内层，避免移动端普通点击被吞。
       child: GestureDetector(
