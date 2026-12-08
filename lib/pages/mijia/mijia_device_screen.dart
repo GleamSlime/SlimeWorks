@@ -257,8 +257,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           if (latest != null) ...[
             SizedBox(height: m.kSpace8),
             Text(
-              '采样于 ${latest.time.hour.toString().padLeft(2, '0')}:'
-              '${latest.time.minute.toString().padLeft(2, '0')} · '
+              '采样于 ${mjSampleTime(latest.time)} · '
               '今日 ${mjValueOrDash(latest.todayKwh, suffix: ' kWh', maxFix: 3)} · '
               '累计 ${mjValueOrDash(latest.cumulativeKwh, suffix: ' kWh', maxFix: 2)}',
               style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
