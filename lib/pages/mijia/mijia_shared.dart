@@ -14,6 +14,22 @@ String mjValueOrDash(double v, {String suffix = '', int maxFix = 2}) {
   return '${mjFormatNum(v, maxFix: maxFix)}$suffix';
 }
 
+/// 状态条上的最近采样时间：跨天时补日期，避免把旧数据误读成今天。
+String mjSampleTime(DateTime time, {DateTime? now}) {
+  final local = time.toLocal();
+  if (local.millisecondsSinceEpoch <= 0) return '暂无';
+  final current = now ?? DateTime.now();
+  final hm = '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+  final sameDay = local.year == current.year &&
+      local.month == current.month &&
+      local.day == current.day;
+  return sameDay
+      ? hm
+      : '${local.month.toString().padLeft(2, '0')}-'
+          '${local.day.toString().padLeft(2, '0')} $hm';
+}
+
 /// 列表页/详情页共用的设备卡行：名称、型号、采样摘要与开关。
 class MijiaDeviceTile extends StatelessWidget {
   const MijiaDeviceTile({
@@ -77,7 +93,7 @@ class MijiaDeviceTile extends StatelessWidget {
                   card.supported && latest != null
                       ? '${mjValueOrDash(latest.powerW, suffix: ' W')} · '
                             '今日 ${mjValueOrDash(latest.todayKwh, suffix: ' kWh', maxFix: 3)} · '
-                            '${latest.time.hour.toString().padLeft(2, '0')}:${latest.time.minute.toString().padLeft(2, '0')} 采样'
+                            '${mjSampleTime(latest.time)} 采样'
                       : card.model,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -528,17 +528,26 @@ class _MijiaScreenState extends State<MijiaScreen>
                 ? '本机采集 · 每${_viewModel.intervalSecs.value}秒抓一轮，数据存手机本地'
                 : '本机模式 · 采集开关未开，可手动抓取')
           : '远程节点模式 · 抓取与存储都在节点上';
+        var latestSampleAt = 0;
+        for (final card in _viewModel.cards) {
+          final timestamp = card.latest?.timestamp ?? 0;
+          if (timestamp > latestSampleAt) latestSampleAt = timestamp;
+        }
+        // 只认真正落库的设备样本；失败的抓取时间不能冒充采样时间。
+        final lastSample = latestSampleAt > 0
+            ? mjSampleTime(
+                DateTime.fromMillisecondsSinceEpoch(latestSampleAt * 1000),
+              )
+            : '暂无';
       final items = <Widget>[
         _miniStat(m, StrokeIcons.devices, '设备', _viewModel.deviceCount.toDouble(), '台', viz.sky.base),
         _miniStat(m, StrokeIcons.bolt, '可采电量', _viewModel.supportedCount.toDouble(), '台', viz.amber.base),
         _miniStat(
           m,
           StrokeIcons.timer,
-          '上次抓取',
+          '最近采样',
           0,
-          _viewModel.lastFetch.value.isEmpty
-              ? '未抓取'
-              : _viewModel.lastFetch.value.split(' ').lastOrNull ?? '',
+          lastSample,
           viz.mint.base,
           textValue: true,
         ),

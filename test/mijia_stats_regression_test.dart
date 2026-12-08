@@ -443,6 +443,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('采样时间跨天时补日期，当天只显示时分', () {
+    final now = DateTime(2026, 12, 9, 8);
+    expect(
+      mjSampleTime(DateTime(2026, 12, 9, 7, 5), now: now),
+      '07:05',
+    );
+    expect(
+      mjSampleTime(DateTime(2026, 12, 8, 23, 55), now: now),
+      '12-08 23:55',
+    );
+    expect(
+      mjSampleTime(DateTime.fromMillisecondsSinceEpoch(0), now: now),
+      '暂无',
+    );
+  });
+
   test('共享 ViewModel 等最后一个页面退出才销毁，旧页面不能误删新实例', () {
     final first = MijiaViewModel.acquireForPage();
     final second = MijiaViewModel.acquireForPage();
