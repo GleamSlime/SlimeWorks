@@ -1860,12 +1860,30 @@ jobs:
           EOF
 
       - name: 提交 appcast.xml 到 main 分支
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "docs: 更新 appcast.xml for ${{ needs.detect-version.outputs.tag }}"
-          file_pattern: docs/appcast.xml
-          commit_user_name: "github-actions[bot]"
-          commit_user_email: "github-actions[bot]@users.noreply.github.com"
+        run: |
+          # 发版运行期间可能有人推送其他提交，直接 commit+push 会被 non-fast-forward
+          # 拒绝，导致整条 Release 判失败、appcast 也不再更新。这里改为提交后
+          # fetch + rebase 重试；只动 docs/appcast.xml，冲突概率极低。
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/appcast.xml
+          if git diff --cached --quiet; then
+            echo "appcast.xml 无变化，跳过提交"
+            exit 0
+          fi
+          git commit -m "docs: 更新 appcast.xml for ${{ needs.detect-version.outputs.tag }}"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            if git rebase origin/main && git push origin HEAD:main; then
+              echo "✅ appcast.xml 已推送"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "第 ${attempt} 次推送失败，10 秒后重试"
+            sleep 10
+          done
+          echo "::error::appcast.xml 推送多次失败"
+          exit 1
 
   # ===== ota-auto-patch：为最近旧宿主自动发布当前累计修复 =====
   # 新宿主 baseline 已在 build-ios 中归档；这里只决定是否给更早宿主补补丁。
