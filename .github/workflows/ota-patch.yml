@@ -72,7 +72,6 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 120
     env:
-      FLUTTER_VERSION: "3.50.0"
       OTA_REPO: ${{ github.repository }}
       OTA_WITHDRAW: ${{ inputs.withdraw && '1' || '0' }}
       OTA_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
@@ -136,20 +135,26 @@ jobs:
           test -f "$BUILD_INFO"
           HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
           VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version_code"])' "$CONTEXT")
+          FLUTTER_VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("flutter_version", ""))' "$CONTEXT")
           DEFINES_PROFILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("defines_profile", "picacg_ci_v1"))' "$CONTEXT")
+          if [[ ! "$FLUTTER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::宿主上下文缺少有效 flutter_version，无法保证补丁与宿主引擎一致；请用当前 workflow 重新发布该版本宿主" >&2
+            exit 2
+          fi
           test "$VERSION" = "${{ inputs.version_code }}"
           case "$DEFINES_PROFILE" in
             picacg_ci_v1|app_name_ci_v1) ;;
             *) echo "不支持的宿主 defines_profile: $DEFINES_PROFILE" >&2; exit 2 ;;
           esac
           echo "host_commit=$HOST_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "flutter_version=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
           echo "OTA_DEFINES_PROFILE=$DEFINES_PROFILE" >> "$GITHUB_ENV"
           echo "OTA_BUILD_CONTEXT=$CONTEXT" >> "$GITHUB_ENV"
           echo "OTA_HOST_BUILD_INFO=$BUILD_INFO" >> "$GITHUB_ENV"
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.context.outputs.flutter_version }}
           channel: stable
           architecture: arm64
 

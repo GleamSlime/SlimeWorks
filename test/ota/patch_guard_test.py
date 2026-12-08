@@ -111,6 +111,31 @@ class PatchGuardTest(unittest.TestCase):
         self.assertFalse(result.allowed)
         self.assertIn("defines_sha256", result.mismatches)
 
+    def test_flutter_sdk_version_must_match_host(self) -> None:
+        expected = {
+            "version_code": "123",
+            "source_commit": "abc",
+            "flutter_version": "3.50.0",
+            "defines_sha256": "same",
+            "build_info_sha256": "same",
+        }
+        actual = dict(expected, flutter_version="3.50.1")
+        result = guard.verify_context(expected, actual)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.mismatches, ["flutter_version"])
+
+    def test_missing_host_flutter_version_is_rejected(self) -> None:
+        expected = {
+            "version_code": "123",
+            "source_commit": "abc",
+            "defines_sha256": "same",
+            "build_info_sha256": "same",
+        }
+        actual = dict(expected, flutter_version="3.50.1")
+        result = guard.verify_context(expected, actual)
+        self.assertFalse(result.allowed)
+        self.assertIn("flutter_version", result.mismatches)
+
 
 if __name__ == "__main__":
     unittest.main()

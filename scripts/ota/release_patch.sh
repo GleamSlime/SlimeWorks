@@ -34,6 +34,11 @@ if [[ -z "${OTA_BUILD_CONTEXT:-}" || ! -f "$OTA_BUILD_CONTEXT" ]]; then
   exit 2
 fi
 
+# 记录真实 SDK 版本，下面的上下文守卫会与宿主版本逐项比对。
+OTA_ACTUAL_FLUTTER_VERSION=$("$FLUTTER_SDK/bin/flutter" --version --machine \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')
+export OTA_ACTUAL_FLUTTER_VERSION
+
 mkdir -p "$WORK" "$PAGES_DIR"
 BASELINE_DIR="$ROOT/.flutter_patcher/baselines"
 mkdir -p "$BASELINE_DIR"
@@ -65,7 +70,7 @@ expected = json.loads(pathlib.Path(sys.argv[2]).read_text())
 actual = {
     'version_code': os.environ.get('OTA_VERSION_CODE', expected['version_code']),
     'source_commit': subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip(),
-    'flutter_version': expected['flutter_version'],
+    'flutter_version': os.environ['OTA_ACTUAL_FLUTTER_VERSION'],
     'target': 'lib/main.dart',
     'defines_sha256': hashlib.sha256((root / '.env').read_bytes()).hexdigest(),
     'build_info_sha256': hashlib.sha256((root / 'lib/core/build_info.dart').read_bytes()).hexdigest(),
