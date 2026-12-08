@@ -176,14 +176,15 @@ class _OtherSettingsWrapper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMobile = Platform.isAndroid || Platform.isIOS;
-    // 远程模式下，Manga/游戏/播放器/Mock 这些入口已被隐藏，对应设置也就不该露出来
+    // Manga/游戏是远程节点模式下仍保留的本机内容模块，其设置也继续显示；
+    // Sentry/Mock 等远程不支持的入口仍按原规则隐藏。
     return Obx(() {
       final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
       final tabLabels = <String>[
         '资源库',
         '诊断日志',
-        if (!remoteMode) 'Manga',
-        if (!remoteMode) '游戏设置',
+        'Manga',
+        '游戏设置',
         if (!isMobile) '播放器设置',
         if (!isMobile && !remoteMode) 'Sentry',
         if (kDebugMode && !remoteMode) 'Mock 演示',
@@ -191,8 +192,8 @@ class _OtherSettingsWrapper extends StatelessWidget {
       final children = <Widget>[
         const _ResourcesSettingsTab(),
         const DebugLogSettingsTab(),
-        if (!remoteMode) const MangaSettingsTab(),
-        if (!remoteMode) const GameSettingsTab(),
+        const MangaSettingsTab(),
+        const GameSettingsTab(),
         if (!isMobile) const MusicPlayerSettingsTab(),
         if (!isMobile && !remoteMode) const SentrySettingsTab(),
         if (kDebugMode && !remoteMode) const MockModeTab(),
