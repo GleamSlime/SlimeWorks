@@ -142,11 +142,9 @@ class _BreadcrumbLeaf extends StatelessWidget {
         children: [...previousChildren, ?currentChild],
       ),
       transitionBuilder: (child, animation) {
-        final keyed = child.key as ValueKey<String>;
-        final entering = keyed.value == 'leaf-${entry.label}';
         final curved = CurvedAnimation(
           parent: animation,
-          curve: entering ? AppMotion.decelerate : AppMotion.accelerate,
+          curve: AppMotion.decelerate,
         );
         final faded = FadeTransition(opacity: curved, child: child);
         if (reduceMotion) return faded;
@@ -154,12 +152,9 @@ class _BreadcrumbLeaf extends StatelessWidget {
         final moved = AnimatedBuilder(
           animation: curved,
           builder: (context, content) {
-            // 新叶自下而上落位，旧叶向下退场；位移只取文字换脸的 micro 档。
-            final direction = entering ? 1.0 : -1.0;
-            final dy = direction * (1 - curved.value) * AppMotion.travelMicro;
-            final sigma =
-                AppMotion.blurContent *
-                (entering ? 1 - curved.value : curved.value);
+            // 新旧叶子同向错开半档：新叶自下而上落位，旧叶向下淡出。
+            final dy = (1 - curved.value) * AppMotion.travelMicro;
+            final sigma = AppMotion.blurContent * (1 - curved.value);
             Widget result = content!;
             // 静止后撤掉模糊层，避免顶栏长期保留一层 saveLayer。
             if (sigma > 0.01) {
