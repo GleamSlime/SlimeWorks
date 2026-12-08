@@ -1352,8 +1352,8 @@ class _SidebarMenuItemButtonState extends State<_SidebarMenuItemButton> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: AppMotion.base,
-            curve: AppMotion.standard,
+            duration: AppMotion.springSettle,
+            curve: AppMotion.springCurve,
             height: m.kSpace44,
             padding: EdgeInsets.symmetric(horizontal: m.kSpace4),
             decoration: BoxDecoration(
@@ -1385,8 +1385,8 @@ class _SidebarMenuItemButtonState extends State<_SidebarMenuItemButton> {
               children: [
                 if (widget.isExpanded)
                   AnimatedContainer(
-                    duration: AppMotion.base,
-                    curve: AppMotion.standard,
+                    duration: AppMotion.springSettle,
+                    curve: AppMotion.springCurve,
                     width: scaleW(3),
                     height: widget.isSelected ? m.kSpace20 : 0,
                     decoration: BoxDecoration(
