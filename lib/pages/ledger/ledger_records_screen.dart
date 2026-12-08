@@ -135,8 +135,6 @@ class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, Le
             ? null
             : const LedgerTabs(current: '/ledger/records'),
         toolbarHeight: m.kSpace44,
-        bottomBar: LedgerBottomNav(current: '/ledger/records', onAdd: _openEditor),
-        bottomBarHeight: m.kSpace56,
         actions: <Widget>[
           ToolIconButton(
             icon: StrokeIcons.refresh,

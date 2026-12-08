@@ -34,6 +34,7 @@ import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/initialize/ffmpeg.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
@@ -54,6 +55,10 @@ Future<void> main() async {
 
   // 确保 Flutter 绑定初始化
   WidgetsFlutterBinding.ensureInitialized();
+
+  // OTA 旧壳可能没有原生玻璃插件：通道探测失败后本次进程一直用 Flutter 回退。
+  // 不 await，避免插件通道异常拖住首帧；结果到达时移动外壳会自行重建。
+  unawaited(NativeGlass.probe());
 
   // macOS 使用加密文件后端，避免更新后反复弹经典登录钥匙串授权框。
   await configureMacOSSecureStorage();

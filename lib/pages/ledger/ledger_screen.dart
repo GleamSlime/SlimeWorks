@@ -68,8 +68,6 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
             ? null
             : const LedgerTabs(current: '/ledger'),
         toolbarHeight: m.kSpace44,
-        bottomBar: LedgerBottomNav(current: '/ledger', onAdd: _openEditor),
-        bottomBarHeight: m.kSpace56,
         actions: <Widget>[
           ToolIconButton(
             icon: StrokeIcons.refresh,
