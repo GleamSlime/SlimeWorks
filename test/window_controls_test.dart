@@ -92,16 +92,20 @@ Future<void> _mountDesktopLayout(WidgetTester tester) async {
   await tester.pumpWidget(
     ScreenMetricsScope(
       designSize: const Size(1920, 1080),
-      builder: (context, _) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        home: Builder(
-          builder: (context) => Material(
-            color: AppSemantic.of(context).canvas,
-            child: const DesktopLayout(child: SizedBox.expand()),
+      builder: (context, _) {
+        // 度量表是静态快照，必须等这一层把视口灌进 ScreenMetrics 之后再重算
+        AppTheme.resetMetrics();
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: Builder(
+            builder: (context) => Material(
+              color: AppSemantic.of(context).canvas,
+              child: const DesktopLayout(child: SizedBox.expand()),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
   await tester.pumpAndSettle();
@@ -116,29 +120,32 @@ Future<void> _mountSidebar(WidgetTester tester, {required Size window}) async {
   await tester.pumpWidget(
     ScreenMetricsScope(
       designSize: const Size(1920, 1080),
-      builder: (context, _) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        home: Builder(
-          builder: (context) => Material(
-            color: AppSemantic.of(context).canvas,
-            // 窄窗走的是 MobileLayout：侧栏浮在内容之上，整窗给的是有界约束
-            child: Stack(
-              children: [
-                Positioned.fill(child: ColoredBox(color: AppSemantic.of(context).surface)),
-                CollapsibleSidebar(groups: DesktopLayout.getDefaultSidebarGroups()),
-              ],
+      builder: (context, _) {
+        // 度量表是静态快照，必须等这一层把视口灌进 ScreenMetrics 之后再重算
+        AppTheme.resetMetrics();
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: Builder(
+            builder: (context) => Material(
+              color: AppSemantic.of(context).canvas,
+              // 窄窗走的是 MobileLayout：侧栏浮在内容之上，整窗给的是有界约束
+              child: Stack(
+                children: [
+                  Positioned.fill(child: ColoredBox(color: AppSemantic.of(context).surface)),
+                  CollapsibleSidebar(groups: DesktopLayout.getDefaultSidebarGroups()),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
   await tester.pumpAndSettle();
 }
 
-/// 先把度量按目标窗口初始化再重算度量表：AppTheme.metrics 是缓存下来的常量，
-/// 不重算拿到的是上一台「窗口」的数。
+/// 先把视口按目标窗口定好，度量表由 [ScreenMetricsScope] 的 builder 重算
 void _prepare(WidgetTester tester, Size window) {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
@@ -147,5 +154,4 @@ void _prepare(WidgetTester tester, Size window) {
   getIt<DesktopScreenProvider>()
     ..setWidth(window.width)
     ..setHeight(window.height);
-  AppTheme.resetMetrics();
 }
