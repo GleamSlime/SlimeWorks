@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 
 import 'video_playback_session.dart';
@@ -21,8 +22,8 @@ bool isCompactVideoWidth(double width) => isPhoneWidth(width);
 ///
 /// 第三方播放/暂停按钮默认按 48px 触控目标布局；自定义按钮也使用同一档，
 /// 避免图标本身被放大到 33px，却仍受默认紧凑约束而造成视觉跳动。
-const double videoControlButtonSize = 30.0;
-const double videoControlBarHeight = 48.0;
+double get videoControlButtonSize => AppTheme.metrics.iconSize28;
+double get videoControlBarHeight => AppTheme.metrics.kSpace48;
 
 /// 控制栏高度只取决于可用宽度：手机竖屏两行，横屏全屏与桌面宽屏一行。
 double videoControlBarHeightForWidth(double width) =>
