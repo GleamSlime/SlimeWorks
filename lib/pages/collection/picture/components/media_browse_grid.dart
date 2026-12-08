@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
@@ -518,7 +519,10 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
           _lastColumns = columns;
           return GridView.builder(
             controller: widget.scrollController,
-            padding: EdgeInsets.all(appMetrics.kSpace12),
+            padding: mobileContentPadding(
+              context,
+              EdgeInsets.all(appMetrics.kSpace12),
+            ),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: MediaCutoutGeometry.maxCellWidth,
               childAspectRatio: MediaCutoutGeometry.aspectFor(cellWidth),

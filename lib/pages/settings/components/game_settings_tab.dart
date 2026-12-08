@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_settings_viewmodel.dart';
@@ -103,7 +104,7 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
       }
 
       return ListView(
-        padding: EdgeInsets.all(m.kSpace16),
+        padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
         children: <Widget>[
           SectionBadgeTitle('功能开关', icon: StrokeIcons.toggleOn),
           SizedBox(height: m.kSpace12),

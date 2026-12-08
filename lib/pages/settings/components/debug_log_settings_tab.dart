@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
@@ -156,8 +157,10 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     return Scaffold(
+      // 保留外层 Shell 的全局导航 inset，供下方滚动 padding 使用。
+      extendBody: true,
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(m.kSpace24),
+        padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

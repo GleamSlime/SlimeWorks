@@ -183,21 +183,23 @@ class MobileLayout extends StatelessWidget {
         layered: false,
         child: Stack(
           children: [
-            // 路由 Navigator 与全局导航同属一个 Shell：切页时只让 Expanded 中
-            // 的正文参与转场，底部栏的位置、State 和原生视图都保持不变。
+            // 路由 Navigator 与全局导航同属一个 Shell：切页时只让正文中的
+            // 路由页面参与转场，底部栏的位置、State 和原生视图都保持不变。
+            // extendBody 让正文铺到导航背后，同时 Scaffold 会把导航高度写入
+            // MediaQuery.padding.bottom；可滚动页面据此自动留出最后一项的空间。
             Positioned.fill(
-              child: AnimatedScale(
-                scale: sidebarExpandScale,
-                duration: sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
-                    ? AppMotion.base
-                    : Duration.zero,
-                curve: AppMotion.decelerate,
-                child: Column(
-                  children: [
-                    Expanded(child: child),
-                    const _MobileGlobalNavigation(),
-                  ],
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                extendBody: true,
+                body: AnimatedScale(
+                  scale: sidebarExpandScale,
+                  duration: sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
+                      ? AppMotion.base
+                      : Duration.zero,
+                  curve: AppMotion.decelerate,
+                  child: child,
                 ),
+                bottomNavigationBar: const _MobileGlobalNavigation(),
               ),
             ),
             // 侧边栏浮在正文与全局导航之上。

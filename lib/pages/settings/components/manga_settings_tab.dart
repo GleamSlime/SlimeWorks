@@ -5,6 +5,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
@@ -145,7 +146,10 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
     final m = AppTheme.metrics;
 
     return ListView(
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace16),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace16),
+      ),
       children: [
         // ─── 账号 ─────────────────────────────────────────────
         SectionBadgeTitle(
