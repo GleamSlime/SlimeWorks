@@ -283,6 +283,8 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
 
     return GridView.builder(
       shrinkWrap: true,
+      // 外层滚动区已预留悬浮底栏空间，内嵌网格不能再次消费底部安全区。
+      padding: EdgeInsets.zero,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: isNarrow ? 2 : 5,
