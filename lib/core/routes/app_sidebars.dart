@@ -41,15 +41,16 @@ bool sidebarDefaultHidden(String location) => kSidebarDefaultHiddenPaths.any(
   (base) => location == base || location.startsWith('$base/'),
 );
 
-/// 全局远程节点模式下隐藏的入口：这些功能没有节点侧实现，留在侧栏点进去
-/// 只会读到本机数据，与「所有功能走节点」直接冲突。宁可隐藏，也不静默回退本机。
+/// 全局远程节点模式下隐藏的入口：这些功能依赖本机设备、动态库或扩展工具，
+/// 留在侧栏点进去会造成“看起来能用、实际只有本机数据/能力”的歧义。
+/// 宁可隐藏，也不静默回退本机。
+///
+/// 例外：漫画、音乐、游戏（`/manga`、`/music`、`/game`）是用户明确要求保留的
+/// 本机内容模块。它们不读取全局节点数据，远程模式下仍可进入；全局节点选择不变。
 const Set<String> kRemoteUnsupportedPathPrefixes = {
   '/capture',
   '/tools',
   '/lan-transfer',
-  '/manga',
-  '/music',
-  '/game',
   '/motion-lab',
   '/interaction-lab',
   '/surface-lab',
