@@ -120,26 +120,40 @@ with open(sys.argv[1], encoding="utf-8") as f:
 log_dir = sys.argv[2]
 print("JOBS:")
 failed = []
+# cancelled/timed_out 也可能意味着构建根本没启动。只收集 failure 会让
+# runner 容量不足、排队取消和超时从失败摘要里消失。
+abnormal_conclusions = {"failure", "cancelled", "timed_out", "action_required"}
 for job in data.get("jobs", []):
     conclusion = job.get("conclusion") or "-"
     print(f"- {job.get('name')}: {job.get('status')}/{conclusion}")
-    if conclusion == "failure":
-        failed.append((str(job.get("databaseId")), job.get("name", "unknown")))
+    if conclusion in abnormal_conclusions:
+        failed.append((
+            str(job.get("databaseId")),
+            job.get("name", "unknown"),
+            conclusion,
+        ))
 with open(os.path.join(log_dir, "failed-jobs.tsv"), "w", encoding="utf-8") as f:
-    for job_id, name in failed:
-        f.write(f"{job_id}\t{name}\n")
+    for job_id, name, conclusion in failed:
+        f.write(f"{job_id}\t{name}\t{conclusion}\n")
+with open(os.path.join(log_dir, "abnormal-jobs.count"), "w", encoding="utf-8") as f:
+    f.write(str(len(failed)) + "\n")
 PY
+  local parse_status=$?
+  if [ "$parse_status" -ne 0 ]; then
+    echo "解析 run/job 详情失败，见 $run_json 与 $GH_ERR_LOG"
+    return 1
+  fi
 
   local repo failed_file="$LOG_DIR/failed-jobs.tsv"
   repo="$(gh repo view --json nameWithOwner --jq '.nameWithOwner' 2>>"$GH_ERR_LOG" || true)"
   [ -f "$failed_file" ] || return 0
 
   local shown=0
-  while IFS=$'\t' read -r job_id job_name; do
+  while IFS=$'\t' read -r job_id job_name job_conclusion; do
     [ -n "$job_id" ] || continue
     shown=$((shown + 1))
     if [ "$shown" -gt 3 ]; then
-      echo "其余失败 job 的完整日志未展开，可用 gh run view --job <job-id> --log 查看。"
+      echo "其余异常 job 的完整日志未展开，可用 gh run view --job <job-id> --log 查看。"
       break
     fi
 
@@ -151,9 +165,20 @@ PY
         >>"$steps_file" 2>>"$GH_ERR_LOG" || true
     fi
 
+    # 未分配 runner 的 cancelled job 没有日志，失败原因只在 check-run
+    # annotations（例如容量不足、多次尝试未获取 runner）中。
+    local annotations_file="$LOG_DIR/job-$job_id.annotations"
+    : > "$annotations_file"
+    if [ -n "$repo" ]; then
+      gh api "repos/$repo/check-runs/$job_id/annotations" \
+        --jq '.[] | [.annotation_level, .message] | @tsv' \
+        >>"$annotations_file" 2>>"$GH_ERR_LOG" || true
+    fi
+
+    echo "--- 异常 job 摘要：$job_name (job $job_id, conclusion=${job_conclusion:-unknown}) ---"
+
     local job_log="$LOG_DIR/job-$job_id.log"
     if gh run view --job "$job_id" --log >"$job_log" 2>>"$GH_ERR_LOG"; then
-      echo "--- 失败摘要：$job_name (job $job_id) ---"
       python3 - "$job_log" "$steps_file" <<'PY'
 import re
 import sys
@@ -208,7 +233,23 @@ if len(indexes) >= 120:
     print("... 摘要已截断；完整失败日志见上方日志目录。")
 PY
     else
-      echo "失败 job $job_name 的日志暂不可读：gh run view --job $job_id --log"
+      echo "异常 job $job_name 的运行日志暂不可读：gh run view --job $job_id --log"
+    fi
+    if [ -s "$annotations_file" ]; then
+      echo "--- Runner/check 注解：$job_name ---"
+      python3 - "$annotations_file" <<'PY'
+import re
+import sys
+
+redact = re.compile(
+    r"(?i)((?:token|secret|password|private[_ ]?key)\s*[=:]\s*)\S+"
+)
+with open(sys.argv[1], encoding="utf-8", errors="replace") as f:
+    for raw in f:
+        line = raw.rstrip("\n")
+        if line:
+            print(redact.sub(r"\1***", line))
+PY
     fi
   done < "$failed_file"
 }
@@ -253,7 +294,24 @@ while :; do
     echo "ACTIONS_URL=${RUN_URL:-https://github.com/GleamSlime/SlimeWorks/actions/runs/$RUN_ID}"
     echo "ACTIONS_CONCLUSION=$CONCLUSION"
     echo "LOG_DIR=$LOG_DIR"
-    print_jobs_and_failures
+    if ! print_jobs_and_failures; then
+      echo "ACTIONS_RESULT=query_error"
+      exit 2
+    fi
+
+    abnormal_count=0
+    if [ -f "$LOG_DIR/abnormal-jobs.count" ]; then
+      abnormal_count="$(tr -cd '0-9' < "$LOG_DIR/abnormal-jobs.count")"
+      abnormal_count="${abnormal_count:-0}"
+    fi
+
+    # 以 run 结论为主，同时核对 job 明细。曾出现 run 仍为 success、
+    # 个别 job 已 cancelled 的异常数据，不能仅凭顶层结论放行。
+    if [ "$abnormal_count" -gt 0 ] && [ "$CONCLUSION" = "success" ]; then
+      echo "ACTIONS_RESULT=failure"
+      echo "run 顶层结论为 success，但有 ${abnormal_count} 个 failure/cancelled/timed_out job；按异常处理。"
+      exit 1
+    fi
 
     case "$CONCLUSION" in
       success)
