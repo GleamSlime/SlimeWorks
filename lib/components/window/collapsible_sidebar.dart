@@ -602,20 +602,16 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Obx(
-          () => getIt<DesktopScreenProvider>().isMobile.value
-              ? const SizedBox.shrink()
-              : Platform.isMacOS
-              ? Padding(
-                  padding: EdgeInsets.only(
-                    top: AppTheme.metrics.kSpace8,
-                    left: isExpanded ? AppTheme.metrics.kSpace8 : 0,
-                  ),
-                  // 原生红黄绿常驻窗口左上角，这里留等大空白，保证撤销自绘后头部不位移
-                  child: const MacWindowButtonsReserve(),
-                )
-              : const SizedBox.shrink(),
-        ),
+        // 原生红黄绿常驻窗口左上角，这里留等大空白，保证撤销自绘后头部不位移。
+        // 窄窗也照留：原生灯不会因为窗口变窄就消失，丢掉占位只会让它压住头部。
+        if (Platform.isMacOS)
+          Padding(
+            padding: EdgeInsets.only(
+              top: AppTheme.metrics.kSpace8,
+              left: isExpanded ? AppTheme.metrics.kSpace8 : 0,
+            ),
+            child: const MacWindowButtonsReserve(),
+          ),
 
         _buildHeader(context, controller, isExpanded),
 

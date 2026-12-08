@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_scaffold.dart';
+import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
@@ -100,6 +101,11 @@ class _DesktopShell extends StatelessWidget {
                     child: const SidebarResizeStrip(),
                   ),
                 ),
+                // 沉浸模式把整条顶栏收走了，而 Windows 的三颗自绘灯只挂在顶栏末尾，
+                // 结果就是音乐 / 看图 / 阅读这些沉浸页在 Windows 上没法最小化、最大化、
+                // 关闭。macOS 用的是常驻的原生灯，不受影响。
+                if (isImmersive && WindowsWindowButtons.shouldShow)
+                  const Positioned(right: 0, top: 0, child: WindowsWindowButtons()),
               ],
             ),
           ),
