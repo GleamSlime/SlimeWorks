@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -11,14 +12,46 @@ import 'package:slime_works/core/theme/app_theme.dart';
 ///
 /// 本期是占位信息架构：先把外壳与选中映射跑通，具体 tab 等真机看效果后再定。
 /// 路径直接用字面量而不是路由对象，避免外壳为了几个占位 tab 反向依赖路由表。
-const List<MobileNavDestination> kMobileNavDestinations = <MobileNavDestination>[
-  (label: '概览', icon: StrokeIcons.assetMenuDistributed, sfSymbol: 'square.grid.2x2', location: '/dashboard'),
-  (label: '书库', icon: StrokeIcons.assetMenuCollectLibrary, sfSymbol: 'books.vertical', location: '/collection/library'),
-  (label: '媒体', icon: StrokeIcons.assetMenuCollectPictures, sfSymbol: 'photo.on.rectangle.angled', location: '/collection/picture'),
-  (label: '设置', icon: StrokeIcons.assetMenuSetting, sfSymbol: 'gearshape', location: '/settings'),
-];
+const List<MobileNavDestination> kMobileNavDestinations =
+    <MobileNavDestination>[
+      (
+        label: '概览',
+        icon: StrokeIcons.assetMenuDistributed,
+        sfSymbol: 'square.grid.2x2',
+        location: '/dashboard',
+      ),
+      (
+        label: '书库',
+        icon: StrokeIcons.assetMenuCollectLibrary,
+        sfSymbol: 'books.vertical',
+        location: '/collection/library',
+      ),
+      (
+        label: '媒体',
+        icon: StrokeIcons.assetMenuCollectPictures,
+        sfSymbol: 'photo.on.rectangle.angled',
+        location: '/collection/picture',
+      ),
+      (
+        label: '设置',
+        icon: StrokeIcons.assetMenuSetting,
+        sfSymbol: 'gearshape',
+        location: '/settings',
+      ),
+    ];
 
-typedef MobileNavDestination = ({String label, StrokeIcon icon, String sfSymbol, String location});
+typedef MobileNavDestination = ({
+  String label,
+  StrokeIcon icon,
+  String sfSymbol,
+  String location,
+});
+
+/// 底部主导航切换的一次性路由标记。
+///
+/// 只用于本次 `go` 的 [GoRouterState.extra]：统一页面工厂据此关闭整页转场，
+/// 从侧栏、面包屑或详情页进入同一路由仍保留正常动画。
+const String kMobileTabNavigationExtra = 'mobile-tab-navigation';
 
 /// 不显示全局底部导航的全屏阅读 / 播放页。
 ///
@@ -63,7 +96,9 @@ int mobileTabIndexForLocation(String location) {
       under('/novel-reader')) {
     return 1;
   }
-  if (under('/collection/picture') || under('/music') || under('/media-library')) {
+  if (under('/collection/picture') ||
+      under('/music') ||
+      under('/media-library')) {
     return 2;
   }
   if (under('/settings') || under('/about')) return 3;
@@ -84,6 +119,11 @@ class MobileBottomNav extends StatelessWidget {
   final String location;
   final ValueChanged<int> onTap;
 
+  /// 主导航使用紧凑的固定字号，不跟随 App 正文的 1.6/2.0 字阶；
+  /// 系统无障碍字阶仍保留有限放大，避免标签被裁掉。
+  static const double _fallbackIconSize = NativeGlass.tabBarIconSize;
+  static const double _fallbackLabelSize = NativeGlass.tabBarLabelFontSize;
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
@@ -98,25 +138,30 @@ class MobileBottomNav extends StatelessWidget {
     );
     if (native != null) return native;
 
-    final m = AppTheme.metrics;
-    final current = mobileTabIndexForLocation(location);
-    return Material(
-      color: AppTheme.mobileChromeColor(s.isDark),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: m.kSpace56,
-          child: Row(
-            children: [
-              for (var i = 0; i < kMobileNavDestinations.length; i++)
-                Expanded(
-                  child: _NavItem(
-                    destination: kMobileNavDestinations[i],
-                    selected: i == current,
-                    onTap: () => onTap(i),
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: MediaQuery.textScalerOf(
+          context,
+        ).clamp(maxScaleFactor: 1.15),
+      ),
+      child: Material(
+        color: AppTheme.mobileChromeColor(s.isDark),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 56,
+            child: Row(
+              children: [
+                for (var i = 0; i < kMobileNavDestinations.length; i++)
+                  Expanded(
+                    child: _NavItem(
+                      destination: kMobileNavDestinations[i],
+                      selected: i == mobileTabIndexForLocation(location),
+                      onTap: () => onTap(i),
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -138,19 +183,23 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
     final color = selected ? s.accent : s.textTertiary;
     return InkWell(
       onTap: onTap,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          DrawIcon(destination.icon, size: m.iconSize20, color: color),
-          SizedBox(height: m.kSpace2),
+          DrawIcon(
+            destination.icon,
+            size: MobileBottomNav._fallbackIconSize,
+            color: color,
+          ),
+          const SizedBox(height: 2),
           Text(
             destination.label,
             maxLines: 1,
             style: AppTextStyles.caption(context).copyWith(
+              fontSize: MobileBottomNav._fallbackLabelSize,
               color: color,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             ),

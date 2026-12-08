@@ -14,6 +14,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_layout.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/pages/capture_screen_page.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
@@ -381,13 +382,22 @@ class AppRoutes {
   static const Duration kSlowTransitionDuration = AppMotion.slow;
   static const Duration kSlowReverseTransitionDuration = AppMotion.base;
 
-  static Page<dynamic> buildPage(BuildContext context, GoRouterState state, Widget child) {
+  static Page<dynamic> buildPage(
+    BuildContext context,
+    GoRouterState state,
+    Widget child,
+  ) {
+    final content = BindingWidget(child: EscapeBackBoundary(child: child));
+    if (state.extra == kMobileTabNavigationExtra) {
+      // 底部 tab 是同级内容切换，不做左右覆盖/视差；侧栏与普通详情页不受影响。
+      return NoTransitionPage(key: state.pageKey, child: content);
+    }
     if (Platform.isIOS) {
       return CupertinoPage(
         key: state.pageKey,
         child: ColoredBox(
           color: AppSemantic.of(context).canvas,
-          child: BindingWidget(child: EscapeBackBoundary(child: child)),
+          child: content,
         ),
       );
     }
@@ -395,12 +405,16 @@ class AppRoutes {
       key: state.pageKey,
       transitionDuration: kTransitionDuration,
       reverseTransitionDuration: kReverseTransitionDuration,
-      child: BindingWidget(child: EscapeBackBoundary(child: child)),
+      child: content,
       transitionsBuilder: defaultTransitionsBuilder,
     );
   }
 
-  static Page<dynamic> buildFadePage(BuildContext context, GoRouterState state, Widget child) {
+  static Page<dynamic> buildFadePage(
+    BuildContext context,
+    GoRouterState state,
+    Widget child,
+  ) {
     if (Platform.isIOS) {
       return CupertinoPage(
         key: state.pageKey,

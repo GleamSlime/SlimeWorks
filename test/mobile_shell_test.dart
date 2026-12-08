@@ -1,9 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
+import 'package:slime_works/components/window/desktop_layout.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
+
+import 'helpers/page_golden.dart';
 
 void main() {
   group('移动端主导航选中映射', () {
@@ -38,7 +48,7 @@ void main() {
     });
   });
 
-  testWidgets('统一外壳渲染 AppBar、页面状态条和四个 tab', (tester) async {
+  testWidgets('统一外壳只渲染 AppBar 与页面状态条，不再携带全局 tab', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: MobileChromeScaffold(
@@ -48,7 +58,6 @@ void main() {
             bottomBar: Text('附近设备'),
             bottomBarHeight: 32,
           ),
-          onTabSelected: (_) {},
           child: const Text('页面正文'),
         ),
       ),
@@ -57,10 +66,7 @@ void main() {
     expect(find.text('互传'), findsOneWidget);
     expect(find.text('页面正文'), findsOneWidget);
     expect(find.text('附近设备'), findsOneWidget);
-    expect(find.text('概览'), findsOneWidget);
-    expect(find.text('书库'), findsOneWidget);
-    expect(find.text('媒体'), findsOneWidget);
-    expect(find.text('设置'), findsOneWidget);
+    expect(find.byType(MobileBottomNav), findsNothing);
   });
 
   testWidgets('可返回的子页使用统一的描边返回按钮', (tester) async {
@@ -73,7 +79,6 @@ void main() {
                 builder: (_) => MobileChromeScaffold(
                   location: '/manga/search',
                   chrome: const ScreenChromeData(title: '搜索'),
-                  onTabSelected: (_) {},
                   child: const Text('搜索正文'),
                 ),
               ),
@@ -93,13 +98,116 @@ void main() {
     expect(find.text('打开'), findsOneWidget);
   });
 
+  testWidgets('点击 tab 只切换正文，全局导航实例与位置保持不变', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Get.reset();
+    registerPageServices();
+    GetIt.instance<DesktopScreenProvider>().setWidth(375);
+    final sidebar = SidebarController();
+    Get.put<SidebarController>(sidebar, permanent: true);
+    sidebar.initMobileMode();
+    addTearDown(() async {
+      Get.reset();
+      await GetIt.instance.reset();
+    });
+
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) => MobileLayout(child: child),
+          routes: [
+            GoRoute(
+              path: '/dashboard',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/dashboard',
+                  chrome: ScreenChromeData(title: '概览'),
+                  child: Text('概览正文'),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/collection/library',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/collection/library',
+                  chrome: ScreenChromeData(title: '书库'),
+                  child: Text('书库正文'),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/manga/read/:comicId/:epsOrder',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/manga/read/1/1',
+                  chrome: ScreenChromeData(title: '阅读'),
+                  child: Text('阅读正文'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: ThemeData(useMaterial3: true),
+        routerConfig: router,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final navElement = tester.element(find.byType(MobileBottomNav));
+    final navTopLeft = tester.getTopLeft(find.byType(MobileBottomNav));
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(MobileBottomNav),
+            matching: find.byType(InkWell),
+          )
+          .at(1),
+    );
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/collection/library');
+    expect(router.state.extra, kMobileTabNavigationExtra);
+    // 无动画切换在首帧后就只应存在当前正文，不能残留上一页。
+    await tester.pump();
+    expect(find.text('概览正文'), findsNothing);
+    expect(find.text('书库正文'), findsOneWidget);
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+    expect(tester.element(find.byType(MobileBottomNav)), same(navElement));
+    expect(tester.getTopLeft(find.byType(MobileBottomNav)), navTopLeft);
+
+    await tester.pumpAndSettle();
+    expect(find.text('书库正文'), findsOneWidget);
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+    expect(tester.element(find.byType(MobileBottomNav)), same(navElement));
+    expect(tester.getTopLeft(find.byType(MobileBottomNav)), navTopLeft);
+
+    router.go('/manga/read/1/1');
+    await tester.pumpAndSettle();
+    expect(find.text('阅读正文'), findsOneWidget);
+    expect(find.byType(MobileBottomNav), findsNothing);
+  });
+
   testWidgets('阅读器路由不挂全局底栏，正文仍在', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: MobileChromeScaffold(
           location: '/manga/read/1/1',
           chrome: const ScreenChromeData(title: '阅读'),
-          onTabSelected: (_) {},
           child: const Text('阅读正文'),
         ),
       ),

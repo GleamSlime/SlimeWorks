@@ -46,8 +46,11 @@ void main() {
     final chrome = File(
       'lib/components/window/mobile_shell.dart',
     ).readAsStringSync();
+    final compactChrome = chrome.replaceAll(RegExp(r'\s+'), '');
     expect(
-      chrome.contains('data.mobileAppBarColor ?? AppTheme.mobileChromeColor'),
+      compactChrome.contains(
+        'data.mobileAppBarColor??AppTheme.mobileChromeColor',
+      ),
       isTrue,
     );
     expect(chrome.contains('shadowColor: Colors.transparent'), isTrue);
@@ -55,10 +58,7 @@ void main() {
     final nav = File(
       'lib/components/window/mobile_navigation.dart',
     ).readAsStringSync();
-    expect(
-      nav.contains('color: AppTheme.mobileChromeColor(s.isDark)'),
-      isTrue,
-    );
+    expect(nav.contains('color: AppTheme.mobileChromeColor(s.isDark)'), isTrue);
   });
 
   testWidgets('主题里的 AppBar 底色仍是透明（钉图标不能顺手改底色）', (tester) async {
@@ -81,12 +81,14 @@ void main() {
     // MaterialApp 实际吃的是套了用户强调色/字号之后的这两份，_applyCustomization
     // 里还有一次 appBarTheme.copyWith，配色不能被那次 copyWith 洗掉。
     expect(
-      AppTheme.buildCustomLight(1.2,
+      AppTheme.buildCustomLight(
+        1.2,
       ).appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
       Brightness.dark,
     );
     expect(
-      AppTheme.buildCustomDark(1.2,
+      AppTheme.buildCustomDark(
+        1.2,
       ).appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
       Brightness.light,
     );
