@@ -54,8 +54,9 @@ Future<void> loadAppFonts() async {
     // 不钉这一份中文会整页变豆腐块（真机由系统字提供，不需要）
     ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
     ('FZLanTingYuanS-R-GB', 'assets/fonts/FZLanTingYuanS-R-GB.ttf'),
-    // Inter 四档静态字重都要挂全：只挂 Regular 时，w500/w600 会被引擎
-    // 合成加粗，字面比真机粗一圈，出图就没法当验收依据
+    // Inter 只给三棵实验室豁免树用（应用正文已改系统字体）：四档静态字重都要挂全，
+    // 只挂 Regular 时 w500/w600 会被引擎合成加粗，字面比真机粗一圈，
+    // 实验室那套按像素量的断言就全废了
     ('Inter', 'assets/fonts/Inter-Regular.ttf'),
     ('Inter', 'assets/fonts/Inter-Medium.ttf'),
     ('Inter', 'assets/fonts/Inter-SemiBold.ttf'),

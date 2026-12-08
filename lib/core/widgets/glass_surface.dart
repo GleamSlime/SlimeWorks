@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 
 /// 磨砂玻璃面板
 ///
@@ -59,32 +60,12 @@ class GlassSurface extends StatelessWidget {
     // 观感和桌面端"透出氛围底"几乎一致，却省掉了整层 BackdropFilter（§7.4 预算）。
     final bool blurEnabled = !Platform.isAndroid && !Platform.isIOS;
     if (!blurEnabled) {
-      return Container(
-        decoration: BoxDecoration(
-          color: Color.alphaBlend(effectiveTint, s.canvas),
-          borderRadius: radius,
-          border: Border.all(
-            color: borderColor ?? s.glassBorder,
-            width: scaleW(1),
-          ),
-          boxShadow: elevated ? s.elevation(Elevation.floating) : null,
-        ),
-        padding: padding,
-        child: child,
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: radius,
-      clipBehavior: clipBehavior,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: blur ?? s.glassBlur,
-          sigmaY: blur ?? s.glassBlur,
-        ),
-        child: Container(
+      return _withEdgeHighlight(
+        context,
+        radius,
+        Container(
           decoration: BoxDecoration(
-            color: effectiveTint,
+            color: Color.alphaBlend(effectiveTint, s.canvas),
             borderRadius: radius,
             border: Border.all(
               color: borderColor ?? s.glassBorder,
@@ -95,8 +76,42 @@ class GlassSurface extends StatelessWidget {
           padding: padding,
           child: child,
         ),
+      );
+    }
+
+    return _withEdgeHighlight(
+      context,
+      radius,
+      ClipRRect(
+        borderRadius: radius,
+        clipBehavior: clipBehavior,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: blur ?? s.glassBlur,
+            sigmaY: blur ?? s.glassBlur,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: effectiveTint,
+              borderRadius: radius,
+              border: Border.all(
+                color: borderColor ?? s.glassBorder,
+                width: scaleW(1),
+              ),
+              boxShadow: elevated ? s.elevation(Elevation.floating) : null,
+            ),
+            padding: padding,
+            child: child,
+          ),
+        ),
       ),
     );
+  }
+
+  /// 顶缘 0.5pt 高光：玻璃材质少了这道线，半透明面板压在柔彩底上会读成"贴了块塑料片"。
+  /// 与 [AppCard] 共用同一个实现，不在这里另写一份。
+  Widget _withEdgeHighlight(BuildContext context, BorderRadius radius, Widget panel) {
+    return Stack(children: [panel, AppCard.edgeHighlight(context, radius)]);
   }
 }
 

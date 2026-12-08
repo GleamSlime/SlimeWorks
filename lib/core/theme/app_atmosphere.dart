@@ -171,22 +171,18 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
     for (final w in washes) BoxDecoration(gradient: w),
   ];
 
-  /// 玻璃卡投影：精致双层弥散立体投影（主投影 + 环境接触投影），兼顾悬浮与扎实贴地质感
+  /// 玻璃卡投影：全站唯一的**一层**弥散阴影，兼顾悬浮与扎实贴地质感。
+  ///
+  /// 原来叠了主投影 + 环境接触投影两层，Native 只要一层：第二层会把卡片读成
+  /// "贴了张纸上去"。浓度相应提一点，模糊半径放大一档补回失去的体积感。
   List<BoxShadow> cardShadow({bool lifted = false}) {
     final keyColor = isDark ? AppSemantic.dark.shadowKey : AppSemantic.light.shadowKey;
-    final ambientColor = isDark ? AppSemantic.dark.shadowAmbient : AppSemantic.light.shadowAmbient;
     return [
       BoxShadow(
         color: keyColor,
-        blurRadius: lifted ? scaleW(24) : scaleW(14),
-        spreadRadius: lifted ? scaleW(1) : 0,
-        offset: Offset(0, scaleW(lifted ? 10 : 4)),
-      ),
-      BoxShadow(
-        color: ambientColor,
-        blurRadius: lifted ? scaleW(8) : scaleW(4),
+        blurRadius: scaleW(lifted ? 32 : 18),
         spreadRadius: 0,
-        offset: Offset(0, scaleW(lifted ? 3 : 1)),
+        offset: Offset(0, scaleW(lifted ? 12 : 6)),
       ),
     ];
   }
