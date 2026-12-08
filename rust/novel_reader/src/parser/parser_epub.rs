@@ -1003,7 +1003,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::default().compression_method(CompressionMethod::Stored);
+        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
 
         // mimetype（规范要求为首个条目）
         writer.start_file("mimetype", stored).unwrap();
@@ -1117,7 +1117,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::default().compression_method(CompressionMethod::Stored);
+        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
 
         writer.start_file("mimetype", stored).unwrap();
         writer.write_all(b"application/epub+zip").unwrap();
@@ -1196,7 +1196,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::default().compression_method(CompressionMethod::Stored);
+        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
 
         writer.start_file("mimetype", stored).unwrap();
         writer.write_all(b"application/epub+zip").unwrap();
