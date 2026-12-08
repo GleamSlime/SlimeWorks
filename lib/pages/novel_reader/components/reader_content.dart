@@ -2,6 +2,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:flutter/rendering.dart';
@@ -167,7 +168,7 @@ class ReaderContentState extends State<ReaderContent> {
     final hasSelection =
         widget.annotationController?.pendingSelection != null ||
         _hasExpandedTextSelection();
-    final isDesktop = MediaQuery.sizeOf(context).width > 600;
+    final isDesktop = !isPhoneWidth(MediaQuery.sizeOf(context).width);
     if (down.dx < width / 3) {
       // 划词后点空白必须还能翻页：早退会让选区永远卡在屏幕上，
       // 用户只能退出阅读器重进才能恢复。
@@ -1046,7 +1047,7 @@ class ReaderContentState extends State<ReaderContent> {
     final controller = widget.controller;
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isNarrow = MediaQuery.of(context).size.width <= 600;
+    final isNarrow = isPhoneWidth(MediaQuery.of(context).size.width);
     // 双栏只作用于分页正文；自然滚动模式仍保持单栏行宽。
     final columns = widget.paginated
         ? _resolveColumnCount(isNarrow, constraints.maxWidth)
@@ -2297,7 +2298,7 @@ class ReaderContentState extends State<ReaderContent> {
     final hasSearch = controller.searchMatches.isNotEmpty;
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isMobile = MediaQuery.of(context).size.width <= 600;
+    final isMobile = isPhoneWidth(MediaQuery.of(context).size.width);
     final readerForeground = _readerForeground(context);
 
     return Container(

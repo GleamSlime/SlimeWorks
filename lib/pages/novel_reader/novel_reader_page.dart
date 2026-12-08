@@ -16,6 +16,7 @@ import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
@@ -438,7 +439,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   Widget build(BuildContext context) {
     // 注入 context 供 ViewModel 显示对话框（MaterialApp.router 不支持 Get.dialog）
     controller.setContext(context);
-    final isNarrow = MediaQuery.of(context).size.width <= 600;
+    final isNarrow = isPhoneWidth(MediaQuery.of(context).size.width);
 
     // 移动端默认收起章节列表
     if (isNarrow && controller.chapters.isEmpty) {

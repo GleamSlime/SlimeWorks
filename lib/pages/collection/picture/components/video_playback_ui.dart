@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 
 import 'video_playback_session.dart';
 
@@ -13,8 +14,8 @@ double videoSliderValueMs({
   return (scrubMs ?? positionMs.toDouble()).clamp(0.0, max).toDouble();
 }
 
-/// 桌面窗口与移动端共用 600 断点；窄窗口必须折叠按钮，不能只看平台。
-bool isCompactVideoWidth(double width) => width <= 600;
+/// 桌面窗口与移动端共用手机档断点；窄窗口必须折叠按钮，不能只看平台。
+bool isCompactVideoWidth(double width) => isPhoneWidth(width);
 
 /// 桌面全屏以窗口真实最大化为准。
 ///

@@ -170,7 +170,7 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
     _syncScreenSize();
   }
 
-  /// 把当前窗口宽高同步给布局提供者：宽度 <= 600 时桌面端也要切移动布局。
+  /// 把当前窗口宽高同步给布局提供者：宽度落到手机档时桌面端也要切移动布局。
   Future<void> _syncScreenSize() async {
     try {
       final size = await windowManager.getSize();
