@@ -39,6 +39,8 @@ A new Flutter FFI plugin project.
     'DEFINES_MODULE' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/librust_lib_slime_works.a -framework SystemConfiguration',
+    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/librust_lib_slime_works.a -framework SystemConfiguration $(SLIME_RUST_RELEASE_LDFLAGS)',
+    # 仅发布配置裁剪调试信息和本地符号，保留 FRB 所需全局导出，不影响 Debug 排查。
+    'SLIME_RUST_RELEASE_LDFLAGS[config=Release]' => '-Wl,-S -Wl,-x',
   }
 end

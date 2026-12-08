@@ -25,7 +25,14 @@ function(apply_cargokit target manifest_dir lib_name any_symbol_name)
         set(CARGOKIT_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
         set(OUTPUT_LIB "${CMAKE_CURRENT_BINARY_DIR}/${CARGOKIT_LIB_FULL_NAME}")
     endif()
-    set(CARGOKIT_TEMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargokit_build")
+    # CI 可通过外部 CARGOKIT_TARGET_TEMP_DIR 固定到可缓存目录；
+    # 本地未设置时保持 CMake 构建目录内的默认位置。
+    if(DEFINED ENV{CARGOKIT_TARGET_TEMP_DIR} AND NOT "$ENV{CARGOKIT_TARGET_TEMP_DIR}" STREQUAL "")
+        set(CARGOKIT_TEMP_DIR "$ENV{CARGOKIT_TARGET_TEMP_DIR}")
+    else()
+        set(CARGOKIT_TEMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargokit_build")
+    endif()
+    file(TO_CMAKE_PATH "${CARGOKIT_TEMP_DIR}" CARGOKIT_TEMP_DIR)
 
     if (FLUTTER_TARGET_PLATFORM)
         set(CARGOKIT_TARGET_PLATFORM "${FLUTTER_TARGET_PLATFORM}")

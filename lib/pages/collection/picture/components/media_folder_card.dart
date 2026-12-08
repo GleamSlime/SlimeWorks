@@ -178,6 +178,12 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
   Widget build(BuildContext context) {
     return MediaCardContextMenu(
       items: _menuItems(context),
+      quickActionIds: const {
+        'rename',
+        'transfer',
+        'pull_to_local',
+        'select',
+      },
       onPreviewTap: widget.onTap,
       // 点击识别必须位于菜单 RawGestureDetector 的内层；放在外层会在
       // 移动端被菜单的 TapGestureRecognizer 抢走，导致普通点击无效。
