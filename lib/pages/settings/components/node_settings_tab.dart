@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/headless_node_launcher.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -329,7 +330,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     final m = AppTheme.metrics;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(m.kSpace16),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
       child: Obx(
         () => Column(
           crossAxisAlignment: CrossAxisAlignment.start,

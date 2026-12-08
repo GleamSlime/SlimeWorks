@@ -16,6 +16,7 @@ import 'package:slime_works/core/widgets/fake_cover.dart';
 import 'package:slime_works/pages/settings/components/asr_subtitle_section.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 
 class MediaSettingsTab extends StatefulWidget {
   const MediaSettingsTab({super.key});
@@ -114,7 +115,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
     }
 
     return ListView(
-      padding: EdgeInsets.all(m.kSpace24),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
       children: [
         // ── 隐私模式 ────────────────────────────────────────────────────────
         SectionBadgeTitle('隐私'),

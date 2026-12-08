@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
@@ -80,8 +81,13 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
         return const Center(child: CircularProgressIndicator());
       }
       return Scaffold(
+        // 保留外层 Shell 的全局导航 inset，供下方滚动 padding 使用。
+        extendBody: true,
         body: SingleChildScrollView(
-          padding: EdgeInsets.all(appMetrics.paddingLarge),
+          padding: mobileContentPadding(
+            context,
+            EdgeInsets.all(appMetrics.paddingLarge),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

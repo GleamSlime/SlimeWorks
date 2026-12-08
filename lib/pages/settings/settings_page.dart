@@ -312,6 +312,11 @@ class _SettingsTabBar extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
+        // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
+        // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
+        padding: EdgeInsets.symmetric(
+          horizontal: AppTheme.metrics.kSpace12,
+        ),
         child: Row(
           children: List.generate(tabs.length, (index) {
             return _SettingsTabItem(

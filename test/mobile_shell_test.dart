@@ -125,7 +125,10 @@ void main() {
                 const MobileChromeScaffold(
                   location: '/dashboard',
                   chrome: ScreenChromeData(title: '概览'),
-                  child: Text('概览正文'),
+                  child: KeyedSubtree(
+                    key: ValueKey('dashboard-content'),
+                    child: SizedBox.expand(child: Text('概览正文')),
+                  ),
                 ),
               ),
             ),
@@ -170,6 +173,18 @@ void main() {
     final navElement = tester.element(find.byType(MobileBottomNav));
     final navTopLeft = tester.getTopLeft(find.byType(MobileBottomNav));
     expect(find.byType(MobileBottomNav), findsOneWidget);
+    final contentRect = tester.getRect(
+      find.byKey(const ValueKey('dashboard-content')),
+    );
+    final navRect = tester.getRect(find.byType(MobileBottomNav));
+    // 正文应铺满 Shell 并延伸到悬浮导航背后，而不是在导航上边缘被截断。
+    expect(contentRect.bottom, greaterThan(navRect.top));
+    final contentContext = tester.element(
+      find.byKey(const ValueKey('dashboard-content')),
+    );
+    // Shell 把实测导航高度交给页面；滚动视图即使自己设置了 padding，也应
+    // 显式合并这份底部 MediaQuery，否则最后一张卡会永久留在导航背后。
+    expect(MediaQuery.paddingOf(contentContext).bottom, navRect.height);
 
     await tester.tap(
       find
