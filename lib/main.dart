@@ -11,7 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWid
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 // ignore: implementation_imports
 import 'package:media_kit/src/player/native/utils/native_reference_holder.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
@@ -156,7 +156,7 @@ Future<void> main() async {
   // 初始化语音识别设置（内网大模型列表 + 本地引擎部署状态，纯本地读取）
   await getIt<AsrSettingsService>().init();
 
-  // 提前加载持久化主题配置（仅解析输入参数，不依赖 ScreenUtil）
+  // 提前加载持久化主题配置（仅解析输入参数，不依赖度量）
   await AppTheme.loadSavedTheme();
 
   // 捕获 build 期异常并写入内存日志。release 默认会把出错区域画成纯灰块，
@@ -499,14 +499,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
       final themeMode = AppTheme.themeModeObs.value;
       final accentColor = AppTheme.accentColorObs.value;
       final fontScale = AppTheme.fontScaleObs.value;
-      return ScreenUtilInit(
+      return ScreenMetricsScope(
         designSize: isDesktop
             ? desktopScreen.isMobile.value
                   ? const Size(375, 815)
                   : const Size(1920, 1080)
             : const Size(375, 815),
-        minTextAdapt: true,
-        splitScreenMode: true,
         builder: (context, child) {
           return MaterialApp.router(
             title: desktopScreen.title.value,
@@ -515,7 +513,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
             // GoRouter 配置
             routerConfig: goRouter,
 
-            // 主题配置（在 ScreenUtil 构建完成后计算，保证 scaleW 可用）
+            // 主题配置（在度量就绪后计算，保证 scaleW 可用）
             theme: AppTheme.buildCustomLight(accentColor, fontScale),
             darkTheme: AppTheme.buildCustomDark(accentColor, fontScale),
             themeMode: themeMode,

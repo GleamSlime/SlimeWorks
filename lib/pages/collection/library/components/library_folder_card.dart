@@ -168,7 +168,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     try {
       Navigator.of(ctx).maybePop();
     } catch (_) {}
-    // 将全局坐标转换到 Overlay 局部坐标系，避免 ScreenUtil 变换造成右偏
+    // 将全局坐标转换到 Overlay 局部坐标系，避免全局缩放变换造成右偏
     final overlay = Overlay.of(ctx).context.findRenderObject() as RenderBox;
     final localPos = overlay.globalToLocal(globalPos);
     final overlaySize = overlay.size;

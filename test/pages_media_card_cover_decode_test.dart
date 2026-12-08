@@ -5,7 +5,7 @@
 // 对 http 源产出的 provider 是 ResizeImage，且 targetWidth 约等于
 // 「格子布局宽 × dpr」而不是 null。
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
@@ -26,7 +26,7 @@ Future<void> mountCover(
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: const Size(800, 600),
       builder: (context, _) {
         AppTheme.resetMetrics();

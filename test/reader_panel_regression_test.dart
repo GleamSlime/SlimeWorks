@@ -1,6 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
@@ -285,7 +285,7 @@ void main() {
     var settings = 0;
     var notes = 0;
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(390, 844),
         builder: (_, _) => MaterialApp(
           home: Scaffold(
@@ -311,9 +311,11 @@ void main() {
     );
 
     key.currentState!.open(ReaderPanelKind.catalog);
-    await tester.pump();
+    // 面板是滑进来的，等它落定再点：入场途中底栏还压在视口下沿之外
+    await tester.pumpAndSettle();
     await tester.tap(bottomItem('笔记'));
-    await tester.pump();
+    // 切换走的是 AnimatedSwitcher，新旧面板会并存一小段；等退场结束再断言
+    await tester.pumpAndSettle();
     expect(find.text('笔记面板 0'), findsOneWidget);
     expect(find.text('目录面板'), findsNothing);
     expect(
@@ -321,16 +323,15 @@ void main() {
       findsWidgets,
     );
     await tester.tap(bottomItem('设置'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('设置面板 0'), findsOneWidget);
     await tester.tap(bottomItem('设置'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(key.currentState!.isOpen, isFalse);
     key.currentState!.open(ReaderPanelKind.catalog);
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(key.currentState!.isOpen, isFalse);
     expect(find.text('设置面板 0'), findsNothing);
   });
@@ -338,7 +339,7 @@ void main() {
   testWidgets('面板顶部下拉可关闭', (tester) async {
     final key = GlobalKey<ReaderPanelHostState>();
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(390, 844),
         builder: (_, _) => MaterialApp(
           home: Scaffold(
@@ -371,7 +372,7 @@ void main() {
   testWidgets('左右边缘滑动都能触发返回', (tester) async {
     var backs = 0;
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(390, 844),
         builder: (_, _) => MaterialApp(
           home: Scaffold(
@@ -414,7 +415,7 @@ void main() {
   testWidgets('标题整块热区都能触发点击', (tester) async {
     var taps = 0;
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(390, 844),
         builder: (_, _) => MaterialApp(
           home: Scaffold(

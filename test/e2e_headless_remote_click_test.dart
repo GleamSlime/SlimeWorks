@@ -41,7 +41,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -231,11 +231,11 @@ void main() {
     });
 
     // ── 真实页面 ────────────────────────────────────────────────────────
-    // ★ AppTheme.lightTheme 必须在 ScreenUtilInit.builder 里取：
-    //   ThemeMetrics 用 ScreenUtil 的静态系数算尺寸，而那些系数要等
-    //   ScreenUtilInit 建好才存在。在 builder 外取会抛 LateInitializationError。
+    // ★ AppTheme.lightTheme 必须在 ScreenMetricsScope.builder 里取：
+    //   ThemeMetrics 用度量的静态系数算尺寸，而那些系数要等
+    //   ScreenMetricsScope 建好才存在。在 builder 外取会抛 LateInitializationError。
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1600, 1000),
         builder: (context, _) {
           final theme = AppTheme.lightTheme;

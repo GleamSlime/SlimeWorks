@@ -97,9 +97,6 @@ dependencies:
   flutter_widget_from_html: ^0.15.2 # HTML渲染器（含图片/链接等完整支持）
   html: ^0.15.6 # HTML 解析库
 
-  # 屏幕适配
-  flutter_screenutil: ^5.9.3 # 屏幕适配方案
-
   # 设备信息
   device_info_plus: ^12.3.0 # 获取设备信息
   package_info_plus: ^8.0.0 # 获取应用版本信息

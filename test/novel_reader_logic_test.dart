@@ -15,7 +15,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 // assignAll 等 Rx 集合扩展由 get 包提供（hide 避免与 dio 的同名类型冲突）
 // ignore: depend_on_referenced_packages
 import 'package:get/get.dart' hide Response, FormData, MultipartFile;
@@ -658,7 +658,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1440, 900),
         builder: (context, _) => MaterialApp.router(
           theme: AppTheme.lightTheme,

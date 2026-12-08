@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -25,9 +25,8 @@ Future<({ThemeData theme, ThemeMetrics metrics})> _rebuildAt(
   AppTheme.fontScaleObs.value = fontScale;
   late ThemeData theme;
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: _kWindowSize,
-      minTextAdapt: true,
       builder: (context, _) {
         AppTheme.resetMetrics();
         theme = AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, fontScale);

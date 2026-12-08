@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -82,7 +81,7 @@ class AppTheme {
     ..._fontFamilyFallback,
   ];
 
-  /// 启动时从持久化存储加载主题配置（仅加载输入参数，不触发 ScreenUtil）。
+  /// 启动时从持久化存储加载主题配置（仅加载输入参数，不触尺度量）。
   static Future<void> loadSavedTheme() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -97,11 +96,11 @@ class AppTheme {
     } catch (_) {}
   }
 
-  /// 根据当前 accent 和 fontScale 构建亮色主题（须在 ScreenUtil 初始化后调用）。
+  /// 根据当前 accent 和 fontScale 构建亮色主题（须在度量就绪后调用）。
   static ThemeData buildCustomLight(Color accent, double fontScale) =>
       _applyCustomization(lightTheme, accent, fontScale);
 
-  /// 根据当前 accent 和 fontScale 构建暗色主题（须在 ScreenUtil 初始化后调用）。
+  /// 根据当前 accent 和 fontScale 构建暗色主题（须在度量就绪后调用）。
   static ThemeData buildCustomDark(Color accent, double fontScale) =>
       _applyCustomization(darkTheme, accent, fontScale);
 
@@ -1176,36 +1175,36 @@ class ThemeMetrics {
   final BoxShadow boxShadow10;
 
   ThemeMetrics()
-    : radius2 = BorderRadius.all(Radius.circular(scaleW(2.r))),
-      radius3 = BorderRadius.all(Radius.circular(scaleW(3.r))),
-      radius4 = BorderRadius.all(Radius.circular(scaleW(4.r))),
-      radius6 = BorderRadius.all(Radius.circular(scaleW(6.r))),
-      radius8 = BorderRadius.all(Radius.circular(scaleW(8.r))),
-      radius10 = BorderRadius.all(Radius.circular(scaleW(10.r))),
-      radius12 = BorderRadius.all(Radius.circular(scaleW(12.r))),
-      radius14 = BorderRadius.all(Radius.circular(scaleW(14.r))),
-      radius16 = BorderRadius.all(Radius.circular(scaleW(16.r))),
-      radius18 = BorderRadius.all(Radius.circular(scaleW(18.r))),
-      radius20 = BorderRadius.all(Radius.circular(scaleW(20.r))),
-      radius22 = BorderRadius.all(Radius.circular(scaleW(22.r))),
-      radius24 = BorderRadius.all(Radius.circular(scaleW(24.r))),
-      radius25 = BorderRadius.all(Radius.circular(scaleW(25.r))),
-      radius28 = BorderRadius.all(Radius.circular(scaleW(28.r))),
-      radius32 = BorderRadius.all(Radius.circular(scaleW(32.r))),
-      radius40 = BorderRadius.all(Radius.circular(scaleW(40.r))),
-      radius100 = BorderRadius.all(Radius.circular(scaleW(100.r))),
-      radius999 = BorderRadius.all(Radius.circular(scaleW(999.r))),
+    : radius2 = BorderRadius.all(Radius.circular(scaleR(2))),
+      radius3 = BorderRadius.all(Radius.circular(scaleR(3))),
+      radius4 = BorderRadius.all(Radius.circular(scaleR(4))),
+      radius6 = BorderRadius.all(Radius.circular(scaleR(6))),
+      radius8 = BorderRadius.all(Radius.circular(scaleR(8))),
+      radius10 = BorderRadius.all(Radius.circular(scaleR(10))),
+      radius12 = BorderRadius.all(Radius.circular(scaleR(12))),
+      radius14 = BorderRadius.all(Radius.circular(scaleR(14))),
+      radius16 = BorderRadius.all(Radius.circular(scaleR(16))),
+      radius18 = BorderRadius.all(Radius.circular(scaleR(18))),
+      radius20 = BorderRadius.all(Radius.circular(scaleR(20))),
+      radius22 = BorderRadius.all(Radius.circular(scaleR(22))),
+      radius24 = BorderRadius.all(Radius.circular(scaleR(24))),
+      radius25 = BorderRadius.all(Radius.circular(scaleR(25))),
+      radius28 = BorderRadius.all(Radius.circular(scaleR(28))),
+      radius32 = BorderRadius.all(Radius.circular(scaleR(32))),
+      radius40 = BorderRadius.all(Radius.circular(scaleR(40))),
+      radius100 = BorderRadius.all(Radius.circular(scaleR(100))),
+      radius999 = BorderRadius.all(Radius.circular(scaleR(999))),
 
       // v2 柔彩玻璃语言：层次靠半透明底 + 发丝描边拉开，不再靠棱角，所以整档放大。
       // 控件与输入框同档（10），卡片 16，面板与浮层 20——玻璃卡圆角小了会露出
       // "贴了块不透明板子"的边界，柔彩底也托不住。
       // 例外：一行并排 ≥4 张的密集卡降一档（14），否则相邻卡的圆角会读成一条波浪。
-      radiusControl = BorderRadius.all(Radius.circular(scaleW(10.r))),
-      radiusField = BorderRadius.all(Radius.circular(scaleW(10.r))),
-      radiusCard = BorderRadius.all(Radius.circular(scaleW(16.r))),
-      radiusPanel = BorderRadius.all(Radius.circular(scaleW(20.r))),
-      radiusOverlay = BorderRadius.all(Radius.circular(scaleW(20.r))),
-      radiusPill = BorderRadius.all(Radius.circular(scaleW(999.r))),
+      radiusControl = BorderRadius.all(Radius.circular(scaleR(10))),
+      radiusField = BorderRadius.all(Radius.circular(scaleR(10))),
+      radiusCard = BorderRadius.all(Radius.circular(scaleR(16))),
+      radiusPanel = BorderRadius.all(Radius.circular(scaleR(20))),
+      radiusOverlay = BorderRadius.all(Radius.circular(scaleR(20))),
+      radiusPill = BorderRadius.all(Radius.circular(scaleR(999))),
 
       iconSize12 = scaleSWithUserFont(12),
       iconSize13 = scaleSWithUserFont(13),

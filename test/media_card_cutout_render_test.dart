@@ -327,7 +327,7 @@ class _CardRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ScreenUtil 要进树才初始化，格宽只能在 build 里量
+    // 度量要进树才初始化，格宽只能在 build 里量
     final cellWidth = MediaCutoutGeometry.maxCellWidth;
     final cellHeight = cellWidth / MediaCutoutGeometry.aspectFor(cellWidth, withFoot: withFoot);
     return Padding(

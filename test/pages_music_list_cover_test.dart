@@ -5,7 +5,7 @@
 // 2) build 本身不产生 existsSync（用不存在路径也能正常建出骨架，
 //    并且不进任何同步 IO 分支——旧实现会先 existsSync 再决定走哪条）。
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -39,10 +39,8 @@ Future<void> mount(WidgetTester tester, music_api.MusicItem it) async {
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: const Size(520, 260),
-      minTextAdapt: true,
-      splitScreenMode: false,
       builder: (context, _) {
         AppTheme.resetMetrics();
         return MaterialApp(

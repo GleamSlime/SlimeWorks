@@ -1,6 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -277,14 +277,12 @@ Future<void> _mountSidebar(
 
   AppTheme.fontScaleObs.value = fontScale;
 
-  // 先把 ScreenUtil 按目标窗口初始化，再重算度量表：AppTheme.metrics 是缓存下来的
+  // 先把度量按目标窗口初始化，再重算度量表：AppTheme.metrics 是缓存下来的
   // 常量，真机靠窗口变化回调刷新，测试里不换这一刀就会拿上一台"窗口"的数排版，
   // 报出来的是铺垫造成的假溢出。
   await tester.pumpWidget(
-    const ScreenUtilInit(
+    const ScreenMetricsScope(
       designSize: Size(1920, 1080),
-      minTextAdapt: true,
-      splitScreenMode: true,
       child: SizedBox.shrink(),
     ),
   );
@@ -304,11 +302,9 @@ Future<void> _mountSidebar(
   Get.put<SidebarController>(controller, permanent: true);
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       // 和 main.dart 桌面端同一套参数，否则 scaleW/scaleS 的系数对不上真机
       designSize: const Size(1920, 1080),
-      minTextAdapt: true,
-      splitScreenMode: true,
       builder: (context, _) => MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,

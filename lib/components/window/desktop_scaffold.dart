@@ -93,7 +93,7 @@ class DesktopScaffold extends StatefulWidget {
       // refresh 作废旧矩形逼心跳立即重抓，跟帧循环会一直跟到宽高比/最小尺寸
       // 约束的收敛结束。
       await LiveFrost.refresh();
-      // 延迟到下一帧再计算度量，避免在 ScreenUtil 未初始化前访问它
+      // 延迟到下一帧再计算度量，避免在度量就绪前访问它
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => AppTheme.resetMetrics(),
       );
