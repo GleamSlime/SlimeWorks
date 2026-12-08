@@ -112,7 +112,12 @@ class GlassSurface extends StatelessWidget {
   /// 顶缘 0.5pt 高光：玻璃材质少了这道线，半透明面板压在柔彩底上会读成"贴了块塑料片"。
   /// 与 [AppCard] 共用同一个实现，不在这里另写一份。
   Widget _withEdgeHighlight(BuildContext context, BorderRadius radius, Widget panel) {
-    return Stack(children: [panel, AppCard.edgeHighlight(context, radius)]);
+    // 保留父级约束：网格给卡片的是紧宽高，默认 StackFit.loose 会把它放松，
+    // 白色面板因而缩成内容大小；passthrough 在滚动页的无界高度下仍让内容自适应。
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [panel, AppCard.edgeHighlight(context, radius)],
+    );
   }
 }
 
