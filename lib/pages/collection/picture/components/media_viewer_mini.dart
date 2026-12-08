@@ -73,8 +73,8 @@ class _GlassControlIcon extends StatelessWidget {
       icon: Icon(
         icon,
         color: s.onMedia.withValues(alpha: 0.85),
-        // 底栏操作图标统一放大 1.5 倍，便于手机触控与辨认。
-        size: AppTheme.metrics.iconSize20 * 1.5,
+        // 与播放、音量等底栏按钮保持同一视觉尺寸，不再单独放大 1.5 倍。
+        size: videoControlButtonSize,
       ),
       onPressed: onTap,
       splashRadius: 24,

@@ -52,6 +52,57 @@ void main() {
       expect(isCompactVideoWidth(601), isFalse);
       expect(isCompactVideoWidth(600), isTrue);
       expect(isCompactVideoWidth(360), isTrue);
+      expect(videoControlBarHeightForWidth(390), 96);
+      expect(videoControlBarHeightForWidth(844), 48);
+      expect(videoControlBarHeightForWidth(1200), 48);
+    });
+
+    testWidgets('窄屏控制栏分两行且不缩放按钮，宽屏保持单行', (tester) async {
+      Widget build(double width) {
+        return WidgetsApp(
+          color: const Color(0xFF000000),
+          builder: (context, child) => Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              width: width,
+              child: VideoControlBar(
+                compact: isCompactVideoWidth(width),
+                leading: const [
+                  SizedBox(key: Key('play'), width: 48, height: 48),
+                  SizedBox(key: Key('time'), width: 110, height: 20),
+                ],
+                trailing: const [
+                  SizedBox(key: Key('pip'), width: 48, height: 48),
+                  SizedBox(key: Key('fullscreen'), width: 48, height: 48),
+                ],
+                actions: List.generate(
+                  4,
+                  (i) => SizedBox(key: Key('action-$i'), width: 48, height: 48),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(320));
+      expect(tester.takeException(), isNull);
+      final timeFittedBox = find.ancestor(
+        of: find.byKey(const Key('time')),
+        matching: find.byType(FittedBox),
+      ).first;
+      expect(tester.getSize(timeFittedBox).width, greaterThanOrEqualTo(110));
+      await tester.pumpWidget(build(360));
+      expect(tester.takeException(), isNull);
+      final playCenter = tester.getCenter(find.byKey(const Key('play')));
+      final firstActionCenter = tester.getCenter(find.byKey(const Key('action-0')));
+      expect(firstActionCenter.dy, greaterThan(playCenter.dy));
+      expect(tester.getSize(find.byKey(const Key('action-0'))).width, 48);
+
+      await tester.pumpWidget(build(1200));
+      final widePlayCenter = tester.getCenter(find.byKey(const Key('play')));
+      final wideFirstActionCenter = tester.getCenter(find.byKey(const Key('action-0')));
+      expect(wideFirstActionCenter.dy, closeTo(widePlayCenter.dy, 0.01));
     });
 
     test('手动取消最大化后，下一次点击仍是进入而不是退出全屏', () {
