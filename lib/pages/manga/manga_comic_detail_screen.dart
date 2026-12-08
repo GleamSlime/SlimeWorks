@@ -61,7 +61,6 @@ class _MangaComicDetailScreenState
 
     return ScreenChromeData(
       title: comic?.title ?? '漫画详情',
-      forceLocalChrome: true,
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
         onPressed: () {
