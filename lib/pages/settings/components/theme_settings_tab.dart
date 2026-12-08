@@ -4,7 +4,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/live_frost.dart';
-import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -18,35 +17,17 @@ class ThemeSettingsTab extends StatefulWidget {
 }
 
 class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
-  static const _accentPalette = [
-    // 第一档是「跟随主题」：近黑，明暗各由语义层给一份
-    AppTheme.kFollowThemeAccent,
-    LightColors.primary,
-    LightColors.purple,
-    LightColors.indigo,
-    LightColors.blue,
-    LightColors.cyan,
-    LightColors.mint,
-    LightColors.green,
-    LightColors.yellow,
-    LightColors.orange,
-    LightColors.red,
-  ];
-
   static const String _themeModeKey = 'theme_mode';
-  static const String _accentColorKey = 'accent_color';
   static const String _fontScaleKey = 'font_scale';
 
   ThemeMode _themeMode = ThemeMode.system;
   double _fontScale = 1.0;
-  Color _accentColor = AppTheme.kFollowThemeAccent;
   bool _liveTranslucent = false;
 
   @override
   void initState() {
     super.initState();
     _themeMode = AppTheme.themeModeObs.value;
-    _accentColor = AppTheme.accentColorObs.value;
     _fontScale = AppTheme.fontScaleObs.value;
     _loadLiveTranslucent();
   }
@@ -68,11 +49,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     await prefs.setInt(_themeModeKey, mode.index);
   }
 
-  Future<void> _saveAccentColor(Color color) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_accentColorKey, color.toARGB32());
-  }
-
   Future<void> _saveFontScale(double scale) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_fontScaleKey, scale);
@@ -87,13 +63,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     _applyTheme();
   }
 
-  void _onAccentColorTap(Color color) {
-    if (_accentColor.toARGB32() == color.toARGB32()) return;
-    setState(() => _accentColor = color);
-    _saveAccentColor(color);
-    _applyTheme();
-  }
-
   void _onFontScaleChanged(double value) {
     setState(() => _fontScale = value);
     _saveFontScale(value);
@@ -103,7 +72,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
 
   void _applyTheme() {
     AppTheme.themeModeObs.value = _themeMode;
-    AppTheme.accentColorObs.value = _accentColor;
     AppTheme.fontScaleObs.value = _fontScale;
   }
 
@@ -177,47 +145,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     );
   }
 
-  Widget _buildAccentSwatch(Color color) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final isSelected = _accentColor.toARGB32() == color.toARGB32();
-    return GestureDetector(
-      onTap: () => _onAccentColorTap(color),
-      child: AnimatedContainer(
-        duration: AppMotion.base,
-        curve: AppMotion.standardCurve,
-        width: m.iconSize44,
-        height: m.iconSize44,
-        margin: EdgeInsets.only(bottom: m.kSpace4),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          // 色板预览：这里必须铺原始候选色本身，不能换成当前主题的语义色
-          color: color,
-          border: Border.all(
-            color: isSelected ? s.textPrimary : Colors.transparent,
-            width: isSelected ? 3 : 0,
-          ),
-          boxShadow: [
-            if (isSelected)
-              BoxShadow(
-                color: color.withAlpha(100),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-          ],
-        ),
-        child: isSelected
-            ? DrawIcon(
-                StrokeIcons.check,
-                // 勾的墨色跟着色板深浅走，与语义层无关
-                color: color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
-                size: m.iconSize20,
-              )
-            : null,
-      ),
-    );
-  }
-
   Widget _buildSectionTitle(String title, StrokeIcon icon) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
@@ -269,32 +196,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
               spacing: m.kSpace12,
               runSpacing: m.kSpace8,
               children: ThemeMode.values.map(_buildModeChip).toList(),
-            ),
-          ),
-          SizedBox(height: m.kSpace24),
-          _buildSectionTitle('主题配色', StrokeIcons.colorLens),
-          SizedBox(height: m.kSpace4),
-          Text(
-            '选择全局强调色，将影响按钮、标签、滑块等组件',
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize12,
-              height: 1.5,
-              color: s.textTertiary,
-            ),
-          ),
-          SizedBox(height: m.kSpace12),
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.all(m.kSpace16),
-            decoration: AppCard.glassDecoration(
-              context,
-              borderRadius: m.radius12,
-            ),
-            child: Wrap(
-              spacing: m.kSpace12,
-              runSpacing: m.kSpace12,
-              children: _accentPalette.map(_buildAccentSwatch).toList(),
             ),
           ),
           SizedBox(height: m.kSpace24),

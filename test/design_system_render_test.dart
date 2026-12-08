@@ -57,8 +57,8 @@ Future<void> _render(
       builder: (context, _) {
         AppTheme.resetMetrics();
         final theme = dark
-            ? AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, 1.0)
-            : AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1.0);
+            ? AppTheme.buildCustomDark(1.0)
+            : AppTheme.buildCustomLight(1.0);
         // 这里不能对 context 调 AppSemantic.of()：它挂在 ScreenMetricsScope 的
         // builder 上，位于 MaterialApp 之上，还没有 Theme。
         final semantic = dark ? AppSemantic.dark : AppSemantic.light;

@@ -260,11 +260,6 @@ class _ColorTab extends StatelessWidget {
           ]),
         ),
         _Block(
-          title: '自定义主题色跟随',
-          note: '改主色时语义层必须同步，否则新组件不动、只有老代码变——这是原实现的断层。',
-          child: _AccentPickerRow(color: AppTheme.accentColorObs.value),
-        ),
-        _Block(
           title: '字号缩放跟随',
           child: Obx(
             () => Column(
@@ -318,54 +313,6 @@ class _BorderedBox extends StatelessWidget {
       ),
     );
   }
-}
-
-class _AccentPickerRow extends StatelessWidget {
-  const _AccentPickerRow({required this.color});
-  final Color color;
-
-  // 强调色候选：直接引用调色板常量，跟设置页「强调色」那一排菜单同源，
-  // 这样这里显示的就是真正可选的那几档，改一处不会两处对不上。
-  static const List<Color> _presets = [
-    LightColors.primary,
-    LightColors.accentStrong,
-    LightColors.blue,
-    LightColors.mint,
-    LightColors.orange,
-    LightColors.red,
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Wrap(
-      spacing: m.kSpace10,
-      runSpacing: m.kSpace10,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final c in _presets)
-          GestureDetector(
-            onTap: () => AppTheme.accentColorObs.value = c,
-            child: Container(
-              width: scaleW(28),
-              height: scaleW(28),
-              decoration: BoxDecoration(
-                color: c,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  // 选中环要跟底色相反：写死黑色的话，深色主题下这颗环就看不见了
-                  color: c == color ? s.textPrimary : Colors.transparent,
-                  width: scaleW(2),
-                ),
-              ),
-            ),
-          ),
-        Text('当前：${_colorHex(color)}', style: AppTextStyles.caption(context)),
-      ],
-    );
-  }
-
 }
 
 // ───────────────────────────── 排版 ─────────────────────────────

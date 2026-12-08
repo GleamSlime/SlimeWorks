@@ -92,7 +92,7 @@ Widget tileApp(String src, String fallback) {
       AppTheme.resetMetrics();
       return MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1.0),
+        theme: AppTheme.buildCustomLight(1.0),
         home: Scaffold(
           body: Center(
             child: SizedBox(

@@ -81,16 +81,12 @@ void main() {
     // MaterialApp 实际吃的是套了用户强调色/字号之后的这两份，_applyCustomization
     // 里还有一次 appBarTheme.copyWith，配色不能被那次 copyWith 洗掉。
     expect(
-      AppTheme.buildCustomLight(
-        AppTheme.kFollowThemeAccent,
-        1.2,
+      AppTheme.buildCustomLight(1.2,
       ).appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
       Brightness.dark,
     );
     expect(
-      AppTheme.buildCustomDark(
-        AppTheme.kFollowThemeAccent,
-        1.2,
+      AppTheme.buildCustomDark(1.2,
       ).appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
       Brightness.light,
     );

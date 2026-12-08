@@ -29,7 +29,7 @@ Future<({ThemeData theme, ThemeMetrics metrics})> _rebuildAt(
       designSize: _kWindowSize,
       builder: (context, _) {
         AppTheme.resetMetrics();
-        theme = AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, fontScale);
+        theme = AppTheme.buildCustomDark(fontScale);
         return MaterialApp(theme: theme, home: const SizedBox.shrink());
       },
     ),

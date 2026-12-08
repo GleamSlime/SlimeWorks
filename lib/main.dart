@@ -497,7 +497,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
       // 观察响应式主题参数与度量版本，任一变化时重建 MaterialApp
       final _ = AppTheme.metricsVersion.value;
       final themeMode = AppTheme.themeModeObs.value;
-      final accentColor = AppTheme.accentColorObs.value;
       final fontScale = AppTheme.fontScaleObs.value;
       return ScreenMetricsScope(
         designSize: isDesktop
@@ -514,8 +513,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
             routerConfig: goRouter,
 
             // 主题配置（在度量就绪后计算，保证 scaleW 可用）
-            theme: AppTheme.buildCustomLight(accentColor, fontScale),
-            darkTheme: AppTheme.buildCustomDark(accentColor, fontScale),
+            theme: AppTheme.buildCustomLight(fontScale),
+            darkTheme: AppTheme.buildCustomDark(fontScale),
             themeMode: themeMode,
 
             // 国际化配置

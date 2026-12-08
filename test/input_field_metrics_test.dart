@@ -39,9 +39,7 @@ Future<void> _pump(
         AppTheme.resetMetrics();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.buildCustomDark(
-            AppTheme.kFollowThemeAccent,
-            fontScale,
+          theme: AppTheme.buildCustomDark(fontScale,
           ),
           home: Scaffold(
             backgroundColor: AppSemantic.dark.canvas,

@@ -45,7 +45,7 @@ Future<void> mount(WidgetTester tester, music_api.MusicItem it) async {
         AppTheme.resetMetrics();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1.0),
+          theme: AppTheme.buildCustomLight(1.0),
           home: Scaffold(
             backgroundColor: AppSemantic.light.canvas,
             body: MusicListItem(
