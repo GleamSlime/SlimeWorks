@@ -11,6 +11,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_zone.dart';
 import 'package:slime_works/components/node/sidebar_node_selector.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/components/window/window_drag_region.dart';
 import 'package:slime_works/components/window/sidebar_resize_handle.dart';
@@ -95,8 +96,11 @@ class SidebarController extends GetxController {
   // 侧边栏扩展内容是否显示
   final RxBool showExtends = true.obs;
 
-  // 当前选中的菜单路由
+  // 当前选中的菜单路由（参数化详情会归一化到可见的父模块）
   final RxString selectedRoute = ''.obs;
+
+  // 当前真实 URL，供面包屑等需要完整路由层级的 UI 使用。
+  final RxString currentLocation = ''.obs;
 
   // 各个菜单项的展开状态 (使用label作为key)
   final RxMap<String, bool> expandedItems = <String, bool>{}.obs;
@@ -310,11 +314,20 @@ class SidebarController extends GetxController {
 
   final RxBool isTest = false.obs;
 
-  /// 选择菜单项
+  /// 选择菜单项。空路径表示当前页不属于主导航，不保留旧高亮。
   void selectItem(String? route) {
-    if (route != null && route.isNotEmpty) {
-      selectedRoute.value = route;
-    }
+    selectedRoute.value = route ?? '';
+  }
+
+  /// 将真实 URL 归一化为侧栏实际展示的选中项；未知/独立页面保持无选中。
+  void syncLocation(String location, {bool remoteMode = false}) {
+    currentLocation.value = location;
+    selectItem(
+      AppRoutes.sidebarSelectionForLocation(
+        location,
+        remoteMode: remoteMode,
+      ),
+    );
   }
 
   /// 切换菜单项的展开状态
@@ -418,7 +431,7 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
 
   void _navigateAndMaybeClose(SidebarController controller, String route) {
     controller.selectItem(route);
-    goRouter.go(route);
+    goRouter.go(route, extra: kSidebarNavigationExtra);
     if (desktopScreen.isMobile.value) {
       controller.closeSidebar();
     }

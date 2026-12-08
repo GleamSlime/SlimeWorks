@@ -261,7 +261,11 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
     final location = configuration != null && configuration.isNotEmpty
         ? configuration.uri.path
         : '';
-    if (_router == null || !mobileBottomNavVisibleForLocation(location)) {
+    if (_router == null ||
+        !mobileBottomNavVisibleForLocation(
+          location,
+          extra: configuration?.extra,
+        )) {
       return const SizedBox.shrink();
     }
     return ValueListenableBuilder<bool>(

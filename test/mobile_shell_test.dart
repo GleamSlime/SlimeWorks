@@ -12,6 +12,7 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/routes/app_sidebars.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -31,20 +32,90 @@ void main() {
       expect(mobileTabIndexForLocation('/about'), 3);
     });
 
-    test('不属于四个主分区的页面暂按概览高亮', () {
-      expect(mobileTabIndexForLocation('/ledger/records'), 0);
-      expect(mobileTabIndexForLocation('/game/detail/9'), 0);
+    test('不属于四个主分区的页面不误标概览', () {
+      expect(mobileTabIndexForLocation('/device-wake'), isNull);
+      expect(mobileTabIndexForLocation('/ledger/records'), isNull);
+      expect(mobileTabIndexForLocation('/game/detail/9'), isNull);
     });
 
-    test('阅读器与沉浸播放页隐藏全局底栏', () {
+    test('阅读器、沉浸页和非主分区工具页隐藏全局底栏', () {
       expect(mobileBottomNavVisibleForLocation('/novel-reader/x'), isFalse);
       expect(mobileBottomNavVisibleForLocation('/manga/read/x/1'), isFalse);
+      expect(mobileBottomNavVisibleForLocation('/device-wake'), isFalse);
+      expect(mobileBottomNavVisibleForLocation('/ledger/records'), isFalse);
       expect(mobileBottomNavVisibleForLocation('/dashboard'), isTrue);
+    });
+
+    test('设置从底部进入保留底栏，从侧栏进入按二级页隐藏', () {
+      expect(mobileBottomNavVisibleForLocation('/settings'), isTrue);
+      expect(
+        mobileBottomNavVisibleForLocation(
+          '/settings',
+          extra: kSidebarNavigationExtra,
+        ),
+        isFalse,
+      );
+      expect(
+        mobileBottomNavVisibleForLocation(
+          '/dashboard',
+          extra: kSidebarNavigationExtra,
+        ),
+        isTrue,
+      );
     });
 
     test('只有登记过的页面可以保留页面级底栏', () {
       expect(mobilePageBottomBarAllowedForLocation('/lan-transfer'), isTrue);
       expect(mobilePageBottomBarAllowedForLocation('/ledger/records'), isFalse);
+    });
+  });
+
+  group('侧栏路由选中同步', () {
+    test('工具页选中自己，未登记页面清空，不残留概览', () {
+      final controller = SidebarController();
+      controller.selectItem('/dashboard');
+      controller.syncLocation('/device-wake');
+      expect(controller.selectedRoute.value, '/device-wake');
+
+      controller.selectItem('/dashboard');
+      controller.syncLocation('/style-showcase');
+      expect(controller.selectedRoute.value, isEmpty);
+    });
+
+    test('侧栏子页选中自己，未展示的页面选中最近的可见父模块', () {
+      final controller = SidebarController();
+      controller.syncLocation('/ledger/records');
+      expect(controller.selectedRoute.value, '/ledger/records');
+
+      controller.syncLocation('/ledger/detail/9');
+      expect(controller.selectedRoute.value, '/ledger');
+
+      controller.syncLocation('/game/detail/9');
+      expect(controller.selectedRoute.value, '/game/library');
+      expect(controller.currentLocation.value, '/game/detail/9');
+
+      controller.syncLocation('/game/category/9');
+      expect(controller.selectedRoute.value, '/game/categories');
+
+      controller.syncLocation('/manga/search');
+      expect(controller.selectedRoute.value, '/manga');
+
+      controller.syncLocation('/manga/read/1/1');
+      expect(controller.selectedRoute.value, '/manga');
+    });
+
+    test('设置与设备唤醒均属于可同步的侧栏路由', () {
+      final groups = buildSidebarGroupsFromRoutes();
+      final locations = groups
+          .expand((group) => group.items)
+          .expand(
+            (item) => [
+              item.route.location,
+              ...?item.children?.map((child) => child.route.location),
+            ],
+          )
+          .toSet();
+      expect(locations, containsAll(['/settings', '/device-wake']));
     });
   });
 
@@ -145,6 +216,30 @@ void main() {
               ),
             ),
             GoRoute(
+              path: '/settings',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/settings',
+                  chrome: ScreenChromeData(title: '设置'),
+                  child: Text('设置正文'),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/device-wake',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/device-wake',
+                  chrome: ScreenChromeData(title: '设备唤醒'),
+                  child: Text('设备唤醒正文'),
+                ),
+              ),
+            ),
+            GoRoute(
               path: '/manga/read/:comicId/:epsOrder',
               pageBuilder: (context, state) => AppRoutes.buildPage(
                 context,
@@ -210,6 +305,45 @@ void main() {
     expect(find.byType(MobileBottomNav), findsOneWidget);
     expect(tester.element(find.byType(MobileBottomNav)), same(navElement));
     expect(tester.getTopLeft(find.byType(MobileBottomNav)), navTopLeft);
+
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(MobileBottomNav),
+            matching: find.byType(InkWell),
+          )
+          .at(3),
+    );
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/settings');
+    expect(find.text('设置正文'), findsOneWidget);
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile-back-button')), findsNothing);
+
+    // 同一路径从侧栏重新进入时，extra 也必须驱动页面切换为二级导航。
+    router.go('/settings', extra: kSidebarNavigationExtra);
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileBottomNav), findsNothing);
+    expect(find.byKey(const ValueKey('mobile-back-button')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mobile-back-button')));
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/dashboard');
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+
+    router.go('/dashboard', extra: kSidebarNavigationExtra);
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile-back-button')), findsNothing);
+
+    router.go('/device-wake');
+    await tester.pumpAndSettle();
+    expect(find.text('设备唤醒正文'), findsOneWidget);
+    expect(find.byType(MobileBottomNav), findsNothing);
+    expect(find.byKey(const ValueKey('mobile-back-button')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mobile-back-button')));
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/dashboard');
+    expect(find.byType(MobileBottomNav), findsOneWidget);
 
     router.go('/manga/read/1/1');
     await tester.pumpAndSettle();

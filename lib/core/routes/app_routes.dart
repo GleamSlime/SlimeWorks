@@ -282,6 +282,31 @@ class AppRoutes {
     return best;
   }
 
+  /// 将真实 URL 归一化为当前侧栏里实际存在的选中项。
+  ///
+  /// `showInSidebar` 只表示路由声明带图标，搜索页、详情页也可能带图标但并未
+  /// 放进侧栏；因此这里以生成后的侧栏分组为准，再沿 sidebarParent 向上找。
+  static String? sidebarSelectionForLocation(
+    String location, {
+    bool remoteMode = false,
+  }) {
+    final selectable = buildSidebarGroupsFromRoutes(remoteMode: remoteMode)
+        .expand((group) => group.items)
+        .expand((item) => [item.route, ...?item.children?.map((child) => child.route)])
+        .map((route) => route.location)
+        .toSet();
+
+    var current = routeAt(location);
+    final visited = <String>{};
+    while (current != null && visited.add(current.location)) {
+      if (selectable.contains(current.location)) return current.location;
+      final parent = current.sidebarParent;
+      if (parent == null) break;
+      current = routeAt(parent);
+    }
+    return null;
+  }
+
   /// 由路由元数据拼面包屑：`父链 / 当前项`。
   ///
   /// 只有一级时返回 null——顶栏退回单级标题。"概览"上面再挂一个"概览"
@@ -362,7 +387,10 @@ class AppRoutes {
         }
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          controller.selectedRoute.value = path;
+          controller.syncLocation(
+            path,
+            remoteMode: nodeSettings?.isRemoteMode ?? false,
+          );
           // 历史上没有侧栏的页面进来就落在隐藏态，离开时恢复（见 SidebarController）
           controller.applyVisibilityForPath(
             path,
