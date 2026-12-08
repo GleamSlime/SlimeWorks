@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -138,7 +139,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             return const Center(child: CircularProgressIndicator());
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

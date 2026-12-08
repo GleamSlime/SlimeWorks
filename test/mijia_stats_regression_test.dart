@@ -3,11 +3,15 @@ import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
+import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/view_models/mijia_viewmodel.dart';
@@ -295,6 +299,66 @@ void main() {
     expect(tapped, 0);
   });
 
+  testWidgets('统计页窄屏日期箭头保持同一行，缺数据不显示负零', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    dotenv.loadFromString(
+      envString: 'APP_NAME=测试\nAPP_SIZE_WIDTH=390\nAPP_SIZE_HEIGHT=844\n',
+    );
+    GetIt.instance.registerSingleton<DesktopScreenProvider>(
+      DesktopScreenProviderImpl(),
+    );
+    final service = _FakeMijiaService();
+    GetIt.instance.unregister<MijiaService>();
+    GetIt.instance.registerSingleton<MijiaService>(service);
+    service.overviews.value = [
+      <String, dynamic>{
+        'device': <String, dynamic>{
+          'did': 'camera-1',
+          'name': '摄像机',
+          'model': 'camera',
+          'supported': false,
+          'position': 0,
+        },
+      },
+      <String, dynamic>{
+        'device': <String, dynamic>{
+          'did': 'plug-1',
+          'name': '测试插座',
+          'model': 'plug',
+          'supported': true,
+          'position': 1,
+        },
+      },
+    ];
+    service.loggedIn.value = true;
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const MijiaStatsScreen(initialDid: 'plug-1'),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('今日'), findsOneWidget);
+    expect(find.textContaining('-0.000'), findsNothing);
+    expect(find.text('— kWh'), findsWidgets);
+    final left = tester.getCenter(find.byIcon(Icons.chevron_left).first);
+    final right = tester.getCenter(find.byIcon(Icons.chevron_right).first);
+    expect(right.dy, closeTo(left.dy, 1));
+    expect(tester.takeException(), isNull);
+  });
+
   test('共享 ViewModel 等最后一个页面退出才销毁，旧页面不能误删新实例', () {
     final first = MijiaViewModel.acquireForPage();
     final second = MijiaViewModel.acquireForPage();
@@ -330,4 +394,21 @@ class _FakeMijiaService extends MijiaService {
 
   @override
   Future<void> refreshLogs() async {}
+
+  @override
+  Future<Map<String, dynamic>> summary(String did) async => {
+    'today_kwh': -1.0,
+    'yesterday_kwh': -1.0,
+    'week_kwh': -1.0,
+    'month_kwh': -1.0,
+    'year_kwh': -1.0,
+    'today_on_seconds': 0,
+  };
+
+  @override
+  Future<Map<String, dynamic>> energyStats(
+    String did,
+    String preset,
+    String anchor,
+  ) async => {'total_kwh': -1.0, 'buckets': <dynamic>[]};
 }

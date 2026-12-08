@@ -9,6 +9,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -134,7 +135,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             return const Center(child: CircularProgressIndicator());
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -737,23 +738,25 @@ class _MijiaScreenState extends State<MijiaScreen>
               ),
             ],
             SizedBox(height: m.kSpace8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // 三个带图标的按钮在 390pt 窄屏硬挤一行会截断文字；
+                // 宽屏仍三等分，窄屏按内容换成两行。
+                final expanded = constraints.maxWidth >= scaleW(520);
+                final buttons = <Widget>[
+                  OutlinedButton.icon(
                     onPressed: () => _viewModel.isPolling.value
                         ? _viewModel.stopPolling()
                         : _viewModel.startPolling(),
                     icon: DrawIcon(
-                      _viewModel.isPolling.value ? StrokeIcons.stopCircle : StrokeIcons.playCircleOutline,
+                      _viewModel.isPolling.value
+                          ? StrokeIcons.stopCircle
+                          : StrokeIcons.playCircleOutline,
                       size: m.iconSize14,
                     ),
                     label: Text(_viewModel.isPolling.value ? '停止轮询' : '启动轮询'),
                   ),
-                ),
-                SizedBox(width: m.kSpace8),
-                Expanded(
-                  child: OutlinedButton.icon(
+                  OutlinedButton.icon(
                     onPressed: () async {
                       try {
                         await _viewModel.refreshDevices();
@@ -764,16 +767,34 @@ class _MijiaScreenState extends State<MijiaScreen>
                     icon: DrawIcon(StrokeIcons.history, size: m.iconSize14),
                     label: const Text('重拉设备'),
                   ),
-                ),
-                SizedBox(width: m.kSpace8),
-                Expanded(
-                  child: OutlinedButton.icon(
+                  OutlinedButton.icon(
                     onPressed: () => confirmAndLogout(context, _viewModel),
                     icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize14),
                     label: const Text('退出登录'),
                   ),
-                ),
-              ],
+                ];
+                if (expanded) {
+                  return Row(
+                    children: [
+                      for (var i = 0; i < buttons.length; i++) ...[
+                        if (i > 0) SizedBox(width: m.kSpace8),
+                        Expanded(child: buttons[i]),
+                      ],
+                    ],
+                  );
+                }
+                return Wrap(
+                  spacing: m.kSpace8,
+                  runSpacing: m.kSpace8,
+                  children: [
+                    for (final button in buttons)
+                      SizedBox(
+                        width: (constraints.maxWidth - m.kSpace8) / 2,
+                        child: button,
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ),
