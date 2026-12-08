@@ -7,3 +7,24 @@ const double kPhoneMaxWidth = 600;
 
 /// 宽度是否落在手机档（移动布局 / 移动缩放基准 / 单列排布）。
 bool isPhoneWidth(double width) => width <= kPhoneMaxWidth;
+
+/// 平板档上限：超过即桌面档。
+const double kTabletMaxWidth = 1024;
+
+/// 宽度是否落在平板档（iPad 全屏 / 分屏 / 横屏大屏手机）。
+bool isTabletWidth(double width) => width > kPhoneMaxWidth && width <= kTabletMaxWidth;
+
+/// 网格列数按可用宽度选档。
+///
+/// 列数原本按 `PlatformUtil.isDesktop` 分叉，iPad 全屏和横屏 iPhone 只能拿到手机档，
+/// 卡片被拉得巨大；改成按宽度后各档只看视口，不再看平台。
+int gridColumnsFor(
+  double width, {
+  required int phone,
+  required int tablet,
+  required int desktop,
+}) {
+  if (isPhoneWidth(width)) return phone;
+  if (isTabletWidth(width)) return tablet;
+  return desktop;
+}

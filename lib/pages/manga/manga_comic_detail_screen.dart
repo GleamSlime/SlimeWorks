@@ -18,6 +18,7 @@ import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
@@ -540,36 +541,43 @@ class _MangaComicDetailScreenState
         // ── 章节 Grid ──
         SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
-          sliver: SliverGrid(
-            delegate: SliverChildBuilderDelegate((ctx, i) {
-              final ep = chapters[i];
-              return Obx(() {
-                final dl = getIt<MangaDownloadService>();
-                final info = dl.entries[comic.id]?.episodes[ep.order];
-                final isDownloaded = info?.isCompleted == true;
-                return OutlinedButton.icon(
-                  onPressed: () => MangaReaderRoute(
-                    comicId: comic.id,
-                    epsOrder: ep.order,
-                    epsTitle: ep.title,
-                  ).push(context),
-                  icon: isDownloaded
-                      ? DrawIcon(
-                          StrokeIcons.check,
-                          size: AppTheme.metrics.iconSize14,
-                          color: s.success.color,
-                        )
-                      : const SizedBox.shrink(),
-                  label: Text(ep.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                );
-              });
-            }, childCount: chapters.length),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: PlatformUtil.isDesktop ? 4 : 2,
-              mainAxisSpacing: metrics.kSpace8,
-              crossAxisSpacing: metrics.kSpace8,
-              // 格子高度锁死在宽度族，章节名单行省略，字号滑杆拉到顶也不会顶破这一格。
-              mainAxisExtent: metrics.kSpace40,
+          sliver: SliverLayoutBuilder(
+            builder: (context, constraints) => SliverGrid(
+              delegate: SliverChildBuilderDelegate((ctx, i) {
+                final ep = chapters[i];
+                return Obx(() {
+                  final dl = getIt<MangaDownloadService>();
+                  final info = dl.entries[comic.id]?.episodes[ep.order];
+                  final isDownloaded = info?.isCompleted == true;
+                  return OutlinedButton.icon(
+                    onPressed: () => MangaReaderRoute(
+                      comicId: comic.id,
+                      epsOrder: ep.order,
+                      epsTitle: ep.title,
+                    ).push(context),
+                    icon: isDownloaded
+                        ? DrawIcon(
+                            StrokeIcons.check,
+                            size: AppTheme.metrics.iconSize14,
+                            color: s.success.color,
+                          )
+                        : const SizedBox.shrink(),
+                    label: Text(ep.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  );
+                });
+              }, childCount: chapters.length),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: gridColumnsFor(
+                  constraints.crossAxisExtent,
+                  phone: 2,
+                  tablet: 3,
+                  desktop: 4,
+                ),
+                mainAxisSpacing: metrics.kSpace8,
+                crossAxisSpacing: metrics.kSpace8,
+                // 格子高度锁死在宽度族，章节名单行省略，字号滑杆拉到顶也不会顶破这一格。
+                mainAxisExtent: metrics.kSpace40,
+              ),
             ),
           ),
         ),

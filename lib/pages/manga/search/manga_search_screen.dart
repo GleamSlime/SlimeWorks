@@ -15,6 +15,7 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
@@ -226,32 +227,38 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
       if (viewModel.results.isEmpty) {
         return const SizedBox.shrink();
       }
-      final crossAxisCount = PlatformUtil.isDesktop ? 6 : 3;
-      return GridView.builder(
-        controller: _scrollController,
-        padding: EdgeInsets.all(metrics.kSpace16),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: crossAxisCount,
-          mainAxisSpacing: metrics.kSpace8,
-          crossAxisSpacing: metrics.kSpace8,
-          childAspectRatio: 0.6,
-        ),
-        itemCount: viewModel.results.length + (viewModel.hasMore ? 1 : 0),
-        itemBuilder: (ctx, i) {
-          if (i >= viewModel.results.length) {
-            return Center(
-              child: Padding(
-                padding: EdgeInsets.all(metrics.kSpace16),
-                child: const CircularProgressIndicator(),
-              ),
+      return LayoutBuilder(
+        builder: (context, constraints) => GridView.builder(
+          controller: _scrollController,
+          padding: EdgeInsets.all(metrics.kSpace16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: gridColumnsFor(
+              constraints.maxWidth,
+              phone: 3,
+              tablet: 5,
+              desktop: 6,
+            ),
+            mainAxisSpacing: metrics.kSpace8,
+            crossAxisSpacing: metrics.kSpace8,
+            childAspectRatio: 0.6,
+          ),
+          itemCount: viewModel.results.length + (viewModel.hasMore ? 1 : 0),
+          itemBuilder: (ctx, i) {
+            if (i >= viewModel.results.length) {
+              return Center(
+                child: Padding(
+                  padding: EdgeInsets.all(metrics.kSpace16),
+                  child: const CircularProgressIndicator(),
+                ),
+              );
+            }
+            final comic = viewModel.results[i];
+            return MangaComicCard(
+              comic: comic,
+              onTap: () => MangaComicDetailRoute(comicId: comic.id).push(context),
             );
-          }
-          final comic = viewModel.results[i];
-          return MangaComicCard(
-            comic: comic,
-            onTap: () => MangaComicDetailRoute(comicId: comic.id).push(context),
-          );
-        },
+          },
+        ),
       );
     });
   }
