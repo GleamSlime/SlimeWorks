@@ -41,7 +41,6 @@ class _MangaHistoryScreenState extends BasePageState<MangaHistoryViewModel, Mang
     return ScreenChrome(
       data: ScreenChromeData(
         title: '观看记录',
-        forceLocalChrome: true,
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () {

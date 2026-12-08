@@ -156,7 +156,6 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     return ScreenChrome(
       data: ScreenChromeData(
         title: '书籍库',
-        forceLocalChrome: true,
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () {

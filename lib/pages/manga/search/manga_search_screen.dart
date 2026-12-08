@@ -94,7 +94,6 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
 
   ScreenChromeData _buildChromeData(BuildContext context) {
     return ScreenChromeData(
-      forceLocalChrome: true,
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
         onPressed: () {

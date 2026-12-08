@@ -35,7 +35,6 @@ class _GameCategoryDetailScreenState
   ScreenChromeData _buildChromeData() {
     return ScreenChromeData(
       title: '分类详情',
-      forceLocalChrome: true,
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
         onPressed: () => context.pop(),
