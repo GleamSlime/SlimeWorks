@@ -44,19 +44,19 @@ void main() {
     );
 
     final chrome = File(
-      'lib/components/window/screen_chrome.dart',
+      'lib/components/window/mobile_shell.dart',
     ).readAsStringSync();
     expect(
-      chrome.contains('backgroundColor: AppTheme.mobileChromeColor'),
+      chrome.contains('data.mobileAppBarColor ?? AppTheme.mobileChromeColor'),
       isTrue,
     );
     expect(chrome.contains('shadowColor: Colors.transparent'), isTrue);
     expect(chrome.contains('elevation: 0'), isTrue);
-    final ledger = File(
-      'lib/pages/ledger/components/ledger_shared.dart',
+    final nav = File(
+      'lib/components/window/mobile_navigation.dart',
     ).readAsStringSync();
     expect(
-      ledger.contains('color: AppTheme.mobileChromeColor(s.isDark)'),
+      nav.contains('color: AppTheme.mobileChromeColor(s.isDark)'),
       isTrue,
     );
   });
