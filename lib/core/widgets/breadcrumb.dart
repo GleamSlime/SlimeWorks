@@ -160,7 +160,7 @@ class _BreadcrumbLeaf extends StatelessWidget {
             final sigma =
                 AppMotion.blurContent *
                 (entering ? 1 - curved.value : curved.value);
-            Widget result = content;
+            Widget result = content!;
             // 静止后撤掉模糊层，避免顶栏长期保留一层 saveLayer。
             if (sigma > 0.01) {
               result = ImageFiltered(
