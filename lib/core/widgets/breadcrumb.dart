@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -62,10 +64,9 @@ class Breadcrumb extends StatelessWidget {
                   ),
                 ),
               Flexible(
-                child: _Crumb(
-                  entry: visible[i],
-                  isCurrent: i == visible.length - 1,
-                ),
+                child: i == visible.length - 1
+                    ? _BreadcrumbLeaf(entry: visible[i])
+                    : _Crumb(entry: visible[i], isCurrent: false),
               ),
             ],
           ],
@@ -79,7 +80,10 @@ class Breadcrumb extends StatelessWidget {
   /// 文字宽度用 `TextPainter` 量，不用 `length × 系数`——中文和 Latin 差着倍数，
   /// 这套界面两种都有。首级告诉你在哪个模块、末级告诉你在看什么，这两条信息
   /// 丢了面包屑就白挂，所以折叠只吃中间层级。
-  List<BreadcrumbEntry> _collapseToWidth(BuildContext context, double maxWidth) {
+  List<BreadcrumbEntry> _collapseToWidth(
+    BuildContext context,
+    double maxWidth,
+  ) {
     // 只有首尾两级时中间没东西可折
     if (entries.length <= 2 || maxWidth.isInfinite) return entries;
 
@@ -118,9 +122,68 @@ class Breadcrumb extends StatelessWidget {
   }
 }
 
+/// 末端当前页：只在叶子变化时做一次轻微上浮 + 去模糊，上级层级不跟着动。
+class _BreadcrumbLeaf extends StatelessWidget {
+  const _BreadcrumbLeaf({required this.entry});
+
+  final BreadcrumbEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
+    return AnimatedSwitcher(
+      duration: AppMotion.fast,
+      reverseDuration: AppMotion.instant,
+      switchInCurve: AppMotion.decelerate,
+      switchOutCurve: AppMotion.accelerate,
+      // 新旧叶子在同一格交叉；不做水平滑动，避免顶栏宽度来回推动上级。
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.centerLeft,
+        children: [...previousChildren, ?currentChild],
+      ),
+      transitionBuilder: (child, animation) {
+        final keyed = child.key as ValueKey<String>;
+        final entering = keyed.value == 'leaf-${entry.label}';
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: entering ? AppMotion.decelerate : AppMotion.accelerate,
+        );
+        final faded = FadeTransition(opacity: curved, child: child);
+        if (reduceMotion) return faded;
+
+        final moved = AnimatedBuilder(
+          animation: curved,
+          builder: (context, content) {
+            // 新叶自下而上落位，旧叶向下退场；位移只取文字换脸的 micro 档。
+            final direction = entering ? 1.0 : -1.0;
+            final dy = direction * (1 - curved.value) * AppMotion.travelMicro;
+            final sigma =
+                AppMotion.blurContent *
+                (entering ? 1 - curved.value : curved.value);
+            return Transform.translate(
+              offset: Offset(0, dy),
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                child: content,
+              ),
+            );
+          },
+          child: faded,
+        );
+        return moved;
+      },
+      child: _Crumb(
+        key: ValueKey<String>('leaf-${entry.label}'),
+        entry: entry,
+        isCurrent: true,
+      ),
+    );
+  }
+}
+
 /// 一级面包屑：可点的才有水洗药丸，当前页只是一段文字
 class _Crumb extends StatelessWidget {
-  const _Crumb({required this.entry, required this.isCurrent});
+  const _Crumb({super.key, required this.entry, required this.isCurrent});
 
   final BreadcrumbEntry entry;
   final bool isCurrent;
@@ -173,8 +236,8 @@ class _WashButtonState extends State<_WashButton> {
     final bg = _pressed
         ? s.surfaceActive
         : _hovered
-              ? s.surfaceHover
-              : Colors.transparent;
+        ? s.surfaceHover
+        : Colors.transparent;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
