@@ -261,6 +261,24 @@ void main() {
       svc.onClose();
     });
 
+    test('warmUpAfterLaunch：开关已开时，状态/概览失败也不阻断轮询恢复', () async {
+      svc.enabled.value = true;
+      api.failSync('mijiaGetStatus', StateError('节点暂时不可用'));
+      api.failSync('mijiaGetOverviews', StateError('设备快照尚未恢复'));
+
+      await svc.warmUpAfterLaunch();
+
+      expect(api.callCount('mijiaStartPolling'), 1);
+    });
+
+    test('warmUpAfterLaunch：开关关闭时不启动轮询', () async {
+      svc.enabled.value = false;
+
+      await svc.warmUpAfterLaunch();
+
+      expect(api.callCount('mijiaStartPolling'), 0);
+    });
+
     test('login：口令只进安全存储，prefs 全量键里不得出现口令', () async {
       api.stubAsyncString('mijiaLogin', 'ok');
       api.stubAsyncString('mijiaRefreshDevices', _devicesJson);
@@ -486,6 +504,30 @@ void main() {
     tearDown(() async {
       await server.dispose();
       svc.onClose();
+    });
+
+    test('warmUpAfterLaunch 远程：同步开关并启动节点轮询，状态失败也不跳过', () async {
+      svc.enabled.value = true;
+      server.responder = (FakeNodeRequest r) {
+        if (r.action == 'mijia_get_status') {
+          return FakeNodeReply(statusCode: 502, json: <String, dynamic>{'error': '离线'});
+        }
+        return FakeNodeReply.successData(<String, dynamic>{});
+      };
+
+      await svc.warmUpAfterLaunch();
+
+      expect(requestFor(server, 'mijia_set_enabled').params['enabled'], isTrue);
+      expect(requestFor(server, 'mijia_start_polling'), isNotNull);
+    });
+
+    test('warmUpAfterLaunch 远程：开关关闭时不启动节点轮询', () async {
+      svc.enabled.value = false;
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+
+      await svc.warmUpAfterLaunch();
+
+      expect(server.requests.where((r) => r.action == 'mijia_start_polling'), isEmpty);
     });
 
     test('refreshStatus 远程：解析 data 各字段写入响应式状态', () async {

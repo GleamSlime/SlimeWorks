@@ -89,6 +89,150 @@ fn ensure_aliyun_ready() -> Result<(), String> {
     Ok(())
 }
 
+/// 节点自动化配置单独保存：采样库只存读数，客户端 SharedPreferences 也不会
+/// 随节点迁移。只落非敏感配置；米家口令和令牌都不写这里。
+fn node_automation_config_path(module: &str) -> PathBuf {
+    get_app_data_path(module).join("node_config.json")
+}
+
+fn read_node_json(path: &Path) -> Result<Option<Value>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(path)
+        .map_err(|e| format!("读取节点配置 {} 失败: {}", path.display(), e))?;
+    let value = serde_json::from_str::<Value>(&text)
+        .map_err(|e| format!("解析节点配置 {} 失败: {}", path.display(), e))?;
+    if !value.is_object() {
+        return Err(format!("节点配置 {} 必须是 JSON 对象", path.display()));
+    }
+    Ok(Some(value))
+}
+
+fn write_node_json(path: &Path, value: &Value) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("创建节点配置目录 {} 失败: {}", parent.display(), e))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let text = serde_json::to_vec_pretty(value).map_err(|e| format!("序列化节点配置失败: {}", e))?;
+    fs::write(&tmp, text)
+        .map_err(|e| format!("写入临时节点配置 {} 失败: {}", tmp.display(), e))?;
+    // Windows 不允许 rename 覆盖已有文件；先删目标只影响替换瞬间，临时文件
+    // 始终是完整 JSON，崩溃后也能从 tmp 人工恢复，不会写坏原配置。
+    #[cfg(windows)]
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&tmp, path)
+        .map_err(|e| format!("替换节点配置 {} 失败: {}", path.display(), e))?;
+    Ok(())
+}
+
+fn load_saved_node_config(module: &str) -> Option<Value> {
+    let path = node_automation_config_path(module);
+    match read_node_json(&path) {
+        Ok(value) => value,
+        Err(err) => {
+            // 损坏配置不能阻止节点启动；保留原文件，等用户下次显式保存时再替换。
+            crate::api::logger::log_warn(&err);
+            None
+        }
+    }
+}
+
+fn normalize_node_config(module: &str, raw: &Value) -> Result<Value, String> {
+    let mut config = match raw.as_str() {
+        Some(text) => serde_json::from_str::<Value>(text)
+            .map_err(|e| format!("解析 {module} 配置失败: {e}"))?,
+        None => raw.clone(),
+    };
+    let object = config
+        .as_object_mut()
+        .ok_or_else(|| format!("{module} 配置必须是 JSON 对象"))?;
+    object.insert("persist".to_string(), json!(true));
+    // 数据库位置是节点部署事实，不能由远程客户端指定到任意路径。
+    object.insert(
+        "db_path".to_string(),
+        json!(get_app_data_path(&format!("{module}/{module}.db")).to_string_lossy().to_string()),
+    );
+    Ok(config)
+}
+
+fn save_current_node_config(module: &str, config: &Value) -> Result<(), String> {
+    write_node_json(&node_automation_config_path(module), config)
+}
+
+fn saved_node_enabled(module: &str) -> bool {
+    load_saved_node_config(module)
+        .and_then(|config| config.get("enabled").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
+/// 节点进程重启后恢复用户明确开启的采集。没有保存过配置的模块保持惰性初始化。
+pub async fn restore_automation_on_startup() {
+    if load_saved_node_config("power_stats").is_some() && saved_node_enabled("power_stats") {
+        if let Err(error) = ensure_power_stats_ready()
+            .map_err(|e| e.to_string())
+            .and_then(|_| {
+                power_stats::api::power_stats_get_config()
+                    .map_err(|e| format!("读取电力配置失败: {e}"))
+            })
+            .and_then(|text| {
+                serde_json::from_str::<Value>(&text)
+                    .map_err(|e| format!("解析电力配置失败: {e}"))
+            })
+            .and_then(|config| {
+                if config
+                    .get("meter_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .is_empty()
+                {
+                    Err("尚未配置电表号".to_string())
+                } else {
+                    Ok(())
+                }
+            })
+        {
+            crate::api::logger::log_warn(&format!("[node-startup] 电力轮询未恢复: {error}"));
+        } else if let Err(error) = power_stats::api::power_stats_start_polling().await {
+            crate::api::logger::log_warn(&format!("[node-startup] 启动电力轮询失败: {error}"));
+        }
+    }
+
+    if load_saved_node_config("mijia").is_some() && saved_node_enabled("mijia") {
+        if let Err(error) = ensure_mijia_ready() {
+            crate::api::logger::log_warn(&format!("[node-startup] 米家模块恢复失败: {error}"));
+            return;
+        }
+        // 设备快照通常已随库恢复；老版本或空快照则先刷新一次，避免调度器
+        // 因“没有已支持设备”连续空转，直到用户手动打开页面。
+        let needs_devices = mijia_module::api::mijia_get_status()
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .map(|status| {
+                status.get("logged_in").and_then(Value::as_bool).unwrap_or(false)
+                    && status
+                        .get("supported_count")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        == 0
+            })
+            .unwrap_or(false);
+        if needs_devices {
+            if let Err(error) = mijia_module::api::mijia_refresh_devices().await {
+                crate::api::logger::log_warn(&format!(
+                    "[node-startup] 恢复米家设备列表失败，轮询仍会按间隔重试: {error}"
+                ));
+            }
+        }
+        if let Err(error) = mijia_module::api::mijia_start_polling().await {
+            crate::api::logger::log_warn(&format!("[node-startup] 启动米家轮询失败: {error}"));
+        }
+    }
+}
+
 /// 电力统计兜底：节点是无头常驻的，理应持久化（persist=true + 独立 db_path），
 /// 否则每次重启节点历史读数全丢。
 fn ensure_power_stats_ready() -> Result<(), String> {
@@ -97,16 +241,14 @@ fn ensure_power_stats_ready() -> Result<(), String> {
         Err(e) if !e.contains("未初始化") => return Ok(()),
         Err(_) => {}
     }
-    let db_path = get_app_data_path("power_stats/power_stats.db");
-    let cfg = json!({
+    let saved = load_saved_node_config("power_stats").unwrap_or_else(|| json!({
         // meter_id 是必填（无 serde default），给空串表示「还没配置电表」，
         // 页面据此显示空状态，而不是报「解析配置失败」。
         "meter_id": "",
-        "persist": true,
-        "db_path": db_path.to_string_lossy().to_string(),
         "enabled": false,
         "interval_secs": 60,
-    });
+    }));
+    let cfg = normalize_node_config("power_stats", &saved)?;
     power_stats::api::power_stats_init(cfg.to_string())?;
     Ok(())
 }
@@ -120,15 +262,13 @@ fn ensure_mijia_ready() -> Result<(), String> {
         Err(e) if !e.contains("未初始化") => return Ok(()),
         Err(_) => {}
     }
-    let db_path = get_app_data_path("mijia/mijia.db");
-    let cfg = json!({
+    let saved = load_saved_node_config("mijia").unwrap_or_else(|| json!({
         // 必填字段给全：username 空串表示「还没登录」，页面据此显示空状态
         "username": "",
         "enabled": false,
         "interval_secs": 300,
-        "persist": true,
-        "db_path": db_path.to_string_lossy().to_string(),
-    });
+    }));
+    let cfg = normalize_node_config("mijia", &saved)?;
     mijia_module::api::mijia_init(cfg.to_string())?;
     Ok(())
 }
@@ -1975,6 +2115,14 @@ pub async fn dispatch_action(
             Ok(parsed)
         }
 
+        "power_stats_update_config" => {
+            let normalized = normalize_node_config("power_stats", &params["config_json"])?;
+            power_stats::api::power_stats_update_config(normalized.to_string())
+                .map_err(|e| format!("更新电力统计配置失败: {}", e))?;
+            save_current_node_config("power_stats", &normalized)?;
+            Ok(json!({"ok": true}))
+        }
+
         "power_stats_fetch_once" => {
             let result = power_stats::api::power_stats_fetch_once()
                 .await
@@ -2002,6 +2150,10 @@ pub async fn dispatch_action(
             let enabled = params["enabled"].as_bool().unwrap_or(false);
             power_stats::api::power_stats_set_enabled(enabled)
                 .map_err(|e| format!("设置电力统计开关失败: {}", e))?;
+            let config = power_stats::api::power_stats_get_config()
+                .map_err(|e| format!("读取电力统计配置失败: {}", e))?;
+            let config = normalize_node_config("power_stats", &Value::String(config))?;
+            save_current_node_config("power_stats", &config)?;
             Ok(json!({"ok": true}))
         }
 
@@ -2011,14 +2163,24 @@ pub async fn dispatch_action(
         "mijia_get_config" => mijia_json(mijia_module::api::mijia_get_config(), "获取米家配置"),
 
         "mijia_update_config" => {
-            // 口令不在 config 里：节点只透传非敏感字段
-            let config = params["config_json"].as_str().unwrap_or_default().to_string();
-            mijia_void(mijia_module::api::mijia_update_config(config), "更新米家配置")
+            // 口令不在 config 里：节点只透传非敏感字段，并自己决定持久化路径。
+            let config = normalize_node_config("mijia", &params["config_json"])?;
+            mijia_void(
+                mijia_module::api::mijia_update_config(config.to_string()),
+                "更新米家配置",
+            )?;
+            save_current_node_config("mijia", &config)?;
+            Ok(json!({"ok": true}))
         }
 
         "mijia_set_enabled" => {
             let enabled = params["enabled"].as_bool().unwrap_or(false);
-            mijia_void(mijia_module::api::mijia_set_enabled(enabled), "设置米家开关")
+            mijia_void(mijia_module::api::mijia_set_enabled(enabled), "设置米家开关")?;
+            let config = mijia_module::api::mijia_get_config()
+                .map_err(|e| format!("读取米家配置失败: {}", e))?;
+            let config = normalize_node_config("mijia", &Value::String(config))?;
+            save_current_node_config("mijia", &config)?;
+            Ok(json!({"ok": true}))
         }
 
         "mijia_login" => {
