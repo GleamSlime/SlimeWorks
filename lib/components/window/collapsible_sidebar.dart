@@ -893,8 +893,8 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
                             child: Padding(
                               padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
                               child: AnimatedRotation(
-                                duration: AppMotion.base,
-                                curve: AppMotion.standard,
+                                duration: AppMotion.slow,
+                                curve: AppMotion.decelerate,
                                 // 收合时 ›、展开时 ⌄。和分组标题那枚箭头是同一个图形，
                                 // 用整支箭头（带杆）会读成"往下跳"而不是"这一组有子项"。
                                 turns: isItemExpanded ? 0 : -0.25,
@@ -1046,8 +1046,8 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
 
             if (item.hasChildren)
               AnimatedSize(
-                duration: AppMotion.base,
-                curve: AppMotion.standard,
+                duration: AppMotion.slow,
+                curve: AppMotion.decelerate,
                 alignment: Alignment.topCenter,
                 child: !isItemExpanded
                     ? const SizedBox.shrink()
