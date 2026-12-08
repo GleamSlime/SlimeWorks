@@ -1007,6 +1007,7 @@ class _MotionTab extends StatefulWidget {
 class _MotionTabState extends State<_MotionTab> {
   bool _expanded = false;
   int _replay = 0;
+  int _hoverDemoTaps = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -1040,20 +1041,28 @@ class _MotionTabState extends State<_MotionTab> {
             children: [
               Expanded(
                 child: Hoverable(
-                  // 静态材质样本，不是可操作控件：不给 onTap，避免出现可点击的按压反馈。
+                  // 样式样本也要能演示 hover/press；点击只更新本页计数，不做业务跳转。
+                  onTap: () => setState(() => _hoverDemoTaps++),
                   borderRadius: m.radiusCard,
                   child: Container(
                     height: scaleW(72),
                     alignment: Alignment.center,
-                    child: Text('Hoverable（底色）', style: AppTextStyles.caption(context)),
+                    child: Text(
+                      _hoverDemoTaps == 0 ? 'Hoverable（底色）' : 'Hoverable · 已点击 $_hoverDemoTaps 次',
+                      style: AppTextStyles.caption(context),
+                    ),
                   ),
                 ),
               ),
               SizedBox(width: m.kSpace16),
               Expanded(
                 child: AppCard(
-                  // 静态材质样本，不模拟点击。
-                  child: Text('AppCard（自带悬停态）', style: AppTextStyles.caption(context)),
+                  // 同上：保留真实点击反馈，计数只用于确认样本响应。
+                  onTap: () => setState(() => _hoverDemoTaps++),
+                  child: Text(
+                    _hoverDemoTaps == 0 ? 'AppCard（自带悬停态）' : 'AppCard · 已点击 $_hoverDemoTaps 次',
+                    style: AppTextStyles.caption(context),
+                  ),
                 ),
               ),
             ],
