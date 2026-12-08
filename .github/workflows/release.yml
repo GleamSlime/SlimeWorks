@@ -22,6 +22,10 @@ env:
   # 配合 pub get --enforce-lockfile 严格按 lock 版本与 hash 取包，不符直接失败。
   PUB_HOSTED_URL: "https://pub.dev"
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # CargoKit 默认把 Rust 产物放进 Xcode/CMake 的临时目录，Actions 无法稳定复用。
+  # 固定到 rust/target/cargokit，与 headless 的 rust/target/release 隔离；
+  # 本地未设置此变量时仍使用各构建系统的原临时目录。
+  CARGOKIT_TARGET_TEMP_DIR: ${{ github.workspace }}/rust/target/cargokit
 
 jobs:
   detect-version:
@@ -163,7 +167,7 @@ jobs:
   # NAS / 服务器场景只需要节点服务本身；产物是单文件可执行程序，
   # 配置支持 JSON 文件与 SLIME_NODE_* 环境变量/命令行参数。
   build-headless-macos:
-    needs: [detect-version, test]
+    needs: [detect-version]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -212,7 +216,7 @@ jobs:
           retention-days: 7
 
   build-headless-linux:
-    needs: [detect-version, test]
+    needs: [detect-version]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -262,7 +266,7 @@ jobs:
           retention-days: 7
 
   build-headless-windows:
-    needs: [detect-version, test]
+    needs: [detect-version]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -308,7 +312,7 @@ jobs:
           retention-days: 7
 
   build-macos:
-    needs: [detect-version, test]
+    needs: [detect-version]
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -335,9 +339,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+            rust/target/cargokit
+          key: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@v2
@@ -537,7 +541,7 @@ jobs:
       - name: 打包 macOS DMG
         run: |
           export PATH="$PATH:$HOME/.pub-cache/bin"
-          fastforge package --platform macos --target dmg
+          fastforge package --platform macos --target dmg --skip-clean
 
       - name: 稳定身份代码签名（保住系统权限授权）
         env:
@@ -693,7 +697,7 @@ jobs:
           retention-days: 7
 
   build-windows:
-    needs: [detect-version, test]
+    needs: [detect-version]
     runs-on: windows-2022
     steps:
       - name: 配置 Git 支持 Unicode
@@ -718,9 +722,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+            rust/target/cargokit
+          key: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@v2
@@ -808,7 +812,7 @@ jobs:
       - name: 打包 Windows EXE
         run: |
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
-          fastforge package --platform windows --target exe
+          fastforge package --platform windows --target exe --skip-clean
 
       - name: 上传 Windows 产物
         uses: actions/upload-artifact@v4
@@ -825,7 +829,7 @@ jobs:
   # publish-pgyer 依赖本 job，iOS 失败会阻止本次蒲公英发布。
 
   build-ios:
-    needs: [detect-version, test]
+    needs: [detect-version]
     runs-on: macos-15
     permissions:
       # 上传 OTA baseline/context 到私有 Draft Release。
@@ -875,9 +879,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/target
-          key: ${{ runner.os }}-cargo-ios-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-ios-
+            rust/target/cargokit
+          key: ${{ runner.os }}-cargo-app-ios-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-app-ios-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@v2
