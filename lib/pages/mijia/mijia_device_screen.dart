@@ -6,6 +6,7 @@ import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -142,7 +143,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           final card = _card;
           final latest = card?.latest;
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -190,7 +191,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      card?.name ?? '加载中…',
+                      card?.name ?? '设备不可用',
                       style: TextStyle(
                         fontSize: m.fontSize16,
                         fontWeight: FontWeight.w700,
@@ -200,7 +201,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                     SizedBox(height: m.kSpace4),
                     Text(
                       card == null
-                          ? '等待设备概览…'
+                          ? '未在当前节点找到该设备，可能已删除、换号或链接失效'
                           : '${card.model} · DID ${card.did}',
                       style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
                     ),
@@ -234,9 +235,10 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
             children: [
               PsSectionLabel('当前功率', color: viz.amber.base.withAlpha(200)),
               const Spacer(),
-              if (latest != null)
-                Text(
-                  latest.powerW < 0 ? '—' : latest.powerW.toStringAsFixed(1),
+              Text(
+                latest == null || latest.powerW < 0
+                    ? '—'
+                    : latest.powerW.toStringAsFixed(1),
                   style: TextStyle(
                     fontSize: scaleW(40),
                     fontWeight: FontWeight.w800,
