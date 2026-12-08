@@ -725,7 +725,7 @@ class _RangeStop extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = PowerStatsPalette.of(context);
     final m = AppTheme.metrics;
-    final c = active ? p.orange : (passed ? p.orange : p.ink);
+    final c = active ? p.warm : (passed ? p.warm : p.ink);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -737,7 +737,7 @@ class _RangeStop extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active || passed
-              ? (active ? p.orange : p.orange.withAlpha(90))
+              ? (active ? p.warm : p.warm.withAlpha(90))
               : p.chipRest,
           borderRadius: m.radiusPill,
           border: Border.all(
@@ -747,7 +747,7 @@ class _RangeStop extends StatelessWidget {
           boxShadow: active
               ? [
                   BoxShadow(
-                    color: p.orange.withAlpha(90),
+                    color: p.warm.withAlpha(90),
                     blurRadius: scaleW(10),
                     offset: Offset(0, scaleW(2)),
                   ),

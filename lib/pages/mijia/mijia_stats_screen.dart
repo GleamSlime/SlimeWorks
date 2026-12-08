@@ -662,7 +662,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.violet),
+              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '功率趋势',
@@ -732,7 +732,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.devices, size: m.iconSize14, color: p.violet),
+              DrawIcon(StrokeIcons.devices, size: m.iconSize14, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '各设备今日对比',
