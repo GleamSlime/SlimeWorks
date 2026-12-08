@@ -413,7 +413,6 @@ class _DropZone extends StatelessWidget {
                   'Drag & drop\nit here',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontFamily: LabFont.family,
                     fontFamilyFallback: LabFont.fallback,
                     fontSize: 11,
                     fontWeight: FontWeight.w400,

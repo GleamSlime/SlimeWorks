@@ -561,7 +561,6 @@ class _Case13ActionNodeState extends State<Case13ActionNode> with SingleTickerPr
   static const _stageH = 328.0;
 
   static const _nameStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 15,
     fontWeight: FontWeight.w500,
@@ -570,7 +569,6 @@ class _Case13ActionNodeState extends State<Case13ActionNode> with SingleTickerPr
   );
 
   static const _sayStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: _sayFont,
     fontWeight: FontWeight.w400,
@@ -579,7 +577,6 @@ class _Case13ActionNodeState extends State<Case13ActionNode> with SingleTickerPr
   );
 
   static const _linkStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 9.5,
     fontWeight: FontWeight.w700,
@@ -587,7 +584,6 @@ class _Case13ActionNodeState extends State<Case13ActionNode> with SingleTickerPr
   );
 
   static const _moreStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 11.5,
     fontWeight: FontWeight.w500,

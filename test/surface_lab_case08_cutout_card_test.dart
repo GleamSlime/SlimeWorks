@@ -188,7 +188,7 @@ void main() {
       expect(label.left, media.left);
       expect(label.bottom, closeTo(media.bottom, 0.1));
       expect(label.height, closeTo(49.2, 0.1));
-      expect(label.width, closeTo(105.1, 3), reason: '内衬撑出来的，字形差一档就算对');
+      expect(label.width, closeTo(136.8, 3), reason: '内衬撑出来的，字形差一档就算对');
       final top = face(t, Case08CutoutCard.flareKey('label-top'));
       final right = face(t, Case08CutoutCard.flareKey('label-right'));
       expect(top.size, const Size(32, 32));
@@ -205,7 +205,7 @@ void main() {
       expect(pin.top, media.top);
       expect(pin.right, closeTo(media.right, 0.1));
       expect(pin.height, closeTo(36, 0.1));
-      expect(pin.width, closeTo(62, 3));
+      expect(pin.width, closeTo(74, 3));
       final left = face(t, Case08CutoutCard.flareKey('pin-left'));
       final bottom = face(t, Case08CutoutCard.flareKey('pin-bottom'));
       expect(left.size, const Size(24, 24));

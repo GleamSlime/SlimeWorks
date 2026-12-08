@@ -687,7 +687,6 @@ class _Case03PopoverFormState extends State<Case03PopoverForm> with SingleTicker
   /// Submit：24 高 104 宽的渐变实心小钮，文字和 Loader 在同一条进度里翻面
   Widget _submitBtn() {
     const style = TextStyle(
-      fontFamily: SvFont.family,
       fontFamilyFallback: SvFont.fallback,
       fontSize: 12,
       height: 16 / 12,

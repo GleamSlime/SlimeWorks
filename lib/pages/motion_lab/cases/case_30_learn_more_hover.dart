@@ -38,7 +38,6 @@ const _armBot = 'M10 8L6 12';
 const _chevronColor = LabColor.iconMuted;
 
 const _labelStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w500,

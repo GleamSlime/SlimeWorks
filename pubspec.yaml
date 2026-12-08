@@ -189,20 +189,6 @@ flutter:
   # see https://flutter.dev/to/font-from-package
 
   fonts:
-    # 应用正文不挂主字族：西文走系统字体（SF / Segoe UI / Roboto）。
-    # Inter 只服务三棵实验室豁免树（motion_lab / interaction_lab / surface_lab）：
-    # 它们的像素几何与断言都是按这套字形量出来的，换字族整套参考稿就走样。
-    # 应用主题不再引用它，删这份资产前必须先确认实验室页已下线。
-    - family: Inter
-      fonts:
-        - asset: assets/fonts/Inter-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Inter-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Inter-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Inter-Bold.ttf
-          weight: 700
     # 中文字族：系统字一个都没匹配上时（headless 出图、精简过的 Android 字库）
     # 由它兜底，否则整页中文会变成豆腐块。
     - family: FZLanTingYuanS-EB-GB

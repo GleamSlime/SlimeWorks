@@ -94,7 +94,6 @@ class _MotionLabScreenState extends State<MotionLabScreen> {
           const Text(
             '动效实验室',
             style: TextStyle(
-              fontFamily: LabFont.family,
               // 页头是中文，少了这行回退，离屏出图就是一排豆腐块
               fontFamilyFallback: LabFont.fallback,
               fontSize: 20,

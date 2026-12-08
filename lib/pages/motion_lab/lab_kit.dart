@@ -42,13 +42,11 @@ abstract final class LabColor {
 }
 
 abstract final class LabFont {
-  static const family = 'Inter';
-
-  /// Inter 里没有中文字形：真机靠系统兜底，离屏出图直接是豆腐块。
-  /// 显式挂一档中文，两边看到的是同一套字。
+  /// 主字族留空 = 交给引擎取平台默认，与应用正文同一套系统字；
+  /// 中文显式挂一档，离屏出图环境没有系统中文字体，不挂会变豆腐块。
   static const fallback = <String>['PingFang SC'];
 
-  /// 参考稿的数字用等宽字形（Roboto Mono）；这里用 Inter 的 tabular figures 顶，
+  /// 参考稿的数字用等宽字形（Roboto Mono）；这里用系统字的 tabular figures 顶，
   /// 目的是**滚动时每一位不跳宽**，而不是换字形观感。
   static const tabular = <FontFeature>[FontFeature.tabularFigures()];
 }
@@ -103,7 +101,6 @@ abstract final class LabShadow {
 /// 参考稿的文字档位
 abstract final class LabText {
   static const title = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w500,
@@ -112,7 +109,6 @@ abstract final class LabText {
   );
 
   static const subtitle = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -121,7 +117,6 @@ abstract final class LabText {
   );
 
   static const body = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -130,7 +125,6 @@ abstract final class LabText {
   );
 
   static const muted = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -139,7 +133,6 @@ abstract final class LabText {
   );
 
   static const label = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 11,
     fontWeight: FontWeight.w500,
@@ -148,7 +141,6 @@ abstract final class LabText {
   );
 
   static const number = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w500,
