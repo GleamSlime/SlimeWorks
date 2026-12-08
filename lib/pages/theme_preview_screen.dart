@@ -1040,7 +1040,7 @@ class _MotionTabState extends State<_MotionTab> {
             children: [
               Expanded(
                 child: Hoverable(
-                  onTap: () {},
+                  // 静态材质样本，不是可操作控件：不给 onTap，避免出现可点击的按压反馈。
                   borderRadius: m.radiusCard,
                   child: Container(
                     height: scaleW(72),
@@ -1052,7 +1052,7 @@ class _MotionTabState extends State<_MotionTab> {
               SizedBox(width: m.kSpace16),
               Expanded(
                 child: AppCard(
-                  onTap: () {},
+                  // 静态材质样本，不模拟点击。
                   child: Text('AppCard（自带悬停态）', style: AppTextStyles.caption(context)),
                 ),
               ),
