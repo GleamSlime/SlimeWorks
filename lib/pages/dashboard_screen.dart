@@ -315,7 +315,8 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     return LayoutBuilder(
       builder: (context, constraints) {
         final spacing = AppTheme.metrics.kSpace12;
-        final cardWidth = ((constraints.maxWidth - spacing) / 2).clamp(100.0, 300.0);
+        final columns = dashboardMetricColumns(constraints.maxWidth);
+        final cardWidth = dashboardMetricCardWidth(constraints.maxWidth, columns, spacing);
 
         return Wrap(
           spacing: spacing,
@@ -466,6 +467,17 @@ class _FeatureData {
     this.onTap,
     this.remoteUnsupported = false,
   });
+}
+
+/// 概览指标卡列数：宽窗四张并排，窄窗保持两列。
+///
+/// 只按可用内容宽度分档，不看窗口像素，避免侧栏展开后同一窗口误判。
+int dashboardMetricColumns(double availableWidth) => availableWidth >= 960 ? 4 : 2;
+
+/// 指标卡宽度：平分本行，不再用 300px 封顶把宽窗右侧留空。
+double dashboardMetricCardWidth(double availableWidth, int columns, double spacing) {
+  final usable = availableWidth - spacing * (columns - 1);
+  return usable / columns;
 }
 
 class _MetricCardWidget extends StatefulWidget {
