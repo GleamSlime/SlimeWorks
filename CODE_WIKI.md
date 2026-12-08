@@ -1,6 +1,6 @@
 # SlimeWorks（史莱姆工坊）— Code Wiki
 
-> **版本**: v1.0.0+31 | **状态**: 开发中 | **平台**: Windows / macOS / Linux / iOS / Android
+> **版本**: v1.0.0+31 | **状态**: 开发中 | **平台**: Windows / macOS / Linux / iOS
 
 ---
 
@@ -340,11 +340,11 @@ slime_works/
 │   └── colors.xml                # FlutterGen 颜色配置
 ├── shaders/                      # Fragment Shaders
 │   └── gooey.frag                # Gooey 下拉菜单着色器
-├── android/ / ios/ / linux/ / macos/ / web/  # 平台原生代码
+├── ios/ / linux/ / macos/ / web/  # 平台原生代码
 ├── docs/                         # 文档
 ├── installer/                    # Windows NSIS 安装包脚本
 ├── scripts/                      # 自动化脚本
-│   ├── auto.py                   # Android 蒲公英发布
+│   ├── auto.py                   # iOS 蒲公英发布（Android 部分已注释停用）
 │   └── publish_ios.py            # iOS 蒲公英发布
 ├── integration_test/             # 集成测试
 ├── rust_builder/                 # Rust 构建插件
@@ -1608,10 +1608,7 @@ flutter build macos --release
 flutter build ipa
 cargo build --target aarch64-apple-ios-sim
 
-# Android
-
-cargo build --target aarch64-linux-android
-flutter build apk
+# Android：项目已暂时不支持，打包与 CI 入口已移除
 
 ```text
 
@@ -1676,10 +1673,7 @@ flutter test && cd rust && cargo test --workspace
 
 ### Android → 蒲公英
 
-```bash
-python3 scripts/auto.py -desc="1. 新增xxx功能\n2. 修复xxx问题"
-
-```text
+项目已暂时不支持 Android：`android/` 工程与 CI 打包入口已移除，`scripts/auto.py` 中的 Android 构建/上传已注释停用。
 
 ### iOS → 蒲公英
 
