@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -14,7 +13,7 @@ import 'package:slime_works/core/routes/app_routes.dart';
 /// - **桌面端宽屏**：将 [ScreenChromeData] 注册到 [DesktopScreenProvider]，
 ///   由全局顶部栏统一渲染，直接返回 [child]。
 /// - **移动端**或**桌面端窄屏**：使用标准 [Scaffold] + [AppBar] 在页面内直接渲染
-///   顶部栏与底部栏，彻底避免全局状态带来的页面切换时序问题。
+///   顶部栏与页面级底栏；全局主导航由 [MobileLayout] 固定在 Shell 中。
 class ScreenChrome extends StatefulWidget {
   final ScreenChromeData data;
   final Widget child;
@@ -90,16 +89,13 @@ class _ScreenChromeState extends State<ScreenChrome> {
     return widget.child;
   }
 
-  /// 移动端：交给唯一的移动外壳组合 AppBar、页面状态条与全局底部导航。
+  /// 移动端：交给唯一的页面骨架组合 AppBar 与页面级状态条。
+  /// 全局主导航固定在 [MobileLayout]，不随路由页面一起转场。
   Widget _buildMobileWidget(BuildContext context) {
-    final router = AppRoutes.router;
     return MobileChromeScaffold(
-      // 测试夹具可能没有初始化 AppRoutes；此时退回空路径，只影响 tab 高亮。
-      location: router?.state.uri.path ?? '',
+      // 测试夹具可能没有初始化 AppRoutes；此时退回空路径，只影响页面底栏白名单。
+      location: AppRoutes.router?.state.uri.path ?? '',
       chrome: widget.data,
-      onTabSelected: (index) => router?.go(
-        kMobileNavDestinations[index].location,
-      ),
       child: widget.child,
     );
   }

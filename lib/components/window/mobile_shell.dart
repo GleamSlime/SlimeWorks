@@ -4,26 +4,24 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 
 /// 移动端 / 桌面窄窗的唯一页面骨架。
 ///
-/// AppBar、页面级状态条与全局底部导航在这里组合，页面只负责通过
-/// [ScreenChromeData] 报标题和动作，不再各自决定底部结构。
+/// AppBar 与页面级状态条在这里组合；全局主导航由 [MobileLayout] 固定在
+/// 路由 Navigator 外，避免每次切页都随新 Scaffold 重建并参与转场。
 class MobileChromeScaffold extends StatelessWidget {
   const MobileChromeScaffold({
     super.key,
     required this.location,
     required this.chrome,
-    required this.onTabSelected,
     required this.child,
   });
 
+  /// 当前路径，仅用于判断页面级底栏在该模块是否允许显示。
   final String location;
   final ScreenChromeData chrome;
-  final ValueChanged<int> onTabSelected;
   final Widget child;
 
   bool get _hasAppBar =>
@@ -48,19 +46,20 @@ class MobileChromeScaffold extends StatelessWidget {
     final leading = data.hasLeading
         ? data.leading
         : canPop
-            ? IconButton(
-                key: const ValueKey('mobile-back-button'),
-                tooltip: '返回',
-                icon: DrawIcon(StrokeIcons.arrowBack),
-                onPressed: () => Navigator.of(context).maybePop(),
-              )
-            : null;
+        ? IconButton(
+            key: const ValueKey('mobile-back-button'),
+            tooltip: '返回',
+            icon: DrawIcon(StrokeIcons.arrowBack),
+            onPressed: () => Navigator.of(context).maybePop(),
+          )
+        : null;
 
     PreferredSizeWidget? appBar;
     if (_hasAppBar || leading != null) {
       appBar = AppBar(
         backgroundColor:
-            data.mobileAppBarColor ?? AppTheme.mobileChromeColor(semantic.isDark),
+            data.mobileAppBarColor ??
+            AppTheme.mobileChromeColor(semantic.isDark),
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         scrolledUnderElevation: 0,
@@ -92,30 +91,10 @@ class MobileChromeScaffold extends StatelessWidget {
       );
     }
 
-    final showGlobalNav = mobileBottomNavVisibleForLocation(location);
-    final Widget? bottomNavigationBar;
-    if (showGlobalNav) {
-      bottomNavigationBar = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ?pageBottomBar,
-          ValueListenableBuilder<bool>(
-            valueListenable: NativeGlass.enabled,
-            builder: (context, _, _) => MobileBottomNav(
-              location: location,
-              onTap: onTabSelected,
-            ),
-          ),
-        ],
-      );
-    } else {
-      // 沉浸阅读页不挂全局 tab，但页面自己的播放 / 阅读控制条仍要保留。
-      bottomNavigationBar = pageBottomBar;
-    }
-
     return Scaffold(
       appBar: appBar,
-      bottomNavigationBar: bottomNavigationBar,
+      // 沉浸阅读页不挂全局 tab，但页面自己的播放 / 阅读控制条仍要保留。
+      bottomNavigationBar: pageBottomBar,
       body: child,
     );
   }

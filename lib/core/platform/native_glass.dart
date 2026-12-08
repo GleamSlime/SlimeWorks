@@ -12,6 +12,10 @@ import 'package:flutter/services.dart';
 /// 平台视图会白屏或抛 `MissingPluginException`。启动时探一次通道，
 /// 失败即本进程永久回落 Flutter 玻璃，避免每个页面各自重试。
 abstract final class NativeGlass {
+  /// 主导航的紧凑视觉尺寸，原生栏与 Flutter 回退共用。
+  static const double tabBarIconSize = 10;
+  static const double tabBarLabelFontSize = 9;
+
   static const MethodChannel _channel = MethodChannel('cupertino_native');
 
   static Future<bool>? _pending;
@@ -86,9 +90,18 @@ abstract final class NativeGlass {
       currentIndex: currentIndex,
       onTap: onTap,
       tint: tint,
+      // 比系统默认更收敛：四个中文标签 + 线性图标不再抢占正文视觉重量。
+      iconSize: tabBarIconSize,
+      labelFontSize: tabBarLabelFontSize,
+      // 全局栏固定在 Shell 的 Navigator 外，切页时不能再随新页面隐藏/重现；
+      // 弹窗与全屏路由的 autoHideOnModal 仍保留。
+      autoHideOnPageTransition: false,
       items: [
         for (final item in items)
-          CNTabBarItem(label: item.label, icon: CNSymbol(item.sfSymbol)),
+          CNTabBarItem(
+            label: item.label,
+            icon: CNSymbol(item.sfSymbol, size: tabBarIconSize),
+          ),
       ],
     );
   }
