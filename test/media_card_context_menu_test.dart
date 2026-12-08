@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
 
+import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_folder_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 
@@ -25,6 +27,51 @@ void main() {
     if (getIt.isRegistered<MediaPrefsService>()) {
       getIt.unregister<MediaPrefsService>();
     }
+  });
+
+  testWidgets('菜单采用接近 iOS 示例的宽松排版与轻量分组', (tester) async {
+    late BuildContext context;
+    await _mount(
+      tester,
+      Builder(
+        builder: (buildContext) {
+          context = buildContext;
+          return const SizedBox();
+        },
+      ),
+    );
+    const action = MediaCardMenuAction(
+      id: 'rename',
+      label: '重命名集合',
+      onTap: _noop,
+    );
+    final item =
+        buildMediaCardMenuAction(context, action) as SmartContextMenuSimpleItem;
+    final style = buildMediaCardMenuStyle(context);
+
+    expect(kMediaCardMenuWidth, 272);
+    expect(item.titleStyle?.fontSize, 17);
+    expect(
+        item.padding, const EdgeInsets.symmetric(horizontal: 16, vertical: 12));
+    expect(style.titleStyle.fontSize, 17);
+    expect(style.itemPadding,
+        const EdgeInsets.symmetric(horizontal: 16, vertical: 12));
+    expect(style.dividersBetweenItems, isFalse);
+    expect(style.separatorThickness, 8);
+    expect(style.separatorColor, Colors.transparent);
+
+    final destructive = buildMediaCardMenuAction(
+      context,
+      const MediaCardMenuAction(
+        id: 'delete',
+        label: '删除集合',
+        destructive: true,
+        onTap: _noop,
+      ),
+    ) as SmartContextMenuSimpleItem;
+    expect(destructive.isDestructive, isFalse);
+    expect(destructive.tintColor, isNull);
+    expect(destructive.titleStyle?.color, AppSemantic.of(context).danger.color);
   });
 
   testWidgets('文件夹卡：右键使用悬浮预览菜单并执行重命名', (tester) async {
@@ -315,6 +362,8 @@ void main() {
     expect(opened, 0);
   });
 }
+
+void _noop() {}
 
 Future<void> _mount(WidgetTester tester, Widget card,
     {TargetPlatform platform = TargetPlatform.macOS}) async {

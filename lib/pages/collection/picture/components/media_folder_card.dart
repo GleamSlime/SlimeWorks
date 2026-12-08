@@ -96,10 +96,11 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
     super.dispose();
   }
 
-  List<SmartContextMenuItem> _menuItems() {
+  List<SmartContextMenuItem> _menuItems(BuildContext context) {
     final destructive = <SmartContextMenuItem>[
       if (widget.isRemote && widget.onDeleteNodeFiles != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'delete_node_files',
             label: '删除节点本地文件',
@@ -109,6 +110,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
           ),
         ),
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'delete',
           label: '删除文件夹',
@@ -120,6 +122,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
     ];
     return [
       buildMediaCardMenuAction(
+        context,
         MediaCardMenuAction(
           id: 'rename',
           label: '重命名文件夹',
@@ -129,6 +132,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
       ),
       if (widget.onTransfer != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'transfer',
             label: '转移集合到...',
@@ -138,6 +142,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
         ),
       if (widget.onRescan != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
               id: 'rescan',
               label: '重新扫描（软链源目录）',
@@ -146,6 +151,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
         ),
       if (widget.isRemote && widget.onPullToLocal != null)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
             id: 'pull_to_local',
             label: '拉取到本地',
@@ -155,6 +161,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
         ),
       if (mediaCardIsMobile)
         buildMediaCardMenuAction(
+          context,
           MediaCardMenuAction(
               id: 'select',
               label: '进入多选',
@@ -170,7 +177,7 @@ class _MediaFolderCardState extends State<MediaFolderCard> {
   @override
   Widget build(BuildContext context) {
     return MediaCardContextMenu(
-      items: _menuItems(),
+      items: _menuItems(context),
       onPreviewTap: widget.onTap,
       // 点击识别必须位于菜单 RawGestureDetector 的内层；放在外层会在
       // 移动端被菜单的 TapGestureRecognizer 抢走，导致普通点击无效。
