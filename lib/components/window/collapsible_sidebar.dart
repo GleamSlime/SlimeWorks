@@ -1352,8 +1352,9 @@ class _SidebarMenuItemButtonState extends State<_SidebarMenuItemButton> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: AppMotion.springSettle,
-            curve: AppMotion.springCurve,
+            // 只有选中态抬升走单次过冲；hover 是高频反馈，仍走 fast，避免发黏。
+            duration: widget.isSelected ? AppMotion.springSettle : AppMotion.fast,
+            curve: widget.isSelected ? AppMotion.springCurve : AppMotion.standard,
             height: m.kSpace44,
             padding: EdgeInsets.symmetric(horizontal: m.kSpace4),
             decoration: BoxDecoration(
