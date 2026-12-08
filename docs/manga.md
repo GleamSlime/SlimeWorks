@@ -4,7 +4,7 @@
 
 Manga 是 SlimeWorks 内嵌的漫画阅读模块，通过 Dart 层的 `MangaService` 调用 Rust 侧提供的 HTTP 接口（manga_module），实现账号登录、首页推荐、漫画搜索、章节阅读、收藏管理等功能。
 
-本模块仅在移动端（iOS/Android）和桌面端（Windows/macOS）均可使用，图片拉取统一走 Rust 代理节点。
+本模块在移动端（iOS）和桌面端（Windows/macOS）均可使用，图片拉取统一走 Rust 代理节点。
 
 ---
 
