@@ -7,7 +7,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 
 const String _kDefaultCdnIp = '104.18.227.172';
@@ -148,13 +148,21 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
       padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace16),
       children: [
         // ─── 账号 ─────────────────────────────────────────────
-        const _SectionTitle('账号', icon: StrokeIcons.personOutline),
+        SectionBadgeTitle(
+          '账号',
+          icon: StrokeIcons.personOutline,
+          padding: EdgeInsets.only(bottom: m.kSpace8),
+        ),
         _AccountCard(service: _service, onChanged: () => setState(() {})),
 
         SizedBox(height: m.kSpace20),
 
         // ─── API 分流 ──────────────────────────────────────────
-        const _SectionTitle('API 分流', icon: StrokeIcons.altRoute),
+        SectionBadgeTitle(
+          'API 分流',
+          icon: StrokeIcons.altRoute,
+          padding: EdgeInsets.only(bottom: m.kSpace8),
+        ),
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -293,7 +301,11 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
         SizedBox(height: m.kSpace20),
 
         // ─── 代理 ──────────────────────────────────────────────
-        const _SectionTitle('代理（使用分流时通常无需设置）', icon: StrokeIcons.vpnLock),
+        SectionBadgeTitle(
+          '代理（使用分流时通常无需设置）',
+          icon: StrokeIcons.vpnLock,
+          padding: EdgeInsets.only(bottom: m.kSpace8),
+        ),
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -337,7 +349,11 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
         SizedBox(height: m.kSpace20),
 
         // ─── 图片服务器 ─────────────────────────────────────────
-        const _SectionTitle('图片服务器', icon: StrokeIcons.image),
+        SectionBadgeTitle(
+          '图片服务器',
+          icon: StrokeIcons.image,
+          padding: EdgeInsets.only(bottom: m.kSpace8),
+        ),
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -545,47 +561,6 @@ class _ChannelRadioTile extends StatelessWidget {
   }
 }
 
-// ─── Section 标题 ─────────────────────────────────────────────────────────────
-
-class _SectionTitle extends StatelessWidget {
-  final String text;
-  final StrokeIcon icon;
-
-  const _SectionTitle(this.text, {this.icon = StrokeIcons.settings});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Padding(
-      padding: EdgeInsets.only(bottom: m.kSpace8),
-      child: Row(
-        children: [
-          Container(
-            width: m.kSpace24,
-            height: m.kSpace24,
-            decoration: BoxDecoration(
-              color: s.accentContainer,
-              borderRadius: m.radius6,
-            ),
-            child: DrawIcon(icon, size: m.iconSize12, color: s.accent),
-          ),
-          SizedBox(width: m.kSpace8),
-          Text(
-            text,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize13,
-              color: s.accent,
-              weight: FontWeight.w600,
-              height: 1.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ─── 测速按钮 ──────────────────────────────────────────────────────────────────
 
