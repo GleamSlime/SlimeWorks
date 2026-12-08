@@ -720,7 +720,8 @@ pub(crate) mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        let options = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Deflated);
+        let options =
+            FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Deflated);
 
         writer.start_file("word/document.xml", options).unwrap();
         write!(
@@ -788,7 +789,8 @@ pub(crate) mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        let options = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Deflated);
+        let options =
+            FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Deflated);
         writer.start_file("word/document.xml", options).unwrap();
         write!(writer, "<w:document><w:body>{}</w:body></w:document>", body).unwrap();
         writer

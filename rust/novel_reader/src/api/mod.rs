@@ -2476,7 +2476,10 @@ mod tests {
             writer.write_all(&bytes).unwrap();
         }
         writer
-            .start_file("OEBPS/cover.png", zip::write::FileOptions::<'_, ()>::default())
+            .start_file(
+                "OEBPS/cover.png",
+                zip::write::FileOptions::<'_, ()>::default(),
+            )
             .unwrap();
         writer.write_all(b"not-an-image").unwrap();
         writer.finish().unwrap();
