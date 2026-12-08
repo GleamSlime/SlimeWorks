@@ -19,7 +19,6 @@ const _text = 'Pro';
 
 /// `.pv17`：44/500、行高 1、字距 -0.01em（44px 下就是 -0.44）
 const _style = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 44,
   fontWeight: FontWeight.w500,

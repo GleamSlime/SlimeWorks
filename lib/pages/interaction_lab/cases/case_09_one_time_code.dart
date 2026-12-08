@@ -104,7 +104,6 @@ class _Case09OneTimeCodeState extends State<Case09OneTimeCode> with SingleTicker
   static const _err = Color(0xFFE5484D); // 错态数字色是字面量，不走变量
 
   static const _digitStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 19,
     fontWeight: FontWeight.w500,
@@ -115,7 +114,6 @@ class _Case09OneTimeCodeState extends State<Case09OneTimeCode> with SingleTicker
   );
 
   static const _okStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 14,
     fontWeight: FontWeight.w500,

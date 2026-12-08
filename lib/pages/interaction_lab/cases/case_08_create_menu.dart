@@ -129,7 +129,6 @@ class _Case08CreateMenuState extends State<Case08CreateMenu> with SingleTickerPr
   // ---------------------------------------------------------------- 标签宽度
 
   static const _sayStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: _sayFont,
     fontWeight: FontWeight.w400,
@@ -447,7 +446,6 @@ class _Case08CreateMenuState extends State<Case08CreateMenu> with SingleTickerPr
                           label,
                           maxLines: 1,
                           style: TextStyle(
-                            fontFamily: IlFont.family,
                             fontFamilyFallback: IlFont.fallback,
                             fontSize: _rowFont,
                             fontWeight: FontWeight.w400,

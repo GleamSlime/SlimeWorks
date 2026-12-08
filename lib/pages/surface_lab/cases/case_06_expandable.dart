@@ -553,29 +553,40 @@ class _Case06ExpandableState extends State<Case06Expandable> with SingleTickerPr
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            key: Case06Expandable.titleKey,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Container(
-                  key: Case06Expandable.badgeKey,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                    color: _red100,
-                    borderRadius: BorderRadius.all(Radius.circular(6)),
-                    // `border border-transparent`：这圈透明描边照样占 1px，
-                    // 整枚 badge 是 16+4+2 = 22 高，不是 20
-                    border: Border.fromBorderSide(BorderSide(color: Colors.transparent)),
+          // 收起态只有 320 宽，页眉这一列得让出日历钮的位置；标题宁可缩字号也不折行
+          Flexible(
+            child: Column(
+              key: Case06Expandable.titleKey,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    key: Case06Expandable.badgeKey,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: _red100,
+                      borderRadius: BorderRadius.all(Radius.circular(6)),
+                      // `border border-transparent`：这圈透明描边照样占 1px，
+                      // 整枚 badge 是 16+4+2 = 22 高，不是 20
+                      border: Border.fromBorderSide(BorderSide(color: Colors.transparent)),
+                    ),
+                    child: Text('In 15 mins', style: _st(12, _red600, weight: 600, leading: 16)),
                   ),
-                  child: Text('In 15 mins', style: _st(12, _red600, weight: 600, leading: 16)),
                 ),
-              ),
-              Text('Design Sync', style: _st(20, _g800, weight: 600, leading: 28)),
-            ],
+                // 高度锁死 28：页眉那条 `headH` 是按它算的，缩字号不能把页眉撑矮
+                SizedBox(
+                  height: 28,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text('Design Sync', style: _st(20, _g800, weight: 600, leading: 28)),
+                  ),
+                ),
+              ],
+            ),
           ),
           _hoverable(
             'calendar',
@@ -731,7 +742,14 @@ class _Case06ExpandableState extends State<Case06Expandable> with SingleTickerPr
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text('Weekly', style: _st(14, _g600, leading: 20)),
-          Text('Next: Mon, 10:00 AM', style: _st(14, _g600, leading: 20)),
+          // 参考稿这两头各占一行；字变宽时右边那头缩字号，不把它挤出去
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text('Next: Mon, 10:00 AM', style: _st(14, _g600, leading: 20)),
+            ),
+          ),
         ],
       ),
     );
@@ -837,7 +855,6 @@ const _names = ['Alice', 'Bob', 'Charlie', 'David'];
 /// Tailwind 的字面字号：`text-xs` 12/16、`text-sm` 14/20、`text-xl` 20/28
 TextStyle _st(double size, Color color, {int weight = 400, double? leading, double? em}) {
   return TextStyle(
-    fontFamily: SvFont.family,
     fontFamilyFallback: SvFont.fallback,
     fontSize: size,
     fontWeight: FontWeight.values[weight ~/ 100 - 1],

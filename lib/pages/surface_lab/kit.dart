@@ -67,12 +67,11 @@ abstract final class SvDarkColor {
 }
 
 abstract final class SvFont {
-  /// 参考稿正文是 GeistSans，仓库里没有这份字面；沿用交互实验室那档 Inter，
-  /// 三块参考页至少彼此是同一套字，量像素时也不会多出字形差
-  static const family = 'Inter';
-
-  /// Inter 里没有中文字形：真机靠系统兜底，离屏出图直接是豆腐块。
-  /// 显式挂一档中文，两边看到的是同一套字。
+  /// 参考稿正文是 GeistSans，仓库里没有这份字面；主字族留空 = 交给引擎取平台默认，
+  /// 三块参考页与应用正文用同一套系统字，量像素时也不会多出字形差。
+  /// 代价：系统字比 GeistSans 宽一截，固定尺寸的岛与卡里要按字形自适应（见各 case）。
+  ///
+  /// 中文显式挂一档：离屏出图环境没有系统中文字体，不挂会整页变豆腐块。
   static const fallback = <String>['PingFang SC'];
 
   static const tabular = <FontFeature>[FontFeature.tabularFigures()];
@@ -134,7 +133,6 @@ abstract final class SvShadow {
 /// 参考稿的文字档位（16px 根字号，组件里各档另给）
 abstract final class SvText {
   static const body = TextStyle(
-    fontFamily: SvFont.family,
     fontFamilyFallback: SvFont.fallback,
     fontSize: 14,
     fontWeight: FontWeight.w400,
@@ -143,7 +141,6 @@ abstract final class SvText {
   );
 
   static const title = TextStyle(
-    fontFamily: SvFont.family,
     fontFamilyFallback: SvFont.fallback,
     fontSize: 14,
     fontWeight: FontWeight.w500,
@@ -152,7 +149,6 @@ abstract final class SvText {
   );
 
   static const subtitle = TextStyle(
-    fontFamily: SvFont.family,
     fontFamilyFallback: SvFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -161,7 +157,6 @@ abstract final class SvText {
   );
 
   static const muted = TextStyle(
-    fontFamily: SvFont.family,
     fontFamilyFallback: SvFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,

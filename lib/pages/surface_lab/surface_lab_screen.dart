@@ -93,7 +93,6 @@ class _SurfaceLabScreenState extends State<SurfaceLabScreen> {
           const Text(
             '表面实验室',
             style: TextStyle(
-              fontFamily: SvFont.family,
               // 页头是中文，少了这行回退，离屏出图就是一排豆腐块
               fontFamilyFallback: SvFont.fallback,
               fontSize: 20,

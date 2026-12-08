@@ -64,7 +64,6 @@ class _Case16InputClearWithDissolveState extends State<Case16InputClearWithDisso
   static const _placeholder = 'Search';
 
   static const _textStyle = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w500,

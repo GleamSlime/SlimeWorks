@@ -319,7 +319,7 @@ v1 是"中性底 + 反相墨"，它的三条禁令正好是 v2 的三条主张�
 | 强调色 | 柔彩蓝 `#2F65DE` + 紫 `violet` | 单一琥珀 `#B4791F`，`violet` 改名 `accentDeep`，`cool` 删除（§2.1 / §2.9.2） |
 | 圆角 | 10 / 16 / 20 + 数值档 | 24 / 26 / 28 + pill，数值档全部并入（§3） |
 | 投影 | key + ambient 双层 | **只有一层**弥散阴影，`shadowAmbient` 已删除（§2.4） |
-| 西文字族 | 内置 `Inter` 四档 | 系统字体；`Inter` 只留给三棵实验室豁免树（§4） |
+| 西文字族 | 内置 `Inter` 四档 | 系统字体；`Inter` 资产已删除，实验室三页一并改系统字体（§4） |
 | 大数字 | `metric` 28 / w700 | `metric` 36 / w500（medium），单位另起一档（§4） |
 
 ---
@@ -803,9 +803,12 @@ double sp = m.kSpace16;
 Android 字库全落空时由它兜底，否则整页中文变豆腐块）。定义在 `AppTheme._fontFamilyFallback`，
 **主字族留空** = 交给引擎取平台默认。
 
-`Inter` 四档资产仍在仓库里，但**只服务三棵实验室豁免树**（`motion_lab` / `interaction_lab` /
-`surface_lab`，§12.3）：那三页是按参考稿还原的像素稿，几何与断言都量在 Inter 字形上，
-换字族整套参考稿就走样。应用主题不引用它；实验室页下线后才能删这份资产。
+`Inter` 四档资产**已从仓库删除**：三棵实验室豁免树（`motion_lab` / `interaction_lab` /
+`surface_lab`）一并改吃系统字体，它们的 `SvFont` / `IlFont` / `LabFont` 现在只留
+`fallback = ['PingFang SC']` 与 `tabular`。参考稿量死的容器几何（岛的宽高、胶囊、卡片）
+一律不动，放不下时让文字自适应：单行内容用 `FittedBox(fit: BoxFit.scaleDown)` 缩字号，
+可折行的内容按容器宽排完再整体等比缩，位置由内容撑出来的读数（正文行数、标签宽）
+跟着字形走。
 
 **字重政策**：`w400` 正文 · `w500` 行标题/按钮/标签/大数字 · `w600` 小节与卡片标题 ·
 `w700` 只给徽标胶囊里的字。仍然不放开 w800/w900。
@@ -1537,7 +1540,7 @@ tree-shake 掉，mac/windows/ios 三端同理。代价是多一个构建期步�
     新数据只动末尾段；一次性动画播完静止，不循环不倒放（§5.1 第一原则）。
 23. **字重上限 w700**，且只有徽标与展示数字能用那一档（§4）。**禁止新增 `FontWeight.w800`**：
     应用侧是 §4 的字重政策（medium 为主，w800 会把层级压平）；实验室页另有硬限制——
-    打包的 `Inter` 只到 Bold，`w800` 拿不到实体字面、静默降 Bold。
+    它们照参考稿写的 `font-black`(900) 在系统字下也拿不到实体字面、静默降 Bold。
     口径：`grep -rn "FontWeight.w800" lib/ --include='*.dart'` 应当归零。
 24. **带文字的浮层/弹层必须能逃出宿主高度**（§3.1 第三次发作）：定位委托返回
     `BoxConstraints(maxWidth: …)`，不要 `loosen()`、不要 `copyWith(maxHeight: null)`；
@@ -1588,7 +1591,7 @@ flutter test --update-goldens -t golden test/power_stats_render_test.dart       
    真机靠窗口变化回调刷新。测试里先泵一个 const `ScreenUtilInit` 再调它，
    否则拿上一台"窗口"的数排版，报出来的是铺垫造成的**假溢出**。
 3. **字体要手动加载**：统一走 `helpers/page_golden.dart` 的 `loadAppFonts()`。
-   它加载 MaterialIcons、`Inter` 四档（只给实验室豁免树），并把 `PingFang SC` 钉到内置中文上——
+   它加载 MaterialIcons 并把 `PingFang SC` 钉到内置中文上——
    出图环境没有系统中文字体，不钉这一份中文整页变豆腐块（真机由系统字提供，不需要）。
    代价：**golden 里的中文和真机不是同一款字**，验收只看版式不看字形。
 4. **悬停要真实指针**：`createGesture(kind: PointerDeviceKind.mouse)` **必须 await**，
@@ -2139,8 +2142,8 @@ flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart --pl
   图省事把两拨都塞进 12px 的同一条带，角标就整个骑在按钮上（第一版 golden 就是这么烂的）。
   这条同时定了舞台高度：最高的岛 210 + 底部让 28 + 按钮底沿 100，`stageH` 不给到 344 就要撞。
 - **`FontWeight` 没有 `.w(int)`**（5 号）：只有 `FontWeight.values[weight ~/ 100 - 1]` 这条路。
-  更要紧的是打包进来的 Inter 只带 400/500/600/700，`font-black`(900) 在真机和 golden 上都落到
-  700 —— 别拿字重当像素对齐的依据，量文字外接框要按 700 的推进宽度留余量。
+  更要紧的是 `font-black`(900) 在真机和 golden 上都落到 700 —— 别拿字重当像素对齐的依据，
+  量文字外接框要按 700 的推进宽度留余量。
 - **假时钟得自己记增量**（5 号）：`to(t, T)` 若写成 `run(t, T - 360)`，第二次调用起就是在
   "从挂载算起"倒着推 —— `run` 的 `while (left > 0)` 把负数吞成空转，于是"推到 2200"其实停在
   原地，读回来的是上一档。用一个 `nowMs` 累加器加 `expect(T >= nowMs)` 的单调断言，开场队列
@@ -2332,7 +2335,7 @@ flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart --pl
 | **v2 地基已全部接线（2026-10-14 收口）** | ✅ ① `AppAtmosphere` 已建成独立 ThemeExtension（`core/theme/app_atmosphere.dart`：柔彩底 5 层 + 卡影 + 涨跌/冷暖档 + `glassHighlight`），`power_stats_theme.dart` 只剩转发 getter；✅ ② 柔彩档值已替换；✅ ③ 圆角五档已升（Control/Field 8→10、Card 10→16、Panel/Overlay 14→20）；✅ ④ `AppMotion` 已补 `roll` 720ms 与 `scaleBlock` 0.90；✅ ⑤ 17 处 `FontWeight.w800` 已收编到 `w700`；✅ ⑥ `s.accentOn` 取点的**实心底**已换 `s.accentSolid`——19 处取点 / 22 行（口径 `grep -rn "accentSolid" lib --include='*.dart' \| grep -v "core/theme/"`），另有 `s.accent` 的发光/描边类用法刻意留在亮档不动。剩下 33 行 `s.accentOn` 不用改：它们的前景压的底要么是已经转过的 `accentSolid`，要么是主题按钮（6 行 `foregroundColor:` 直接吃主题） | ②③④⑤ 的 golden 重拍量见 §14 C4；⑥ 逐处判据见 §14 C3 |
 | **氛围层已收口到外壳** | `desktop_layout.dart` 的 `_ContentSurface` 是全站唯一铺底点（`AtmosphereBackdrop`，桌面 `layered: true` / 移动 `false`），`scaffoldBackgroundColor` 已改透明、样板页自己的 5 层渐变已撤。`backgroundLayers` 归零，`lib/pages` 里剩下的 10 处 `RadialGradient(` 全是**局部效果**（实验室 case、黑胶盘面、终端辉光、空态图标光环、电量刻度带），不是页面底 | `grep -rn "backgroundLayers" lib --include='*.dart'` 应为空；`grep -rn "AtmosphereBackdrop" lib --include='*.dart'` 应只命中外壳与注释 |
 | **玻璃预算未实测** | 同屏 `BackdropFilter` ≤ 8 是按样板页（5 张卡）推的，没在 Windows / 低端机 / 大列表页验过帧时间 | W1 起每波首次出图时顺手记一次帧时间 |
-| **Inter 缺 800 档** | 应用已改系统字体，这条限制**只对实验室豁免树成立**：它们的 `Inter` 资产只有 Regular/Medium/SemiBold/Bold，`w800` 拿不到实体字面、静默降 Bold。应用侧禁 `w800` 是 §4 的字重政策，不再是资产缺失 | §4；仍禁止新增 `w800` |
+| ~~Inter 缺 800 档~~ **资产已删** | `Inter` 四档已从仓库删除（实验室三页一并改系统字体），这条限制不再是资产缺失：`w800` 在系统字下同样拿不到实体字面、静默降 Bold。禁 `w800` 现在纯是 §4 的字重政策 | §4；仍禁止新增 `w800` |
 | **暗色实心胶囊对比度不达标**（实测算出来的，不是猜的） | 白字压 `#7C9BFF` 只有 **2.63:1**（WCAG 需 4.5:1）；压 `#2F65DE` 是 5.2:1。所以暗色档"实心底 + 白字"必须换深一档蓝 | 令牌已落地：`AppSemantic.accentSolid`（暗 `#3B63D8`，5.3:1），主题里 Elevated/Filled 两档实心按钮已改吃它（`app_theme.dart` 的 `_elevatedButton`/`_filledButton`）。业务侧 19 处取点已转完（2026-10-14，口径见上一节"v2 地基已全部接线"⑥）。🔧 待走查：`sentry_log_filter_bar` 的辉光 `boxShadow` 仍吃亮档 `s.accent`——它是外发光不是承墨面，判定为"故意留亮"，需要人眼确认一次 |
 | **顶缘高光只在 `AppCard` 上** | `AppCard.edgeHighlight`（§7.2 玻璃卡第 3 件）是 `Stack` 里的 `Positioned`，只有走 `AppCard` 的卡片带它；直接用 `AppCard.glassDecoration` 铺在自有容器上的 56 处没有顶缘高光，材质比样板薄一档。试过用更亮的上边 `BorderSide` 代替，圆角处会出现接缝断点，弃 | 口径 `grep -rn "edgeHighlight" lib --include='*.dart'` = 3 行（定义 + 调用 + 注释）。收口方案待定：给 `glassDecoration` 配一个 `glassStack(context, child:)` 便捷件，或把这 56 处逐点包进 `Stack` |
 | **sentry 事件卡悬停不再"抬一档"** | 玻璃化时把手写的 `BoxShadow` 列表换成了 `a.cardShadow`，代价是**悬停态的投影变化**没了：原代码是 `s.elevation(_hovered ? card : raised)` + 一枚 `levelRole.color.withAlpha(15)`、blur 16~20 的外发光。按级别的**描边**用 `borderColor:` 保住了（`sentry_log_list.dart` 的 `_hovered ? widget.levelRole.containerBorder : null`），丢的只有抬升与那枚 6% 发光——`glassDecoration` 的 `lifted` 是静态参数，不跟 `hovered` 走，要动必须给调用点传 `lifted: _hovered` | 口径：`git diff -- lib/pages/sentry_log | grep "^-.*boxShadow"` → 3 处。修法待定：给 `glassDecoration` 加一个 `hovered` 入参（内部选 `cardShadow(lifted:)` 档），比逐点回退手写阴影便宜 |

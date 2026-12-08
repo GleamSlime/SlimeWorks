@@ -58,7 +58,6 @@ class _Case17SkeletonLoaderAndRevealState extends State<Case17SkeletonLoaderAndR
   static const _email = 'jane.cooper@example.com';
 
   static const _nameStyle = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w500,
@@ -67,7 +66,6 @@ class _Case17SkeletonLoaderAndRevealState extends State<Case17SkeletonLoaderAndR
   );
 
   static const _emailStyle = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 12,
     fontWeight: FontWeight.w400,
@@ -289,7 +287,6 @@ class _Avatar extends StatelessWidget {
       child: const Text(
         'JC',
         style: TextStyle(
-          fontFamily: LabFont.family,
           fontFamilyFallback: LabFont.fallback,
           fontSize: 11,
           fontWeight: FontWeight.w500,

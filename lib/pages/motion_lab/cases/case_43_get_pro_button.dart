@@ -22,7 +22,6 @@ const _pillPadX = 18.0; // padding: 0 18px
 const _pillRadius = 50.0;
 
 const _labelStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w500,

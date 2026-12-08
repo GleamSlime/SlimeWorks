@@ -295,7 +295,6 @@ class _Case04MetalButtonState extends State<Case04MetalButton> with SingleTicker
             _reduced ? '已开减弱动效 —— 金属环一直保持静止。' : '提示：暂停会把光环冻在最后一帧，按钮照样能点。',
             key: Case04MetalButton.hintKey,
             style: TextStyle(
-              fontFamily: SvFont.family,
               fontFamilyFallback: SvFont.fallback,
               fontSize: 12,
               height: 16 / 12,
@@ -401,7 +400,6 @@ class _SvChipState extends State<SvChip> {
                 child: Text(
                   widget.label,
                   style: TextStyle(
-                    fontFamily: SvFont.family,
                     fontFamilyFallback: SvFont.fallback,
                     fontSize: 12.8,
                     fontWeight: FontWeight.w500,
@@ -652,7 +650,6 @@ class _SvMetalState extends State<SvMetal> with TickerProviderStateMixin {
                       child: Center(
                         child: DefaultTextStyle(
                           style: TextStyle(
-                            fontFamily: SvFont.family,
                             fontFamilyFallback: SvFont.fallback,
                             fontSize: 14,
                             fontWeight: FontWeight.w500,

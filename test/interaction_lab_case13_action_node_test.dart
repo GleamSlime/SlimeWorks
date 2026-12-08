@@ -225,15 +225,14 @@ void main() {
       await mountIlCase(tester, const Case13ActionNode(), window: _win);
       final card = tester.getRect(find.byKey(_card));
       expect(card.width, closeTo(272, 0.01));
-      // 参考稿实测：18 + 30 + 13 + 60.75 + 16 + 24 + 18 = 179.75
-      // 这里正文三行只能拿到 60.0（Flutter 把 20.25 的行盒摊成整像素），
-      // 于是整张卡 179.0 —— 差的 0.75px 是引擎的，不是排版的
+      // 卡高是内容撑出来的：18 + 30 + 13 + 正文 + 16 + 24 + 18
+      // 正文在测试字体下折成五行（真机系统字是三行），每行 20.25 被引擎摊成整像素 20
       expect(
         tester.getRect(find.byKey(const ValueKey<String>('say'))).height,
-        closeTo(60.0, 0.01),
-        reason: '三行 × 20.25 被引擎落成三行 × 20',
+        closeTo(100.0, 0.01),
+        reason: '五行 × 20.25 被引擎落成五行 × 20',
       );
-      expect(card.height, closeTo(179.0, 0.01));
+      expect(card.height, closeTo(219.0, 0.01));
       expect(_radius(tester, _card), closeTo(20, 0.01));
       final mark = tester.getRect(find.byKey(_mark));
       expect(mark.width, closeTo(30, 0.01));

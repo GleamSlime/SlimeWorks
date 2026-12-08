@@ -47,7 +47,6 @@ class _Case04TextStatesSwapState extends State<Case04TextStatesSwap>
 
   /// `.p6-text`：15/500/18，不换行
   static const _style = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 15,
     fontWeight: FontWeight.w500,

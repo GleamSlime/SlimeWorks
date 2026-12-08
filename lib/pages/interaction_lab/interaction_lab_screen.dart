@@ -94,7 +94,6 @@ class _InteractionLabScreenState extends State<InteractionLabScreen> {
           const Text(
             '交互实验室',
             style: TextStyle(
-              fontFamily: IlFont.family,
               // 页头是中文，少了这行回退，离屏出图就是一排豆腐块
               fontFamilyFallback: IlFont.fallback,
               fontSize: 20,

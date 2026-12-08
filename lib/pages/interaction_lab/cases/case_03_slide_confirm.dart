@@ -418,7 +418,6 @@ const _gripR = 24.0;
 
 /// 14px / 500 / 字距 -.006em
 const _sayStyle = TextStyle(
-  fontFamily: IlFont.family,
   fontFamilyFallback: IlFont.fallback,
   fontSize: 14,
   fontWeight: FontWeight.w500,
@@ -428,7 +427,6 @@ const _sayStyle = TextStyle(
 );
 
 const _labelStyle = TextStyle(
-  fontFamily: IlFont.family,
   fontFamilyFallback: IlFont.fallback,
   fontSize: 14,
   fontWeight: FontWeight.w500,
