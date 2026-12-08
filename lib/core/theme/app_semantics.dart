@@ -65,8 +65,9 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     textSecondary: AppSurfaces.lightTextSecondary,
     textTertiary: AppSurfaces.lightTextTertiary,
     textDisabled: AppSurfaces.lightTextDisabled,
-    // 全站唯一色相：琥珀。`accent` 是"亮着的东西"（线、游标、闪烁、选中字），
-    // 要压白字的**实心**底走 `accentSolid`，正文强调字走 `accentText`。
+    // 默认色相为琥珀；用户选择的预设由 AppAccentPreset 在主题构建时覆盖。
+    // `accent` 是"亮着的东西"（线、游标、闪烁、选中字），要压白字的**实心**
+    // 底走 `accentSolid`，正文强调字走 `accentText`。
     accent: AppBrand.accentLight,
     accentSolid: AppBrand.accentSolidLight,
     accentOn: Colors.white,
@@ -197,7 +198,7 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
   /// 与 [accent] 分开是**对比度**要求，不是审美：白字压 #B4791F 只有 3.69:1，
   /// `accentSolid` 压深到 #96631A 才有 5.13:1。
   /// 线/游标/闪烁/选中字用 `accent`，胶囊与选中底用 `accentSolid`；
-  /// 唯一主按钮的底是 `AppBrand.glow`（配深墨字），不走这一档。
+  /// 主按钮使用当前预设的 button/buttonOn 配色，不一定走这一档。
   final Color accentSolid;
   final Color accentOn;
   final Color accentText;

@@ -207,10 +207,11 @@ class AppSurfaces {
 
 /// 品牌与强调色（Brand Ramp）
 ///
-/// 全站**只有一个色相**：琥珀。下面五档是同一个色相按用途分的明度，不是五个颜色：
-/// [glow]（光与唯一主按钮底）、[accentLight]/[accentDark]（线、游标、选中字）、
-/// [accentTextLight]（正文强调字）、[accentSolidLight]（要压白字的实心底）。
-/// 状态色、涨跌方向色、图表身份色按 Q2 豁免另立门户，不从这里取。
+/// 默认品牌色相为琥珀。下面五档是同一色相按用途分的明度，不是五个颜色：
+/// [glow]（默认主按钮底）、[accentLight]/[accentDark]（默认线、游标、选中字）、
+/// [accentTextLight]（默认正文强调字）、[accentSolidLight]（要压白字的实心底）。
+/// 用户可在 AppAccentPreset 中切换其他强调色；状态色、涨跌方向色、图表身份色
+/// 按 Q2 豁免另立门户，不随强调色变化。
 class AppBrand {
   AppBrand._();
 

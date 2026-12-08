@@ -6,6 +6,7 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 
+import 'app_accent_preset.dart';
 import 'app_atmosphere.dart';
 import 'app_colors.dart';
 import 'app_semantics.dart';
@@ -32,8 +33,12 @@ class AppTheme {
 
   static final RxDouble fontScaleObs = 1.0.obs;
 
+  /// 当前界面强调色；MyApp 与设置页共同订阅，切换后整棵 MaterialApp 重建。
+  static final Rx<AppAccentPreset> accentPresetObs = AppAccentPreset.amber.obs;
+
   static const String _themeModeKey = 'theme_mode';
   static const String _fontScaleKey = 'font_scale';
+  static const String accentPresetKey = 'accent_preset_id';
 
   /// 界面主字体：**系统字体**（macOS/iOS 的 SF、Windows 的 Segoe UI、Android 的
   /// Roboto），项目不再打包西文字体——Native 风格要的就是系统字的那份熟悉感。
@@ -80,6 +85,9 @@ class AppTheme {
       );
       themeModeObs.value = ThemeMode.values[modeIdx];
       fontScaleObs.value = (prefs.getDouble(_fontScaleKey) ?? 1.0).clamp(0.5, 2.0);
+      accentPresetObs.value = AppAccentPreset.byId(
+        prefs.getString(accentPresetKey),
+      );
     } catch (_) {}
   }
 
@@ -93,8 +101,7 @@ class AppTheme {
 
   /// 把用户字号缩放套回基础主题。
   ///
-  /// 强调色不再有"用户自选"这一层：全站只有一个琥珀色相，取色一律走
-  /// [AppSemantic] / [AppAtmosphere]，基础主题已经把它们装配好，这里不重复定义。
+  /// 强调色预设已在基础主题构建时写入语义层，这里只负责用户字号缩放。
   static ThemeData _applyCustomization(ThemeData base, double scale) {
     return base.copyWith(
       textTheme: _scaleTextTheme(base.textTheme, scale),
@@ -262,10 +269,17 @@ class AppTheme {
   );
 
   /// 唯一的主题构建入口：明暗只在 [AppSemantic] 里不同，结构完全一致。
-  static ThemeData _buildBase(AppSemantic s) {
+  static ThemeData _buildBase(AppSemantic baseSemantic) {
     final m = metrics;
+    final preset = accentPresetObs.value;
+    final s = preset.resolveSemantic(baseSemantic);
+    final atmosphere = preset.resolveAtmosphere(
+      AppAtmosphere.forBrightness(s.isDark),
+    );
     final accent = s.accent;
     final onAccent = s.accentOn;
+    final solidButton = preset.buttonFor(s.isDark);
+    final onSolidButton = preset.buttonOnFor(s.isDark);
 
     final base = ThemeData(
       useMaterial3: true,
@@ -298,9 +312,11 @@ class AppTheme {
         seedColor: accent,
         brightness: s.isDark ? Brightness.dark : Brightness.light,
         primary: accent,
-        onPrimary: onAccent,
+        // 琥珀的 ColorScheme 保留既有白字；新预设暗色 primary 是亮蓝/绿/紫，
+        // 必须使用主按钮的深色前景，否则 Switch/滑块勾选项会出现低对比白字。
+        onPrimary: preset == AppAccentPreset.amber ? onAccent : onSolidButton,
         secondary: accent,
-        onSecondary: onAccent,
+        onSecondary: preset == AppAccentPreset.amber ? onAccent : onSolidButton,
         surface: s.surface,
         onSurface: s.textPrimary,
         surfaceContainerLowest: s.surfaceSunken,
@@ -319,7 +335,7 @@ class AppTheme {
 
       // 角色层（AppSemantic）+ 材质层（AppAtmosphere）两个入口：前者答"报告了什么"，
       // 后者答"是什么做的"。材质层的渐变插不了值，所以不能并进角色层，见其文档。
-      extensions: [s, AppAtmosphere.forBrightness(s.isDark)],
+      extensions: [s, atmosphere],
 
       // ── 应用栏：底色交给页面自己控制，避免与磨砂层叠加出双层背景 ──
       appBarTheme: AppBarTheme(
@@ -362,10 +378,10 @@ class AppTheme {
       // ── 按钮：四档（主/填充/文字/线框）共用同一圆角与内距，只差配色 ──
       // 实心两档吃 accentSolid（白字要压得住），文字/线框两档吃 accent 当字色。
       elevatedButtonTheme: ElevatedButtonThemeData(
-        style: _elevatedButton(AppBrand.glow, AppSurfaces.lightTextPrimary),
+        style: _elevatedButton(solidButton, onSolidButton),
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: _filledButton(AppBrand.glow, AppSurfaces.lightTextPrimary),
+        style: _filledButton(solidButton, onSolidButton),
       ),
       textButtonTheme: TextButtonThemeData(style: _textButton(s.accentText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
