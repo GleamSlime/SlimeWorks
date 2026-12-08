@@ -21,7 +21,7 @@
 | 业务服务 | GetIt 管理 Service / FFI / 配置 / 数据库等依赖；Flutter 不承载 Rust 侧业务与存储逻辑 |
 | Rust 能力 | flutter_rust_bridge；Tokio、Hyper、redb、SQLite、Serde 等；扫描、文件处理、设备与节点逻辑优先落在 Rust |
 | 数据与节点 | redb KV、SQLite、SharedPreferences；客户端既可走本机能力，也可切换到远程 `slime_node`，新数据功能必须同时覆盖 Node action |
-| 目标平台 | macOS、Windows、Android、iOS；桌面端与移动端共用响应式规则，动态模块和本机专属能力按平台限制 |
+| 目标平台 | macOS、Windows、iOS；桌面端与移动端共用响应式规则，动态模块和本机专属能力按平台限制 |
 | 更新与分发 | GitHub Release / Actions、应用内 GitHub Release 更新检查、macOS DMG 自动替换、Windows 安装器、蒲公英移动分发、iOS OTA 热修复 |
 | 质量门禁 | 定向测试 + 按需真实节点回归；最终以最新 `main` 的 GitHub Actions 中 `test`、`test-rust` 和受影响构建为准 |
 | 开发约定 | 见 `AGENTS.md`；中文注释与关键流程日志、显式暂存提交、推送后回读 SHA、后台脚本跟踪 Actions |
@@ -53,7 +53,7 @@
 |------|----------|----------------------|
 | macOS 桌面端 | 【是/否】 | 【窗口、菜单、权限、更新等】 |
 | Windows 桌面端 | 【是/否】 | 【安装包、路径、进程等】 |
-| Android | 【是/否】 | 【触屏、返回键、权限等】 |
+| Android | 🚫 不再支持 | 打包与 CI 入口已移除，新需求不考虑该平台 |
 | iOS | 【是/否】 | 【沙盒、相册、签名等】 |
 | 本机 FFI / 本机节点 | 【是/否】 | 【Rust API、数据目录】 |
 | 远程节点 / 无头模式 | 【是/否/不适用】 | 【对应 Node action；不能只做本机分支】 |

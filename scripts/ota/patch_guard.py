@@ -21,7 +21,6 @@ _BLOCKED_PREFIXES = (
     "rust_builder/",
     "packages/slime_rust/",
     "ios/",
-    "android/",
     "macos/",
     "windows/",
     "linux/",
