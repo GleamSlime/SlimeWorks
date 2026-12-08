@@ -12,6 +12,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
+import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
@@ -864,9 +865,8 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     final fakeOn = prefs?.fakeCover.value ?? false;
     final privacyOn = prefs?.privacyMode.value ?? false;
     final blurSigma = prefs?.privacyBlurSigma.value ?? 15.0;
-    // 网格封面按预览宽度解码，避免每张原图（可达数 MB）整幅进内存
+    // 预览宽度是解码上限，实际宽度再按卡片尺寸和 DPR 收敛。
     final previewWidth = prefs?.localPreviewWidth.value ?? 480;
-    final cacheWidth = previewWidth > 0 ? previewWidth : null;
     if (widget.isLost && widget.metadata.coverPath != null) {
       return Positioned.fill(
         child: Stack(
@@ -886,6 +886,31 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     if (fakeOn && widget.metadata.coverPath != null) {
       return Positioned.fill(child: const FakeCover());
     }
+    return Positioned.fill(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final cacheWidth = libraryCoverDecodeWidth(
+            logicalWidth: constraints.maxWidth,
+            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+            previewWidth: previewWidth,
+          );
+          return _buildCoverContent(
+            context,
+            cacheWidth,
+            privacyOn: privacyOn,
+            blurSigma: blurSigma,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCoverContent(
+    BuildContext context,
+    int? cacheWidth, {
+    required bool privacyOn,
+    required double blurSigma,
+  }) {
     try {
       final coverPath = widget.metadata.coverPath;
       Widget coverWidget;
@@ -958,42 +983,40 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       }
 
       if (privacyOn && widget.metadata.coverPath != null) {
-        return Positioned.fill(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              coverWidget,
-              ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: blurSigma,
-                    sigmaY: blurSigma,
-                  ),
-                  child: Container(color: Colors.transparent),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            coverWidget,
+            ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: blurSigma,
+                  sigmaY: blurSigma,
+                ),
+                child: Container(color: Colors.transparent),
+              ),
+            ),
+            Center(
+              child: Container(
+                padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
+                decoration: BoxDecoration(
+                  color: AppSemantic.of(context).scrim.withAlpha(120),
+                  borderRadius: AppTheme.metrics.radius999,
+                ),
+                child: DrawIcon(
+                  StrokeIcons.lockOutline,
+                  size: AppTheme.metrics.iconSize16,
+                  // 隐私锁徽标压在封面 blur 之上的深色圆底里，白字档同理不反转
+                  color: AppSemantic.of(context).onMediaSecondary,
                 ),
               ),
-              Center(
-                child: Container(
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
-                  decoration: BoxDecoration(
-                    color: AppSemantic.of(context).scrim.withAlpha(120),
-                    borderRadius: AppTheme.metrics.radius999,
-                  ),
-                  child: DrawIcon(
-                    StrokeIcons.lockOutline,
-                    size: AppTheme.metrics.iconSize16,
-                    // 隐私锁徽标压在封面 blur 之上的深色圆底里，白字档同理不反转
-                    color: AppSemantic.of(context).onMediaSecondary,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         );
       }
-      return Positioned.fill(child: coverWidget);
+      return coverWidget;
     } catch (_) {}
-    return Positioned.fill(child: _buildDefaultCover());
+    return _buildDefaultCover();
   }
 
   Widget _buildDefaultCover() {
