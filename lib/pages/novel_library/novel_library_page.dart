@@ -5,6 +5,7 @@ import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
@@ -150,7 +151,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final controller = _controller;
-    final isNarrow = MediaQuery.of(context).size.width < 600;
+    final isNarrow = isPhoneWidth(MediaQuery.of(context).size.width);
 
     return ScreenChrome(
       data: ScreenChromeData(

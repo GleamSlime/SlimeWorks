@@ -1,6 +1,7 @@
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -28,7 +29,7 @@ class ReaderToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isNarrow = MediaQuery.of(context).size.width <= 600;
+    final isNarrow = isPhoneWidth(MediaQuery.of(context).size.width);
 
     return Container(
       padding: EdgeInsets.symmetric(

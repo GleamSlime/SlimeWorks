@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -18,11 +19,11 @@ bool ledgerNarrow(BuildContext context) =>
 
 /// 这一档窗口要不要走底部导航。
 ///
-/// 阈值必须是 600 而不是 [ledgerNarrow] 的 720：`ScreenChrome` 只在
+/// 阈值必须是 [kPhoneMaxWidth] 而不是 [ledgerNarrow] 的 720：`ScreenChrome` 只在
 /// "本地 Scaffold + AppBar"形态下才画 bottomBar，而它切到那个形态的条件就是
-/// 宽度 ≤600。用 720 会让 600~720 这段桌面窗口两头都不挂导航——页面变成孤岛。
+/// 手机档宽度。用 720 会让 600~720 这段桌面窗口两头都不挂导航——页面变成孤岛。
 bool ledgerBottomNavMode(BuildContext context) =>
-    PlatformUtil.isMobile || MediaQuery.of(context).size.width <= 600;
+    PlatformUtil.isMobile || isPhoneWidth(MediaQuery.of(context).size.width);
 
 /// 把库里存的 `#RRGGBB` 解析成颜色。
 ///

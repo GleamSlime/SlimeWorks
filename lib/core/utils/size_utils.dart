@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 
 class PlatformUtil {
   static bool get isDesktop => Platform.isMacOS || Platform.isWindows;
@@ -16,7 +17,7 @@ double _adaptiveScaleFactor() {
     return 1.0;
   }
 
-  if (PlatformUtil.isMobile || screenWidth < 600) {
+  if (PlatformUtil.isMobile || isPhoneWidth(screenWidth)) {
     if (screenWidth >= 430) {
       return 0.94;
     }
@@ -66,8 +67,3 @@ double scaleSWithUserFont(double fontSize) {
   final double userScale = AppTheme.fontScaleObs.value;
   return ScreenUtil().setSp(fontSize * _adaptiveFontScaleFactor() * userScale);
 }
-
-bool get isPhone => ScreenUtil().screenWidth < 600;
-bool get isPad => !isPhone && ScreenUtil().screenHeight < 900 || ScreenUtil().screenWidth < 900;
-
-bool get isFold => ScreenUtil().screenHeight / ScreenUtil().screenWidth < 1.2;
