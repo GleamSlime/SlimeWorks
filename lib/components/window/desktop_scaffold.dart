@@ -93,6 +93,8 @@ class DesktopScaffold extends StatefulWidget {
       // refresh 作废旧矩形逼心跳立即重抓，跟帧循环会一直跟到宽高比/最小尺寸
       // 约束的收敛结束。
       await LiveFrost.refresh();
+      // 窗口归位后再实查一次最大化状态：自绘灯的图标不能停在默认值上
+      ScreenTopBar.isMaximized.value = await windowManager.isMaximized();
       // 延迟到下一帧再计算度量，避免在度量就绪前访问它
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => AppTheme.resetMetrics(),
@@ -155,6 +157,16 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
   void onWindowRestore() {
     LiveFrost.setPaused(false);
     getIt<SystemMetricsService>().setBackground(false);
+  }
+
+  @override
+  void onWindowMaximize() {
+    ScreenTopBar.isMaximized.value = true;
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    ScreenTopBar.isMaximized.value = false;
   }
 
   @override
@@ -407,7 +419,7 @@ class DesktopTopBar extends StatelessWidget {
                   ),
                 ),
               ),
-            if (Platform.isWindows) const WindowsWindowButtons(),
+            if (WindowsWindowButtons.shouldShow) const WindowsWindowButtons(),
           ],
         ),
       );
