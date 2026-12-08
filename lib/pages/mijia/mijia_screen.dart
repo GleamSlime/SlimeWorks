@@ -701,7 +701,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               '间隔越短曲线越细，也更费云侧配额；一般 5 分钟够用。',
               style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
             ),
-            if (_viewModel.isLocal) ...[
+            ...[
               SizedBox(height: m.kSpace8),
               Row(
                 children: [

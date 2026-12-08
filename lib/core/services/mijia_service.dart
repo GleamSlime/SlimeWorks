@@ -358,7 +358,15 @@ class MijiaService extends GetxService {
   Future<void> setIntervalSecs(int value) async {
     intervalSecs.value = value;
     await _savePrefs();
-    await updateConfig();
+    if (isLocal) {
+      await updateConfig();
+    } else {
+      // 只提交间隔补丁，账号、开关和数据库路径由节点保留/补全。
+      await _remoteCall('mijia_update_config', {
+        'config_json': jsonEncode({'interval_secs': value}),
+      });
+    }
+    if (isPolling.value) await startPolling();
   }
 
   Future<void> setSelectedNodeId(String nodeId) async {
@@ -495,6 +503,10 @@ class MijiaService extends GetxService {
       lastResult.value = status['last_result'] as String? ?? '';
       deviceCount.value = (status['device_count'] as num?)?.toInt() ?? deviceCount.value;
       supportedCount.value = (status['supported_count'] as num?)?.toInt() ?? supportedCount.value;
+      final remoteInterval = (status['interval_secs'] as num?)?.toInt();
+      if (!isLocal && remoteInterval != null && remoteInterval > 0) {
+        intervalSecs.value = remoteInterval;
+      }
       // 扫码登录拿不到账号名：用状态里的 userId 回填，也避免后续 updateConfig 把空名推回去
       final name = status['username'] as String? ?? '';
       if (name.isNotEmpty && username.value.isEmpty) {

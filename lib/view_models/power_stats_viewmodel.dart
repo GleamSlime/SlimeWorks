@@ -239,6 +239,7 @@ class PowerStatsViewModel extends GetxController {
   /// 刷新全部数据
   Future<void> refreshAll() async {
     await _service.ensureInitialized();
+    await _service.refreshRemoteConfig();
     await Future.wait([refreshStatus(), refreshSummary(), refreshLogs(), refreshAggregated()]);
   }
 

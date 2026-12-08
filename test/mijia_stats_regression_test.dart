@@ -341,6 +341,13 @@ void main() {
           AppTheme.resetMetrics();
           return MaterialApp(
             theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              // 与 MobileLayout 写入的悬浮底栏预留一致；内部网格不得重复消费。
+              data: MediaQuery.of(context).copyWith(
+                padding: const EdgeInsets.only(bottom: 110),
+              ),
+              child: child!,
+            ),
             home: const MijiaStatsScreen(initialDid: 'plug-1'),
           );
         },
@@ -356,6 +363,17 @@ void main() {
     final left = tester.getCenter(find.byIcon(Icons.chevron_left).first);
     final right = tester.getCenter(find.byIcon(Icons.chevron_right).first);
     expect(right.dy, closeTo(left.dy, 1));
+    final lastSummaryCard = find.ancestor(
+      of: find.text('今日开启'),
+      matching: find.byType(PsGlassCard),
+    );
+    final summaryBottom = tester.getRect(lastSummaryCard.first).bottom;
+    final energyCard = find.ancestor(
+      of: find.text('区间总用电'),
+      matching: find.byType(PsGlassCard),
+    );
+    final energyRect = tester.getRect(energyCard.first);
+    expect(energyRect.top - summaryBottom, lessThan(30));
     expect(tester.takeException(), isNull);
   });
 

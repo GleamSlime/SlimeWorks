@@ -340,6 +340,33 @@ void main() {
       expect(server.requestCount(action: 'power_stats_start_polling'), 1);
     });
 
+    test('refreshRemoteConfig 远程：表号/间隔/开关以节点为准', () async {
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
+        'meter_id': 'node-meter-9',
+        'interval_secs': 120,
+        'enabled': true,
+      });
+
+      await svc.refreshRemoteConfig();
+
+      expect(svc.meterId.value, 'node-meter-9');
+      expect(svc.intervalSecs.value, 120);
+      expect(svc.enabled.value, isTrue);
+      expect(server.lastRequest.action, 'power_stats_get_config');
+    });
+
+    test('setIntervalSecs 远程：只提交间隔补丁', () async {
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+
+      await svc.setIntervalSecs(180);
+
+      final config = jsonDecode(
+        requestParams(server, 'power_stats_update_config')['config_json'] as String,
+      ) as Map<String, dynamic>;
+      expect(config, {'interval_secs': 180});
+      expect(config.containsKey('meter_id'), isFalse);
+    });
+
     test('refreshStatus 远程：解析 data 各字段并写入响应式状态', () async {
       server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
         'meter_name': '总表',
