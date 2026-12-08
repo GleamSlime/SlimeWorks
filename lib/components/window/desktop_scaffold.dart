@@ -327,7 +327,7 @@ class DesktopTopBar extends StatelessWidget {
           : (chrome.titleWidget != null
                 ? null
                 : AppRoutes.breadcrumbFor(
-                    Get.find<SidebarController>().selectedRoute.value,
+                    Get.find<SidebarController>().currentLocation.value,
                     navigate: (location) => goRouter.go(location),
                     leafLabel: chrome.title,
                   ));

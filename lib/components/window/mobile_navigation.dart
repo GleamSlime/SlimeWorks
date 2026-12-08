@@ -53,6 +53,12 @@ typedef MobileNavDestination = ({
 /// 从侧栏、面包屑或详情页进入同一路由仍保留正常动画。
 const String kMobileTabNavigationExtra = 'mobile-tab-navigation';
 
+/// 从桌面/移动侧栏打开页面的一次性来源标记。
+///
+/// 设置等页面同时是底部主 tab，但从侧栏进入时属于带返回的二级导航，
+/// 不能继续把底部主 tab 留在页面上。
+const String kSidebarNavigationExtra = 'sidebar-navigation';
+
 /// 不显示全局底部导航的全屏阅读 / 播放页。
 ///
 /// 这些页面自己处理安全区与手势，全局 tab 条会抢走屏幕下缘并破坏沉浸感；
@@ -63,10 +69,25 @@ const List<String> kMobileNavHiddenPrefixes = <String>[
   '/music',
 ];
 
-bool mobileBottomNavVisibleForLocation(String location) =>
-    !kMobileNavHiddenPrefixes.any(
-      (base) => location == base || location.startsWith('$base/'),
-    );
+bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
+  if (kMobileNavHiddenPrefixes.any(
+    (base) => location == base || location.startsWith('$base/'),
+  )) {
+    return false;
+  }
+  // 侧栏进入的设置/关于属于二级页；概览是侧栏与底部共同的根，不隐藏。
+  if (extra == kSidebarNavigationExtra &&
+      !underMobileRootLocation(location, '/dashboard')) {
+    return false;
+  }
+  // 四个主分区之外的工具、记账、游戏等页面没有对应的主 tab，
+  // 不应把“概览”点亮后继续留在底部导航上。
+  return mobileTabIndexForLocation(location) != null;
+}
+
+/// 路径是否属于某个主分区。
+bool underMobileRootLocation(String location, String base) =>
+    location == base || location.startsWith('$base/');
 
 /// 允许保留页面级底栏的路由白名单。
 ///
@@ -86,10 +107,11 @@ bool mobilePageBottomBarAllowedForLocation(String location) =>
 
 /// 当前路径落在哪个主 tab。
 ///
-/// 详情页与模块子页按所属分区跟随主 tab；还没有归属的模块暂按概览，
-/// 不能因为路径不在四个入口里就让整条导航失去选中项。
-int mobileTabIndexForLocation(String location) {
-  bool under(String base) => location == base || location.startsWith('$base/');
+/// 详情页与模块子页按所属分区跟随主 tab；没有归属的工具/模块返回 null，
+/// 由可见性规则隐藏整条主导航，而不是错误地点亮概览。
+int? mobileTabIndexForLocation(String location) {
+  bool under(String base) => underMobileRootLocation(location, base);
+  if (under('/dashboard')) return 0;
   if (under('/collection/library') ||
       under('/manga') ||
       under('/novel-library') ||
@@ -102,7 +124,7 @@ int mobileTabIndexForLocation(String location) {
     return 2;
   }
   if (under('/settings') || under('/about')) return 3;
-  return 0;
+  return null;
 }
 
 /// 平台能力层：Flutter 回退导航。
@@ -127,8 +149,10 @@ class MobileBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
+    // 外壳只在有主 tab 归属时渲染本组件；保留 0 作为防御性默认值。
+    final selectedIndex = mobileTabIndexForLocation(location) ?? 0;
     final native = NativeGlass.buildTabBar(
-      currentIndex: mobileTabIndexForLocation(location),
+      currentIndex: selectedIndex,
       onTap: onTap,
       tint: s.accent,
       items: [

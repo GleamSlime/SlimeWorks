@@ -74,12 +74,15 @@ class MobileChromeScaffold extends StatelessWidget {
     final canPop =
         (router?.canPop() ?? false) ||
         (Navigator.maybeOf(context)?.canPop() ?? false);
-    // 四个主 tab 的根页面不需要返回；其他页面即使是侧栏直达的空栈，也显示
-    // 兜底返回概览，避免“看得到标题却回不去”。
+    final extra = router == null ? null : GoRouterState.of(context).extra;
     final isRootDestination = kMobileNavDestinations.any(
       (d) => location == d.location,
     );
-    final showFallbackBack = !isRootDestination;
+    // 底部导航仍在时，主 tab 根页不需要返回；导航按二级页隐藏时则必须保留
+    // 返回入口。可见性只使用 mobile_navigation.dart 这一份规则。
+    final showFallbackBack =
+        !isRootDestination ||
+        !mobileBottomNavVisibleForLocation(location, extra: extra);
     final leading = data.hasLeading
         ? data.leading
         : (canPop || showFallbackBack)
