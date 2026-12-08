@@ -10,7 +10,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class SentrySettingsTab extends StatefulWidget {
   const SentrySettingsTab({super.key});
@@ -51,36 +51,6 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
       ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
   }
 
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon, size: m.iconSize12, color: s.accent),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(title, style: AppTextStyles.sectionTitle(context)),
-      ],
-    );
-  }
-
-  Widget _buildSettingsCard({required Widget child}) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loading || _service == null || _nodeService == null) {
@@ -99,9 +69,9 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildSectionTitle('Sentry 日志收集', StrokeIcons.radar),
+              SectionBadgeTitle('Sentry 日志收集', icon: StrokeIcons.radar),
               SizedBox(height: m.kSpace12),
-              _buildSettingsCard(
+              AppCard(hoverable: false, fullWidth: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -151,9 +121,9 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                 ),
               ),
               SizedBox(height: m.kSpace16),
-              _buildSectionTitle('日志来源', StrokeIcons.swapHoriz),
+              SectionBadgeTitle('日志来源', icon: StrokeIcons.swapHoriz),
               SizedBox(height: m.kSpace12),
-              _buildSettingsCard(
+              AppCard(hoverable: false, fullWidth: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -216,9 +186,9 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                 ),
               ),
               SizedBox(height: m.kSpace16),
-              _buildSectionTitle('自动刷新', StrokeIcons.autorenew),
+              SectionBadgeTitle('自动刷新', icon: StrokeIcons.autorenew),
               SizedBox(height: m.kSpace12),
-              _buildSettingsCard(
+              AppCard(hoverable: false, fullWidth: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -278,9 +248,9 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                 ),
               ),
               SizedBox(height: m.kSpace16),
-              _buildSectionTitle('DSN 配置', StrokeIcons.infoOutline),
+              SectionBadgeTitle('DSN 配置', icon: StrokeIcons.infoOutline),
               SizedBox(height: m.kSpace12),
-              _buildSettingsCard(
+              AppCard(hoverable: false, fullWidth: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

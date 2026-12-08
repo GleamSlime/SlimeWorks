@@ -37,42 +37,6 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
     });
   }
 
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon,
-            size: m.iconSize12,
-            color: s.accent,
-          ),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsCard({required Widget child}) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
-    );
-  }
-
   Widget _buildSwitchRow({
     required String title,
     required String subtitle,
@@ -141,9 +105,9 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
       return ListView(
         padding: EdgeInsets.all(m.kSpace16),
         children: <Widget>[
-          _buildSectionTitle('功能开关', StrokeIcons.toggleOn),
+          SectionBadgeTitle('功能开关', icon: StrokeIcons.toggleOn),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               children: [
                 _buildSwitchRow(
@@ -173,9 +137,9 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('排序与数据', StrokeIcons.sort),
+          SectionBadgeTitle('排序与数据', icon: StrokeIcons.sort),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -229,9 +193,9 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('数据备份', StrokeIcons.backup),
+          SectionBadgeTitle('数据备份', icon: StrokeIcons.backup),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[

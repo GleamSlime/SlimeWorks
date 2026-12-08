@@ -8,9 +8,9 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class OllamaSettingsTab extends StatefulWidget {
   const OllamaSettingsTab({super.key});
@@ -73,39 +73,6 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
     }
   }
 
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon, size: m.iconSize12, color: s.accent),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsCard({required Widget child}) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Obx(() {
@@ -139,7 +106,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
       children: [
         Row(
           children: [
-            _buildSectionTitle('Ollama 服务器', StrokeIcons.smartToy),
+            SectionBadgeTitle('Ollama 服务器', icon: StrokeIcons.smartToy),
             Spacer(),
             IconButton(
               icon: DrawIcon(StrokeIcons.add),
@@ -273,10 +240,10 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSectionTitle('默认 AI 模型', StrokeIcons.psychology),
+        SectionBadgeTitle('默认 AI 模型', icon: StrokeIcons.psychology),
         SizedBox(height: appMetrics.spacingMedium),
         Obx(() {
-          return _buildSettingsCard(
+          return AppCard(hoverable: false, fullWidth: true,
             child: Row(
               children: [
                 Expanded(
@@ -318,9 +285,9 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSectionTitle('连接测试', StrokeIcons.wifiFind),
+        SectionBadgeTitle('连接测试', icon: StrokeIcons.wifiFind),
         SizedBox(height: appMetrics.spacingMedium),
-        _buildSettingsCard(
+        AppCard(hoverable: false, fullWidth: true,
           child: Column(
             children: [
               Text('测试所有服务器的连接状态'),
