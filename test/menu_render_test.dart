@@ -49,8 +49,8 @@ Future<void> _renderMenu(
       builder: (context, _) {
         AppTheme.resetMetrics();
         final theme = dark
-            ? AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, 1.0)
-            : AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1.0);
+            ? AppTheme.buildCustomDark(1.0)
+            : AppTheme.buildCustomLight(1.0);
         final semantic = dark ? AppSemantic.dark : AppSemantic.light;
         return MaterialApp(
           debugShowCheckedModeBanner: false,

@@ -21,8 +21,8 @@ Future<void> pumpSection(
         AppTheme.resetMetrics();
         return MaterialApp(
           theme: brightness == Brightness.dark
-              ? AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, 1)
-              : AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1),
+              ? AppTheme.buildCustomDark(1)
+              : AppTheme.buildCustomLight(1),
           home: Scaffold(
             body: SingleChildScrollView(
               child: OtaPatchSection(service: service),

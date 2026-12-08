@@ -15,7 +15,7 @@ Future<void> pumpDialog(WidgetTester tester, FakeOtaService service) async {
       builder: (context, _) {
         AppTheme.resetMetrics();
         return MaterialApp(
-          theme: AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1),
+          theme: AppTheme.buildCustomLight(1),
           home: Builder(
             builder: (context) => TextButton(
               onPressed: () => showOtaUpdateDialog(context, service),

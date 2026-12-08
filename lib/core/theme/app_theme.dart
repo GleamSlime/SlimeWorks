@@ -30,17 +30,9 @@ class AppTheme {
   // ── 响应式主题状态（ThemeSettingsTab 写入，MyApp.build 读取）──────────────
   static final Rx<ThemeMode> themeModeObs = ThemeMode.system.obs;
 
-  /// 「跟随主题」这一档强调色：设置页的默认选项。
-  ///
-  /// 它不是一个真颜色——明暗两档的近黑不同值，只能由语义层分别给，
-  /// 所以这个值只当哨兵用，见 `_applyCustomization` 里的短路。
-  static const Color kFollowThemeAccent = AppBrand.ink;
-
-  static final Rx<Color> accentColorObs = kFollowThemeAccent.obs;
   static final RxDouble fontScaleObs = 1.0.obs;
 
   static const String _themeModeKey = 'theme_mode';
-  static const String _accentColorKey = 'accent_color';
   static const String _fontScaleKey = 'font_scale';
 
   /// 界面主字体：**系统字体**（macOS/iOS 的 SF、Windows 的 Segoe UI、Android 的
@@ -87,103 +79,26 @@ class AppTheme {
         ThemeMode.values.length - 1,
       );
       themeModeObs.value = ThemeMode.values[modeIdx];
-      final accentValue = prefs.getInt(_accentColorKey);
-      if (accentValue != null) accentColorObs.value = Color(accentValue);
       fontScaleObs.value = (prefs.getDouble(_fontScaleKey) ?? 1.0).clamp(0.5, 2.0);
     } catch (_) {}
   }
 
-  /// 根据当前 accent 和 fontScale 构建亮色主题（须在度量就绪后调用）。
-  static ThemeData buildCustomLight(Color accent, double fontScale) =>
-      _applyCustomization(lightTheme, accent, fontScale);
+  /// 按当前字号缩放构建亮色主题（须在度量就绪后调用）。
+  static ThemeData buildCustomLight(double fontScale) =>
+      _applyCustomization(lightTheme, fontScale);
 
-  /// 根据当前 accent 和 fontScale 构建暗色主题（须在度量就绪后调用）。
-  static ThemeData buildCustomDark(Color accent, double fontScale) =>
-      _applyCustomization(darkTheme, accent, fontScale);
+  /// 按当前字号缩放构建暗色主题（须在度量就绪后调用）。
+  static ThemeData buildCustomDark(double fontScale) =>
+      _applyCustomization(darkTheme, fontScale);
 
-  /// 把用户自选的强调色与字号缩放套用回基础主题。
+  /// 把用户字号缩放套回基础主题。
   ///
-  /// 重点：自定义色必须同步注入 [AppSemantic]，否则所有走语义层的组件
-  /// 仍然显示默认紫，只有老代码跟随——这正是"改了主题色但很多地方不变"的成因。
-  static ThemeData _applyCustomization(ThemeData base, Color accent, double scale) {
-    final isDark = base.brightness == Brightness.dark;
-    final semantic = base.extension<AppSemantic>() ?? (isDark ? AppSemantic.dark : AppSemantic.light);
-
-    // 用户可能选到一个很浅（或很深）的颜色。规则统一为：强调色必须先在其所属
-    // 模式的表面上足够醒目，再据此决定它上面放黑字还是白字。
-    // 若反过来固定用白字，暗色模式下会被压成一个发黑的紫块——正是原来的表现问题。
-    //
-    // 「跟随主题」例外：近黑在明暗两档是两个值（浅色压黑、深色提到浅灰），
-    // 自选色只有一个值，硬把 #171717 送进 _ensureContrast 会在暗色档被提成中灰。
-    final followTheme = accent.toARGB32() == kFollowThemeAccent.toARGB32();
-    final fill = followTheme
-        ? semantic.accent
-        : _ensureContrast(accent, semantic.surface);
-    final onAccent = _contrastColor(fill);
-    final accentText = fill;
-    // `fill` 是"亮着的东西"（线、游标、选中字）；实心底另走 solid，理由见
-    // [AppSemantic.accentSolid]：暗档 accent 压白字只有 2.63:1。自定义色已经过
-    // _ensureContrast，本身就够深，两档合一。
-    final solid = followTheme ? semantic.accentSolid : fill;
-    final primaryFill = followTheme ? AppBrand.glow : fill;
-    final primaryOn = followTheme ? AppSurfaces.lightTextPrimary : onAccent;
-
-    final cs = base.colorScheme.copyWith(
-      primary: fill,
-      secondary: fill,
-      onPrimary: onAccent,
-      surface: semantic.surface,
-    );
-
-    final themed = base.copyWith(
-      colorScheme: cs,
-      primaryColor: fill,
-      extensions: [
-        ...base.extensions.values,
-        semantic.copyWith(
-          accent: fill,
-          // 实心档跟着自定义色走，否则用户换了主题色、胶囊和主按钮还是柔彩蓝。
-          accentSolid: solid,
-          accentOn: onAccent,
-          accentText: accentText,
-          accentContainer: Color.alphaBlend(fill.withValues(alpha: isDark ? 0.18 : 0.10), cs.surface),
-          accentContainerBorder: fill.withValues(alpha: isDark ? 0.34 : 0.26),
-        ),
-        // 材质层的渐变端点也吃自定义色，否则轨道/进度条/迷你趋势还是柔彩蓝——
-        // 和上面 accentSolid 那条是同一个理由："改了主题色但有些地方不变"。
-        (base.extension<AppAtmosphere>() ?? AppAtmosphere.forBrightness(isDark))
-            .copyWith(accent: fill),
-      ],
-    );
-
-    return themed.copyWith(
-      appBarTheme: themed.appBarTheme.copyWith(
-        backgroundColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-      ),
-      tabBarTheme: themed.tabBarTheme.copyWith(
-        indicator: UnderlineTabIndicator(
-          borderSide: BorderSide(color: fill, width: AppTheme.metrics.strokeEmphasis),
-        ),
-        labelColor: cs.onSurface,
-        unselectedLabelColor: cs.onSurface.withValues(alpha: 0.55),
-      ),
+  /// 强调色不再有"用户自选"这一层：全站只有一个琥珀色相，取色一律走
+  /// [AppSemantic] / [AppAtmosphere]，基础主题已经把它们装配好，这里不重复定义。
+  static ThemeData _applyCustomization(ThemeData base, double scale) {
+    return base.copyWith(
       textTheme: _scaleTextTheme(base.textTheme, scale),
       primaryTextTheme: _scaleTextTheme(base.primaryTextTheme, scale),
-      // 主按钮是全站唯一允许用 glow 的面（Native 口径），字压深墨。
-      // 自选强调色时没有 glow 这层含义，退回该色本身。
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: _elevatedButton(primaryFill, primaryOn),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: _filledButton(primaryFill, primaryOn),
-      ),
-      textButtonTheme: TextButtonThemeData(style: _textButton(accentText)),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _outlinedButton(accentText, semantic.border),
-      ),
-      sliderTheme: themed.sliderTheme.copyWith(thumbColor: fill, activeTrackColor: fill),
     );
   }
 
@@ -210,34 +125,6 @@ class AppTheme {
   static TextStyle? _scaleStyle(TextStyle? s, double scale) {
     if (s?.fontSize == null) return s;
     return s!.copyWith(fontSize: s.fontSize! * scale);
-  }
-
-  static Color _contrastColor(Color c) =>
-      c.computeLuminance() > 0.52 ? Colors.black : Colors.white;
-
-  /// 调整 [c] 的明度，直到它与 [background] 的对比度达到 [target]（默认 4.5:1）。
-  ///
-  /// 用户自选主题色时这是必需的：软紫 #A89FEE 铺在白底上对比度只有 1.9，
-  /// 直接当文字色或按钮底色就会"看着发灰、看不清"。
-  static Color _ensureContrast(Color c, Color background, {double target = 4.5}) {
-    // 背景偏亮则把 c 往黑压，偏暗则往白提。
-    final towardWhite = background.computeLuminance() < 0.5;
-    var result = c;
-    for (var i = 0; i < 12; i++) {
-      if (_contrastRatio(result, background) >= target) return result;
-      result = Color.lerp(
-        result,
-        towardWhite ? Colors.white : Colors.black,
-        0.1,
-      )!;
-    }
-    return result;
-  }
-
-  static double _contrastRatio(Color a, Color b) {
-    final la = a.computeLuminance();
-    final lb = b.computeLuminance();
-    return (la + 0.05) / (lb + 0.05) < 1 ? (lb + 0.05) / (la + 0.05) : (la + 0.05) / (lb + 0.05);
   }
 
   // ── 度量 ──
