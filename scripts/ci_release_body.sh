@@ -72,7 +72,6 @@ else
     echo
     echo '- **macOS**：自动更新（应用内）或 `.dmg` 拖进「应用程序」'
     echo '- **Windows**：`.exe` 安装包（应用内弹窗跳转下载）'
-    echo '- **Android**：`.apk`（蒲公英同步有包）'
     echo '- **iOS**：`.ipa`（Ad Hoc，测试机 UDID 需已登记进描述文件）'
   } > "$OUT"
 fi

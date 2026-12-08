@@ -16,10 +16,3 @@ releases:
           target: exe
           build_args:
             release: true
-      - name: release-android
-        package:
-          platform: android
-          target: apk
-          build_args:
-            release: true
-        publish_to: pgyer

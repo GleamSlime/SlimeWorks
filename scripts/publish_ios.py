@@ -322,16 +322,6 @@ def update_version_numbers():
         with open(pubspec_path, "w") as f:
             f.write(content.replace(f"version: {version}+{build_number}", f"version: {version}+{new_build}"))
         print(f"\033[0;32;40m pubspec.yaml → {version}+{new_build}\033[0m")
-
-        gradle_path = "android/app/build.gradle"
-        if os.path.exists(gradle_path):
-            with open(gradle_path) as f:
-                gc = f.read()
-            gm = re.search(r"versionCode\s+([0-9]+)", gc)
-            if gm:
-                with open(gradle_path, "w") as f:
-                    f.write(gc.replace(f"versionCode {gm.group(1)}", f"versionCode {new_build}"))
-                print(f"\033[0;32;40m build.gradle → versionCode {new_build}\033[0m")
     except FileNotFoundError as e:
         print(f"\033[0;31;40m 错误：找不到 {e.filename}\033[0m")
         sys.exit(1)

@@ -13,7 +13,6 @@ analyzer:
   exclude:
     - rust_builder/cargokit/**
     - build/**
-    - android/**
     - ios/**
     - web/**
     - windows/**
