@@ -385,7 +385,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
             color: AppSemantic.of(context).textPrimary,
           ),
           padding: kMediaCardMenuItemPadding,
-          childrenGap: 14,
+          childrenGap: kMediaCardMenuItemChildrenGap,
           children: _subtitleLanguageItems(),
         ),
       if (widget.onTranslateSubtitle != null)
@@ -505,6 +505,12 @@ class _MediaItemTileState extends State<MediaItemTile> {
         hasMenuActions ? _menuItems(context) : const <SmartContextMenuItem>[];
     final tile = MediaCardContextMenu(
       items: menuItems,
+      quickActionIds: const {
+        'open_folder',
+        'save',
+        'translate_subtitle',
+        'edit_tags',
+      },
       onPreviewTap: widget.onTap,
       // 点击识别位于菜单手势内层，避免移动端普通点击被菜单抢走。
       child: GestureDetector(

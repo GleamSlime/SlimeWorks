@@ -315,6 +315,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
 
     return MediaCardContextMenu(
       items: _menuItems(context),
+      quickActionIds: const {'rename', 'move', 'favorite', 'select'},
       onPreviewTap: widget.onTap,
       // 点击/横滑识别必须位于菜单手势检测器内层，避免移动端普通点击被吞。
       child: GestureDetector(

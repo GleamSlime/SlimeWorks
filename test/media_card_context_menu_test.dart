@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
 
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
@@ -29,7 +30,7 @@ void main() {
     }
   });
 
-  testWidgets('菜单采用接近 iOS 示例的宽松排版与轻量分组', (tester) async {
+  testWidgets('菜单采用 iOS 视觉规格并保留 destructive 分组语义', (tester) async {
     late BuildContext context;
     await _mount(
       tester,
@@ -43,22 +44,21 @@ void main() {
     const action = MediaCardMenuAction(
       id: 'rename',
       label: '重命名集合',
+      icon: StrokeIcons.driveFileRenameOutline,
       onTap: _noop,
     );
     final item =
         buildMediaCardMenuAction(context, action) as SmartContextMenuSimpleItem;
     final style = buildMediaCardMenuStyle(context);
 
-    expect(kMediaCardMenuWidth, 272);
+    expect(kMediaCardMenuWidth, SmartContextMenuDefaults.menuWidth);
     expect(item.titleStyle?.fontSize, 17);
-    expect(
-        item.padding, const EdgeInsets.symmetric(horizontal: 16, vertical: 12));
+    expect(item.padding, SmartContextMenuDefaults.itemPadding);
     expect(style.titleStyle.fontSize, 17);
-    expect(style.itemPadding,
-        const EdgeInsets.symmetric(horizontal: 16, vertical: 12));
-    expect(style.dividersBetweenItems, isFalse);
+    expect(style.itemPadding, SmartContextMenuDefaults.itemPadding);
+    expect(style.itemChildrenGap, SmartContextMenuDefaults.itemChildrenGap);
+    expect(style.borderRadius, SmartContextMenuDefaults.borderRadius);
     expect(style.separatorThickness, 8);
-    expect(style.separatorColor, Colors.transparent);
 
     final destructive = buildMediaCardMenuAction(
       context,
@@ -69,9 +69,10 @@ void main() {
         onTap: _noop,
       ),
     ) as SmartContextMenuSimpleItem;
-    expect(destructive.isDestructive, isFalse);
+    expect(destructive.isDestructive, isTrue);
     expect(destructive.tintColor, isNull);
     expect(destructive.titleStyle?.color, AppSemantic.of(context).danger.color);
+    expect(item.leading, isA<Icon>());
   });
 
   testWidgets('文件夹卡：右键使用悬浮预览菜单并执行重命名', (tester) async {
@@ -96,9 +97,10 @@ void main() {
 
     expect(find.byType(SmartContextMenu), findsOneWidget);
     await _openWithSecondaryClick(tester, find.byType(MediaFolderCard));
-    expect(find.text('重命名文件夹'), findsOneWidget);
+    expect(_quickAction('rename'), findsOneWidget);
+    expect(find.text('重命名文件夹'), findsNothing);
 
-    await _tapMenuItem(tester, '重命名文件夹');
+    await _tapQuickAction(tester, 'rename');
     expect(renamed, 1);
   });
 
@@ -134,10 +136,11 @@ void main() {
 
     expect(find.byType(SmartContextMenu), findsOneWidget);
     await _openWithSecondaryClick(tester, find.byType(MediaCollectionCard));
-    expect(find.text('收藏'), findsOneWidget);
+    expect(_quickAction('favorite'), findsOneWidget);
+    expect(find.text('收藏'), findsNothing);
     expect(find.text('删除集合'), findsOneWidget);
 
-    await _tapMenuItem(tester, '收藏');
+    await _tapQuickAction(tester, 'favorite');
     expect(favoriteToggles, 1);
     expect(deletions, 0);
   });
@@ -163,6 +166,8 @@ void main() {
 
     expect(find.byType(SmartContextMenu), findsOneWidget);
     await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
+    // 只有快捷操作、没有剩余列表项时保留普通列表，避免空菜单。
+    expect(_quickAction('edit_tags'), findsNothing);
     expect(find.text('标签'), findsOneWidget);
 
     await _tapMenuItem(tester, '标签');
@@ -230,10 +235,12 @@ void main() {
 
     expect(selection, 0);
     expect(opened, 0);
-    expect(find.text('重命名文件夹'), findsOneWidget);
-    expect(find.text('进入多选'), findsOneWidget);
+    expect(_quickAction('rename'), findsOneWidget);
+    expect(_quickAction('select'), findsOneWidget);
+    expect(find.text('重命名文件夹'), findsNothing);
+    expect(find.text('进入多选'), findsNothing);
 
-    await _tapMenuItem(tester, '重命名文件夹');
+    await _tapQuickAction(tester, 'rename');
     expect(renamed, 1);
     expect(opened, 0);
   });
@@ -357,8 +364,7 @@ void main() {
     expect(language, 'ja');
 
     await _openWithSecondaryClick(tester, find.byType(MediaItemTile));
-    await tester.tap(find.text('标签').last);
-    await _settleMenuAnimation(tester);
+    await _tapQuickAction(tester, 'edit_tags');
     expect(opened, 0);
   });
 }
@@ -388,6 +394,13 @@ Future<void> _openWithSecondaryClick(WidgetTester tester, Finder card) async {
       buttons: kSecondaryButton);
   await tester.pump(const Duration(milliseconds: 50));
   await gesture.up();
+  await _settleMenuAnimation(tester);
+}
+
+Finder _quickAction(String id) => find.byKey(ValueKey('media-menu-quick-$id'));
+
+Future<void> _tapQuickAction(WidgetTester tester, String id) async {
+  await tester.tap(_quickAction(id));
   await _settleMenuAnimation(tester);
 }
 
