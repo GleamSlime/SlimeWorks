@@ -661,6 +661,8 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
               final itemW = (box.maxWidth - spacing * (columns - 1)) / columns;
               return GridView.builder(
                 shrinkWrap: true,
+                // 与页面外层 SingleChildScrollView 共用底部预留，避免重复留白。
+                padding: EdgeInsets.zero,
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: columns,

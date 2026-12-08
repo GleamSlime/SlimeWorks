@@ -11,6 +11,7 @@ import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
+import 'package:slime_works/pages/mijia/mijia_device_screen.dart';
 import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -374,6 +375,71 @@ void main() {
     );
     final energyRect = tester.getRect(energyCard.first);
     expect(energyRect.top - summaryBottom, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设备指标网格不重复消费悬浮底栏安全区', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    dotenv.loadFromString(
+      envString: 'APP_NAME=测试\nAPP_SIZE_WIDTH=390\nAPP_SIZE_HEIGHT=844\n',
+    );
+    GetIt.instance.registerSingleton<DesktopScreenProvider>(
+      DesktopScreenProviderImpl(),
+    );
+    final service = _FakeMijiaService();
+    GetIt.instance.unregister<MijiaService>();
+    GetIt.instance.registerSingleton<MijiaService>(service);
+    service.loggedIn.value = true;
+    service.overviews.value = [
+      <String, dynamic>{
+        'device': <String, dynamic>{
+          'did': 'plug-1',
+          'name': '测试插座',
+          'model': 'plug',
+          'supported': true,
+          'position': 0,
+        },
+      },
+    ];
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                padding: const EdgeInsets.only(bottom: 110),
+              ),
+              child: child!,
+            ),
+            home: const MijiaDeviceScreen(did: 'plug-1'),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 800));
+
+    final grid = find.byType(GridView);
+    expect(grid, findsOneWidget);
+    final metricCards = find.descendant(
+      of: grid,
+      matching: find.byType(PsGlassCard),
+    );
+    expect(metricCards, findsNWidgets(5));
+    final lastMetricBottom = tester.getRect(metricCards.last).bottom;
+    final trendCard = find.ancestor(
+      of: find.text('功率趋势'),
+      matching: find.byType(PsGlassCard),
+    );
+    final trendTop = tester.getRect(trendCard.first).top;
+    expect(trendTop - lastMetricBottom, lessThan(30));
     expect(tester.takeException(), isNull);
   });
 
