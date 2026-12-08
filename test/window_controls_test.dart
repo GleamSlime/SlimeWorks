@@ -27,11 +27,13 @@ void main() {
     Get.reset();
     AppTheme.fontScaleObs.value = 1.0;
     WindowsWindowButtons.debugForceVisibleForTest = null;
+    DesktopLayout.debugForceDesktopShellForTest = true;
     ScreenTopBar.isMaximized.value = false;
   });
 
   tearDown(() {
     WindowsWindowButtons.debugForceVisibleForTest = null;
+    DesktopLayout.debugForceDesktopShellForTest = null;
     ScreenTopBar.isMaximized.value = false;
     Get.reset();
   });

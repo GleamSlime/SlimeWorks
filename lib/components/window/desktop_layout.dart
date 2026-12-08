@@ -18,6 +18,11 @@ class DesktopLayout extends StatefulWidget {
 
   const DesktopLayout({super.key, required this.child});
 
+  /// 测试里临时置 true：CI 的 `test` job 跑在 ubuntu，而桌面外壳只在 macOS /
+  /// Windows 上构建，窗口操作区契约在 Linux 上就永远没人验。壳内没有平台专属调用
+  /// （macOS 灯位、Windows 磨砂这些分支在别的平台上只是不画），强制走这条分支是安全的。
+  static bool? debugForceDesktopShellForTest;
+
   static List<SidebarGroup> getDefaultSidebarGroups({bool remoteMode = false}) {
     return buildSidebarGroupsFromRoutes(remoteMode: remoteMode);
   }
@@ -40,7 +45,8 @@ class _DesktopLayoutState extends State<DesktopLayout> {
 
   @override
   Widget build(BuildContext context) {
-    if ((!Platform.isMacOS && !Platform.isWindows)) {
+    final shellSupported = Platform.isMacOS || Platform.isWindows;
+    if (!shellSupported && DesktopLayout.debugForceDesktopShellForTest != true) {
       return MobileLayout(child: widget.child);
     }
 
