@@ -165,26 +165,26 @@ class MijiaService extends GetxService {
     }
   }
 
-  /// 应用启动预热：恢复会话快照 + 按开关拉起轮询（本机模式）。
-  /// 远程模式下轮询跑在节点上，这里只同步状态。
+  /// 应用启动预热：恢复会话快照，并严格按用户保存的开关拉起轮询。
+  ///
+  /// 不等待登录态/设备数刷新成功：节点冷启动、网络抖动或设备快照暂时为空时，
+  /// 轮询任务仍应建立，由它自己失败重试；否则一次状态请求失败就会让整次开机
+  /// 都不采集，只能等用户进页面手动启动。
   Future<void> warmUpAfterLaunch() async {
     await ensureInitialized();
-    await refreshStatus();
-    await refreshOverviews();
+    await Future.wait([refreshStatus(), refreshOverviews()]);
     if (!enabled.value) {
       _logger.info('米家采集开关已关闭，跳过启动轮询');
       return;
     }
-    if (isLocal) {
-      if (loggedIn.value && supportedCount.value > 0) {
-        await startPolling();
-      }
-    } else {
-      // 远程模式的开关变更要落到节点
-      await _remoteCall('mijia_set_enabled', {'enabled': true}).catchError(
-        (Object e) => <String, dynamic>{},
-      );
+    // 只同步开关，不用客户端的空用户名/旧间隔覆盖节点自己的完整配置。
+    if (!isLocal) {
+      await _remoteCall(
+        'mijia_set_enabled',
+        {'enabled': true},
+      ).catchError((Object e) => <String, dynamic>{});
     }
+    await startPolling();
   }
 
   /// 登录小米账号：口令写系统安全存储（仅本机模式需要），远程模式口令

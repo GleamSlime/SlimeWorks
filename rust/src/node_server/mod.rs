@@ -1555,6 +1555,10 @@ pub fn start_node_server(
             .ok(); // 线程创建失败不影响主逻辑
     }
 
+    // 采集调度使用共享 runtime；不能在一次性请求 runtime 里 spawn，否则请求
+    // 返回后后台任务会随 runtime 一起销毁。恢复函数内部自行记录非致命错误。
+    shared_runtime().spawn(handlers::restore_automation_on_startup());
+
     // 无头节点重启后续跑中断任务；恢复失败只告警，不能阻止节点提供其它服务。
     if let Err(error) = novel_reader::resume_novel_ai_tasks() {
         crate::api::logger::log_warn(&format!(
