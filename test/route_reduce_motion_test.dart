@@ -33,12 +33,17 @@ void main() {
 
     await pump(reduceMotion: false);
     expect(find.byType(Transform), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsOneWidget);
     expect(find.byType(FadeTransition), findsOneWidget);
 
     await pump(reduceMotion: true);
     expect(find.byType(Transform), findsNothing);
     expect(find.byType(FadeTransition), findsOneWidget);
     expect(find.text('page'), findsOneWidget);
+
+    controller.value = 1;
+    await pump(reduceMotion: false);
+    expect(find.byType(ImageFiltered), findsNothing);
   });
 
   test('fadeUp 退场使用 slow 的相邻低档 base', () {

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -201,10 +203,20 @@ class AppPageTransitions {
         : AnimatedBuilder(
             animation: curved,
             builder: (context, child) {
-              return Transform.translate(
-                offset: Offset(0, (1 - curved.value) * AppMotion.travelBase),
+              final progress = curved.value;
+              Widget result = Transform.translate(
+                offset: Offset(0, (1 - progress) * AppMotion.travelBase),
                 child: child,
               );
+              // 只在转场途中保留整页模糊，落位后立即移除，避免长期 saveLayer。
+              final sigma = AppMotion.blurPage * (1 - progress);
+              if (sigma > 0.01) {
+                result = ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                  child: result,
+                );
+              }
+              return result;
             },
             child: faded,
           );
