@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -16,6 +17,22 @@ EdgeInsets mobileContentPadding(BuildContext context, EdgeInsets padding) {
   return padding.copyWith(
     bottom: padding.bottom + MediaQuery.paddingOf(context).bottom,
   );
+}
+
+/// 页面返回：正常情况下回到上一级；从侧栏/深链直接进入、路由栈为空时，
+/// 回概览而不是让返回按钮变成无响应的死按钮。
+void goBackOrDashboard(BuildContext context) {
+  final router = GoRouter.maybeOf(context);
+  if (router != null && router.canPop()) {
+    router.pop();
+    return;
+  }
+  final navigator = Navigator.maybeOf(context);
+  if (navigator != null && navigator.canPop()) {
+    navigator.maybePop();
+    return;
+  }
+  context.go('/dashboard');
 }
 
 /// 移动端 / 桌面窄窗的唯一页面骨架。
@@ -53,15 +70,24 @@ class MobileChromeScaffold extends StatelessWidget {
         ? Text(data.breadcrumb!.last.label)
         : (data.titleWidget ?? (data.title != null ? Text(data.title!) : null));
 
-    final canPop = Navigator.maybeOf(context)?.canPop() ?? false;
+    final router = GoRouter.maybeOf(context);
+    final canPop =
+        (router?.canPop() ?? false) ||
+        (Navigator.maybeOf(context)?.canPop() ?? false);
+    // 四个主 tab 的根页面不需要返回；其他页面即使是侧栏直达的空栈，也显示
+    // 兜底返回概览，避免“看得到标题却回不去”。
+    final isRootDestination = kMobileNavDestinations.any(
+      (d) => location == d.location,
+    );
+    final showFallbackBack = !isRootDestination;
     final leading = data.hasLeading
         ? data.leading
-        : canPop
+        : (canPop || showFallbackBack)
         ? IconButton(
             key: const ValueKey('mobile-back-button'),
-            tooltip: '返回',
+            tooltip: canPop ? '返回' : '返回概览',
             icon: DrawIcon(StrokeIcons.arrowBack),
-            onPressed: () => Navigator.of(context).maybePop(),
+            onPressed: () => goBackOrDashboard(context),
           )
         : null;
 
