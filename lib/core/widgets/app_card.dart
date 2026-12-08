@@ -153,11 +153,11 @@ class AppCard extends StatelessWidget {
   final Color? color;
   final Clip clipBehavior;
 
-  /// 玻璃材质配方：着色 + 发丝描边 + 同色相投影。
+  /// 玻璃材质配方：着色 + 发丝描边 + 顶缘高光 + 同色相投影。
   ///
   /// 页面里那些自己写了 `Container(decoration:)` 的卡不必换成 [AppCard]——
-  /// 只把 `decoration` 换成这个，材质就并进同一条口径了。配 [edgeHighlight]
-  /// 一起用才完整：没有顶缘那道高光，半透明卡压在柔彩底上会读成"贴了块塑料片"。
+  /// 只把 `decoration` 换成这个，材质（含顶缘高光）就并进同一条口径了。
+  /// 高光直接画在 Decoration 内，避免每个调用点再手工包一层 Stack。
   static BoxDecoration glassDecoration(
     BuildContext context, {
     BorderRadius? borderRadius,
@@ -168,9 +168,10 @@ class AppCard extends StatelessWidget {
   }) {
     final s = AppSemantic.of(context);
     final a = AppAtmosphere.of(context);
-    return BoxDecoration(
+    final radius = borderRadius ?? AppTheme.metrics.radiusCard;
+    return GlassDecoration(
       color: color ?? (selected ? s.accentContainer : s.glassTint),
-      borderRadius: borderRadius ?? AppTheme.metrics.radiusCard,
+      borderRadius: radius,
       border: Border.all(
         color: selected
             ? s.accentContainerBorder
@@ -178,30 +179,21 @@ class AppCard extends StatelessWidget {
         width: scaleW(selected ? 1.4 : 1),
       ),
       boxShadow: a.cardShadow(lifted: lifted),
+      highlightColor: a.glassHighlight,
+      highlightThickness: AppTheme.metrics.strokeUltraThin,
     );
   }
 
   /// 顶缘高光：两端 alpha 收到 0、左右各内缩半个圆角，否则高光会戳出圆角外成一截直线。
   static Widget edgeHighlight(BuildContext context, BorderRadius radius) {
     final a = AppAtmosphere.of(context);
-    return Positioned(
-      left: radius.topLeft.x * 0.6,
-      right: radius.topRight.x * 0.6,
-      top: 0,
+    return Positioned.fill(
       child: IgnorePointer(
-        child: Container(
-          height: AppTheme.metrics.strokeUltraThin,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(radius.topLeft.x),
-            ),
-            gradient: LinearGradient(
-              colors: [
-                a.glassHighlight.withAlpha(0),
-                a.glassHighlight,
-                a.glassHighlight.withAlpha(0),
-              ],
-            ),
+        child: CustomPaint(
+          painter: _EdgeHighlightPainter(
+            radius: radius,
+            color: a.glassHighlight,
+            thickness: AppTheme.metrics.strokeUltraThin,
           ),
         ),
       ),
@@ -245,10 +237,202 @@ class AppCard extends StatelessWidget {
       );
     }
 
-    final stack = Stack(
-      children: [card, edgeHighlight(context, radius)],
+    // 顶缘高光已经由 GlassDecoration 绘制，这里不再额外叠一层 Positioned。
+    return fullWidth ? SizedBox(width: double.infinity, child: card) : card;
+  }
+}
+
+/// 带顶缘高光的玻璃盒装饰。
+///
+/// 继承 [BoxDecoration] 是为了保留 `Container(decoration:) as BoxDecoration`
+/// 这一既有诊断与测试口径；高光由同一个 painter 绘制，调用点无需再包 Stack。
+class GlassDecoration extends BoxDecoration {
+  const GlassDecoration({
+    super.color,
+    super.image,
+    super.border,
+    super.borderRadius,
+    super.boxShadow,
+    super.gradient,
+    super.backgroundBlendMode,
+    super.shape,
+    required this.highlightColor,
+    this.highlightThickness = 0.5,
+  });
+
+  /// 顶缘线颜色；两端在 painter 内收到透明。
+  final Color highlightColor;
+
+  /// 与描边同一套超细发丝宽度，不随字号放大。
+  final double highlightThickness;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) {
+    return _GlassDecorationPainter(this, onChanged);
+  }
+
+  @override
+  GlassDecoration scale(double factor) {
+    final scaled = super.scale(factor);
+    return GlassDecoration(
+      color: scaled.color,
+      image: scaled.image,
+      border: scaled.border,
+      borderRadius: scaled.borderRadius,
+      boxShadow: scaled.boxShadow,
+      gradient: scaled.gradient,
+      backgroundBlendMode: scaled.backgroundBlendMode,
+      shape: scaled.shape,
+      highlightColor: highlightColor.withValues(
+        alpha: highlightColor.a * factor,
+      ),
+      highlightThickness: highlightThickness,
     );
-    return fullWidth ? SizedBox(width: double.infinity, child: stack) : stack;
+  }
+
+  static GlassDecoration? lerp(
+    GlassDecoration? a,
+    GlassDecoration? b,
+    double t,
+  ) {
+    if (a == null && b == null) return null;
+    if (a == null) return b!.scale(t);
+    if (b == null) return a.scale(1 - t);
+    if (t == 0) return a;
+    if (t == 1) return b;
+    final base = BoxDecoration.lerp(a, b, t)!;
+    return GlassDecoration(
+      color: base.color,
+      image: base.image,
+      border: base.border,
+      borderRadius: base.borderRadius,
+      boxShadow: base.boxShadow,
+      gradient: base.gradient,
+      backgroundBlendMode: base.backgroundBlendMode,
+      shape: base.shape,
+      highlightColor: Color.lerp(a.highlightColor, b.highlightColor, t)!,
+      highlightThickness:
+          a.highlightThickness +
+          (b.highlightThickness - a.highlightThickness) * t,
+    );
+  }
+
+  @override
+  BoxDecoration? lerpFrom(Decoration? a, double t) {
+    if (a is GlassDecoration) return GlassDecoration.lerp(a, this, t);
+    return super.lerpFrom(a, t);
+  }
+
+  @override
+  BoxDecoration? lerpTo(Decoration? b, double t) {
+    if (b is GlassDecoration) return GlassDecoration.lerp(this, b, t);
+    return super.lerpTo(b, t);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is GlassDecoration &&
+            other.highlightColor == highlightColor &&
+            other.highlightThickness == highlightThickness &&
+            super == other;
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(super.hashCode, highlightColor, highlightThickness);
+}
+
+class _GlassDecorationPainter extends BoxPainter {
+  _GlassDecorationPainter(this._decoration, VoidCallback? onChanged)
+    : super(onChanged) {
+    _base = _decoration._asBoxDecoration().createBoxPainter(onChanged);
+  }
+
+  final GlassDecoration _decoration;
+  late final BoxPainter _base;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    _base.paint(canvas, offset, configuration);
+
+    final size = configuration.size;
+    if (size == null) return;
+    paintGlassTopEdge(
+      canvas,
+      offset & size,
+      _decoration.borderRadius?.resolve(configuration.textDirection) ??
+          BorderRadius.zero,
+      _decoration.highlightColor,
+      _decoration.highlightThickness,
+    );
+  }
+
+  @override
+  void dispose() {
+    _base.dispose();
+    super.dispose();
+  }
+}
+
+extension on GlassDecoration {
+  BoxDecoration _asBoxDecoration() => BoxDecoration(
+    color: color,
+    image: image,
+    border: border,
+    borderRadius: borderRadius,
+    boxShadow: boxShadow,
+    gradient: gradient,
+    backgroundBlendMode: backgroundBlendMode,
+    shape: shape,
+  );
+}
+
+/// 顶缘高光的唯一绘制口径：玻璃 Decoration 与 [GlassSurface] 的 Stack 共用。
+void paintGlassTopEdge(
+  Canvas canvas,
+  Rect rect,
+  BorderRadius radius,
+  Color color,
+  double thickness,
+) {
+  if (rect.width <= 0) return;
+  // 左右各内缩半个圆角，避免高光戳出圆角外成一截直线。
+  final left = rect.left + radius.topLeft.x * 0.6;
+  final right = rect.right - radius.topRight.x * 0.6;
+  if (right <= left) return;
+
+  final y = rect.top + thickness / 2;
+  final paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = thickness
+    ..shader = LinearGradient(
+      colors: [color.withAlpha(0), color, color.withAlpha(0)],
+    ).createShader(Rect.fromLTRB(left, y - thickness, right, y + thickness));
+  canvas.drawLine(Offset(left, y), Offset(right, y), paint);
+}
+
+class _EdgeHighlightPainter extends CustomPainter {
+  const _EdgeHighlightPainter({
+    required this.radius,
+    required this.color,
+    required this.thickness,
+  });
+
+  final BorderRadius radius;
+  final Color color;
+  final double thickness;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    paintGlassTopEdge(canvas, Offset.zero & size, radius, color, thickness);
+  }
+
+  @override
+  bool shouldRepaint(covariant _EdgeHighlightPainter oldDelegate) {
+    return oldDelegate.radius != radius ||
+        oldDelegate.color != color ||
+        oldDelegate.thickness != thickness;
   }
 }
 
