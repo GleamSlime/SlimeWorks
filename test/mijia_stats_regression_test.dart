@@ -451,7 +451,7 @@ void main() {
     );
     expect(
       mjSampleTime(DateTime(2026, 12, 8, 23, 55), now: now),
-      '12-08 23:55',
+      '昨日 23:55',
     );
     expect(
       mjSampleTime(DateTime.fromMillisecondsSinceEpoch(0), now: now),

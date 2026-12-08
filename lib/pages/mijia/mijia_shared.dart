@@ -21,13 +21,13 @@ String mjSampleTime(DateTime time, {DateTime? now}) {
   final current = now ?? DateTime.now();
   final hm = '${local.hour.toString().padLeft(2, '0')}:'
       '${local.minute.toString().padLeft(2, '0')}';
-  final sameDay = local.year == current.year &&
-      local.month == current.month &&
-      local.day == current.day;
-  return sameDay
-      ? hm
-      : '${local.month.toString().padLeft(2, '0')}-'
-          '${local.day.toString().padLeft(2, '0')} $hm';
+  final today = DateTime(current.year, current.month, current.day);
+  final yesterday = DateTime(current.year, current.month, current.day - 1);
+  final day = DateTime(local.year, local.month, local.day);
+  if (day == today) return hm;
+  if (day == yesterday) return '昨日 $hm';
+  return '${local.month.toString().padLeft(2, '0')}-'
+      '${local.day.toString().padLeft(2, '0')} $hm';
 }
 
 /// 列表页/详情页共用的设备卡行：名称、型号、采样摘要与开关。
@@ -93,7 +93,7 @@ class MijiaDeviceTile extends StatelessWidget {
                   card.supported && latest != null
                       ? '${mjValueOrDash(latest.powerW, suffix: ' W')} · '
                             '今日 ${mjValueOrDash(latest.todayKwh, suffix: ' kWh', maxFix: 3)} · '
-                            '${mjSampleTime(latest.time)} 采样'
+                            '${mjSampleTime(latest.time)}'
                       : card.model,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
