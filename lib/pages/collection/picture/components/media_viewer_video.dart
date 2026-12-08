@@ -1755,7 +1755,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
         child: VideoControlBar(
           compact: compactDesktopBar,
           leading: [
-            const media_controls.MaterialDesktopPlayOrPauseButton(
+            media_controls.MaterialDesktopPlayOrPauseButton(
               iconSize: videoControlButtonSize,
             ),
             media_controls.MaterialDesktopPositionIndicator(
