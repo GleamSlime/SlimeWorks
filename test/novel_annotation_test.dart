@@ -654,27 +654,29 @@ void main() {
       content: '<p>Hello   world</p>',
       repository: repository,
     );
-    Offset worldStart() {
+    // 起止点都按字形量出来，不写死像素：这条用例验的是"连续空格折叠后坐标仍然
+    // 落在可见文本上"，拖多远只是手段；写死 55px 会在换字族 / 字号后盖不住 world。
+    Offset caretInBody(int offset, {double nudge = 0}) {
       for (final render in tester.renderObjectList<RenderParagraph>(
         find.byType(RichText),
       )) {
         final text = render.text.toPlainText();
         if (!text.contains('Hello world')) continue;
-        final position = TextPosition(offset: 6);
+        final position = TextPosition(offset: offset);
         return render.localToGlobal(
           render.getOffsetForCaret(position, Rect.zero) +
-              Offset(1, render.getFullHeightForCaret(position) / 2),
+              Offset(nudge, render.getFullHeightForCaret(position) / 2),
         );
       }
       throw StateError('未找到 HTML 正文');
     }
 
     final gesture = await tester.startGesture(
-      worldStart(),
+      caretInBody(6, nudge: 1),
       kind: PointerDeviceKind.mouse,
       buttons: kPrimaryButton,
     );
-    await gesture.moveBy(const Offset(55, 0));
+    await gesture.moveTo(caretInBody(11, nudge: -1));
     await tester.pump();
     await gesture.up();
     await tester.pump();

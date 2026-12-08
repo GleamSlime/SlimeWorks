@@ -43,7 +43,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     required this.neutral,
     required this.scrim,
     required this.shadowKey,
-    required this.shadowAmbient,
     required this.glassTint,
     required this.glassBorder,
     required this.glassBlur,
@@ -97,9 +96,9 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       onContainer: AppStatus.lightNeutralText,
     ),
     scrim: LightColors.overlay,
-    // 现代精致自然阴影，剔除脏紫色投影
-    shadowKey: Color(0x0E0F172A),
-    shadowAmbient: Color(0x080F172A),
+    // 现代精致自然阴影，剔除脏紫色投影。全站只有这一层弥散阴影，所以浓度比
+    // 原来双层（key + ambient）时略高一点，否则卡片会读成"浮不起来"。
+    shadowKey: Color(0x1A0F172A),
     glassTint: Color(0xCCFFFFFF),
     glassBorder: Color(0x80E5E3DE),
     glassBlur: AppGlass.blurMedium,
@@ -155,8 +154,7 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       dark: true,
     ),
     scrim: DarkColors.overlay,
-    shadowKey: Color(0x38000000),
-    shadowAmbient: Color(0x28000000),
+    shadowKey: Color(0x40000000),
     glassTint: Color(0xCC161922),
     glassBorder: Color(0x20FFFFFF),
     glassBlur: AppGlass.blurMedium,
@@ -217,7 +215,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
   // 遮罩与投影
   final Color scrim;
   final Color shadowKey;
-  final Color shadowAmbient;
 
   // 磨砂玻璃
   final Color glassTint;
@@ -301,7 +298,10 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
   AppTerminalPalette get terminal =>
       isDark ? AppTerminalPalette.dark : AppTerminalPalette.light;
 
-  /// 统一的悬浮抬升投影：key + ambient 双层，替代散落的 95 处手写 BoxShadow
+  /// 统一的悬浮抬升投影：全站只有**一层**弥散阴影，替代散落的 95 处手写 BoxShadow。
+  ///
+  /// Native 的层次靠 1px 实心描边 + 半透明底拉开，投影只负责"离地一点点"；
+  /// 叠第二层环境投影会让卡片读成"贴了张纸上去"，所以这里只有 key 一层。
   List<BoxShadow> elevation(Elevation level, {Color? tint}) {
     final base = switch (level) {
       Elevation.none => const _ShadowSpec(0, 0, 0),
@@ -319,12 +319,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
         blurRadius: base.blur,
         offset: Offset(0, base.y),
         spreadRadius: base.spread,
-      ),
-      BoxShadow(
-        color: shadowAmbient,
-        blurRadius: base.blur * 2,
-        offset: Offset(0, base.y * 2),
-        spreadRadius: 0,
       ),
     ];
   }
@@ -368,7 +362,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     AppStatusRole? neutral,
     Color? scrim,
     Color? shadowKey,
-    Color? shadowAmbient,
     Color? glassTint,
     Color? glassBorder,
     double? glassBlur,
@@ -403,7 +396,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       neutral: neutral ?? this.neutral,
       scrim: scrim ?? this.scrim,
       shadowKey: shadowKey ?? this.shadowKey,
-      shadowAmbient: shadowAmbient ?? this.shadowAmbient,
       glassTint: glassTint ?? this.glassTint,
       glassBorder: glassBorder ?? this.glassBorder,
       glassBlur: glassBlur ?? this.glassBlur,
@@ -444,7 +436,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       neutral: neutral.lerp(other.neutral, t),
       scrim: c(scrim, other.scrim),
       shadowKey: c(shadowKey, other.shadowKey),
-      shadowAmbient: c(shadowAmbient, other.shadowAmbient),
       glassTint: c(glassTint, other.glassTint),
       glassBorder: c(glassBorder, other.glassBorder),
       glassBlur: _lerpDouble(glassBlur, other.glassBlur, t),

@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
@@ -44,19 +43,17 @@ class AppTheme {
   static const String _accentColorKey = 'accent_color';
   static const String _fontScaleKey = 'font_scale';
 
-  /// 界面主字体族名（西文）。
+  /// 界面主字体：**系统字体**（macOS/iOS 的 SF、Windows 的 Segoe UI、Android 的
+  /// Roboto），项目不再打包西文字体——Native 风格要的就是系统字的那份熟悉感。
   ///
   /// ThemeData.fontFamily 只喂给 ThemeData 自己生成的那份 textTheme；一旦
-  /// copyWith 换成手写 TextTheme 就会丢，全站静默回退到系统字体。所以字阶
-  /// 构建完必须显式 apply 一次。
-  static const String _fontFamily = 'Inter';
-
-  /// Inter 不含 CJK 字形，中文/日文/韩文按这份顺序落到系统字。
+  /// copyWith 换成手写 TextTheme 就会丢，所以字阶构建完必须显式 apply 一次回退清单。
   ///
-  /// 不写这份清单也能显示（引擎自己兜底找系统字），但找到的字重和 Inter 对不上，
-  /// 中英混排会跳粗细，所以显式钉住。末尾再挂一份项目自带的中文字体：系统字
-  /// 一个都没匹配上时（headless 出图、精简过的 Android 字库）由它兜底，否则
-  /// 整页中文会变成豆腐块。
+  /// 西文主字族留空 = 交给引擎取平台默认；中文/日文/韩文按 [_fontFamilyFallback]
+  /// 的顺序落到系统字。不写这份清单也能显示（引擎自己兜底找系统字），但找到的
+  /// 字重在各平台参差，中英混排会跳粗细，所以显式钉住。末尾再挂一份项目自带的
+  /// 中文字体：系统字一个都没匹配上时（headless 出图、精简过的 Android 字库）
+  /// 由它兜底，否则整页中文会变成豆腐块。
   static const List<String> _fontFamilyFallback = [
     'PingFang SC',
     'Hiragino Sans GB',
@@ -253,11 +250,10 @@ class AppTheme {
 
   /// 按钮文字样式。
   ///
-  /// 字族必须写全：ButtonStyle.textStyle 是整条替换而不是叠加，裸 TextStyle
-  /// 会把主题字阶里的 fontFamily/fontFamilyFallback 顶掉，按钮中文就成了
-  /// 引擎兜底字（出图环境里直接是豆腐块）。
+  /// 回退清单必须写全：ButtonStyle.textStyle 是整条替换而不是叠加，裸 TextStyle
+  /// 会把主题字阶里的 fontFamilyFallback 顶掉，按钮中文就成了引擎兜底字
+  /// （出图环境里直接是豆腐块）。
   static TextStyle _buttonTextStyle() => TextStyle(
-    fontFamily: _fontFamily,
     fontFamilyFallback: _fontFamilyFallback,
     fontSize: scaleS(13),
     fontWeight: FontWeight.w500,
@@ -268,10 +264,10 @@ class AppTheme {
   /// 给组件主题里手写的样式补上字族。
   ///
   /// 组件主题（按钮/对话框/菜单/列表项…）的 textStyle 是整条替换而不是叠加，
-  /// 裸 TextStyle 拿不到主题字阶的 fontFamily 与回退清单，中文会静默落到
-  /// 引擎兜底字上——出图环境里就是豆腐块。
+  /// 裸 TextStyle 拿不到主题字阶里的回退清单，中文会静默落到引擎兜底字上
+  /// ——出图环境里就是豆腐块。
   static TextStyle _font(TextStyle t) =>
-      t.apply(fontFamily: _fontFamily, fontFamilyFallback: _fontFamilyFallback);
+      t.apply(fontFamilyFallback: _fontFamilyFallback);
 
   /// 输入框正文的字号档：控件档 13、行高 1.4。
   ///
@@ -387,7 +383,7 @@ class AppTheme {
     final base = ThemeData(
       useMaterial3: true,
       brightness: s.isDark ? Brightness.dark : Brightness.light,
-      fontFamily: _fontFamily,
+      fontFamilyFallback: _fontFamilyFallback,
     );
 
     return base.copyWith(
@@ -885,7 +881,7 @@ class AppTheme {
         height: 1.5,
         letterSpacing: 0.6,
       ),
-    ).apply(fontFamily: _fontFamily, fontFamilyFallback: _fontFamilyFallback);
+    ).apply(fontFamilyFallback: _fontFamilyFallback);
   }
 
   static bool isLight(BuildContext context) {
@@ -1030,13 +1026,16 @@ class AppTextStyles {
   );
 
   /// 数据大屏数字
+  ///
+  /// Native 的大数字是 medium 而不是粗体：字号一大，w600 的笔画在暖白底上会糊成
+  /// 一团墨，w500 才读得出"这是个数"而不是"这是标题"。
   static TextStyle metric(BuildContext context) => _role(
     context,
-    fontSize: AppTheme.metrics.fontSize28,
-    weight: FontWeight.w600,
+    fontSize: AppTheme.metrics.fontSize36,
+    weight: FontWeight.w500,
     color: AppSemantic.of(context).textPrimary,
-    height: 1.15,
-    letterSpacing: -0.4,
+    height: 1.1,
+    letterSpacing: -0.6,
   );
 
   /// 等宽（日志/路径/代码）
@@ -1056,32 +1055,39 @@ class AppTextStyles {
 }
 
 class ThemeMetrics {
-  final BorderRadius radius2;
-  final BorderRadius radius3;
-  final BorderRadius radius4;
-  final BorderRadius radius6;
-  final BorderRadius radius8;
-  final BorderRadius radius10;
-  final BorderRadius radius12;
-  final BorderRadius radius14;
-  final BorderRadius radius16;
-  final BorderRadius radius18;
-  final BorderRadius radius20;
-  final BorderRadius radius22;
-  final BorderRadius radius24;
-  final BorderRadius radius25;
-  final BorderRadius radius28;
-  final BorderRadius radius32;
-  final BorderRadius radius40;
-  final BorderRadius radius100;
-  final BorderRadius radius999;
+  // ── 旧数值档：已全部并入圆角族，这里只作旧调用点的别名保留 ──
+  // Native 只有 24 / 26 / 28 三档大圆角 + pill，明确禁止 12~16 这一段中间档。
+  // 别名不再有独立取值，所以"我想要 8px 圆角"这类诉求必须回到语义档重新拍板；
+  // S3 组件上收时逐个改写为语义档，改完即删。
+  BorderRadius get radius2 => radiusCard;
+  BorderRadius get radius3 => radiusCard;
+  BorderRadius get radius4 => radiusCard;
+  BorderRadius get radius6 => radiusCard;
+  BorderRadius get radius8 => radiusCard;
+  BorderRadius get radius10 => radiusCard;
+  BorderRadius get radius12 => radiusCard;
+  BorderRadius get radius14 => radiusCard;
+  BorderRadius get radius16 => radiusCard;
+  BorderRadius get radius18 => radiusCard;
+  BorderRadius get radius20 => radiusCard;
+  BorderRadius get radius22 => radiusCard;
+  BorderRadius get radius24 => radiusCard;
+  BorderRadius get radius25 => radiusPanel;
+  BorderRadius get radius28 => radiusOverlay;
+  BorderRadius get radius32 => radiusOverlay;
+  BorderRadius get radius40 => radiusOverlay;
+  BorderRadius get radius100 => radiusPill;
+  BorderRadius get radius999 => radiusPill;
 
   // ── 语义圆角：调用点应优先使用这一组，而不是记数字 ──
-  /// 按钮 / 输入框等控件
-  final BorderRadius radiusControl;
+  /// 胶囊（标签、徽标、按钮、输入框）：小控件一律全圆角
+  final BorderRadius radiusPill;
 
-  /// 文本输入框
-  final BorderRadius radiusField;
+  /// 按钮 / 输入框等控件：与胶囊同档
+  BorderRadius get radiusControl => radiusPill;
+
+  /// 文本输入框：与胶囊同档
+  BorderRadius get radiusField => radiusPill;
 
   /// 卡片 / 列表项
   final BorderRadius radiusCard;
@@ -1091,9 +1097,6 @@ class ThemeMetrics {
 
   /// 弹窗 / 抽屉等浮层
   final BorderRadius radiusOverlay;
-
-  /// 胶囊（标签、徽标）
-  final BorderRadius radiusPill;
 
   final double fontSize9;
   final double fontSize10;
@@ -1184,38 +1187,13 @@ class ThemeMetrics {
   /// 粗描边：需要压住画面的环形/条形指示
   final double strokeBold;
 
-  final BoxShadow boxShadow10;
-
   ThemeMetrics()
-    : radius2 = BorderRadius.all(Radius.circular(scaleR(2))),
-      radius3 = BorderRadius.all(Radius.circular(scaleR(3))),
-      radius4 = BorderRadius.all(Radius.circular(scaleR(4))),
-      radius6 = BorderRadius.all(Radius.circular(scaleR(6))),
-      radius8 = BorderRadius.all(Radius.circular(scaleR(8))),
-      radius10 = BorderRadius.all(Radius.circular(scaleR(10))),
-      radius12 = BorderRadius.all(Radius.circular(scaleR(12))),
-      radius14 = BorderRadius.all(Radius.circular(scaleR(14))),
-      radius16 = BorderRadius.all(Radius.circular(scaleR(16))),
-      radius18 = BorderRadius.all(Radius.circular(scaleR(18))),
-      radius20 = BorderRadius.all(Radius.circular(scaleR(20))),
-      radius22 = BorderRadius.all(Radius.circular(scaleR(22))),
-      radius24 = BorderRadius.all(Radius.circular(scaleR(24))),
-      radius25 = BorderRadius.all(Radius.circular(scaleR(25))),
-      radius28 = BorderRadius.all(Radius.circular(scaleR(28))),
-      radius32 = BorderRadius.all(Radius.circular(scaleR(32))),
-      radius40 = BorderRadius.all(Radius.circular(scaleR(40))),
-      radius100 = BorderRadius.all(Radius.circular(scaleR(100))),
-      radius999 = BorderRadius.all(Radius.circular(scaleR(999))),
-
-      // v2 柔彩玻璃语言：层次靠半透明底 + 发丝描边拉开，不再靠棱角，所以整档放大。
-      // 控件与输入框同档（10），卡片 16，面板与浮层 20——玻璃卡圆角小了会露出
-      // "贴了块不透明板子"的边界，柔彩底也托不住。
-      // 例外：一行并排 ≥4 张的密集卡降一档（14），否则相邻卡的圆角会读成一条波浪。
-      radiusControl = BorderRadius.all(Radius.circular(scaleR(10))),
-      radiusField = BorderRadius.all(Radius.circular(scaleR(10))),
-      radiusCard = BorderRadius.all(Radius.circular(scaleR(16))),
-      radiusPanel = BorderRadius.all(Radius.circular(scaleR(20))),
-      radiusOverlay = BorderRadius.all(Radius.circular(scaleR(20))),
+    : // Native 圆角族：卡片 24、面板 26、浮层 28，控件与输入框走 pill。
+      // 圆角小了玻璃卡会露出"贴了块不透明板子"的边界，柔彩底也托不住；
+      // 明确禁止 12~16 这一段中间档。
+      radiusCard = BorderRadius.all(Radius.circular(scaleR(24))),
+      radiusPanel = BorderRadius.all(Radius.circular(scaleR(26))),
+      radiusOverlay = BorderRadius.all(Radius.circular(scaleR(28))),
       radiusPill = BorderRadius.all(Radius.circular(scaleR(999))),
 
       iconSize12 = scaleSWithUserFont(12),
@@ -1283,17 +1261,5 @@ class ThemeMetrics {
       strokeThin = 1.5,
       strokeRegular = 2.0,
       strokeEmphasis = 2.5,
-      strokeBold = 3.0,
-
-      boxShadow10 = (() {
-        final ctx = navigatorKey.currentContext;
-        final s = ctx == null
-            ? AppSemantic.light
-            : AppSemantic.of(ctx);
-        return BoxShadow(
-          color: s.shadowKey,
-          blurRadius: scaleW(8),
-          offset: Offset(0, scaleH(4)),
-        );
-      })();
+      strokeBold = 3.0;
 }

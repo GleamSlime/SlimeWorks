@@ -132,7 +132,6 @@ class _TokenScope extends StatelessWidget {
       // 裸 Text 只走 DefaultTextStyle，不写这一层的话 fontFamily 落不到内置字体
       child: DefaultTextStyle(
         style: TextStyle(
-          fontFamily: DesignFont.family,
           fontFamilyFallback: DesignFont.fallback,
           fontSize: DesignType.sm,
           color: palette.foreground,
