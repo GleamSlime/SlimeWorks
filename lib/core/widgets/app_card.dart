@@ -132,11 +132,17 @@ class AppCard extends StatelessWidget {
     this.borderColor,
     this.color,
     this.clipBehavior = Clip.antiAlias,
+    this.fullWidth = false,
   });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final VoidCallback? onTap;
+
+  /// true 时铺满父级宽度。设置页那种「整行一张卡」原本靠
+  /// `Container(width: double.infinity)` 撑开，换成 AppCard 后必须显式声明，
+  /// 否则在 `CrossAxisAlignment.start` 的列里会缩成内容宽。
+  final bool fullWidth;
 
   /// true 时投影抬一档（用于浮在列表之上的强调块）
   final bool elevated;
@@ -239,9 +245,10 @@ class AppCard extends StatelessWidget {
       );
     }
 
-    return Stack(
+    final stack = Stack(
       children: [card, edgeHighlight(context, radius)],
     );
+    return fullWidth ? SizedBox(width: double.infinity, child: stack) : stack;
   }
 }
 

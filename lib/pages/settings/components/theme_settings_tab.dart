@@ -8,6 +8,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class ThemeSettingsTab extends StatefulWidget {
   const ThemeSettingsTab({super.key});
@@ -145,33 +146,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     );
   }
 
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(
-            icon,
-            size: m.iconSize12,
-            color: s.accent,
-          ),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -183,7 +157,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionTitle('主题模式', StrokeIcons.palette),
+          SectionBadgeTitle('主题模式', icon: StrokeIcons.palette),
           SizedBox(height: m.kSpace12),
           Container(
             width: double.infinity,
@@ -199,7 +173,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('字号大小', StrokeIcons.textFields),
+          SectionBadgeTitle('字号大小', icon: StrokeIcons.textFields),
           SizedBox(height: m.kSpace4),
           Text(
             '调整全局文本缩放比例，影响所有页面的文字大小',
@@ -258,7 +232,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
           ),
           SizedBox(height: m.kSpace32),
           if (LiveFrost.supported) ...[
-            _buildSectionTitle('窗口效果', StrokeIcons.waterDrop),
+            SectionBadgeTitle('窗口效果', icon: StrokeIcons.waterDrop),
             SizedBox(height: m.kSpace4),
             Text(
               '开启后窗口底色实时透出并模糊桌面内容（磨砂质感）；关闭则使用不透明底色',
@@ -298,7 +272,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
             ),
             SizedBox(height: m.kSpace32),
           ],
-          _buildSectionTitle('预览样式', StrokeIcons.preview),
+          SectionBadgeTitle('预览样式', icon: StrokeIcons.preview),
           SizedBox(height: m.kSpace12),
           Container(
             width: double.infinity,
