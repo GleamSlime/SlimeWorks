@@ -7,6 +7,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -364,18 +365,24 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
   /// 随机漫画网格
   Widget _buildRandomComicsGrid(BuildContext context, List<MangaComic> comics) {
     final metrics = appMetrics;
-    final crossAxisCount = PlatformUtil.isDesktop ? 6 : 3;
-    return SliverGrid(
-      delegate: SliverChildBuilderDelegate(
-        (ctx, i) =>
-            MangaComicCard(comic: comics[i], onTap: () => _goToDetail(context, comics[i].id)),
-        childCount: comics.length,
-      ),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        mainAxisSpacing: metrics.kSpace8,
-        crossAxisSpacing: metrics.kSpace8,
-        childAspectRatio: 0.6,
+    return SliverLayoutBuilder(
+      builder: (context, constraints) => SliverGrid(
+        delegate: SliverChildBuilderDelegate(
+          (ctx, i) =>
+              MangaComicCard(comic: comics[i], onTap: () => _goToDetail(context, comics[i].id)),
+          childCount: comics.length,
+        ),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: gridColumnsFor(
+            constraints.crossAxisExtent,
+            phone: 3,
+            tablet: 5,
+            desktop: 6,
+          ),
+          mainAxisSpacing: metrics.kSpace8,
+          crossAxisSpacing: metrics.kSpace8,
+          childAspectRatio: 0.6,
+        ),
       ),
     );
   }
