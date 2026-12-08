@@ -10,7 +10,7 @@
 - 本机 SDK：项目内 `.fvm/flutter_sdk` → `~/fvm/versions/3.50.1`（Flutter 3.50.1 / Dart 3.14.0）。文档旧写的 `~/flutter_sdk/flutter` 在本机已不存在；**PATH 默认的 `dart`/`flutter` 可能指向旧版（如 3.47.5 系），不要直接用**。
 - **项目当前解析到哪个 SDK，唯一权威来源是 `.dart_tool/version`**（谁最后跑 pub get 就写谁的版本，`package_config.json` 同步跟着换）。`.fvm/fvm_config.json` 与 `.fvm/flutter_sdk` 软链已对齐 3.50.1（供 `.mcp.json` 取项目内 dart），但仍非权威来源——升级后先现读 `.dart_tool/version`。
 - 命令必须用与 `.dart_tool/version` 一致的 SDK 二进制。混用时 framework 源码与引擎 platform dill 分属两套 SDK，报 `HitTestResponse not found` / `displayCornerRadii` 一类类型错误。
-- CI 钉的版本见 `.github/workflows/release.yml` 的 `FLUTTER_VERSION`（当前仍为 3.50.0）。
+- CI 钉的版本见 `.github/workflows/release.yml` 的 `FLUTTER_VERSION`（当前为 3.50.1）。iOS OTA 补丁例外：按宿主上下文记录的 Flutter 版本安装，不能跟随新包版本升级。
 - Flutter 3.50.1 = Dart 3.14.0（2026-11-20 发布，3.50.0 的补丁版）。
 
 ## 命令姿势
