@@ -399,6 +399,7 @@ class _CollectionLibraryScreenState
       context: navigatorContext,
       useRootNavigator: true,
       position: position,
+      // 标签筛选菜单的固有宽度区间：300 是浮层自身的布局约束，不是正文 maxWidth
       constraints: const BoxConstraints(minWidth: 240, maxWidth: 300),
       items: [
         PopupMenuItem<void>(

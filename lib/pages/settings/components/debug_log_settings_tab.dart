@@ -290,6 +290,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         ConstrainedBox(
+                          // 日志 URL 是一整行不可断文本；420 是内容区里的阅读宽度，
+                          // 不是页面级容器档位，保留局部约束（PRD §5.1-8 的例外登记）
                           constraints: const BoxConstraints(maxWidth: 420),
                           child: SelectableText(
                             _debugLog.webLogBaseUrl(
