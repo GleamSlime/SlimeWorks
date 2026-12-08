@@ -12,6 +12,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
@@ -476,6 +477,11 @@ class _SearchCover extends StatelessWidget {
     final metrics = AppTheme.metrics;
     final width = scaleW(42);
     final height = scaleW(58);
+    final cacheWidth = libraryCoverDecodeWidth(
+      logicalWidth: width,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      previewWidth: null,
+    );
     final radius = BorderRadius.circular(metrics.kSpace6);
 
     Widget fallback() => Container(
@@ -501,7 +507,7 @@ class _SearchCover extends StatelessWidget {
           width: width,
           height: height,
           fit: BoxFit.cover,
-          cacheWidth: (width * 2).round(),
+          cacheWidth: cacheWidth,
           errorBuilder: (_, _, _) => errorBuilder(),
         );
       } else if (path.startsWith('data:image')) {
@@ -514,7 +520,7 @@ class _SearchCover extends StatelessWidget {
               width: width,
               height: height,
               fit: BoxFit.cover,
-              cacheWidth: (width * 2).round(),
+              cacheWidth: cacheWidth,
               errorBuilder: (_, _, _) => errorBuilder(),
             );
           } catch (_) {
@@ -527,7 +533,7 @@ class _SearchCover extends StatelessWidget {
           width: width,
           height: height,
           fit: BoxFit.cover,
-          cacheWidth: (width * 2).round(),
+          cacheWidth: cacheWidth,
           errorBuilder: (_, _, _) => errorBuilder(),
         );
       }

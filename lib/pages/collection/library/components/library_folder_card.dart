@@ -10,6 +10,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
+import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -62,7 +63,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
   /// 存在性过滤已在 VM 的派生缓存层完成（后台批量检查），这里不再 existsSync；
   /// 解码/加载失败回退 null（该格显示空位底色）。每格只有几十像素宽，
   /// [cacheWidth] 按实际显示像素宽传入，不再写死 200。
-  Widget? _buildGridCellCover(String path, int cacheWidth) {
+  Widget? _buildGridCellCover(String path, int? cacheWidth) {
     try {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         // 远程封面按需 URL：首见闪占位可接受，失败由 errorBuilder 回退空位
@@ -102,18 +103,17 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
 
   /// 九宫格单格的解码宽度：按实际显示像素宽（逻辑宽 × DPR）计算，
   /// 再受用户配置的预览宽度上限约束（<=0 表示不限制）。
-  int _gridCellCacheWidth(
+  int? _gridCellCacheWidth(
     BuildContext context,
     double cellLogicalWidth,
     num previewWidth,
   ) {
-    final fallback = previewWidth > 0 ? previewWidth.round() : 200;
-    if (cellLogicalWidth <= 0 || !cellLogicalWidth.isFinite) return fallback;
-    var px = (cellLogicalWidth * MediaQuery.devicePixelRatioOf(context)).ceil();
-    // 过小会糊；上限是预览宽度
-    if (px < 48) px = 48;
-    if (previewWidth > 0 && px > previewWidth) px = previewWidth.round();
-    return px;
+    return libraryCoverDecodeWidth(
+      logicalWidth: cellLogicalWidth,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      previewWidth: previewWidth > 0 ? previewWidth : null,
+      fallbackWidth: 200,
+    );
   }
 
   @override
