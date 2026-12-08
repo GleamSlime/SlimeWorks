@@ -30,7 +30,7 @@ epub = "2.0"
 
 # zip 用于从 epub（zip）中提取封面图像
 # 禁用默认特性以避免引入 bzip2 本地依赖（macOS 链接报错）
-zip = { version = "0.6", default-features = false, features = ["deflate"] }
+zip = { version = "8", default-features = false, features = ["deflate"] }
 
 # base64 编码用于图片转换
 base64 = "0.22"
