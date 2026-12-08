@@ -8,7 +8,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
-import 'package:go_router/go_router.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 
@@ -158,9 +158,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
         title: '书籍库',
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
-          onPressed: () {
-            if (context.canPop()) context.pop();
-          },
+          onPressed: () => goBackOrDashboard(context),
         ),
         actions: [
           IconButton(

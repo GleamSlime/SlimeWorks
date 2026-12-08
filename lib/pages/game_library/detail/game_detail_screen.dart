@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:get/get.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:slime_works/core/provider/main.dart';
 
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -108,7 +108,7 @@ class _GameDetailScreenState
       title: '游戏详情',
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
-        onPressed: () => context.pop(),
+        onPressed: () => goBackOrDashboard(context),
       ),
     );
   }
@@ -125,7 +125,7 @@ class _GameDetailScreenState
       onKeyEvent: (FocusNode node, KeyEvent event) {
         if (event is KeyDownEvent &&
             event.logicalKey == LogicalKeyboardKey.escape) {
-          if (context.canPop()) context.pop();
+          goBackOrDashboard(context);
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;

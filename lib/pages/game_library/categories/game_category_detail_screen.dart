@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
@@ -37,7 +37,7 @@ class _GameCategoryDetailScreenState
       title: '分类详情',
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
-        onPressed: () => context.pop(),
+        onPressed: () => goBackOrDashboard(context),
       ),
     );
   }

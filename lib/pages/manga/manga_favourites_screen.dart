@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -50,9 +51,7 @@ class _MangaFavouritesScreenState
         title: '我的收藏',
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
-          onPressed: () {
-            if (Navigator.of(context).canPop()) Navigator.of(context).pop();
-          },
+          onPressed: () => goBackOrDashboard(context),
         ),
       ),
       child: _buildBody(context),

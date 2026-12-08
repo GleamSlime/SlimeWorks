@@ -217,6 +217,83 @@ void main() {
     expect(find.byType(MobileBottomNav), findsNothing);
   });
 
+  testWidgets('侧栏直达的二级页无路由栈时，返回按钮回概览', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/game/detail/9',
+      routes: [
+        GoRoute(
+          path: '/dashboard',
+          builder: (context, state) => const Scaffold(body: Text('概览')),
+        ),
+        GoRoute(
+          path: '/game/detail/:id',
+          builder: (context, state) => MobileChromeScaffold(
+            location: '/game/detail/9',
+            chrome: const ScreenChromeData(title: '游戏详情'),
+            child: const Text('游戏详情正文'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(routerConfig: router),
+    );
+    await tester.pumpAndSettle();
+
+    final back = find.byKey(const ValueKey('mobile-back-button'));
+    expect(back, findsOneWidget);
+    expect(
+      tester.widget<IconButton>(back).tooltip,
+      '返回概览',
+    );
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+
+    expect(find.text('概览'), findsOneWidget);
+    expect(router.canPop(), isFalse);
+  });
+
+  testWidgets('有上一级时返回按钮仍 pop，而不是强制回概览', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: [
+        GoRoute(
+          path: '/dashboard',
+          builder: (context, state) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.push('/game/detail/9'),
+              child: const Text('打开详情'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/game/detail/:id',
+          builder: (context, state) => MobileChromeScaffold(
+            location: '/game/detail/9',
+            chrome: const ScreenChromeData(title: '游戏详情'),
+            child: const Text('游戏详情正文'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.tap(find.text('打开详情'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile-back-button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      '/dashboard',
+    );
+    expect(find.text('打开详情'), findsOneWidget);
+    expect(find.text('游戏详情正文'), findsNothing);
+  });
+
   testWidgets('阅读器路由不挂全局底栏，正文仍在', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
