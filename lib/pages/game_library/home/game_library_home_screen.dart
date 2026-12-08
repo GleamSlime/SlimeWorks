@@ -123,7 +123,7 @@ class _GameLibraryHomeScreenState
                   Positioned(
                     top: 0,
                     right: 0,
-                    child: _GlassCard(
+                    child: MediaGlassCard(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
@@ -365,34 +365,6 @@ class _BlurredCoverBackground extends StatelessWidget {
           child: const ColoredBox(color: Colors.transparent),
         ),
       ],
-    );
-  }
-}
-
-/// 半透明玻璃卡片
-class _GlassCard extends StatelessWidget {
-  const _GlassCard({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return ClipRRect(
-      borderRadius: AppTheme.metrics.radius12,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
-        child: Container(
-          padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace16, vertical: AppTheme.metrics.kSpace12),
-          decoration: BoxDecoration(
-            // 玻璃卡洗的是封面图，透明度沿用原值，只把色相收到媒体墨档
-            color: s.onMedia.withAlpha(40),
-            borderRadius: AppTheme.metrics.radius12,
-            border: Border.all(color: s.onMedia.withAlpha(60)),
-          ),
-          child: child,
-        ),
-      ),
     );
   }
 }
