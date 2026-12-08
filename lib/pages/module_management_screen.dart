@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_rust/rust/api/module_manager.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
 
 
 import 'dart:io';
@@ -173,33 +175,35 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return Column(
-      children: [
-        // 顶部操作栏
-        Container(
-          padding: EdgeInsets.all(m.kSpace16),
-          decoration: BoxDecoration(
-            color: s.surface,
-            border: Border(bottom: BorderSide(color: s.hairline, width: 1)),
+    return ScreenChrome(
+      data: const ScreenChromeData(title: '模块管理'),
+      child: Column(
+        children: [
+          // 顶部操作栏
+          Container(
+            padding: EdgeInsets.all(m.kSpace16),
+            decoration: BoxDecoration(
+              color: s.surface,
+              border: Border(bottom: BorderSide(color: s.hairline, width: 1)),
+            ),
+            child: Row(
+              children: [
+                Text('已安装模块: ${_modules.length}', style: AppTextStyles.cardTitle(context)),
+                const Spacer(),
+                ElevatedButton.icon(
+                  onPressed: _isLoading ? null : _refreshModules,
+                  icon: DrawIcon(StrokeIcons.refresh),
+                  label: const Text('刷新'),
+                ),
+                SizedBox(width: m.kSpace8),
+                ElevatedButton.icon(
+                  onPressed: _isLoading ? null : () => _showInstallDialog(),
+                  icon: DrawIcon(StrokeIcons.add),
+                  label: const Text('安装模块'),
+                ),
+              ],
+            ),
           ),
-          child: Row(
-            children: [
-              Text('已安装模块: ${_modules.length}', style: AppTextStyles.cardTitle(context)),
-              const Spacer(),
-              ElevatedButton.icon(
-                onPressed: _isLoading ? null : _refreshModules,
-                icon: DrawIcon(StrokeIcons.refresh),
-                label: const Text('刷新'),
-              ),
-              SizedBox(width: m.kSpace8),
-              ElevatedButton.icon(
-                onPressed: _isLoading ? null : () => _showInstallDialog(),
-                icon: DrawIcon(StrokeIcons.add),
-                label: const Text('安装模块'),
-              ),
-            ],
-          ),
-        ),
 
         // 错误提示
         if (_error != null)
@@ -255,7 +259,8 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
                   },
                 ),
         ),
-      ],
+        ],
+      ),
     );
   }
 
