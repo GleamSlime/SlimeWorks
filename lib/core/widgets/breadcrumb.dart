@@ -160,13 +160,18 @@ class _BreadcrumbLeaf extends StatelessWidget {
             final sigma =
                 AppMotion.blurContent *
                 (entering ? 1 - curved.value : curved.value);
-            return Transform.translate(
-              offset: Offset(0, dy),
-              child: ImageFiltered(
+            Widget result = content;
+            // 静止后撤掉模糊层，避免顶栏长期保留一层 saveLayer。
+            if (sigma > 0.01) {
+              result = ImageFiltered(
                 imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                child: content,
-              ),
-            );
+                child: result,
+              );
+            }
+            if (dy.abs() > 0.01) {
+              result = Transform.translate(offset: Offset(0, dy), child: result);
+            }
+            return result;
           },
           child: faded,
         );
