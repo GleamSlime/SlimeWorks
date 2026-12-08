@@ -826,7 +826,7 @@ jobs:
   #              IOS_PROVISIONING_PROFILE / IOS_TEAM_ID / IOS_BUNDLE_ID
   # 注意：签名参数必须用 xcodebuild 命令行覆盖传入，不能只靠 -xcconfig（target 级设置优先级更高）
   # release 不依赖本 job，iOS 失败不会阻塞桌面端 GitHub Release；
-  # publish-pgyer 依赖本 job，iOS 失败会阻止本次蒲公英发布。
+  # 常规 IPA 在 OTA 步骤前上传；publish-pgyer 等待该产物，不等待 OTA 完成。
 
   build-ios:
     needs: [detect-version]
@@ -1384,6 +1384,40 @@ jobs:
           mkdir -p build/ios/ipa
           cp "$RUNNER_TEMP/regular-ipa"/*.ipa build/ios/ipa/
 
+      # 常规 IPA 必须先校验并立即归档，后续 OTA 宿主构建不再阻塞蒲公英发布。
+      - name: 整理并校验常规 IPA
+        env:
+          IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+        run: |
+          set -euo pipefail
+          REGULAR_IPA=$(find "$RUNNER_TEMP/regular-ipa" -maxdepth 1 -name '*.ipa' | head -1)
+          test -n "$REGULAR_IPA"
+          VERSION="${{ needs.detect-version.outputs.version }}"
+          BUILD_NUMBER="${{ needs.detect-version.outputs.build_number }}"
+          IPA_NAME="slime_works-${VERSION}+${BUILD_NUMBER}-ios.ipa"
+          mkdir -p build/ios/ipa
+          rm -f build/ios/ipa/*.ipa
+          cp "$REGULAR_IPA" "build/ios/ipa/$IPA_NAME"
+          python3 - "build/ios/ipa/$IPA_NAME" "$OTA_VERSION_CODE" "${IOS_BUNDLE_ID:-com.gleamslime.works}" <<'PY'
+          import plistlib, sys, zipfile
+          ipa, expected, bundle_id = sys.argv[1:4]
+          with zipfile.ZipFile(ipa) as archive:
+              names = [n for n in archive.namelist() if n.startswith('Payload/') and n.endswith('.app/Info.plist')]
+              assert len(names) == 1, names
+              info = plistlib.loads(archive.read(names[0]))
+          assert str(info['CFBundleVersion']) == expected, (info['CFBundleVersion'], expected)
+          assert info['CFBundleIdentifier'] == bundle_id, (info['CFBundleIdentifier'], bundle_id)
+          print(f'✅ 常规 IPA CFBundleVersion={expected}, bundle={bundle_id}')
+          PY
+
+      - name: 提前上传常规 IPA（供蒲公英发布，不等待 OTA）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: build/ios/ipa/*.ipa
+          retention-days: 7
+          overwrite: true
+
       - name: 配置 OTA 宿主的临时手动签名
         id: ota_config
         continue-on-error: true
@@ -1600,48 +1634,15 @@ jobs:
             echo "- baseline: 私有 Draft Release \`ota-baselines-private\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: 整理并校验常规 IPA
-        if: always()
-        env:
-          IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
-        run: |
-          set -euo pipefail
-          REGULAR_IPA=$(find "$RUNNER_TEMP/regular-ipa" -maxdepth 1 -name '*.ipa' | head -1)
-          test -n "$REGULAR_IPA"
-          VERSION="${{ needs.detect-version.outputs.version }}"
-          BUILD_NUMBER="${{ needs.detect-version.outputs.build_number }}"
-          IPA_NAME="slime_works-${VERSION}+${BUILD_NUMBER}-ios.ipa"
-          mkdir -p build/ios/ipa
-          rm -f build/ios/ipa/*.ipa
-          cp "$REGULAR_IPA" "build/ios/ipa/$IPA_NAME"
-          python3 - "build/ios/ipa/$IPA_NAME" "$OTA_VERSION_CODE" "${IOS_BUNDLE_ID:-com.gleamslime.works}" <<'PY'
-          import plistlib, sys, zipfile
-          ipa, expected, bundle_id = sys.argv[1:4]
-          with zipfile.ZipFile(ipa) as archive:
-              names = [n for n in archive.namelist() if n.startswith('Payload/') and n.endswith('.app/Info.plist')]
-              assert len(names) == 1, names
-              info = plistlib.loads(archive.read(names[0]))
-          assert str(info['CFBundleVersion']) == expected, (info['CFBundleVersion'], expected)
-          assert info['CFBundleIdentifier'] == bundle_id, (info['CFBundleIdentifier'], bundle_id)
-          print(f'✅ 常规 IPA CFBundleVersion={expected}, bundle={bundle_id}')
-          PY
-
       - name: 清理 Keychain
         if: always()
         run: |
           security delete-keychain build.keychain 2>/dev/null || true
           rm -f certificate.p12
 
-      - name: 上传 iOS 产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-ipa
-          path: build/ios/ipa/*.ipa
-          retention-days: 7
-
-  # ===== publish-pgyer：全部测试与打包成功后，上传 iOS 到蒲公英 =====
-  # needs 覆盖所有构建链路：任一 job 失败都不发布移动端，避免只有个别平台成功
-  # 就把新版本推给已装 App。iOS 仍不阻塞桌面 GitHub Release，但必须通过这里。
+  # ===== publish-pgyer：全部测试与桌面/节点打包成功后，上传 iOS 到蒲公英 =====
+  # 测试、桌面/headless 任一失败都不发布移动端，避免只有个别平台成功就推给已装 App。
+  # build-ios 的 OTA 成败不阻塞常规 IPA；若常规 archive/export 失败，则等待步骤会失败。
   # 使用 apiv1（uKey + _api_key）：apiv2/app/upload 在本账号
   # 会报 Missing parameters "password"。
   publish-pgyer:
@@ -1651,16 +1652,49 @@ jobs:
       - test-rust
       - build-macos
       - build-windows
-      - build-ios
+      # 不等待整个 build-ios：常规 IPA 在 OTA 宿主构建前已单独上传。
       - build-headless-macos
       - build-headless-linux
       - build-headless-windows
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           # 生成更新说明要回溯提交范围（与 GitHub Release 正文同源）
           fetch-depth: 0
+
+      # 桌面/headless 可能先于 IPA 完成。轮询当前 run 的 artifact；
+      # build-ios 在上传前失败/取消时立即终止，不会发布空包。
+      - name: 等待常规 IPA 产物
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 180); do
+            IOS_JOB_JSON=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name == "build-ios") | {started_at, conclusion}' 2>/dev/null) || IOS_JOB_JSON=""
+            IOS_STARTED_AT=$(printf '%s' "$IOS_JOB_JSON" | python3 -c \
+              'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("started_at","") if s else "")' 2>/dev/null) || IOS_STARTED_AT=""
+            IOS_CONCLUSION=$(printf '%s' "$IOS_JOB_JSON" | python3 -c \
+              'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("conclusion") or "" if s else "")' 2>/dev/null) || IOS_CONCLUSION=""
+            if [ -n "$IOS_STARTED_AT" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq --arg started "$IOS_STARTED_AT" '.artifacts[] | select(.name == "ios-ipa" and .expired == false and .updated_at >= $started) | .id' \
+              | grep -q .; then
+              echo "✅ 本次构建的常规 IPA 产物已上传"
+              exit 0
+            fi
+            case "$IOS_CONCLUSION" in
+              failure|cancelled|timed_out)
+                echo "::error::build-ios 已结束为 $IOS_CONCLUSION，且没有可发布的常规 IPA"
+                exit 1
+                ;;
+            esac
+            sleep 20
+          done
+          echo "::error::等待 ios-ipa 产物超过 60 分钟"
+          exit 1
 
       - name: 下载 iOS IPA
         uses: actions/download-artifact@v4
