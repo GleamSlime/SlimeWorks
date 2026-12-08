@@ -393,7 +393,7 @@ class AppRoutes {
       transitionDuration: kTransitionDuration,
       reverseTransitionDuration: kReverseTransitionDuration,
       child: BindingWidget(child: EscapeBackBoundary(child: child)),
-      transitionsBuilder: _defaultTransitionsBuilder,
+      transitionsBuilder: defaultTransitionsBuilder,
     );
   }
 
@@ -428,13 +428,17 @@ class AppRoutes {
     );
   }
 
-  static Widget _defaultTransitionsBuilder(
+  @visibleForTesting
+  static Widget defaultTransitionsBuilder(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
     final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
+    if (MediaQuery.maybeReduceMotionOf(context) ?? false) {
+      return FadeTransition(opacity: curved, child: child);
+    }
     final scale = Tween(begin: 0.985, end: 1.0).animate(curved);
     return ColoredBox(
       // color: Theme.of(context).scaffoldBackgroundColor,
