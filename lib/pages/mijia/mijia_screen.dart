@@ -240,7 +240,7 @@ class _MijiaScreenState extends State<MijiaScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.violet),
+              DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '登录小米云',
@@ -346,10 +346,10 @@ class _MijiaScreenState extends State<MijiaScreen>
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
           decoration: BoxDecoration(
-            color: active ? p.violet.withAlpha(30) : Colors.transparent,
+            color: active ? p.accentDeep.withAlpha(30) : Colors.transparent,
             borderRadius: m.radius20,
             border: Border.all(
-              color: active ? p.violet.withAlpha(90) : p.ink.withAlpha(40),
+              color: active ? p.accentDeep.withAlpha(90) : p.ink.withAlpha(40),
               width: AppTheme.metrics.strokeHairline,
             ),
           ),
@@ -358,7 +358,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             style: TextStyle(
               fontSize: m.fontSize12,
               fontWeight: FontWeight.w600,
-              color: active ? p.violet : p.ink.withAlpha(140),
+              color: active ? p.accentDeep : p.ink.withAlpha(140),
             ),
           ),
         ),
@@ -401,7 +401,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                 color: Colors.white,
                 borderRadius: m.radius12,
                 border: Border.all(
-                  color: p.violet.withAlpha(50),
+                  color: p.accentDeep.withAlpha(50),
                   width: AppTheme.metrics.strokeHairline,
                 ),
               ),
@@ -410,7 +410,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                       child: DrawIcon(
                         StrokeIcons.checkCircle,
                         size: m.iconSize32,
-                        color: p.violet,
+                        color: p.accentDeep,
                       ),
                     )
                   : url.isEmpty
@@ -794,7 +794,7 @@ class _MijiaScreenState extends State<MijiaScreen>
           children: [
             Row(
               children: [
-                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.violet),
+                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.accentDeep),
                 SizedBox(width: m.kSpace8),
                 Text(
                   '抓取日志',

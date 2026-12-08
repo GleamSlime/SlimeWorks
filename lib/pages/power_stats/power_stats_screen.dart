@@ -700,7 +700,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             children: [
               Row(
                 children: [
-                  DrawIcon(data.icon, size: m.iconSize12, color: p.violet),
+                  DrawIcon(data.icon, size: m.iconSize12, color: p.accentDeep),
                   SizedBox(width: m.kSpace6),
                   Text(
                     data.title,
@@ -970,7 +970,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
           children: [
             Row(
               children: [
-                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.violet),
+                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.accentDeep),
                 SizedBox(width: m.kSpace8),
                 Text(
                   '抓取日志',

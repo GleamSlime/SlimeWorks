@@ -27,11 +27,10 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
   const AppAtmosphere({
     required this.isDark,
     required this.accent,
-    required this.violet,
+    required this.accentDeep,
     required this.rise,
     required this.fall,
     required this.warm,
-    required this.cool,
     required this.glassHighlight,
     required this.trackRest,
     required this.chipRest,
@@ -45,11 +44,10 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
   static const AppAtmosphere light = AppAtmosphere(
     isDark: false,
     accent: AppBrand.accentLight,
-    violet: AppAtmosphereColors.violetLight,
+    accentDeep: AppAtmosphereColors.accentDeepLight,
     rise: AppAtmosphereColors.riseLight,
     fall: AppAtmosphereColors.fallLight,
     warm: AppAtmosphereColors.warmLight,
-    cool: AppAtmosphereColors.coolLight,
     glassHighlight: AppAtmosphereColors.glassHighlightLight,
     trackRest: AppAtmosphereColors.trackRestLight,
     chipRest: AppAtmosphereColors.chipRestLight,
@@ -63,11 +61,10 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
   static const AppAtmosphere dark = AppAtmosphere(
     isDark: true,
     accent: AppBrand.accentDark,
-    violet: AppAtmosphereColors.violetDark,
+    accentDeep: AppAtmosphereColors.accentDeepDark,
     rise: AppAtmosphereColors.riseDark,
     fall: AppAtmosphereColors.fallDark,
     warm: AppAtmosphereColors.warmDark,
-    cool: AppAtmosphereColors.coolDark,
     glassHighlight: AppAtmosphereColors.glassHighlightDark,
     trackRest: AppAtmosphereColors.trackRestDark,
     chipRest: AppAtmosphereColors.chipRestDark,
@@ -92,8 +89,8 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
   /// 用户自选强调色时由 `AppTheme._applyCustomization` 一并顶掉，两处不会分叉。
   final Color accent;
 
-  /// 渐变中间档 / 峰值徽章
-  final Color violet;
+  /// 琥珀次档：渐变中间端点 / 峰值徽章 / 选中态
+  final Color accentDeep;
 
   /// 方向色：涨 / 跌。是"往哪走"，不是"好不好"（那归状态色）
   final Color rise;
@@ -102,8 +99,6 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
   /// 轨道起点、被越过的档位
   final Color warm;
 
-  /// 横幅渐变起点
-  final Color cool;
 
   /// 玻璃顶缘那道高光（比下沿亮的一线，去掉"塑料贴片"感）
   final Color glassHighlight;
@@ -127,42 +122,42 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
 
   // ── 成对渐变：全是"同一个动作的起收点"，端点不许在页面里现拼 ──
 
-  /// 轨道填充：暖 → 紫 → 蓝，档位越高越冷
+  /// 轨道填充：浅 → 深 → 主，档位越高越深
   LinearGradient trackFill() => LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
-    colors: [warm, violet, accent],
+    colors: [warm, accentDeep, accent],
   );
 
-  /// 事件横幅：青 → 蓝 → 紫（端点是实测值，不归并到 `cool`/`accent`，见 [AppAtmosphereColors.bannerStops]）
+  /// 事件横幅：深 → 浅三档琥珀（见 [AppAtmosphereColors.bannerStops]）
   LinearGradient banner() => const LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
     colors: AppAtmosphereColors.bannerStops,
   );
 
-  /// 进度条：涨 → 蓝
+  /// 进度条：涨 → 主色。涨是方向色（Q2 豁免），进度条本身读的是"走到哪了"
   LinearGradient progress() => LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
     colors: [rise, accent],
   );
 
-  /// 迷你趋势线：暖 → 冷，跟"越涨越值钱"的直觉一致
+  /// 迷你趋势线：浅 → 深 → 主
   LinearGradient spark() => LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
-    colors: [warm, violet, accent],
+    colors: [warm, accentDeep, accent],
   );
 
-  /// 峰值柱：蓝 → 紫
+  /// 峰值柱：主 → 深
   LinearGradient peakBar() => LinearGradient(
     begin: Alignment.bottomCenter,
     end: Alignment.topCenter,
-    colors: [accent, violet],
+    colors: [accent, accentDeep],
   );
 
-  /// 卡片底缘那条身份下划线：暖 → 蓝
+  /// 卡片底缘那条身份下划线：浅 → 主
   LinearGradient underline() => LinearGradient(
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
@@ -200,11 +195,10 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
   AppAtmosphere copyWith({
     bool? isDark,
     Color? accent,
-    Color? violet,
+    Color? accentDeep,
     Color? rise,
     Color? fall,
     Color? warm,
-    Color? cool,
     Color? glassHighlight,
     Color? trackRest,
     Color? chipRest,
@@ -217,11 +211,10 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
     return AppAtmosphere(
       isDark: isDark ?? this.isDark,
       accent: accent ?? this.accent,
-      violet: violet ?? this.violet,
+      accentDeep: accentDeep ?? this.accentDeep,
       rise: rise ?? this.rise,
       fall: fall ?? this.fall,
       warm: warm ?? this.warm,
-      cool: cool ?? this.cool,
       glassHighlight: glassHighlight ?? this.glassHighlight,
       trackRest: trackRest ?? this.trackRest,
       chipRest: chipRest ?? this.chipRest,
@@ -243,11 +236,10 @@ class AppAtmosphere extends ThemeExtension<AppAtmosphere> {
     return AppAtmosphere(
       isDark: takeOther ? other.isDark : isDark,
       accent: c(accent, other.accent),
-      violet: c(violet, other.violet),
+      accentDeep: c(accentDeep, other.accentDeep),
       rise: c(rise, other.rise),
       fall: c(fall, other.fall),
       warm: c(warm, other.warm),
-      cool: c(cool, other.cool),
       glassHighlight: c(glassHighlight, other.glassHighlight),
       trackRest: c(trackRest, other.trackRest),
       chipRest: c(chipRest, other.chipRest),

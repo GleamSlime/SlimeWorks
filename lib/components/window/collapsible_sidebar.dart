@@ -24,7 +24,6 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
-import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/widgets/tree_connector.dart';
 
 /// 子项行高：`TreeConnector` 要按它算每枝的中心线，必须是确定值
@@ -1625,7 +1624,8 @@ class MobileSidebarState extends State<MobileSidebar> {
                               offset: Offset(AppTheme.metrics.kSpace2, 0),
                             ),
                             BoxShadow(
-                              color: AppBrand.soft.withAlpha(12),
+                              // 侧栏右缘那圈环境光：跟强调色同色相，不再是品牌紫
+                              color: s.accent.withAlpha(12),
                               blurRadius: AppTheme.metrics.kSpace32,
                               offset: Offset(0, AppTheme.metrics.kSpace4),
                             ),

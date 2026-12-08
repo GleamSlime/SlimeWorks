@@ -388,7 +388,7 @@ class _TapePainter extends CustomPainter {
         paint.shader = LinearGradient(
           begin: Alignment.bottomCenter,
           end: Alignment.topCenter,
-          colors: [p.accent, p.violet],
+          colors: [p.accent, p.accentDeep],
         ).createShader(rect);
       }
       canvas.drawRRect(
@@ -650,7 +650,7 @@ class _Slot extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [p.accent, p.violet],
+                colors: [p.accent, p.accentDeep],
               ),
             ),
             child: Center(

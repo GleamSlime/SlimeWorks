@@ -128,6 +128,8 @@ class AppTheme {
     // [AppSemantic.accentSolid]：暗档 accent 压白字只有 2.63:1。自定义色已经过
     // _ensureContrast，本身就够深，两档合一。
     final solid = followTheme ? semantic.accentSolid : fill;
+    final primaryFill = followTheme ? AppBrand.glow : fill;
+    final primaryOn = followTheme ? AppSurfaces.lightTextPrimary : onAccent;
 
     final cs = base.colorScheme.copyWith(
       primary: fill,
@@ -172,8 +174,14 @@ class AppTheme {
       ),
       textTheme: _scaleTextTheme(base.textTheme, scale),
       primaryTextTheme: _scaleTextTheme(base.primaryTextTheme, scale),
-      elevatedButtonTheme: ElevatedButtonThemeData(style: _elevatedButton(solid, onAccent)),
-      filledButtonTheme: FilledButtonThemeData(style: _filledButton(solid, onAccent)),
+      // 主按钮是全站唯一允许用 glow 的面（Native 口径），字压深墨。
+      // 自选强调色时没有 glow 这层含义，退回该色本身。
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: _elevatedButton(primaryFill, primaryOn),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: _filledButton(primaryFill, primaryOn),
+      ),
       textButtonTheme: TextButtonThemeData(style: _textButton(accentText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: _outlinedButton(accentText, semantic.border),
@@ -470,8 +478,12 @@ class AppTheme {
 
       // ── 按钮：四档（主/填充/文字/线框）共用同一圆角与内距，只差配色 ──
       // 实心两档吃 accentSolid（白字要压得住），文字/线框两档吃 accent 当字色。
-      elevatedButtonTheme: ElevatedButtonThemeData(style: _elevatedButton(s.accentSolid, onAccent)),
-      filledButtonTheme: FilledButtonThemeData(style: _filledButton(s.accentSolid, onAccent)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: _elevatedButton(AppBrand.glow, AppSurfaces.lightTextPrimary),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: _filledButton(AppBrand.glow, AppSurfaces.lightTextPrimary),
+      ),
       textButtonTheme: TextButtonThemeData(style: _textButton(s.accentText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: _outlinedButton(s.accentText, s.border),

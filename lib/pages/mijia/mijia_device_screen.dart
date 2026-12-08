@@ -339,7 +339,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.violet),
+              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '功率趋势',
@@ -410,7 +410,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
       padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace12),
       child: Row(
         children: [
-          DrawIcon(StrokeIcons.chartPie, size: m.iconSize16, color: p.violet),
+          DrawIcon(StrokeIcons.chartPie, size: m.iconSize16, color: p.accentDeep),
           SizedBox(width: m.kSpace10),
           Expanded(
             child: Column(

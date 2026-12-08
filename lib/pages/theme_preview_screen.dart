@@ -235,13 +235,13 @@ class _ColorTab extends StatelessWidget {
         _Block(
           title: '强调色',
           note:
-              '亮色下主色从品牌软紫自动加深到可承载白字的深度'
-              '（#A89FEE 对白底对比度仅 1.9，直接用会发灰）。',
+              '全站唯一色相：琥珀。accent 管线与选中字，accentText 是正文那一档'
+              '（accent 压暖白画布只有 3.42:1，正文要 4.5:1），glow 只作光与主按钮底。',
           child: row([
             swatch('accent 强调', s.accent),
             swatch('accentText 文字', s.accentText),
             swatch('accentContainer 容器', s.accentContainer),
-            swatch('brand.soft 品牌软紫', AppBrand.soft),
+            swatch('glow 主按钮底', AppBrand.glow),
           ]),
         ),
         _Block(

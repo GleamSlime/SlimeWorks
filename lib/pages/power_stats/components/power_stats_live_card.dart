@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -316,6 +317,7 @@ class _PsLiveMeterCardState extends State<PsLiveMeterCard>
 
   Widget _header(BuildContext context) {
     final p = PowerStatsPalette.of(context);
+    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final switcher = _MetricSwitch(
       metric: widget.metric,
@@ -338,7 +340,7 @@ class _PsLiveMeterCardState extends State<PsLiveMeterCard>
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [p.accent, p.violet],
+                  colors: [p.accent, p.accentDeep],
                 ),
                 borderRadius: m.radius8,
               ),
@@ -365,7 +367,7 @@ class _PsLiveMeterCardState extends State<PsLiveMeterCard>
             SizedBox(width: m.kSpace8),
             PsPill(
               label: widget.isLocal ? '本地' : '远程节点',
-              color: widget.isLocal ? p.teal : p.violet,
+              color: widget.isLocal ? s.success.color : s.info.color,
               dense: true,
             ),
           ],
@@ -446,7 +448,7 @@ class _MetricSwitch extends StatelessWidget {
           _Choice(
             label: u.label,
             selected: unit == u,
-            color: p.violet,
+            color: p.accentDeep,
             dense: true,
             onTap: () => onUnitChanged(u),
           ),
@@ -505,7 +507,7 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// 事件横幅：青→蓝→紫渐变条，压在卡头之上
+/// 事件横幅：琥珀渐变条，压在卡头之上
 class _Banner extends StatelessWidget {
   const _Banner({required this.event, required this.opacity});
 
@@ -515,13 +517,15 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = PowerStatsPalette.of(context);
+    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final gradient = event.ok
         ? p.banner()
         : LinearGradient(
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
-            colors: [p.rose, p.orange],
+            // 抓取失败是状态，不是"跌"：方向色（rose）不能拿来报失败
+            colors: [s.danger.color, s.warning.color],
           );
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0),

@@ -29,17 +29,14 @@ class PowerStatsPalette {
   Color get ink => _s.textPrimary;
 
   Color get accent => _a.accent;
-  Color get violet => _a.violet;
+  Color get accentDeep => _a.accentDeep;
 
   /// 涨 / 跌方向色
   Color get green => _a.rise;
   Color get rose => _a.fall;
 
-  /// 轨道起点、被越过的档位
-  Color get orange => _a.warm;
-
-  /// 横幅渐变起点
-  Color get teal => _a.cool;
+  /// 轨道起点、被越过的档位（琥珀浅档）
+  Color get warm => _a.warm;
 
   Color get glassTint => _s.glassTint;
   Color get glassBorder => _s.glassBorder;

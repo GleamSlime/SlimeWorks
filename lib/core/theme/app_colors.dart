@@ -139,16 +139,16 @@ class DarkColors {
 
 /// 中性表面层次（Surface Ramps）
 ///
-/// 纯灰、不带任何色温偏移：一旦掺进暖调，卡片和画布的分层就会发"糊"，
-/// 状态色也跟着串味。层次靠明度阶梯 + 1px 实心描边拉开，不靠彩色染色。
+/// 亮档是**暖白**：画布 `#F6F6F4`、面板白、下沉面与描边都往暖灰走，不再带蓝调。
+/// 暖底配冷雾与琥珀暖光（见 [AppAtmosphereColors]）才读得出"纸面 + 一层光"，
+/// 冷灰画布会把琥珀压成脏黄。暗档同步换成暖中性深色，两档同一套色温。
+/// 层次靠明度阶梯 + 1px 实心描边拉开，不靠彩色染色。
 class AppSurfaces {
   AppSurfaces._();
 
   // ── 亮色 ──
-  /// 窗口画布（最外层底色）
-  ///
-  /// 现代高级冷灰底，通透纯净，去除泛黄肉色混杂。
-  static const Color lightCanvas = Color(0xFFF4F6F9);
+  /// 窗口画布（最外层底色）：暖白
+  static const Color lightCanvas = Color(0xFFF6F6F4);
 
   /// 一级表面：卡片 / 面板
   static const Color lightSurface = Color(0xFFFFFFFF);
@@ -157,59 +157,60 @@ class AppSurfaces {
   static const Color lightSurfaceRaised = Color(0xFFFFFFFF);
 
   /// 下沉表面：输入框底 / 分组背景
-  static const Color lightSurfaceSunken = Color(0xFFEEF2F6);
+  static const Color lightSurfaceSunken = Color(0xFFEFEEEA);
 
   /// 交互态
   static const Color lightSurfaceHover = Color(0x0A000000);
   static const Color lightSurfaceActive = Color(0x14000000);
 
   /// 亮色下极轻的分隔（用于相邻表面几乎无接缝处）
-  static const Color lightHairline = Color(0x120F172A);
+  static const Color lightHairline = Color(0x141A1917);
 
   /// 亮色下常规描边
-  static const Color lightBorder = Color(0xFFE2E8F0);
+  static const Color lightBorder = Color(0xFFE5E3DE);
 
   /// 亮色下强描边（输入框聚焦前 / 需要边界感处）
-  static const Color lightBorderStrong = Color(0xFFCBD5E1);
+  static const Color lightBorderStrong = Color(0xFFD2D0C9);
 
   // ── 暗色 ──
-  /// 窗口画布：深邃纯净的深空曜石色，去除发紫发黄的泥巴感
-  static const Color darkCanvas = Color(0xFF0F1117);
+  /// 窗口画布：暖中性深色，与亮档同一套色温
+  static const Color darkCanvas = Color(0xFF111110);
 
   /// 一级表面
-  static const Color darkSurface = Color(0xFF161922);
+  static const Color darkSurface = Color(0xFF1A1A19);
 
   /// 二级表面
-  static const Color darkSurfaceRaised = Color(0xFF1E2230);
+  static const Color darkSurfaceRaised = Color(0xFF222220);
 
   /// 下沉表面
-  static const Color darkSurfaceSunken = Color(0xFF11131A);
+  static const Color darkSurfaceSunken = Color(0xFF131312);
 
   /// 交互态
   static const Color darkSurfaceHover = Color(0x12FFFFFF);
   static const Color darkSurfaceActive = Color(0x1CFFFFFF);
 
   static const Color darkHairline = Color(0x14FFFFFF);
-  static const Color darkBorder = Color(0xFF262B3A);
-  static const Color darkBorderStrong = Color(0xFF3B435B);
+  static const Color darkBorder = Color(0xFF2A2A28);
+  static const Color darkBorderStrong = Color(0xFF3D3D3A);
 
-  // ── 文字层级：高清晰度 Slate 系列，保证纯净阅读质感 ──
-  static const Color lightTextPrimary = Color(0xFF0F172A);
-  static const Color lightTextSecondary = Color(0xFF475569);
-  static const Color lightTextTertiary = Color(0xFF64748B);
-  static const Color lightTextDisabled = Color(0xFF94A3B8);
+  // ── 文字层级：暖中性墨色，四档都按对比度下限取 ──
+  static const Color lightTextPrimary = Color(0xFF1A1917);
+  static const Color lightTextSecondary = Color(0xFF57554F);
+  static const Color lightTextTertiary = Color(0xFF6E6C66);
+  static const Color lightTextDisabled = Color(0xFFA3A199);
 
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);
-  static const Color darkTextSecondary = Color(0xFF94A3B8);
-  static const Color darkTextTertiary = Color(0xFF64748B);
-  static const Color darkTextDisabled = Color(0xFF475569);
+  static const Color darkTextPrimary = Color(0xFFF5F5F3);
+  static const Color darkTextSecondary = Color(0xFFA3A39E);
+  static const Color darkTextTertiary = Color(0xFF84847E);
+  static const Color darkTextDisabled = Color(0xFF57574F);
 }
 
 /// 品牌与强调色（Brand Ramp）
 ///
-/// 品牌紫现在只是点缀（info、图表、装饰）；主色位由 [inkLight] / [inkDark] 这对
-/// 反相墨色接管。渐变字段仍保留，因为渐变标题的老签名还吃 LinearGradient，
-/// 两端同色即纯色。
+/// 全站**只有一个色相**：琥珀。下面五档是同一个色相按用途分的明度，不是五个颜色：
+/// [glow]（光与唯一主按钮底）、[accentLight]/[accentDark]（线、游标、选中字）、
+/// [accentTextLight]（正文强调字）、[accentSolidLight]（要压白字的实心底）。
+/// 状态色、涨跌方向色、图表身份色按 Q2 豁免另立门户，不从这里取。
 class AppBrand {
   AppBrand._();
 
@@ -222,32 +223,35 @@ class AppBrand {
   /// 反相主按钮底色（暗色：近白）
   static const Color inkInverse = Color(0xFFE5E5E5);
 
-  /// v2 主色（柔彩蓝）：`accent` 管"亮着的东西"——线、游标、闪烁、洗底、选中字
-  static const Color accentLight = Color(0xFF2F65DE);
-  static const Color accentDark = Color(0xFF7C9BFF);
+  /// 主色（琥珀）：`accent` 管"亮着的东西"——线、游标、闪烁、洗底、选中字
+  static const Color accentLight = Color(0xFFB4791F);
+  static const Color accentDark = Color(0xFFE9B45C);
 
-  /// 正文档强调色文字专用一档。v2 的画布从纯白换成暖底 `#F3E7E4` 之后，
-  /// `accentLight` 压在画布上实测只剩 **4.30:1**（WCAG AA 正文要 4.5:1；压玻璃合成底
-  /// `#FAF5F4` 是 4.81:1，也就是忽达标忽不达标）。深一档取 `#2A5BC9`：
-  /// 压暖画布 **5.05:1**、压白 6.11:1，色相几乎不动。
-  /// 非文字用途（线/游标/图标/洗底）走 3:1 那条线，`accentLight` 本来就够，不必跟着深。
-  static const Color accentTextLight = Color(0xFF2A5BC9);
+  /// 浅色 glow：只作光（氛围层那团暖光）与**唯一主按钮底**，别拿它铺别的面
+  static const Color glow = Color(0xFFF2C97A);
 
-  /// 要压白字的**实心**底（胶囊、主按钮）必须单独一档：
-  /// 实测白字压 #7C9BFF 只有 2.63:1（WCAG AA 要 4.5:1），压 #3B63D8 是 5.3:1。
-  static const Color accentSolidLight = Color(0xFF2F65DE);
-  static const Color accentSolidDark = Color(0xFF3B63D8);
+  /// 正文档强调色文字专用一档。
+  /// `#B4791F` 压暖白画布实测只有 **3.42:1**（WCAG AA 正文要 4.5:1），
+  /// 压深一档取 `#8A5A12`：压画布 **5.49:1**、色相不动。
+  /// 非文字用途（线/游标/图标/洗底）走 3:1 那条线，`accentLight` 本来就够。
+  static const Color accentTextLight = Color(0xFF8A5A12);
 
-  /// 亮色档主标题/主按钮的渐变收口（蓝 → 紫），只给实心强调底不够"柔彩"那一档
+  /// 要压白字的**实心**底（胶囊、徽标、选中底）必须单独一档：
+  /// 白字压 `#B4791F` 只有 3.69:1，压 `#96631A` 是 5.13:1。暗档同值——
+  /// 暗色下按钮是"深琥珀 + 白字"，不是"亮琥珀 + 黑字"，两档同一颗底才不分叉。
+  static const Color accentSolidLight = Color(0xFF96631A);
+  static const Color accentSolidDark = Color(0xFF96631A);
+
+  /// 亮色档主标题/主按钮的渐变收口（深 → 浅），两端都留在琥珀色相内
   static const LinearGradient accentLightGradient = LinearGradient(
-    colors: [Color(0xFF2F65DE), Color(0xFF715FFD)],
+    colors: [Color(0xFFB4791F), Color(0xFFC99234)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
-  /// 暗色档同一条渐变的浅端
+  /// 暗色档同一条渐变
   static const LinearGradient accentDarkGradient = LinearGradient(
-    colors: [Color(0xFF7C9BFF), Color(0xFF9C8CFF)],
+    colors: [Color(0xFFE9B45C), Color(0xFFD9A441)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -260,31 +264,6 @@ class AppBrand {
   );
   static const LinearGradient inkDark = LinearGradient(
     colors: [inkInverse, inkInverse],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  /// 品牌软紫（装饰、渐变、大面积铺底）
-  static const Color soft = Color(0xFFA89FEE);
-  static const Color softLight = Color(0xFFC4BDF5);
-  /// 主品牌色（浅色模式下的强调色）。
-  ///
-  /// 取值以"在画布上文字对比度 >=4.5"为下限：#6F5FD9 只有 4.30，
-  /// 小字号链接/标签会发灰，故压深到 4.89。
-  static const Color deep = Color(0xFF6656CF);
-  static const Color deepLight = Color(0xFF8577E4);
-
-  /// 亮色下主标题/主按钮渐变。
-  /// 两端都要足够深：渐变标题（ShaderMask）若尾端太浅，白底上会糊成一片。
-  static const LinearGradient lightGradient = LinearGradient(
-    colors: [Color(0xFF5D4BC9), Color(0xFF8577E4)],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
-  /// 暗色下主按钮渐变
-  static const LinearGradient darkGradient = LinearGradient(
-    colors: [Color(0xFFC4BDF5), Color(0xFF8F82E8)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -304,8 +283,8 @@ class AppStatus {
   static const Color lightWarningText = Color(0xFF733E0A);
   static const Color lightDanger = Color(0xFFE40014);
   static const Color lightDangerText = Color(0xFF9F0712);
-  /// info 与氛围紫合并成一支（v2）：以前 #8D54FF 和渐变里的 #715FFD 差不到一档明度，
-  /// 同屏放一起会被读成"同一个紫用错了"。只换值、不改角色名，调用点零改动。
+  /// info 是状态语义色（Q2 豁免），不跟强调色合并：它报的是"这是一条信息"，
+  /// 不是"这是被选中的东西"。
   static const Color lightInfo = Color(0xFF715FFD);
   static const Color lightInfoText = Color(0xFF4D179A);
   static const Color lightNeutral = Color(0xFF737373);
@@ -424,21 +403,22 @@ class AppMediaChrome {
   static const Color immersiveBorder = Color(0x26FFFFFF);
 }
 
-/// 品牌紫水洗（Brand Wash）
+/// 琥珀水洗（Brand Wash）
 ///
-/// 品牌紫退出主色位以后只剩"点缀"这一职：头像/图标底板那层紫洗、以及我方消息
-/// 气泡那种要把气泡本身认成"我说的"的量。这类底色必须按主题分档——同一条 12%
-/// 水洗压在白卡上刚好、压在暗色表面上几乎看不见，写死单值必坏一边。
+/// 彩色图标底**不豁免**（Q2）：图标/头像底板与我方气泡一律用琥珀单色水洗，
+/// 不再各带一个色相。这类底色必须按主题分档——同一条 12% 水洗压在白卡上刚好、
+/// 压在暗色表面上几乎看不见，写死单值必坏一边。
 class AppBrandWash {
   AppBrandWash._();
 
-  /// 图标/头像底板的紫洗
-  static const Color iconLight = Color(0x1FA89FEE);
-  static const Color iconDark = Color(0x29A89FEE);
+  /// 图标/头像底板的琥珀洗
+  static const Color iconLight = Color(0x1FB4791F);
+  static const Color iconDark = Color(0x29E9B45C);
 
-  /// 我方聊天气泡：紫底白字，透明度要压得住画面之外的聊天背景
-  static const Color bubbleLight = Color(0xD9A89FEE);
-  static const Color bubbleDark = Color(0xE0A89FEE);
+  /// 我方聊天气泡：深琥珀底白字（白字压 #96631A 是 5.13:1），透明度要压得住
+  /// 画面之外的聊天背景
+  static const Color bubbleLight = Color(0xF296631A);
+  static const Color bubbleDark = Color(0xF08A5A12);
 }
 
 /// 日志控制台配色（Terminal Chrome）
@@ -615,20 +595,24 @@ class AppReaderPaper {
 
 /// 柔彩氛围层原始色板（Atmosphere Palette）
 ///
-/// 这一档回答的是"这块材质**是什么做的**"（玻璃、轨道、空槽、柔彩底），
+/// 这一档回答的是"这块材质**是什么做的**"（玻璃、轨道、空槽、氛围底），
 /// 不是"这块区域**报告了什么**"——后者归 [AppSemantic]。所以它不进角色层：
-/// 角色层要参与明暗 lerp，而这里的对角基色与四团径向色斑是 `LinearGradient` /
+/// 角色层要参与明暗 lerp，而这里的对角基色与径向色团是 `LinearGradient` /
 /// `RadialGradient`，Flutter 没有可插值的渐变对，硬塞进 `AppSemantic.lerp`
 /// 只会在主题切换动画里闪一下。
 ///
-/// 逐条采自已验收的电量统计页（`pages/power_stats/power_stats_theme.dart`），
-/// **改值前先出图**：这里的每一档都在那张卡上有对应像素。
+/// 装饰端点全部留在琥珀色相内；只有涨跌方向色（[riseLight] / [fallLight]）
+/// 按 Q2 豁免保留红绿。
 class AppAtmosphereColors {
   AppAtmosphereColors._();
 
   // ── 方向色与装饰档（成对，明暗各一档）──
-  static const Color violetLight = Color(0xFF715FFD);
-  static const Color violetDark = Color(0xFF9C8CFF);
+  /// 琥珀次档：成对渐变的中间端点、峰值徽章、选中态
+  ///
+  /// 原本这里是紫色（v2 的第二色相）。全站收敛到单一琥珀后它必须留在琥珀色相内，
+  /// 否则渐变一端是琥珀、另一端是紫，读起来就是"两个颜色拼的"。
+  static const Color accentDeepLight = Color(0xFF8A5A12);
+  static const Color accentDeepDark = Color(0xFFC99234);
 
   /// 涨：只给"数据在往上走"，不当成功状态用（判据见 DESIGN.md §2.5）
   static const Color riseLight = Color(0xFF0CA678);
@@ -638,23 +622,17 @@ class AppAtmosphereColors {
   static const Color fallLight = Color(0xFFF06E81);
   static const Color fallDark = Color(0xFFFF8DA0);
 
-  /// 暖橙：轨道起点、被越过的档位
-  static const Color warmLight = Color(0xFFFF855A);
-  static const Color warmDark = Color(0xFFFFA07A);
+  /// 轨道起点、被越过的档位（琥珀浅档）
+  static const Color warmLight = Color(0xFFC99234);
+  static const Color warmDark = Color(0xFFD9A441);
 
-  /// 冷青：横幅渐变起点
-  static const Color coolLight = Color(0xFF1B8FB5);
-  static const Color coolDark = Color(0xFF5AC8E0);
-
-  /// 事件横幅的三支色标（明暗同值，试验页实测就是这一条）
+  /// 事件横幅的三支色标（明暗同值）
   ///
-  /// 端点看着像 [coolLight] 与 [AppBrand.accentLight]，但实测是另外两个值
-  /// （#1897A9 / #466DFD）。氛围层的规矩是"照抄已验收的像素，不顺手归并"，
-  /// 所以这里单独钉住，别改成语令色。
+  /// 三档都在琥珀色相内由深到浅；glow 只作光与主按钮底，不进这条渐变。
   static const List<Color> bannerStops = [
-    Color(0xFF1897A9),
-    Color(0xFF466DFD),
-    Color(0xFF715FFD),
+    Color(0xFF96631A),
+    Color(0xFFB4791F),
+    Color(0xFFC99234),
   ];
 
   // ── 玻璃材质：只有顶缘高光是角色层没有的，tint/border/shadow 走 AppSemantic ──
@@ -673,15 +651,15 @@ class AppAtmosphereColors {
   static const Color baselineLight = Color(0x28261A3A);
   static const Color baselineDark = Color(0x2EFFFFFF);
 
-  // ── 页面底：现代通透柔光画布，去除脏色斑与油腻感 ──
+  // ── 页面底：暖白画布 + 顶部冷雾 + 一团琥珀暖光 ──
   static const LinearGradient canvasLight = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFFF9FAFC),
-      Color(0xFFF3F5F9),
-      Color(0xFFEFF2F8),
-      Color(0xFFEBF0F8),
+      Color(0xFFF8F8F6),
+      Color(0xFFF6F6F4),
+      Color(0xFFF5F4F1),
+      Color(0xFFF3F2EE),
     ],
     stops: [0.0, 0.35, 0.70, 1.0],
   );
@@ -689,56 +667,42 @@ class AppAtmosphereColors {
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
     colors: [
-      Color(0xFF0F1117),
-      Color(0xFF131620),
-      Color(0xFF161924),
-      Color(0xFF11141C),
+      Color(0xFF121211),
+      Color(0xFF111110),
+      Color(0xFF131312),
+      Color(0xFF101010),
     ],
     stops: [0.0, 0.38, 0.72, 1.0],
   );
 
+  /// 色团只有两团：顶部一团冷雾、一团琥珀暖光。
+  ///
+  /// 透明端用**同色 alpha 0** 而不是透明黑：后者在径向插值里会经过一圈发灰的边，
+  /// 暖光叠在暖白上尤其明显。
   static const List<RadialGradient> washesLight = [
+    // 顶部冷雾
     RadialGradient(
-      center: Alignment(-0.85, -0.80),
+      center: Alignment(-0.15, -1.0),
+      radius: 1.15,
+      colors: [Color(0xFFDCE5EB), Color(0x00DCE5EB)],
+    ),
+    // 琥珀暖光：glow 在亮档只出现在这里（和唯一主按钮底）
+    RadialGradient(
+      center: Alignment(0.80, -0.30),
       radius: 0.85,
-      colors: [Color(0x153B82F6), Color(0x00000000)],
-    ),
-    RadialGradient(
-      center: Alignment(0.90, -0.60),
-      radius: 0.75,
-      colors: [Color(0x1206B6D4), Color(0x00000000)],
-    ),
-    RadialGradient(
-      center: Alignment(-0.70, 0.90),
-      radius: 0.85,
-      colors: [Color(0x108B5CF6), Color(0x00000000)],
-    ),
-    RadialGradient(
-      center: Alignment(0.85, 0.75),
-      radius: 0.75,
-      colors: [Color(0x123B82F6), Color(0x00000000)],
+      colors: [Color(0x59F2C97A), Color(0x00F2C97A)],
     ),
   ];
   static const List<RadialGradient> washesDark = [
     RadialGradient(
-      center: Alignment(-0.85, -0.80),
+      center: Alignment(-0.15, -1.0),
+      radius: 1.15,
+      colors: [Color(0x2EDCE5EB), Color(0x00DCE5EB)],
+    ),
+    RadialGradient(
+      center: Alignment(0.80, -0.30),
       radius: 0.85,
-      colors: [Color(0x221E3A8A), Color(0x00000000)],
-    ),
-    RadialGradient(
-      center: Alignment(0.90, -0.60),
-      radius: 0.75,
-      colors: [Color(0x1A1E1B4B), Color(0x00000000)],
-    ),
-    RadialGradient(
-      center: Alignment(-0.70, 0.90),
-      radius: 0.85,
-      colors: [Color(0x18134E4A), Color(0x00000000)],
-    ),
-    RadialGradient(
-      center: Alignment(0.85, 0.75),
-      radius: 0.75,
-      colors: [Color(0x1C172554), Color(0x00000000)],
+      colors: [Color(0x38F2C97A), Color(0x00F2C97A)],
     ),
   ];
 }
