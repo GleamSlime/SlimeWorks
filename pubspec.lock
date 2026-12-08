@@ -447,7 +447,7 @@ packages:
     source: hosted
     version: "6.0.2"
   flutter_driver:
-    dependency: transitive
+    dependency: "direct dev"
     description: flutter
     source: sdk
     version: "0.0.0"
