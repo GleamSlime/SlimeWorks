@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoButton, CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
@@ -11,39 +15,80 @@ import 'package:slime_works/core/index.dart';
 ///
 /// 不使用 scaleW：桌面窗口缩小时，菜单不能跟着页面网格一起变成小字窄栏；
 /// 可用空间不足时由组件自身收敛到屏幕边距内。
-const double kMediaCardMenuWidth = 272;
+const double kMediaCardMenuWidth = 250;
 const double kMediaCardMenuIconSize = 20;
 const double _menuFontSize = 17;
-const EdgeInsets kMediaCardMenuItemPadding = EdgeInsets.symmetric(
-  horizontal: 16,
-  vertical: 12,
-);
+const EdgeInsets kMediaCardMenuItemPadding =
+    SmartContextMenuDefaults.itemPadding;
+const double kMediaCardMenuItemChildrenGap =
+    SmartContextMenuDefaults.itemChildrenGap;
 
-/// 一级项与字幕等二级项共用的文字样式，保留项目字体和中文回退。
+/// 一级项与字幕等二级项共用的文字样式，保留项目字体和完整中文回退。
 TextStyle buildMediaCardMenuTitleStyle(
   BuildContext context, {
   required Color color,
+  FontWeight weight = FontWeight.w400,
 }) {
   return AppTextStyles.role(
     context,
     fontSize: _menuFontSize,
-    weight: FontWeight.w400,
+    weight: weight,
     height: 1.25,
     letterSpacing: -0.2,
     color: color,
   );
 }
 
-/// 统一图标占位，保证所有级别的标题左边缘对齐。
+/// 媒体操作对应的 iOS 图标。
+///
+/// 仅菜单使用 Cupertino 图标；卡片封面、工具栏等仍使用项目 StrokeIcons。
+IconData? _cupertinoMenuIcon(StrokeIcon icon) {
+  // 生成文件里的静态常量都是同一个 StrokeIcon 实例，可用 == 稳定映射。
+  if (icon == StrokeIcons.driveFileRenameOutline || icon == StrokeIcons.edit) {
+    return CupertinoIcons.pencil;
+  }
+  if (icon == StrokeIcons.driveFileMove ||
+      icon == StrokeIcons.driveFileMoveOutline ||
+      icon == StrokeIcons.driveFolderUpload) {
+    return CupertinoIcons.folder;
+  }
+  if (icon == StrokeIcons.folderOpen) return CupertinoIcons.folder_open;
+  if (icon == StrokeIcons.link) return CupertinoIcons.link;
+  if (icon == StrokeIcons.settingsSuggest) return CupertinoIcons.settings;
+  if (icon == StrokeIcons.favorite || icon == StrokeIcons.favoriteBorder) {
+    return CupertinoIcons.heart;
+  }
+  if (icon == StrokeIcons.search) return CupertinoIcons.search;
+  if (icon == StrokeIcons.download) return CupertinoIcons.cloud_download;
+  if (icon == StrokeIcons.checklist) return CupertinoIcons.checkmark_square;
+  if (icon == StrokeIcons.deleteOutline) return CupertinoIcons.trash;
+  if (icon == StrokeIcons.deleteSweep) return CupertinoIcons.trash;
+  if (icon == StrokeIcons.cloudOff) return CupertinoIcons.cloud;
+  if (icon == StrokeIcons.photoLibrary) {
+    return CupertinoIcons.photo_on_rectangle;
+  }
+  if (icon == StrokeIcons.recordVoiceOver) return CupertinoIcons.waveform;
+  if (icon == StrokeIcons.translate) return CupertinoIcons.textformat;
+  if (icon == StrokeIcons.label) return CupertinoIcons.tag;
+  if (icon == StrokeIcons.check) return CupertinoIcons.checkmark;
+  return null;
+}
+
+/// 保持与包默认相同的 20px 图标，不再额外加宽占位。
 Widget buildMediaCardMenuLeading(StrokeIcon icon, {Color? color}) {
-  return SizedBox(
-    width: kMediaCardMenuIconSize + 14,
-    child: DrawIcon(
-      icon,
+  final cupertinoIcon = _cupertinoMenuIcon(icon);
+  if (cupertinoIcon != null) {
+    return Icon(
+      cupertinoIcon,
       size: kMediaCardMenuIconSize,
       color: color,
-      trigger: StrokeTrigger.none,
-    ),
+    );
+  }
+  return DrawIcon(
+    icon,
+    size: kMediaCardMenuIconSize,
+    color: color,
+    trigger: StrokeTrigger.none,
   );
 }
 
@@ -99,8 +144,8 @@ SmartContextMenuItem buildMediaCardMenuAction(
   return SmartContextMenuItem.simple(
     id: action.id,
     title: action.label,
-    // 不设置 isDestructive/tintColor：两者都会触发常驻染色背景。
-    // 红色只用于文字与图标，按压时仍走统一的柔和 highlightColor。
+    // 与参考一致：删除组由包统一绘制红色文字和淡红底，按压时加深。
+    isDestructive: action.destructive,
     leading: action.selected
         ? buildMediaCardMenuLeading(StrokeIcons.check, color: foreground)
         : action.icon == null
@@ -108,7 +153,7 @@ SmartContextMenuItem buildMediaCardMenuAction(
             : buildMediaCardMenuLeading(action.icon!, color: foreground),
     titleStyle: titleStyle,
     padding: kMediaCardMenuItemPadding,
-    childrenGap: 14,
+    childrenGap: kMediaCardMenuItemChildrenGap,
     onTap: action.onTap,
   );
 }
@@ -122,41 +167,26 @@ SmartContextMenuItem mediaCardMenuDivider(String id) {
 SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
   final s = AppSemantic.of(context);
   return SmartContextMenuStyle(
-    menuColor: s.glassPanelTint.withValues(alpha: 0.88),
-    borderColor: s.glassBorder,
-    borderRadius: BorderRadius.circular(14),
-    menuBlur: SmartContextMenuBlur.strong,
+    // 颜色和材质沿用组件的 iOS 默认值，避免项目白色玻璃把菜单做成普通弹窗。
+    borderRadius: SmartContextMenuDefaults.borderRadius,
+    menuBlur: SmartContextMenuBlur.small,
     backgroundBlur: SmartContextMenuBlur.medium,
     backButtonStyle: SmartContextMenuBackButtonStyle(
-      blur: SmartContextMenuBlur.strong,
       foregroundColor: s.textPrimary,
-      titleStyle: AppTextStyles.role(
+      titleStyle: buildMediaCardMenuTitleStyle(
         context,
-        fontSize: _menuFontSize,
-        weight: FontWeight.w600,
         color: s.textPrimary,
+        weight: FontWeight.w600,
       ),
     ),
-    backgroundColor: s.scrim.withValues(alpha: 0.24),
     destructiveColor: s.danger.color,
-    disabledForegroundColor: s.textDisabled,
     dividerColor: s.hairline,
-    dividersBetweenItems: false,
-    separatorThickness: 8,
-    separatorColor: Colors.transparent,
+    separatorThickness: SmartContextMenuDefaults.separatorThickness,
     highlightColor: s.surfaceHover,
-    defaultIconColor: s.textSecondary,
     defaultIconSize: kMediaCardMenuIconSize,
     itemPadding: kMediaCardMenuItemPadding,
-    itemChildrenGap: 14,
-    titleStyle: AppTextStyles.role(
-      context,
-      fontSize: _menuFontSize,
-      weight: FontWeight.w400,
-      height: 1.25,
-      letterSpacing: -0.2,
-      color: s.textPrimary,
-    ),
+    itemChildrenGap: kMediaCardMenuItemChildrenGap,
+    titleStyle: buildMediaCardMenuTitleStyle(context, color: s.textPrimary),
   );
 }
 
@@ -166,15 +196,23 @@ SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
 /// 组件转发给控制器。桌面长按是否进入多选仍由各卡片决定，避免改变既有
 /// 桌面框选/多选习惯。
 class MediaCardContextMenu extends StatefulWidget {
-  const MediaCardContextMenu(
-      {super.key,
-      required this.items,
-      required this.child,
-      required this.onPreviewTap});
+  const MediaCardContextMenu({
+    super.key,
+    required this.items,
+    required this.child,
+    required this.onPreviewTap,
+    this.quickActionIds = const {},
+  });
 
   final List<SmartContextMenuItem> items;
   final Widget child;
   final VoidCallback onPreviewTap;
+
+  /// 显示在预览上方胶囊快捷栏中的操作 id。
+  ///
+  /// 同一个 item 同时提供图标、标题和回调，快捷栏只改变展示位置，
+  /// 不复制业务动作；这些项会从下方普通列表移除。
+  final Set<String> quickActionIds;
 
   @override
   State<MediaCardContextMenu> createState() => _MediaCardContextMenuState();
@@ -196,14 +234,31 @@ class _MediaCardContextMenuState extends State<MediaCardContextMenu> {
 
   @override
   Widget build(BuildContext context) {
+    final allItems = widget.items;
+    final quickItems = <SmartContextMenuSimpleItem>[];
+    final listItems = <SmartContextMenuItem>[];
+    for (final item in allItems) {
+      if (widget.quickActionIds.contains(item.id) &&
+          item is SmartContextMenuSimpleItem &&
+          item.onTap != null) {
+        quickItems.add(item);
+      } else {
+        listItems.add(item);
+      }
+    }
+
+    // 没有普通列表项时组件不会打开；此时保留原列表，不能只留下预览上方的
+    // 快捷栏而导致右键/长按完全无响应。
+    final showQuickBar = quickItems.isNotEmpty && listItems.isNotEmpty;
+    final visibleItems = showQuickBar ? listItems : allItems;
     final config = SmartContextMenuConfig(
       activationMode: mediaCardIsMobile
           ? SmartContextMenuActivationMode.longPress
           : SmartContextMenuActivationMode.manual,
       menuWidth: kMediaCardMenuWidth,
-      menuHeightFactor: 0.72,
-      menuGap: 12,
-      screenPadding: const EdgeInsets.all(12),
+      menuHeightFactor: SmartContextMenuDefaults.menuHeightFactor,
+      menuGap: SmartContextMenuDefaults.menuGap,
+      screenPadding: SmartContextMenuDefaults.screenPadding,
       labels: const SmartContextMenuLabels(
         back: '返回',
         retry: '重试',
@@ -218,15 +273,93 @@ class _MediaCardContextMenuState extends State<MediaCardContextMenu> {
       behavior: HitTestBehavior.translucent,
       // 移动端由组件统一处理长按和右键；桌面为保留长按多选使用手动模式，
       // 在这里转发右键，避免同一次 secondary down 被打开两次。
-      onSecondaryTapDown: !mediaCardIsMobile && widget.items.isNotEmpty
+      onSecondaryTapDown: !mediaCardIsMobile && visibleItems.isNotEmpty
           ? (_) => _openFromSecondaryTap()
           : null,
       child: SmartContextMenu(
         controller: _controller,
         config: config,
-        items: widget.items,
+        items: visibleItems,
         onPreviewTap: widget.onPreviewTap,
+        headerSliversBuilder: showQuickBar
+            ? (context, header) => [
+                  SliverToBoxAdapter(
+                    child: Align(
+                      alignment: header.alignment,
+                      child: ScaleTransition(
+                        scale: header.animation.drive(
+                          CurveTween(curve: Curves.easeOutBack),
+                        ),
+                        alignment: Alignment(header.alignment.x, 1),
+                        child: _MediaQuickActionBar(
+                          items: quickItems,
+                          onSelected: (item) async {
+                            await header.close();
+                            await item.onTap?.call();
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ]
+            : null,
         child: widget.child,
+      ),
+    );
+  }
+}
+
+/// 预览上方的高频操作胶囊，替代参考聊天场景中的表情栏。
+class _MediaQuickActionBar extends StatelessWidget {
+  const _MediaQuickActionBar({required this.items, required this.onSelected});
+
+  final List<SmartContextMenuSimpleItem> items;
+  final ValueChanged<SmartContextMenuSimpleItem> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Container(
+      width: math.min(
+        kMediaCardMenuWidth,
+        10 + items.length * 60,
+      ),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      decoration: BoxDecoration(
+        color: SmartContextMenuDefaults.menuColor.resolveFrom(context),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: s.glassBorder, width: 0.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x24000000),
+            blurRadius: 14,
+            offset: Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final item in items)
+            Semantics(
+              button: true,
+              label: item.title,
+              child: CupertinoButton(
+                key: ValueKey('media-menu-quick-${item.id}'),
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(42, 40),
+                onPressed: () => onSelected(item),
+                child: IconTheme.merge(
+                  data: IconThemeData(
+                    size: 22,
+                    color: item.isDestructive ? s.danger.color : s.textPrimary,
+                  ),
+                  child: item.leading ?? const SizedBox(width: 22, height: 22),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

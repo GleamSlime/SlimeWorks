@@ -37,9 +37,8 @@ dependencies:
   material_ui: ^1.11.0
   cupertino_ui: ^1.1.6
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  # cupertino_icons: ^1.0.8
+  # 卡片上下文菜单使用 CupertinoIcons 的细笔画 iOS 图标，字体必须随应用打包。
+  cupertino_icons: ^1.0.8
   rust_lib_slime_works:
     path: rust_builder
   # FRB 生成层单独成包：flutter_patcher 会因 dart:ffi 将它固定在宿主中，
