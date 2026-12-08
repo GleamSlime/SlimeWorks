@@ -3,7 +3,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -52,16 +52,14 @@ Future<void> _render(
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: const Size(1280, 2400),
-      minTextAdapt: true,
-      splitScreenMode: false,
       builder: (context, _) {
         AppTheme.resetMetrics();
         final theme = dark
             ? AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, 1.0)
             : AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1.0);
-        // 这里不能对 context 调 AppSemantic.of()：它挂在 ScreenUtilInit 的
+        // 这里不能对 context 调 AppSemantic.of()：它挂在 ScreenMetricsScope 的
         // builder 上，位于 MaterialApp 之上，还没有 Theme。
         final semantic = dark ? AppSemantic.dark : AppSemantic.light;
         return MaterialApp(

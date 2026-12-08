@@ -10,7 +10,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -86,7 +86,7 @@ String? currentUrl(WidgetTester tester) {
 
 /// 可复用的宿主树：回收用例靠 pumpWidget 换 source 触发 didUpdateWidget
 Widget tileApp(String src, String fallback) {
-  return ScreenUtilInit(
+  return ScreenMetricsScope(
     designSize: const Size(600, 600),
     builder: (context, _) {
       AppTheme.resetMetrics();

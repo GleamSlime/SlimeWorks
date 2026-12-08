@@ -3,7 +3,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:slime_works/components/window/sidebar_resize_handle.dart';
@@ -67,14 +67,12 @@ void main() {
   });
 }
 
-/// 页面 build 第一行就读 AppTheme.metrics，而度量是按 ScreenUtil 折算的：
-/// 不先 ScreenUtilInit 把 _data 配上，第一帧就抛 LateInitializationError。
+/// 页面 build 第一行就读 AppTheme.metrics，而度量是按视口与设计稿折算的：
+/// 不先 ScreenMetricsScope 把视口配上，第一帧就抛 LateInitializationError。
 /// designSize 取窗口实际尺寸，系数为 1，定宽面板的排版才可复现。
 Widget _showcase() {
-  return ScreenUtilInit(
+  return ScreenMetricsScope(
     designSize: const Size(1512, 1912),
-    minTextAdapt: true,
-    splitScreenMode: false,
     builder: (context, _) {
       AppTheme.resetMetrics();
       return MaterialApp(

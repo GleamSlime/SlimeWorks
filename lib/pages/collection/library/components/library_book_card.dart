@@ -172,7 +172,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
   // ── 右键菜单 ──────────────────────────────────────────────────────────────
 
   void _showContextMenu(BuildContext ctx, Offset globalPos) async {
-    // 将全局坐标转换到 Overlay 的局部坐标系，避免 ScreenUtil 等变换导致偏移
+    // 将全局坐标转换到 Overlay 的局部坐标系，避免全局缩放等变换导致偏移
     final overlay = Overlay.of(ctx).context.findRenderObject() as RenderBox;
     final localPos = overlay.globalToLocal(globalPos);
     final overlaySize = overlay.size;

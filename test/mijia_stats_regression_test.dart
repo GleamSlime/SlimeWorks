@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
@@ -32,7 +32,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(800, 600),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -79,7 +79,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(390, 844),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -124,7 +124,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(800, 600),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -181,7 +181,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(800, 600),
         builder: (context, _) {
           AppTheme.resetMetrics();
