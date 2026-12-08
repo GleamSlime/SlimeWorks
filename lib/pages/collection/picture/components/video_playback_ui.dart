@@ -17,6 +17,82 @@ double videoSliderValueMs({
 /// 桌面窗口与移动端共用手机档断点；窄窗口必须折叠按钮，不能只看平台。
 bool isCompactVideoWidth(double width) => isPhoneWidth(width);
 
+/// 播放器底部控制栏的统一高度。
+///
+/// 第三方播放/暂停按钮默认按 48px 触控目标布局；自定义按钮也使用同一档，
+/// 避免图标本身被放大到 33px，却仍受默认紧凑约束而造成视觉跳动。
+const double videoControlButtonSize = 30.0;
+const double videoControlBarHeight = 48.0;
+
+/// 控制栏高度只取决于可用宽度：手机竖屏两行，横屏全屏与桌面宽屏一行。
+double videoControlBarHeightForWidth(double width) =>
+    isCompactVideoWidth(width) ? videoControlBarHeight * 2 : videoControlBarHeight;
+
+/// 宽屏单行、窄屏两行的视频控制栏。
+///
+/// 窄屏不能用 FittedBox 把整排按钮缩小：那会同时缩小图标、文字和触控区域。
+/// 第一行保留播放/时间与窗口操作，第二行放播放功能；调用方需同步增加
+/// media_kit 控制栏容器高度，避免两行布局溢出。
+class VideoControlBar extends StatelessWidget {
+  const VideoControlBar({
+    super.key,
+    required this.compact,
+    required this.leading,
+    required this.actions,
+    this.trailing = const [],
+  });
+
+  final bool compact;
+  final List<Widget> leading;
+  final List<Widget> actions;
+
+  /// 窄屏留在第一行右侧的窗口级操作（全屏、画中画等）。
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!compact) {
+      return Row(
+        children: [
+          ...leading,
+          const Spacer(),
+          ...actions,
+          ...trailing,
+        ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: videoControlBarHeight,
+          child: Row(
+            children: [
+              ...leading.take(leading.length > 1 ? leading.length - 1 : leading.length),
+              if (leading.length > 1)
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: leading.last,
+                  ),
+                ),
+              ...trailing,
+            ],
+          ),
+        ),
+        SizedBox(
+          height: videoControlBarHeight,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: actions,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 桌面全屏以窗口真实最大化为准。
 ///
 /// 用户手动取消最大化后，即使 [ownFullscreen] 还没来得及清除，下一次点击

@@ -784,7 +784,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     required double buttonBarH,
     required bool waveCover,
     required List<Widget> customButtons,
-    required List<Widget> mobileBottomBar,
+    required List<Widget> mobileActions,
+    required List<Widget> mobileWindowActions,
+    required TextStyle positionTextStyle,
   }) {
     final textureId = player.textureId;
     final videoSize = player is AvPlaybackSession ? player.videoSize : null;
@@ -880,8 +882,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           right: AppTheme.metrics.kSpace8,
           bottom: bottomInset + AppTheme.metrics.kSpace12,
           height: buttonBarH,
-          child: _immersiveChrome(Row(
-            children: [
+          child: _immersiveChrome(VideoControlBar(
+            compact: isCompactVideoWidth(MediaQuery.sizeOf(context).width),
+            leading: [
               StreamBuilder<bool>(
                 stream: player.stream.playing,
                 initialData: player.state.playing,
@@ -890,10 +893,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                   return IconButton(
                     tooltip: playing ? '暂停' : '播放',
                     color: s.onMedia,
+                    iconSize: videoControlButtonSize,
                     icon: Icon(
-                      playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                     ),
                     onPressed: () => playing ? player.pause() : player.play(),
                   );
@@ -911,58 +913,14 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                     ),
                     child: Text(
                       '${_formatAvTime(pos)} / ${_formatAvTime(dur)}',
-                      style: AppTextStyles.role(
-                        context,
-                        color: s.onMedia.withValues(alpha: 0.85),
-                        fontSize: AppTheme.metrics.fontSize12,
-                      ),
+                      style: positionTextStyle,
                     ),
                   );
                 },
               ),
-              // 播放键和时间固定在左，其余图标作为整体靠右。
-              const Spacer(),
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (!widget.isAudio)
-                        _GlassControlIcon(
-                          icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
-                          tooltip: _audioOnly ? '退出只听模式' : '只听模式',
-                          onTap: _toggleAudioOnly,
-                        ),
-                      _VideoSpeedButton(player: player),
-                      _VideoFitButton(
-                        currentFit: _videoFit,
-                        onToggle: () =>
-                            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
-                      ),
-                      _VideoVolumeButton(
-                        player: player,
-                        panelOpen: _showVolumePanel,
-                        onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
-                      ),
-                      _GlassControlIcon(
-                        icon: Icons.picture_in_picture_alt_rounded,
-                        tooltip: '系统画中画',
-                        onTap: _toggleMini,
-                      ),
-                      _GlassControlIcon(
-                        icon: _mobileFullscreen
-                            ? Icons.fullscreen_exit_rounded
-                            : Icons.fullscreen_rounded,
-                        tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
-                        onTap: _toggleMobileFullscreen,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ],
+            actions: mobileActions,
+            trailing: mobileWindowActions,
           )),
         ),
       ],
@@ -1637,6 +1595,11 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   Widget build(BuildContext context) {
     // 视频层的所有 chrome 都压在画面/黑台上，取不随明暗翻转的媒体 chrome 语义色
     final s = AppSemantic.of(context);
+    final positionTextStyle = AppTextStyles.role(
+      context,
+      color: s.onMedia.withValues(alpha: 0.85),
+      fontSize: AppTheme.metrics.fontSize13,
+    ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     final player = _player;
     final controller = _videoController;
     if (player == null ||
@@ -1686,7 +1649,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     // 让"切换"立刻可见；提取失败则整体退回普通条（不再空转骗人）。
     final waveCover = _waveMode && _waveAvailable && !_waveFailed;
 
-    const double buttonBarH = 52.0;
+    // 窄屏两行控制栏必须使用更高的外层容器；进度条、音量面板和手势排除区
+    // 都从同一高度计算，避免第二行按钮被裁掉或与进度条重叠。
+    final compactBar = isCompactVideoWidth(videoWidth);
+    final buttonBarH = videoControlBarHeightForWidth(videoWidth);
     // 自定义功能按钮组（两套控件共用）：只听 + 振幅开关 + 速度 + 适应 + 音量
     final customButtons = <Widget>[
       // 只听/适应/音量始终直接显示为图标，不收进三点菜单。
@@ -1712,6 +1678,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       ),
     ];
     final seekBarMargin = EdgeInsets.only(
+      // 进度条位于控制栏上方，按控制栏实际高度让位。
       bottom: bottomInset + AppTheme.metrics.kSpace12 + buttonBarH,
       left: AppTheme.metrics.kSpace12,
       right: AppTheme.metrics.kSpace12,
@@ -1723,50 +1690,51 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     );
     // 移动端底栏：只听/适应/音量/画中画/全屏均为直接图标，
     // 不再用三点 popup 把已有入口藏起来。
+    final mobileActions = <Widget>[
+      if (!widget.isAudio)
+        _GlassControlIcon(
+          icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
+          tooltip: _audioOnly ? '退出只听模式' : '只听模式',
+          onTap: _toggleAudioOnly,
+        ),
+      _VideoSpeedButton(player: player),
+      _VideoFitButton(
+        currentFit: _videoFit,
+        onToggle: () =>
+            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
+      ),
+      _VideoVolumeButton(
+        player: player,
+        panelOpen: _showVolumePanel,
+        onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
+      ),
+    ];
+    final mobileWindowActions = <Widget>[
+      _GlassControlIcon(
+        icon: Icons.picture_in_picture_alt_rounded,
+        tooltip: '系统画中画',
+        onTap: _toggleMini,
+      ),
+      _GlassControlIcon(
+        icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+        tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
+        onTap: _toggleMobileFullscreen,
+      ),
+    ];
     final mobileBottomBar = <Widget>[
-      // 播放与时间固定在左，剩余空间把功能图标整体推到右侧；
-      // 空间不足时只缩放右侧图标组，不挤压左侧状态文案。
-      const media_controls.MaterialPlayOrPauseButton(),
-      const media_controls.MaterialPositionIndicator(),
-      const Spacer(),
-      Flexible(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerRight,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (!widget.isAudio)
-                _GlassControlIcon(
-                  icon: _audioOnly ? Icons.headphones_rounded : Icons.headphones_outlined,
-                  tooltip: _audioOnly ? '退出只听模式' : '只听模式',
-                  onTap: _toggleAudioOnly,
-                ),
-              _VideoSpeedButton(player: player),
-              _VideoFitButton(
-                currentFit: _videoFit,
-                onToggle: () =>
-                    setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
-              ),
-              _VideoVolumeButton(
-                player: player,
-                panelOpen: _showVolumePanel,
-                onTogglePanel: () => setState(() => _showVolumePanel = !_showVolumePanel),
-              ),
-              if (isMobile)
-                _GlassControlIcon(
-                  icon: Icons.picture_in_picture_alt_rounded,
-                  tooltip: '系统画中画',
-                  onTap: _toggleMini,
-                ),
-              if (isMobile)
-                _GlassControlIcon(
-                  icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                  tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
-                  onTap: _toggleMobileFullscreen,
-                ),
-            ],
-          ),
+      Expanded(
+        child: VideoControlBar(
+          compact: compactBar,
+          leading: [
+            media_controls.MaterialPlayOrPauseButton(
+              iconSize: videoControlButtonSize,
+            ),
+            media_controls.MaterialPositionIndicator(
+              style: positionTextStyle,
+            ),
+          ],
+          actions: mobileActions,
+          trailing: mobileWindowActions,
         ),
       ),
     ];
@@ -1778,36 +1746,26 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     // 系统打断后控制栏若已隐藏，用户也找不到继续按钮。
     const primaryButtons = <Widget>[SizedBox.shrink()];
     const desktopPrimaryButtons = <Widget>[SizedBox.shrink()];
+    final desktopFullscreenButton = _VideoFullscreenButton(
+      onToggle: _toggleDesktopFullscreen,
+      onWindowStateChanged: _handleDesktopWindowStateChanged,
+    );
     final desktopBottomBar = [
-      const media_controls.MaterialDesktopPlayOrPauseButton(),
-      const media_controls.MaterialDesktopPositionIndicator(),
-      const Spacer(),
-      // 播放/时间在左，功能图标和全屏按钮整体靠右；
-      // 窄桌面只缩放右侧图标组，避免按钮总宽超出窗口。
-      if (compactDesktopBar)
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ...customButtons,
-                _VideoFullscreenButton(
-                  onToggle: _toggleDesktopFullscreen,
-                  onWindowStateChanged: _handleDesktopWindowStateChanged,
-                ),
-              ],
+      Expanded(
+        child: VideoControlBar(
+          compact: compactDesktopBar,
+          leading: [
+            const media_controls.MaterialDesktopPlayOrPauseButton(
+              iconSize: videoControlButtonSize,
             ),
-          ),
-        )
-      else ...[
-        ...customButtons,
-        _VideoFullscreenButton(
-          onToggle: _toggleDesktopFullscreen,
-          onWindowStateChanged: _handleDesktopWindowStateChanged,
+            media_controls.MaterialDesktopPositionIndicator(
+              style: positionTextStyle,
+            ),
+          ],
+          actions: customButtons,
+          trailing: [desktopFullscreenButton],
         ),
-      ],
+      ),
     ];
     final videoWidget = player.engine == VideoEngineKind.avPlayer
         ? _buildAvVideoWidget(
@@ -1817,7 +1775,9 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
             buttonBarH: buttonBarH,
             waveCover: waveCover,
             customButtons: customButtons,
-            mobileBottomBar: mobileBottomBar,
+            mobileActions: mobileActions,
+            mobileWindowActions: mobileWindowActions,
+            positionTextStyle: positionTextStyle,
           )
         : media_controls.MaterialDesktopVideoControlsTheme(
       normal: media_controls.MaterialDesktopVideoControlsThemeData(
@@ -2498,11 +2458,10 @@ class _VideoFitButton extends StatelessWidget {
       tooltip: isCover ? '适应屏幕' : '填充屏幕',
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+      iconSize: videoControlButtonSize,
       icon: Icon(
         isCover ? Icons.fit_screen_rounded : Icons.crop_rounded,
         color: s.onMedia,
-        size: AppTheme.metrics.iconSize22 * 1.5,
       ),
       onPressed: onToggle,
     );
@@ -2536,8 +2495,8 @@ class _VideoVolumeButton extends StatelessWidget {
           tooltip: '音量',
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-          icon: Icon(icon, color: s.onMedia, size: AppTheme.metrics.iconSize22 * 1.5),
+          iconSize: videoControlButtonSize,
+          icon: Icon(icon, color: s.onMedia),
           onPressed: onTogglePanel,
           color: panelOpen ? AppSemantic.of(context).info.color : null,
         );
@@ -2888,7 +2847,7 @@ class _VideoWaveButton extends StatelessWidget {
           Icons.graphic_eq_rounded,
           // 开启时用 info 紫点亮，一眼看出当前处于哪种进度条
           color: on ? s.info.color : s.onMedia.withValues(alpha: 0.85),
-          size: AppTheme.metrics.iconSize22 * 1.5,
+          size: videoControlButtonSize,
         ),
         onPressed: onToggle,
       );
