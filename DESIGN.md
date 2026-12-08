@@ -1,122 +1,137 @@
 ---
 version: beta
 name: SlimeWorks Design System
-description: 柔彩氛围底 + 玻璃层 + 渐变强调的界面语言（v2）。取色只走 AppSemantic + AppAtmosphere，尺寸只走 AppTheme.metrics 的 scaleW/scaleS 两族，动效只走 AppMotion；本文是这三者的唯一口径来源，试验田是已验收的电量统计页。
+description: 暖白画布 + 玻璃层 + 单一琥珀强调的界面语言（Native）。取色只走 AppSemantic + AppAtmosphere，尺寸只走 AppTheme.metrics 的 scaleW/scaleS 两族，动效只走 AppMotion；本文是这三者的唯一口径来源。
 colors:
-  # ⚠️ 调色板为 v2 存档：ink / canvas / surface / text-* / border / glass-* / atmosphere-*
-  # 已与当前代码分叉（例如画布现为 #F4F6F9 / #0F1117）。现值唯一口径：
-  # `app_colors.dart`（AppBrand/AppSurfaces）、`app_semantics.dart`、`app_atmosphere.dart`。
-  ink: "#261A3A"
-  ink-dark: "#F1EEFA"
-  accent: "#2F65DE"
-  accent-dark: "#7C9BFF"
-  accent-text: "#2A5BC9"
-  accent-text-dark: "#7C9BFF"
-  accent-solid: "#2F65DE"
-  accent-solid-dark: "#3B63D8"
+  # 每一档都能在代码里逐一对上：`app_colors.dart`（AppSurfaces / AppBrand /
+  # AppStatus / AppGlass / AppAtmosphereColors）、`app_semantics.dart`、`app_atmosphere.dart`。
+  canvas: "#F6F6F4"
+  canvas-dark: "#111110"
+  surface: "#FFFFFF"
+  surface-dark: "#1A1A19"
+  surface-raised: "#FFFFFF"
+  surface-raised-dark: "#222220"
+  surface-sunken: "#EFEEEA"
+  surface-sunken-dark: "#131312"
+  surface-hover: "#0A000000"
+  surface-hover-dark: "#12FFFFFF"
+  surface-active: "#14000000"
+  surface-active-dark: "#1CFFFFFF"
+  hairline: "#1A191714"
+  hairline-dark: "#FFFFFF14"
+  border: "#E5E3DE"
+  border-dark: "#2A2A28"
+  border-strong: "#D2D0C9"
+  border-strong-dark: "#3D3D3A"
+  ink: "#1A1917"
+  ink-dark: "#F5F5F3"
+  text-secondary: "#57554F"
+  text-secondary-dark: "#A3A39E"
+  text-tertiary: "#6E6C66"
+  text-tertiary-dark: "#84847E"
+  text-disabled: "#A3A199"
+  text-disabled-dark: "#57574F"
+  # ── 强调色：全站只有一个色相（琥珀），下面几档是同一色相的不同明度 ──
+  accent: "#B4791F"
+  accent-dark: "#E9B45C"
+  accent-text: "#8A5A12"
+  accent-text-dark: "#E9B45C"
+  accent-solid: "#96631A"
+  accent-solid-dark: "#96631A"
   accent-on: "#FFFFFF"
-  violet: "#715FFD"
-  violet-dark: "#9C8CFF"
+  glow: "#F2C97A"
+  accent-container: "#F6EBD6"
+  accent-container-dark: "#2A2114"
+  accent-container-border: "#E6D5B5"
+  accent-container-border-dark: "#3A2E1A"
+  accent-deep: "#8A5A12"
+  accent-deep-dark: "#C99234"
+  warm: "#C99234"
+  warm-dark: "#D9A441"
+  banner-stops: ["#96631A", "#B4791F", "#C99234"]
+  # ── Q2 豁免：方向色与状态语义色不并进强调色 ──
   data-rise: "#0CA678"
   data-rise-dark: "#3FD19C"
   data-fall: "#F06E81"
   data-fall-dark: "#FF8DA0"
-  warm: "#FF855A"
-  warm-dark: "#FFA07A"
-  cool: "#1B8FB5"
-  cool-dark: "#5AC8E0"
-  canvas: "#F3E7E4"
-  canvas-dark: "#1B1826"
-  atmosphere-warm: "#F9DAC4"
-  atmosphere-lilac: "#D4D1E9"
-  atmosphere-sky: "#D3E4F6"
-  atmosphere-dark-warm: "#241C33"
-  atmosphere-dark-indigo: "#1A1E2E"
-  glass-tint: "#FFFFFF96"
-  glass-tint-dark: "#221C38A5"
-  glass-border: "#FFFFFFA0"
-  glass-border-dark: "#FFFFFF22"
-  glass-highlight: "#FFFFFFC8"
-  glass-highlight-dark: "#FFFFFF1A"
-  chip-rest: "#FFFFFFAA"
-  chip-rest-dark: "#FFFFFF18"
-  atmosphere-shadow: "#5B4A7F26"
-  atmosphere-shadow-dark: "#00000046"
-  # ── 派生档（尚未出图确认，落地时按 §11 重跑明暗基线）──
-  surface: "#FFFFFF"
-  surface-dark: "#221C38"
-  surface-sunken: "#F1ECF6"
-  surface-sunken-dark: "#1B1728"
-  text-secondary: "#5A4C72"
-  text-secondary-dark: "#B9B0D0"
-  text-tertiary: "#82749B"
-  text-tertiary-dark: "#8F86A8"
-  text-disabled: "#B3A8C6"
-  text-disabled-dark: "#5F587A"
-  border: "#DDD5E8"
-  border-dark: "#3A3352"
-  border-strong: "#A79BC0"
-  border-strong-dark: "#5D5480"
-  hairline: "#261A3A1A"
-  hairline-dark: "#F1EEFA1A"
-  scrim: "#000000B3"
-  # ── 语义状态色：v2 不动（见 §2.5 的"涨跌不是状态"）──
   success: "#00BB7F"
   warning: "#EDB200"
   danger: "#E40014"
-  info: "#8D54FF"
+  danger-dark: "#FF6568"
+  info: "#715FFD"
+  info-dark: "#9C8CFF"
   neutral: "#737373"
+  # ── 氛围层：暖白对角底 + 顶部冷雾 + 一团琥珀暖光 ──
+  canvas-gradient: ["#F8F8F6", "#F6F6F4", "#F5F4F1", "#F3F2EE"]
+  canvas-gradient-dark: ["#121211", "#111110", "#131312", "#101010"]
+  wash-cool-fog: "#DCE5EB"
+  wash-amber-glow: "#F2C97A"
+  # ── 玻璃材质 ──
+  glass-tint: "#FFFFFFCC"
+  glass-tint-dark: "#161922CC"
+  glass-panel-tint: "#FFFFFFE6"
+  glass-panel-tint-dark: "#161922D8"
+  glass-border: "#E5E3DE80"
+  glass-border-dark: "#FFFFFF20"
+  glass-highlight: "#FFFFFFC8"
+  glass-highlight-dark: "#FFFFFF1A"
+  # ── 投影：全站只有这一层弥散阴影 ──
+  shadow-key: "#0F172A1A"
+  shadow-key-dark: "#00000040"
+  chip-rest: "#FFFFFFAA"
+  chip-rest-dark: "#FFFFFF18"
+  scrim: "#000000B3"
 typography:
   display-number:
-    fontFamily: "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC"
     fontSize: 52px
     fontWeight: 700
     lineHeight: 1.02
     letterSpacing: -1.5px
   metric:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
-    fontSize: 28px
-    fontWeight: 700
+    fontFamily: "system, PingFang SC, Noto Sans SC"
+    fontSize: 36px
+    fontWeight: 500
     lineHeight: 1.1
-    letterSpacing: -0.2px
+    letterSpacing: -0.6px
   heading-page:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 15px
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: 0px
   heading-card:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 13px
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: 0px
   row-title:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 13px
     fontWeight: 500
     lineHeight: 1.4
     letterSpacing: 0px
   body:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: 0px
   caption:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 11px
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: 0px
   overline:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 11px
     fontWeight: 600
     lineHeight: 1.3
     letterSpacing: 1.2px
   badge:
-    fontFamily: "Inter, PingFang SC, Noto Sans SC"
+    fontFamily: "system, PingFang SC, Noto Sans SC"
     fontSize: 11px
     fontWeight: 700
     lineHeight: 1.2
@@ -128,14 +143,10 @@ typography:
     lineHeight: 1.5
     letterSpacing: 0px
 rounded:
-  none: 0px
-  xs: 6px
-  float: 8px
-  sm: 10px
-  dense: 14px
-  md: 16px
-  lg: 20px
-  xl: 24px
+  # Native 只有三档大圆角 + pill，明确禁止 12~16 这一段中间档（§3）
+  card: 24px
+  panel: 26px
+  overlay: 28px
   full: 999px
 spacing:
   xxs: 2px
@@ -152,34 +163,30 @@ components:
     backgroundColor: "{colors.glass-tint}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.card}"
     padding: "16px"
   glass-card-lifted:
     backgroundColor: "{colors.glass-tint}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.card}"
     padding: "16px"
   glass-card-glow:
     backgroundColor: "{colors.glass-tint}"
     textColor: "{colors.accent}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.card}"
   hero-panel:
     backgroundColor: "{colors.glass-tint}"
     textColor: "{colors.ink}"
     typography: "{typography.display-number}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.card}"
     padding: "16px"
   card-dense:
     backgroundColor: "{colors.glass-tint}"
     textColor: "{colors.ink}"
     typography: "{typography.caption}"
-    rounded: "{rounded.dense}"
+    rounded: "{rounded.card}"
     padding: "12px 12px 10px"
-  glass-card-glow:
-    backgroundColor: "{colors.glass-tint}"
-    textColor: "{colors.accent}"
-    rounded: "{rounded.md}"
   pill-filled:
     backgroundColor: "{colors.accent-solid}"
     textColor: "{colors.accent-on}"
@@ -211,38 +218,39 @@ components:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.accent-on}"
     typography: "{typography.row-title}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.full}"
     height: 32px
   text-input:
     backgroundColor: "{colors.surface-sunken}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.full}"
     padding: "8px 12px"
   chart-tooltip:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.caption}"
-    rounded: "{rounded.float}"
+    rounded: "{rounded.card}"
     padding: "8px 10px"
   sidebar-row-selected:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.row-title}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.full}"
     height: 30px
   modal:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     typography: "{typography.heading-card}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.overlay}"
     padding: "20px"
 ---
 
 # SlimeWorks 设计系统
 
-> 一套**柔彩氛围底 + 玻璃层 + 渐变强调**的界面语言（v2）：层次靠"透出底色的玻璃 + 有色投影"
-> 拉开，不靠灰阶阶梯；反馈靠同一个形状改尺寸/改圆角/改发光，**且只在真的发生了事情时动**。
+> 一套**暖白画布 + 玻璃层 + 单一琥珀强调**的界面语言（Native）：层次靠"透出底色的玻璃 +
+> 顶缘高光 + 一层弥散阴影"拉开，不靠灰阶阶梯；反馈靠同一个形状改尺寸/改圆角/改发光，
+> **且只在真的发生了事情时动**。
 > 本文是**取色、取尺寸、取动效的唯一口径来源**。
 >
 > 代码入口：`lib/core/theme/`（令牌：`app_semantics.dart` 角色 + `app_atmosphere.dart` 氛围 +
@@ -260,14 +268,17 @@ components:
 
 ## 0. 七条总纲
 
-1. **柔彩底，不是灰底**：画布是一层**氛围**——对角线性渐变打底 + 四角径向色团叠出 mesh 感，
-   整个窗口只画一次（§7.4）。低饱和度是硬约束：色团一旦上饱和度，玻璃卡上的小灰字立刻读不出。
+1. **暖白底，不是灰底**：画布是一层**氛围**——暖白对角线性渐变打底 + 顶部一团冷雾 +
+   一团琥珀暖光，整个窗口只画一次（§7.4）。低饱和度是硬约束：色团一旦上饱和度，
+   玻璃卡上的小灰字立刻读不出。
 2. **卡片是玻璃，密度面仍是实色**：内容卡走玻璃配方（着色 + 发丝描边 + **顶缘高光** + 有色投影），
    底必须透出氛围层的色团；列表行 / 输入框 / 菜单行 / 图标底这类高密度面**一律实色或水洗**，
    把它们玻璃化只会让整页发脏。
-3. **主色是柔彩蓝，墨色退成字色**：`accent` 是蓝（亮 `#2F65DE` / 暗 `#7C9BFF`），实心胶囊 + 白字
-   表达"这是主动作"；带冷紫相的墨（`#261A3A` / `#F1EEFA`）只做文字与轨道基线。
-   渐变里的中间档是紫（`violet`），品牌紫不再单列。
+3. **全站只有一个色相：琥珀**：`accent` 是琥珀（亮 `#B4791F` / 暗 `#E9B45C`），
+   表达"这是主动作"的实心底走 `accentSolid`（`#96631A`）配白字，唯一主按钮底是
+   `AppBrand.glow`（`#F2C97A`）配深墨字；暖中性墨（`#1A1917` / `#F5F5F3`）只做文字与轨道基线。
+   渐变里的中间档是 `accentDeep`，仍是同一个色相——不再有第二个品牌色。
+   状态色、涨跌方向色、图表身份色按 Q2 豁免另立门户（§2.5 / §2.6）。
 4. **渐变只有三个容身之处**：**氛围层**、**图表填充**、**进度/轨道填充**（都是"同一个动作的起收点"，
    成对给，§2.9.3）。按钮底、卡片底、输入底、图标底一律纯色——渐变铺在 UI 骨架上，
    控件就从"一个形状"变成"一块装饰"。
@@ -299,6 +310,17 @@ v1 是"中性底 + 反相墨"，它的三条禁令正好是 v2 的三条主张�
 
 不变的地基：§1 分层、§2.2 水洗方向、§2.3 对比度下限、§2.7 媒体层 chrome、§2.8 三块自成一体的配色、
 §3 两族尺寸、§5.2 时长刻度、§5.3 曲线与弹簧、§6 外壳几何、§8 响应式、§11 验收姿势。
+
+**本期（Native 收敛）相对 v2 改了什么**——下面这些是**已落地**的新口径，读到旧描述按新口径执行：
+
+| 项 | v2 | 现在 |
+|---|---|---|
+| 画布 | 柔彩四团色团（`#F3E7E4` 系） | 暖白 `#F6F6F4` + 顶部冷雾 + 一团琥珀暖光（§2.9.1） |
+| 强调色 | 柔彩蓝 `#2F65DE` + 紫 `violet` | 单一琥珀 `#B4791F`，`violet` 改名 `accentDeep`，`cool` 删除（§2.1 / §2.9.2） |
+| 圆角 | 10 / 16 / 20 + 数值档 | 24 / 26 / 28 + pill，数值档全部并入（§3） |
+| 投影 | key + ambient 双层 | **只有一层**弥散阴影，`shadowAmbient` 已删除（§2.4） |
+| 西文字族 | 内置 `Inter` 四档 | 系统字体；`Inter` 只留给三棵实验室豁免树（§4） |
+| 大数字 | `metric` 28 / w700 | `metric` 36 / w500（medium），单位另起一档（§4） |
 
 ---
 
@@ -347,79 +369,72 @@ final m = AppTheme.metrics;
 走 `s.`；如果是"这块面用什么材质画"的答案（玻璃着色、顶缘高光、氛围投影、成对渐变），
 走 `a.`。`AppViz`（§2.6）管图表身份。三档之外不许再有第四种取色入口。
 
-### 2.1 角色表（v2 目标值）
+### 2.1 角色表（现行值）
 
-标 ✅ 的是电量统计页已出图验收的实测值（源：`lib/pages/power_stats/power_stats_theme.dart`）；
-标 🔧 的是按同一色相派生、**还没出图**的档——落地那一波必须重跑明暗基线才算定稿。
+每一档都能在代码里逐一对上（`app_semantics.dart` / `app_colors.dart`），不再有"目标值 vs 现状"的分叉。
 
 **表面与描边**
 
 | 角色 | 亮色 | 暗色 | 用途 |
 |---|---|---|---|
-| `canvas` | 🔧 `#F3E7E4` | 🔧 `#1B1826` | 氛围层的**实底替身**：不画氛围层时（移动端、低端窗）用它；也是渐变第二档色标 |
-| `surface` | ✅ `#FFFFFF` | 🔧 `#221C38` | 实色密度面：列表行 / 选中卡 / 菜单 / 输入框 |
-| `surfaceRaised` | `#FFFFFF` | 🔧 `#2A2340` | 二级实色：卡片内嵌块 / 浮起菜单 |
-| `surfaceSunken` | 🔧 `#F1ECF6` | 🔧 `#1B1728` | 下沉面：输入框底 / 图标占位底 |
-| `surfaceHover` | `0x0A000000` | `0x14FFFFFF` | 悬停水洗（方向见 §2.2，**v2 不改**） |
-| `surfaceActive` | `0x14000000` | `0x1FFFFFFF` | 按压态（须改半透明，§13 遗留项） |
-| `hairline` | 🔧 `#261A3A1A` | 🔧 `#F1EEFA1A` | 发丝分隔线：实色面之间 |
-| `border` | 🔧 `#DDD5E8` | 🔧 `#3A3352` | 实色面描边 |
-| `borderStrong` | 🔧 `#A79BC0` | 🔧 `#5D5480` | 强描边：需要边界感处 |
+| `canvas` | `#F6F6F4` | `#111110` | 氛围层的**实底替身**：不画氛围层时（移动端、低端窗）用它 |
+| `surface` | `#FFFFFF` | `#1A1A19` | 实色密度面：列表行 / 选中卡 / 菜单 / 输入框 |
+| `surfaceRaised` | `#FFFFFF` | `#222220` | 二级实色：卡片内嵌块 / 浮起菜单 |
+| `surfaceSunken` | `#EFEEEA` | `#131312` | 下沉面：输入框底 / 图标占位底 |
+| `surfaceHover` | `0x0A000000` | `0x12FFFFFF` | 悬停水洗（方向见 §2.2） |
+| `surfaceActive` | `0x14000000` | `0x1CFFFFFF` | 按压态 |
+| `hairline` | `0x141A1917` | `0x14FFFFFF` | 发丝分隔线：实色面之间 |
+| `border` | `#E5E3DE` | `#2A2A28` | 实色面描边 |
+| `borderStrong` | `#D2D0C9` | `#3D3D3A` | 强描边：需要边界感处 |
 
-> `canvas` 与 `surface` 的关系换了：v1 靠两者明度差分层，v2 靠**材质差**（氛围 vs 玻璃 vs 实色）。
-> 所以 `canvas` 现在必须是氛围渐变的**中间档**，否则氛围层缺席时页面底色和渐变对不上。
+> 表面阶梯整体换成**暖中性**：冷灰画布会把琥珀压成脏黄，暖底才读得出"纸面 + 一层光"。
 
-**文字（带冷紫相的墨阶）**
-
-| 角色 | 亮色 | 暗色 | 用途 |
-|---|---|---|---|
-| `textPrimary` | ✅ `#261A3A`（`ink`） | ✅ `#F1EEFA` | 主文字、大数字、图标默认色 |
-| `textSecondary` | 🔧 `#5A4C72` | 🔧 `#B9B0D0` | 次级文字 |
-| `textTertiary` | 🔧 `#82749B` | 🔧 `#8F86A8` | 说明文字、分组标签 |
-| `textDisabled` | 🔧 `#B3A8C6` | 🔧 `#5F587A` | 禁用 |
-
-> 试验页把弱化的墨一律写成 `p.ink.withAlpha(140 / 120 / 90 / 160)`（小标签、小数位、
-> 熄灭的点、单位尾巴）。全局化时**这四档水洗保留算式形式**，不进角色表：
-> 它们表达的是"同一个 `ink` 的不同在场程度"，拆成四个命名色反而丢掉了这层关系。
-> 只有跨页复用的正文/说明文字才用 `textSecondary/Tertiary`。
-
-**强调色（柔彩蓝）**
+**文字（暖中性墨阶，四档都按对比度下限取）**
 
 | 角色 | 亮色 | 暗色 | 用途 |
 |---|---|---|---|
-| `accent` | ✅ `#2F65DE` | ✅ `#7C9BFF` | 选中指示、滑轨游标、进度终点、刷新闪烁、图表线 |
-| `accentSolid` ✅ | `#2F65DE` | **`#3B63D8`** | **实心胶囊/主按钮的底**（暗色档必须比 `accent` 深一档，见下方 ⚠️） |
-| `accentOn` | ✅ `#FFFFFF` | ✅ `#FFFFFF` | 强调实心底上的文字——**配对对象是 `accentSolid`，不是 `accent`** |
+| `textPrimary` | `#1A1917` | `#F5F5F3` | 主文字、大数字、图标默认色 |
+| `textSecondary` | `#57554F` | `#A3A39E` | 次级文字 |
+| `textTertiary` | `#6E6C66` | `#84847E` | 说明文字、分组标签 |
+| `textDisabled` | `#A3A199` | `#57574F` | 禁用 |
 
-⚠️ **暗色档的"实心底 + 白字"是算过的，不是看着像**：白字压 `#7C9BFF` 只有 **2.63:1**
-（WCAG AA 正文要 4.5:1），压 `#2F65DE` 是 **5.2:1**，压 `#3B63D8` 是 **5.3:1**。
-所以试验页那种"filled 胶囊用 `accent` 底 + 白字"在暗色档**不达标**，全局化时拆成两档：
-`accent` 负责"亮着的东西"（线、游标、闪烁、字），`accentSolid` 负责"要压白字的实心底"。
-亮色档这两者同值。**任何新加的实心底都要回 `AppTheme._ensureContrast()` 走一遍**（§2.3）。
+> 弱化字一律写成 `textPrimary.withAlpha(140 / 120 / 90 / 160)` 这类水洗，不进角色表：
+> 它们表达的是"同一个墨的不同在场程度"，拆成四个命名色反而丢掉这层关系。
 
-⚠️ **亮色档的"强调色文字"是第三条线，2026-10-14 实测补的**：画布从纯白换成暖底 `#F3E7E4`
-之后，`accent`(=`#2F65DE`) 压画布只剩 **4.30:1**（AA 正文要 4.5:1），压玻璃合成底 `#FAF5F4`
-是 4.81:1——同一支色忽达标忽不达标。所以 `accentText` 在亮档单独取深一档 **`#2A5BC9`**
-（压暖画布 **5.05:1**、压白 6.11:1，色相肉眼几乎不动），`AppBrand.accentTextLight`。
-非文字用途（线/游标/图标/洗底）按 WCAG 只卡 3:1，`accent` 本来就够，**不跟着深**。
-暗档 `accentText` = `accent`(`#7C9BFF`)，压玻璃合成底实测 6.32:1，不需要拆。
-| `accentText` | ✅ `#2A5BC9` | ✅ `#7C9BFF` | 选中文字：**v2 起选中字要变色**（墨色语言才靠加粗，彩色语言靠同色）；48 处消费点 + Text/Outlined 按钮前景 + 表单聚焦 label |
-| `accentContainer` | `#2F65DE` @ 13% | `#7C9BFF` @ 18% | 选中底 / 图标底（低浓度强调，浓度规则同 §2.5） |
-| `accentContainerBorder` | `#2F65DE` @ 26% | `#7C9BFF` @ 34% | 选中卡描边 |
-| `accentGradient` | ✅ `violet → accent`（峰值柱那档） | 同 | v2 起**是真的渐变**，不再是"当纯色用"的兼容档 |
+**强调色（琥珀）**
+
+| 角色 | 亮色 | 暗色 | 用途 |
+|---|---|---|---|
+| `accent` | `#B4791F` | `#E9B45C` | 选中指示、滑轨游标、进度终点、刷新闪烁、图表线 |
+| `accentSolid` | `#96631A` | `#96631A` | **要压白字的实心底**（胶囊、徽标、选中底） |
+| `accentOn` | `#FFFFFF` | `#FFFFFF` | 强调实心底上的文字——配对对象是 `accentSolid`，不是 `accent` |
+| `accentText` | `#8A5A12` | `#E9B45C` | 正文里的强调字、选中文字 |
+| `accentContainer` | `#F6EBD6` | `#2A2114` | 选中底 / 图标底 |
+| `accentContainerBorder` | `#E6D5B5` | `#3A2E1A` | 选中卡描边 |
+| `accentGradient` | `#B4791F → #C99234` | `#E9B45C → #D9A441` | 渐变标题那类"吃 LinearGradient 的老签名" |
+
+⚠️ **"实心底 + 白字"是算过的**：白字压 `#B4791F` 只有 **3.69:1**（AA 正文要 4.5:1），
+压 `#96631A` 是 **5.13:1**，所以实心底单独一档，且明暗同值（暗色下按钮是"深琥珀 + 白字"）。
+唯一主按钮的底是 `AppBrand.glow`（`#F2C97A`）配深墨字，不走这一档。
+
+⚠️ **强调色文字是第三条线**：`accent` 压暖白画布只有 **3.42:1**，正文强调字要单独取
+`accentText`（`#8A5A12`，压画布 **5.49:1**）。非文字用途（线/游标/图标/洗底）按 WCAG
+只卡 3:1，`accent` 本来就够，**不跟着深**。任何新加的实心底都要回
+`AppTheme._ensureContrast()` 走一遍（§2.3）。
 
 **遮罩 / 投影 / 玻璃**（玻璃配方本体在 §2.9，这里只列角色层保留的那几项）
 
 | 角色 | 亮色 | 暗色 | 用途 |
 |---|---|---|---|
-| `scrim` | `0xB3000000` | `0xB3000000` | 模态遮罩（不动） |
-| `shadowKey` | 🔧 `#5B4A7F26` | ✅ `#00000046` | 投影主层：**带色相**，不再是纯黑（v1 是 `0x0F000000`） |
-| `shadowAmbient` | `0x07000000` | `0x33000000` | 扩散层，只服务于 §2.4 的浮层/弹窗两档 |
-| `glassTint` | ✅ `#FFFFFF96` | ✅ `#221C38A5` | 玻璃卡着色（= v1 的面板着色升级为默认材质） |
-| `glassPanelTint` | 🔧 `#FFFFFF7A` | 🔧 `#1B182685` | 常驻面板（侧栏/顶栏）：比卡片更透，好透出氛围层 |
-| `glassBorder` | ✅ `#FFFFFFA0` | ✅ `#FFFFFF22` | 玻璃发丝描边 |
-| `glassHighlight` | ✅ `#FFFFFFC8` | ✅ `#FFFFFF1A` | **新增**：顶缘那道比下沿亮的高光线（§7.2） |
+| `scrim` | `0xB3000000` | `0xB3000000` | 模态遮罩 |
+| `shadowKey` | `0x1A0F172A` | `0x40000000` | **全站唯一**那层弥散阴影（§2.4） |
+| `glassTint` | `0xCCFFFFFF` | `0xCC161922` | 玻璃卡着色 |
+| `glassPanelTint` | `0xE6FFFFFF` | `0xD8161922` | 常驻面板（侧栏/顶栏） |
+| `glassBorder` | `0x80E5E3DE` | `0x20FFFFFF` | 玻璃发丝描边 |
 | `glassBlur` | `24`（`AppGlass.blurMedium`） | 同 | 背景模糊半径 |
+
+> `glassHighlight`（顶缘高光）在材质层 `AppAtmosphere`，不在角色层：它是"这块是什么做的"，
+> 不是"这块报告了什么"。
 
 ### 2.2 状态层方向：**水洗永远朝"看得见"那侧走**
 
@@ -442,20 +457,21 @@ final m = AppTheme.metrics;
 
 ### 2.3 强调色的对比度下限
 
-墨色主色天然满足（`#171717` 压 `#FAFAFA` ≈ 16:1）。**用户自选强调色**仍要过 4.5:1：
-`AppTheme._ensureContrast()` 在填进 `semantic.accent` 前按底色压深/提亮。
+琥珀这一档已经按 §2.1 的两条实测线拆好（`accent` 3:1 / `accentText` 与 `accentSolid` 4.5:1）。
+**用户自选强调色**仍要过 4.5:1：`AppTheme._ensureContrast()` 在填进 `semantic.accent` 前按底色压深/提亮。
 
 一个必须知道的例外：设置页第一档"跟随主题"是**哨兵值**而不是真颜色
-（`AppTheme.kFollowThemeAccent`）。近黑在明暗两档是两个值，硬把 `#171717` 送进
+（`AppTheme.kFollowThemeAccent`）。它代表"用语义层自己那档琥珀"，硬把一颗真色值送进
 `_ensureContrast` 会在暗色档被提成中灰，所以 `_applyCustomization` 里对它短路，
 直接把语义层自己的 `accent` 填回去。加新"语义档"强调色时照这个模式办，不要塞真色值。
 
-### 2.4 投影：实色面走 `s.elevation()`，玻璃卡走 `a.cardShadow()`
+### 2.4 投影：全站只有**一层**弥散阴影
 
-v1 的"投影只负责离地一点点"只对**实色面**成立。玻璃卡必须有能撑住厚度的影子，
-但它不是黑影子——是氛围色相压暗后的影子，否则在柔彩底上会成一团脏灰。
+Native 的层次靠 1px 实心描边 + 半透明底拉开，投影只负责"离地一点点"。
+叠第二层环境投影会让卡片读成"贴了张纸上去"，所以 `shadowAmbient` 已删除，
+`AppSemantic.elevation()` 与 `AppAtmosphere.cardShadow()` 各只返回一层。
 
-**实色面与浮层（继承 v1 五档，`shadowKey` 换带色相值）**
+**实色面与浮层（五档）**
 
 | 档位 | y / blur / spread | 用途 |
 |---|---|---|
@@ -465,24 +481,22 @@ v1 的"投影只负责离地一点点"只对**实色面**成立。玻璃卡必�
 | `floating` | 10 / 15 / -3 | 悬浮工具条、命令面板 |
 | `overlay` | 20 / 25 / -5 | 弹窗 / 菜单 |
 
-ambient 层自动取 `blur×2`、`y×2`。停靠类控件（如底部播放条）要把 y 翻成负值，
-向下的影子落在窗口外等于没有。
+停靠类控件（如底部播放条）要把 y 翻成负值，向下的影子落在窗口外等于没有。
 
-**玻璃卡（✅ 已验收，两档）**
+**玻璃卡（两档）**
 
 | 档 | y / blur / spread | 色 | 用途 |
 |---|---|---|---|
-| `rest` | `scaleW(6)` / `scaleW(16)` / 0 | 亮 `#5B4A7F`@38、暗 `#000000`@70 | 静止玻璃卡 |
-| `lifted` | `scaleW(12)` / `scaleW(28)` / `scaleW(2)` | 同 | 悬停、选中、被事件点亮 |
+| `rest` | `scaleW(6)` / `scaleW(18)` / 0 | `shadowKey` | 静止玻璃卡 |
+| `lifted` | `scaleW(12)` / `scaleW(32)` / 0 | 同 | 悬停、选中、被事件点亮 |
 
 - 投影的 y/blur **可以**吃 `scaleW`（投影跟窗口一起长是合理的），这和 §3.3 禁止
   **描边**吃 `scaleW` 是同一条规则的两面：线要保住物理像素，影子要保住透视感。
-- **事件驱动发光**是同一档投影的连续抬升，不是加一层：`blurRadius = scaleW(30) × g`、
-  `spreadRadius = scaleW(1) × g`、`alpha = 110 × g`，`g` 从 0 推到 1 再回落（§5.5 数据事件面）。
+- **事件驱动发光**是同一档投影的连续抬升，不是加一层（§5.5 数据事件面）。
 - 玻璃的描边**恒定**（`glassBorder`，`strokeUltraThin`），hover 不升粗——粗描边会吃掉
   卡内可用宽度，而玻璃卡本来就是拿来放数据的。要升就升发光与投影那两档。
 - ⚠️ 旧的"**描边优先于投影**"从此只约束实色面：玻璃面的层次来自
-  **顶缘高光 + 有色投影**两件事，描边只负责"这块玻璃有边"。
+  **顶缘高光 + 一层弥散阴影**两件事，描边只负责"这块玻璃有边"。
 
 ### 2.5 状态色族（主色只并了 info 一支，容器底换了合成口径）
 
@@ -587,80 +601,75 @@ ambient 层自动取 `blur×2`、`y×2`。停靠类控件（如底部播放条�
 - `AppReaderPaper`（5 档纸张）：阅读页正文底色是**用户选的**内容主题，选了羊皮纸就一直是羊皮纸，
   不跟明暗翻。两处阅读器共用这一份清单，预设与默认值只有一处出处。
 
-### 2.9 氛围层 `AppAtmosphere`：v2 的材质档（✅ 已落地，源已验收）
+### 2.9 氛围层 `AppAtmosphere`：材质档
 
-这一档的源是试验页（`lib/pages/power_stats/power_stats_theme.dart`，✅ 已出图验收），
-上收动作已完成：色值本体搬进 `lib/core/theme/app_atmosphere.dart` +
-`AppAtmosphereColors`（`app_colors.dart` 末段），试验页那份 `PowerStatsPalette`
-**只剩一层转发 getter**（`ink→s.textPrimary`、`green→a.rise`、`orange→a.warm`…），
-不再自带字面值。下表每一项都有实测出处，照抄即可，**不要顺手调色**。
+这一档回答"这块东西**是什么做的**"（玻璃、轨道、空槽、氛围底），角色层回答"这块区域
+**报告了什么**"。渐变只能待在这层：角色层每帧走 `ThemeExtension.lerp`，把渐变塞进去
+只会在明暗切换的动画里整段跳变，所以 `lerp` 里按 t 取半、不做补间。
 
-#### 2.9.1 背景：对角基色 + 四角色团
+#### 2.9.1 背景：暖白对角底 + 两团色团
 
 ```
 一层 LinearGradient(topLeft → bottomRight)
-  亮：#F9DAC4 → #F3E7E4 → #D4D1E9 → #D3E4F6   stops 0 / .38 / .72 / 1
-  暗：#241C33 → #1B1826 → #1A1E2E → #221B31   stops 0 / .38 / .72 / 1
-+ 四团 RadialGradient（左上暖橙、右上天蓝、左下薰衣草、右下粉）
-  亮 alpha 140~150、radius 0.7~0.8；暗换深色相（#7A4A2E/#2F4E7A/#4A3A75/#6E3A52）alpha 75~85
+  亮：#F8F8F6 → #F6F6F4 → #F5F4F1 → #F3F2EE   stops 0 / .35 / .70 / 1
+  暗：#121211 → #111110 → #131312 → #101010   stops 0 / .38 / .72 / 1
++ 两团 RadialGradient
+  顶部冷雾 #DCE5EB（暗档 alpha 0x2E）、右上琥珀暖光 #F2C97A（亮 0x59 / 暗 0x38）
 ```
 
 - **`BoxDecoration` 只吃一个 gradient**，所以分层交给页面/外壳叠 `Stack`，
   色板只交 `List<BoxDecoration>`（`backgroundLayers`）——越靠后越浮在上面。
 - 这一层永远 `IgnorePointer`：纯装饰不参与命中。
 - **只画一次**，画在外壳（§7.4）。页面再画一层就是两张氛围皮叠在一起，滚动时色差会漂。
-- 暗色**不是把亮色反一下**：柔彩底压暗后饱和度必须跟着降（试验页的暗档色团 alpha 只有
-  亮档的一半，且换成深色相），否则桃红和薰衣草在深底上会成两块荧光斑。
+- 透明端用**同色 alpha 0** 而不是透明黑：后者在径向插值里会经过一圈发灰的边，
+  暖光叠在暖白上尤其明显。
+- 色团只有两团：v2 那四团（暖橙/天蓝/薰衣草/粉）各自带一个色相，与"单一琥珀"直接冲突。
 
 #### 2.9.2 方向色与强调档（成对，明暗各一档）
 
 | 档 | 亮 | 暗 | 用途 |
 |---|---|---|---|
-| `ink` | `#261A3A` | `#F1EEFA` | 主字、大数字、轨道基线（= `textPrimary`） |
-| `accent` | `#2F65DE` | `#7C9BFF` | 实心胶囊、游标、进度终点、刷新闪烁（= `accent`） |
-| `violet` | `#715FFD` | `#9C8CFF` | 渐变中间档、峰值徽章 |
+| `accent` | `#B4791F` | `#E9B45C` | 游标、进度终点、刷新闪烁（= `AppSemantic.accent`） |
+| `accentDeep` | `#8A5A12` | `#C99234` | 渐变中间档、峰值徽章、选中态 |
 | `rise`（绿） | `#0CA678` | `#3FD19C` | 正向增量、上涨柱 |
 | `fall`（粉） | `#F06E81` | `#FF8DA0` | 负向、下降柱、空头标记 |
-| `warm`（橙） | `#FF855A` | `#FFA07A` | 轨道起点、被越过的档位 |
-| `cool`（青） | `#1B8FB5` | `#5AC8E0` | 横幅渐变起点 |
+| `warm` | `#C99234` | `#D9A441` | 轨道起点、被越过的档位 |
 
-> `ink`/`accent` 与角色层的 `textPrimary`/`accent` 是**同一个值的两个名字**，
-> 落地时以 `AppSemantic` 为准，氛围层只留一个引用；不要让两处各写一遍 hex（那正是 §2.6 说的那种重复）。
+> `accent` 与角色层的 `accent` 是**同一个值的两个名字**（同一个 `AppBrand` 常量），
+> 用户自选强调色时由 `AppTheme._applyCustomization` 一并顶掉，两处不会分叉。
+> `cool`（青）已删除：横幅渐变改用琥珀三档 `bannerStops`。
 
 #### 2.9.3 成对渐变：六档，全是"同一个动作的起收点"
 
 | 档 | 色标 | 方向 | 用途 |
 |---|---|---|---|
-| `trackFill` | `warm → violet → accent` | 左→右 | 滑轨已填充段：档位越高越冷 |
-| `banner` | `#1897A9 → #466DFD → #715FFD` | 左→右 | 事件横幅（抓取成功那一条） |
+| `trackFill` | `warm → accentDeep → accent` | 左→右 | 滑轨已填充段：档位越高越深 |
+| `banner` | `#96631A → #B4791F → #C99234` | 左→右 | 事件横幅（琥珀三档） |
 | `progress` | `rise → accent` | 左→右 | 进度条 |
-| `spark` | `warm → violet → accent` | 左→右 | 迷你趋势线：暖→冷对应"越涨越值钱" |
-| `peakBar` | `accent → violet` | 下→上 | 峰值柱 |
+| `spark` | `warm → accentDeep → accent` | 左→右 | 迷你趋势线 |
+| `peakBar` | `accent → accentDeep` | 下→上 | 峰值柱 |
 | `underline` | `warm → accent` | 左→右 | 卡片底缘那条身份线 |
 
 **三条硬规矩**：① 渐变只在**氛围层 / 图表填充 / 轨道与进度填充**三处出现（§0.4）；
 ② 端点必须成对给，**不许在页面里现拼色标**（`colors: [x, y]` 出现在页面就是债）；
-③ 零宽盒上不挂 gradient——Flutter 会在零尺寸 shader 上断言，
-`PsGradientBar` 的 `t <= 0.001 ? null : gradient` 就是这个防波。
+③ 零宽盒上不挂 gradient——Flutter 会在零尺寸 shader 上断言。
 
 #### 2.9.4 静止档：轨道、胶囊、空槽、基线
 
 | 档 | 亮 | 暗 | 用途 |
 |---|---|---|---|
-| `glassTint` | `#FFFFFF`@150 | `#221C38`@165 | 玻璃卡着色 |
-| `glassBorder` | `#FFFFFF`@160 | `#FFFFFF`@34 | 玻璃发丝描边 |
 | `glassHighlight` | `#FFFFFF`@200 | `#FFFFFF`@26 | **顶缘高光**（两端 alpha 0、中间全值） |
-| `shadow` | `#5B4A7F`@38 | `#000000`@70 | 玻璃投影主层 |
-| `trackRest` | `ink`@22 | `#FFFFFF`@28 | 轨道未填充段 |
+| `trackRest` | `#261A3A`@22 | `#FFFFFF`@28 | 轨道未填充段 |
 | `chipRest` / `chipRestBorder` | `#FFFFFF`@170 / @200 | `#FFFFFF`@24 / @38 | 未选中档位胶囊 |
-| `slotRest` | `#FFFFFF`@70 | `#FFFFFF`@16 | 空槽（TOP5 未填满那几格） |
-| `baseline` | `ink`@40 | `#FFFFFF`@46 | 柱状带基线 |
+| `slotRest` | `#FFFFFF`@70 | `#FFFFFF`@16 | 空槽（榜单未填满那几格） |
+| `baseline` | `#261A3A`@40 | `#FFFFFF`@46 | 柱状带基线 |
 
 #### 2.9.5 玻璃卡与发光
 
 `a.cardShadow()` 的几何与"发光就是同一档投影的连续抬升"见 §2.4；顶缘高光的画法
 （比下沿亮的一道线，去掉"塑料贴片"感）见 §7.2。磨砂那层**不重写实现**，
-`GlassSurface` 已经是全站收敛后的那一份，氛围档只提供 tint/border/highlight 三个值。
+`GlassSurface` 已经是全站收敛后的那一份（本期补上了顶缘高光），氛围档只提供
+tint/border/highlight 三个值。
 
 ---
 
@@ -672,28 +681,22 @@ BorderRadius r = m.radiusCard;   // 注意：radius* 是 BorderRadius，不是 d
 double sp = m.kSpace16;
 ```
 
-- **语义圆角**（调用点优先用这组，不要记数字）：
-  v2 按**材质**分档——玻璃比纸厚，圆角必须更大才不像贴纸；实色密度面维持小圆角保住边界感。
+- **圆角族：只有 24 / 26 / 28 三档大圆角 + pill**（调用点用语义档，不要记数字）：
 
-  | 档 | v1 | v2 | 用在 |
-  |---|---|---|---|
-  | `radiusControl` | 8 | 🔧 10 | 按钮 / 控件 |
-  | `radiusField` | 8 | 🔧 10 | 输入框 |
-  | `radiusCard` | 10 | 🔧 **16**（✅ 实测：`PsGlassCard` 默认就是 `m.radius16`，`power_stats_widgets.dart:197`） | 玻璃卡 / Hero 面板（列表行仍取 10） |
-  | `radiusPanel` | 14 | 🔧 **20**（✅ 实测 `radius20` 只出现在"大按钮"这一档：抓取按钮 `power_stats_screen.dart:216/230`） | 面板 / 分栏 |
-  | `radiusOverlay` | 14 | 🔧 20 | 弹窗 / 抽屉 |
-  | `radiusPill` | 999 | 999 | 胶囊、徽标、轨道、滑轨游标 |
+  | 档 | 值 | 用在 |
+  |---|---|---|
+  | `radiusCard` | 24 | 卡片 / 列表项 / Hero 面板 |
+  | `radiusPanel` | 26 | 面板 / 分栏容器 |
+  | `radiusOverlay` | 28 | 弹窗 / 抽屉等浮层 |
+  | `radiusPill`（= `radiusControl` = `radiusField`） | 999 | 按钮、输入框、胶囊、徽标、滑轨游标 |
 
-  ⚠️ **实测的例外档：密排小卡收一档。** 六列维度卡用的是 `radius14`（`power_stats_screen.dart:706`），
-  不是 16——同一行里并排六颗，圆角再大一档就成六个胶囊，卡片之间的边界读不出来。
-  规则：**一行 ≥ 4 张卡时降一档**（16→14），不是随手取数字。
+  ⚠️ **明确禁止 12~16 这一段中间档**：那是"贴了块不透明板子"的观感来源。
+  密排小卡不再降档——降档会得到一版"卡片有的厚有的薄"。
 
-  ⚠️ 这三档一改是**全站重排**：五档语义圆角的业务读取点实测 **67 处 / 24 个文件**
-  （口径见 §14 C4），必须和 §13 W0 同一批落地、同一批出图；
-  不要一边迁页面一边留着旧圆角，那会得到一版"卡片有的厚有的薄"。
-  列表行、菜单行（`GlassMenuItem` 行高 30 那一族）**不跟着升**——圆角一大，
-  小尺寸控件就变成一颗颗胶囊，列表读不出边界。
-- **数值圆角**：`radius2/3/4/6/8/10/12/14/16/18/20/22/24/25/28/32/40/100/999`
+  ⚠️ 数值档 `radius2…radius40` / `radius100` / `radius999` 仍在，但**已全部变成上面四档的别名**
+  （≤22 → 24、25 → 26、28/32/40 → 28、100/999 → pill），不再有独立取值。
+  S3 组件上收时逐个改写为语义档，改完即删。
+
 - **间距**：`kSpace1/2/3/4/5/6/8/10/12/14/16/18/20/24/32/40/44/48/56/64/80`
   （别名 `paddingSmall/Medium/Large/XLarge`、`spacingSmall…`）
   ⚠️ **没有 `kSpace26/36/96`**，超出档位用 `scaleW(n)`
@@ -794,24 +797,22 @@ double sp = m.kSpace16;
 
 ## 4. 文本角色：`AppTextStyles`
 
-**字族**：Latin 用内置 `Inter`（400/500/600/700 四档，`pubspec.yaml` 声明），
-中文走系统（`PingFang SC` → `Hiragino Sans GB` → `Microsoft YaHei` → `Noto Sans SC`），
-最后兜底到内置的 `FZLanTingYuanS-EB-GB`。定义在 `AppTheme._fontFamily` / `_fontFamilyFallback`。
+**字族**：**系统字体**（macOS/iOS 的 SF、Windows 的 Segoe UI、Android 的 Roboto），
+应用不再给西文挂主字族；中文走系统（`PingFang SC` → `Hiragino Sans GB` → `Microsoft YaHei`
+→ `Noto Sans SC`），最后兜底到内置的 `FZLanTingYuanS-EB-GB`（headless 出图、精简过的
+Android 字库全落空时由它兜底，否则整页中文变豆腐块）。定义在 `AppTheme._fontFamilyFallback`，
+**主字族留空** = 交给引擎取平台默认。
 
-**字重政策（v2）**：`w400` 正文 · `w500` 行标题/按钮/标签 · `w600` 小节与卡片标题 ·
-`w700` **只给两类东西**：徽标胶囊里的字、展示型数字。
-v1 的"不用 w700 及以上"作废——那条是为"重靠描边和抬升表达"的墨色语言定的，
-柔彩玻璃语言里实心胶囊和渐变数字**需要**自身有重量，否则白字压蓝底会显得没劲。
-仍然不放开 w800/w900：正文一律够不到那一档，只有"数字当图形"时才用最高档。
+`Inter` 四档资产仍在仓库里，但**只服务三棵实验室豁免树**（`motion_lab` / `interaction_lab` /
+`surface_lab`，§12.3）：那三页是按参考稿还原的像素稿，几何与断言都量在 Inter 字形上，
+换字族整套参考稿就走样。应用主题不引用它；实验室页下线后才能删这份资产。
 
-⚠️ **实测的资产缺口**：`pubspec.yaml` 与 `assets/fonts/` 里 Inter 只有 **400 / 500 / 600 / 700** 四档，
-所以 `FontWeight.w800` 拿不到实体字面、静默降到 Bold。试验页有 15 处、`sentry_log` 有 2 处写着 `w800`
-（口径：`grep -rn "FontWeight.w800" lib/ --include='*.dart'`）——**要么把 Inter-ExtraBold 补进资产并登记四档→五档，
-要么把这 17 处收编到 `w700`**。在补资产之前，`w800` 不许新增。
+**字重政策**：`w400` 正文 · `w500` 行标题/按钮/标签/大数字 · `w600` 小节与卡片标题 ·
+`w700` 只给徽标胶囊里的字。仍然不放开 w800/w900。
 
 **数字排版**：展示型数字与徽标一律开 `FontFeature.tabularFigures()`（等宽数字，
-滚动补间时不左右跳），大数字配负字距（`scaleW(-1.5)`），单位尾巴和前缀单独一档
-（`0.62` 倍字号 + `alpha 160`）——**别让单位继承父级正文样式**，那会让它在同一行里粗一圈。
+滚动补间时不左右跳）；大数字用 **medium 而不是粗体**——字号一大，w600 的笔画在暖白底上
+会糊成一团墨。单位尾巴单独一档（**40% 字号 + 次要字色**），别让单位继承父级正文样式。
 
 所有角色都从 `textTheme.bodyMedium` 派生（`_role()`），**不能裸 `TextStyle(...)` 构造**——
 裸构造会丢 `fontFamily` 和回退清单，中文会静默落到引擎兜底字上。
@@ -825,8 +826,8 @@ v1 的"不用 w700 及以上"作废——那条是为"重靠描边和抬升表�
 | `body` | 13 / w400 / textSecondary | 正文 |
 | `caption` | 11 / w400 / textTertiary | 次要说明 |
 | `overline` | 10 / w600 / textTertiary / +0.9 字距 | 分组标签 |
-| `metric` | 28 / w700 / textPrimary / 负字距 / 等宽数字 | 数据大屏数字（🔧 原 w600，v2 升一档） |
-| `displayNumber` | `scaleW(44–52)` / w700 / `ink` / height 1.02 / `scaleW(-1.5)` 字距 | Hero 主数字（**宽度族**，见 §3.1 例外档）；小数位另降 `0.46` 倍 |
+| `metric` | 36 / w500 / textPrimary / height 1.1 / `-0.6` 字距 / 等宽数字 | 数据大屏数字 |
+| （未落地）Hero 96 / 64 两档大数字 | — | Native 参考里有 96 / 64 / 36 三档，本期只落地了 36 这一档；需要更大数字时先补角色再改调用点 |
 | `badge` | 10–11 / w700 / 状态或强调色 / `+0.8~1.2` 字距 / 等宽数字 | 胶囊徽标、LIVE、W/L 计数、档位名 |
 | `mono` | Menlo 12 / textSecondary | 日志、路径、代码 |
 
@@ -1534,8 +1535,9 @@ tree-shake 掉，mac/windows/ios 三端同理。代价是多一个构建期步�
     新增玻璃卡前先数实例，不要等出图掉帧才发现。
 22. **动效只在数据变化时发生**：`didUpdateWidget` 先比值，相等就直接跟到新终值、不起钟；
     新数据只动末尾段；一次性动画播完静止，不循环不倒放（§5.1 第一原则）。
-23. **字重上限 w700**，且只有徽标与展示数字能用那一档（§4）。在 Inter-ExtraBold 补进资产之前
-    **禁止新增 `FontWeight.w800`**（现在拿不到实体字面，静默降 Bold）。
+23. **字重上限 w700**，且只有徽标与展示数字能用那一档（§4）。**禁止新增 `FontWeight.w800`**：
+    应用侧是 §4 的字重政策（medium 为主，w800 会把层级压平）；实验室页另有硬限制——
+    打包的 `Inter` 只到 Bold，`w800` 拿不到实体字面、静默降 Bold。
     口径：`grep -rn "FontWeight.w800" lib/ --include='*.dart'` 应当归零。
 24. **带文字的浮层/弹层必须能逃出宿主高度**（§3.1 第三次发作）：定位委托返回
     `BoxConstraints(maxWidth: …)`，不要 `loosen()`、不要 `copyWith(maxHeight: null)`；
@@ -1586,7 +1588,7 @@ flutter test --update-goldens -t golden test/power_stats_render_test.dart       
    真机靠窗口变化回调刷新。测试里先泵一个 const `ScreenUtilInit` 再调它，
    否则拿上一台"窗口"的数排版，报出来的是铺垫造成的**假溢出**。
 3. **字体要手动加载**：统一走 `helpers/page_golden.dart` 的 `loadAppFonts()`。
-   它加载 Inter 四档 + MaterialIcons，并把 `PingFang SC` 钉到内置中文上——
+   它加载 MaterialIcons、`Inter` 四档（只给实验室豁免树），并把 `PingFang SC` 钉到内置中文上——
    出图环境没有系统中文字体，不钉这一份中文整页变豆腐块（真机由系统字提供，不需要）。
    代价：**golden 里的中文和真机不是同一款字**，验收只看版式不看字形。
 4. **悬停要真实指针**：`createGesture(kind: PointerDeviceKind.mouse)` **必须 await**，
@@ -2330,7 +2332,7 @@ flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart --pl
 | **v2 地基已全部接线（2026-10-14 收口）** | ✅ ① `AppAtmosphere` 已建成独立 ThemeExtension（`core/theme/app_atmosphere.dart`：柔彩底 5 层 + 卡影 + 涨跌/冷暖档 + `glassHighlight`），`power_stats_theme.dart` 只剩转发 getter；✅ ② 柔彩档值已替换；✅ ③ 圆角五档已升（Control/Field 8→10、Card 10→16、Panel/Overlay 14→20）；✅ ④ `AppMotion` 已补 `roll` 720ms 与 `scaleBlock` 0.90；✅ ⑤ 17 处 `FontWeight.w800` 已收编到 `w700`；✅ ⑥ `s.accentOn` 取点的**实心底**已换 `s.accentSolid`——19 处取点 / 22 行（口径 `grep -rn "accentSolid" lib --include='*.dart' \| grep -v "core/theme/"`），另有 `s.accent` 的发光/描边类用法刻意留在亮档不动。剩下 33 行 `s.accentOn` 不用改：它们的前景压的底要么是已经转过的 `accentSolid`，要么是主题按钮（6 行 `foregroundColor:` 直接吃主题） | ②③④⑤ 的 golden 重拍量见 §14 C4；⑥ 逐处判据见 §14 C3 |
 | **氛围层已收口到外壳** | `desktop_layout.dart` 的 `_ContentSurface` 是全站唯一铺底点（`AtmosphereBackdrop`，桌面 `layered: true` / 移动 `false`），`scaffoldBackgroundColor` 已改透明、样板页自己的 5 层渐变已撤。`backgroundLayers` 归零，`lib/pages` 里剩下的 10 处 `RadialGradient(` 全是**局部效果**（实验室 case、黑胶盘面、终端辉光、空态图标光环、电量刻度带），不是页面底 | `grep -rn "backgroundLayers" lib --include='*.dart'` 应为空；`grep -rn "AtmosphereBackdrop" lib --include='*.dart'` 应只命中外壳与注释 |
 | **玻璃预算未实测** | 同屏 `BackdropFilter` ≤ 8 是按样板页（5 张卡）推的，没在 Windows / 低端机 / 大列表页验过帧时间 | W1 起每波首次出图时顺手记一次帧时间 |
-| **Inter 缺 800 档** | 资产只有 Regular/Medium/SemiBold/Bold（`pubspec.yaml` 181–187 行），`w800` 拿不到实体字面、静默降 Bold。**调用点已归零**（2026-10-14：试验页 15 处 + `sentry_log` 2 处收编到 `w700`，画面零变化——本来渲染的就是 Bold） | §4；仍禁止新增 `w800`，除非先把 `Inter-ExtraBold.ttf` 补进资产并登记四档→五档 |
+| **Inter 缺 800 档** | 应用已改系统字体，这条限制**只对实验室豁免树成立**：它们的 `Inter` 资产只有 Regular/Medium/SemiBold/Bold，`w800` 拿不到实体字面、静默降 Bold。应用侧禁 `w800` 是 §4 的字重政策，不再是资产缺失 | §4；仍禁止新增 `w800` |
 | **暗色实心胶囊对比度不达标**（实测算出来的，不是猜的） | 白字压 `#7C9BFF` 只有 **2.63:1**（WCAG 需 4.5:1）；压 `#2F65DE` 是 5.2:1。所以暗色档"实心底 + 白字"必须换深一档蓝 | 令牌已落地：`AppSemantic.accentSolid`（暗 `#3B63D8`，5.3:1），主题里 Elevated/Filled 两档实心按钮已改吃它（`app_theme.dart` 的 `_elevatedButton`/`_filledButton`）。业务侧 19 处取点已转完（2026-10-14，口径见上一节"v2 地基已全部接线"⑥）。🔧 待走查：`sentry_log_filter_bar` 的辉光 `boxShadow` 仍吃亮档 `s.accent`——它是外发光不是承墨面，判定为"故意留亮"，需要人眼确认一次 |
 | **顶缘高光只在 `AppCard` 上** | `AppCard.edgeHighlight`（§7.2 玻璃卡第 3 件）是 `Stack` 里的 `Positioned`，只有走 `AppCard` 的卡片带它；直接用 `AppCard.glassDecoration` 铺在自有容器上的 56 处没有顶缘高光，材质比样板薄一档。试过用更亮的上边 `BorderSide` 代替，圆角处会出现接缝断点，弃 | 口径 `grep -rn "edgeHighlight" lib --include='*.dart'` = 3 行（定义 + 调用 + 注释）。收口方案待定：给 `glassDecoration` 配一个 `glassStack(context, child:)` 便捷件，或把这 56 处逐点包进 `Stack` |
 | **sentry 事件卡悬停不再"抬一档"** | 玻璃化时把手写的 `BoxShadow` 列表换成了 `a.cardShadow`，代价是**悬停态的投影变化**没了：原代码是 `s.elevation(_hovered ? card : raised)` + 一枚 `levelRole.color.withAlpha(15)`、blur 16~20 的外发光。按级别的**描边**用 `borderColor:` 保住了（`sentry_log_list.dart` 的 `_hovered ? widget.levelRole.containerBorder : null`），丢的只有抬升与那枚 6% 发光——`glassDecoration` 的 `lifted` 是静态参数，不跟 `hovered` 走，要动必须给调用点传 `lifted: _hovered` | 口径：`git diff -- lib/pages/sentry_log | grep "^-.*boxShadow"` → 3 处。修法待定：给 `glassDecoration` 加一个 `hovered` 入参（内部选 `cardShadow(lifted:)` 档），比逐点回退手写阴影便宜 |
