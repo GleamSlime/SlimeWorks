@@ -375,7 +375,7 @@ class AppRoutes {
     return router!;
   }
 
-  // 退场一律取进场的下一档（原来 220/180、320/260 里的 180 和 260 不在节奏上）
+  // 退场取进场的相邻低档：base → fast，slow → base。
   static const Duration kTransitionDuration = AppMotion.base;
   static const Duration kReverseTransitionDuration = AppMotion.fast;
   static const Duration kSlowTransitionDuration = AppMotion.slow;
@@ -416,16 +416,12 @@ class AppRoutes {
       reverseTransitionDuration: kSlowReverseTransitionDuration,
       child: BindingWidget(child: EscapeBackBoundary(child: child)),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        return ColoredBox(
-          color: AppSemantic.of(context).canvas,
-          child: FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: AppMotion.decelerate,
-              reverseCurve: AppMotion.accelerate,
-            ),
-            child: child,
-          ),
+        return AppPageTransitions.buildTransitions(
+          context,
+          animation,
+          secondaryAnimation,
+          child,
+          backgroundColor: AppSemantic.of(context).canvas,
         );
       },
     );
@@ -438,18 +434,11 @@ class AppRoutes {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
-    if (MediaQuery.maybeReduceMotionOf(context) ?? false) {
-      return FadeTransition(opacity: curved, child: child);
-    }
-    final scale = Tween(begin: 0.985, end: 1.0).animate(curved);
-    return ColoredBox(
-      // color: Theme.of(context).scaffoldBackgroundColor,
-      color: Colors.transparent,
-      child: FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(scale: scale, child: child),
-      ),
+    return AppPageTransitions.buildTransitions(
+      context,
+      animation,
+      secondaryAnimation,
+      child,
     );
   }
 

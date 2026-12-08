@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/theme/app_motion.dart';
 
 void main() {
   testWidgets('减弱动态效果时页面转场不使用缩放', (tester) async {
@@ -31,10 +32,22 @@ void main() {
     }
 
     await pump(reduceMotion: false);
-    expect(find.byType(ScaleTransition), findsOneWidget);
+    expect(find.byType(Transform), findsOneWidget);
+    expect(find.byType(FadeTransition), findsOneWidget);
 
     await pump(reduceMotion: true);
-    expect(find.byType(ScaleTransition), findsNothing);
+    expect(find.byType(Transform), findsNothing);
+    expect(find.byType(FadeTransition), findsOneWidget);
     expect(find.text('page'), findsOneWidget);
+  });
+
+  test('fadeUp 退场使用 slow 的相邻低档 base', () {
+    final route = AppPageTransitions.fadeUp(
+      const SizedBox(),
+      settings: const RouteSettings(name: '/test'),
+    );
+
+    expect(route.transitionDuration, AppMotion.slow);
+    expect(route.reverseTransitionDuration, AppMotion.base);
   });
 }
