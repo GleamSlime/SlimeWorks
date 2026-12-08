@@ -109,6 +109,10 @@ Future<void> _mountDashboard(
 
 Future<void> _mountDesktopLayout(WidgetTester tester, {required Size window}) async {
   registerPageServices();
+  // CI 的 test job 跑在 ubuntu，不强制的话这里量到的是 MobileLayout，
+  // 用例名说的"桌面外壳"就名不副实了。
+  DesktopLayout.debugForceDesktopShellForTest = true;
+  addTearDown(() => DesktopLayout.debugForceDesktopShellForTest = null);
 
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1.0;
