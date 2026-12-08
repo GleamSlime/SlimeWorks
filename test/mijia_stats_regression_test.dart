@@ -71,6 +71,57 @@ void main() {
     expect(size.width, greaterThan(150));
   });
 
+  testWidgets('网格中的实际玻璃容器同时填满宽高，而不只是外层 Stack 撑满', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: GridView.count(
+                crossAxisCount: 2,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 1.55,
+                children: const [
+                  PsGlassCard(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [Text('今日'), Text('0.000 kWh')],
+                    ),
+                  ),
+                  PsGlassCard(child: Text('昨日')),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    final grid = tester.getSize(find.byType(GridView).first);
+    final expectedWidth = (grid.width - 10) / 2;
+    final expectedHeight = expectedWidth / 1.55;
+    final panel = tester.getSize(
+      find.descendant(
+        of: find.byType(GlassSurface).first,
+        matching: find.byType(Container).first,
+      ),
+    );
+    expect(panel.width, closeTo(expectedWidth, 0.1));
+    expect(panel.height, closeTo(expectedHeight, 0.1));
+  });
+
   testWidgets('PsGlassCard 在纵向滚动的无界高度中仍按内容自适应', (
     tester,
   ) async {
@@ -204,6 +255,44 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(ErrorWidget), findsNothing);
     expect(find.byType(Switch), findsOneWidget);
+  });
+
+  testWidgets('未适配设备不提供进入空采集详情的点击入口和箭头', (tester) async {
+    final viewModel = MijiaViewModel();
+    const card = MijiaDeviceCard(
+      did: 'camera-1',
+      name: '小米智能摄像机',
+      model: 'chuangmi.camera',
+      supported: false,
+      position: 0,
+    );
+    var tapped = 0;
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: MijiaDeviceTile(
+                card: card,
+                viewModel: viewModel,
+                onTap: () => tapped++,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    final cardWidget = tester.widget<PsGlassCard>(find.byType(PsGlassCard));
+    expect(cardWidget.onTap, isNull);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    await tester.tap(find.text('小米智能摄像机'));
+    expect(tapped, 0);
   });
 
   test('共享 ViewModel 等最后一个页面退出才销毁，旧页面不能误删新实例', () {

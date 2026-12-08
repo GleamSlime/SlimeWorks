@@ -39,7 +39,8 @@ class MijiaDeviceTile extends StatelessWidget {
     final latest = card.latest;
 
     return PsGlassCard(
-      onTap: onTap,
+      // 摄像机、音箱等没有已支持的采集属性，进入功率详情只会看到空指标。
+      onTap: card.supported ? onTap : null,
       padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace12),
       child: Row(
         children: [
@@ -93,7 +94,7 @@ class MijiaDeviceTile extends StatelessWidget {
               '未适配',
               style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(90)),
             ),
-          if (showChevron) ...[
+          if (showChevron && card.supported) ...[
             SizedBox(width: m.kSpace6),
             Icon(Icons.chevron_right, size: m.iconSize16, color: p.ink.withAlpha(90)),
           ],
