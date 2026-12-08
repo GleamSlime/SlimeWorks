@@ -2,11 +2,12 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/window/mobile_navigation.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
-import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
 
 /// 页面 Chrome 管理器
 ///
@@ -89,67 +90,17 @@ class _ScreenChromeState extends State<ScreenChrome> {
     return widget.child;
   }
 
-  /// 移动端：将 [ScreenChromeData] 转为标准 [Scaffold]，AppBar / BottomBar 由
-  /// Flutter 框架正确处理安全区域和布局。
+  /// 移动端：交给唯一的移动外壳组合 AppBar、页面状态条与全局底部导航。
   Widget _buildMobileWidget(BuildContext context) {
-    final data = widget.data;
-
-    final bool hasAppBar =
-        data.hasLeading ||
-        data.hasBreadcrumb ||
-        data.title != null ||
-        data.titleWidget != null ||
-        data.hasActions ||
-        data.hasToolbar;
-
-    PreferredSizeWidget? appBar;
-    if (hasAppBar) {
-      // 移动端不铺整条面包屑：窄屏上"← 当前项"就够了，层级由返回手势承担
-      final title = data.hasBreadcrumb
-          ? Text(data.breadcrumb!.last.label)
-          : (data.titleWidget ??
-                (data.title != null ? Text(data.title!) : null));
-      final semantic = AppSemantic.of(context);
-      appBar = AppBar(
-        backgroundColor: AppTheme.mobileChromeColor(semantic.isDark),
-        surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        leading: data.hasLeading ? data.leading : null,
-        automaticallyImplyLeading: !data.hasLeading,
-        title: title,
-        actions: data.hasActions ? data.actions : null,
-        bottom: data.hasToolbar
-            ? PreferredSize(
-                preferredSize: Size.fromHeight(data.toolbarHeight ?? 48.0),
-                child: data.toolbar!,
-              )
-            : null,
-      );
-    }
-
-    // ★ 必须按 bottomBarHeight 给底栏一个确定高度。
-    // 直接把 bottomBar 丢进 bottomNavigationBar，高度由 child 自身撑开；
-    // 阅读页那种「Row + IconButton」的底栏没有内在高度约束，
-    // 结果底栏被压成很矮一条、并浮在屏幕中上部（移动端实测：屏幕高 874，
-    // 按钮却落在 y≈302）。这里统一用 SizedBox 定高，页面就不必各自处理。
-    Widget? bottomBar;
-    if (data.hasBottomBar) {
-      final h = data.bottomBarHeight;
-      bottomBar = Material(
-        color: AppTheme.mobileChromeColor(AppSemantic.of(context).isDark),
-        elevation: 0,
-        shadowColor: Colors.transparent,
-        child: h != null && h > 0
-            ? SizedBox(height: h, child: data.bottomBar)
-            : data.bottomBar,
-      );
-    }
-
-    return Scaffold(
-      appBar: appBar,
-      bottomNavigationBar: bottomBar,
-      body: widget.child,
+    final router = AppRoutes.router;
+    return MobileChromeScaffold(
+      // 测试夹具可能没有初始化 AppRoutes；此时退回空路径，只影响 tab 高亮。
+      location: router?.state.uri.path ?? '',
+      chrome: widget.data,
+      onTabSelected: (index) => router?.go(
+        kMobileNavDestinations[index].location,
+      ),
+      child: widget.child,
     );
   }
 }

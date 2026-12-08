@@ -75,6 +75,7 @@ import 'package:slime_works/pages/ledger/ledger_data_screen.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
 part 'app_routes.g.dart';
@@ -341,6 +342,8 @@ class AppRoutes {
         ),
       ],
       navigatorKey: navigatorKey,
+      // 原生 tab bar 需要在弹窗 / 全屏路由出现时隐藏；无插件时是空观察器。
+      observers: [NativeGlass.createRouteObserver()],
       debugLogDiagnostics: true,
       redirect: (context, state) {
         final path = state.uri.path;
