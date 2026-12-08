@@ -1035,6 +1035,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
     return GestureDetector(
+      // 拦截内容区点击，避免穿透到后面的书页；面板本身不响应点击动作。
       onTap: () {},
       child: Material(
         color: Colors.transparent,

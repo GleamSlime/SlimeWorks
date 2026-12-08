@@ -14,7 +14,7 @@ import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 
-/// 底部导航中间那颗"记一笔"。
+/// 各账本页 AppBar 上的"记一笔"。
 ///
 /// 概览与明细两页的 ViewModel 本来就带着账户、类别，用各自的 `_openEditor`
 /// （能填默认值、存完顺手刷新）；统计/待确认/设置这几页没有这份下拉数据，
