@@ -3,6 +3,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
@@ -151,7 +152,7 @@ class _TileSwitchState extends State<_TileSwitch> {
                 ),
               ),
             )
-          : Switch(
+          : AppSwitch(
               value: on,
               onChanged: (v) async {
                 setState(() => _busy = true);

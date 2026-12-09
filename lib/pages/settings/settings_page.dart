@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -78,60 +76,9 @@ class _SettingsPageState extends State<SettingsPage>
           tabs: _tabs.map((tab) => tab.label).toList(),
         ),
       ),
-      child: Obx(() {
-        final activeNode = getIt<NodeSettingsService>().activeNode;
-        final view = TabBarView(
-          controller: _controller,
-          children: _tabs.map((tab) => tab.content).toList(),
-        );
-        if (activeNode == null) {
-          return view;
-        }
-        // 全局远程节点模式：设置页明确告知当前作用对象，避免误以为改的是本机
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _RemoteSettingsNotice(nodeName: activeNode.name),
-            Expanded(child: view),
-          ],
-        );
-      }),
-    );
-  }
-}
-
-/// 远程节点模式下设置页顶部的节点提示条。
-class _RemoteSettingsNotice extends StatelessWidget {
-  const _RemoteSettingsNotice({required this.nodeName});
-
-  final String nodeName;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Container(
-      margin: EdgeInsets.fromLTRB(m.kSpace20, m.kSpace8, m.kSpace20, 0),
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
-      decoration: BoxDecoration(
-        color: s.accentContainer,
-        borderRadius: m.radius8,
-      ),
-      child: Row(
-        children: [
-          DrawIcon(StrokeIcons.dns, size: m.iconSize16, color: s.accent),
-          SizedBox(width: m.kSpace8),
-          Expanded(
-            child: Text(
-              '当前节点：$nodeName，设置与数据均作用于该节点',
-              style: AppTextStyles.role(
-                context,
-                fontSize: m.fontSize12,
-                color: s.accentText,
-              ),
-            ),
-          ),
-        ],
+      child: TabBarView(
+        controller: _controller,
+        children: _tabs.map((tab) => tab.content).toList(),
       ),
     );
   }

@@ -3,6 +3,8 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/pages/settings/settings_page.dart';
@@ -12,6 +14,38 @@ import 'helpers/page_golden.dart';
 void main() {
   tearDown(() async {
     await GetIt.instance.reset();
+  });
+
+  testWidgets('远程节点状态不重复展示全局提示条', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    registerPageServices();
+    final nodeService = GetIt.instance<NodeSettingsService>();
+    nodeService.remoteNodes.add(
+      const NodeEndpoint(
+        id: 'remote-test',
+        name: '客厅 NAS',
+        apiBaseUrl: 'http://127.0.0.1:17888',
+      ),
+    );
+    nodeService.activeNodeId.value = 'remote-test';
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(1440, 900),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const Scaffold(body: SettingsPage()),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('当前节点：'), findsNothing);
+    expect(find.textContaining('设置与数据均作用于该节点'), findsNothing);
+    expect(find.byType(TabBarView), findsOneWidget);
   });
 
   testWidgets('设置顶部 tabs 首尾保留统一水平内边距', (tester) async {

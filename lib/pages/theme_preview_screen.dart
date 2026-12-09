@@ -15,6 +15,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
@@ -466,8 +467,8 @@ class _ComponentsTab extends StatelessWidget {
               const ToolIconButton(icon: StrokeIcons.search),
               const ToolIconButton(icon: StrokeIcons.tune, selected: true),
               const ToolIconButton(icon: StrokeIcons.moreHoriz),
-              Switch(value: true, onChanged: (_) {}),
-              Switch(value: false, onChanged: (_) {}),
+              AppSwitch(value: true, onChanged: (_) {}),
+              AppSwitch(value: false, onChanged: (_) {}),
               Checkbox(value: true, onChanged: (_) {}),
               Checkbox(value: null, onChanged: (_) {}),
               RadioGroup<int>(

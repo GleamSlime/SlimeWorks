@@ -29,11 +29,23 @@ class _ScreenChromeState extends State<ScreenChrome> {
   late final DesktopScreenProvider _desktopScreen =
       getIt<DesktopScreenProvider>();
 
+  /// StatefulShellRoute 保活的分支仍在树上，但处于 Offstage + TickerMode(disabled)。
+  /// 隐藏期间不能继续占用全局顶栏，否则上一页的标题和操作会残留到当前页。
+  bool _routeVisible = true;
+  int _chromeRevision = 0;
+  bool _lastUseLocalChrome = false;
+
   /// 是否使用本地 Scaffold 渲染（移动端 或 桌面端窄屏模式）
   bool get _useLocalChrome {
     if (Platform.isAndroid || Platform.isIOS) return true;
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      return getIt<DesktopScreenProvider>().isMobile.value;
+      // 应用/测试销毁时 GetIt 可能先于 widget tree 重置；此时沿用最后一次
+      // 渲染形态，不能在 dispose 里重新查找已经注销的 provider。
+      if (!getIt.isRegistered<DesktopScreenProvider>()) {
+        return _lastUseLocalChrome;
+      }
+      _lastUseLocalChrome = getIt<DesktopScreenProvider>().isMobile.value;
+      return _lastUseLocalChrome;
     }
     return false;
   }
@@ -47,6 +59,13 @@ class _ScreenChromeState extends State<ScreenChrome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible != _routeVisible) {
+      _routeVisible = visible;
+      if (!visible && !_useLocalChrome) {
+        _clearChrome();
+      }
+    }
     _schedulePublishChrome();
   }
 
@@ -58,25 +77,36 @@ class _ScreenChromeState extends State<ScreenChrome> {
 
   @override
   void dispose() {
+    _chromeRevision++;
     if (!_useLocalChrome) {
-      final desktopScreen = _desktopScreen;
-      final owner = _owner;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        desktopScreen.clearScreenChrome(owner: owner);
-      });
+      _clearChrome();
     }
     super.dispose();
   }
 
+  void _clearChrome() {
+    if (!getIt.isRegistered<DesktopScreenProvider>()) return;
+    final revision = ++_chromeRevision;
+    final desktopScreen = _desktopScreen;
+    final owner = _owner;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 清理后页面可能已在同一帧重新可见并发布新配置，不能误清。
+      if (revision != _chromeRevision) return;
+      desktopScreen.clearScreenChrome(owner: owner);
+    });
+  }
+
   void _publishChrome() {
-    if (!mounted) return;
+    if (!mounted || !_routeVisible || _useLocalChrome) return;
+    _chromeRevision++;
     _desktopScreen.setScreenChrome(widget.data, owner: _owner);
   }
 
   void _schedulePublishChrome() {
-    if (_useLocalChrome) return;
+    if (_useLocalChrome || !_routeVisible) return;
+    final revision = _chromeRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || revision != _chromeRevision) return;
       _publishChrome();
     });
   }

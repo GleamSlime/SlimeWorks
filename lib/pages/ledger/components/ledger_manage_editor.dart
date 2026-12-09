@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -982,7 +983,7 @@ class _ScheduleEditorState extends State<_ScheduleEditor> {
           hint: '关掉之后规则还在，只是到点不跑',
           child: Row(
             children: <Widget>[
-              Switch(
+              AppSwitch(
                 value: _enabled,
                 onChanged: (value) => setState(() => _enabled = value),
               ),

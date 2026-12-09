@@ -11,6 +11,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 
 class ThemeSettingsTab extends StatefulWidget {
@@ -371,7 +372,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
                       ),
                     ),
                   ),
-                  Switch(
+                  AppSwitch(
                     value: _liveTranslucent,
                     onChanged: _onLiveTranslucentChanged,
                   ),

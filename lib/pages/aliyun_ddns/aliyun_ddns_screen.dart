@@ -17,6 +17,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 
 class AliyunDdnsScreen extends StatefulWidget {
@@ -159,11 +160,9 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
                   ),
                   SizedBox(height: m.kSpace2),
                   Text(
-                    _viewModel.isLocal
-                        ? (_viewModel.isEnabled.value
-                              ? '已启用 - 定时检测IP变化并自动更新'
-                              : '已关闭 - 前往设置配置AccessKey后开启')
-                        : '远程节点 - 查看远程节点的阿里云DDNS状态',
+                    _viewModel.isEnabled.value
+                        ? '已启用 - 定时检测 IP 变化并自动更新'
+                        : '已关闭 - 前往设置配置 AccessKey 后开启',
                     style: AppTextStyles.role(
                       context,
                       fontSize: m.fontSize12,
@@ -174,7 +173,7 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
                 ],
               ),
             ),
-            Switch(
+            AppSwitch(
               value: _viewModel.isEnabled.value,
               onChanged: _viewModel.isLocal ? (v) => _viewModel.toggleEnabled(v) : null,
             ),

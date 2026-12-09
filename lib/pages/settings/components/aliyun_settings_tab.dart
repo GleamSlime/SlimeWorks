@@ -110,15 +110,6 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
                               '阿里云数据节点',
                               style: AppTextStyles.cardTitle(context),
                             ),
-                            SizedBox(height: m.kSpace2),
-                            Text(
-                              service.isLocal ? '本机' : '远程节点',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: m.fontSize12,
-                                color: s.textSecondary,
-                              ),
-                            ),
                           ],
                         ),
                       ),

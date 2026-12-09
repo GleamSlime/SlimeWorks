@@ -8,6 +8,7 @@ import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
@@ -98,7 +99,7 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        Switch(
+                        AppSwitch(
                           value: service.enabled.value,
                           onChanged: (v) async {
                             await service.setEnabled(v);
@@ -151,16 +152,6 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                                 style: AppTextStyles.cardTitle(context),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                              ),
-                              SizedBox(height: m.kSpace2),
-                              Text(
-                                service.isLocal ? '本机' : '远程节点',
-                                style: AppTextStyles.role(
-                                  context,
-                                  fontSize: m.fontSize12,
-                                  color: s.textTertiary,
-                                  height: 1.6,
-                                ),
                               ),
                             ],
                           ),
@@ -232,7 +223,7 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                             ],
                           ),
                         ),
-                        Switch(
+                        AppSwitch(
                           value: service.autoRefresh.value,
                           onChanged: (v) async {
                             await service.setAutoRefresh(v);

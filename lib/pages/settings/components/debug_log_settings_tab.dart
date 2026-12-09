@@ -14,6 +14,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class DebugLogSettingsTab extends StatefulWidget {
@@ -182,7 +183,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                             style: AppTextStyles.cardTitle(context),
                           ),
                         ),
-                        Switch(
+                        AppSwitch(
                           value: _debugLog.settings.enabled,
                           onChanged: _debugLog.setEnabled,
                         ),
@@ -259,7 +260,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                             ),
                           )
                         else
-                          Switch(
+                          AppSwitch(
                             value: _httpEnabled ?? false,
                             onChanged: _setAccess,
                           ),

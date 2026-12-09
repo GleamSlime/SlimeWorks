@@ -11,6 +11,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/core/widgets/fake_cover.dart';
 import 'package:slime_works/pages/settings/components/asr_subtitle_section.dart';
@@ -152,7 +153,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                         ],
                       ),
                     ),
-                    Switch(value: on, onChanged: (v) => _prefs.setPrivacyMode(v)),
+                    AppSwitch(value: on, onChanged: (v) => _prefs.setPrivacyMode(v)),
                   ],
                 ),
                 // 伪封面开着的时候糊不糊都看不见，强度滑块就别占位了
@@ -237,7 +238,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                         ],
                       ),
                     ),
-                    Switch(value: fake, onChanged: (v) => _prefs.setFakeCover(v)),
+                    AppSwitch(value: fake, onChanged: (v) => _prefs.setFakeCover(v)),
                   ],
                 ),
                 if (fake) ...[
@@ -660,7 +661,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                     ],
                   ),
                 ),
-                Switch(value: on, onChanged: (v) => _prefs.setVideoScrubPreload(v)),
+                AppSwitch(value: on, onChanged: (v) => _prefs.setVideoScrubPreload(v)),
               ],
             );
           }),

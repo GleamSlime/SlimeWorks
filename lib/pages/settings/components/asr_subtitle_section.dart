@@ -10,6 +10,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 
 /// 资源库设置 —— 语音识别字幕分区
@@ -96,7 +97,7 @@ class AsrSubtitleSection extends StatelessWidget {
               Expanded(
                 child: Text('优先使用内网大模型', style: AppTextStyles.cardTitle(context)),
               ),
-              Switch(value: prefer, onChanged: (v) => _settings.setPreferRemote(v)),
+              AppSwitch(value: prefer, onChanged: (v) => _settings.setPreferRemote(v)),
             ],
           ),
           Text(
@@ -243,7 +244,7 @@ class AsrSubtitleSection extends StatelessWidget {
               ],
             ),
           ),
-          Switch(
+          AppSwitch(
             value: server.enabled,
             onChanged: (v) => _settings.setServerEnabled(server.url, v),
           ),
@@ -549,7 +550,7 @@ class AsrSubtitleSection extends StatelessWidget {
               ],
             ),
           ),
-          Switch(
+          AppSwitch(
             value: server.enabled,
             onChanged: (v) => _settings.setTranslateServerEnabled(server.url, v),
           ),

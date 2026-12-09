@@ -14,6 +14,7 @@ import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_update_markdown.dart';
 import 'package:slime_works/pages/about/widgets/ota_patch_section.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
@@ -272,9 +273,8 @@ class AboutPage extends StatelessWidget {
               ),
             ),
             SizedBox(width: m.kSpace12),
-            Switch(
+            AppSwitch(
               value: _service.autoUpdateEnabled.value,
-              activeThumbColor: s.accent,
               onChanged: (v) async {
                 await _service.setAutoUpdateEnabled(v);
                 EasyLoading.showInfo(v ? '已开启自动更新' : '已关闭自动更新');

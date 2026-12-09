@@ -16,6 +16,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 
@@ -369,7 +370,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                           style: AppTextStyles.cardTitle(context),
                         ),
                       ),
-                      Switch(value: service.localNodeEnabled.value, onChanged: _saveLocalSettings),
+                      AppSwitch(value: service.localNodeEnabled.value, onChanged: _saveLocalSettings),
                     ],
                   ),
                   SizedBox(height: m.kSpace12),
@@ -702,7 +703,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                             ),
                             // 内容行数会随错误提示变化，交由 ListTile 自适应高度
                             isThreeLine: false,
-                            leading: Switch(
+                            leading: AppSwitch(
                               value: node.enabled,
                               onChanged: (v) => service.setRemoteNodeEnabled(node.id, v),
                             ),
