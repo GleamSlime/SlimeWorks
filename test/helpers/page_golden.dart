@@ -15,6 +15,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
 
 // 真实页面离屏出图的公共铺垫
 //
@@ -95,6 +96,11 @@ void registerPageServices() {
   if (!getIt.isRegistered<SystemMetricsService>()) {
     getIt.registerLazySingleton<SystemMetricsService>(
       () => SystemMetricsService(),
+    );
+  }
+  if (!getIt.isRegistered<DashboardLayoutService>()) {
+    getIt.registerLazySingleton<DashboardLayoutService>(
+      () => DashboardLayoutService(),
     );
   }
 }

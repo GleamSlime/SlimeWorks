@@ -24,6 +24,7 @@ import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
+import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
@@ -121,6 +122,11 @@ void getItInit() {
   // 系统资源监控服务
   getIt.registerLazySingleton<SystemMetricsService>(
     () => SystemMetricsService(),
+  );
+
+  // 概览组件布局
+  getIt.registerLazySingleton<DashboardLayoutService>(
+    () => DashboardLayoutService(),
   );
 
   // 阿里云DDNS服务
