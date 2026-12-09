@@ -9,6 +9,10 @@
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
+namespace {
+constexpr UINT_PTR kStartupRevealTimerId = 0x534C5201;
+}
+
 FlutterWindow::~FlutterWindow() {}
 
 bool FlutterWindow::OnCreate() {
@@ -31,19 +35,18 @@ bool FlutterWindow::OnCreate() {
 
   RegisterBackdropChannel();
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
-  });
-
-  // Flutter can complete the first frame before the "show window" callback is
-  // registered. The following call ensures a frame is pending to ensure the
-  // window is shown. It is a no-op if the first frame hasn't completed yet.
-  flutter_controller_->ForceRedraw();
+  // 窗口由 Dart 在位置恢复和正式首页首帧完成后显示。
+  // 不能用引擎第一帧作为显示信号：那时主题、度量和路由可能尚未初始化。
+  // Dart 启动彻底失败时由原生兜底，避免进程在后台永久无窗口。
+  SetTimer(GetHandle(), kStartupRevealTimerId, 30000, nullptr);
 
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  if (HWND handle = GetHandle()) {
+    KillTimer(handle, kStartupRevealTimerId);
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -231,6 +234,16 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_SHOWWINDOW && wParam == TRUE) {
+    KillTimer(hwnd, kStartupRevealTimerId);
+  } else if (message == WM_TIMER && wParam == kStartupRevealTimerId) {
+    KillTimer(hwnd, kStartupRevealTimerId);
+    if (!IsWindowVisible(hwnd)) {
+      Show();
+    }
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
