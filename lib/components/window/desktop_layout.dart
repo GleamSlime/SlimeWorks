@@ -16,6 +16,60 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/widgets/atmosphere_backdrop.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 
+/// 把状态分支壳提供给全局底部导航；页面内容本身不依赖它。
+class NavigationShellScope extends InheritedWidget {
+  const NavigationShellScope({
+    super.key,
+    required this.shell,
+    required super.child,
+  });
+
+  final StatefulNavigationShell shell;
+
+  static StatefulNavigationShell? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<NavigationShellScope>()
+      ?.shell;
+
+  @override
+  bool updateShouldNotify(NavigationShellScope oldWidget) =>
+      shell != oldWidget.shell;
+}
+
+/// 底部四个主 tab 的唯一跳转入口。
+///
+/// 设置/关于可能从侧栏以二级页身份进入；从底部 tab 再进入时显式使用 tab
+/// 来源，避免恢复旧路由的 extra 后底栏和返回键状态错误。其他主分区恢复
+/// 上次导航栈，保留模块内页面状态。
+void navigateMobileTab(
+  BuildContext context,
+  int index, {
+  GoRouter? router,
+}) {
+  final destination = kMobileNavDestinations[index].location;
+  if (destination == '/settings' || destination == '/about') {
+    (router ?? GoRouter.of(context)).go(
+      destination,
+      extra: kMobileTabNavigationExtra,
+    );
+    return;
+  }
+
+  final shell = NavigationShellScope.maybeOf(context);
+  final branchIndex = shell?.route.branches.indexWhere(
+    (branch) => branch.routes.any(
+      (route) => route is GoRoute && route.path == destination,
+    ),
+  );
+  if (shell != null && branchIndex != null && branchIndex >= 0) {
+    shell.goBranch(branchIndex);
+    return;
+  }
+  (router ?? GoRouter.of(context)).go(
+    destination,
+    extra: kMobileTabNavigationExtra,
+  );
+}
+
 class DesktopLayout extends StatefulWidget {
   final Widget child;
 
@@ -272,9 +326,10 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
       valueListenable: NativeGlass.enabled,
       builder: (context, _, _) => MobileBottomNav(
         location: location,
-        onTap: (index) => _router?.go(
-          kMobileNavDestinations[index].location,
-          extra: kMobileTabNavigationExtra,
+        onTap: (index) => navigateMobileTab(
+          context,
+          index,
+          router: _router,
         ),
       ),
     );
