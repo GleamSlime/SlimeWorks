@@ -10,6 +10,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/view_models/sentry_log/device_log_viewmodel.dart';
 
 class DeviceLogView extends StatefulWidget {
@@ -320,7 +321,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text('5 秒实时刷新'),
-                  Switch(
+                  AppSwitch(
                     value: vm.autoRefresh.value,
                     onChanged: (value) {
                       vm.toggleAutoRefresh(value);

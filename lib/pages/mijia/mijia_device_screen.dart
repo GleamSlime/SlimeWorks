@@ -11,10 +11,10 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -175,7 +175,6 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
     MijiaLatest? latest,
     bool isNarrow,
   ) {
-    final s = AppSemantic.of(context);
     final p = PowerStatsPalette.of(context);
     final viz = AppVizSet.of(context);
     final on = latest?.switchOn ?? false;
@@ -211,7 +210,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
               if (card != null && card.supported)
                 // value 已由外层 Obx 随 cards/latest 重建，这里不再套
                 // 不读取任何 Rx 的 Obx，否则 GetX 会报 improper use。
-                Switch(
+                AppSwitch(
                   value: on,
                   onChanged: _submittingSwitch
                       ? null
@@ -225,7 +224,6 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                             if (mounted) setState(() => _submittingSwitch = false);
                           }
                         },
-                  activeThumbColor: s.success.color,
                 ),
             ],
           ),

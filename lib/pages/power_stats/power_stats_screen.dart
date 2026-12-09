@@ -17,6 +17,7 @@ import 'package:slime_works/view_models/power_stats_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -293,11 +294,9 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
     return Obx(() {
       final enabled = _viewModel.isEnabled.value;
       final unit = _viewModel.selectedUnit.value;
-      final desc = _viewModel.isLocal
-          ? (enabled
-                ? '本地定时统计 - 每${_viewModel.intervalSecs.value}秒抓取一次'
-                : '本地模式 - 数据持久化到数据库')
-          : '远程节点模式 - 数据由节点服务持久化';
+      final desc = enabled
+          ? '定时统计 - 每${_viewModel.intervalSecs.value}秒抓取一次'
+          : '采集未开启 - 可手动抓取或开启定时统计';
 
       final items = <_SummaryCardData>[
         _SummaryCardData(
@@ -436,7 +435,6 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
 
     return PsLiveMeterCard(
       meterName: _viewModel.meterName.value,
-      isLocal: _viewModel.isLocal,
       buckets: chartBuckets,
       metric: metric,
       onMetricChanged: (v) => _viewModel.setMetric(v),
@@ -815,10 +813,9 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
                   ),
                 ),
                 const Spacer(),
-                Switch(
+                AppSwitch(
                   value: enabled,
                   onChanged: (v) => _viewModel.toggleEnabled(v),
-                  activeThumbColor: s.warning.color,
                 ),
               ],
             ),

@@ -193,7 +193,7 @@ class AppTheme {
       horizontal: metrics.kSpace18,
       vertical: metrics.kSpace10,
     ),
-    minimumSize: Size(scaleW(0), metrics.kSpace32),
+    minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
     textStyle: _buttonTextStyle(),
@@ -207,7 +207,7 @@ class AppTheme {
       horizontal: metrics.kSpace18,
       vertical: metrics.kSpace10,
     ),
-    minimumSize: Size(scaleW(0), metrics.kSpace32),
+    minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
     textStyle: _buttonTextStyle(),
@@ -220,7 +220,7 @@ class AppTheme {
       horizontal: metrics.kSpace12,
       vertical: metrics.kSpace8,
     ),
-    minimumSize: Size(scaleW(0), metrics.kSpace32),
+    minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
     textStyle: _buttonTextStyle(),
@@ -234,7 +234,7 @@ class AppTheme {
           horizontal: metrics.kSpace18,
           vertical: metrics.kSpace10,
         ),
-        minimumSize: Size(scaleW(0), metrics.kSpace32),
+        minimumSize: Size(scaleW(0), metrics.kSpace44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
         textStyle: _buttonTextStyle(),
@@ -429,13 +429,12 @@ class AppTheme {
           borderRadius: m.radiusField,
           borderSide: BorderSide(color: s.danger.color, width: m.strokeThin),
         ),
-        // 框高 = 上下内距 ×2 + 行高(fontSize13 × 1.4) + 两条边框 ≈ 38，
-        // 和同排按钮的自然高（kSpace10 ×2 + fontSize13 × 1.2）落在同一档。
-        // 原先这里配 kSpace10，正文却又继承 bodyLarge 的 1.7 行高，实际撑到 ~46，
-        // 输入框永远比它旁边的按钮高出一截。
+        // 浮动标签占据边框上缘，顶部必须给正文留出独立空间；用户字阶放大后
+        // 标签和正文会同时长高，kSpace8 会让两者重叠。垂直 kSpace12 在 100%
+        // 字阶下约 37px，130% 字阶会自然增高，不靠固定高度裁切文字。
         contentPadding: EdgeInsets.symmetric(
           horizontal: m.kSpace12,
-          vertical: m.kSpace8,
+          vertical: m.kSpace12,
         ),
       ),
 
@@ -600,13 +599,25 @@ class AppTheme {
 
       // ── 选择控件 ──
       switchTheme: SwitchThemeData(
+        // 开关只表达开关状态，不再让业务页把滑块染成黄色/棕色。
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? Colors.white : s.textTertiary,
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.white
+              : s.textTertiary,
         ),
         trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? accent : s.surfaceSunken,
+          (states) => states.contains(WidgetState.selected)
+              ? accent
+              : s.surfaceSunken,
         ),
-        trackOutlineColor: WidgetStatePropertyAll(s.hairline),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.transparent
+              : s.border,
+        ),
+        trackOutlineWidth: const WidgetStatePropertyAll(2),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith(

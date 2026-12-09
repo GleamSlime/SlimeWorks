@@ -19,6 +19,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -260,11 +261,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             _buildQrPanel(m, p, s)
           else ...[
             Text(
-              _viewModel.isLocal
-                  ? '用手机账号登录后，插座电量会在本机定时抓取并持久化；'
-                      '口令只写入系统安全存储，不进日志。'
-                  : '远程节点模式：口令只随请求发到节点、留在节点内存，'
-                      '抓取与持久化都由节点完成。',
+              '用手机账号登录后可定时采集插座电量；口令仅用于登录，不写入日志。',
               style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
             ),
             SizedBox(height: m.kSpace12),
@@ -523,11 +520,9 @@ class _MijiaScreenState extends State<MijiaScreen>
     final viz = AppVizSet.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {
-      final desc = _viewModel.isLocal
-          ? (_viewModel.enabled.value
-                ? '本机采集 · 每${_viewModel.intervalSecs.value}秒抓一轮，数据存手机本地'
-                : '本机模式 · 采集开关未开，可手动抓取')
-          : '远程节点模式 · 抓取与存储都在节点上';
+      final desc = _viewModel.enabled.value
+          ? '定时采集 · 每${_viewModel.intervalSecs.value}秒抓一轮'
+          : '采集开关未开，可手动抓取';
       var latestSampleAt = 0;
       for (final card in _viewModel.cards) {
         final timestamp = card.latest?.timestamp ?? 0;
@@ -698,10 +693,9 @@ class _MijiaScreenState extends State<MijiaScreen>
                   ),
                 ),
                 const Spacer(),
-                Switch(
+                AppSwitch(
                   value: enabled,
                   onChanged: (v) => _viewModel.toggleEnabled(v),
-                  activeThumbColor: s.warning.color,
                 ),
               ],
             ),
