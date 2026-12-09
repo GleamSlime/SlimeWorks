@@ -60,7 +60,12 @@ class _SeekIndicator extends StatelessWidget {
 }
 
 class _GlassControlIcon extends StatelessWidget {
-  const _GlassControlIcon({required this.icon, required this.onTap, this.tooltip});
+  const _GlassControlIcon({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
   final IconData icon;
   final VoidCallback onTap;
   final String? tooltip;
