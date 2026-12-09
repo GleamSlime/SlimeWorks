@@ -113,6 +113,14 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 最终验收以 **GitHub Actions** 为准，不再把本地 `scripts/precommit_gate.sh`、全量 golden 基线比对或本地 `fastforge` 打包作为放行条件。本地 analyze、定向测试和脚本只用于快速反馈与排查，不能替代 Actions 结论；涉及上面列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`。
 
+**只提交本次改动（硬性）**：工作区经常同时存在并行任务和用户尚未提交的改动。提交前先按下面步骤收窄范围，**不要因为文件"看起来相关"或"反正要提交"就整批带上**：
+
+1. 用 `git status --short` 列出工作区全部改动，对照本次任务实际修改的文件清单，只把本次文件显式传给 `git add`。
+2. 其他已修改/未跟踪文件一律不暂存、不回退、不格式化、不删除；也不要为了"清爽"执行 `git checkout .`、`git reset --hard`、`git clean`。
+3. 同一文件里混有本次与他人 hunk 时，用 `git add -p` 只暂存本次 hunk；无法安全拆分（同一段代码交织）则先向用户确认，禁止把他人半成品一起提交。
+4. 提交后回读 `git status --porcelain -uno`，确认暂存内容只含本次文件；其余改动应原样留在工作区。
+5. 分支落后 `origin/main` 时先同步再推送（rebase 到远端）；同步过程中同样只处理本次文件，不覆盖、不丢弃他人改动。
+
 顺序是**先提交推送，再追踪 Actions**：
 
 ```bash
