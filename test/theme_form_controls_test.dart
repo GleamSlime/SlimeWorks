@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
 void main() {
   testWidgets('带标签的紧凑输入框，浮动标签不与输入值重叠', (tester) async {
@@ -83,5 +85,101 @@ void main() {
     final outlinedHeight = tester.getSize(find.byType(OutlinedButton)).height;
     expect(filledHeight, greaterThanOrEqualTo(35));
     expect(outlinedHeight, greaterThanOrEqualTo(35));
+  });
+
+  testWidgets('输入框前后缀图标保持调用方尺寸，不被 48px 最小点击区撑大', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    AppTheme.fontScaleObs.value = 1;
+    addTearDown(() => AppTheme.fontScaleObs.value = 1);
+    const iconSize = 18.0;
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(1920, 1080),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.buildCustomLight(1),
+            home: const Scaffold(
+              body: SizedBox(
+                width: 240,
+                child: TextField(
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: '搜索事件...',
+                    prefixIcon: DrawIcon(StrokeIcons.search, size: iconSize),
+                    suffixIcon: DrawIcon(StrokeIcons.close, size: 14),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    Size glyphSize(int index) => tester.getSize(
+      find
+          .descendant(
+            of: find.byType(DrawIcon).at(index),
+            matching: find.byType(CustomPaint),
+          )
+          .first,
+    );
+
+    final prefixSize = glyphSize(0);
+    final suffixSize = glyphSize(1);
+    expect(prefixSize.width, closeTo(iconSize, 0.01));
+    expect(prefixSize.height, closeTo(iconSize, 0.01));
+    expect(suffixSize.width, closeTo(14, 0.01));
+    expect(suffixSize.height, closeTo(14, 0.01));
+    // 外层仍保留 InputDecorator 的 48px 布局槽位，避免图标修复后文字左移、
+    // 可点击后缀的热区也跟着缩小。
+    expect(tester.getSize(find.byType(DrawIcon).at(0)).width, greaterThanOrEqualTo(44));
+    expect(tester.getSize(find.byType(DrawIcon).at(1)).width, greaterThanOrEqualTo(44));
+  });
+
+  testWidgets('IconButton 和按钮内的 DrawIcon 保持声明尺寸', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    AppTheme.fontScaleObs.value = 1;
+    addTearDown(() => AppTheme.fontScaleObs.value = 1);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(1920, 1080),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.buildCustomLight(1),
+            home: Scaffold(
+              body: Row(
+                children: [
+                  IconButton(
+                    onPressed: () {},
+                    icon: const DrawIcon(StrokeIcons.close, size: 14),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {},
+                    icon: const DrawIcon(StrokeIcons.listAlt, size: 16),
+                    label: const Text('日志列表'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    final closeSize = tester.getSize(find.byType(DrawIcon).at(0));
+    final listSize = tester.getSize(find.byType(DrawIcon).at(1));
+    expect(closeSize, const Size(14, 14));
+    expect(listSize, const Size(16, 16));
   });
 }

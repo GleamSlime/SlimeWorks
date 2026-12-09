@@ -12,6 +12,8 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_filter_bar.dart';
 import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
+import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -86,6 +88,41 @@ void main() {
     await tester.pump();
     await advance(tester);
     expect(find.text('应用日志'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('桌面日志筛选栏的输入框图标不被撑成 48px', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    registerPageServices();
+    GetIt.instance.registerSingleton<SentrySettingsService>(SentrySettingsService());
+    final viewModel = SentryLogViewModel();
+    viewModel.searchQuery.value = 'test';
+    viewModel.selectedEnvironment.value = 'production';
+
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: SentryLogFilterBar(
+          viewModel: viewModel,
+          onFilterChanged: () {},
+        ),
+      ),
+      size: const Size(1440, 900),
+      designSize: const Size(1440, 900),
+    );
+    await tester.pump();
+
+    final icons = tester.widgetList<DrawIcon>(find.byType(DrawIcon)).toList();
+    expect(icons.length, greaterThanOrEqualTo(5));
+    for (final icon in icons) {
+      final painter = find
+          .descendant(of: find.byWidget(icon), matching: find.byType(CustomPaint))
+          .first;
+      final size = tester.getSize(painter);
+      final expected = icon.size ?? 20;
+      expect(size.width, closeTo(expected, 0.01), reason: icon.icon.name);
+      expect(size.height, closeTo(expected, 0.01), reason: icon.icon.name);
+    }
     expect(tester.takeException(), isNull);
   });
 }
