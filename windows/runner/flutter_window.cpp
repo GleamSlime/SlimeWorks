@@ -234,9 +234,9 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  if (message == WM_SHOWWINDOW && wParam == TRUE) {
+  if (message == WM_SHOWWINDOW && wparam == TRUE) {
     KillTimer(hwnd, kStartupRevealTimerId);
-  } else if (message == WM_TIMER && wParam == kStartupRevealTimerId) {
+  } else if (message == WM_TIMER && wparam == kStartupRevealTimerId) {
     KillTimer(hwnd, kStartupRevealTimerId);
     if (!IsWindowVisible(hwnd)) {
       Show();
