@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/app_quick_actions.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/gen/assets.gen.dart';
@@ -23,10 +25,27 @@ String trayIconAssetForBrightness(Brightness brightness, {required bool windows}
   return windows ? tray.trayIconIco : tray.trayIconPng.path;
 }
 
+/// 窗口操作是托盘额外项；中间的设备与页面入口与 App 长按菜单完全共用。
+Menu buildSystemTrayMenu(List<AppQuickAction> actions) {
+  return Menu(
+    items: [
+      MenuItem(key: 'show_window', label: '显示主窗口'),
+      MenuItem(key: 'hide_window', label: '隐藏窗口'),
+      MenuItem.separator(),
+      for (final action in actions)
+        MenuItem(key: action.id, label: action.title, toolTip: action.subtitle),
+      MenuItem.separator(),
+      MenuItem(key: 'exit_app', label: '退出'),
+    ],
+  );
+}
+
 class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObserver {
   String? _iconPath;
   bool _updatingIcon = false;
   bool _iconUpdateQueued = false;
+  Worker? _wakeDevicesWorker;
+  late final AppQuickActionPerformer _quickActions;
 
   @override
   void onInit() {
@@ -36,6 +55,7 @@ class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObs
 
   @override
   void onClose() {
+    _wakeDevicesWorker?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     trayManager.removeListener(this);
     trayManager.destroy();
@@ -59,17 +79,17 @@ class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObs
 
     await trayManager.setToolTip('SlimeWorks');
 
-    final Menu menu = Menu(
-      items: [
-        MenuItem(key: 'show_window', label: '显示主窗口'),
-        MenuItem.separator(),
-        MenuItem(key: 'hide_window', label: '隐藏窗口'),
-        MenuItem.separator(),
-        MenuItem(key: 'exit_app', label: '退出'),
-      ],
+    final nodes = getIt<NodeSettingsService>();
+    _quickActions = AppQuickActionPerformer(
+      nodes: nodes,
+      showWindow: _showWindow,
+      navigate: navigateToQuickAction,
+      showMessage: showQuickActionMessage,
+      refreshShortcuts: _rebuildContextMenu,
+      logger: _logger,
     );
-
-    await trayManager.setContextMenu(menu);
+    _wakeDevicesWorker = ever(nodes.wakeDevices, (_) => unawaited(_rebuildContextMenu()));
+    await _rebuildContextMenu();
     // 托盘菜单可用后再拦截原生关闭，onWindowClose 才能安全隐藏到托盘。
     await windowManager.setPreventClose(true);
   }
@@ -135,6 +155,17 @@ class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObs
       case 'exit_app':
         _exitApp();
         break;
+      default:
+        unawaited(_quickActions.runId(menuItem.key ?? ''));
+    }
+  }
+
+  Future<void> _rebuildContextMenu() async {
+    final actions = buildAppQuickActions(getIt<NodeSettingsService>().wakeDevices);
+    try {
+      await trayManager.setContextMenu(buildSystemTrayMenu(actions));
+    } catch (error, stackTrace) {
+      await _logger.error('更新托盘菜单失败', error: error, stackTrace: stackTrace);
     }
   }
 
