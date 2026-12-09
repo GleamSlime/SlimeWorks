@@ -68,6 +68,21 @@ bool remoteUnsupportedPath(String location) => kRemoteUnsupportedPathPrefixes.an
 
 /// 路由访问策略：权限与远程节点限制使用同一套判定，避免侧栏和深链行为不一致。
 abstract final class RouteAccessPolicy {
+  /// 侧栏、概览组件库与深链共用的入口可见性判断。
+  static bool canShow(
+    AppRouteData route, {
+    required bool remoteMode,
+    bool? mobilePlatform,
+    bool Function(Permission permission)? canAccess,
+  }) {
+    if (route.desktopOnly &&
+        (mobilePlatform ?? (Platform.isAndroid || Platform.isIOS))) {
+      return false;
+    }
+    if (remoteMode && remoteUnsupportedPath(route.location)) return false;
+    return (canAccess ?? RoleManager.canAccess)(route.permission);
+  }
+
   static String? redirectPath(
     String location, {
     required bool remoteMode,
@@ -124,12 +139,11 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
     const GameSettingsRoute(),
   ];
 
-  bool visible(AppRouteData route) {
-    if (route.desktopOnly && isMobilePlatform) return false;
-    if (remoteMode && remoteUnsupportedPath(route.location)) return false;
-    if (!RoleManager.canAccess(route.permission)) return false;
-    return true;
-  }
+  bool visible(AppRouteData route) => RouteAccessPolicy.canShow(
+    route,
+    remoteMode: remoteMode,
+    mobilePlatform: isMobilePlatform,
+  );
 
   // 顶层 = 进侧栏且没有父级；有父级的按 sidebarParent 归到父项下面。
   // 层级只从路由元数据读一份：侧栏和面包屑各写一遍迟早对不上。
