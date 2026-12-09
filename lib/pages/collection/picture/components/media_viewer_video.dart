@@ -80,14 +80,28 @@ class _VideoPreview extends StatefulWidget {
 /// 由当前视频页在 initState/didUpdateWidget 时绑定，dispose 时解绑；
 /// 父级不依赖私有 State 类型，也不会被旧页面的迟到注销误清空。
 class MediaViewerVideoController {
+  Object? _owner;
   Future<void> Function()? _captureCover;
   void Function(bool hidden)? _setControlsHidden;
+  VideoPlaybackSession? Function()? _player;
+  BoxFit Function()? _fit;
+  VoidCallback? _toggleFit;
+  VoidCallback? _toggleWindow;
 
   bool get canCaptureCover => _captureCover != null;
+  VideoPlaybackSession? get player => _player?.call();
+  BoxFit get fit => _fit?.call() ?? BoxFit.contain;
 
   Future<void> captureCover() async {
     await _captureCover?.call();
   }
+
+  Future<void> setRate(double rate) async {
+    await _player?.call()?.setRate(rate);
+  }
+
+  void toggleFit() => _toggleFit?.call();
+  void toggleWindow() => _toggleWindow?.call();
 
   /// 父级缓存当前页 Widget 时 didUpdateWidget 可能不触发，
   /// 沉浸状态通过控制器直接同步给视频 State。
@@ -124,6 +138,11 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   StreamSubscription<String>? _errorSub;
 
   bool _isPlaying = false;
+
+  // 状态分支会把非当前页保留在 Offstage + TickerMode(disabled) 中。
+  // 切走时暂停画面/声音，返回时只恢复切走前确实在播放的会话。
+  bool _routeTickerEnabled = true;
+  bool _resumeAfterRouteVisible = false;
 
   final VideoKeepScreenOnController _keepScreenOn = VideoKeepScreenOnController();
 
@@ -439,12 +458,59 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     _waveMode = prefs.videoWaveformSeek.value;
     _audioOnly = prefs.videoAudioOnly.value && !widget.isAudio;
     _controlsHidden = widget.controlsHidden;
-    widget.controller?._captureCover = _captureCover;
-    widget.controller?._setControlsHidden = _setControlsHidden;
+    _bindPlaybackController();
     if (widget.isActive) {
       _claimPipChannel();
       _initPlayer();
     }
+  }
+
+  void _bindPlaybackController() {
+    final controller = widget.controller;
+    if (controller == null || !widget.isActive) return;
+    controller._owner = this;
+    controller._captureCover = _captureCover;
+    controller._setControlsHidden = _setControlsHidden;
+    controller._player = () => _player;
+    controller._fit = () => _videoFit;
+    controller._toggleFit = _toggleVideoFit;
+    controller._toggleWindow = _togglePlaybackWindow;
+  }
+
+  void _toggleVideoFit() {
+    if (widget.isAudio) return;
+    setState(() {
+      _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain;
+    });
+  }
+
+  void _togglePlaybackWindow() {
+    if (PlatformUtil.isDesktop) {
+      unawaited(_leaveDesktopFullscreen());
+    } else {
+      unawaited(_toggleMini());
+    }
+  }
+
+  Future<void> _leaveDesktopFullscreen() async {
+    if (!PlatformUtil.isDesktop) return;
+    _ownFullscreen = false;
+    getIt<DesktopScreenProvider>().desktopImmersiveMode.value = false;
+    if (await windowManager.isMaximized()) {
+      await windowManager.unmaximize();
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _unbindPlaybackController(MediaViewerVideoController? controller) {
+    if (!identical(controller?._owner, this)) return;
+    controller?._owner = null;
+    controller?._captureCover = null;
+    controller?._setControlsHidden = null;
+    controller?._player = null;
+    controller?._fit = null;
+    controller?._toggleFit = null;
+    controller?._toggleWindow = null;
   }
 
   @override
@@ -610,7 +676,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       openingPlayer.open().then((_) async {
         if (!mounted || !identical(_player, openingPlayer)) return;
         // 与原 media_kit 行为一致：打开后自动播放。AVPlayer 的 setDataSource
-        // 只完成加载，不会自动起播，必须显式调用。
+        // 只完成加载，不会自动起播，必须显式调用。若初始化期间已切到其他
+        // 导航分支，则等页面重新可见后再续播，不能在后台突然出声。
+        if (!_routeTickerEnabled && !widget.isAudio && !_audioOnly) {
+          _resumeAfterRouteVisible = true;
+          return;
+        }
         await openingPlayer.play();
       }).catchError((Object error) {
         if (!mounted || !identical(_player, openingPlayer)) return;
@@ -883,7 +954,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           bottom: bottomInset + AppTheme.metrics.kSpace12,
           height: buttonBarH,
           child: _immersiveChrome(VideoControlBar(
-            compact: isCompactVideoWidth(MediaQuery.sizeOf(context).width),
             leading: [
               StreamBuilder<bool>(
                 stream: player.stream.playing,
@@ -931,12 +1001,12 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   void didUpdateWidget(_VideoPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      if (oldWidget.controller?._captureCover == _captureCover) {
-        oldWidget.controller?._captureCover = null;
-      }
-      widget.controller?._captureCover = _captureCover;
+      _unbindPlaybackController(oldWidget.controller);
+      _bindPlaybackController();
     }
-    widget.controller?._setControlsHidden = _setControlsHidden;
+    if (widget.isActive) {
+      widget.controller?._setControlsHidden = _setControlsHidden;
+    }
     if (oldWidget.controlsHidden != widget.controlsHidden) {
       _setControlsHidden(widget.controlsHidden);
     }
@@ -951,11 +1021,13 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     }
     // isActive 变化：从非活跃→活跃时初始化 Player，从活跃→非活跃时释放 Player
     if (widget.isActive && !oldWidget.isActive) {
+      _bindPlaybackController();
       _claimPipChannel();
       _initPlayer();
       return;
     }
     if (!widget.isActive && oldWidget.isActive) {
+      _unbindPlaybackController(widget.controller);
       if (_pipActive &&
           _player?.engine == VideoEngineKind.mediaKit) {
         _pipActive = false;
@@ -1084,12 +1156,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    if (widget.controller?._captureCover == _captureCover) {
-      widget.controller?._captureCover = null;
-    }
-    if (widget.controller?._setControlsHidden == _setControlsHidden) {
-      widget.controller?._setControlsHidden = null;
-    }
+    _unbindPlaybackController(widget.controller);
     _avScrubGuardTimer?.cancel();
     // 原生 PiP 与本组件生命周期绑定：页面销毁时一并停掉
     if (_pipActive &&
@@ -1593,6 +1660,28 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
 
   @override
   Widget build(BuildContext context) {
+    return VideoRouteVisibility(
+      onVisibilityChanged: _handleRouteVisibilityChanged,
+      child: _buildPlayback(context),
+    );
+  }
+
+  void _handleRouteVisibilityChanged(bool enabled) {
+    _routeTickerEnabled = enabled;
+    final player = _player;
+    if (player == null || !widget.isActive) return;
+    // 纯音频和用户主动开启的只听模式允许在切走后继续出声。
+    if (widget.isAudio || _audioOnly) return;
+    if (!enabled) {
+      _resumeAfterRouteVisible = player.state.playing;
+      if (_resumeAfterRouteVisible) unawaited(player.pause());
+    } else if (_resumeAfterRouteVisible) {
+      _resumeAfterRouteVisible = false;
+      unawaited(player.play());
+    }
+  }
+
+  Widget _buildPlayback(BuildContext context) {
     // 视频层的所有 chrome 都压在画面/黑台上，取不随明暗翻转的媒体 chrome 语义色
     final s = AppSemantic.of(context);
     final positionTextStyle = AppTextStyles.role(
@@ -1637,9 +1726,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       );
     }
     final isMobile = Platform.isAndroid || Platform.isIOS;
-    final videoWidth = MediaQuery.sizeOf(context).width;
-    final compactDesktopBar =
-        !isMobile && isCompactVideoWidth(videoWidth);
     final viewPad = MediaQuery.viewPaddingOf(context);
     final bottomInset = isMobile ? viewPad.bottom : 0.0;
 
@@ -1649,11 +1735,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     // 让"切换"立刻可见；提取失败则整体退回普通条（不再空转骗人）。
     final waveCover = _waveMode && _waveAvailable && !_waveFailed;
 
-    // 窄屏两行控制栏必须使用更高的外层容器；进度条、音量面板和手势排除区
-    // 都从同一高度计算，避免第二行按钮被裁掉或与进度条重叠。
-    final compactBar = isCompactVideoWidth(videoWidth);
-    final buttonBarH = videoControlBarHeightForWidth(videoWidth);
-    // 自定义功能按钮组（两套控件共用）：只听 + 振幅开关 + 速度 + 适应 + 音量
+    final buttonBarH = videoControlBarHeightForWidth;
+    // 自定义功能按钮组（两套控件共用）：只听 + 振幅开关 + 音量
     final customButtons = <Widget>[
       // 只听/适应/音量始终直接显示为图标，不收进三点菜单。
       if (!widget.isAudio)
@@ -1665,12 +1748,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
       // 振幅进度条开关：仅桌面端本地文件可见（远程/移动端无解码兜底，藏起来免得点了没反应）
       if (_waveAvailable)
         _VideoWaveButton(active: _waveMode, onToggle: _toggleWaveMode),
-      _VideoSpeedButton(player: player),
-      _VideoFitButton(
-        currentFit: _videoFit,
-        onToggle: () =>
-            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
-      ),
       _VideoVolumeButton(
         player: player,
         panelOpen: _showVolumePanel,
@@ -1697,12 +1774,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
           tooltip: _audioOnly ? '退出只听模式' : '只听模式',
           onTap: _toggleAudioOnly,
         ),
-      _VideoSpeedButton(player: player),
-      _VideoFitButton(
-        currentFit: _videoFit,
-        onToggle: () =>
-            setState(() => _videoFit = _videoFit == BoxFit.contain ? BoxFit.cover : BoxFit.contain),
-      ),
       _VideoVolumeButton(
         player: player,
         panelOpen: _showVolumePanel,
@@ -1711,11 +1782,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     ];
     final mobileWindowActions = <Widget>[
       _GlassControlIcon(
-        icon: Icons.picture_in_picture_alt_rounded,
-        tooltip: '系统画中画',
-        onTap: _toggleMini,
-      ),
-      _GlassControlIcon(
+        key: const ValueKey('video-fullscreen'),
         icon: _mobileFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
         tooltip: _mobileFullscreen ? '退出全屏' : '全屏',
         onTap: _toggleMobileFullscreen,
@@ -1724,7 +1791,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     final mobileBottomBar = <Widget>[
       Expanded(
         child: VideoControlBar(
-          compact: compactBar,
           leading: [
             media_controls.MaterialPlayOrPauseButton(
               iconSize: videoControlButtonSize,
@@ -1753,7 +1819,6 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
     final desktopBottomBar = [
       Expanded(
         child: VideoControlBar(
-          compact: compactDesktopBar,
           leading: [
             media_controls.MaterialDesktopPlayOrPauseButton(
               iconSize: videoControlButtonSize,
@@ -2174,6 +2239,8 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
                         onCaptureCover: _captureCover,
                         onDelete: null,
                         deleteLabel: '',
+                        playback: widget.controller,
+                        isAudio: widget.isAudio,
                       ),
                     ),
                 ],
@@ -2191,61 +2258,35 @@ class _VideoMoreMenu extends StatelessWidget {
     this.onCaptureCover,
     this.onDelete,
     required this.deleteLabel,
+    this.playback,
+    this.isAudio = false,
   });
 
   final bool busy;
   final Future<void> Function()? onCaptureCover;
   final Future<void> Function()? onDelete;
   final String deleteLabel;
+  final MediaViewerVideoController? playback;
+  final bool isAudio;
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return ClipRRect(
-      borderRadius: AppTheme.metrics.radius22,
-      child: ColoredBox(
-        color: s.mediaScrimStrong,
-        child: PopupMenuButton<String>(
-          tooltip: '更多',
-          enabled: !busy,
-          icon: busy
-              ? SizedBox(
-                  width: AppTheme.metrics.iconSize20,
-                  height: AppTheme.metrics.iconSize20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: AppTheme.metrics.strokeRegular,
-                    color: s.onMedia,
-                  ),
-                )
-              : Icon(
-                  Icons.more_vert_rounded,
-                  color: s.onMedia.withValues(alpha: 0.85),
-                  size: AppTheme.metrics.iconSize20,
-                ),
-          color: s.mediaScrimStrong,
-          onSelected: (value) {
-            if (value == 'capture_cover') {
-              onCaptureCover?.call();
-            } else if (value == 'delete_file') {
-              onDelete?.call();
-            }
-          },
-          itemBuilder: (_) => [
-            if (onCaptureCover != null)
-              PopupMenuItem<String>(
-                value: 'capture_cover',
-                labelTextStyle: WidgetStatePropertyAll(TextStyle(color: s.onMedia)),
-                child: const Text('截取当前画面作为封面'),
-              ),
-            if (onDelete != null)
-              PopupMenuItem<String>(
-                value: 'delete_file',
-                labelTextStyle: WidgetStatePropertyAll(TextStyle(color: s.danger.color)),
-                child: Text(deleteLabel),
-              ),
-          ],
-        ),
-      ),
+    final player = playback?.player;
+    final hasPlayback = playback != null;
+    return VideoPlaybackMoreMenu(
+      busy: busy,
+      rate: player?.state.rate ?? 1.0,
+      readRate: () => playback?.player?.state.rate ?? 1.0,
+      fit: playback?.fit ?? BoxFit.contain,
+      readFit: () => playback?.fit ?? BoxFit.contain,
+      showFit: hasPlayback && !isAudio,
+      windowLabel: PlatformUtil.isDesktop ? '窗口化' : '窗口化 / 画中画',
+      onRateSelected: hasPlayback ? playback!.setRate : null,
+      onToggleFit: hasPlayback ? playback!.toggleFit : null,
+      onWindow: hasPlayback ? playback!.toggleWindow : null,
+      onCaptureCover: onCaptureCover,
+      onDelete: onDelete,
+      deleteLabel: deleteLabel,
     );
   }
 }
@@ -2395,76 +2436,6 @@ class _VideoSwipeListenerState extends State<_VideoSwipeListener> {
     _lastVelocity = 0.0;
     _axis = null;
     _lastMoveTime = null;
-  }
-}
-
-class _VideoSpeedButton extends StatelessWidget {
-  const _VideoSpeedButton({required this.player});
-  final VideoPlaybackSession player;
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<double>(
-      stream: player.stream.rate,
-      initialData: player.state.rate,
-      builder: (context, snapshot) {
-        final s = AppSemantic.of(context);
-        final rate = snapshot.data ?? 1.0;
-        final label = (rate == rate.truncateToDouble()) ? '${rate.toInt()}x' : '${rate}x';
-        return PopupMenuButton<double>(
-          tooltip: '播放速度',
-          padding: EdgeInsets.zero,
-          // 速度菜单浮在播放画面上，底色必须是恒定的深遮罩而非主题表面
-          color: s.mediaScrimStrong,
-          itemBuilder: (_) => [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
-              .map(
-                (r) => PopupMenuItem<double>(
-                  value: r,
-                  labelTextStyle: WidgetStatePropertyAll(
-                    TextStyle(color: r == rate ? s.accent : s.onMedia),
-                  ),
-                  child: Text(
-                    (r == r.truncateToDouble()) ? '${r.toInt()}x' : '${r}x',
-                  ),
-                ),
-              )
-              .toList(),
-          onSelected: player.setRate,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            child: Text(
-              label,
-              style: AppTextStyles.role(context, color: s.onMedia, fontSize: AppTheme.metrics.fontSize13),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-// ── 视频适应方式按钮（contain ↔ cover）─────────────────────────────────────
-
-class _VideoFitButton extends StatelessWidget {
-  const _VideoFitButton({required this.currentFit, required this.onToggle});
-  final BoxFit currentFit;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final isCover = currentFit == BoxFit.cover;
-    return IconButton(
-      tooltip: isCover ? '适应屏幕' : '填充屏幕',
-      visualDensity: VisualDensity.compact,
-      padding: EdgeInsets.zero,
-      iconSize: videoControlButtonSize,
-      icon: Icon(
-        isCover ? Icons.fit_screen_rounded : Icons.crop_rounded,
-        color: s.onMedia,
-      ),
-      onPressed: onToggle,
-    );
   }
 }
 
