@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/gen/assets.gen.dart';
 import 'package:slime_rust/rust/api/media_collection.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -15,8 +16,11 @@ const Loggers _logger = Loggers(name: '系统托盘');
 /// 按系统托盘背景明暗选图：dark 文件是白色图形，light 文件是深蓝图形。
 /// Windows 使用多尺寸 ICO，其余桌面平台使用透明 PNG。
 String trayIconAssetForBrightness(Brightness brightness, {required bool windows}) {
-  final suffix = brightness == Brightness.dark ? '_dark' : '';
-  return 'assets/image/tray/tray_icon$suffix.${windows ? 'ico' : 'png'}';
+  final tray = Assets.image.tray;
+  if (brightness == Brightness.dark) {
+    return windows ? tray.trayIconDarkIco : tray.trayIconDarkPng.path;
+  }
+  return windows ? tray.trayIconIco : tray.trayIconPng.path;
 }
 
 class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObserver {
