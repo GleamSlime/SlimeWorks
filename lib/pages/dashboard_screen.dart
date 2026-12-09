@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -9,7 +10,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:go_router/go_router.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -19,6 +20,11 @@ import 'package:slime_rust/rust/api/system_metrics.dart' as rust_sys;
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/empty_state.dart';
+import 'package:slime_works/pages/dashboard/dashboard_customization.dart';
+import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
+import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
+import 'package:slime_works/pages/dashboard/widgets/dashboard_insight_cards.dart';
 
 /// 概览页面
 class DashboardScreen extends StatefulWidget {
@@ -28,11 +34,14 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> with TickerProviderStateMixin {
+class _DashboardScreenState extends State<DashboardScreen>
+    with TickerProviderStateMixin {
   final SystemMetricsService _metricsService = getIt<SystemMetricsService>();
+  final DashboardLayoutService _layout = getIt<DashboardLayoutService>();
 
   late final AnimationController _entranceController;
   late final List<Animation<double>> _cardAnimations;
+  bool _editing = false;
 
   @override
   void initState() {
@@ -42,7 +51,9 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
       duration: AppMotion.cascade,
     );
 
-    _cardAnimations = List.generate(11, (index) {
+    _cardAnimations = List.generate(DashboardWidgetCatalog.all.length + 5, (
+      index,
+    ) {
       final start = (index * 0.06).clamp(0.0, 0.7);
       return CurvedAnimation(
         parent: _entranceController,
@@ -53,6 +64,8 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
         ),
       );
     });
+
+    unawaited(_layout.ensureInitialized());
 
     // 系统指标由 SystemMetricsService 按秒采集并 notifyListeners，
     // 这里不再用每秒全页 setState 重建整棵 dashboard 树（避免每秒一次全量 rebuild 拖住主线程）。
@@ -83,58 +96,103 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
   @override
   Widget build(BuildContext context) {
     return ScreenChrome(
-      data: const ScreenChromeData(title: '概览'),
+      data: ScreenChromeData(
+        title: '概览',
+        actions: [_buildHeaderActions(context)],
+      ),
       child: SafeArea(
         bottom: false,
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.symmetric(
-                horizontal: AppTheme.metrics.kSpace20,
-                vertical: AppTheme.metrics.kSpace16,
-              ),
-              sliver: SliverToBoxAdapter(child: _buildHeader(context)),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace20),
-              sliver: SliverToBoxAdapter(
-                // 只订阅 SystemMetricsService 的按秒通知，指标变化时仅重建指标区，
-                // 不再拖动整棵 dashboard 树重建。
-                child: ListenableBuilder(
-                  listenable: _metricsService,
-                  builder: (context, _) => _buildMetricSection(context),
+        child: Obx(() {
+          final nodeService = getIt<NodeSettingsService>();
+          final remoteMode = nodeService.isRemoteMode;
+          if (!_layout.isReady.value) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final groups = <DashboardWidgetKind, List<DashboardWidgetDefinition>>{
+            for (final kind in DashboardWidgetKind.values)
+              kind: [
+                for (final id in _layout.widgetIds)
+                  if (DashboardWidgetCatalog.byId[id] case final definition?)
+                    if (definition.kind == kind &&
+                        DashboardLayoutService.isRenderable(
+                          definition,
+                          remoteMode: remoteMode,
+                          localNodeEnabled: nodeService.localNodeEnabled.value,
+                        ))
+                      definition,
+              ],
+          };
+          final hasWidgets = groups.values.any((group) => group.isNotEmpty);
+
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: AppTheme.metrics.kSpace20,
+                  vertical: AppTheme.metrics.kSpace16,
                 ),
+                sliver: SliverToBoxAdapter(child: _buildHeader(context)),
               ),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                AppTheme.metrics.kSpace20,
-                AppTheme.metrics.kSpace24,
-                AppTheme.metrics.kSpace20,
-                AppTheme.metrics.kSpace24,
-              ),
-              sliver: SliverToBoxAdapter(child: _buildSectionLabel(context, '功能模块')),
-            ),
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace20),
-              sliver: Obx(() {
-                final features = _buildFeatures(context);
-                return SliverGrid(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    return _buildFeatureItem(context, index, features);
-                  }, childCount: features.length),
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: scaleW(320),
-                    mainAxisSpacing: AppTheme.metrics.kSpace16,
-                    crossAxisSpacing: AppTheme.metrics.kSpace16,
-                    mainAxisExtent: scaleW(200).clamp(160.0, 260.0),
+              if (_editing)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppTheme.metrics.kSpace20,
+                    0,
+                    AppTheme.metrics.kSpace20,
+                    AppTheme.metrics.kSpace12,
                   ),
-                );
-              }),
-            ),
-            SliverToBoxAdapter(child: SizedBox(height: AppTheme.metrics.kSpace40)),
-          ],
-        ),
+                  sliver: SliverToBoxAdapter(child: _buildEditHint(context)),
+                ),
+              if (!hasWidgets)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: AppTheme.metrics.kSpace20,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: _buildEmptyLayout(
+                      context,
+                      configured: _layout.widgetIds.isNotEmpty,
+                    ),
+                  ),
+                ),
+              for (final kind in DashboardWidgetKind.values)
+                if (groups[kind]!.isNotEmpty) ...[
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppTheme.metrics.kSpace20,
+                      AppTheme.metrics.kSpace24,
+                      AppTheme.metrics.kSpace20,
+                      AppTheme.metrics.kSpace12,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: _buildSectionLabel(context, switch (kind) {
+                        DashboardWidgetKind.metric => '系统状态',
+                        DashboardWidgetKind.insight => '业务概览',
+                        DashboardWidgetKind.feature => '功能模块',
+                      }),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppTheme.metrics.kSpace20,
+                    ),
+                    sliver: kind == DashboardWidgetKind.metric
+                        ? SliverToBoxAdapter(
+                            child: ListenableBuilder(
+                              listenable: _metricsService,
+                              builder: (context, _) =>
+                                  _buildMetricSection(context, groups[kind]!),
+                            ),
+                          )
+                        : _buildWidgetGrid(context, groups[kind]!, kind),
+                  ),
+                ],
+              SliverToBoxAdapter(
+                child: SizedBox(height: AppTheme.metrics.kSpace40),
+              ),
+            ],
+          );
+        }),
       ),
     );
   }
@@ -177,6 +235,142 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     );
   }
 
+  Widget _buildHeaderActions(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final compact = MediaQuery.sizeOf(context).width <= 600;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (compact)
+          IconButton(
+            key: const ValueKey('dashboard-open-catalog'),
+            onPressed: _openCatalog,
+            tooltip: '添加组件',
+            icon: DrawIcon(
+              StrokeIcons.addCircle,
+              size: AppTheme.metrics.iconSize22,
+              color: s.accentText,
+            ),
+          )
+        else
+          TextButton.icon(
+            onPressed: _openCatalog,
+            icon: DrawIcon(
+              StrokeIcons.add,
+              size: AppTheme.metrics.iconSize16,
+              color: s.accentText,
+            ),
+            label: const Text('添加组件'),
+          ),
+        SizedBox(width: AppTheme.metrics.kSpace4),
+        FilledButton.tonal(
+          onPressed: () => setState(() => _editing = !_editing),
+          child: Text(_editing ? '完成' : (compact ? '编辑' : '编辑布局')),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEditHint(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppTheme.metrics.kSpace12,
+        vertical: AppTheme.metrics.kSpace8,
+      ),
+      decoration: BoxDecoration(
+        color: s.accentContainer,
+        borderRadius: AppTheme.metrics.radiusControl,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '拖动卡片顶部的手柄排序，点 × 移除；配置会自动保存。',
+              style: AppTextStyles.caption(
+                context,
+              ).copyWith(color: s.accentText),
+            ),
+          ),
+          TextButton(onPressed: _resetLayout, child: const Text('恢复默认')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyLayout(BuildContext context, {required bool configured}) {
+    return GestureDetector(
+      onLongPress: () => setState(() => _editing = true),
+      child: AppCard(
+        fullWidth: true,
+        onTap: _openCatalog,
+        child: EmptyState(
+          compact: true,
+          icon: StrokeIcons.gridView,
+          title: configured ? '当前没有可显示的组件' : '还没有添加组件',
+          description: configured
+              ? '布局已保留；切换回本机、开启节点服务或恢复访问权限后会自动显示。'
+              : '从组件库选择系统状态、业务概览或常用功能入口。',
+          action: FilledButton.icon(
+            onPressed: _openCatalog,
+            icon: const Icon(Icons.add),
+            label: Text(configured ? '打开组件库' : '添加第一个组件'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openCatalog() async {
+    await _layout.ensureInitialized();
+    if (!mounted) return;
+    await showDashboardWidgetCatalog(
+      context: context,
+      layout: _layout,
+      remoteMode: getIt<NodeSettingsService>().isRemoteMode,
+      localNodeEnabled: getIt<NodeSettingsService>().localNodeEnabled.value,
+    );
+  }
+
+  Future<void> _resetLayout() async {
+    await _layout.reset();
+  }
+
+  void _removeWidget(String id) {
+    unawaited(_layout.remove(id));
+  }
+
+  void _reorderWidget(
+    String draggedId,
+    String targetId,
+    DashboardWidgetKind kind,
+  ) {
+    final allIds = _layout.widgetIds;
+    final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
+    final visibleIds = [
+      for (final id in allIds)
+        if (DashboardWidgetCatalog.byId[id] case final definition?
+            when definition.kind == kind &&
+                DashboardLayoutService.isRenderable(
+                  definition,
+                  remoteMode: remoteMode,
+                  localNodeEnabled:
+                      getIt<NodeSettingsService>().localNodeEnabled.value,
+                ))
+          id,
+    ];
+    final oldIndex = visibleIds.indexOf(draggedId);
+    final newIndex = visibleIds.indexOf(targetId);
+    if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex) return;
+    final reordered = DashboardLayoutService.reorderVisibleIds(
+      allIds: allIds,
+      visibleIds: visibleIds,
+      oldIndex: oldIndex,
+      newIndex: newIndex,
+    );
+    unawaited(_layout.replaceOrder(reordered));
+  }
+
   Widget _buildSectionLabel(BuildContext context, String label) {
     final s = AppSemantic.of(context);
     return Padding(
@@ -198,7 +392,10 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     );
   }
 
-  Widget _buildMetricSection(BuildContext context) {
+  Widget _buildMetricSection(
+    BuildContext context,
+    List<DashboardWidgetDefinition> definitions,
+  ) {
     final viz = AppVizSet.of(context);
     final snapshot = _metricsService.lastSnapshot;
 
@@ -257,18 +454,24 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
       return fmtMemVal(h.reduce((a, b) => a + b) / h.length);
     }
 
-    final metrics = [
-      _MetricData(
+    final showNodeRequests =
+        getIt<NodeSettingsService>().localNodeEnabled.value;
+    final metricsById = <String, _MetricData>{
+      DashboardWidgets.cpu: _MetricData(
+        id: DashboardWidgets.cpu,
         icon: StrokeIcons.memory,
         title: 'CPU',
-        value: snapshot == null ? '--' : '${snapshot.cpuUsagePercent.toStringAsFixed(1)}%',
+        value: snapshot == null
+            ? '--'
+            : '${snapshot.cpuUsagePercent.toStringAsFixed(1)}%',
         history: List<double>.from(_metricsService.cpuHistory),
         viz: viz.sky,
         peak: fmtPercent(_metricsService.cpuHistory),
         valley: fmtPercentVal(_metricsService.cpuHistory),
         average: fmtPercentAvg(_metricsService.cpuHistory),
       ),
-      _MetricData(
+      DashboardWidgets.memory: _MetricData(
+        id: DashboardWidgets.memory,
         icon: StrokeIcons.storage,
         title: '内存',
         value: snapshot == null ? '--' : _formatMemory(snapshot),
@@ -278,52 +481,67 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
         valley: fmtMemValley(_metricsService.memHistory),
         average: fmtMemAvg(_metricsService.memHistory),
       ),
-      _MetricData(
+      DashboardWidgets.rx: _MetricData(
+        id: DashboardWidgets.rx,
         icon: StrokeIcons.download,
         title: '下行',
-        value: snapshot == null ? '--' : _formatSpeed(_metricsService.appRxKbps),
+        value: snapshot == null
+            ? '--'
+            : _formatSpeed(_metricsService.appRxKbps),
         history: List<double>.from(_metricsService.rxHistory),
         viz: viz.mint,
         peak: fmtSpeedPeak(_metricsService.rxHistory),
         valley: fmtSpeedValley(_metricsService.rxHistory),
         average: fmtSpeedAvg(_metricsService.rxHistory),
       ),
-      _MetricData(
+      DashboardWidgets.tx: _MetricData(
+        id: DashboardWidgets.tx,
         icon: StrokeIcons.upload,
         title: '上行',
-        value: snapshot == null ? '--' : _formatSpeed(_metricsService.appTxKbps),
+        value: snapshot == null
+            ? '--'
+            : _formatSpeed(_metricsService.appTxKbps),
         history: List<double>.from(_metricsService.txHistory),
         viz: viz.lilac,
         peak: fmtSpeedPeak(_metricsService.txHistory),
         valley: fmtSpeedValley(_metricsService.txHistory),
         average: fmtSpeedAvg(_metricsService.txHistory),
       ),
-    ];
-
-    if (_metricsService.isLocalServerRunning) {
-      metrics.add(
-        _MetricData(
+      if (showNodeRequests)
+        DashboardWidgets.nodeRequests: _MetricData(
+          id: DashboardWidgets.nodeRequests,
           icon: StrokeIcons.hub,
           title: '节点请求',
           value: _metricsService.nodeRequestCount.toString(),
           history: List<double>.from(_metricsService.reqHistory),
           viz: viz.sea,
         ),
-      );
-    }
+    };
+    final metrics = [
+      for (final definition in definitions) ?metricsById[definition.id],
+    ];
+    if (metrics.isEmpty) return const SizedBox.shrink();
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final spacing = AppTheme.metrics.kSpace12;
         final columns = dashboardMetricColumns(constraints.maxWidth);
-        final cardWidth = dashboardMetricCardWidth(constraints.maxWidth, columns, spacing);
+        final cardWidth = dashboardMetricCardWidth(
+          constraints.maxWidth,
+          columns,
+          spacing,
+        );
 
         return Wrap(
           spacing: spacing,
           runSpacing: spacing,
           children: [
             for (int i = 0; i < metrics.length; i++)
-              _buildMetricCard(context, metrics[i], i, cardWidth),
+              _wrapEditable(
+                definition: DashboardWidgetCatalog.byId[metrics[i].id]!,
+                kind: DashboardWidgetKind.metric,
+                child: _buildMetricCard(context, metrics[i], i, cardWidth),
+              ),
           ],
         );
       },
@@ -336,7 +554,8 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     int animIndex,
     double cardWidth,
   ) {
-    final anim = _cardAnimations[(animIndex + 1).clamp(0, _cardAnimations.length - 1)];
+    final anim =
+        _cardAnimations[(animIndex + 1).clamp(0, _cardAnimations.length - 1)];
 
     return AnimatedBuilder(
       animation: anim,
@@ -352,82 +571,119 @@ class _DashboardScreenState extends State<DashboardScreen> with TickerProviderSt
     );
   }
 
-  /// 功能模块卡片；远程模式下过滤掉没有节点侧实现的入口。
-  List<_FeatureData> _buildFeatures(BuildContext context) {
-    final viz = AppVizSet.of(context);
-    final all = <_FeatureData>[
-      _FeatureData(
-        icon: StrokeIcons.accountTree,
-        title: '数据捕获',
-        description: '强大的数据采集和流量处理中心',
-        viz: viz.sky,
-        remoteUnsupported: true,
-        onTap: () => const CaptureRoute().go(context),
-      ),
-      _FeatureData(
-        icon: StrokeIcons.waterDrop,
-        title: '流水账',
-        description: '智能账单与资产收支流水概览',
-        viz: viz.lagoon,
-        onTap: () => const LedgerRoute().go(context),
-      ),
-      _FeatureData(
-        icon: StrokeIcons.cloud,
-        title: '阿里云',
-        description: '动态域名解析与云服务状态监控',
-        viz: viz.amber,
-        onTap: () => const AliyunDdnsRoute().go(context),
-      ),
-      _FeatureData(
-        icon: StrokeIcons.buildCircle,
-        title: '工具箱',
-        description: '压缩解压与多格式解密实用工具',
-        viz: viz.lilac,
-        remoteUnsupported: true,
-        onTap: () => const ToolsRoute().go(context),
-      ),
-      _FeatureData(
-        icon: StrokeIcons.videoLibrary,
-        title: '媒体库',
-        description: '本地及远程媒体资产分类归档',
-        viz: viz.coral,
-        onTap: () => const CollectionPictureRoute().go(context),
-      ),
-      _FeatureData(
-        icon: StrokeIcons.lan,
-        title: '局域网传输',
-        description: '多端近场极速发现与双向流转',
-        viz: viz.mint,
-        remoteUnsupported: true,
-        onTap: () => const LanTransferRoute().go(context),
-      ),
-    ];
-    if (!getIt<NodeSettingsService>().isRemoteMode) {
-      return all;
-    }
-    return all.where((feature) => !feature.remoteUnsupported).toList();
-  }
-
-  Widget _buildFeatureItem(BuildContext context, int index, List<_FeatureData> features) {
-    final feature = features[index];
-    final anim = _cardAnimations[(index + 5).clamp(0, _cardAnimations.length - 1)];
-
-    return AnimatedBuilder(
-      animation: anim,
-      builder: (context, _) {
-        return Opacity(
-          opacity: anim.value.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, scaleW(20) * (1 - anim.value)),
-            child: _FeatureCardWidget(feature: feature),
+  Widget _buildWidgetGrid(
+    BuildContext context,
+    List<DashboardWidgetDefinition> definitions,
+    DashboardWidgetKind kind,
+  ) {
+    return SliverGrid(
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final definition = definitions[index];
+        final anim =
+            _cardAnimations[(index + 5).clamp(0, _cardAnimations.length - 1)];
+        final Widget card;
+        if (kind == DashboardWidgetKind.feature) {
+          card = _FeatureCardWidget(feature: _featureData(context, definition));
+        } else {
+          card = DashboardInsightCard(
+            widgetId: definition.id,
+            viz: _insightViz(context, definition.id),
+            onTap: () => _openWidget(context, definition),
+          );
+        }
+        return _wrapEditable(
+          definition: definition,
+          kind: kind,
+          child: AnimatedBuilder(
+            animation: anim,
+            builder: (context, child) {
+              return Opacity(
+                opacity: anim.value.clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(0, scaleW(20) * (1 - anim.value)),
+                  child: child,
+                ),
+              );
+            },
+            child: card,
           ),
         );
-      },
+      }, childCount: definitions.length),
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: scaleW(320),
+        mainAxisSpacing: AppTheme.metrics.kSpace16,
+        crossAxisSpacing: AppTheme.metrics.kSpace16,
+        mainAxisExtent: kind == DashboardWidgetKind.insight
+            ? scaleW(184).clamp(168.0, 220.0)
+            : scaleW(200).clamp(160.0, 260.0),
+      ),
     );
+  }
+
+  Widget _wrapEditable({
+    required DashboardWidgetDefinition definition,
+    required DashboardWidgetKind kind,
+    required Widget child,
+  }) {
+    return DashboardEditableItem(
+      widgetId: definition.id,
+      title: definition.displayTitle,
+      editing: _editing,
+      onLongPress: () {
+        HapticFeedback.selectionClick();
+        setState(() => _editing = true);
+      },
+      onRemove: () => _removeWidget(definition.id),
+      onReorder: (draggedId) => _reorderWidget(draggedId, definition.id, kind),
+      child: child,
+    );
+  }
+
+  AppViz _insightViz(BuildContext context, String id) {
+    final viz = AppVizSet.of(context);
+    return switch (id) {
+      DashboardWidgets.ledgerInsight => viz.lagoon,
+      DashboardWidgets.powerInsight => viz.amber,
+      _ => viz.sky,
+    };
+  }
+
+  _FeatureData _featureData(
+    BuildContext context,
+    DashboardWidgetDefinition definition,
+  ) {
+    final viz = AppVizSet.of(context);
+    final identity = switch (definition.id) {
+      DashboardWidgets.capture => viz.sky,
+      DashboardWidgets.ledger => viz.lagoon,
+      DashboardWidgets.aliyun => viz.amber,
+      DashboardWidgets.tools => viz.lilac,
+      DashboardWidgets.media => viz.coral,
+      DashboardWidgets.lanTransfer => viz.mint,
+      DashboardWidgets.powerStats => viz.amber,
+      DashboardWidgets.mijia => viz.mint,
+      DashboardWidgets.game => viz.lilac,
+      DashboardWidgets.manga => viz.coral,
+      DashboardWidgets.music => viz.sky,
+      _ => viz.sea,
+    };
+    return _FeatureData(
+      icon: definition.displayIcon,
+      title: definition.displayTitle,
+      description: definition.description,
+      viz: identity,
+      onTap: _editing ? null : () => _openWidget(context, definition),
+    );
+  }
+
+  void _openWidget(BuildContext context, DashboardWidgetDefinition definition) {
+    if (_editing || definition.location.isEmpty) return;
+    context.go(definition.location);
   }
 }
 
 class _MetricData {
+  final String id;
   final StrokeIcon icon;
   final String title;
   final String value;
@@ -438,6 +694,7 @@ class _MetricData {
   final String? average;
 
   const _MetricData({
+    required this.id,
     required this.icon,
     required this.title,
     required this.value,
@@ -456,26 +713,27 @@ class _FeatureData {
   final AppViz viz;
   final VoidCallback? onTap;
 
-  /// 远程节点模式下不可用：入口连同卡片一起隐藏，避免点进去读到本机数据
-  final bool remoteUnsupported;
-
   const _FeatureData({
     required this.icon,
     required this.title,
     required this.description,
     required this.viz,
     this.onTap,
-    this.remoteUnsupported = false,
   });
 }
 
 /// 概览指标卡列数：宽窗四张并排，窄窗保持两列。
 ///
 /// 只按可用内容宽度分档，不看窗口像素，避免侧栏展开后同一窗口误判。
-int dashboardMetricColumns(double availableWidth) => availableWidth >= 960 ? 4 : 2;
+int dashboardMetricColumns(double availableWidth) =>
+    availableWidth >= 960 ? 4 : 2;
 
 /// 指标卡宽度：平分本行，不再用 300px 封顶把宽窗右侧留空。
-double dashboardMetricCardWidth(double availableWidth, int columns, double spacing) {
+double dashboardMetricCardWidth(
+  double availableWidth,
+  int columns,
+  double spacing,
+) {
   final usable = availableWidth - spacing * (columns - 1);
   return usable / columns;
 }
@@ -532,7 +790,11 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                     borderRadius: m.radiusControl,
                   ),
                   child: Center(
-                    child: DrawIcon(widget.data.icon, size: scaleW(16), color: viz.base),
+                    child: DrawIcon(
+                      widget.data.icon,
+                      size: scaleW(16),
+                      color: viz.base,
+                    ),
                   ),
                 ),
                 SizedBox(width: m.kSpace10),
@@ -552,12 +814,17 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                       SizedBox(height: m.kSpace2),
                       Text(
                         widget.data.value,
-                        style: AppTextStyles.role(
-                          context,
-                          fontSize: m.fontSize13,
-                          weight: FontWeight.w600,
-                          color: s.textSecondary,
-                        ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                        style:
+                            AppTextStyles.role(
+                              context,
+                              fontSize: m.fontSize13,
+                              weight: FontWeight.w600,
+                              color: s.textSecondary,
+                            ).copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -573,12 +840,12 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        if (widget.data.peak != null) _statLine(context, '↑ ${widget.data.peak}'),
-                        if (widget.data.valley != null) _statLine(context, '↓ ${widget.data.valley}'),
-                        if (widget.data.average != null) _statLine(
-                          context,
-                          '≈ ${widget.data.average}',
-                        ),
+                        if (widget.data.peak != null)
+                          _statLine(context, '↑ ${widget.data.peak}'),
+                        if (widget.data.valley != null)
+                          _statLine(context, '↓ ${widget.data.valley}'),
+                        if (widget.data.average != null)
+                          _statLine(context, '≈ ${widget.data.average}'),
                       ],
                     ),
                   ),
@@ -587,7 +854,10 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
             SizedBox(height: m.kSpace10),
             SizedBox(
               height: scaleW(40).clamp(32.0, 52.0),
-              child: _SparklineChart(data: List<double>.from(widget.data.history), viz: viz),
+              child: _SparklineChart(
+                data: List<double>.from(widget.data.history),
+                viz: viz,
+              ),
             ),
           ],
         ),
@@ -660,7 +930,11 @@ class _FeatureCardWidgetState extends State<_FeatureCardWidget> {
                   borderRadius: m.radiusControl,
                 ),
                 child: Center(
-                  child: DrawIcon(widget.feature.icon, size: scaleW(24), color: viz.base),
+                  child: DrawIcon(
+                    widget.feature.icon,
+                    size: scaleW(24),
+                    color: viz.base,
+                  ),
                 ),
               ),
               SizedBox(height: m.kSpace16),
@@ -704,7 +978,11 @@ class _FeatureCardWidgetState extends State<_FeatureCardWidget> {
                     duration: AppMotion.base,
                     curve: AppMotion.standard,
                     offset: Offset(_hovered ? 0.15 : 0.0, 0),
-                    child: DrawIcon(StrokeIcons.arrowForward, size: m.iconSize16, color: s.accent),
+                    child: DrawIcon(
+                      StrokeIcons.arrowForward,
+                      size: m.iconSize16,
+                      color: s.accent,
+                    ),
                   ),
                 ],
               ),
