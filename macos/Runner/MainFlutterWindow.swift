@@ -12,7 +12,28 @@ class BackdropVisualEffectView: NSVisualEffectView {
 }
 
 class MainFlutterWindow: NSWindow {
+  private var hasBeenVisible = false
+  private var awakeCompleted = false
+
+  override func orderFront(_ sender: Any?) {
+    super.orderFront(sender)
+    if awakeCompleted && isVisible {
+      hasBeenVisible = true
+    }
+  }
+
+  override func setIsVisible(_ flag: Bool) {
+    super.setIsVisible(flag)
+    if awakeCompleted && flag && isVisible {
+      hasBeenVisible = true
+    }
+  }
+
   override func awakeFromNib() {
+    // MainMenu.xib 不再在启动时 orderFront；Dart 完成窗口恢复和首页首帧后显示。
+    // 这里同步隐藏，覆盖 XIB 恢复或系统状态恢复可能提前显示的路径。
+    orderOut(nil)
+
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
@@ -22,7 +43,14 @@ class MainFlutterWindow: NSWindow {
 
     enableBehindWindowVibrancy()
 
+    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+      guard let self, !self.hasBeenVisible else { return }
+      self.makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+    }
+
     super.awakeFromNib()
+    awakeCompleted = true
   }
 
   /// 让窗口能透出桌面内容，并在 Flutter 层正下方垫一层 behindWindow 振动视图。

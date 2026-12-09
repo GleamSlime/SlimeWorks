@@ -17,6 +17,7 @@ import 'package:media_kit/src/player/native/utils/native_reference_holder.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 
 import 'package:slime_works/components/window/desktop_scaffold.dart';
+import 'package:slime_works/components/window/desktop_startup_reveal.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
@@ -197,6 +198,18 @@ Future<void> main() async {
 
   // 运行应用
   runApp(const MyApp());
+  if (Platform.isWindows || Platform.isMacOS) {
+    unawaited(
+      DesktopStartupReveal(
+        placementReady: DesktopScaffold.placementReady ?? Future<void>.value(),
+        firstFrameReady: _waitForFirstFrameBuild,
+        showWindow: () async {
+          await windowManager.show();
+          await windowManager.focus();
+        },
+      ).showWhenReady(),
+    );
+  }
   WidgetsBinding.instance.addPostFrameCallback((_) {
     getIt<DebugLogService>().attachRouteAfterStartup();
   });
@@ -210,6 +223,17 @@ Future<void> main() async {
   }
 
   unawaited(_postAppInit(desktopTest));
+}
+
+/// 隐藏窗口时系统可能推迟 GPU 呈现回调，因此等帧构建结束而不是等光栅化。
+/// [DesktopScaffold.placementReady] 已等到首次度量重建，这里再等一帧即可显示。
+Future<void> _waitForFirstFrameBuild() {
+  final completer = Completer<void>();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!completer.isCompleted) completer.complete();
+  });
+  WidgetsBinding.instance.scheduleFrame();
+  return completer.future;
 }
 
 Future<void> _checkUpdatesAfterStartup() async {
