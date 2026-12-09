@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:slime_works/core/routes/app_routes.dart' show goRouter, navigatorKey;
+import 'package:slime_works/core/services/app_quick_actions.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
@@ -14,14 +14,24 @@ import 'package:slime_works/core/utils/logger.dart';
 /// 剩余位置再补媒体库 / 书库 / 电力统计。设备超过 4 个时只能出现前 4 个，
 /// 这是系统上限，不是漏项。
 class IosQuickActionsService {
-  IosQuickActionsService(this._nodes);
+  IosQuickActionsService(this._nodes) {
+    _performer = AppQuickActionPerformer(
+      nodes: _nodes,
+      // iOS 本身就在前台，没有“先显示主窗口”的步骤。
+      showWindow: () async {},
+      navigate: navigateToQuickAction,
+      showMessage: showQuickActionMessage,
+      refreshShortcuts: syncShortcuts,
+      logger: _logger,
+    );
+  }
 
   static const MethodChannel _channel = MethodChannel('slime_works/quick_actions');
   static const int _maxShortcuts = 4;
-  static const String _wakePrefix = 'wake:';
 
   final NodeSettingsService _nodes;
   final Loggers _logger = Loggers(name: 'iOS快捷菜单');
+  late final AppQuickActionPerformer _performer;
 
   Worker? _wakeDevicesWorker;
   bool _initialized = false;
@@ -54,25 +64,21 @@ class IosQuickActionsService {
   Future<void> syncShortcuts() async {
     if (!isSupported) return;
 
-    final items = <Map<String, Object?>>[];
-    for (final device in _nodes.wakeDevices) {
-      if (items.length >= _maxShortcuts) break;
-      items.add({
-        'id': '$_wakePrefix${device.id}',
-        'title': device.name,
-        'subtitle': device.mac,
-        'icon': 'play',
-      });
-    }
-    for (final fixed in _fixedShortcuts) {
-      if (items.length >= _maxShortcuts) break;
-      items.add({'id': fixed.id, 'title': fixed.title, 'icon': fixed.icon});
-    }
+    final actions = buildAppQuickActions(_nodes.wakeDevices).take(_maxShortcuts);
+    final items = <Map<String, Object?>>[
+      for (final action in actions)
+        {
+          'id': action.id,
+          'title': action.title,
+          if (action.subtitle != null) 'subtitle': action.subtitle,
+          if (action.icon != null) 'icon': action.icon,
+        },
+    ];
 
     try {
       await _channel.invokeMethod<void>('setShortcuts', {'items': items});
     } catch (e, st) {
-      _logger.error('同步主屏快捷菜单失败', error: e, stackTrace: st);
+      await _logger.error('同步主屏快捷菜单失败', error: e, stackTrace: st);
     }
   }
 
@@ -84,7 +90,7 @@ class IosQuickActionsService {
         await _handleShortcut(pending);
       }
     } catch (e, st) {
-      _logger.error('读取启动快捷菜单失败', error: e, stackTrace: st);
+      await _logger.error('读取启动快捷菜单失败', error: e, stackTrace: st);
     }
   }
 
@@ -98,74 +104,6 @@ class IosQuickActionsService {
 
   Future<void> _handleShortcut(String id) async {
     _logger.info('主屏快捷菜单触发: $id');
-
-    if (id.startsWith(_wakePrefix)) {
-      await _wakeDevice(id.substring(_wakePrefix.length));
-      return;
-    }
-
-    switch (id) {
-      case 'route:media-library':
-        _navigate('/collection/picture');
-        break;
-      case 'route:book-library':
-        _navigate('/collection/library');
-        break;
-      case 'route:power-stats':
-        _navigate('/power-stats');
-        break;
-      default:
-        _logger.info('未知的快捷菜单项: $id');
-    }
-  }
-
-  Future<void> _wakeDevice(String deviceId) async {
-    final device = _nodes.getWakeDeviceById(deviceId);
-    if (device == null) {
-      _showMessage('该唤醒设备已不存在');
-      await syncShortcuts();
-      return;
-    }
-
-    try {
-      final report = await _nodes.wakeDevice(device.id);
-      _showMessage('${device.name} ${report.summary}');
-    } catch (e) {
-      _logger.error('快捷菜单唤起设备失败: ${device.name}', error: e);
-      _showMessage('唤起 ${device.name} 失败');
-    }
-  }
-
-  void _navigate(String path) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      goRouter.go(path);
-    });
-  }
-
-  void _showMessage(String text) {
-    final context = navigatorKey.currentContext;
-    if (context == null) {
-      _logger.info(text);
-      return;
-    }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
-      );
+    await _performer.runId(id);
   }
 }
-
-class _FixedShortcut {
-  const _FixedShortcut(this.id, this.title, this.icon);
-
-  final String id;
-  final String title;
-  final String icon;
-}
-
-const List<_FixedShortcut> _fixedShortcuts = [
-  _FixedShortcut('route:media-library', '媒体库', 'search'),
-  _FixedShortcut('route:book-library', '书库', 'bookmark'),
-  _FixedShortcut('route:power-stats', '电力统计', 'time'),
-];
