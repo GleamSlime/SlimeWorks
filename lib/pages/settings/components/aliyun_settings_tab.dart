@@ -75,9 +75,8 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
 
-    return Obx(
-      () => SingleChildScrollView(
-        padding: EdgeInsets.all(m.kSpace24),
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(m.kSpace24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -346,7 +345,6 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
             ),
           ],
         ),
-      ),
     );
   }
 
