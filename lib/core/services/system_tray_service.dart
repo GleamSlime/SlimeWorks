@@ -1,13 +1,29 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
+import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_rust/rust/api/media_collection.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
-class SystemTrayService extends GetxService with TrayListener {
+const Loggers _logger = Loggers(name: '系统托盘');
+
+/// 按系统托盘背景明暗选图：dark 文件是白色图形，light 文件是深蓝图形。
+/// Windows 使用多尺寸 ICO，其余桌面平台使用透明 PNG。
+String trayIconAssetForBrightness(Brightness brightness, {required bool windows}) {
+  final suffix = brightness == Brightness.dark ? '_dark' : '';
+  return 'assets/image/tray/tray_icon$suffix.${windows ? 'ico' : 'png'}';
+}
+
+class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObserver {
+  String? _iconPath;
+  bool _updatingIcon = false;
+  bool _iconUpdateQueued = false;
+
   @override
   void onInit() {
     super.onInit();
@@ -16,9 +32,17 @@ class SystemTrayService extends GetxService with TrayListener {
 
   @override
   void onClose() {
+    WidgetsBinding.instance.removeObserver(this);
     trayManager.removeListener(this);
     trayManager.destroy();
     super.onClose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    // 只跟系统菜单栏/任务栏外观，不跟应用内手动主题：应用为深色但系统
+    // 仍是浅色菜单栏时，白色图标反而会消失。
+    unawaited(_updateIcon());
   }
 
   Future<void> init() async {
@@ -26,11 +50,8 @@ class SystemTrayService extends GetxService with TrayListener {
       return;
     }
 
-    final String iconPath = Platform.isWindows
-        ? 'assets/image/tray/tray_icon.ico'
-        : 'assets/image/tray/tray_icon.png';
-
-    await trayManager.setIcon(iconPath);
+    WidgetsBinding.instance.addObserver(this);
+    await _updateIcon();
 
     await trayManager.setToolTip('SlimeWorks');
 
@@ -47,6 +68,32 @@ class SystemTrayService extends GetxService with TrayListener {
     await trayManager.setContextMenu(menu);
     // 托盘菜单可用后再拦截原生关闭，onWindowClose 才能安全隐藏到托盘。
     await windowManager.setPreventClose(true);
+  }
+
+  Future<void> _updateIcon() async {
+    // 系统明暗可能在一次 setIcon 途中连续切换；合并为一次最新状态刷新，
+    // 避免旧请求后返回把新外观的图标覆盖回去。
+    if (_updatingIcon) {
+      _iconUpdateQueued = true;
+      return;
+    }
+    _updatingIcon = true;
+    try {
+      do {
+        _iconUpdateQueued = false;
+        final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+        final path = trayIconAssetForBrightness(brightness, windows: Platform.isWindows);
+        if (path == _iconPath) continue;
+        try {
+          await trayManager.setIcon(path);
+          _iconPath = path;
+        } catch (error, stackTrace) {
+          await _logger.error('更新托盘图标失败: $path', error: error, stackTrace: stackTrace);
+        }
+      } while (_iconUpdateQueued);
+    } finally {
+      _updatingIcon = false;
+    }
   }
 
   @override
