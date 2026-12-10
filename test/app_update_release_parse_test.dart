@@ -372,6 +372,7 @@ void main() {
         mainPid: 4321,
       );
       expect(script, contains('Stop-AppProcesses'));
+      expect(script, contains('Wait-AppProcessesStopped'));
     });
 
     test('Windows 原生入口强制单实例并唤醒已有主窗口', () {

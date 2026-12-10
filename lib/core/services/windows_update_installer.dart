@@ -255,7 +255,7 @@ function Write-Result([bool]$Success, [string]$Reason) {
 function Restart-App {
   # 单实例互斥由新版本提供；重启前确保没有刚被脚本拉起或残留的实例。
   Stop-AppProcesses
-  Start-Sleep -Milliseconds 800
+  Wait-AppProcessesStopped
   try { Start-Process -FilePath $Exe -WorkingDirectory $InstallDir } catch { Log "重启失败：$_" }
 }
 
@@ -331,6 +331,17 @@ function Stop-AppProcesses([string]$Dir = '') {
     & "$env:SystemRoot\System32\taskkill.exe" /PID $proc.Id /T /F 2>$null | Out-Null
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
   }
+}
+
+function Wait-AppProcessesStopped {
+  # 强杀是异步的；互斥量要等进程对象完全退出后才释放，不能只固定睡眠。
+  for ($i = 0; $i -lt 50; $i++) {
+    $remaining = @(Get-Process -Name 'slime_works' -ErrorAction SilentlyContinue)
+    if ($remaining.Count -eq 0) { return $true }
+    Start-Sleep -Milliseconds 200
+  }
+  Log "等待界面进程退出超时：$(@(Get-Process -Name 'slime_works' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ',')"
+  return $false
 }
 
 function Stop-InstallDirProcesses([string]$Dir) {
