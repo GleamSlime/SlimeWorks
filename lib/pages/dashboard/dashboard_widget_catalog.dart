@@ -30,6 +30,11 @@ abstract final class DashboardWidgets {
   static const novel = 'feature_novel';
   static const deviceWake = 'feature_device_wake';
   static const sentryLog = 'feature_sentry_log';
+
+  // 环境信息卡片：仅登记进组件库，不加入老用户默认布局。
+  static const clock = 'ambient_clock';
+  static const weather = 'ambient_weather';
+  static const temperature = 'ambient_temperature';
 }
 
 enum DashboardWidgetKind { metric, insight, feature }
@@ -85,21 +90,21 @@ abstract final class DashboardWidgetCatalog {
     DashboardWidgetDefinition(
       id: DashboardWidgets.rx,
       title: '下行',
-      description: '节点请求的下载速率',
+      description: '当前节点 /node/call 响应速率',
       icon: StrokeIcons.download,
       kind: DashboardWidgetKind.metric,
     ),
     DashboardWidgetDefinition(
       id: DashboardWidgets.tx,
       title: '上行',
-      description: '节点请求的上传速率',
+      description: '当前节点 /node/call 请求速率',
       icon: StrokeIcons.upload,
       kind: DashboardWidgetKind.metric,
     ),
     DashboardWidgetDefinition(
       id: DashboardWidgets.nodeRequests,
       title: '节点请求',
-      description: '本机节点服务的请求量',
+      description: '当前节点已完成的 /node/call 请求量',
       icon: StrokeIcons.hub,
       kind: DashboardWidgetKind.metric,
     ),
@@ -237,6 +242,27 @@ abstract final class DashboardWidgetCatalog {
       icon: StrokeIcons.article,
       kind: DashboardWidgetKind.feature,
       route: SentryLogRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.clock,
+      title: '时钟',
+      description: '本地时间、日期与星期',
+      icon: StrokeIcons.accessTime,
+      kind: DashboardWidgetKind.insight,
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.weather,
+      title: '天气',
+      description: '当前天气与当日气温范围',
+      icon: StrokeIcons.cloud,
+      kind: DashboardWidgetKind.insight,
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.temperature,
+      title: '气温',
+      description: '当前温度与体感温度',
+      icon: StrokeIcons.waterDrop,
+      kind: DashboardWidgetKind.insight,
     ),
   ];
 

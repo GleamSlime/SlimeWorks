@@ -1,5 +1,7 @@
+mod dashboard_layout;
 pub mod debug_logs;
 mod handlers;
+mod node_stats;
 mod media_handler;
 mod path_guard;
 /// 节点服务器模块
@@ -717,10 +719,14 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                             action_started,
                             &format!("节点动作 {}", node_req.action),
                         );
-                        match result {
+                        let response = match result {
                             Ok(data) => (200, types::NodeResponse::success(data).to_json()),
                             Err(e) => (500, types::NodeResponse::error(e).to_json()),
-                        }
+                        };
+                        // 只统计通过鉴权、JSON 解析成功且非 ping 的 action；
+                        // 成功与业务错误都算一次完成请求，媒体流/上传不在此入口。
+                        node_stats::record_completed(body.len(), response.1.len());
+                        response
                     }
                 }
                 Err(e) => (
