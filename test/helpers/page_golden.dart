@@ -49,11 +49,13 @@ Future<void> loadAppFonts() async {
           .absolute
           .path;
 
+  final isFigmaExport = Platform.environment['SLIME_FIGMA_EXPORT'] == '1';
   final fonts = <(String, String)>[
     ('FZLanTingYuanS-EB-GB', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
     // 出图环境里没有系统中文字体，主题的回退链第一档就是 PingFang SC，
-    // 不钉这一份中文会整页变豆腐块（真机由系统字提供，不需要）
-    ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
+    // 不钉这一份中文会整页变豆腐块（真机由系统字提供，不需要）。
+    // Figma 全页导出需要完整数字/汉字覆盖，会在导出器里改挂系统完整字库。
+    if (!isFigmaExport) ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
     ('FZLanTingYuanS-R-GB', 'assets/fonts/FZLanTingYuanS-R-GB.ttf'),
     (
       'MaterialIcons',
