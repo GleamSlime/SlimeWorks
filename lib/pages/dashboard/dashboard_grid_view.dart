@@ -1,5 +1,7 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/gestures.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
 
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -24,11 +26,15 @@ class DashboardCardHover {
     required this.sectionId,
     required this.widgetId,
     required this.insertAfter,
+    required this.horizontal,
   });
 
   final String sectionId;
   final String widgetId;
   final bool insertAfter;
+
+  /// true 表示按左右插入，指示线为竖线；false 表示按上下插入。
+  final bool horizontal;
 }
 
 /// 一个分区的响应式网格。
@@ -48,9 +54,13 @@ class DashboardSectionGrid extends StatelessWidget {
     required this.onCardLeave,
     required this.onSectionHover,
     required this.onDragStarted,
+    required this.onActivateEditing,
     required this.onDragUpdate,
     required this.onDragEnd,
     this.dragAnchor,
+    this.hoverCardId,
+    this.hoverInsertAfter = false,
+    this.hoverHorizontal = true,
   });
 
   final DashboardSection section;
@@ -65,11 +75,19 @@ class DashboardSectionGrid extends StatelessWidget {
   final ValueChanged<String> onCardLeave;
   final void Function(String sectionId, int targetIndex) onSectionHover;
   final void Function(String widgetId, Offset? anchor) onDragStarted;
+
+  /// 非编辑态长按并移动超过阈值时，先进入编辑再启动同一次拖拽。
+  final VoidCallback onActivateEditing;
   final ValueChanged<Offset> onDragUpdate;
   final ValueChanged<bool> onDragEnd;
 
   /// 当前拖拽源卡片内的指针锚点；所有目标共用，不能读目标自身的按下位置。
   final Offset? dragAnchor;
+
+  /// 只在目标卡片边缘绘制插入线，不移动网格中的任何卡片。
+  final String? hoverCardId;
+  final bool hoverInsertAfter;
+  final bool hoverHorizontal;
 
   static const Map<String, int> _defaultColumns = {
     DashboardWidgets.cpu: 3,
@@ -91,7 +109,8 @@ class DashboardSectionGrid extends StatelessWidget {
       final kind = DashboardWidgetCatalog.byId[item.widgetId]?.kind;
       height = switch (kind) {
         DashboardWidgetKind.insight => height < 184 ? 184 : height,
-        DashboardWidgetKind.feature => height < 168 ? 168 : height,
+        // 功能卡默认要保留两行说明和「进入」，不能再按 168 的压缩行高排版。
+        DashboardWidgetKind.feature => height < 196 ? 196 : height,
         DashboardWidgetKind.metric => height,
         null => height,
       };
@@ -197,9 +216,14 @@ class DashboardSectionGrid extends StatelessWidget {
                           onCardHover: onCardHover,
                           onCardLeave: onCardLeave,
                           onDragStarted: onDragStarted,
+                          onActivateEditing: onActivateEditing,
                           onDragUpdate: onDragUpdate,
                           onDragEnd: onDragEnd,
                           dragAnchor: dragAnchor,
+                          showInsertIndicator:
+                              hoverCardId == item.widgetId,
+                          insertAfter: hoverInsertAfter,
+                          horizontal: hoverHorizontal,
                         ),
                       ),
                 ],
@@ -285,9 +309,13 @@ class _GridCard extends StatefulWidget {
     required this.onCardHover,
     required this.onCardLeave,
     required this.onDragStarted,
+    required this.onActivateEditing,
     required this.onDragUpdate,
     required this.onDragEnd,
     required this.dragAnchor,
+    required this.showInsertIndicator,
+    required this.insertAfter,
+    required this.horizontal,
   });
 
   final DashboardWidgetItem item;
@@ -302,9 +330,15 @@ class _GridCard extends StatefulWidget {
   final ValueChanged<DashboardCardHover> onCardHover;
   final ValueChanged<String> onCardLeave;
   final void Function(String widgetId, Offset? anchor) onDragStarted;
+
+  /// 长按后的位移超过 20px 时触发一次，非编辑态借此自动进入编辑。
+  final VoidCallback onActivateEditing;
   final ValueChanged<Offset> onDragUpdate;
   final ValueChanged<bool> onDragEnd;
   final Offset? dragAnchor;
+  final bool showInsertIndicator;
+  final bool insertAfter;
+  final bool horizontal;
 
   @override
   State<_GridCard> createState() => _GridCardState();
@@ -313,13 +347,58 @@ class _GridCard extends StatefulWidget {
 class _GridCardState extends State<_GridCard> {
   bool _menuOpen = false;
   Offset? _pointerDownAnchor;
+  Offset? _pointerDownPosition;
+  Offset? _latestPointerPosition;
+
+  /// 本次拖拽是否已越过 20px 激活阈值；编辑态下开始拖拽即视为已激活。
+  bool _dragActivated = false;
+  final GlobalKey<DashboardCardMenuAnchorState> _menuAnchorKey =
+      GlobalKey<DashboardCardMenuAnchorState>();
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _pointerDownAnchor = event.localPosition;
+    _pointerDownPosition = event.position;
+    _latestPointerPosition = event.position;
+    if (event.buttons == kSecondaryButton) _openContextMenu();
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    _latestPointerPosition = event.position;
+  }
 
   void _handleDragStarted() {
+    _dragActivated = widget.editing;
     widget.onDragStarted(widget.item.widgetId, _pointerDownAnchor);
   }
 
+  void _openContextMenu() {
+    unawaited(_menuAnchorKey.currentState?.open());
+  }
+
   void _handleDragUpdate(DragUpdateDetails details) {
-    widget.onDragUpdate(details.globalPosition);
+    final down = _pointerDownPosition;
+    final pointer = _latestPointerPosition ?? details.globalPosition;
+    if (!_dragActivated &&
+        down != null &&
+        (pointer - down).distance > 20) {
+      _dragActivated = true;
+      widget.onActivateEditing();
+    }
+    widget.onDragUpdate(pointer);
+  }
+
+  void _handleDragEnd(DraggableDetails details) {
+    final activated = _dragActivated;
+    widget.onDragEnd(details.wasAccepted && activated);
+    if (!activated) {
+      // 长按后没有移动：等拖拽浮层移除、原卡恢复后的下一帧再截图开菜单。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openContextMenu();
+      });
+    }
+    _dragActivated = false;
+    _pointerDownPosition = null;
+    _latestPointerPosition = null;
   }
 
   Offset _cardDragAnchorStrategy(
@@ -346,28 +425,28 @@ class _GridCardState extends State<_GridCard> {
       key: ValueKey('dashboard-widget-${widget.item.widgetId}'),
       child: content,
     );
-    Widget card = displayCard;
-
-    if (widget.editing) {
-      card = DragTarget<String>(
-        onWillAcceptWithDetails: (_) => true,
-        onMove: _handleTargetMove,
-        onLeave: (_) => widget.onCardLeave(widget.item.widgetId),
-        builder: (context, candidateData, rejectedData) {
-          return Stack(
-            clipBehavior: Clip.none,
-            children: [
-              LongPressDraggable<String>(
-                data: widget.item.widgetId,
-                delay: kLongPressTimeout,
-                dragAnchorStrategy: _cardDragAnchorStrategy,
-                feedback: _buildFeedback(context, placement),
-                childWhenDragging: const _DashboardDropPlaceholder(),
-                onDragStarted: _handleDragStarted,
-                onDragUpdate: _handleDragUpdate,
-                onDragEnd: (details) => widget.onDragEnd(details.wasAccepted),
-                child: displayCard,
-              ),
+    // 拖拽识别器与 DragTarget 在编辑切换时保持同一棵树，避免长按后进入
+    // 编辑态导致识别器重建、本次拖拽被取消。
+    final Widget card = DragTarget<String>(
+      onWillAcceptWithDetails: (_) => true,
+      onMove: _handleTargetMove,
+      onLeave: (_) => widget.onCardLeave(widget.item.widgetId),
+      builder: (context, candidateData, rejectedData) {
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            LongPressDraggable<String>(
+              data: widget.item.widgetId,
+              delay: kLongPressTimeout,
+              dragAnchorStrategy: _cardDragAnchorStrategy,
+              feedback: _buildFeedback(context, placement),
+              childWhenDragging: const _DashboardDropPlaceholder(),
+              onDragStarted: _handleDragStarted,
+              onDragUpdate: _handleDragUpdate,
+              onDragEnd: _handleDragEnd,
+              child: displayCard,
+            ),
+            if (widget.editing)
               Positioned.fill(
                 child: IgnorePointer(
                   child: DecoratedBox(
@@ -381,46 +460,77 @@ class _GridCardState extends State<_GridCard> {
                   ),
                 ),
               ),
-              // 操作按钮位于 Draggable 子树之外，长按删除/菜单不会启动拖拽。
-              if (!_menuOpen)
-                Positioned(
-                  top: AppTheme.metrics.kSpace8,
-                  right: AppTheme.metrics.kSpace8,
-                  child: DashboardEditControls(
-                    widgetId: widget.item.widgetId,
-                    title:
-                        DashboardWidgetCatalog
-                            .byId[widget.item.widgetId]
-                            ?.displayTitle ??
-                        widget.item.widgetId,
-                    onRemove: widget.onRemove,
-                  ),
+            if (widget.showInsertIndicator)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: _buildInsertIndicator(s),
                 ),
-            ],
-          );
-        },
-      );
-    }
+              ),
+            // 操作按钮位于 Draggable 子树之外，点击删除/菜单不会启动拖拽。
+            if (widget.editing && !_menuOpen)
+              Positioned(
+                top: AppTheme.metrics.kSpace8,
+                right: AppTheme.metrics.kSpace8,
+                child: DashboardEditControls(
+                  widgetId: widget.item.widgetId,
+                  title:
+                      DashboardWidgetCatalog
+                          .byId[widget.item.widgetId]
+                          ?.displayTitle ??
+                      widget.item.widgetId,
+                  onRemove: widget.onRemove,
+                ),
+              ),
+          ],
+        );
+      },
+    );
 
     return DashboardCardMenuAnchor(
+      key: _menuAnchorKey,
       items: widget.menuItems,
-      gestureActivation: !widget.editing,
       onOpenChanged: (open) {
-        if (!widget.editing || !mounted || open == _menuOpen) return;
+        if (!mounted || open == _menuOpen) return;
         setState(() => _menuOpen = open);
       },
       child: Listener(
-        onPointerDown: (event) => _pointerDownAnchor = event.localPosition,
+        onPointerDown: _handlePointerDown,
+        onPointerMove: _handlePointerMove,
         child: card,
       ),
+    );
+  }
+
+  Widget _buildInsertIndicator(AppSemantic s) {
+    final accent = s.accent;
+    final radius = BorderRadius.circular(2);
+    final vertical = !widget.horizontal;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: vertical ? 10 : (widget.insertAfter ? null : -7),
+          right: vertical ? 10 : (widget.insertAfter ? -7 : null),
+          top: vertical ? (widget.insertAfter ? null : -7) : 8,
+          bottom: vertical ? (widget.insertAfter ? -7 : null) : 8,
+          child: Container(
+            key: ValueKey(
+              'dashboard-drop-indicator-${widget.item.widgetId}',
+            ),
+            width: vertical ? null : 4,
+            height: vertical ? 4 : null,
+            decoration: BoxDecoration(color: accent, borderRadius: radius),
+          ),
+        ),
+      ],
     );
   }
 
   void _handleTargetMove(DragTargetDetails<String> details) {
     final box = context.findRenderObject() as RenderBox?;
     if (box == null) return;
-    // details.offset 是浮层左上角，不是指针；childDragAnchorStrategy 下需加回
-    // 拖拽起点在原卡片内的 anchor，才能得到真实指针的全局坐标。
+    // details.offset 是反馈浮层左上角，不是指针；加回源卡片内的按下锚点，
+    // 才能得到真实指针在目标卡片中的位置。
     final anchor = widget.dragAnchor ?? Offset.zero;
     final local = box.globalToLocal(details.offset + anchor);
     final dx = (local.dx - box.size.width / 2).abs() / box.size.width;
@@ -428,11 +538,15 @@ class _GridCardState extends State<_GridCard> {
     final after = dx >= dy
         ? local.dx > box.size.width / 2
         : local.dy > box.size.height / 2;
+    // 指示线方向与前后判定使用同一根轴，避免宽卡下半部被判定为
+    // 上下插入、却在右侧画竖线。
+    final horizontal = dx >= dy;
     widget.onCardHover(
       DashboardCardHover(
         sectionId: widget.sectionId,
         widgetId: widget.item.widgetId,
         insertAfter: after,
+        horizontal: horizontal,
       ),
     );
   }
