@@ -13,6 +13,8 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
+import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -117,6 +119,50 @@ void main() {
           .toSet();
       expect(locations, containsAll(['/settings', '/device-wake']));
     });
+  });
+
+  testWidgets('移动外壳与桌面共用远程入口过滤，节点切换后即时更新', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Get.reset();
+    registerPageServices();
+    final nodeService = GetIt.instance<NodeSettingsService>();
+    nodeService.remoteNodes.add(
+      const NodeEndpoint(
+        id: 'remote-m2',
+        name: 'M2',
+        apiBaseUrl: 'https://example.invalid/slime/work',
+      ),
+    );
+    GetIt.instance<DesktopScreenProvider>().setWidth(375);
+    final sidebar = SidebarController();
+    Get.put<SidebarController>(sidebar, permanent: true);
+    sidebar.initMobileMode();
+    addTearDown(() async {
+      Get.reset();
+      await GetIt.instance.reset();
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MobileLayout(child: Scaffold(body: Text('正文'))),
+      ),
+    );
+    sidebar.isExpanded.value = true;
+    sidebar.showExtends.value = true;
+    await tester.pump();
+
+    expect(find.text('互传'), findsOneWidget);
+    expect(find.byTooltip('切换节点'), findsOneWidget);
+
+    nodeService.activeNodeId.value = 'remote-m2';
+    await tester.pump();
+
+    expect(find.text('互传'), findsNothing);
+    expect(find.byTooltip('切换节点'), findsOneWidget);
+    // 节点切换会重建分组列表，新的入场定时器同样要推进到触发之后。
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('统一外壳只渲染 AppBar 与页面状态条，不再携带全局 tab', (tester) async {

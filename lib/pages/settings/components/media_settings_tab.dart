@@ -316,29 +316,36 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                   ),
                 ),
                 SizedBox(height: m.kSpace12),
-                RadioGroup<FileCheckDepth>(
-                  groupValue: depth,
-                  onChanged: (v) {
-                    if (v != null) _prefs.setFileCheckDepth(v);
-                  },
-                  child: Column(
-                    children: FileCheckDepth.values
-                        .map(
-                          (d) => RadioListTile<FileCheckDepth>(
-                            value: d,
-                            title: Text(d.label, style: AppTextStyles.rowTitle(context)),
-                            subtitle: Text(
-                              d.description,
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: m.fontSize12,
-                                color: s.textTertiary,
-                                height: 1.6,
+                // 玻璃底色由外层 AppCard 绘制；单选项仍需要自己的 Material，
+                // 否则 ListTile 的选中底色和水波纹会被装饰层盖住，并触发框架断言。
+                Material(
+                  type: MaterialType.transparency,
+                  shape: RoundedRectangleBorder(borderRadius: m.radiusControl),
+                  clipBehavior: Clip.antiAlias,
+                  child: RadioGroup<FileCheckDepth>(
+                    groupValue: depth,
+                    onChanged: (v) {
+                      if (v != null) _prefs.setFileCheckDepth(v);
+                    },
+                    child: Column(
+                      children: FileCheckDepth.values
+                          .map(
+                            (d) => RadioListTile<FileCheckDepth>(
+                              value: d,
+                              title: Text(d.label, style: AppTextStyles.rowTitle(context)),
+                              subtitle: Text(
+                                d.description,
+                                style: AppTextStyles.role(
+                                  context,
+                                  fontSize: m.fontSize12,
+                                  color: s.textTertiary,
+                                  height: 1.6,
+                                ),
                               ),
                             ),
-                          ),
-                        )
-                        .toList(),
+                          )
+                          .toList(),
+                    ),
                   ),
                 ),
               ],
