@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
+import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -219,6 +222,34 @@ void main() {
     expect(find.text('正在搜索正文... 30%（3 / 10）'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
     expect(find.text('正在逐本扫描正文，请稍候'), findsOneWidget);
+  });
+
+  testWidgets('远程模式隐藏书库工具栏的本机互传入口', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    nodeService.remoteNodes.add(
+      const NodeEndpoint(
+        id: 'node-a',
+        name: 'M2',
+        apiBaseUrl: 'https://example.invalid/slime/work',
+      ),
+    );
+    nodeService.activeNodeId.value = 'node-a';
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      withTopBar: true,
+    );
+    await tester.pumpAndSettle();
+
+    final transferButton = find.byWidgetPredicate(
+      (widget) =>
+          widget is DesktopHeadToolsButton &&
+          widget.icon is DrawIcon &&
+          (widget.icon! as DrawIcon).icon == StrokeIcons.deviceHub,
+    );
+    expect(transferButton, findsNothing);
   });
 
   testWidgets('书库搜索工具条可切换书名/全文范围', (tester) async {

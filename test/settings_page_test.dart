@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -11,8 +15,28 @@ import 'package:slime_works/pages/settings/settings_page.dart';
 
 import 'helpers/page_golden.dart';
 
+class _FakePathProvider extends PathProviderPlatform {
+  _FakePathProvider(this.supportDir);
+
+  final Directory supportDir;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => supportDir.path;
+}
+
 void main() {
+  late Directory supportDir;
+  late PathProviderPlatform previousPathProvider;
+
+  setUp(() async {
+    supportDir = await Directory.systemTemp.createTemp('slime_settings_test_');
+    previousPathProvider = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _FakePathProvider(supportDir);
+  });
+
   tearDown(() async {
+    PathProviderPlatform.instance = previousPathProvider;
+    if (supportDir.existsSync()) supportDir.deleteSync(recursive: true);
     await GetIt.instance.reset();
   });
 
@@ -87,5 +111,82 @@ void main() {
     // 滚到最右后，“其他设置”的文字右缘也必须给容器右内边距和标签内距
     // 留出空间；旧实现会停在约 355，新实现应不超过 349。
     expect(tester.getTopRight(find.text('其他设置')).dx, lessThan(350));
+  });
+
+  testWidgets('移动端资源库隐私开关可点击并持久化，文件检测行不触发材质断言', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'media_privacy_mode': false});
+    registerPageServices();
+    if (!GetIt.instance.isRegistered<MediaPrefsService>()) {
+      GetIt.instance.registerLazySingleton<MediaPrefsService>(
+        MediaPrefsService.new,
+      );
+    }
+    GetIt.instance<DesktopScreenProvider>().setWidth(375);
+    tester.view.physicalSize = const Size(375, 815);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const Scaffold(body: SettingsPage()),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tapTab(String label) async {
+      final tab = find.text(label);
+      await Scrollable.ensureVisible(
+        tab.evaluate().first,
+        duration: Duration.zero,
+      );
+      await tester.pump();
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+    }
+
+    await tapTab('其他设置');
+    await tapTab('资源库');
+
+    final privacy = find.text('隐私模式');
+    await Scrollable.ensureVisible(
+      privacy.evaluate().first,
+      alignment: 0.3,
+      duration: Duration.zero,
+    );
+    await tester.pumpAndSettle();
+
+    final privacySwitch = find.descendant(
+      of: find.ancestor(of: privacy, matching: find.byType(Row)).first,
+      matching: find.byType(Switch),
+    );
+    expect(privacySwitch, findsOneWidget);
+    expect(tester.widget<Switch>(privacySwitch).value, isFalse);
+
+    await tester.tap(privacySwitch);
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(privacySwitch).value, isTrue);
+    expect(GetIt.instance<MediaPrefsService>().privacyMode.value, isTrue);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('media_privacy_mode'), isTrue);
+
+    // 这两个单选项位于带玻璃背景的 AppCard 内。透明 Material 既保留玻璃底色，
+    // 也让 ListTile 的水波纹和选中背景绘制在装饰层之上。
+    await Scrollable.ensureVisible(
+      find.text('仅检测封面').evaluate().first,
+      alignment: 0.5,
+      duration: Duration.zero,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

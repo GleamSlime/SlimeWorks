@@ -90,14 +90,8 @@ class DesktopLayout extends StatefulWidget {
 
 class _DesktopLayoutState extends State<DesktopLayout> {
   late final Widget _sidebar = RepaintBoundary(
-    // 侧栏分组依赖"当前是否为远程节点模式"：切换节点要立刻隐藏/恢复入口，
-    // 所以这里订阅 activeNodeId，而不是只算一次。
-    child: Obx(() {
-      final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
-      return CollapsibleSidebar(
-        groups: DesktopLayout.getDefaultSidebarGroups(remoteMode: remoteMode),
-      );
-    }),
+    // 桌面与移动外壳共用同一个实例和同一份远程过滤规则。
+    child: _buildRemoteFilteredSidebar(),
   );
 
   @override
@@ -105,7 +99,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
     final shellSupported = Platform.isMacOS || Platform.isWindows;
     if (!shellSupported &&
         DesktopLayout.debugForceDesktopShellForTest != true) {
-      return MobileLayout(child: widget.child);
+      return MobileLayout(sidebar: _sidebar, child: widget.child);
     }
 
     return Obx(() {
@@ -113,7 +107,7 @@ class _DesktopLayoutState extends State<DesktopLayout> {
       final isMobile = provider.isMobile.value;
 
       if (isMobile) {
-        return MobileLayout(child: widget.child);
+        return MobileLayout(sidebar: _sidebar, child: widget.child);
       }
 
       return _DesktopShell(sidebar: _sidebar, child: widget.child);
@@ -219,10 +213,22 @@ class _ContentSurface extends StatelessWidget {
   }
 }
 
+Widget _buildRemoteFilteredSidebar() {
+  return Obx(() {
+    final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
+    return CollapsibleSidebar(
+      groups: DesktopLayout.getDefaultSidebarGroups(remoteMode: remoteMode),
+    );
+  });
+}
+
 class MobileLayout extends StatelessWidget {
   final Widget child;
 
-  const MobileLayout({super.key, required this.child});
+  /// 由 [DesktopLayout] 传入的共享侧栏；测试单独使用时仍按同一规则构建。
+  final Widget? sidebar;
+
+  const MobileLayout({super.key, required this.child, this.sidebar});
 
   @override
   Widget build(BuildContext context) {
@@ -262,9 +268,9 @@ class MobileLayout extends StatelessWidget {
             Positioned.fill(
               child: Material(
                 type: MaterialType.transparency,
-                child: CollapsibleSidebar(
-                  groups: DesktopLayout.getDefaultSidebarGroups(),
-                ),
+                // 与桌面外壳共用同一份按远程节点过滤的分组：移动端不能因为
+                // 侧栏浮在 Stack 里就重新使用未过滤的本机入口。
+                child: sidebar ?? _buildRemoteFilteredSidebar(),
               ),
             ),
           ],

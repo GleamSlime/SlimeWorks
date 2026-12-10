@@ -346,11 +346,14 @@ class _CollectionLibraryScreenState
                   size: AppTheme.metrics.kSpace40,
                   onTap: () => _showKeywordRulesDialog(),
                 ),
-                DesktopHeadToolsButton(
-                  icon: DrawIcon(StrokeIcons.deviceHub),
-                  size: AppTheme.metrics.kSpace40,
-                  onTap: () => context.go('/lan-transfer'),
-                ),
+                // 互传依赖本机设备与临时目录，远程节点模式没有对应实现；
+                // 隐藏入口，避免点击后被路由策略送回概览。
+                if (!viewModel.nodeSettingsService.isRemoteMode)
+                  DesktopHeadToolsButton(
+                    icon: DrawIcon(StrokeIcons.deviceHub),
+                    size: AppTheme.metrics.kSpace40,
+                    onTap: () => context.go('/lan-transfer'),
+                  ),
                 DesktopHeadToolsButton(
                   icon: DrawIcon(StrokeIcons.cloudSync),
                   size: AppTheme.metrics.kSpace40,
