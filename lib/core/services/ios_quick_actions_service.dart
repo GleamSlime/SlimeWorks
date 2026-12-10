@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/core/services/app_quick_actions.dart';
+import 'package:slime_works/core/services/location/location_models.dart';
+import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
@@ -22,11 +24,15 @@ class IosQuickActionsService {
       navigate: navigateToQuickAction,
       showMessage: showQuickActionMessage,
       refreshShortcuts: syncShortcuts,
+      locationService: (nodeId) => LocationService(nodeId: nodeId),
+      resolveNodeId: () => _nodes.resolveNodeSelection(''),
       logger: _logger,
     );
   }
 
-  static const MethodChannel _channel = MethodChannel('slime_works/quick_actions');
+  static const MethodChannel _channel = MethodChannel(
+    'slime_works/quick_actions',
+  );
   static const int _maxShortcuts = 4;
 
   final NodeSettingsService _nodes;
@@ -34,7 +40,12 @@ class IosQuickActionsService {
   late final AppQuickActionPerformer _performer;
 
   Worker? _wakeDevicesWorker;
+  Worker? _activeNodeWorker;
+  Timer? _favoriteRefreshTimer;
   bool _initialized = false;
+  bool _syncing = false;
+  bool _syncQueued = false;
+  LocationPlace? _favoriteLocation;
 
   bool get isSupported => Platform.isIOS;
 
@@ -48,6 +59,15 @@ class IosQuickActionsService {
       _nodes.wakeDevices,
       (_) => unawaited(syncShortcuts()),
     );
+    _activeNodeWorker = ever(_nodes.activeNodeId, (_) {
+      _favoriteLocation = null;
+      unawaited(syncShortcuts());
+    });
+    // 节点可能稍后才连接成功；低频补拉收藏，避免菜单一直缺少快捷定位。
+    _favoriteRefreshTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(syncShortcuts()),
+    );
 
     // 等首帧后再和原生通信：此时 Flutter 引擎与路由都已就绪
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -57,41 +77,78 @@ class IosQuickActionsService {
 
   void dispose() {
     _wakeDevicesWorker?.dispose();
+    _activeNodeWorker?.dispose();
+    _favoriteRefreshTimer?.cancel();
     _channel.setMethodCallHandler(null);
   }
 
-  /// 把当前唤醒设备与固定入口写给原生侧（原生侧最多取前 4 个）
+  /// 收藏来自当前全局节点；读取失败时保留上一次成功结果，避免网络抖动
+  /// 把已有快捷项突然替换掉。
+  Future<void> _refreshFavorite() async {
+    final nodeId = _nodes.resolveNodeSelection('');
+    if (nodeId.isEmpty) {
+      _favoriteLocation = null;
+      return;
+    }
+    try {
+      final places = await LocationService(
+        nodeId: nodeId,
+      ).history(favoritesOnly: true, limit: 1);
+      _favoriteLocation = places.isEmpty ? null : places.first;
+    } catch (error) {
+      _logger.info('同步定位收藏时保留上次菜单: $error');
+    }
+  }
+
+  /// 把最近使用的一个定位收藏放在唤醒设备之前；原生侧最多取前 4 个。
   Future<void> syncShortcuts() async {
     if (!isSupported) return;
-
-    final actions = buildAppQuickActions(_nodes.wakeDevices).take(_maxShortcuts);
-    final items = <Map<String, Object?>>[
-      for (final action in actions)
-        {
-          'id': action.id,
-          'title': action.title,
-          if (action.subtitle != null) 'subtitle': action.subtitle,
-          if (action.icon != null) 'icon': action.icon,
-        },
-    ];
-
+    if (_syncing) {
+      _syncQueued = true;
+      return;
+    }
+    _syncing = true;
     try {
-      await _channel.invokeMethod<void>('setShortcuts', {'items': items});
+      do {
+        _syncQueued = false;
+        await _refreshFavorite();
+        final actions = buildAppQuickActions(
+          _nodes.wakeDevices,
+          favoriteLocation: _favoriteLocation,
+        ).take(_maxShortcuts);
+        final items = <Map<String, Object?>>[
+          for (final action in actions)
+            {
+              'id': action.id,
+              'title': action.title,
+              if (action.subtitle != null) 'subtitle': action.subtitle,
+              if (action.icon != null) 'icon': action.icon,
+            },
+        ];
+
+        await _channel.invokeMethod<void>('setShortcuts', {'items': items});
+        // 同步期间发生的收藏/节点变更再补一轮，避免最后一次更新被吞掉。
+      } while (_syncQueued);
     } catch (e, st) {
       await _logger.error('同步主屏快捷菜单失败', error: e, stackTrace: st);
+    } finally {
+      _syncing = false;
     }
   }
 
   Future<void> _syncAndHandlePending() async {
-    await syncShortcuts();
     try {
-      final pending = await _channel.invokeMethod<String>('consumePendingShortcut');
+      final pending = await _channel.invokeMethod<String>(
+        'consumePendingShortcut',
+      );
       if (pending != null && pending.isNotEmpty) {
         await _handleShortcut(pending);
       }
     } catch (e, st) {
       await _logger.error('读取启动快捷菜单失败', error: e, stackTrace: st);
     }
+    // 先执行冷启动定位指令，再刷新收藏，避免历史请求延迟下发。
+    await syncShortcuts();
   }
 
   Future<void> _onMethodCall(MethodCall call) async {

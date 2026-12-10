@@ -117,6 +117,7 @@ impl LocationRuntime {
             "location_install_tool" => self.install_tool(),
             "location_prepare_device" => self.prepare_device(&params),
             "location_apply" => self.apply(&params),
+            "location_apply_favorite" => self.apply_favorite(&params),
             "location_reset" => self.reset(&params),
             "location_get_session" => self.get_session(&params),
             "location_list_sessions" => self.list_sessions(),
@@ -388,6 +389,34 @@ impl LocationRuntime {
         }))
     }
 
+    fn apply_favorite(&self, params: &Value) -> Result<Value, String> {
+        let place_id = params["place_id"]
+            .as_i64()
+            .filter(|id| *id > 0)
+            .ok_or("缺少有效的收藏地点 id")?;
+        let place = self
+            .lock()?
+            .history
+            .get_favorite(place_id)
+            .map_err(|e| format!("读取收藏地点失败: {e}"))?
+            .ok_or("FAVORITE_NOT_FOUND: 收藏地点不存在或已取消收藏")?;
+
+        // 快捷菜单可能在 App 启动后直接触发，此时定位页还没枚举过设备。
+        // 重新枚举并只选择节点当前看到的第一台设备，不接受客户端 UDID。
+        let listed = self.list_devices()?;
+        let device_id = listed["devices"][0]["device_id"]
+            .as_str()
+            .ok_or("TARGET_DEVICE_NOT_FOUND: 未检测到已连接的目标 iPhone")?;
+        self.apply(&json!({
+            "device_id": device_id,
+            "latitude": place.latitude,
+            "longitude": place.longitude,
+            "name": place.name,
+            "address": place.address,
+            "favorite": true,
+        }))
+    }
+
     fn reset(&self, params: &Value) -> Result<Value, String> {
         let udid = self.resolve_udid(params)?;
         let program = self.ensure_tool()?;
@@ -465,15 +494,20 @@ impl LocationRuntime {
 
     fn history_save(&self, params: &Value) -> Result<Value, String> {
         let coordinate = coordinate_from_params(params)?;
+        let name = optional_string_param(params, "name");
+        let favorite = params["favorite"].as_bool().unwrap_or(false);
+        if favorite && name.is_empty() {
+            return Err("收藏地点必须填写名称".to_string());
+        }
         let inner = self.lock()?;
         let place = inner
             .history
             .record_apply(SavePlaceInput {
-                name: optional_string_param(params, "name"),
+                name,
                 address: optional_string_param(params, "address"),
                 latitude: coordinate.latitude,
                 longitude: coordinate.longitude,
-                favorite: params["favorite"].as_bool().unwrap_or(false),
+                favorite,
             })
             .map_err(|e| format!("保存地点失败: {e}"))?;
         Ok(json!({"place": place}))

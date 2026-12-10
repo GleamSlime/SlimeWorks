@@ -122,6 +122,19 @@ impl HistoryStore {
         .context("读取刚保存的定位地点失败")
     }
 
+    pub fn get_favorite(&self, id: i64) -> Result<Option<Place>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, address, latitude, longitude, favorite, use_count, last_used_at, created_at
+             FROM location_places WHERE id=?1 AND favorite=1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(row_to_place(row)?)),
+            None => Ok(None),
+        }
+    }
+
     pub fn set_favorite(&self, id: i64, favorite: bool) -> Result<()> {
         let changed = self.lock().execute(
             "UPDATE location_places SET favorite=?1 WHERE id=?2",
