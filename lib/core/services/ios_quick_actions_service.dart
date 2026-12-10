@@ -12,11 +12,16 @@ import 'package:slime_works/core/utils/logger.dart';
 
 /// iOS 主屏长按快捷菜单（Home Screen Quick Actions）。
 ///
-/// iOS 最多展示 4 个菜单项，而「唤醒设备」是动态列表，所以先按设备顺序占位，
-/// 剩余位置再补媒体库 / 书库 / 电力统计。设备超过 4 个时只能出现前 4 个，
+/// iOS 最多展示 4 个菜单项，顺序为「最近一个定位收藏 → 唤醒设备 →
+/// 媒体库 / 书库 / 电力统计」。收藏和设备超过可用位置时只能显示前 4 个，
 /// 这是系统上限，不是漏项。
 class IosQuickActionsService {
-  IosQuickActionsService(this._nodes) {
+  IosQuickActionsService(
+    this._nodes, {
+    LocationService Function(String nodeId)? locationServiceFactory,
+  }) : _locationServiceFactory =
+           locationServiceFactory ??
+           ((nodeId) => LocationService(nodeId: nodeId)) {
     _performer = AppQuickActionPerformer(
       nodes: _nodes,
       // iOS 本身就在前台，没有“先显示主窗口”的步骤。
@@ -24,7 +29,7 @@ class IosQuickActionsService {
       navigate: navigateToQuickAction,
       showMessage: showQuickActionMessage,
       refreshShortcuts: syncShortcuts,
-      locationService: (nodeId) => LocationService(nodeId: nodeId),
+      locationService: _locationServiceFactory,
       resolveNodeId: () => _nodes.resolveNodeSelection(''),
       logger: _logger,
     );
@@ -36,6 +41,7 @@ class IosQuickActionsService {
   static const int _maxShortcuts = 4;
 
   final NodeSettingsService _nodes;
+  final LocationService Function(String nodeId) _locationServiceFactory;
   final Loggers _logger = Loggers(name: 'iOS快捷菜单');
   late final AppQuickActionPerformer _performer;
 
@@ -46,8 +52,12 @@ class IosQuickActionsService {
   bool _syncing = false;
   bool _syncQueued = false;
   LocationPlace? _favoriteLocation;
+  String? _favoriteNodeId;
 
-  bool get isSupported => Platform.isIOS;
+  @visibleForTesting
+  bool Function() platformProbe = () => Platform.isIOS;
+
+  bool get isSupported => platformProbe();
 
   Future<void> init() async {
     if (!isSupported || _initialized) return;
@@ -61,6 +71,7 @@ class IosQuickActionsService {
     );
     _activeNodeWorker = ever(_nodes.activeNodeId, (_) {
       _favoriteLocation = null;
+      _favoriteNodeId = null;
       unawaited(syncShortcuts());
     });
     // 节点可能稍后才连接成功；低频补拉收藏，避免菜单一直缺少快捷定位。
@@ -88,14 +99,20 @@ class IosQuickActionsService {
     final nodeId = _nodes.resolveNodeSelection('');
     if (nodeId.isEmpty) {
       _favoriteLocation = null;
+      _favoriteNodeId = null;
       return;
     }
     try {
-      final places = await LocationService(
-        nodeId: nodeId,
+      final places = await _locationServiceFactory(
+        nodeId,
       ).history(favoritesOnly: true, limit: 1);
+      // 请求期间可能已经切换节点；旧响应的地点 ID 只在原节点有意义，
+      // 绝不能写入新节点菜单，否则点击后会把 ID 发给错误的节点。
+      if (_nodes.resolveNodeSelection('') != nodeId) return;
+      _favoriteNodeId = nodeId;
       _favoriteLocation = places.isEmpty ? null : places.first;
     } catch (error) {
+      if (_nodes.resolveNodeSelection('') != nodeId) return;
       _logger.info('同步定位收藏时保留上次菜单: $error');
     }
   }
@@ -112,9 +129,12 @@ class IosQuickActionsService {
       do {
         _syncQueued = false;
         await _refreshFavorite();
+        final nodeId = _nodes.resolveNodeSelection('');
+        final favorite = _favoriteNodeId == nodeId ? _favoriteLocation : null;
         final actions = buildAppQuickActions(
           _nodes.wakeDevices,
-          favoriteLocation: _favoriteLocation,
+          favoriteLocation: favorite,
+          favoriteNodeId: nodeId,
         ).take(_maxShortcuts);
         final items = <Map<String, Object?>>[
           for (final action in actions)

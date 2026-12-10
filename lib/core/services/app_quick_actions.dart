@@ -31,12 +31,15 @@ class AppQuickAction {
 
   String get wakeDeviceId => id.substring(wakeDeviceActionPrefix.length);
 
-  int? get locationPlaceId {
+  ({String nodeId, int placeId})? get locationFavorite {
     if (!id.startsWith(locationFavoriteActionPrefix)) return null;
-    final value = int.tryParse(
-      id.substring(locationFavoriteActionPrefix.length),
-    );
-    return value != null && value > 0 ? value : null;
+    final payload = id.substring(locationFavoriteActionPrefix.length);
+    final separator = payload.lastIndexOf(':');
+    if (separator <= 0 || separator == payload.length - 1) return null;
+    final nodeId = payload.substring(0, separator);
+    final placeId = int.tryParse(payload.substring(separator + 1));
+    if (placeId == null || placeId <= 0) return null;
+    return (nodeId: nodeId, placeId: placeId);
   }
 }
 
@@ -81,11 +84,15 @@ void showQuickActionMessage(String text) {
 List<AppQuickAction> buildAppQuickActions(
   Iterable<WakeDevice> devices, {
   LocationPlace? favoriteLocation,
+  String? favoriteNodeId,
 }) {
+  final nodeId = favoriteNodeId?.trim() ?? '';
   return [
-    if (favoriteLocation != null && favoriteLocation.favorite)
+    if (favoriteLocation != null &&
+        favoriteLocation.favorite &&
+        nodeId.isNotEmpty)
       AppQuickAction(
-        id: '$locationFavoriteActionPrefix${favoriteLocation.id}',
+        id: '$locationFavoriteActionPrefix$nodeId:${favoriteLocation.id}',
         title: favoriteLocation.displayTitle,
         subtitle:
             '${favoriteLocation.coordinate.latitude.toStringAsFixed(6)}, '
@@ -163,8 +170,8 @@ class AppQuickActionPerformer {
   }
 
   Future<void> _applyLocationFavorite(String actionId) async {
-    final placeId = AppQuickAction(id: actionId, title: '').locationPlaceId;
-    if (placeId == null) {
+    final favorite = AppQuickAction(id: actionId, title: '').locationFavorite;
+    if (favorite == null) {
       _logger.info('忽略无效的定位收藏快捷项: $actionId');
       return;
     }
@@ -179,12 +186,17 @@ class AppQuickActionPerformer {
       _showMessage('请先连接已接入目标 iPhone 的电脑节点');
       return;
     }
+    if (favorite.nodeId != nodeId) {
+      _showMessage('该收藏属于另一台电脑节点，已刷新快捷菜单');
+      await _refreshShortcuts();
+      return;
+    }
     try {
-      await factory(nodeId).applyFavorite(placeId);
+      await factory(nodeId).applyFavorite(favorite.placeId);
       _showMessage('已向目标 iPhone 下发定位');
     } catch (error, stackTrace) {
       await _logger.error(
-        '快捷应用定位收藏失败: $placeId',
+        '快捷应用定位收藏失败: ${favorite.placeId}',
         error: error,
         stackTrace: stackTrace,
       );
