@@ -48,9 +48,35 @@ def merge(root: Path, routes_file: Path) -> int:
             ).decode("ascii")
         pages.append(data)
 
+    # 路由清单是页面全集；没有 report/page 的项标记为 missing，不能静默消失。
+    route_entries = re.findall(
+        r"ExportRoute\(\s*'([^']+)'\s*,\s*'([^']+)'[\s\S]*?slug:\s*'([^']+)'",
+        routes_file.read_text("utf-8"),
+    )
+    known_routes = {slug: (path, name) for path, name, slug in route_entries}
+    reported_slugs = {report["slug"] for report in reports}
+    for slug, (path, name) in known_routes.items():
+        if slug in reported_slugs:
+            continue
+        report = {
+            "slug": slug,
+            "path": path,
+            "name": name,
+            "ok": False,
+            "warnings": ["未生成 report/page：导出中断、超时或尚未运行"],
+            "missing": True,
+        }
+        reports.append(report)
+        pages.append({
+            "name": name,
+            "slug": slug,
+            "path": path,
+            "nodes": [],
+            "exportError": "未导出：该路由本轮没有生成有效页面数据",
+        })
+
     # 报告文件按 slug 命名，不能用文件名决定 Figma 中的顺序；以路由清单为唯一顺序来源。
-    route_slugs = re.findall(r"slug:\s*'([^']+)'", routes_file.read_text("utf-8"))
-    order = {slug: index for index, slug in enumerate(route_slugs)}
+    order = {slug: index for index, slug in enumerate(known_routes)}
     pages.sort(key=lambda item: order.get(item.get("slug"), len(order)))
     for index, page in enumerate(pages):
         page["index"] = index + 1
