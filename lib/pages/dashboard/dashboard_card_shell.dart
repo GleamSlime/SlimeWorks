@@ -22,20 +22,26 @@ class DashboardCardPlacement {
   final DashboardWidgetSize size;
   final bool compact;
 
-  /// 小卡、窄高卡和实际空间不足的单行卡优先保留核心数值。
-  /// 不能只看屏幕断点：平板窗口会使用移动设计稿缩放，桌面网格中的
-  /// 默认卡也可能只有约 180px 宽、122px 高。
+  /// 仅在用户明确选择小尺寸或空间确实很窄时压缩辅助信息。
+  /// 不能因为卡片不到 280px 宽就删掉图表和说明：窄桌面的两列布局
+  /// 也会经过这里，隐藏核心内容会让卡片只剩标题和数值。
   bool get minimal =>
       size == DashboardWidgetSize.small ||
-      size == DashboardWidgetSize.tall ||
       compact ||
-      (height < 200 && width < 280);
+      (height < 140 && width < 180);
 
-  /// 单行高度的卡片不展示长篇描述；两行高度才展示说明。
-  bool get showDescription => height >= 190 && !minimal;
+  /// 描述与底部入口按实际高度逐级收敛；默认功能卡保留完整内容。
+  bool get showDescription => height >= 176 && width >= 150;
 
-  /// 高度不足以容纳标题和图表时不绘制趋势，避免 Expanded 被压成负数。
-  bool get showHistory => height >= 150 && width >= 220 && !minimal;
+  /// 「进入」和说明是两层信息，高度只够标题时才一起收起。
+  bool get showFooter => height >= 176 && width >= 140;
+
+  /// 趋势图只需要标题行之外约 40px；不能把宽度阈值设到 220，
+  /// 否则窄桌面的指标卡会全部变成空白。
+  bool get showHistory => height >= 128 && width >= 120;
+
+  /// 峰值/谷值/均值会和标题争抢横向空间，只在较宽卡片展示。
+  bool get showMetricStats => !minimal && width >= 240 && height >= 136;
 }
 
 /// 编辑态右上角操作区：智能菜单与移除。
@@ -122,27 +128,39 @@ class _ControlButton extends StatelessWidget {
 }
 
 /// 卡片右键/长按菜单的构建入口；菜单项由页面按当前文档生成。
-class DashboardCardMenuAnchor extends StatelessWidget {
+class DashboardCardMenuAnchor extends StatefulWidget {
   const DashboardCardMenuAnchor({
     super.key,
     required this.items,
     required this.child,
     this.onOpenChanged,
-    this.gestureActivation = true,
   });
 
   final List<SmartContextMenuItem> items;
   final Widget child;
   final ValueChanged<bool>? onOpenChanged;
-  final bool gestureActivation;
+
+  @override
+  State<DashboardCardMenuAnchor> createState() =>
+      DashboardCardMenuAnchorState();
+}
+
+class DashboardCardMenuAnchorState extends State<DashboardCardMenuAnchor> {
+  final GlobalKey<DashboardCardContextMenuState> _menuKey =
+      GlobalKey<DashboardCardContextMenuState>();
+
+  /// 自定义长按/右键识别器在确认不是拖拽后调用。
+  Future<void> open() => _menuKey.currentState?.open() ?? Future.value();
 
   @override
   Widget build(BuildContext context) {
     return DashboardCardContextMenu(
-      items: items,
-      onOpenChanged: onOpenChanged,
-      gestureActivation: gestureActivation,
-      child: child,
+      key: _menuKey,
+      items: widget.items,
+      onOpenChanged: widget.onOpenChanged,
+      // 长按由卡片的拖拽识别器统一判定，避免 500ms 时菜单与拖拽竞争。
+      gestureActivation: false,
+      child: widget.child,
     );
   }
 }

@@ -78,6 +78,7 @@ void main() {
                   onCardLeave: (_) {},
                   onSectionHover: (_, _) {},
                   onDragStarted: (_, _) {},
+                  onActivateEditing: () {},
                   onDragUpdate: (_) {},
                   onDragEnd: (_) {},
                 ),
