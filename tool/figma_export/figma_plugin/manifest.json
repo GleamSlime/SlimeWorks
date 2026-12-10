@@ -1,0 +1,12 @@
+{
+  "name": "SlimeWorks UI Importer",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "networkAccess": {
+    "allowedDomains": ["http://localhost:8765"],
+    "devAllowedDomains": ["http://localhost:8765"],
+    "reasoning": "仅从本机只读开发服务器读取 Flutter 页面导出的 JSON，不会上传任何设计数据。"
+  }
+}

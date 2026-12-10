@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0; padding: 16px; font: 12px/1.5 -apple-system, "PingFang SC", sans-serif;
+    color: #1f2329; background: #fff;
+  }
+  h1 { font-size: 14px; margin: 0 0 4px; }
+  .hint { color: #646a73; margin: 0 0 14px; }
+  label { display: block; font-weight: 600; margin: 12px 0 6px; }
+  input[type=text] {
+    width: 100%; box-sizing: border-box; padding: 8px 10px;
+    border: 1px solid #dee0e3; border-radius: 6px; font-size: 12px;
+  }
+  button {
+    border: 0; border-radius: 6px; padding: 9px 14px; font-size: 12px;
+    cursor: pointer; background: #3370ff; color: #fff; font-weight: 600;
+  }
+  button.secondary { background: #f2f3f5; color: #1f2329; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input { flex: 1; }
+  #drop {
+    margin-top: 10px; border: 1px dashed #c9cdd4; border-radius: 8px;
+    padding: 18px 12px; text-align: center; color: #646a73;
+  }
+  #drop.over { border-color: #3370ff; background: #f0f5ff; color: #3370ff; }
+  #status { margin-top: 14px; white-space: pre-wrap; min-height: 36px; color: #646a73; }
+  #status.error { color: #d83931; }
+  #status.done { color: #34a853; }
+  .actions { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
+  code { background: #f2f3f5; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+  <h1>SlimeWorks UI Importer</h1>
+  <p class="hint">把 Flutter 导出的页面 JSON 重建为 Figma 原生图层（文本/矩形可编辑）。</p>
+
+  <label for="url">从本机导出服务读取</label>
+  <div class="row">
+    <input id="url" type="text" value="http://localhost:8765/pages.json" />
+    <button id="fetch">读取</button>
+  </div>
+
+  <label>或选择 JSON 文件（可多选）</label>
+  <input id="files" type="file" accept=".json,application/json" multiple />
+  <div id="drop">也可以把 JSON 文件拖到这里</div>
+
+  <div id="status">等待导入。</div>
+  <div class="actions">
+    <button id="cancel" class="secondary">关闭</button>
+    <button id="import" disabled>生成到 Figma</button>
+  </div>
+
+<script>
+  let pendingPages = [];
+  const statusEl = document.getElementById('status');
+  const importBtn = document.getElementById('import');
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = kind || '';
+  }
+
+  function normalize(data) {
+    if (Array.isArray(data)) return data;
+    if (data && Array.isArray(data.pages)) return data.pages;
+    if (data && data.format === 'slime-figma-export/v1') return [data];
+    throw new Error('无法识别的 JSON：应为单页对象、页面数组或 {pages: []}');
+  }
+
+  function accept(data, source) {
+    try {
+      pendingPages = normalize(data);
+      importBtn.disabled = pendingPages.length === 0;
+      const nodes = pendingPages.reduce((n, p) => n + (p.nodes ? p.nodes.length : 0), 0);
+      setStatus(`已载入 ${pendingPages.length} 个页面，共 ${nodes} 个待生成节点（${source}）。`, 'done');
+    } catch (error) {
+      setStatus(String(error.message || error), 'error');
+    }
+  }
+
+  async function readFiles(fileList) {
+    const pages = [];
+    for (const file of fileList) {
+      const text = await file.text();
+      pages.push(...normalize(JSON.parse(text)));
+    }
+    accept(pages, `${fileList.length} 个文件`);
+  }
+
+  document.getElementById('fetch').onclick = async () => {
+    const url = document.getElementById('url').value.trim();
+    setStatus(`正在读取 ${url} …`);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      accept(await response.json(), url);
+    } catch (error) {
+      setStatus(`读取失败：${error.message}。请确认导出服务已启动，或改用文件选择。`, 'error');
+    }
+  };
+
+  document.getElementById('files').onchange = (event) => {
+    readFiles(event.target.files).catch((e) => setStatus(`文件解析失败：${e.message}`, 'error'));
+  };
+
+  const drop = document.getElementById('drop');
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => {
+    e.preventDefault();
+    drop.classList.remove('over');
+    readFiles(e.dataTransfer.files).catch((err) => setStatus(`文件解析失败：${err.message}`, 'error'));
+  };
+
+  importBtn.onclick = () => {
+    if (!pendingPages.length) return;
+    importBtn.disabled = true;
+    parent.postMessage({ pluginMessage: { type: 'import', pages: pendingPages } }, '*');
+  };
+  document.getElementById('cancel').onclick = () => {
+    parent.postMessage({ pluginMessage: { type: 'cancel' } }, '*');
+  };
+
+  window.onmessage = (event) => {
+    const message = event.data.pluginMessage;
+    if (!message) return;
+    if (message.type === 'progress') setStatus(message.text);
+    if (message.type === 'done') {
+      setStatus(message.text, 'done');
+      importBtn.disabled = false;
+    }
+    if (message.type === 'error') {
+      setStatus(`生成失败：${message.text}`, 'error');
+      importBtn.disabled = false;
+    }
+  };
+</script>
+</body>
+</html>
