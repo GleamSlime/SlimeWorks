@@ -781,6 +781,8 @@ final class QuickActionsBridge {
       type = .time
     case "search":
       type = .search
+    case "location":
+      type = .location
     default:
       type = .compose
     }

@@ -11,6 +11,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/location/location_screen.dart';
 
 void main() {
@@ -117,6 +118,64 @@ void main() {
       expect(find.text('iPhone node-b'), findsOneWidget);
     },
   );
+
+  testWidgets('manual coordinate favorite dialog saves name and WGS84 point', (
+    tester,
+  ) async {
+    final transport = _FavoriteTransport();
+    LocationService.debugServiceFactory = (_) =>
+        LocationService(transport: transport, nodeId: 'remote-1');
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Material(child: LocationScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(AppTextField, '经度'),
+        matching: find.byType(EditableText),
+      ),
+      '120.21842471',
+    );
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(AppTextField, '纬度'),
+        matching: find.byType(EditableText),
+      ),
+      '30.21434834',
+    );
+    await tester.tap(find.text('新建收藏'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新建快捷收藏'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(
+        of: find.widgetWithText(AppTextField, '收藏名称（必填）'),
+        matching: find.byType(EditableText),
+      ),
+      '公司',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(transport.favoriteParams, isNotNull);
+    expect(transport.favoriteParams!['name'], '公司');
+    expect(transport.favoriteParams!['latitude'], 30.21434834);
+    expect(transport.favoriteParams!['longitude'], 120.21842471);
+    expect(transport.favoriteParams!['favorite'], isTrue);
+  });
 }
 
 class _SwitchingTransport implements LocationTransport {
@@ -171,6 +230,25 @@ class _SwitchingTransport implements LocationTransport {
       default:
         return {};
     }
+  }
+}
+
+class _FavoriteTransport extends _FakeTransport {
+  Map<String, dynamic>? favoriteParams;
+
+  @override
+  Future<Map<String, dynamic>> invoke(
+    String action, [
+    Map<String, dynamic> params = const {},
+  ]) async {
+    if (action == 'location_history_save') {
+      favoriteParams = params;
+      return {'place': <String, dynamic>{}};
+    }
+    if (action == 'location_history_list') {
+      return {'places': <dynamic>[]};
+    }
+    return super.invoke(action, params);
   }
 }
 

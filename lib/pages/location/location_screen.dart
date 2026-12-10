@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/location/location_models.dart';
 import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -278,6 +279,84 @@ class _LocationScreenState extends State<LocationScreen> {
     });
   }
 
+  Future<void> _createFavorite() async {
+    final coordinate = LocationCoordinate.tryParse(
+      _latitudeController.text,
+      _longitudeController.text,
+    );
+    if (coordinate == null) {
+      _showMessage('请先输入有效经纬度：纬度 -90～90，经度 -180～180', isError: true);
+      return;
+    }
+    final nameController = TextEditingController(
+      text: _nameController.text.trim(),
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('新建快捷收藏'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${coordinate.latitude.toStringAsFixed(6)}, '
+                '${coordinate.longitude.toStringAsFixed(6)}（WGS84）',
+              ),
+              const SizedBox(height: 12),
+              AppTextField(
+                controller: nameController,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: '收藏名称（必填）',
+                  hintText: '例如：公司、家',
+                ),
+                onSubmitted: (_) => Navigator.of(dialogContext).pop(true),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final name = nameController.text.trim();
+    if (confirmed == true && mounted) {
+      if (name.isEmpty) {
+        _showMessage('请填写收藏名称', isError: true);
+      } else {
+        await _saveFavorite(name, coordinate);
+      }
+    }
+    // 等对话框退出动画结束再释放控制器，避免动画最后一帧读取已释放对象。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => nameController.dispose(),
+    );
+  }
+
+  Future<void> _saveFavorite(String name, LocationCoordinate coordinate) async {
+    await _runBusy((service) async {
+      await service.saveFavorite(name: name, coordinate: coordinate);
+      if (!_isCurrentService(service)) return;
+      _nameController.text = name;
+      await _reloadHistory();
+      if (GetIt.instance.isRegistered<IosQuickActionsService>()) {
+        await GetIt.instance<IosQuickActionsService>().syncShortcuts();
+      }
+      _statusMessage = '已收藏；主屏长按 App 图标可直接应用最近使用的收藏';
+    });
+  }
+
   Future<void> _reset() async {
     final device = _selectedDevice;
     if (device == null) return;
@@ -363,6 +442,9 @@ class _LocationScreenState extends State<LocationScreen> {
     final places = await service.history(favoritesOnly: favoritesOnly);
     if (_isCurrentService(service) && favoritesOnly == _favoritesOnly) {
       setState(() => _places = places);
+      if (GetIt.instance.isRegistered<IosQuickActionsService>()) {
+        await GetIt.instance<IosQuickActionsService>().syncShortcuts();
+      }
     }
   }
 
@@ -818,6 +900,12 @@ class _LocationScreenState extends State<LocationScreen> {
               decoration: const InputDecoration(labelText: '地址备注（可选）'),
             ),
             SizedBox(height: m.kSpace16),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _createFavorite,
+              icon: const Icon(Icons.star_border, size: 18),
+              label: const Text('新建收藏'),
+            ),
+            SizedBox(height: m.kSpace8),
             FilledButton.icon(
               onPressed: _busy || device == null ? null : _apply,
               icon: _busy

@@ -93,6 +93,36 @@ void main() {
     },
   );
 
+  test('manual favorite saves name and coordinates without applying', () async {
+    final transport = _FakeTransport({'place': <String, dynamic>{}});
+    final service = LocationService(transport: transport);
+
+    await service.saveFavorite(
+      name: '公司',
+      coordinate: const LocationCoordinate(latitude: 30.2, longitude: 120.2),
+    );
+
+    expect(transport.actions.single, 'location_history_save');
+    expect(transport.params.single, {
+      'name': '公司',
+      'address': '',
+      'latitude': 30.2,
+      'longitude': 120.2,
+      'favorite': true,
+    });
+  });
+
+  test('favorite shortcut applies by stable place id on node', () async {
+    final transport = _FakeTransport({'session': null});
+    final service = LocationService(transport: transport, nodeId: 'node-pc');
+
+    await service.applyFavorite(42);
+
+    expect(transport.actions.single, 'location_apply_favorite');
+    expect(transport.params.single, {'place_id': 42});
+    expect(service.nodeId, 'node-pc');
+  });
+
   test('service surfaces bridge error code without swallowing it', () async {
     final service = LocationService(
       transport: _FakeTransport({}, error: 'IOS_TOOL_NOT_INSTALLED: 尚未安装'),
@@ -116,6 +146,7 @@ class _FakeTransport implements LocationTransport {
   final Map<String, dynamic> response;
   final String? error;
   final List<String> actions = [];
+  final List<Map<String, dynamic>> params = [];
 
   @override
   Future<Map<String, dynamic>> invoke(
@@ -123,6 +154,7 @@ class _FakeTransport implements LocationTransport {
     Map<String, dynamic> params = const {},
   ]) async {
     actions.add(action);
+    this.params.add(params);
     if (error != null) throw LocationException.fromMessage(error!);
     return response;
   }

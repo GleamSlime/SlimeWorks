@@ -119,6 +119,41 @@ fn history_search_is_case_insensitive_and_limited() {
 }
 
 #[test]
+fn favorite_requires_a_stable_existing_place_id_and_name() {
+    let temp = std::env::temp_dir().join(format!(
+        "slime-location-favorite-test-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    ));
+    let runtime = LocationRuntime::initialize(&temp).unwrap();
+
+    let missing_name = runtime.invoke(
+        "location_history_save",
+        serde_json::json!({
+            "name": "   ",
+            "latitude": 30.2,
+            "longitude": 120.2,
+            "favorite": true
+        }),
+    );
+    assert!(missing_name.is_err(), "快捷收藏必须有可辨识名称");
+
+    let missing = runtime.invoke(
+        "location_apply_favorite",
+        serde_json::json!({"place_id": 999999}),
+    );
+    assert!(missing.is_err());
+
+    let invalid = runtime.invoke(
+        "location_apply_favorite",
+        serde_json::json!({"place_id": "42"}),
+    );
+    assert!(invalid.is_err(), "place_id 只接受整数");
+
+    let _ = std::fs::remove_dir_all(temp);
+}
+
+#[test]
 fn runtime_rejects_invalid_coordinates_and_unknown_devices_before_process_spawn() {
     let temp = std::env::temp_dir().join(format!(
         "slime-location-runtime-test-{}-{}",

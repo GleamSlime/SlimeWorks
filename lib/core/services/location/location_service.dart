@@ -173,6 +173,35 @@ class LocationService {
     return LocationPlace.listFromJson(data);
   }
 
+  Future<void> saveFavorite({
+    required String name,
+    required LocationCoordinate coordinate,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const LocationException('请填写收藏名称');
+    }
+    await _invoke('location_history_save', {
+      'name': trimmedName,
+      'address': '',
+      ...coordinate.toJson(),
+      'favorite': true,
+    });
+  }
+
+  Future<LocationSession?> applyFavorite(int placeId) async {
+    if (placeId <= 0) {
+      throw const LocationException('收藏地点无效');
+    }
+    final data = await _invoke('location_apply_favorite', {
+      'place_id': placeId,
+    });
+    final raw = data['session'];
+    return raw is Map
+        ? LocationSession.fromJson(Map<String, dynamic>.from(raw))
+        : null;
+  }
+
   Future<void> setFavorite(int id, bool favorite) =>
       _invoke('location_favorite_set', {'id': id, 'favorite': favorite});
 
