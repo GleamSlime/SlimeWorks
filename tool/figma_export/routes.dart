@@ -28,6 +28,7 @@ const kExportRoutes = <ExportRoute>[
     '书库',
     slug: 'collection_library',
     waitMs: 3500,
+    extraKey: 'novel-ready',
   ),
   ExportRoute(
     '/collection/picture',

@@ -29,15 +29,17 @@ class FigmaExportNode {
     this.border,
     this.radius,
     this.shadows,
+    this.patch = false,
+    this.imageBase64,
   });
 
   final String id;
-  final String kind; // TEXT / RECT
+  final String kind; // TEXT / RECT / IMAGE
   final String name;
-  final double x;
-  final double y;
-  final double width;
-  final double height;
+  double x;
+  double y;
+  double width;
+  double height;
   final double opacity;
   final String? text;
   final Map<String, Object?>? textStyle;
@@ -46,6 +48,10 @@ class FigmaExportNode {
   final Map<String, Object?>? border;
   final Object? radius; // double 或 [tl, tr, br, bl]
   final List<Object?>? shadows;
+
+  /// IMAGE 节点表示无法可靠向量化的局部截图；普通 RECT/TEXT 为 false。
+  final bool patch;
+  String? imageBase64;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -63,6 +69,8 @@ class FigmaExportNode {
     if (border != null) 'border': border,
     if (radius != null) 'radius': radius,
     if (shadows != null && shadows!.isNotEmpty) 'shadows': shadows,
+    if (patch) 'patch': true,
+    if (imageBase64 != null) 'imageBase64': imageBase64,
   };
 }
 
@@ -123,6 +131,15 @@ class FigmaTreeExporter {
 
   void _count(String key) => _stats[key] = (_stats[key] ?? 0) + 1;
 
+  bool _shouldCapturePatch(RenderObject object, Rect rect) {
+    // RenderParagraph/装饰盒已经有原生映射；只处理会自绘或贴图的 render object。
+    if (object is! RenderCustomPaint && object is! RenderImage) return false;
+    // 大面积 CustomPaint 通常是背景/裁剪容器，若它没有子节点且接近整页，
+    // 只保留截图参考，避免产生巨大且无意义的位图层。
+    final area = rect.width * rect.height;
+    return area >= 64 && area < _rootRect.width * _rootRect.height * 0.72;
+  }
+
   void _walk(
     RenderObject object, {
     required double inheritedOpacity,
@@ -151,6 +168,26 @@ class FigmaTreeExporter {
 
     if (rect != null && opacity > 0.01) {
       _emit(object, rect, opacity);
+      if (_shouldCapturePatch(object, rect)) {
+        final hasChildren = <RenderObject>[];
+        object.visitChildren(hasChildren.add);
+        if (hasChildren.isEmpty) {
+          _add(
+            FigmaExportNode(
+              id: 'n${_seq++}',
+              kind: 'IMAGE',
+              name: object is RenderImage ? '图片截图' : '自绘图形截图',
+              x: rect.left,
+              y: rect.top,
+              width: rect.width,
+              height: rect.height,
+              opacity: opacity,
+              patch: true,
+            ),
+          );
+          _count('patch');
+        }
+      }
     }
 
     object.visitChildren((child) {
@@ -316,11 +353,25 @@ class FigmaTreeExporter {
   }
 
   Map<String, Object?>? _gradient(Gradient gradient, Rect rect) {
-    if (gradient is! LinearGradient) return null;
     final colors = gradient.colors.map(_color).toList();
     final stops =
         gradient.stops ??
         [for (var i = 0; i < colors.length; i++) i / (colors.length - 1)];
+    if (gradient is RadialGradient) {
+      final center = _alignmentPoint(gradient.center);
+      final focal = gradient.focal == null
+          ? null
+          : _alignmentPoint(gradient.focal!);
+      return {
+        'type': 'RADIAL',
+        'colors': colors,
+        'stops': stops,
+        'center': center,
+        'focal': ?focal,
+        'radius': gradient.radius,
+      };
+    }
+    if (gradient is! LinearGradient) return null;
     final begin = _alignmentPoint(gradient.begin);
     final end = _alignmentPoint(gradient.end);
     return {

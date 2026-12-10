@@ -21,7 +21,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/components/window/desktop_layout.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -33,16 +35,25 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'lib/figma_tree_exporter.dart';
 import 'lib/figma_rust_mock.dart';
 import 'routes.dart';
+import 'mobile/routes.dart';
 import '../../test/helpers/page_golden.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final only = const String.fromEnvironment('FIGMA_ONLY');
+  final mode = const String.fromEnvironment(
+    'FIGMA_MODE',
+    defaultValue: 'desktop',
+  );
+  final isMobile = mode == 'mobile';
+  final outputDir = isMobile ? 'build/figma_mobile' : 'build/figma_export';
+  final designSize = isMobile ? const Size(390, 844) : const Size(1440, 900);
+  final allRoutes = isMobile ? kMobileExportRoutes : kExportRoutes;
   final onlyPaths = only.isEmpty
       ? null
       : only.split(',').map((e) => e.trim()).toSet();
-  final routes = kExportRoutes
+  final routes = allRoutes
       .where((route) => onlyPaths == null || onlyPaths.contains(route.path))
       .toList();
 
@@ -57,7 +68,13 @@ void main() {
     // 必须先 getItInit，再让 golden helper 补缺失项，否则会重复注册四个公共服务。
     getItInit();
     registerPageServices();
+    final nodeSettings = getIt<NodeSettingsService>();
+    nodeSettings.localNodeEnabled.value = false;
+    await nodeSettings.init();
+    nodeSettings.localNodeEnabled.value = false;
     DesktopLayout.debugForceDesktopShellForTest = true;
+    getIt<DesktopScreenProvider>().setWidth(designSize.width);
+    getIt<DesktopScreenProvider>().setHeight(designSize.height);
     AppRoutes.router = null;
   });
 
@@ -75,7 +92,7 @@ void main() {
       // GetX 会在每个测试结束时重置；GetIt 服务表在 setUpAll 建一次并复用。
       registerPageServices();
 
-      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.physicalSize = designSize;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
@@ -83,7 +100,7 @@ void main() {
 
       await tester.pumpWidget(
         ScreenMetricsScope(
-          designSize: const Size(1440, 900),
+          designSize: designSize,
           builder: (context, _) => MaterialApp.router(
             debugShowCheckedModeBanner: false,
             theme: _exportTheme(),
@@ -109,19 +126,34 @@ void main() {
             ? MockNovelData.instance.novels.first
             : null,
       );
+      getIt<DesktopScreenProvider>().setWidth(designSize.width);
+      getIt<DesktopScreenProvider>().setHeight(designSize.height);
       if (route.extraKey == 'lan-chat-vm') {
         // 聊天页复用互传页的 GetX 实例；直达该路由时测试需补上同一依赖。
         Get.put(LanTransferViewModel());
       }
-      if (route.extraKey == 'novel-mock') {
+      if (route.extraKey == 'novel-mock' || route.extraKey == 'novel-ready') {
         // 阅读器返回/笔记操作会查询书库 ViewModel，正常由书库页保留。
-        Get.put(NovelLibraryViewModel());
+        final vm = Get.put(NovelLibraryViewModel());
+        if (route.extraKey == 'novel-ready') {
+          // 在真实异步区完成首屏初始化，避免 BasePage 被测试 FakeAsync 的 IO 等待卡住。
+          await tester.runAsync(() => vm.onInitAsync());
+        }
       }
       if (route.extraKey == 'music-no-mpv') {
         // widget 自己会注册 permanent 实例；先放一个不创建 mpv 的空队列替身。
         Get.put<MusicPlayerViewModel>(_ExportMusicViewModel(), permanent: true);
       }
+      // 页面初始化含真实 File/SharedPreferences IO；只 pump FakeAsync 时钟会让
+      // BasePage 一直停在 loading。每轮让出真实事件循环，再重建并推进动画。
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
       await _advance(tester, route.waitMs);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
       stdout.writeln('[export] advanced ${route.path}');
 
       final exceptions = <Object>[];
@@ -138,9 +170,8 @@ void main() {
         '[export] traversed ${route.path} nodes=${result.nodes.length}',
       );
 
-      final pageJson = result.toJson();
-      final pageDir = Directory('build/figma_export/pages');
-      final shotDir = Directory('build/figma_export/shots');
+      final pageDir = Directory('$outputDir/pages');
+      final shotDir = Directory('$outputDir/shots');
       await tester.runAsync(() async {
         await pageDir.create(recursive: true);
         await shotDir.create(recursive: true);
@@ -152,6 +183,11 @@ void main() {
           if (rootBoundary == null) return <int>[];
           final image = await rootBoundary.toImage(pixelRatio: 1);
           final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          await _encodePatches(
+            result.nodes.where((node) => node.kind == 'IMAGE'),
+            image,
+            exceptions,
+          );
           image.dispose();
           return bytes?.buffer.asUint8List() ?? <int>[];
         } catch (error) {
@@ -159,6 +195,7 @@ void main() {
           return <int>[];
         }
       });
+      final pageJson = result.toJson();
       if (png != null && png.isNotEmpty) {
         await tester.runAsync(() async {
           await File('${shotDir.path}/${route.slug}.png').writeAsBytes(png);
@@ -177,7 +214,7 @@ void main() {
       });
 
       // 汇总供插件一次读取；每个测试独立写自己的片段，最后由 Python 合并。
-      final reportFile = File('build/figma_export/report/${route.slug}.json');
+      final reportFile = File('$outputDir/report/${route.slug}.json');
       final reportText = jsonEncode({
         'path': route.path,
         'name': route.name,
@@ -281,11 +318,54 @@ Future<void> _loadCompleteSystemFonts() async {
   }
 }
 
+Future<void> _encodePatches(
+  Iterable<dynamic> nodes,
+  ui.Image screenshot,
+  List<Object> exceptions,
+) async {
+  for (final dynamic node in nodes) {
+    try {
+      final left = node.x.clamp(0.0, screenshot.width.toDouble());
+      final top = node.y.clamp(0.0, screenshot.height.toDouble());
+      final right = (node.x + node.width).clamp(
+        0.0,
+        screenshot.width.toDouble(),
+      );
+      final bottom = (node.y + node.height).clamp(
+        0.0,
+        screenshot.height.toDouble(),
+      );
+      final source = Rect.fromLTRB(left, top, right, bottom);
+      if (source.width < 1 || source.height < 1) continue;
+      final width = source.width.round();
+      final height = source.height.round();
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawImageRect(
+        screenshot,
+        source,
+        Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      final picture = recorder.endRecording();
+      final patch = await picture.toImage(width, height);
+      final data = await patch.toByteData(format: ui.ImageByteFormat.png);
+      picture.dispose();
+      patch.dispose();
+      if (data != null) {
+        node.imageBase64 = base64Encode(data.buffer.asUint8List());
+      }
+    } catch (error) {
+      exceptions.add('patch ${node.name}: $error');
+    }
+  }
+}
+
 RenderRepaintBoundary? _findRootRepaintBoundary(RenderObject root) {
   RenderRepaintBoundary? found;
   void visit(RenderObject object) {
     if (found != null) return;
-    if (object is RenderRepaintBoundary && object.size.width >= 1000) {
+    if (object is RenderRepaintBoundary && object.size.width >= 300) {
       found = object;
       return;
     }
