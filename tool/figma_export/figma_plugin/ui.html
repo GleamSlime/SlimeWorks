@@ -40,8 +40,12 @@
   <p class="hint">把 Flutter 导出的页面 JSON 重建为 Figma 原生图层（文本/矩形可编辑）。</p>
 
   <label for="url">从本机导出服务读取</label>
+  <div class="row" style="margin-bottom:8px">
+    <button id="mode-desktop" class="secondary">桌面 1440×900</button>
+    <button id="mode-mobile" class="secondary">移动 390×844</button>
+  </div>
   <div class="row">
-    <input id="url" type="text" value="http://localhost:8765/pages.json" />
+    <input id="url" type="text" value="http://localhost:8765/figma_export/pages.json" />
     <button id="fetch">读取</button>
   </div>
 
@@ -91,6 +95,13 @@
     }
     accept(pages, `${fileList.length} 个文件`);
   }
+
+  document.getElementById('mode-desktop').onclick = () => {
+    document.getElementById('url').value = 'http://localhost:8765/figma_export/pages.json';
+  };
+  document.getElementById('mode-mobile').onclick = () => {
+    document.getElementById('url').value = 'http://localhost:8765/figma_mobile/pages.json';
+  };
 
   document.getElementById('fetch').onclick = async () => {
     const url = document.getElementById('url').value.trim();

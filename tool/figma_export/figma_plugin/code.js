@@ -91,6 +91,29 @@ function gradientPaint(gradient, opacity) {
   };
 }
 
+function radialGradientPaint(gradient, opacity) {
+  if (!gradient || gradient.type !== 'RADIAL') return null;
+  const stops = (gradient.colors || []).map((c, i) => ({
+    position: gradient.stops[i] == null ? i / (gradient.colors.length - 1) : gradient.stops[i],
+    color: { r: c.r / 255, g: c.g / 255, b: c.b / 255, a: c.a / 255 },
+  }));
+  const center = gradient.center || { x: 0.5, y: 0.5 };
+  const radius = Math.max(0.001, gradient.radius || 0.5);
+  // Figma 的径向变换把归一化单位圆映射到矩形；Flutter radius 以最短边为基准。
+  // 非正方形区域由调用方传入实际宽高，这里用对角近似避免色斑被拉成异常椭圆。
+  return {
+    type: 'GRADIENT_RADIAL',
+    gradientStops: stops,
+    gradientTransform: [
+      [radius * 2, 0, center.x - radius],
+      [0, radius * 2, center.y - radius],
+    ],
+    opacity: opacity == null ? 1 : opacity,
+    visible: true,
+    blendMode: 'NORMAL',
+  };
+}
+
 function effectsFor(node) {
   if (!node.shadows || !node.shadows.length) return [];
   return node.shadows.map((s) => ({
@@ -144,17 +167,22 @@ async function buildPage(data, availableFonts, originX, originY) {
   frame.clipsContent = true;
   frame.fills = [solid({ r: 245, g: 246, b: 248, a: 255 }, 1)];
 
-  if (data.screenshotBase64) {
+  const referenceImages = [
+    [data.screenshotBase64, '原图参考（默认隐藏，可显示对照）'],
+    [data.realScreenshotBase64, '真实 App 校对（比例不同，默认隐藏）'],
+  ];
+  for (const [base64, referenceName] of referenceImages) {
+    if (!base64) continue;
     try {
       const image = figma.createRectangle();
-      image.name = '原图参考（默认隐藏，可显示对照）';
+      image.name = referenceName;
       image.resize(data.w || 1440, data.h || 900);
       image.x = 0;
       image.y = 0;
       image.fills = [{
         type: 'IMAGE',
-        imageHash: figma.createImage(base64ToBytes(data.screenshotBase64)).hash,
-        scaleMode: 'FILL',
+        imageHash: figma.createImage(base64ToBytes(base64)).hash,
+        scaleMode: 'FIT',
         visible: true,
         opacity: 1,
         blendMode: 'NORMAL',
@@ -170,7 +198,25 @@ async function buildPage(data, availableFonts, originX, originY) {
   let created = 0;
   for (const node of data.nodes || []) {
     try {
-      if (node.kind === 'TEXT') {
+      if (node.kind === 'IMAGE') {
+        if (!node.imageBase64) continue;
+        const image = figma.createRectangle();
+        image.name = node.name || '局部截图';
+        image.resize(Math.max(1, node.w), Math.max(1, node.h));
+        image.x = node.x;
+        image.y = node.y;
+        image.opacity = node.opacity == null ? 1 : node.opacity;
+        image.fills = [{
+          type: 'IMAGE',
+          imageHash: figma.createImage(base64ToBytes(node.imageBase64)).hash,
+          scaleMode: 'FILL',
+          visible: true,
+          opacity: 1,
+          blendMode: 'NORMAL',
+        }];
+        frame.appendChild(image);
+        created++;
+      } else if (node.kind === 'TEXT') {
         const style = node.textStyle || {};
         const font = await chooseFont(availableFonts, style.fontFamily, style.fontWeight);
         const text = figma.createText();
@@ -215,7 +261,7 @@ async function buildPage(data, availableFonts, originX, originY) {
 
         const paints = [];
         if (node.fill && node.fill.color) paints.push(solid(node.fill.color, 1));
-        const gradient = gradientPaint(node.gradient, 1);
+        const gradient = gradientPaint(node.gradient, 1) || radialGradientPaint(node.gradient, 1);
         if (gradient) paints.push(gradient);
         rect.fills = paints;
 
@@ -255,9 +301,13 @@ figma.ui.onmessage = async (message) => {
     const availableFonts = await figma.listAvailableFontsAsync();
 
     // 每一批导入使用独立 Figma 页面，不覆盖用户已经排版/修改过的旧画布。
-    // 只有名称和内容都符合本插件批次特征时才原地重建，避免产生多份重复版本。
+    // 只有名称、平台和内容都符合本插件批次特征时才原地重建，避免产生重复版本；
+    // 桌面/移动使用不同前缀，防止在桌面页导入移动数据时误删桌面稿。
+    const first = payload[0] || {};
+    const isMobile = (first.h || 900) <= 844 && (first.w || 1440) <= 500;
+    const batchPrefix = isMobile ? 'App Pages Mobile ' : 'App Pages Desktop ';
     const activePage = figma.currentPage;
-    const isGeneratedBatch = activePage.name.startsWith('App Pages ')
+    const isGeneratedBatch = activePage.name.startsWith(batchPrefix)
       && activePage.children.some((node) => node.type === 'FRAME' && /^\d{2} · /.test(node.name))
       && activePage.children.every((node) => (
         (node.type === 'FRAME' && /^\d{2} · /.test(node.name))
@@ -270,11 +320,11 @@ figma.ui.onmessage = async (message) => {
     } else {
       importPage = figma.createPage();
     }
-    importPage.name = `App Pages ${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
+    importPage.name = `${batchPrefix}${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     figma.currentPage = importPage;
 
     const gap = 120;
-    const columns = payload.length > 1 ? 4 : 1;
+    const columns = payload.length > 1 ? (isMobile ? 6 : 4) : 1;
     const labelHeight = 44;
     let maxRowHeight = 0;
     let x = 0;

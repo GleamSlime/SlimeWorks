@@ -11,7 +11,7 @@ import http.server
 import os
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "build" / "figma_export"
+ROOT = Path(__file__).resolve().parents[2] / "build"
 PORT = int(os.environ.get("FIGMA_EXPORT_PORT", "8765"))
 
 
@@ -31,5 +31,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     ROOT.mkdir(parents=True, exist_ok=True)
-    print(f"[figma-export] serving {ROOT} at http://127.0.0.1:{PORT}/pages.json")
+    print(f"[figma-export] serving {ROOT}")
+    print(f"[figma-export] desktop: http://127.0.0.1:{PORT}/figma_export/pages.json")
+    print(f"[figma-export] mobile:  http://127.0.0.1:{PORT}/figma_mobile/pages.json")
     http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
