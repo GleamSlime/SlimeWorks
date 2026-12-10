@@ -40,8 +40,23 @@ where
         .map_err(|e| format!("{}后台任务失败: {}", what, e))?
 }
 
-/// 节点侧账本兜底：桌面端从没打开过记账页时，用本节点数据目录自己开一份，
-/// 否则移动端第一次调用只会吃一句"未初始化"。
+/// iOS 虚拟定位运行时。只在桌面/无头节点编译；移动端不会进入此文件。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn ensure_location_ready() -> Result<&'static location_module::runtime::LocationRuntime, String> {
+    static RUNTIME: std::sync::OnceLock<location_module::runtime::LocationRuntime> =
+        std::sync::OnceLock::new();
+    if let Some(runtime) = RUNTIME.get() {
+        return Ok(runtime);
+    }
+    let data_dir = crate::node_server::handlers::get_app_data_path("");
+    let runtime = location_module::runtime::LocationRuntime::initialize(data_dir)
+        .map_err(|error| format!("初始化虚拟定位服务失败: {error}"))?;
+    let _ = RUNTIME.set(runtime);
+    RUNTIME
+        .get()
+        .ok_or_else(|| "初始化虚拟定位服务失败".to_string())
+}
+
 fn ensure_ledger_ready() -> Result<(), String> {
     if ledger_module::api::ledger_is_ready() {
         return Ok(());
@@ -296,6 +311,19 @@ pub async fn dispatch_action(
     }
     if action.starts_with("sentry_") {
         ensure_sentry_ready()?;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if action.starts_with("location_") {
+        // 初始化也放进阻塞线程：reqwest blocking Client 与 SQLite 都不应在
+        // async worker 上首次创建。静态 OnceLock 保证全新节点只初始化一次。
+        let action = action.to_string();
+        let params = params.clone();
+        return tokio::task::spawn_blocking(move || {
+            let runtime = ensure_location_ready()?;
+            runtime.invoke(&action, params)
+        })
+        .await
+        .map_err(|error| format!("虚拟定位后台任务失败: {error}"))?;
     }
     // 小说 AI 任务在节点进程内恢复并执行；无头模式不依赖 Flutter 初始化。
     if matches!(
