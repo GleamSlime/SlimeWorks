@@ -10,6 +10,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/headless_node_launcher.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -270,6 +271,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         ],
       ),
     );
+    await SystemTrayService.prepareForExitIfRegistered();
     try {
       await windowManager.destroy();
     } catch (_) {

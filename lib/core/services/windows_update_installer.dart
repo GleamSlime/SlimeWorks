@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
+import 'system_tray_service.dart';
 import '../utils/logger.dart';
 import '../utils/system_proxy.dart';
 
@@ -139,6 +140,8 @@ class WindowsUpdateInstaller {
         ],
         mode: ProcessStartMode.detached);
     logger.info('[Windows 更新] 安装接力脚本已脱离会话启动 (pid=${proc.pid})，主进程即将退出');
+    // exit() 不执行 GetX 生命周期，先同步移除托盘图标，避免留下失效图标。
+    await SystemTrayService.prepareForExitIfRegistered();
     // 给脚本足够时间拉起并进入等待循环，再主动退出：
     // Inno 无法替换正在运行的 exe，必须由脚本观察到主进程消失后才开装
     await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -250,6 +253,9 @@ function Write-Result([bool]$Success, [string]$Reason) {
 }
 
 function Restart-App {
+  # 单实例互斥由新版本提供；重启前确保没有刚被脚本拉起或残留的实例。
+  Stop-AppProcesses
+  Start-Sleep -Milliseconds 800
   try { Start-Process -FilePath $Exe -WorkingDirectory $InstallDir } catch { Log "重启失败：$_" }
 }
 
@@ -294,19 +300,41 @@ function Complete-Install {
   exit 0
 }
 
-# 结束仍从安装目录启动的其它进程：它们锁住 exe/DLL 时，Inno 会跳过文件替换
-# 却仍然返回 0，表现出来的就是"装完重启还是旧版本"
-function Stop-InstallDirProcesses([string]$Dir) {
-  $prefix = $Dir + '\'
-  Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
-    $procPath = $null
-    try { $procPath = $_.Path } catch { }
-    if ($_.Id -eq $PID) { return }
-    if ($procPath -and $procPath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-      Log "结束占用进程 $($_.Id)：$procPath"
-      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+# 结束所有同名界面实例，并顺带清理安装目录里的节点等子进程。
+# 只按当前目录匹配会漏掉历史安装目录：旧进程继续运行时，重启当前路径
+# 看起来就像“更新后还是老版本”，托盘里也会留下多个图标。
+function Stop-AppProcesses([string]$Dir = '') {
+  $targets = @{}
+  Get-Process -Name 'slime_works' -ErrorAction SilentlyContinue | ForEach-Object {
+    $targets[$_.Id] = $_
+  }
+  if (-not [string]::IsNullOrWhiteSpace($Dir)) {
+    $fullDir = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\')
+    $root = [System.IO.Path]::GetPathRoot($fullDir)
+    # 盘符根目录不能做前缀匹配，否则会误杀同盘所有进程；同名实例仍会清理。
+    if ($fullDir.Length -gt $root.TrimEnd('\').Length) {
+      $prefix = $fullDir + '\'
+      Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+        $procPath = $null
+        try { $procPath = $_.Path } catch { }
+        if ($procPath -and $procPath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+          $targets[$_.Id] = $_
+        }
+      }
     }
   }
+  foreach ($proc in $targets.Values) {
+    if ($proc.Id -eq $PID) { continue }
+    $procPath = $null
+    try { $procPath = $proc.Path } catch { }
+    Log "结束残留界面进程 $($proc.Id)：$procPath"
+    & "$env:SystemRoot\System32\taskkill.exe" /PID $proc.Id /T /F 2>$null | Out-Null
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Stop-InstallDirProcesses([string]$Dir) {
+  Stop-AppProcesses $Dir
 }
 
 # 只读属性会让 Inno 在静默模式下默认 Abort，表现为安装失败或跳过文件。
