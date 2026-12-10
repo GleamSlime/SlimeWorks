@@ -15,6 +15,25 @@ void main() {
     expect(LocationCoordinate.tryParse('abc', '120'), isNull);
   });
 
+  test('node response envelope is unwrapped before model parsing', () {
+    final data = unwrapNodeLocationData({
+      'success': true,
+      'data': {
+        'devices': [
+          {
+            'device_id': 'ios-hash',
+            'name': 'iPhone 13 Pro Max',
+            'product_version': '27.2.1',
+          },
+        ],
+      },
+    });
+    final devices = LocationDevice.listFromJson(data);
+    expect(devices, hasLength(1));
+    expect(devices.single.id, 'ios-hash');
+    expect(unwrapNodeLocationData({'success': true}), isEmpty);
+  });
+
   test('empty tile url falls back to default OSM mirror', () {
     final empty = LocationCapabilities.fromJson({
       'map': {'tile_url': '   '},

@@ -48,16 +48,27 @@ class NodeLocationTransport implements LocationTransport {
   ]) async {
     final service = _nodeService ?? GetIt.instance.get<NodeSettingsService>();
     try {
-      return await service.callNodeAction(
+      final response = await service.callNodeAction(
         nodeId: nodeId,
         action: action,
         params: params,
         silent: true,
       );
+      // 节点统一响应为 {success:true,data:{...}}；FFI 则直接返回业务对象。
+      // 必须在 transport 边界解包，否则 devices/places/session 会被解析成空。
+      return unwrapNodeLocationData(response);
     } catch (error) {
       throw LocationException.fromMessage(error.toString());
     }
   }
+}
+
+/// 节点 action 响应统一包在 data 中；空 data 表示无返回值的成功操作。
+Map<String, dynamic> unwrapNodeLocationData(Map<String, dynamic> response) {
+  final data = response['data'];
+  if (data is Map) return Map<String, dynamic>.from(data);
+  if (data == null) return <String, dynamic>{};
+  throw const LocationException('节点返回的定位数据格式错误');
 }
 
 class FfiLocationTransport implements LocationTransport {

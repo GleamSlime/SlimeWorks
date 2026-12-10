@@ -61,6 +61,8 @@ class _LocationScreenState extends State<LocationScreen> {
   String? _statusMessage;
   String _activeNodeId = '';
   int _loadGeneration = 0;
+  int _pollTicks = 0;
+  bool _polling = false;
 
   /// 瓦片加载失败时显示提示，允许用户重试重建 TileLayer。
   bool _tileFailed = false;
@@ -80,7 +82,7 @@ class _LocationScreenState extends State<LocationScreen> {
     _rebuildService();
     _sessionTimer = Timer.periodic(
       const Duration(seconds: 5),
-      (_) => _refreshSession(silent: true),
+      (_) => _pollRemoteState(),
     );
   }
 
@@ -160,6 +162,48 @@ class _LocationScreenState extends State<LocationScreen> {
 
   bool _isCurrentService(LocationService service) =>
       mounted && identical(service, _service);
+
+  /// 设备列表不是一次性数据：目标手机可能稍后才解锁、信任或接入节点。
+  /// 空列表时每 5 秒重试；有设备后每 4 个周期（约 20 秒）检查热插拔。
+  Future<void> _pollRemoteState() async {
+    if (!mounted || _busy || _loading || _polling) return;
+    _polling = true;
+    try {
+      _pollTicks += 1;
+      if (_devices.isEmpty || _pollTicks % 4 == 0) {
+        await _refreshDevicesSilently();
+      }
+      await _refreshSession(silent: true);
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _refreshDevicesSilently() async {
+    final service = _service;
+    if (service == null) return;
+    try {
+      final devices = await service.listDevices();
+      if (!_isCurrentService(service)) return;
+      setState(() {
+        final previousId = _selectedDevice?.id;
+        _devices = devices;
+        if (devices.isEmpty) {
+          _selectedDevice = null;
+        } else {
+          final selected = devices.where((device) => device.id == previousId);
+          if (selected.isNotEmpty) {
+            _selectedDevice = selected.first;
+          } else {
+            _selectedDevice = devices.first;
+            _session = null;
+          }
+        }
+      });
+    } catch (_) {
+      // 后台轮询不打断用户；首次加载和手动刷新会显示明确错误。
+    }
+  }
 
   Future<void> _refreshSession({bool silent = false}) async {
     final device = _selectedDevice;
