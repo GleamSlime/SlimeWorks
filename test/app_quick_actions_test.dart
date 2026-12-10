@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/services/app_quick_actions.dart';
+import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/location/location_models.dart';
 import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -23,10 +27,14 @@ void main() {
       WakeDevice(id: 'd', name: '主机', mac: 'AA:BB:CC:DD:EE:04'),
     ];
 
-    final actions = buildAppQuickActions(devices, favoriteLocation: favorite);
+    final actions = buildAppQuickActions(
+      devices,
+      favoriteLocation: favorite,
+      favoriteNodeId: 'node-pc',
+    );
 
     expect(actions.take(4).map((action) => action.id), [
-      'location-favorite:42',
+      'location-favorite:node-pc:42',
       'wake:a',
       'wake:b',
       'wake:c',
@@ -61,12 +69,33 @@ void main() {
       resolveNodeId: () => 'node-pc',
     );
 
-    await performer.runId('location-favorite:42');
+    await performer.runId('location-favorite:node-pc:42');
 
     expect(locations.single.favoriteCalls, [42]);
     expect(locations.single.nodeId, 'node-pc');
     expect(routes, isEmpty);
     expect(refreshCount, 0);
+  });
+
+  test('来源节点不匹配的遗留收藏快捷项不会下发到当前节点', () async {
+    final location = _LocationQuickActions();
+    var refreshCount = 0;
+    final messages = <String>[];
+    final performer = AppQuickActionPerformer(
+      nodes: _Nodes(),
+      showWindow: () async {},
+      navigate: (_) {},
+      showMessage: messages.add,
+      refreshShortcuts: () async => refreshCount++,
+      locationService: (_) => location,
+      resolveNodeId: () => 'node-b',
+    );
+
+    await performer.runId('location-favorite:node-a:42');
+
+    expect(location.favoriteCalls, isEmpty);
+    expect(refreshCount, 1);
+    expect(messages, ['该收藏属于另一台电脑节点，已刷新快捷菜单']);
   });
 
   test('非法收藏快捷 ID 不会调用定位服务', () async {
@@ -84,6 +113,69 @@ void main() {
     await performer.runId('location-favorite:not-a-number');
 
     expect(location.favoriteCalls, isEmpty);
+  });
+
+  test('切换节点后，旧节点的迟到收藏响应不能进入新节点菜单', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final requests = <String, Completer<List<LocationPlace>>>{};
+    final nodeBRequested = Completer<void>();
+    LocationService locationFactory(String nodeId) {
+      final completer = Completer<List<LocationPlace>>();
+      requests[nodeId] = completer;
+      if (nodeId == 'node-b') nodeBRequested.complete();
+      return _HistoryLocation(completer.future);
+    }
+
+    final channel = const MethodChannel('slime_works/quick_actions');
+    final sentIds = <List<String>>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'setShortcuts') {
+        final arguments = Map<Object?, Object?>.from(call.arguments as Map);
+        final items = (arguments['items'] as List).cast<Map>();
+        sentIds.add([for (final item in items) item['id'] as String]);
+      }
+      return null;
+    });
+    addTearDown(
+      () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+
+    final nodes = _SwitchingNodes();
+    final service = IosQuickActionsService(
+      nodes,
+      locationServiceFactory: locationFactory,
+    )..platformProbe = () => true;
+    final firstSync = service.syncShortcuts();
+    expect(requests, contains('node-a'));
+
+    nodes.nodeId = 'node-b';
+    unawaited(service.syncShortcuts());
+    requests['node-a']!.complete(const [favorite]);
+    await nodeBRequested.future;
+    requests['node-b']!.complete(const [
+      LocationPlace(
+        id: 43,
+        name: '新节点公司',
+        address: '',
+        coordinate: LocationCoordinate(latitude: 31.2, longitude: 121.2),
+        favorite: true,
+        useCount: 1,
+      ),
+    ]);
+    await firstSync;
+
+    expect(sentIds, isNotEmpty);
+    expect(
+      sentIds.every((ids) => !ids.contains('location-favorite:node-a:42')),
+      isTrue,
+      reason: '旧节点的收藏 ID 不得在切换后发布到新节点菜单',
+    );
+    expect(sentIds.last, contains('location-favorite:node-b:43'));
   });
 
   test('共享快捷动作保留设备顺序和三个固定入口', () {
@@ -181,6 +273,27 @@ class _LocationQuickActions extends LocationService {
     favoriteCalls.add(placeId);
     return null;
   }
+}
+
+class _HistoryLocation extends LocationService {
+  _HistoryLocation(this.places)
+    : super(transport: _NoopLocationTransport(), nodeId: 'test-node');
+
+  final Future<List<LocationPlace>> places;
+
+  @override
+  Future<List<LocationPlace>> history({
+    bool favoritesOnly = false,
+    String? query,
+    int limit = 80,
+  }) => places;
+}
+
+class _SwitchingNodes extends _Nodes {
+  String nodeId = 'node-a';
+
+  @override
+  String resolveNodeSelection(String localSelection) => nodeId;
 }
 
 class _NoopLocationTransport implements LocationTransport {
