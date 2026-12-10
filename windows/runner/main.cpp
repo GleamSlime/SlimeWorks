@@ -7,6 +7,28 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // 托盘常驻时重复启动只会多出一份进程和图标；更新脚本也依赖唯一实例。
+  constexpr wchar_t kSingleInstanceMutexName[] = L"SlimeWorksAppMutex";
+  HANDLE single_instance_mutex =
+      ::CreateMutexW(nullptr, FALSE, kSingleInstanceMutexName);
+  if (single_instance_mutex &&
+      ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND existing_window =
+        ::FindWindowW(kRunnerWindowClassName, nullptr);
+    // 兼容旧版本仍在运行的窗口类名；升级后的下一次启动会走上面的唯一类名。
+    if (!existing_window) {
+      existing_window = ::FindWindowW(
+          L"FLUTTER_RUNNER_WIN32_WINDOW", L"SlimeWorks");
+    }
+    if (existing_window) {
+      ::ShowWindow(existing_window, SW_RESTORE);
+      ::ShowWindow(existing_window, SW_SHOW);
+      ::SetForegroundWindow(existing_window);
+    }
+    ::CloseHandle(single_instance_mutex);
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {

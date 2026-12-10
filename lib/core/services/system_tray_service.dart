@@ -44,6 +44,7 @@ class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObs
   String? _iconPath;
   bool _updatingIcon = false;
   bool _iconUpdateQueued = false;
+  bool _preparingExit = false;
   Worker? _wakeDevicesWorker;
   late final AppQuickActionPerformer _quickActions;
 
@@ -58,7 +59,7 @@ class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObs
     _wakeDevicesWorker?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     trayManager.removeListener(this);
-    trayManager.destroy();
+    unawaited(trayManager.destroy().then<void>((_) {}, onError: (_) {}));
     super.onClose();
   }
 
@@ -180,11 +181,34 @@ class SystemTrayService extends GetxService with TrayListener, WidgetsBindingObs
     await windowManager.hide();
   }
 
+  /// 托盘由 GetX 注册；未初始化或已销毁时不需要清理。
+  static Future<void> prepareForExitIfRegistered() async {
+    if (Get.isRegistered<SystemTrayService>()) {
+      await Get.find<SystemTrayService>().prepareForExit();
+    }
+  }
+
+  /// 所有主动退出路径共用：先移除托盘图标，再结束进程。
+  /// `exit()` 和被强杀都不会执行 GetX 的 onClose，漏调 destroy 会留下失效图标。
+  Future<void> prepareForExit() async {
+    if (_preparingExit) return;
+    _preparingExit = true;
+    _wakeDevicesWorker?.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    trayManager.removeListener(this);
+    try {
+      await trayManager.destroy();
+    } catch (error, stackTrace) {
+      await _logger.error('退出时销毁托盘图标失败', error: error, stackTrace: stackTrace);
+    }
+  }
+
   Future<void> _exitApp() async {
     // 清理残留的 ffmpeg/ffprobe 子进程
     try {
       killAllFfmpegProcesses();
     } catch (_) {}
+    await prepareForExit();
     await windowManager.destroy();
     exit(0);
   }

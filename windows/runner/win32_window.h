@@ -7,6 +7,9 @@
 #include <memory>
 #include <string>
 
+// 单实例唤醒也使用这个类名，避免匹配到其他 Flutter 应用。
+inline constexpr wchar_t kRunnerWindowClassName[] = L"SlimeWorksRunnerWindow";
+
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
 // rendering and input handling
