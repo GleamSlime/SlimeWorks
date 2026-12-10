@@ -174,8 +174,8 @@ void main() {
       await run(t, 2400);
       expect(card(t).size, const Size(420, 480));
       expect(box(t, Case06Expandable.roomKey).height, 20);
-      // 说明(3 行 60 + 16) + 与会人(20 + 8 + 32 + 16) + 两枚钮(36 + 8 + 36)
-      expect(box(t, Case06Expandable.detailKey).height, 232);
+      // 说明(5 行 100 + 16) + 与会人(20 + 8 + 32 + 16) + 两枚钮(36 + 8 + 36)
+      expect(box(t, Case06Expandable.detailKey).height, 272);
       expect(box(t, Case06Expandable.footKey).height, 36);
       // 页脚自己 p-4 pt-0：文字 20 高，底让 16
       expect(box(t, Case06Expandable.footKey).bottom, card(t).bottom - 24);
@@ -296,7 +296,7 @@ void main() {
       await toggle(t);
       await t.pump();
       expect(card(t).size, const Size(420, 480));
-      expect(box(t, Case06Expandable.detailKey).height, 232);
+      expect(box(t, Case06Expandable.detailKey).height, 272);
       expect(fades(t).skip(1).every((v) => v == 1.0), isTrue);
       await toggle(t);
       await t.pump();

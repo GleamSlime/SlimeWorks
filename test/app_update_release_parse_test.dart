@@ -1,11 +1,17 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/macos_update_installer.dart';
+import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/services/windows_update_installer.dart';
 
 /// 应用更新链路的两块纯逻辑：GitHub Release JSON 解析与 macOS 替换脚本生成。
 /// （网络获取与真实安装在 flutter test 环境不可达，见文件头说明。）
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('AppUpdateService.parseRelease', () {
     test('标准 Release：解出版本/构建号/提交正文/DMG 地址与 sha256', () {
       final info = AppUpdateService.parseRelease(<String, dynamic>{
@@ -343,6 +349,65 @@ void main() {
       expect(script, contains(r'/DIR=`"$InstallDir`"'));
       // 提权安装已经完成，不能再以普通权限跑第二遍
       expect(script, contains(r'(-not $usedElevation)'));
+    });
+
+    test('按程序名清理历史目录中的残留实例，避免重启后仍运行旧版本', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe:
+            r'C:\Users\me\AppData\Local\Programs\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+        expectedBuildCode: 381,
+      );
+      expect(script, contains("Get-Process -Name 'slime_works'"));
+      expect(script, contains(r'$Pid_'));
+      expect(script, contains(r'Stop-InstallDirProcesses $InstallDir'));
+      expect(script, contains('GetPathRoot'));
+    });
+
+    test('更新后先结束本次启动的新实例再重试，避免多实例与文件占用', () {
+      final script = WindowsUpdateInstaller.buildInstallerScript(
+        setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
+        currentExe: r'C:\Users\me\AppData\Local\SlimeWorks\slime_works.exe',
+        mainPid: 4321,
+      );
+      expect(script, contains('Stop-AppProcesses'));
+      expect(script, contains('Wait-AppProcessesStopped'));
+    });
+
+    test('Windows 原生入口强制单实例并唤醒已有主窗口', () {
+      final mainCpp = File('windows/runner/main.cpp').readAsStringSync();
+      expect(mainCpp, contains('CreateMutexW'));
+      expect(mainCpp, contains('ERROR_ALREADY_EXISTS'));
+      expect(mainCpp, contains('SW_RESTORE'));
+    });
+
+    test('Inno 不使用 AppMutex 阻塞静默更新，进程关闭由安装步骤负责', () {
+      final iss = File('windows/packaging/exe/inno_setup.iss').readAsStringSync();
+      // AppMutex 会在 taskkill 之前弹出“应用正在运行”，静默更新可能因此中止。
+      expect(iss, isNot(contains('AppMutex=')));
+      expect(iss, contains('CurStepChanged'));
+      expect(iss, contains('/F /IM slime_works.exe /T'));
+    });
+
+    test('主动退出只销毁一次托盘图标，避免重复清理', () async {
+      const channel = MethodChannel('tray_manager');
+      var destroyCalls = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'destroy') destroyCalls++;
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final service = SystemTrayService();
+      await service.prepareForExit();
+      await service.prepareForExit();
+
+      expect(destroyCalls, 1);
     });
 
     test('路径含单引号时按 PowerShell 规则转义，不破坏脚本', () {

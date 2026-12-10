@@ -54,7 +54,6 @@ const _easeSettle = Cubic(0.14, 2.56, 0.94, 1); // `--pv3r`
 const _cssEase = Cubic(0.25, 0.1, 0.25, 1); // transition 里裸写的 `ease`
 
 const _titleStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w500,
@@ -64,7 +63,6 @@ const _titleStyle = TextStyle(
 
 /// `.pv5k`：同字号同字重，靠 opacity .5 压下去
 const _subStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w400,

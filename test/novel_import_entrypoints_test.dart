@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -149,7 +149,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1000, 800),
         builder: (context, child) => MaterialApp(
           theme: AppTheme.lightTheme,
@@ -239,7 +239,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1000, 800),
         builder: (context, child) => MaterialApp(
           theme: AppTheme.lightTheme,
@@ -295,7 +295,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1000, 800),
         builder: (context, child) => MaterialApp(
           theme: AppTheme.lightTheme,

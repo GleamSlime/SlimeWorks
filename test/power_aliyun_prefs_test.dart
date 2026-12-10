@@ -43,6 +43,10 @@ class _DdnsOnlyApi implements RustLibApi {
 ///   static const _feedUrl，无 HTTP 注入口；且 flutter test 处于 kDebugMode，
 ///   checkForUpdates/loadPrefs 在入口即早退。本文件只测 Debug 守卫行为本身，
 ///   解析逻辑建议重构（注入 Dio/BaseOptions 或顶层化）后再补测。
+Map<String, dynamic> requestParams(FakeNodeServer server, String action) {
+  return server.requests.firstWhere((r) => r.action == action).params;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -282,12 +286,14 @@ void main() {
     late PowerStatsService svc;
 
     setUp(() async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       server = await FakeNodeServer.start();
       // currentNodeBaseUrl 经 GetIt 查 NodeSettingsService，节点地址指向假服务器
       final NodeSettingsService nodeService = NodeSettingsService();
       nodeService.remoteNodes.add(
         NodeEndpoint(id: 'n1', name: '假节点', apiBaseUrl: server.baseUrl, authCode: ''),
       );
+      nodeService.activeNodeId.value = 'n1';
       getIt.registerSingleton<NodeSettingsService>(nodeService);
 
       svc = PowerStatsService();
@@ -298,6 +304,67 @@ void main() {
       await server.dispose();
       svc.onClose();
       getIt.unregister<NodeSettingsService>();
+    });
+
+    test('warmUpAfterLaunch 远程：不依赖本机表号，恢复节点开关与轮询', () async {
+      await svc.ensureInitialized();
+      svc.enabled.value = true;
+      svc.meterId.value = '';
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+
+      await svc.warmUpAfterLaunch();
+
+      expect(server.requestCount(action: 'power_stats_set_enabled'), 1);
+      expect(
+        requestParams(server, 'power_stats_set_enabled')['enabled'],
+        isTrue,
+      );
+      expect(server.requestCount(action: 'power_stats_start_polling'), 1);
+      expect(svc.isPolling.value, isTrue);
+    });
+
+    test('setMeterId 远程：配置保存到节点并启动节点轮询', () async {
+      await svc.ensureInitialized();
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+
+      await svc.setMeterId('meter-remote-1');
+
+      final configJson = requestParams(
+        server,
+        'power_stats_update_config',
+      )['config_json'] as String;
+      final config = jsonDecode(configJson) as Map<String, dynamic>;
+      expect(config['meter_id'], 'meter-remote-1');
+      expect(config['enabled'], isTrue);
+      expect(config['persist'], isTrue);
+      expect(server.requestCount(action: 'power_stats_start_polling'), 1);
+    });
+
+    test('refreshRemoteConfig 远程：表号/间隔/开关以节点为准', () async {
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
+        'meter_id': 'node-meter-9',
+        'interval_secs': 120,
+        'enabled': true,
+      });
+
+      await svc.refreshRemoteConfig();
+
+      expect(svc.meterId.value, 'node-meter-9');
+      expect(svc.intervalSecs.value, 120);
+      expect(svc.enabled.value, isTrue);
+      expect(server.lastRequest.action, 'power_stats_get_config');
+    });
+
+    test('setIntervalSecs 远程：只提交间隔补丁', () async {
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
+
+      await svc.setIntervalSecs(180);
+
+      final config = jsonDecode(
+        requestParams(server, 'power_stats_update_config')['config_json'] as String,
+      ) as Map<String, dynamic>;
+      expect(config, {'interval_secs': 180});
+      expect(config.containsKey('meter_id'), isFalse);
     });
 
     test('refreshStatus 远程：解析 data 各字段并写入响应式状态', () async {

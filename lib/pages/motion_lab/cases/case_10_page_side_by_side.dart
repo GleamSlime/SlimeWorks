@@ -37,7 +37,6 @@ const _chipHoverBg = Color(0xE6F4F4F4); // rgba(244, 244, 244, .9)
 const _pillBg = Color(0xFFF7F7F8);
 
 const _rowStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 14,
   fontWeight: FontWeight.w400,
@@ -45,7 +44,6 @@ const _rowStyle = TextStyle(
 );
 
 const _amountStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 48,
   fontWeight: FontWeight.w500,
@@ -54,7 +52,6 @@ const _amountStyle = TextStyle(
 );
 
 const _pillStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 14,
   fontWeight: FontWeight.w500,
@@ -64,7 +61,6 @@ const _pillStyle = TextStyle(
 
 /// `.amount-available`：14/18
 const _availStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 14,
   fontWeight: FontWeight.w400,

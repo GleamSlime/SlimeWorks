@@ -308,7 +308,6 @@ class _InsetLabel extends StatelessWidget {
                   'FEATURED',
                   maxLines: 1,
                   style: TextStyle(
-                    fontFamily: SvFont.family,
                     fontFamilyFallback: SvFont.fallback,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -381,7 +380,6 @@ class _Tag extends StatelessWidget {
                   'New',
                   maxLines: 1,
                   style: TextStyle(
-                    fontFamily: SvFont.family,
                     fontFamilyFallback: SvFont.fallback,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -453,7 +451,6 @@ class _Content extends StatelessWidget {
               key: Case08CutoutCard.titleKey,
               maxLines: 1,
               style: TextStyle(
-                fontFamily: SvFont.family,
                 fontFamilyFallback: SvFont.fallback,
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
@@ -470,8 +467,11 @@ class _Content extends StatelessWidget {
               'Discover breathtaking mountain landscapes and experience the serenity '
               'of nature at its finest.',
               key: Case08CutoutCard.bodyKey,
+              // 内容区是绝对落点（正文下面紧接着分隔线和页脚），正文只能是两行：
+              // 字形变宽时截断，不让它顶到下面那几块
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontFamily: SvFont.family,
                 fontFamilyFallback: SvFont.fallback,
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
@@ -511,7 +511,6 @@ class _Foot extends StatelessWidget {
             'Sarah Chen',
             key: Case08CutoutCard.nameKey,
             style: TextStyle(
-              fontFamily: SvFont.family,
               fontFamilyFallback: SvFont.fallback,
               fontSize: 14,
               fontWeight: FontWeight.w500,
@@ -524,7 +523,6 @@ class _Foot extends StatelessWidget {
             '5 min read',
             key: Case08CutoutCard.timeKey,
             style: TextStyle(
-              fontFamily: SvFont.family,
               fontFamilyFallback: SvFont.fallback,
               fontSize: 12,
               fontWeight: FontWeight.w400,
@@ -613,7 +611,6 @@ class _Action extends StatelessWidget {
                 child: Text(
                   'Read More',
                   style: TextStyle(
-                    fontFamily: SvFont.family,
                     fontFamilyFallback: SvFont.fallback,
                     fontSize: 14,
                     fontWeight: FontWeight.w500,

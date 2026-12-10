@@ -513,7 +513,6 @@ class _Case44VoiceWaveformState extends State<Case44VoiceWaveform>
                           key: ValueKey(caption),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
-                            fontFamily: LabFont.family,
                             fontFamilyFallback: LabFont.fallback,
                             fontSize: 11,
                             fontWeight: FontWeight.w400,

@@ -1,5 +1,5 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
@@ -142,7 +142,7 @@ void main() {
 
     testWidgets('底部导航选中色与图标色跟随纸张', (tester) async {
       await tester.pumpWidget(
-        ScreenUtilInit(
+        ScreenMetricsScope(
           designSize: const Size(390, 844),
           builder: (_, _) => MaterialApp(
             home: ReaderPaperTheme(

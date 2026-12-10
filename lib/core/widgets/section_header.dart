@@ -116,6 +116,49 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
+/// 带图标底板的小节标题（设置页与密集表单用）
+///
+/// 设置模块原先有 7 份签名相同、实现各异的 `_buildSectionTitle`，加上 manga / media
+/// 两份私有类；统一到这一处后，图标底板的尺寸、底色与标题字阶只有一份。
+class SectionBadgeTitle extends StatelessWidget {
+  const SectionBadgeTitle(
+    this.title, {
+    super.key,
+    this.icon,
+    this.padding,
+  });
+
+  final String title;
+
+  /// 为空时不画底板，只留标题
+  final StrokeIcon? icon;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final row = Row(
+      children: [
+        if (icon != null) ...[
+          Container(
+            width: m.kSpace24,
+            height: m.kSpace24,
+            decoration: BoxDecoration(
+              color: s.accentContainer,
+              borderRadius: m.radius6,
+            ),
+            child: DrawIcon(icon!, size: m.iconSize12, color: s.accent),
+          ),
+          SizedBox(width: m.kSpace8),
+        ],
+        Text(title, style: AppTextStyles.sectionTitle(context)),
+      ],
+    );
+    return padding == null ? row : Padding(padding: padding!, child: row);
+  }
+}
+
 /// 分组标签（全大写小字，用于侧栏分组、密集表单的段落名）
 class OverlineLabel extends StatelessWidget {
   const OverlineLabel(this.text, {super.key, this.spacing});

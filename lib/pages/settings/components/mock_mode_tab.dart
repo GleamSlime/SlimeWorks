@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 
@@ -31,7 +32,7 @@ class _MockModeTabState extends State<MockModeTab> {
     final scheme = Theme.of(context).colorScheme;
 
     return ListView(
-      padding: EdgeInsets.all(m.kSpace16),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
       children: [
         Text('Mock 演示模式', style: textTheme.titleMedium),
         SizedBox(height: m.kSpace8),

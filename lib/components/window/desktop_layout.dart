@@ -1,9 +1,13 @@
 import 'dart:io';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_scaffold.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
+import 'package:slime_works/components/window/screen_top_bar.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
@@ -12,10 +16,69 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/widgets/atmosphere_backdrop.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 
+/// 把状态分支壳提供给全局底部导航；页面内容本身不依赖它。
+class NavigationShellScope extends InheritedWidget {
+  const NavigationShellScope({
+    super.key,
+    required this.shell,
+    required super.child,
+  });
+
+  final StatefulNavigationShell shell;
+
+  static StatefulNavigationShell? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<NavigationShellScope>()
+      ?.shell;
+
+  @override
+  bool updateShouldNotify(NavigationShellScope oldWidget) =>
+      shell != oldWidget.shell;
+}
+
+/// 底部四个主 tab 的唯一跳转入口。
+///
+/// 设置/关于可能从侧栏以二级页身份进入；从底部 tab 再进入时显式使用 tab
+/// 来源，避免恢复旧路由的 extra 后底栏和返回键状态错误。其他主分区恢复
+/// 上次导航栈，保留模块内页面状态。
+void navigateMobileTab(
+  BuildContext context,
+  int index, {
+  GoRouter? router,
+}) {
+  final destination = kMobileNavDestinations[index].location;
+  if (destination == '/settings' || destination == '/about') {
+    (router ?? GoRouter.of(context)).go(
+      destination,
+      extra: kMobileTabNavigationExtra,
+    );
+    return;
+  }
+
+  final shell = NavigationShellScope.maybeOf(context);
+  final branchIndex = shell?.route.branches.indexWhere(
+    (branch) => branch.routes.any(
+      (route) => route is GoRoute && route.path == destination,
+    ),
+  );
+  if (shell != null && branchIndex != null && branchIndex >= 0) {
+    shell.goBranch(branchIndex);
+    return;
+  }
+  (router ?? GoRouter.of(context)).go(
+    destination,
+    extra: kMobileTabNavigationExtra,
+  );
+}
+
 class DesktopLayout extends StatefulWidget {
   final Widget child;
 
   const DesktopLayout({super.key, required this.child});
+
+  /// 测试里临时置 true：CI 的 `test` job 跑在 ubuntu，而桌面外壳只在 macOS /
+  /// Windows 上构建，窗口操作区契约在 Linux 上就永远没人验。壳内没有平台专属调用
+  /// （macOS 灯位、Windows 磨砂这些分支在别的平台上只是不画），强制走这条分支是安全的。
+  static bool? debugForceDesktopShellForTest;
 
   static List<SidebarGroup> getDefaultSidebarGroups({bool remoteMode = false}) {
     return buildSidebarGroupsFromRoutes(remoteMode: remoteMode);
@@ -39,7 +102,9 @@ class _DesktopLayoutState extends State<DesktopLayout> {
 
   @override
   Widget build(BuildContext context) {
-    if ((!Platform.isMacOS && !Platform.isWindows)) {
+    final shellSupported = Platform.isMacOS || Platform.isWindows;
+    if (!shellSupported &&
+        DesktopLayout.debugForceDesktopShellForTest != true) {
       return MobileLayout(child: widget.child);
     }
 
@@ -65,7 +130,8 @@ class _DesktopShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final isImmersive = getIt<DesktopScreenProvider>().desktopImmersiveMode.value;
+      final isImmersive =
+          getIt<DesktopScreenProvider>().desktopImmersiveMode.value;
       final contentAlpha = WindowGlass.contentAlpha;
       // 沉浸模式只把侧栏/顶栏折叠掉，**绝不更换 content 的父级链路**：
       // 页面由路由构建，换个父节点（Row → _ContentSurface）会让整页 State 重建——
@@ -85,7 +151,10 @@ class _DesktopShell extends StatelessWidget {
                     alpha: contentAlpha,
                     child: Column(
                       children: [
-                        Offstage(offstage: isImmersive, child: const DesktopTopBar()),
+                        Offstage(
+                          offstage: isImmersive,
+                          child: const DesktopTopBar(),
+                        ),
                         Expanded(child: child),
                       ],
                     ),
@@ -100,6 +169,15 @@ class _DesktopShell extends StatelessWidget {
                     child: const SidebarResizeStrip(),
                   ),
                 ),
+                // 沉浸模式把整条顶栏收走了，而 Windows 的三颗自绘灯只挂在顶栏末尾，
+                // 结果就是音乐 / 看图 / 阅读这些沉浸页在 Windows 上没法最小化、最大化、
+                // 关闭。macOS 用的是常驻的原生灯，不受影响。
+                if (isImmersive && WindowsWindowButtons.shouldShow)
+                  const Positioned(
+                    right: 0,
+                    top: 0,
+                    child: WindowsWindowButtons(),
+                  ),
               ],
             ),
           ),
@@ -119,7 +197,11 @@ class _DesktopShell extends StatelessWidget {
 /// 四团色团）。`alpha < 255`（内容区要透出桌面）时整层一起降不透明度，
 /// 不是只把基色调透——那样色团会盖过基色、层次倒挂。
 class _ContentSurface extends StatelessWidget {
-  const _ContentSurface({required this.child, this.alpha = 255, this.layered = true});
+  const _ContentSurface({
+    required this.child,
+    this.alpha = 255,
+    this.layered = true,
+  });
 
   final Widget child;
   final int alpha;
@@ -145,7 +227,8 @@ class MobileLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final sidebarExpandScale = getIt<DesktopScreenProvider>().sidebarExpandScale.value;
+      final sidebarExpandScale =
+          getIt<DesktopScreenProvider>().sidebarExpandScale.value;
 
       // 这个分支里侧栏是浮在内容之上的，不是贴在桌面之上，所以整窗都要不透明；
       // 否则窄窗口下根 Material 一透明，正文就直接压在桌面背景上了。
@@ -154,20 +237,101 @@ class MobileLayout extends StatelessWidget {
         layered: false,
         child: Stack(
           children: [
-            // 内容区（侧边栏展开时缩放）
-            AnimatedScale(
-              scale: sidebarExpandScale,
-              duration: sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
-                  ? AppMotion.base
-                  : Duration.zero,
-              curve: AppMotion.decelerate,
-              child: child,
+            // 路由 Navigator 与全局导航同属一个 Shell：切页时只让正文中的
+            // 路由页面参与转场，底部栏的位置、State 和原生视图都保持不变。
+            // extendBody 让正文铺到导航背后，同时 Scaffold 会把导航高度写入
+            // MediaQuery.padding.bottom；可滚动页面据此自动留出最后一项的空间。
+            Positioned.fill(
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                extendBody: true,
+                body: AnimatedScale(
+                  scale: sidebarExpandScale,
+                  duration: sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
+                      ? AppMotion.base
+                      : Duration.zero,
+                  curve: AppMotion.decelerate,
+                  child: child,
+                ),
+                bottomNavigationBar: const _MobileGlobalNavigation(),
+              ),
             ),
-            // 侧边栏悬浮层（由 CollapsibleSidebar 自行管理展开/收起）
-            CollapsibleSidebar(groups: DesktopLayout.getDefaultSidebarGroups()),
+            // 侧边栏浮在正文与全局导航之上。
+            // 路由页自己的 Scaffold 只为页面区提供 Material；浮在 Navigator
+            // 之外的侧栏必须自带 Material，否则 InkWell 首帧会直接抛异常。
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: CollapsibleSidebar(
+                  groups: DesktopLayout.getDefaultSidebarGroups(),
+                ),
+              ),
+            ),
           ],
         ),
       );
     });
+  }
+}
+
+/// Shell 级全局底部导航。
+///
+/// 监听同一份 GoRouter 状态来更新选中项，但不随某个路由页面创建/销毁。
+/// 全屏阅读页按既有规则隐藏；页面自己的底部控制条仍由各页 Scaffold 承载。
+class _MobileGlobalNavigation extends StatefulWidget {
+  const _MobileGlobalNavigation();
+
+  @override
+  State<_MobileGlobalNavigation> createState() =>
+      _MobileGlobalNavigationState();
+}
+
+class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
+  GoRouter? _router;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final router = GoRouter.maybeOf(context);
+    if (identical(router, _router)) return;
+    _router?.routerDelegate.removeListener(_handleRouteChanged);
+    _router = router;
+    _router?.routerDelegate.addListener(_handleRouteChanged);
+  }
+
+  @override
+  void dispose() {
+    _router?.routerDelegate.removeListener(_handleRouteChanged);
+    super.dispose();
+  }
+
+  void _handleRouteChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final configuration = _router?.routerDelegate.currentConfiguration;
+    final location = configuration != null && configuration.isNotEmpty
+        ? configuration.uri.path
+        : '';
+    if (_router == null ||
+        !mobileBottomNavVisibleForLocation(
+          location,
+          extra: configuration?.extra,
+        )) {
+      return const SizedBox.shrink();
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: NativeGlass.enabled,
+      builder: (context, _, _) => MobileBottomNav(
+        location: location,
+        onTap: (index) => navigateMobileTab(
+          context,
+          index,
+          router: _router,
+        ),
+      ),
+    );
   }
 }

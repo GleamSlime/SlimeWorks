@@ -726,6 +726,10 @@ jobs:
           key: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
 
+      - name: 安装 unzip
+        # runner 镜像未预置 unzip，Flutter 缓存未命中时 subosito action 解压会以 127 失败
+        run: choco install unzip --no-progress -y
+
       - name: 安装 Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -1672,18 +1676,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # gh api 的 --jq 不支持 jq 的 --arg；变量由 shell 安全传入环境，
+          # 用 python 过滤，避免参数错误被下面的 grep 吞掉后空等一小时。
+          export IOS_STARTED_AT="" IOS_CONCLUSION=""
           for attempt in $(seq 1 180); do
-            IOS_JOB_JSON=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name == "build-ios") | {started_at, conclusion}' 2>/dev/null) || IOS_JOB_JSON=""
-            IOS_STARTED_AT=$(printf '%s' "$IOS_JOB_JSON" | python3 -c \
-              'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("started_at","") if s else "")' 2>/dev/null) || IOS_STARTED_AT=""
-            IOS_CONCLUSION=$(printf '%s' "$IOS_JOB_JSON" | python3 -c \
-              'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("conclusion") or "" if s else "")' 2>/dev/null) || IOS_CONCLUSION=""
-            if [ -n "$IOS_STARTED_AT" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
-              --jq --arg started "$IOS_STARTED_AT" '.artifacts[] | select(.name == "ios-ipa" and .expired == false and .updated_at >= $started) | .id' \
-              | grep -q .; then
-              echo "✅ 本次构建的常规 IPA 产物已上传"
-              exit 0
+            JOBS_JSON=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100") || {
+              echo "::warning::查询 build-ios 状态失败（第 $attempt 次），20 秒后重试"
+              sleep 20
+              continue
+            }
+            IOS_STATUS=$(printf '%s' "$JOBS_JSON" | python3 -c 'import json,sys; jobs=json.load(sys.stdin).get("jobs",[]); job=next((j for j in jobs if j.get("name")=="build-ios"),{}); print(json.dumps({"started_at":job.get("started_at") or "","conclusion":job.get("conclusion") or ""}))') || IOS_STATUS=""
+            IOS_STARTED_AT=$(printf '%s' "$IOS_STATUS" | python3 -c \
+              'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("started_at","") if s else "")') || IOS_STARTED_AT=""
+            IOS_CONCLUSION=$(printf '%s' "$IOS_STATUS" | python3 -c \
+              'import json,sys; s=sys.stdin.read().strip(); print(json.loads(s).get("conclusion") or "" if s else "")') || IOS_CONCLUSION=""
+            if [ -n "$IOS_STARTED_AT" ]; then
+              ARTIFACTS_JSON=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts") || {
+                echo "::warning::查询 artifacts 失败（第 $attempt 次），20 秒后重试"
+                sleep 20
+                continue
+              }
+              if printf '%s' "$ARTIFACTS_JSON" | IOS_STARTED_AT="$IOS_STARTED_AT" python3 -c 'import json,os,sys; started=os.environ["IOS_STARTED_AT"]; artifacts=json.load(sys.stdin).get("artifacts",[]); found=any(a.get("name")=="ios-ipa" and a.get("expired") is False and (a.get("updated_at") or "")>=started for a in artifacts); sys.exit(0 if found else 1)'; then
+                echo "✅ 本次构建的常规 IPA 产物已上传"
+                exit 0
+              fi
             fi
             case "$IOS_CONCLUSION" in
               failure|cancelled|timed_out)

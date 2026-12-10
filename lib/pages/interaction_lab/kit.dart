@@ -85,10 +85,8 @@ abstract final class IlDarkColor {
 }
 
 abstract final class IlFont {
-  static const family = 'Inter';
-
-  /// Inter 里没有中文字形：真机靠系统兜底，离屏出图直接是豆腐块。
-  /// 显式挂一档中文，两边看到的是同一套字。
+  /// 主字族留空 = 交给引擎取平台默认，与应用正文同一套系统字；
+  /// 中文显式挂一档，离屏出图环境没有系统中文字体，不挂会变豆腐块。
   static const fallback = <String>['PingFang SC'];
 
   static const tabular = <FontFeature>[FontFeature.tabularFigures()];
@@ -148,7 +146,6 @@ abstract final class IlShadow {
 /// 参考稿的文字档位（正文 18px / 行高 1.5 / 字距 -.005em 是页面级，组件里各档另给）
 abstract final class IlText {
   static const body = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -158,7 +155,6 @@ abstract final class IlText {
   );
 
   static const title = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w500,
@@ -168,7 +164,6 @@ abstract final class IlText {
   );
 
   static const subtitle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -177,7 +172,6 @@ abstract final class IlText {
   );
 
   static const muted = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -186,7 +180,6 @@ abstract final class IlText {
   );
 
   static const number = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w500,

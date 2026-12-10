@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/routes/role_manager.dart';
+import 'package:slime_works/components/window/collapsible_sidebar.dart';
 
 void main() {
   group('路由注册表契约', () {
@@ -15,7 +16,10 @@ void main() {
           final fullPath = route.path.startsWith('/')
               ? route.path
               : '$parentPath/${route.path}';
-          final samplePath = fullPath.replaceAll(RegExp(r':[^/]+'), 'contract-value');
+          final samplePath = fullPath.replaceAll(
+            RegExp(r':[^/]+'),
+            'contract-value',
+          );
           // 非 typed 的手工路由没有 AppRouteData，不参与权限和面包屑反查。
           if (samplePath == '/style-showcase') continue;
           if (AppRoutes.routeAt(samplePath) == null) {
@@ -26,7 +30,11 @@ void main() {
       }
 
       visit($appRoutes, '');
-      expect(missing, isEmpty, reason: '以下路由未登记到 knownRoutes: ${missing.join(', ')}');
+      expect(
+        missing,
+        isEmpty,
+        reason: '以下路由未登记到 knownRoutes: ${missing.join(', ')}',
+      );
     });
 
     test('侧栏父级必须能反查到已登记路由', () {
@@ -42,8 +50,33 @@ void main() {
   });
 
   group('路由访问策略', () {
-    test('远程模式直接访问本机专属深链时统一回概览', () {
-      for (final path in ['/music', '/game/home', '/lan-transfer', '/ncm-decrypt']) {
+    test('远程模式允许漫画、音乐、游戏进入本机页面', () {
+      for (final path in [
+        '/manga',
+        '/manga/comic/123',
+        '/music',
+        '/game/library',
+        '/game/detail/123',
+      ]) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: true,
+            canAccess: (_) => true,
+          ),
+          isNull,
+          reason: path,
+        );
+      }
+    });
+
+    test('远程模式其他本机专属工具深链仍统一回概览', () {
+      for (final path in [
+        '/lan-transfer',
+        '/ncm-decrypt',
+        '/capture',
+        '/tools',
+      ]) {
         expect(
           RouteAccessPolicy.redirectPath(
             path,
@@ -56,13 +89,40 @@ void main() {
       }
     });
 
+    test('远程模式侧栏保留本机内容模块并继续隐藏本机工具', () {
+      RoleManager.setUserRole(UserRole.creator);
+      final groups = buildSidebarGroupsFromRoutes(remoteMode: true);
+      final locations = <String>{};
+      for (final group in groups) {
+        for (final item in group.items) {
+          locations.add(item.route.location);
+          for (final child in item.children ?? const <SidebarMenuItem>[]) {
+            locations.add(child.route.location);
+          }
+        }
+      }
+
+      expect(locations, contains('/manga'));
+      expect(locations, contains('/music'));
+      expect(locations, contains('/game/library'));
+      expect(locations, isNot(contains('/lan-transfer')));
+    });
+
     test('本机模式与有权限的普通页面不被拦截', () {
       expect(
-        RouteAccessPolicy.redirectPath('/music', remoteMode: false, canAccess: (_) => true),
+        RouteAccessPolicy.redirectPath(
+          '/music',
+          remoteMode: false,
+          canAccess: (_) => true,
+        ),
         isNull,
       );
       expect(
-        RouteAccessPolicy.redirectPath('/settings', remoteMode: true, canAccess: (_) => true),
+        RouteAccessPolicy.redirectPath(
+          '/settings',
+          remoteMode: true,
+          canAccess: (_) => true,
+        ),
         isNull,
       );
     });

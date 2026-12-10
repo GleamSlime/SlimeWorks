@@ -1,6 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -78,10 +78,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     late double ratio;
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1440, 900),
         builder: (context, _) {
-          ratio = ScreenUtil().setWidth(100) / 100;
+          ratio = scaleW(100) / 100;
           return const SizedBox.shrink();
         },
       ),
@@ -120,10 +120,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     late double ratio;
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1440, 900),
         builder: (context, _) {
-          ratio = ScreenUtil().setWidth(100) / 100;
+          ratio = scaleW(100) / 100;
           return const SizedBox.shrink();
         },
       ),
@@ -273,10 +273,8 @@ Future<(SidebarController, double)> _mountRealSidebar(WidgetTester tester) async
   addTearDown(tester.view.reset);
 
   await tester.pumpWidget(
-    const ScreenUtilInit(
+    const ScreenMetricsScope(
       designSize: Size(1920, 1080),
-      minTextAdapt: true,
-      splitScreenMode: true,
       child: SizedBox.shrink(),
     ),
   );
@@ -288,10 +286,8 @@ Future<(SidebarController, double)> _mountRealSidebar(WidgetTester tester) async
   Get.put<SidebarController>(controller, permanent: true);
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: const Size(1920, 1080),
-      minTextAdapt: true,
-      splitScreenMode: true,
       builder: (context, _) => MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,

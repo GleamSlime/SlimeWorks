@@ -102,7 +102,6 @@ class _Case10RosterState extends State<Case10Roster> with SingleTickerProviderSt
   static final _ctaOffBg = ilWash(0.07); // `rgba(23,24,26,.07)`
 
   static const _nameStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -111,7 +110,6 @@ class _Case10RosterState extends State<Case10Roster> with SingleTickerProviderSt
   );
 
   static final _handleStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 11.5,
     fontWeight: FontWeight.w400,
@@ -121,7 +119,6 @@ class _Case10RosterState extends State<Case10Roster> with SingleTickerProviderSt
   );
 
   static const _ctaStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13.5,
     fontWeight: FontWeight.w400,
@@ -130,7 +127,6 @@ class _Case10RosterState extends State<Case10Roster> with SingleTickerProviderSt
   );
 
   static const _avStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: _av * 0.36,
     fontWeight: FontWeight.w500,

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -16,6 +17,7 @@ import 'package:slime_works/view_models/power_stats_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -94,7 +96,9 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       // 首帧回调可能在页面销毁后才执行：先确认仍然 mounted，
       // 否则会去碰已 dispose 的 Controller / 启动无人取消的定时器。
       if (!mounted) return;
-      _viewModel.refreshAll();
+      _viewModel.refreshAll().then((_) {
+        if (mounted) _meterIdController.text = _viewModel.meterId.value;
+      });
       _entranceController.forward();
       _meterIdController.text = _viewModel.meterId.value;
     });
@@ -138,7 +142,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             return const Center(child: CircularProgressIndicator());
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -290,11 +294,9 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
     return Obx(() {
       final enabled = _viewModel.isEnabled.value;
       final unit = _viewModel.selectedUnit.value;
-      final desc = _viewModel.isLocal
-          ? (enabled
-                ? '本地定时统计 - 每${_viewModel.intervalSecs.value}秒抓取一次'
-                : '本地模式 - 数据持久化到数据库')
-          : '远程节点模式 - 数据由节点服务持久化';
+      final desc = enabled
+          ? '定时统计 - 每${_viewModel.intervalSecs.value}秒抓取一次'
+          : '采集未开启 - 可手动抓取或开启定时统计';
 
       final items = <_SummaryCardData>[
         _SummaryCardData(
@@ -433,7 +435,6 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
 
     return PsLiveMeterCard(
       meterName: _viewModel.meterName.value,
-      isLocal: _viewModel.isLocal,
       buckets: chartBuckets,
       metric: metric,
       onMetricChanged: (v) => _viewModel.setMetric(v),
@@ -658,6 +659,8 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
               final itemW = (box.maxWidth - spacing * (columns - 1)) / columns;
               return GridView.builder(
                 shrinkWrap: true,
+                // 与页面外层 SingleChildScrollView 共用底部预留，避免重复留白。
+                padding: EdgeInsets.zero,
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: columns,
@@ -700,7 +703,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             children: [
               Row(
                 children: [
-                  DrawIcon(data.icon, size: m.iconSize12, color: p.violet),
+                  DrawIcon(data.icon, size: m.iconSize12, color: p.accentDeep),
                   SizedBox(width: m.kSpace6),
                   Text(
                     data.title,
@@ -774,7 +777,6 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
 
   // ── 配置卡片 ────────────────────────────────────────────────────────────
   Widget _buildConfigCard(BuildContext context, ThemeMetrics m) {
-    if (!_viewModel.isLocal) return const SizedBox.shrink();
     final s = AppSemantic.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {
@@ -811,10 +813,9 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
                   ),
                 ),
                 const Spacer(),
-                Switch(
+                AppSwitch(
                   value: enabled,
                   onChanged: (v) => _viewModel.toggleEnabled(v),
-                  activeThumbColor: s.warning.color,
                 ),
               ],
             ),
@@ -970,7 +971,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
           children: [
             Row(
               children: [
-                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.violet),
+                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.accentDeep),
                 SizedBox(width: m.kSpace8),
                 Text(
                   '抓取日志',

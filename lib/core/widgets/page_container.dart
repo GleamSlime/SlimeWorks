@@ -22,7 +22,8 @@ enum ContentWidth {
   /// 网格/库视图：铺满，仅留安全上限
   wide;
 
-  /// 逻辑像素上限（未经缩放，交由 [ContentContainer] 走 scaleW）
+  /// 逻辑像素上限：宽度上限不随窗口 / 屏幕系数放大，否则 iPad 上
+  /// regular(920) 会被换算成两千多，限宽形同虚设（PRD §3.4）
   double get rawMaxWidth => switch (this) {
     ContentWidth.narrow => 460,
     ContentWidth.medium => 680,
@@ -68,7 +69,7 @@ class ContentContainer extends StatelessWidget {
           ),
       child: Center(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: scaleW(width.rawMaxWidth)),
+          constraints: BoxConstraints(maxWidth: width.rawMaxWidth),
           child: child,
         ),
       ),

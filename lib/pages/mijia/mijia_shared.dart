@@ -3,6 +3,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
@@ -12,6 +13,22 @@ import 'package:slime_works/view_models/mijia_viewmodel.dart';
 String mjValueOrDash(double v, {String suffix = '', int maxFix = 2}) {
   if (v < 0) return '—';
   return '${mjFormatNum(v, maxFix: maxFix)}$suffix';
+}
+
+/// 状态条上的最近采样时间：跨天时补日期，避免把旧数据误读成今天。
+String mjSampleTime(DateTime time, {DateTime? now}) {
+  final local = time.toLocal();
+  if (local.millisecondsSinceEpoch <= 0) return '暂无';
+  final current = now ?? DateTime.now();
+  final hm = '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+  final today = DateTime(current.year, current.month, current.day);
+  final yesterday = DateTime(current.year, current.month, current.day - 1);
+  final day = DateTime(local.year, local.month, local.day);
+  if (day == today) return hm;
+  if (day == yesterday) return '昨日 $hm';
+  return '${local.month.toString().padLeft(2, '0')}-'
+      '${local.day.toString().padLeft(2, '0')} $hm';
 }
 
 /// 列表页/详情页共用的设备卡行：名称、型号、采样摘要与开关。
@@ -39,7 +56,8 @@ class MijiaDeviceTile extends StatelessWidget {
     final latest = card.latest;
 
     return PsGlassCard(
-      onTap: onTap,
+      // 摄像机、音箱等没有已支持的采集属性，进入功率详情只会看到空指标。
+      onTap: card.supported ? onTap : null,
       padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace12),
       child: Row(
         children: [
@@ -76,7 +94,7 @@ class MijiaDeviceTile extends StatelessWidget {
                   card.supported && latest != null
                       ? '${mjValueOrDash(latest.powerW, suffix: ' W')} · '
                             '今日 ${mjValueOrDash(latest.todayKwh, suffix: ' kWh', maxFix: 3)} · '
-                            '${latest.time.hour.toString().padLeft(2, '0')}:${latest.time.minute.toString().padLeft(2, '0')} 采样'
+                            '${mjSampleTime(latest.time)}'
                       : card.model,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -93,7 +111,7 @@ class MijiaDeviceTile extends StatelessWidget {
               '未适配',
               style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(90)),
             ),
-          if (showChevron) ...[
+          if (showChevron && card.supported) ...[
             SizedBox(width: m.kSpace6),
             Icon(Icons.chevron_right, size: m.iconSize16, color: p.ink.withAlpha(90)),
           ],
@@ -134,7 +152,7 @@ class _TileSwitchState extends State<_TileSwitch> {
                 ),
               ),
             )
-          : Switch(
+          : AppSwitch(
               value: on,
               onChanged: (v) async {
                 setState(() => _busy = true);

@@ -18,8 +18,11 @@ class NovelCard extends StatelessWidget {
   final String? coverPath;
   final String format;
   final double progress;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onTap;
+  final VoidCallback? onDelete;
+
+  /// 拖拽浮影与原位占位为 false：它们只是图像，不接收点击，也不显示删除钮。
+  final bool interactionsEnabled;
 
   /// 长按回调：移动端没有右键菜单，长按是唯一的「更多操作」入口
   ///（删除/移动到文件夹都挂在它上面）。
@@ -32,8 +35,9 @@ class NovelCard extends StatelessWidget {
     this.coverPath,
     required this.format,
     required this.progress,
-    required this.onTap,
-    required this.onDelete,
+    this.onTap,
+    this.onDelete,
+    this.interactionsEnabled = true,
     this.onLongPress,
   });
 
@@ -46,8 +50,8 @@ class NovelCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius12),
       child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
+        onTap: interactionsEnabled ? onTap : null,
+        onLongPress: interactionsEnabled ? onLongPress : null,
         child: Column(
           mainAxisSize: MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,26 +205,27 @@ class NovelCard extends StatelessWidget {
               ),
             ),
 
-            // 底部操作栏
-            SizedBox(
-              height: AppTheme.metrics.kSpace40,
-              child: Container(
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: s.hairline)),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    IconButton(
-                      icon: DrawIcon(StrokeIcons.deleteOutline, size: AppTheme.metrics.iconSize20),
-                      color: s.danger.color,
-                      tooltip: '删除',
-                      onPressed: () => _showDeleteDialog(),
-                    ),
-                  ],
+            // 底部操作栏只属于真实卡片；拖拽图像里的删除钮不可点也无意义。
+            if (interactionsEnabled && onDelete != null)
+              SizedBox(
+                height: AppTheme.metrics.kSpace40,
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: s.hairline)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        icon: DrawIcon(StrokeIcons.deleteOutline, size: AppTheme.metrics.iconSize20),
+                        color: s.danger.color,
+                        tooltip: '删除',
+                        onPressed: () => _showDeleteDialog(),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -257,10 +262,12 @@ class NovelCard extends StatelessWidget {
         actions: [
           TextButton(onPressed: () => Get.back(), child: const Text('取消')),
           ElevatedButton(
-            onPressed: () {
-              Get.back();
-              onDelete();
-            },
+            onPressed: onDelete == null
+                ? null
+                : () {
+                    Get.back();
+                    onDelete!();
+                  },
             style: ElevatedButton.styleFrom(
               backgroundColor: s.danger.color,
               foregroundColor: s.accentOn,

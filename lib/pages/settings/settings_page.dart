@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -78,60 +76,9 @@ class _SettingsPageState extends State<SettingsPage>
           tabs: _tabs.map((tab) => tab.label).toList(),
         ),
       ),
-      child: Obx(() {
-        final activeNode = getIt<NodeSettingsService>().activeNode;
-        final view = TabBarView(
-          controller: _controller,
-          children: _tabs.map((tab) => tab.content).toList(),
-        );
-        if (activeNode == null) {
-          return view;
-        }
-        // 全局远程节点模式：设置页明确告知当前作用对象，避免误以为改的是本机
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _RemoteSettingsNotice(nodeName: activeNode.name),
-            Expanded(child: view),
-          ],
-        );
-      }),
-    );
-  }
-}
-
-/// 远程节点模式下设置页顶部的节点提示条。
-class _RemoteSettingsNotice extends StatelessWidget {
-  const _RemoteSettingsNotice({required this.nodeName});
-
-  final String nodeName;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Container(
-      margin: EdgeInsets.fromLTRB(m.kSpace20, m.kSpace8, m.kSpace20, 0),
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
-      decoration: BoxDecoration(
-        color: s.accentContainer,
-        borderRadius: m.radius8,
-      ),
-      child: Row(
-        children: [
-          DrawIcon(StrokeIcons.dns, size: m.iconSize16, color: s.accent),
-          SizedBox(width: m.kSpace8),
-          Expanded(
-            child: Text(
-              '当前节点：$nodeName，设置与数据均作用于该节点',
-              style: AppTextStyles.role(
-                context,
-                fontSize: m.fontSize12,
-                color: s.accentText,
-              ),
-            ),
-          ),
-        ],
+      child: TabBarView(
+        controller: _controller,
+        children: _tabs.map((tab) => tab.content).toList(),
       ),
     );
   }
@@ -176,14 +123,15 @@ class _OtherSettingsWrapper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMobile = Platform.isAndroid || Platform.isIOS;
-    // 远程模式下，Manga/游戏/播放器/Mock 这些入口已被隐藏，对应设置也就不该露出来
+    // Manga/游戏是远程节点模式下仍保留的本机内容模块，其设置也继续显示；
+    // Sentry/Mock 等远程不支持的入口仍按原规则隐藏。
     return Obx(() {
       final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
       final tabLabels = <String>[
         '资源库',
         '诊断日志',
-        if (!remoteMode) 'Manga',
-        if (!remoteMode) '游戏设置',
+        'Manga',
+        '游戏设置',
         if (!isMobile) '播放器设置',
         if (!isMobile && !remoteMode) 'Sentry',
         if (kDebugMode && !remoteMode) 'Mock 演示',
@@ -191,8 +139,8 @@ class _OtherSettingsWrapper extends StatelessWidget {
       final children = <Widget>[
         const _ResourcesSettingsTab(),
         const DebugLogSettingsTab(),
-        if (!remoteMode) const MangaSettingsTab(),
-        if (!remoteMode) const GameSettingsTab(),
+        const MangaSettingsTab(),
+        const GameSettingsTab(),
         if (!isMobile) const MusicPlayerSettingsTab(),
         if (!isMobile && !remoteMode) const SentrySettingsTab(),
         if (kDebugMode && !remoteMode) const MockModeTab(),
@@ -311,6 +259,11 @@ class _SettingsTabBar extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
+        // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
+        // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
+        padding: EdgeInsets.symmetric(
+          horizontal: AppTheme.metrics.kSpace12,
+        ),
         child: Row(
           children: List.generate(tabs.length, (index) {
             return _SettingsTabItem(

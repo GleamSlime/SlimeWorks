@@ -36,26 +36,18 @@ class NovelReaderRoute extends AppRouteData with $NovelReaderRoute {
     }
     return CustomTransitionPage<void>(
       key: state.pageKey,
-      transitionDuration: AppMotion.slow,
-      reverseTransitionDuration: AppMotion.base,
+      transitionDuration: AppRoutes.kSlowTransitionDuration,
+      reverseTransitionDuration: AppRoutes.kSlowReverseTransitionDuration,
       child: BindingWidget(
         child: EscapeBackBoundary(child: NovelReaderPage(novel: $extra)),
       ),
-      transitionsBuilder: (context, animation, _, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: AppMotion.decelerate,
-          reverseCurve: AppMotion.accelerate,
-        );
-        return ColoredBox(
-          color: AppSemantic.of(context).canvas,
-          child: FadeTransition(
-            opacity: curved,
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
-              child: child,
-            ),
-          ),
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        return AppPageTransitions.buildTransitions(
+          context,
+          animation,
+          secondaryAnimation,
+          child,
+          backgroundColor: AppSemantic.of(context).canvas,
         );
       },
     );

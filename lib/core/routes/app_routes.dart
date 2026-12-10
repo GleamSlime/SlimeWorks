@@ -14,6 +14,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_layout.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/pages/capture_screen_page.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
@@ -76,6 +77,7 @@ import 'package:slime_works/pages/ledger/ledger_data_screen.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
 part 'app_routes.g.dart';
@@ -282,6 +284,31 @@ class AppRoutes {
     return best;
   }
 
+  /// 将真实 URL 归一化为当前侧栏里实际存在的选中项。
+  ///
+  /// `showInSidebar` 只表示路由声明带图标，搜索页、详情页也可能带图标但并未
+  /// 放进侧栏；因此这里以生成后的侧栏分组为准，再沿 sidebarParent 向上找。
+  static String? sidebarSelectionForLocation(
+    String location, {
+    bool remoteMode = false,
+  }) {
+    final selectable = buildSidebarGroupsFromRoutes(remoteMode: remoteMode)
+        .expand((group) => group.items)
+        .expand((item) => [item.route, ...?item.children?.map((child) => child.route)])
+        .map((route) => route.location)
+        .toSet();
+
+    var current = routeAt(location);
+    final visited = <String>{};
+    while (current != null && visited.add(current.location)) {
+      if (selectable.contains(current.location)) return current.location;
+      final parent = current.sidebarParent;
+      if (parent == null) break;
+      current = routeAt(parent);
+    }
+    return null;
+  }
+
   /// 由路由元数据拼面包屑：`父链 / 当前项`。
   ///
   /// 只有一级时返回 null——顶栏退回单级标题。"概览"上面再挂一个"概览"
@@ -326,6 +353,93 @@ class AppRoutes {
     return routeAt(parent);
   }
 
+  /// 把普通 Shell 转成按页面模块懒加载的状态分支。
+  ///
+  /// 已访问分支的 Navigator 保留在 IndexedStack 中，侧栏/tab 切换不会销毁
+  /// 输入框、滚动位置等临时 State；未访问分支不会提前实例化业务页面。
+  static List<RouteBase> preserveNavigationState(List<RouteBase> routes) {
+    return routes.map((route) {
+      if (route is! ShellRoute) return route;
+      assert(
+        route.observers == null || route.observers!.isEmpty,
+        '状态分支的每个 Navigator 需要独立 observer；启用前请提供按分支创建的工厂。',
+      );
+      final children = route.routes.whereType<GoRoute>().toList();
+      final templates = <AppRouteData, String>{};
+      for (final child in children) {
+        final metadata = routeAt(child.path);
+        if (metadata != null) templates[metadata] = child.path;
+      }
+
+      bool covers(String base, String path) =>
+          path == base || path.startsWith('$base/');
+
+      String branchKey(GoRoute child) {
+        // 无参数页面各自保留一个导航栈，同级页面之间切换也不丢 State。
+        if (!child.path.contains(':')) return child.path;
+
+        // 参数化详情不能作为分支默认页；沿 sidebarParent 归入最近的无参数
+        // 父页面，让 push/pop 继续发生在来源模块的 Navigator 中。
+        final visited = <String>{};
+        var parentLocation = routeAt(child.path)?.sidebarParent;
+        while (parentLocation != null && visited.add(parentLocation)) {
+          final parent = routeAt(parentLocation);
+          if (parent == null) break;
+          final parentPath = templates[parent] ?? parentLocation;
+          if (!parentPath.contains(':')) return parentPath;
+          parentLocation = parent.sidebarParent;
+        }
+
+        // 测试或未登记元数据的路由：退回最长的无参数 URL 前缀。
+        final candidates = children.where(
+          (candidate) =>
+              !candidate.path.contains(':') &&
+              covers(candidate.path, child.path),
+        );
+        if (candidates.isNotEmpty) {
+          return candidates
+              .map((candidate) => candidate.path)
+              .reduce((a, b) => a.length >= b.length ? a : b);
+        }
+        return children
+            .firstWhere((candidate) => !candidate.path.contains(':'))
+            .path;
+      }
+
+      final groups = <String, List<GoRoute>>{};
+      for (final child in children) {
+        groups.putIfAbsent(branchKey(child), () => []).add(child);
+      }
+
+      return StatefulShellRoute.indexedStack(
+        redirect: route.redirect,
+        notifyRootObserver: route.notifyRootObserver,
+        parentNavigatorKey: route.parentNavigatorKey,
+        restorationScopeId: route.restorationScopeId,
+        builder: route.builder == null
+            ? null
+            : (context, state, shell) => NavigationShellScope(
+                shell: shell,
+                child: route.builder!(context, state, shell),
+              ),
+        pageBuilder: route.pageBuilder == null
+            ? null
+            : (context, state, shell) =>
+                  route.pageBuilder!(context, state, shell),
+        branches: [
+          for (final group in groups.values)
+            StatefulShellBranch(
+              // 保留原 Shell 的全局导航 key，供既有弹窗/导航调用复用。
+              navigatorKey: group.first.path == '/dashboard'
+                  ? shellNavigatorKey
+                  : null,
+              routes: group,
+            ),
+        ],
+      );
+    }).toList();
+  }
+
   static GoRouter createRouter() {
     if (router != null) return router!;
 
@@ -334,7 +448,7 @@ class AppRoutes {
     router = GoRouter(
       initialLocation: '/dashboard',
       routes: [
-        ...$appRoutes,
+        ...preserveNavigationState($appRoutes),
         GoRoute(
           path: '/style-showcase',
           // 非 typed 路由进不了上面的 ShellRoute，手动包同一层外壳
@@ -343,6 +457,8 @@ class AppRoutes {
         ),
       ],
       navigatorKey: navigatorKey,
+      // 原生 tab bar 需要在弹窗 / 全屏路由出现时隐藏；无插件时是空观察器。
+      observers: [NativeGlass.createRouteObserver()],
       debugLogDiagnostics: true,
       redirect: (context, state) {
         final path = state.uri.path;
@@ -360,7 +476,10 @@ class AppRoutes {
         }
 
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          controller.selectedRoute.value = path;
+          controller.syncLocation(
+            path,
+            remoteMode: nodeSettings?.isRemoteMode ?? false,
+          );
           // 历史上没有侧栏的页面进来就落在隐藏态，离开时恢复（见 SidebarController）
           controller.applyVisibilityForPath(
             path,
@@ -374,19 +493,28 @@ class AppRoutes {
     return router!;
   }
 
-  // 退场一律取进场的下一档（原来 220/180、320/260 里的 180 和 260 不在节奏上）
+  // 退场取进场的相邻低档：base → fast，slow → base。
   static const Duration kTransitionDuration = AppMotion.base;
   static const Duration kReverseTransitionDuration = AppMotion.fast;
   static const Duration kSlowTransitionDuration = AppMotion.slow;
   static const Duration kSlowReverseTransitionDuration = AppMotion.base;
 
-  static Page<dynamic> buildPage(BuildContext context, GoRouterState state, Widget child) {
+  static Page<dynamic> buildPage(
+    BuildContext context,
+    GoRouterState state,
+    Widget child,
+  ) {
+    final content = BindingWidget(child: EscapeBackBoundary(child: child));
+    if (state.extra == kMobileTabNavigationExtra) {
+      // 底部 tab 是同级内容切换，不做左右覆盖/视差；侧栏与普通详情页不受影响。
+      return NoTransitionPage(key: state.pageKey, child: content);
+    }
     if (Platform.isIOS) {
       return CupertinoPage(
         key: state.pageKey,
         child: ColoredBox(
           color: AppSemantic.of(context).canvas,
-          child: BindingWidget(child: EscapeBackBoundary(child: child)),
+          child: content,
         ),
       );
     }
@@ -394,12 +522,16 @@ class AppRoutes {
       key: state.pageKey,
       transitionDuration: kTransitionDuration,
       reverseTransitionDuration: kReverseTransitionDuration,
-      child: BindingWidget(child: EscapeBackBoundary(child: child)),
+      child: content,
       transitionsBuilder: defaultTransitionsBuilder,
     );
   }
 
-  static Page<dynamic> buildFadePage(BuildContext context, GoRouterState state, Widget child) {
+  static Page<dynamic> buildFadePage(
+    BuildContext context,
+    GoRouterState state,
+    Widget child,
+  ) {
     if (Platform.isIOS) {
       return CupertinoPage(
         key: state.pageKey,
@@ -415,16 +547,12 @@ class AppRoutes {
       reverseTransitionDuration: kSlowReverseTransitionDuration,
       child: BindingWidget(child: EscapeBackBoundary(child: child)),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        return ColoredBox(
-          color: AppSemantic.of(context).canvas,
-          child: FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: AppMotion.decelerate,
-              reverseCurve: AppMotion.accelerate,
-            ),
-            child: child,
-          ),
+        return AppPageTransitions.buildTransitions(
+          context,
+          animation,
+          secondaryAnimation,
+          child,
+          backgroundColor: AppSemantic.of(context).canvas,
         );
       },
     );
@@ -437,18 +565,11 @@ class AppRoutes {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
-    if (MediaQuery.maybeReduceMotionOf(context) ?? false) {
-      return FadeTransition(opacity: curved, child: child);
-    }
-    final scale = Tween(begin: 0.985, end: 1.0).animate(curved);
-    return ColoredBox(
-      // color: Theme.of(context).scaffoldBackgroundColor,
-      color: Colors.transparent,
-      child: FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(scale: scale, child: child),
-      ),
+    return AppPageTransitions.buildTransitions(
+      context,
+      animation,
+      secondaryAnimation,
+      child,
     );
   }
 

@@ -1,4 +1,4 @@
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
@@ -15,14 +15,14 @@ Future<void> pumpSection(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: const Size(390, 844),
       builder: (context, _) {
         AppTheme.resetMetrics();
         return MaterialApp(
           theme: brightness == Brightness.dark
-              ? AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, 1)
-              : AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1),
+              ? AppTheme.buildCustomDark(1)
+              : AppTheme.buildCustomLight(1),
           home: Scaffold(
             body: SingleChildScrollView(
               child: OtaPatchSection(service: service),

@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_rule_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
@@ -57,9 +58,12 @@ class _LedgerSettingsScreenState
             ? null
             : const LedgerTabs(current: '/ledger/settings'),
         toolbarHeight: m.kSpace44,
-        bottomBar: LedgerBottomNav(current: '/ledger/settings', onAdd: () => ledgerQuickAdd(context)),
-        bottomBarHeight: m.kSpace56,
         actions: <Widget>[
+          ToolIconButton(
+            icon: StrokeIcons.add,
+            tooltip: '记一笔',
+            onPressed: () => ledgerQuickAdd(context),
+          ),
           ToolIconButton(
             icon: StrokeIcons.refresh,
             tooltip: '刷新',
@@ -238,7 +242,7 @@ class _SwitchRow extends StatelessWidget {
             ),
           ),
           SizedBox(width: m.kSpace8),
-          Switch(value: value, onChanged: onChanged),
+          AppSwitch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -321,7 +325,7 @@ class _RuleCard extends StatelessWidget {
             runSpacing: m.kSpace6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              Switch(
+              AppSwitch(
                 value: rule.enabled,
                 onChanged: (value) => vm.setEnabled(rule.id, value),
               ),

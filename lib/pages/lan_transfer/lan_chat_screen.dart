@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/pages/lan_transfer/components/transfer_actions.dart';
@@ -51,7 +52,6 @@ class _LanChatScreenState extends State<LanChatScreen> {
       data: ScreenChromeData(
         titleWidget: _buildChatTitleWidget(context),
         toolbarHeight: AppTheme.metrics.kSpace48,
-        forceLocalChrome: true,
         leading: IconButton(
           padding: EdgeInsets.zero,
           constraints: BoxConstraints(minWidth: scaleW(32), minHeight: scaleW(32)),
@@ -60,7 +60,7 @@ class _LanChatScreenState extends State<LanChatScreen> {
             color: s.textSecondary,
           ),
           // GoRouter 返回，支持 iOS 左滑还原
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => goBackOrDashboard(context),
         ),
       ),
       child: Container(

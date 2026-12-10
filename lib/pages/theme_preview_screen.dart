@@ -15,6 +15,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
@@ -235,13 +236,13 @@ class _ColorTab extends StatelessWidget {
         _Block(
           title: '强调色',
           note:
-              '亮色下主色从品牌软紫自动加深到可承载白字的深度'
-              '（#A89FEE 对白底对比度仅 1.9，直接用会发灰）。',
+              '全站唯一色相：琥珀。accent 管线与选中字，accentText 是正文那一档'
+              '（accent 压暖白画布只有 3.42:1，正文要 4.5:1），glow 只作光与主按钮底。',
           child: row([
             swatch('accent 强调', s.accent),
             swatch('accentText 文字', s.accentText),
             swatch('accentContainer 容器', s.accentContainer),
-            swatch('brand.soft 品牌软紫', AppBrand.soft),
+            swatch('glow 主按钮底', AppBrand.glow),
           ]),
         ),
         _Block(
@@ -258,11 +259,6 @@ class _ColorTab extends StatelessWidget {
                 ],
               ),
           ]),
-        ),
-        _Block(
-          title: '自定义主题色跟随',
-          note: '改主色时语义层必须同步，否则新组件不动、只有老代码变——这是原实现的断层。',
-          child: _AccentPickerRow(color: AppTheme.accentColorObs.value),
         ),
         _Block(
           title: '字号缩放跟随',
@@ -318,54 +314,6 @@ class _BorderedBox extends StatelessWidget {
       ),
     );
   }
-}
-
-class _AccentPickerRow extends StatelessWidget {
-  const _AccentPickerRow({required this.color});
-  final Color color;
-
-  // 强调色候选：直接引用调色板常量，跟设置页「强调色」那一排菜单同源，
-  // 这样这里显示的就是真正可选的那几档，改一处不会两处对不上。
-  static const List<Color> _presets = [
-    LightColors.primary,
-    LightColors.accentStrong,
-    LightColors.blue,
-    LightColors.mint,
-    LightColors.orange,
-    LightColors.red,
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Wrap(
-      spacing: m.kSpace10,
-      runSpacing: m.kSpace10,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final c in _presets)
-          GestureDetector(
-            onTap: () => AppTheme.accentColorObs.value = c,
-            child: Container(
-              width: scaleW(28),
-              height: scaleW(28),
-              decoration: BoxDecoration(
-                color: c,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  // 选中环要跟底色相反：写死黑色的话，深色主题下这颗环就看不见了
-                  color: c == color ? s.textPrimary : Colors.transparent,
-                  width: scaleW(2),
-                ),
-              ),
-            ),
-          ),
-        Text('当前：${_colorHex(color)}', style: AppTextStyles.caption(context)),
-      ],
-    );
-  }
-
 }
 
 // ───────────────────────────── 排版 ─────────────────────────────
@@ -519,8 +467,8 @@ class _ComponentsTab extends StatelessWidget {
               const ToolIconButton(icon: StrokeIcons.search),
               const ToolIconButton(icon: StrokeIcons.tune, selected: true),
               const ToolIconButton(icon: StrokeIcons.moreHoriz),
-              Switch(value: true, onChanged: (_) {}),
-              Switch(value: false, onChanged: (_) {}),
+              AppSwitch(value: true, onChanged: (_) {}),
+              AppSwitch(value: false, onChanged: (_) {}),
               Checkbox(value: true, onChanged: (_) {}),
               Checkbox(value: null, onChanged: (_) {}),
               RadioGroup<int>(
@@ -1060,6 +1008,7 @@ class _MotionTab extends StatefulWidget {
 class _MotionTabState extends State<_MotionTab> {
   bool _expanded = false;
   int _replay = 0;
+  int _hoverDemoTaps = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -1093,20 +1042,28 @@ class _MotionTabState extends State<_MotionTab> {
             children: [
               Expanded(
                 child: Hoverable(
-                  onTap: () {},
+                  // 样式样本也要能演示 hover/press；点击只更新本页计数，不做业务跳转。
+                  onTap: () => setState(() => _hoverDemoTaps++),
                   borderRadius: m.radiusCard,
                   child: Container(
                     height: scaleW(72),
                     alignment: Alignment.center,
-                    child: Text('Hoverable（底色）', style: AppTextStyles.caption(context)),
+                    child: Text(
+                      _hoverDemoTaps == 0 ? 'Hoverable（底色）' : 'Hoverable · 已点击 $_hoverDemoTaps 次',
+                      style: AppTextStyles.caption(context),
+                    ),
                   ),
                 ),
               ),
               SizedBox(width: m.kSpace16),
               Expanded(
                 child: AppCard(
-                  onTap: () {},
-                  child: Text('AppCard（自带悬停态）', style: AppTextStyles.caption(context)),
+                  // 同上：保留真实点击反馈，计数只用于确认样本响应。
+                  onTap: () => setState(() => _hoverDemoTaps++),
+                  child: Text(
+                    _hoverDemoTaps == 0 ? 'AppCard（自带悬停态）' : 'AppCard · 已点击 $_hoverDemoTaps 次',
+                    style: AppTextStyles.caption(context),
+                  ),
                 ),
               ),
             ],

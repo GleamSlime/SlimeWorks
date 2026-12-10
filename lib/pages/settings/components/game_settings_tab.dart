@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_settings_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -35,42 +37,6 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
       _viewModel = vm;
       _loading = false;
     });
-  }
-
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon,
-            size: m.iconSize12,
-            color: s.accent,
-          ),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsCard({required Widget child}) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
-    );
   }
 
   Widget _buildSwitchRow({
@@ -117,7 +83,7 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
               ],
             ),
           ),
-          Switch(value: value, onChanged: onChanged),
+          AppSwitch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -139,11 +105,11 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
       }
 
       return ListView(
-        padding: EdgeInsets.all(m.kSpace16),
+        padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
         children: <Widget>[
-          _buildSectionTitle('功能开关', StrokeIcons.toggleOn),
+          SectionBadgeTitle('功能开关', icon: StrokeIcons.toggleOn),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               children: [
                 _buildSwitchRow(
@@ -173,9 +139,9 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('排序与数据', StrokeIcons.sort),
+          SectionBadgeTitle('排序与数据', icon: StrokeIcons.sort),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -229,9 +195,9 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('数据备份', StrokeIcons.backup),
+          SectionBadgeTitle('数据备份', icon: StrokeIcons.backup),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[

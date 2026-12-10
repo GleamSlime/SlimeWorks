@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -53,14 +53,13 @@ void main() {
   tearDownAll(() => dir.deleteSync(recursive: true));
 
   Future<void> pumpCover(WidgetTester tester) async {
-    // 先挂一个空壳把 ScreenUtil 初始化好：debug 徽标那条分支会取 appMetrics，
-    // 而 ThemeMetrics 要求 ScreenUtil 已经拿到屏幕尺寸。
-    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-    ScreenUtil.init(
-      tester.element(find.byType(MaterialApp)),
-      designSize: const Size(1920, 1080),
-      minTextAdapt: true,
-      splitScreenMode: true,
+    // 先挂一个空壳把度量初始化好：debug 徽标那条分支会取 appMetrics，
+    // 而 ThemeMetrics 要求度量已经拿到屏幕尺寸。
+    await tester.pumpWidget(
+      const ScreenMetricsScope(
+        designSize: Size(1920, 1080),
+        child: MaterialApp(home: SizedBox.shrink()),
+      ),
     );
     await tester.pumpWidget(
       MaterialApp(

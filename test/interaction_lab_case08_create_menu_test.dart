@@ -91,7 +91,6 @@ double _pillW() {
     text: const TextSpan(
       text: 'Create',
       style: TextStyle(
-        fontFamily: 'Inter',
         fontFamilyFallback: ['PingFang SC'],
         fontSize: 13.5,
         fontWeight: FontWeight.w400,

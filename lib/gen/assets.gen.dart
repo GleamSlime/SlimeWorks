@@ -58,8 +58,14 @@ class $AssetsImageTrayGen {
   /// File path: assets/image/tray/tray_icon.png
   AssetGenImage get trayIconPng => const AssetGenImage('assets/image/tray/tray_icon.png');
 
+  /// File path: assets/image/tray/tray_icon_dark.ico
+  String get trayIconDarkIco => 'assets/image/tray/tray_icon_dark.ico';
+
+  /// File path: assets/image/tray/tray_icon_dark.png
+  AssetGenImage get trayIconDarkPng => const AssetGenImage('assets/image/tray/tray_icon_dark.png');
+
   /// List of all assets
-  List<dynamic> get values => [trayIconIco, trayIconPng];
+  List<dynamic> get values => [trayIconIco, trayIconPng, trayIconDarkIco, trayIconDarkPng];
 }
 
 abstract final class Assets {

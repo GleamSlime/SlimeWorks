@@ -388,13 +388,17 @@ class _Case05DynamicIslandState extends State<Case05DynamicIsland> with SingleTi
   // ===== 五挡内容 =====
 
   Widget _placeholder() {
-    return const Center(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SvIcon(paths: _arrowBox, size: 24, color: _white),
-          Text('cycle states', style: TextStyle(color: _white, fontSize: 16)),
-        ],
+    // 150×44 是参考稿量死的岛宽；换成系统字后这行会顶出去，整体等比缩到刚好放下
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            SvIcon(paths: _arrowBox, size: 24, color: _white),
+            Text('cycle states', style: TextStyle(color: _white, fontSize: 16)),
+          ],
+        ),
       ),
     );
   }
@@ -443,9 +447,16 @@ class _Case05DynamicIslandState extends State<Case05DynamicIsland> with SingleTi
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           const SvIcon(paths: _waves, size: 32, color: _cyan400),
-          KeyedSubtree(
-            key: Case05DynamicIsland.titleKey,
-            child: Text('Supercalifragilisticexpialid', style: _text(20, weight: 900, color: _white, em: -0.05)),
+          // 参考稿这行是一行到底的；字变宽就缩字号，不让它折行
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: KeyedSubtree(
+                key: Case05DynamicIsland.titleKey,
+                child: Text('Supercalifragilisticexpialid', style: _text(20, weight: 900, color: _white, em: -0.05)),
+              ),
+            ),
           ),
         ],
       ),
@@ -455,21 +466,34 @@ class _Case05DynamicIslandState extends State<Case05DynamicIsland> with SingleTi
   Widget _tall() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(32, 24, 32, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _chip('The Cult of Pythagoras'),
-          const SizedBox(height: 4),
-          _chip('Music of the Spheres, an idea that celestial bodies produce a form of music through their movements'),
-          const SizedBox(height: 4),
-          KeyedSubtree(
-            key: Case05DynamicIsland.titleKey,
-            child: Text('any cool cults?', style: _text(36, weight: 900, color: _cyan100, em: -0.05, leading: 40)),
-          ),
-        ],
+      child: _fitIsland(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _chip('The Cult of Pythagoras'),
+            const SizedBox(height: 4),
+            _chip('Music of the Spheres, an idea that celestial bodies produce a form of music through their movements'),
+            const SizedBox(height: 4),
+            KeyedSubtree(
+              key: Case05DynamicIsland.titleKey,
+              child: Text('any cool cults?', style: _text(36, weight: 900, color: _cyan100, em: -0.05, leading: 40)),
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  /// 岛的宽高是参考稿量死的。换成系统字后文字会多折几行把内容顶出去，
+  /// 这里先按岛宽排完版，再整体等比缩到刚好放下 —— 构图不动，只缩不裁。
+  Widget _fitIsland(Widget child) => LayoutBuilder(
+        builder: (context, c) => FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: c.maxWidth, child: child),
+        ),
+      );
 
   Widget _chip(String s) {
     return Container(
@@ -489,12 +513,21 @@ class _Case05DynamicIslandState extends State<Case05DynamicIsland> with SingleTi
             padding: const EdgeInsets.only(left: 12),
             child: KeyedSubtree(
               key: Case05DynamicIsland.titleKey,
-              child: Text('Reincarnation, welcome back', style: _text(24, weight: 900, color: _white, em: -0.05)),
+              // 参考稿这两行都是一行到底；字变宽就缩字号，不让它们折行把按钮顶出去
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text('Reincarnation, welcome back', style: _text(24, weight: 900, color: _white, em: -0.05)),
+              ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.only(left: 12),
-            child: Text('Good for small tasks or call outs', style: _text(14, color: _n500, leading: 20)),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text('Good for small tasks or call outs', style: _text(14, color: _n500, leading: 20)),
+            ),
           ),
           const Spacer(),
           Padding(
@@ -555,7 +588,6 @@ class _Case05DynamicIslandState extends State<Case05DynamicIsland> with SingleTi
     double? leading,
   }) =>
       TextStyle(
-        fontFamily: SvFont.family,
         // 字族只到 Bold：`font-black`(900) 在 Flutter 里会兜到 700，
         // 真机和出图拿到的是同一份字面，所以这里照写 900 不改
         fontFamilyFallback: SvFont.fallback,

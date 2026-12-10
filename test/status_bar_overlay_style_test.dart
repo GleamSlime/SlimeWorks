@@ -44,21 +44,21 @@ void main() {
     );
 
     final chrome = File(
-      'lib/components/window/screen_chrome.dart',
+      'lib/components/window/mobile_shell.dart',
     ).readAsStringSync();
+    final compactChrome = chrome.replaceAll(RegExp(r'\s+'), '');
     expect(
-      chrome.contains('backgroundColor: AppTheme.mobileChromeColor'),
+      compactChrome.contains(
+        'data.mobileAppBarColor??AppTheme.mobileChromeColor',
+      ),
       isTrue,
     );
     expect(chrome.contains('shadowColor: Colors.transparent'), isTrue);
     expect(chrome.contains('elevation: 0'), isTrue);
-    final ledger = File(
-      'lib/pages/ledger/components/ledger_shared.dart',
+    final nav = File(
+      'lib/components/window/mobile_navigation.dart',
     ).readAsStringSync();
-    expect(
-      ledger.contains('color: AppTheme.mobileChromeColor(s.isDark)'),
-      isTrue,
-    );
+    expect(nav.contains('color: AppTheme.mobileChromeColor(s.isDark)'), isTrue);
   });
 
   testWidgets('主题里的 AppBar 底色仍是透明（钉图标不能顺手改底色）', (tester) async {
@@ -82,14 +82,12 @@ void main() {
     // 里还有一次 appBarTheme.copyWith，配色不能被那次 copyWith 洗掉。
     expect(
       AppTheme.buildCustomLight(
-        AppTheme.kFollowThemeAccent,
         1.2,
       ).appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
       Brightness.dark,
     );
     expect(
       AppTheme.buildCustomDark(
-        AppTheme.kFollowThemeAccent,
         1.2,
       ).appBarTheme.systemOverlayStyle?.statusBarIconBrightness,
       Brightness.light,

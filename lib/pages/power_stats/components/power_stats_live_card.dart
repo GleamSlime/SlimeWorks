@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -43,7 +44,6 @@ class PsLiveMeterCard extends StatefulWidget {
   const PsLiveMeterCard({
     super.key,
     required this.meterName,
-    required this.isLocal,
     required this.buckets,
     required this.metric,
     required this.onMetricChanged,
@@ -63,7 +63,6 @@ class PsLiveMeterCard extends StatefulWidget {
   });
 
   final String meterName;
-  final bool isLocal;
   final List<PowerStatBucket> buckets;
   final PowerChartMetric metric;
   final ValueChanged<PowerChartMetric> onMetricChanged;
@@ -323,12 +322,12 @@ class _PsLiveMeterCardState extends State<PsLiveMeterCard>
       onMetricChanged: widget.onMetricChanged,
       onUnitChanged: widget.onUnitChanged,
     );
-    // 六枚切换胶囊本身就要 ~320 逻辑像素，和"图标+表名+本地徽标"挤在同一行
+    // 六枚切换胶囊本身就要 ~320 逻辑像素，和"图标+表名"挤在同一行
     // 时窄屏必溢出。掉到一行放不下就把切换整组换到第二行，表名那行照旧。
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth >= scaleW(640);
-        // 徽标要贴着表名，所以和表名算一组
+        // 图标和表名算一组，窄屏时整行换到切换器上方。
         final titleRow = Row(
           children: [
             Container(
@@ -338,7 +337,7 @@ class _PsLiveMeterCardState extends State<PsLiveMeterCard>
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [p.accent, p.violet],
+                  colors: [p.accent, p.accentDeep],
                 ),
                 borderRadius: m.radius8,
               ),
@@ -361,12 +360,6 @@ class _PsLiveMeterCardState extends State<PsLiveMeterCard>
                   letterSpacing: scaleW(-0.2),
                 ),
               ),
-            ),
-            SizedBox(width: m.kSpace8),
-            PsPill(
-              label: widget.isLocal ? '本地' : '远程节点',
-              color: widget.isLocal ? p.teal : p.violet,
-              dense: true,
             ),
           ],
         );
@@ -446,7 +439,7 @@ class _MetricSwitch extends StatelessWidget {
           _Choice(
             label: u.label,
             selected: unit == u,
-            color: p.violet,
+            color: p.accentDeep,
             dense: true,
             onTap: () => onUnitChanged(u),
           ),
@@ -505,7 +498,7 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// 事件横幅：青→蓝→紫渐变条，压在卡头之上
+/// 事件横幅：琥珀渐变条，压在卡头之上
 class _Banner extends StatelessWidget {
   const _Banner({required this.event, required this.opacity});
 
@@ -515,13 +508,15 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = PowerStatsPalette.of(context);
+    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final gradient = event.ok
         ? p.banner()
         : LinearGradient(
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
-            colors: [p.rose, p.orange],
+            // 抓取失败是状态，不是"跌"：方向色（rose）不能拿来报失败
+            colors: [s.danger.color, s.warning.color],
           );
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0),

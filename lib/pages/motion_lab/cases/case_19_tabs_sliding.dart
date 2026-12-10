@@ -25,7 +25,6 @@ const _active = Color(0xFFFFFFFF);
 const _muted = Color(0xCCC1C1C1);
 
 const _tabStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w500,

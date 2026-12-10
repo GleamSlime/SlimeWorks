@@ -248,7 +248,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
                 width: AppTheme.metrics.strokeUltraThin,
               ),
               boxShadow: [
-                m.boxShadow10,
+                ...s.elevation(Elevation.raised),
                 BoxShadow(
                   color: s.accent.withAlpha(6),
                   blurRadius: scaleW(20),

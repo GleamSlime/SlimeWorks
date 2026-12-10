@@ -958,6 +958,8 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
                               : null,
                           onDelete: _deleteCurrentItemFile,
                           deleteLabel: _currentItemIsRemote ? '删除远程本地文件' : '删除文件',
+                          playback: _currentIsVideo ? _videoController : null,
+                          isAudio: widget.items[_currentIndex].kind == media_api.MediaKind.audio,
                         ),
                       ],
                     ),

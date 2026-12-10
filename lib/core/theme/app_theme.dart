@@ -1,13 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 
+import 'app_accent_preset.dart';
 import 'app_atmosphere.dart';
 import 'app_colors.dart';
 import 'app_semantics.dart';
@@ -32,32 +31,26 @@ class AppTheme {
   // ── 响应式主题状态（ThemeSettingsTab 写入，MyApp.build 读取）──────────────
   static final Rx<ThemeMode> themeModeObs = ThemeMode.system.obs;
 
-  /// 「跟随主题」这一档强调色：设置页的默认选项。
-  ///
-  /// 它不是一个真颜色——明暗两档的近黑不同值，只能由语义层分别给，
-  /// 所以这个值只当哨兵用，见 `_applyCustomization` 里的短路。
-  static const Color kFollowThemeAccent = AppBrand.ink;
-
-  static final Rx<Color> accentColorObs = kFollowThemeAccent.obs;
   static final RxDouble fontScaleObs = 1.0.obs;
 
-  static const String _themeModeKey = 'theme_mode';
-  static const String _accentColorKey = 'accent_color';
-  static const String _fontScaleKey = 'font_scale';
+  /// 当前界面强调色；MyApp 与设置页共同订阅，切换后整棵 MaterialApp 重建。
+  static final Rx<AppAccentPreset> accentPresetObs = AppAccentPreset.amber.obs;
 
-  /// 界面主字体族名（西文）。
+  static const String _themeModeKey = 'theme_mode';
+  static const String _fontScaleKey = 'font_scale';
+  static const String accentPresetKey = 'accent_preset_id';
+
+  /// 界面主字体：**系统字体**（macOS/iOS 的 SF、Windows 的 Segoe UI、Android 的
+  /// Roboto），项目不再打包西文字体——Native 风格要的就是系统字的那份熟悉感。
   ///
   /// ThemeData.fontFamily 只喂给 ThemeData 自己生成的那份 textTheme；一旦
-  /// copyWith 换成手写 TextTheme 就会丢，全站静默回退到系统字体。所以字阶
-  /// 构建完必须显式 apply 一次。
-  static const String _fontFamily = 'Inter';
-
-  /// Inter 不含 CJK 字形，中文/日文/韩文按这份顺序落到系统字。
+  /// copyWith 换成手写 TextTheme 就会丢，所以字阶构建完必须显式 apply 一次回退清单。
   ///
-  /// 不写这份清单也能显示（引擎自己兜底找系统字），但找到的字重和 Inter 对不上，
-  /// 中英混排会跳粗细，所以显式钉住。末尾再挂一份项目自带的中文字体：系统字
-  /// 一个都没匹配上时（headless 出图、精简过的 Android 字库）由它兜底，否则
-  /// 整页中文会变成豆腐块。
+  /// 西文主字族留空 = 交给引擎取平台默认；中文/日文/韩文按 [_fontFamilyFallback]
+  /// 的顺序落到系统字。不写这份清单也能显示（引擎自己兜底找系统字），但找到的
+  /// 字重在各平台参差，中英混排会跳粗细，所以显式钉住。末尾再挂一份项目自带的
+  /// 中文字体：系统字一个都没匹配上时（headless 出图、精简过的 Android 字库）
+  /// 由它兜底，否则整页中文会变成豆腐块。
   static const List<String> _fontFamilyFallback = [
     'PingFang SC',
     'Hiragino Sans GB',
@@ -82,7 +75,7 @@ class AppTheme {
     ..._fontFamilyFallback,
   ];
 
-  /// 启动时从持久化存储加载主题配置（仅加载输入参数，不触发 ScreenUtil）。
+  /// 启动时从持久化存储加载主题配置（仅加载输入参数，不触尺度量）。
   static Future<void> loadSavedTheme() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -91,95 +84,28 @@ class AppTheme {
         ThemeMode.values.length - 1,
       );
       themeModeObs.value = ThemeMode.values[modeIdx];
-      final accentValue = prefs.getInt(_accentColorKey);
-      if (accentValue != null) accentColorObs.value = Color(accentValue);
       fontScaleObs.value = (prefs.getDouble(_fontScaleKey) ?? 1.0).clamp(0.5, 2.0);
+      accentPresetObs.value = AppAccentPreset.byId(
+        prefs.getString(accentPresetKey),
+      );
     } catch (_) {}
   }
 
-  /// 根据当前 accent 和 fontScale 构建亮色主题（须在 ScreenUtil 初始化后调用）。
-  static ThemeData buildCustomLight(Color accent, double fontScale) =>
-      _applyCustomization(lightTheme, accent, fontScale);
+  /// 按当前字号缩放构建亮色主题（须在度量就绪后调用）。
+  static ThemeData buildCustomLight(double fontScale) =>
+      _applyCustomization(lightTheme, fontScale);
 
-  /// 根据当前 accent 和 fontScale 构建暗色主题（须在 ScreenUtil 初始化后调用）。
-  static ThemeData buildCustomDark(Color accent, double fontScale) =>
-      _applyCustomization(darkTheme, accent, fontScale);
+  /// 按当前字号缩放构建暗色主题（须在度量就绪后调用）。
+  static ThemeData buildCustomDark(double fontScale) =>
+      _applyCustomization(darkTheme, fontScale);
 
-  /// 把用户自选的强调色与字号缩放套用回基础主题。
+  /// 把用户字号缩放套回基础主题。
   ///
-  /// 重点：自定义色必须同步注入 [AppSemantic]，否则所有走语义层的组件
-  /// 仍然显示默认紫，只有老代码跟随——这正是"改了主题色但很多地方不变"的成因。
-  static ThemeData _applyCustomization(ThemeData base, Color accent, double scale) {
-    final isDark = base.brightness == Brightness.dark;
-    final semantic = base.extension<AppSemantic>() ?? (isDark ? AppSemantic.dark : AppSemantic.light);
-
-    // 用户可能选到一个很浅（或很深）的颜色。规则统一为：强调色必须先在其所属
-    // 模式的表面上足够醒目，再据此决定它上面放黑字还是白字。
-    // 若反过来固定用白字，暗色模式下会被压成一个发黑的紫块——正是原来的表现问题。
-    //
-    // 「跟随主题」例外：近黑在明暗两档是两个值（浅色压黑、深色提到浅灰），
-    // 自选色只有一个值，硬把 #171717 送进 _ensureContrast 会在暗色档被提成中灰。
-    final followTheme = accent.toARGB32() == kFollowThemeAccent.toARGB32();
-    final fill = followTheme
-        ? semantic.accent
-        : _ensureContrast(accent, semantic.surface);
-    final onAccent = _contrastColor(fill);
-    final accentText = fill;
-    // `fill` 是"亮着的东西"（线、游标、选中字）；实心底另走 solid，理由见
-    // [AppSemantic.accentSolid]：暗档 accent 压白字只有 2.63:1。自定义色已经过
-    // _ensureContrast，本身就够深，两档合一。
-    final solid = followTheme ? semantic.accentSolid : fill;
-
-    final cs = base.colorScheme.copyWith(
-      primary: fill,
-      secondary: fill,
-      onPrimary: onAccent,
-      surface: semantic.surface,
-    );
-
-    final themed = base.copyWith(
-      colorScheme: cs,
-      primaryColor: fill,
-      extensions: [
-        ...base.extensions.values,
-        semantic.copyWith(
-          accent: fill,
-          // 实心档跟着自定义色走，否则用户换了主题色、胶囊和主按钮还是柔彩蓝。
-          accentSolid: solid,
-          accentOn: onAccent,
-          accentText: accentText,
-          accentContainer: Color.alphaBlend(fill.withValues(alpha: isDark ? 0.18 : 0.10), cs.surface),
-          accentContainerBorder: fill.withValues(alpha: isDark ? 0.34 : 0.26),
-        ),
-        // 材质层的渐变端点也吃自定义色，否则轨道/进度条/迷你趋势还是柔彩蓝——
-        // 和上面 accentSolid 那条是同一个理由："改了主题色但有些地方不变"。
-        (base.extension<AppAtmosphere>() ?? AppAtmosphere.forBrightness(isDark))
-            .copyWith(accent: fill),
-      ],
-    );
-
-    return themed.copyWith(
-      appBarTheme: themed.appBarTheme.copyWith(
-        backgroundColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-      ),
-      tabBarTheme: themed.tabBarTheme.copyWith(
-        indicator: UnderlineTabIndicator(
-          borderSide: BorderSide(color: fill, width: AppTheme.metrics.strokeEmphasis),
-        ),
-        labelColor: cs.onSurface,
-        unselectedLabelColor: cs.onSurface.withValues(alpha: 0.55),
-      ),
+  /// 强调色预设已在基础主题构建时写入语义层，这里只负责用户字号缩放。
+  static ThemeData _applyCustomization(ThemeData base, double scale) {
+    return base.copyWith(
       textTheme: _scaleTextTheme(base.textTheme, scale),
       primaryTextTheme: _scaleTextTheme(base.primaryTextTheme, scale),
-      elevatedButtonTheme: ElevatedButtonThemeData(style: _elevatedButton(solid, onAccent)),
-      filledButtonTheme: FilledButtonThemeData(style: _filledButton(solid, onAccent)),
-      textButtonTheme: TextButtonThemeData(style: _textButton(accentText)),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: _outlinedButton(accentText, semantic.border),
-      ),
-      sliderTheme: themed.sliderTheme.copyWith(thumbColor: fill, activeTrackColor: fill),
     );
   }
 
@@ -208,34 +134,6 @@ class AppTheme {
     return s!.copyWith(fontSize: s.fontSize! * scale);
   }
 
-  static Color _contrastColor(Color c) =>
-      c.computeLuminance() > 0.52 ? Colors.black : Colors.white;
-
-  /// 调整 [c] 的明度，直到它与 [background] 的对比度达到 [target]（默认 4.5:1）。
-  ///
-  /// 用户自选主题色时这是必需的：软紫 #A89FEE 铺在白底上对比度只有 1.9，
-  /// 直接当文字色或按钮底色就会"看着发灰、看不清"。
-  static Color _ensureContrast(Color c, Color background, {double target = 4.5}) {
-    // 背景偏亮则把 c 往黑压，偏暗则往白提。
-    final towardWhite = background.computeLuminance() < 0.5;
-    var result = c;
-    for (var i = 0; i < 12; i++) {
-      if (_contrastRatio(result, background) >= target) return result;
-      result = Color.lerp(
-        result,
-        towardWhite ? Colors.white : Colors.black,
-        0.1,
-      )!;
-    }
-    return result;
-  }
-
-  static double _contrastRatio(Color a, Color b) {
-    final la = a.computeLuminance();
-    final lb = b.computeLuminance();
-    return (la + 0.05) / (lb + 0.05) < 1 ? (lb + 0.05) / (la + 0.05) : (la + 0.05) / (lb + 0.05);
-  }
-
   // ── 度量 ──
   static ThemeMetrics metrics = ThemeMetrics();
   static RxInt metricsVersion = 0.obs;
@@ -246,11 +144,10 @@ class AppTheme {
 
   /// 按钮文字样式。
   ///
-  /// 字族必须写全：ButtonStyle.textStyle 是整条替换而不是叠加，裸 TextStyle
-  /// 会把主题字阶里的 fontFamily/fontFamilyFallback 顶掉，按钮中文就成了
-  /// 引擎兜底字（出图环境里直接是豆腐块）。
+  /// 回退清单必须写全：ButtonStyle.textStyle 是整条替换而不是叠加，裸 TextStyle
+  /// 会把主题字阶里的 fontFamilyFallback 顶掉，按钮中文就成了引擎兜底字
+  /// （出图环境里直接是豆腐块）。
   static TextStyle _buttonTextStyle() => TextStyle(
-    fontFamily: _fontFamily,
     fontFamilyFallback: _fontFamilyFallback,
     fontSize: scaleS(13),
     fontWeight: FontWeight.w500,
@@ -261,10 +158,10 @@ class AppTheme {
   /// 给组件主题里手写的样式补上字族。
   ///
   /// 组件主题（按钮/对话框/菜单/列表项…）的 textStyle 是整条替换而不是叠加，
-  /// 裸 TextStyle 拿不到主题字阶的 fontFamily 与回退清单，中文会静默落到
-  /// 引擎兜底字上——出图环境里就是豆腐块。
+  /// 裸 TextStyle 拿不到主题字阶里的回退清单，中文会静默落到引擎兜底字上
+  /// ——出图环境里就是豆腐块。
   static TextStyle _font(TextStyle t) =>
-      t.apply(fontFamily: _fontFamily, fontFamilyFallback: _fontFamilyFallback);
+      t.apply(fontFamilyFallback: _fontFamilyFallback);
 
   /// 输入框正文的字号档：控件档 13、行高 1.4。
   ///
@@ -296,7 +193,7 @@ class AppTheme {
       horizontal: metrics.kSpace18,
       vertical: metrics.kSpace10,
     ),
-    minimumSize: Size(scaleW(0), metrics.kSpace32),
+    minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
     textStyle: _buttonTextStyle(),
@@ -310,7 +207,7 @@ class AppTheme {
       horizontal: metrics.kSpace18,
       vertical: metrics.kSpace10,
     ),
-    minimumSize: Size(scaleW(0), metrics.kSpace32),
+    minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
     textStyle: _buttonTextStyle(),
@@ -323,7 +220,7 @@ class AppTheme {
       horizontal: metrics.kSpace12,
       vertical: metrics.kSpace8,
     ),
-    minimumSize: Size(scaleW(0), metrics.kSpace32),
+    minimumSize: Size(scaleW(0), metrics.kSpace44),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
     textStyle: _buttonTextStyle(),
@@ -337,7 +234,7 @@ class AppTheme {
           horizontal: metrics.kSpace18,
           vertical: metrics.kSpace10,
         ),
-        minimumSize: Size(scaleW(0), metrics.kSpace32),
+        minimumSize: Size(scaleW(0), metrics.kSpace44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: metrics.radiusControl),
         textStyle: _buttonTextStyle(),
@@ -372,15 +269,22 @@ class AppTheme {
   );
 
   /// 唯一的主题构建入口：明暗只在 [AppSemantic] 里不同，结构完全一致。
-  static ThemeData _buildBase(AppSemantic s) {
+  static ThemeData _buildBase(AppSemantic baseSemantic) {
     final m = metrics;
+    final preset = accentPresetObs.value;
+    final s = preset.resolveSemantic(baseSemantic);
+    final atmosphere = preset.resolveAtmosphere(
+      AppAtmosphere.forBrightness(s.isDark),
+    );
     final accent = s.accent;
     final onAccent = s.accentOn;
+    final solidButton = preset.buttonFor(s.isDark);
+    final onSolidButton = preset.buttonOnFor(s.isDark);
 
     final base = ThemeData(
       useMaterial3: true,
       brightness: s.isDark ? Brightness.dark : Brightness.light,
-      fontFamily: _fontFamily,
+      fontFamilyFallback: _fontFamilyFallback,
     );
 
     return base.copyWith(
@@ -408,9 +312,11 @@ class AppTheme {
         seedColor: accent,
         brightness: s.isDark ? Brightness.dark : Brightness.light,
         primary: accent,
-        onPrimary: onAccent,
+        // 琥珀的 ColorScheme 保留既有白字；新预设暗色 primary 是亮蓝/绿/紫，
+        // 必须使用主按钮的深色前景，否则 Switch/滑块勾选项会出现低对比白字。
+        onPrimary: preset == AppAccentPreset.amber ? onAccent : onSolidButton,
         secondary: accent,
-        onSecondary: onAccent,
+        onSecondary: preset == AppAccentPreset.amber ? onAccent : onSolidButton,
         surface: s.surface,
         onSurface: s.textPrimary,
         surfaceContainerLowest: s.surfaceSunken,
@@ -429,7 +335,7 @@ class AppTheme {
 
       // 角色层（AppSemantic）+ 材质层（AppAtmosphere）两个入口：前者答"报告了什么"，
       // 后者答"是什么做的"。材质层的渐变插不了值，所以不能并进角色层，见其文档。
-      extensions: [s, AppAtmosphere.forBrightness(s.isDark)],
+      extensions: [s, atmosphere],
 
       // ── 应用栏：底色交给页面自己控制，避免与磨砂层叠加出双层背景 ──
       appBarTheme: AppBarTheme(
@@ -471,8 +377,12 @@ class AppTheme {
 
       // ── 按钮：四档（主/填充/文字/线框）共用同一圆角与内距，只差配色 ──
       // 实心两档吃 accentSolid（白字要压得住），文字/线框两档吃 accent 当字色。
-      elevatedButtonTheme: ElevatedButtonThemeData(style: _elevatedButton(s.accentSolid, onAccent)),
-      filledButtonTheme: FilledButtonThemeData(style: _filledButton(s.accentSolid, onAccent)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: _elevatedButton(solidButton, onSolidButton),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: _filledButton(solidButton, onSolidButton),
+      ),
       textButtonTheme: TextButtonThemeData(style: _textButton(s.accentText)),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: _outlinedButton(s.accentText, s.border),
@@ -519,13 +429,12 @@ class AppTheme {
           borderRadius: m.radiusField,
           borderSide: BorderSide(color: s.danger.color, width: m.strokeThin),
         ),
-        // 框高 = 上下内距 ×2 + 行高(fontSize13 × 1.4) + 两条边框 ≈ 38，
-        // 和同排按钮的自然高（kSpace10 ×2 + fontSize13 × 1.2）落在同一档。
-        // 原先这里配 kSpace10，正文却又继承 bodyLarge 的 1.7 行高，实际撑到 ~46，
-        // 输入框永远比它旁边的按钮高出一截。
+        // 浮动标签占据边框上缘，顶部必须给正文留出独立空间；用户字阶放大后
+        // 标签和正文会同时长高，kSpace8 会让两者重叠。垂直 kSpace12 在 100%
+        // 字阶下约 37px，130% 字阶会自然增高，不靠固定高度裁切文字。
         contentPadding: EdgeInsets.symmetric(
           horizontal: m.kSpace12,
-          vertical: m.kSpace8,
+          vertical: m.kSpace12,
         ),
       ),
 
@@ -690,13 +599,25 @@ class AppTheme {
 
       // ── 选择控件 ──
       switchTheme: SwitchThemeData(
+        // 开关只表达开关状态，不再让业务页把滑块染成黄色/棕色。
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? Colors.white : s.textTertiary,
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.white
+              : s.textTertiary,
         ),
         trackColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? accent : s.surfaceSunken,
+          (states) => states.contains(WidgetState.selected)
+              ? accent
+              : s.surfaceSunken,
         ),
-        trackOutlineColor: WidgetStatePropertyAll(s.hairline),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.transparent
+              : s.border,
+        ),
+        trackOutlineWidth: const WidgetStatePropertyAll(2),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith(
@@ -874,7 +795,7 @@ class AppTheme {
         height: 1.5,
         letterSpacing: 0.6,
       ),
-    ).apply(fontFamily: _fontFamily, fontFamilyFallback: _fontFamilyFallback);
+    ).apply(fontFamilyFallback: _fontFamilyFallback);
   }
 
   static bool isLight(BuildContext context) {
@@ -1019,13 +940,16 @@ class AppTextStyles {
   );
 
   /// 数据大屏数字
+  ///
+  /// Native 的大数字是 medium 而不是粗体：字号一大，w600 的笔画在暖白底上会糊成
+  /// 一团墨，w500 才读得出"这是个数"而不是"这是标题"。
   static TextStyle metric(BuildContext context) => _role(
     context,
-    fontSize: AppTheme.metrics.fontSize28,
-    weight: FontWeight.w600,
+    fontSize: AppTheme.metrics.fontSize36,
+    weight: FontWeight.w500,
     color: AppSemantic.of(context).textPrimary,
-    height: 1.15,
-    letterSpacing: -0.4,
+    height: 1.1,
+    letterSpacing: -0.6,
   );
 
   /// 等宽（日志/路径/代码）
@@ -1045,32 +969,39 @@ class AppTextStyles {
 }
 
 class ThemeMetrics {
-  final BorderRadius radius2;
-  final BorderRadius radius3;
-  final BorderRadius radius4;
-  final BorderRadius radius6;
-  final BorderRadius radius8;
-  final BorderRadius radius10;
-  final BorderRadius radius12;
-  final BorderRadius radius14;
-  final BorderRadius radius16;
-  final BorderRadius radius18;
-  final BorderRadius radius20;
-  final BorderRadius radius22;
-  final BorderRadius radius24;
-  final BorderRadius radius25;
-  final BorderRadius radius28;
-  final BorderRadius radius32;
-  final BorderRadius radius40;
-  final BorderRadius radius100;
-  final BorderRadius radius999;
+  // ── 旧数值档：已全部并入圆角族，这里只作旧调用点的别名保留 ──
+  // Native 只有 24 / 26 / 28 三档大圆角 + pill，明确禁止 12~16 这一段中间档。
+  // 别名不再有独立取值，所以"我想要 8px 圆角"这类诉求必须回到语义档重新拍板；
+  // S3 组件上收时逐个改写为语义档，改完即删。
+  BorderRadius get radius2 => radiusCard;
+  BorderRadius get radius3 => radiusCard;
+  BorderRadius get radius4 => radiusCard;
+  BorderRadius get radius6 => radiusCard;
+  BorderRadius get radius8 => radiusCard;
+  BorderRadius get radius10 => radiusCard;
+  BorderRadius get radius12 => radiusCard;
+  BorderRadius get radius14 => radiusCard;
+  BorderRadius get radius16 => radiusCard;
+  BorderRadius get radius18 => radiusCard;
+  BorderRadius get radius20 => radiusCard;
+  BorderRadius get radius22 => radiusCard;
+  BorderRadius get radius24 => radiusCard;
+  BorderRadius get radius25 => radiusPanel;
+  BorderRadius get radius28 => radiusOverlay;
+  BorderRadius get radius32 => radiusOverlay;
+  BorderRadius get radius40 => radiusOverlay;
+  BorderRadius get radius100 => radiusPill;
+  BorderRadius get radius999 => radiusPill;
 
   // ── 语义圆角：调用点应优先使用这一组，而不是记数字 ──
-  /// 按钮 / 输入框等控件
-  final BorderRadius radiusControl;
+  /// 胶囊（标签、徽标、按钮、输入框）：小控件一律全圆角
+  final BorderRadius radiusPill;
 
-  /// 文本输入框
-  final BorderRadius radiusField;
+  /// 按钮 / 输入框等控件：与胶囊同档
+  BorderRadius get radiusControl => radiusPill;
+
+  /// 文本输入框：与胶囊同档
+  BorderRadius get radiusField => radiusPill;
 
   /// 卡片 / 列表项
   final BorderRadius radiusCard;
@@ -1080,9 +1011,6 @@ class ThemeMetrics {
 
   /// 弹窗 / 抽屉等浮层
   final BorderRadius radiusOverlay;
-
-  /// 胶囊（标签、徽标）
-  final BorderRadius radiusPill;
 
   final double fontSize9;
   final double fontSize10;
@@ -1173,39 +1101,14 @@ class ThemeMetrics {
   /// 粗描边：需要压住画面的环形/条形指示
   final double strokeBold;
 
-  final BoxShadow boxShadow10;
-
   ThemeMetrics()
-    : radius2 = BorderRadius.all(Radius.circular(scaleW(2.r))),
-      radius3 = BorderRadius.all(Radius.circular(scaleW(3.r))),
-      radius4 = BorderRadius.all(Radius.circular(scaleW(4.r))),
-      radius6 = BorderRadius.all(Radius.circular(scaleW(6.r))),
-      radius8 = BorderRadius.all(Radius.circular(scaleW(8.r))),
-      radius10 = BorderRadius.all(Radius.circular(scaleW(10.r))),
-      radius12 = BorderRadius.all(Radius.circular(scaleW(12.r))),
-      radius14 = BorderRadius.all(Radius.circular(scaleW(14.r))),
-      radius16 = BorderRadius.all(Radius.circular(scaleW(16.r))),
-      radius18 = BorderRadius.all(Radius.circular(scaleW(18.r))),
-      radius20 = BorderRadius.all(Radius.circular(scaleW(20.r))),
-      radius22 = BorderRadius.all(Radius.circular(scaleW(22.r))),
-      radius24 = BorderRadius.all(Radius.circular(scaleW(24.r))),
-      radius25 = BorderRadius.all(Radius.circular(scaleW(25.r))),
-      radius28 = BorderRadius.all(Radius.circular(scaleW(28.r))),
-      radius32 = BorderRadius.all(Radius.circular(scaleW(32.r))),
-      radius40 = BorderRadius.all(Radius.circular(scaleW(40.r))),
-      radius100 = BorderRadius.all(Radius.circular(scaleW(100.r))),
-      radius999 = BorderRadius.all(Radius.circular(scaleW(999.r))),
-
-      // v2 柔彩玻璃语言：层次靠半透明底 + 发丝描边拉开，不再靠棱角，所以整档放大。
-      // 控件与输入框同档（10），卡片 16，面板与浮层 20——玻璃卡圆角小了会露出
-      // "贴了块不透明板子"的边界，柔彩底也托不住。
-      // 例外：一行并排 ≥4 张的密集卡降一档（14），否则相邻卡的圆角会读成一条波浪。
-      radiusControl = BorderRadius.all(Radius.circular(scaleW(10.r))),
-      radiusField = BorderRadius.all(Radius.circular(scaleW(10.r))),
-      radiusCard = BorderRadius.all(Radius.circular(scaleW(16.r))),
-      radiusPanel = BorderRadius.all(Radius.circular(scaleW(20.r))),
-      radiusOverlay = BorderRadius.all(Radius.circular(scaleW(20.r))),
-      radiusPill = BorderRadius.all(Radius.circular(scaleW(999.r))),
+    : // Native 圆角族：卡片 24、面板 26、浮层 28，控件与输入框走 pill。
+      // 圆角小了玻璃卡会露出"贴了块不透明板子"的边界，柔彩底也托不住；
+      // 明确禁止 12~16 这一段中间档。
+      radiusCard = BorderRadius.all(Radius.circular(scaleR(24))),
+      radiusPanel = BorderRadius.all(Radius.circular(scaleR(26))),
+      radiusOverlay = BorderRadius.all(Radius.circular(scaleR(28))),
+      radiusPill = BorderRadius.all(Radius.circular(scaleR(999))),
 
       iconSize12 = scaleSWithUserFont(12),
       iconSize13 = scaleSWithUserFont(13),
@@ -1272,17 +1175,5 @@ class ThemeMetrics {
       strokeThin = 1.5,
       strokeRegular = 2.0,
       strokeEmphasis = 2.5,
-      strokeBold = 3.0,
-
-      boxShadow10 = (() {
-        final ctx = navigatorKey.currentContext;
-        final s = ctx == null
-            ? AppSemantic.light
-            : AppSemantic.of(ctx);
-        return BoxShadow(
-          color: s.shadowKey,
-          blurRadius: scaleW(8),
-          offset: Offset(0, scaleH(4)),
-        );
-      })();
+      strokeBold = 3.0;
 }

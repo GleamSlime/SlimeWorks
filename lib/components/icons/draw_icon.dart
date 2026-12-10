@@ -289,7 +289,17 @@ class _DrawIconState extends State<DrawIcon>
     if (widget.semanticLabel != null) {
       child = Semantics(label: widget.semanticLabel, child: child);
     }
-    return SizedBox(width: size, height: size, child: child);
+    // InputDecorator 的前后缀会给子组件 48px 最小约束，DropdownButton 也会
+    // 给后缀至少 iconSize 的高度。若把 CustomPaint 直接放进外层 SizedBox，
+    // 它会被这些约束撑大，16px 图标实际画成 48px。外层保留父级分配的布局
+    // 槽位（间距/点击区域），真正的描边画布始终按调用方的 size 居中。
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: SizedBox.square(dimension: size, child: child),
+      ),
+    );
   }
 }
 

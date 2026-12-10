@@ -228,7 +228,17 @@ class PowerStatsService extends GetxService {
   /// [enabled] 仍是唯一的总开关：手动关掉的人不该在下次启动时被偷偷打开。
   Future<void> warmUpAfterLaunch() async {
     await ensureInitialized();
-    if (!isLocal) return;
+    if (!isLocal && enabled.value) {
+      // 远程表号保存在节点，客户端 prefs 可能为空；不能拿空表号覆盖节点配置。
+      // 节点不可达时调用失败只记日志，下次进页面/下次启动仍会恢复。
+      try {
+        await _remoteCall('power_stats_set_enabled', {'enabled': true});
+        await startPolling();
+      } catch (e) {
+        _logger.error('恢复远程电力轮询失败: $e');
+      }
+      return;
+    }
     if (meterId.value.trim().isEmpty) return;
     if (!enabled.value) {
       _logger.info('电力统计开关已关闭，跳过启动轮询');
@@ -246,31 +256,41 @@ class PowerStatsService extends GetxService {
     if (meterId.value.isNotEmpty) enabled.value = true;
     await _savePrefs();
     await updateConfig();
-    if (!isLocal) return;
     if (meterId.value.isEmpty) {
-      await stopPolling();
+      await setEnabled(false);
     } else {
-      await startPolling();
+      await setEnabled(true);
     }
   }
 
   Future<void> setIntervalSecs(int value) async {
     intervalSecs.value = value;
     await _savePrefs();
-    await updateConfig();
+    if (isLocal) {
+      await updateConfig();
+    } else {
+      await _remoteCall('power_stats_update_config', {
+        'config_json': jsonEncode({'interval_secs': value}),
+      });
+    }
+    if (isPolling.value) await startPolling();
   }
 
   Future<void> setEnabled(bool value) async {
     enabled.value = value;
     await _savePrefs();
     try {
-      rust_api.powerStatsSetEnabled(enabled: value);
+      if (isLocal) {
+        rust_api.powerStatsSetEnabled(enabled: value);
+      } else {
+        await _remoteCall('power_stats_set_enabled', {'enabled': value});
+      }
     } catch (e) {
       _logger.error('同步开关状态失败: $e');
     }
-    if (value && isLocal) {
+    if (value) {
       await startPolling();
-    } else if (isLocal) {
+    } else {
       await stopPolling();
     }
   }
@@ -284,7 +304,21 @@ class PowerStatsService extends GetxService {
 
   Future<void> updateConfig() async {
     try {
-      rust_api.powerStatsUpdateConfig(configJson: _buildConfigJson());
+      if (isLocal) {
+        rust_api.powerStatsUpdateConfig(configJson: _buildConfigJson());
+      } else {
+        final config = PowerStatsConfig(
+          meterId: meterId.value,
+          enabled: enabled.value,
+          intervalSecs: intervalSecs.value,
+          // 远程节点自己负责持久化路径，客户端不得传本机路径。
+          persist: true,
+          dbPath: '',
+        );
+        await _remoteCall('power_stats_update_config', {
+          'config_json': config.toJson(),
+        });
+      }
     } catch (e) {
       _logger.error('配置更新失败: $e');
     }
@@ -310,23 +344,30 @@ class PowerStatsService extends GetxService {
     }
   }
 
-  /// 启动定时轮询（仅本地桌面端）
+  /// 启动定时轮询：本机走 FFI，远程由节点调度。
   Future<void> startPolling() async {
-    if (!isLocal) return;
     try {
-      await rust_api.powerStatsStartPolling();
+      if (isLocal) {
+        await rust_api.powerStatsStartPolling();
+      } else {
+        await _remoteCall('power_stats_start_polling', {});
+      }
       isPolling.value = true;
       _logger.info('电力定时轮询已启动');
     } catch (e) {
+      isPolling.value = false;
       _logger.error('启动轮询失败: $e');
     }
   }
 
-  /// 停止定时轮询
+  /// 停止定时轮询：本机走 FFI，远程由节点调度。
   Future<void> stopPolling() async {
-    if (!isLocal) return;
     try {
-      await rust_api.powerStatsStopPolling();
+      if (isLocal) {
+        await rust_api.powerStatsStopPolling();
+      } else {
+        await _remoteCall('power_stats_stop_polling', {});
+      }
       isPolling.value = false;
       _logger.info('电力定时轮询已停止');
     } catch (e) {
@@ -335,6 +376,24 @@ class PowerStatsService extends GetxService {
   }
 
   /// 刷新运行时状态
+  /// 远程表号/间隔的权威值在节点；进页面时读取，避免客户端空 prefs 遮住已有配置。
+  Future<void> refreshRemoteConfig() async {
+    if (isLocal) return;
+    try {
+      final config = await _remoteCall('power_stats_get_config', {});
+      final remoteMeterId = config['meter_id'] as String? ?? '';
+      if (remoteMeterId.isNotEmpty) meterId.value = remoteMeterId;
+      final remoteInterval = (config['interval_secs'] as num?)?.toInt();
+      if (remoteInterval != null && remoteInterval > 0) {
+        intervalSecs.value = remoteInterval;
+      }
+      final remoteEnabled = config['enabled'] as bool?;
+      if (remoteEnabled != null) enabled.value = remoteEnabled;
+    } catch (e) {
+      _logger.error('获取远程电力配置失败: $e');
+    }
+  }
+
   Future<void> refreshStatus() async {
     try {
       if (isLocal) {

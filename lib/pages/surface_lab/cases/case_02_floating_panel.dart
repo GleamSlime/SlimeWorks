@@ -86,7 +86,6 @@ const _ink = Color(0xFF18181B); // text-zinc-900
 /// （`--secondary-foreground` 与 `text-zinc-900` 都是 #18181b），
 /// 所以飞过去的那一行字前后是同一个样式 —— 交接才看不出来
 const _label = TextStyle(
-  fontFamily: SvFont.family,
   fontFamilyFallback: SvFont.fallback,
   fontSize: 14,
   height: _lineH / 14,

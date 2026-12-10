@@ -25,7 +25,6 @@ class _Case21ShimmerTextState extends State<Case21ShimmerText> with SingleTicker
 
   // `.p15-shimmer`：14px / 400 / 行高 18
   static const _style = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 14,
     fontWeight: FontWeight.w400,

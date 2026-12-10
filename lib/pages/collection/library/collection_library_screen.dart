@@ -8,6 +8,7 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/components/window/window_drag_region.dart';
 import 'package:slime_works/core/index.dart';
@@ -399,6 +400,7 @@ class _CollectionLibraryScreenState
       context: navigatorContext,
       useRootNavigator: true,
       position: position,
+      // 标签筛选菜单的固有宽度区间：300 是浮层自身的布局约束，不是正文 maxWidth
       constraints: const BoxConstraints(minWidth: 240, maxWidth: 300),
       items: [
         PopupMenuItem<void>(
@@ -1088,7 +1090,10 @@ class _CollectionLibraryScreenState
       final gridView = GridView.custom(
         key: _gridKey,
         controller: _scrollController,
-        padding: EdgeInsets.all(AppTheme.metrics.kSpace12),
+        padding: mobileContentPadding(
+          context,
+          EdgeInsets.all(AppTheme.metrics.kSpace12),
+        ),
         // cacheExtent 已迁移 scrollCacheExtent（Flutter 3.41 起废弃旧参数）
         scrollCacheExtent: const ScrollCacheExtent.pixels(500),
         physics: const BouncingScrollPhysics(),

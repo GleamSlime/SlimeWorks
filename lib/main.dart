@@ -11,12 +11,13 @@ import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWid
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 // ignore: implementation_imports
 import 'package:media_kit/src/player/native/utils/native_reference_holder.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 
 import 'package:slime_works/components/window/desktop_scaffold.dart';
+import 'package:slime_works/components/window/desktop_startup_reveal.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
@@ -34,6 +35,7 @@ import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/initialize/ffmpeg.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
@@ -54,6 +56,10 @@ Future<void> main() async {
 
   // 确保 Flutter 绑定初始化
   WidgetsFlutterBinding.ensureInitialized();
+
+  // OTA 旧壳可能没有原生玻璃插件：通道探测失败后本次进程一直用 Flutter 回退。
+  // 不 await，避免插件通道异常拖住首帧；结果到达时移动外壳会自行重建。
+  unawaited(NativeGlass.probe());
 
   // macOS 使用加密文件后端，避免更新后反复弹经典登录钥匙串授权框。
   await configureMacOSSecureStorage();
@@ -156,7 +162,7 @@ Future<void> main() async {
   // 初始化语音识别设置（内网大模型列表 + 本地引擎部署状态，纯本地读取）
   await getIt<AsrSettingsService>().init();
 
-  // 提前加载持久化主题配置（仅解析输入参数，不依赖 ScreenUtil）
+  // 提前加载持久化主题配置（仅解析输入参数，不依赖度量）
   await AppTheme.loadSavedTheme();
 
   // 捕获 build 期异常并写入内存日志。release 默认会把出错区域画成纯灰块，
@@ -192,6 +198,18 @@ Future<void> main() async {
 
   // 运行应用
   runApp(const MyApp());
+  if (Platform.isWindows || Platform.isMacOS) {
+    unawaited(
+      DesktopStartupReveal(
+        placementReady: DesktopScaffold.placementReady ?? Future<void>.value(),
+        firstFrameReady: _waitForFirstFrameBuild,
+        showWindow: () async {
+          await windowManager.show();
+          await windowManager.focus();
+        },
+      ).showWhenReady(),
+    );
+  }
   WidgetsBinding.instance.addPostFrameCallback((_) {
     getIt<DebugLogService>().attachRouteAfterStartup();
   });
@@ -205,6 +223,17 @@ Future<void> main() async {
   }
 
   unawaited(_postAppInit(desktopTest));
+}
+
+/// 隐藏窗口时系统可能推迟 GPU 呈现回调，因此等帧构建结束而不是等光栅化。
+/// [DesktopScaffold.placementReady] 已等到首次度量重建，这里再等一帧即可显示。
+Future<void> _waitForFirstFrameBuild() {
+  final completer = Completer<void>();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!completer.isCompleted) completer.complete();
+  });
+  WidgetsBinding.instance.scheduleFrame();
+  return completer.future;
 }
 
 Future<void> _checkUpdatesAfterStartup() async {
@@ -497,16 +526,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
       // 观察响应式主题参数与度量版本，任一变化时重建 MaterialApp
       final _ = AppTheme.metricsVersion.value;
       final themeMode = AppTheme.themeModeObs.value;
-      final accentColor = AppTheme.accentColorObs.value;
       final fontScale = AppTheme.fontScaleObs.value;
-      return ScreenUtilInit(
+      // 订阅强调色预设；切换后与字号/明暗一样重建 MaterialApp。
+      AppTheme.accentPresetObs.value;
+      return ScreenMetricsScope(
         designSize: isDesktop
             ? desktopScreen.isMobile.value
                   ? const Size(375, 815)
                   : const Size(1920, 1080)
             : const Size(375, 815),
-        minTextAdapt: true,
-        splitScreenMode: true,
         builder: (context, child) {
           return MaterialApp.router(
             title: desktopScreen.title.value,
@@ -515,9 +543,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
             // GoRouter 配置
             routerConfig: goRouter,
 
-            // 主题配置（在 ScreenUtil 构建完成后计算，保证 scaleW 可用）
-            theme: AppTheme.buildCustomLight(accentColor, fontScale),
-            darkTheme: AppTheme.buildCustomDark(accentColor, fontScale),
+            // 主题配置（在度量就绪后计算，保证 scaleW 可用）
+            theme: AppTheme.buildCustomLight(fontScale),
+            darkTheme: AppTheme.buildCustomDark(fontScale),
             themeMode: themeMode,
 
             // 国际化配置

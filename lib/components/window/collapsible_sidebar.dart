@@ -11,6 +11,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_zone.dart';
 import 'package:slime_works/components/node/sidebar_node_selector.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/components/window/window_drag_region.dart';
 import 'package:slime_works/components/window/sidebar_resize_handle.dart';
@@ -24,7 +25,6 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
-import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/widgets/tree_connector.dart';
 
 /// 子项行高：`TreeConnector` 要按它算每枝的中心线，必须是确定值
@@ -96,8 +96,11 @@ class SidebarController extends GetxController {
   // 侧边栏扩展内容是否显示
   final RxBool showExtends = true.obs;
 
-  // 当前选中的菜单路由
+  // 当前选中的菜单路由（参数化详情会归一化到可见的父模块）
   final RxString selectedRoute = ''.obs;
+
+  // 当前真实 URL，供面包屑等需要完整路由层级的 UI 使用。
+  final RxString currentLocation = ''.obs;
 
   // 各个菜单项的展开状态 (使用label作为key)
   final RxMap<String, bool> expandedItems = <String, bool>{}.obs;
@@ -311,11 +314,20 @@ class SidebarController extends GetxController {
 
   final RxBool isTest = false.obs;
 
-  /// 选择菜单项
+  /// 选择菜单项。空路径表示当前页不属于主导航，不保留旧高亮。
   void selectItem(String? route) {
-    if (route != null && route.isNotEmpty) {
-      selectedRoute.value = route;
-    }
+    selectedRoute.value = route ?? '';
+  }
+
+  /// 将真实 URL 归一化为侧栏实际展示的选中项；未知/独立页面保持无选中。
+  void syncLocation(String location, {bool remoteMode = false}) {
+    currentLocation.value = location;
+    selectItem(
+      AppRoutes.sidebarSelectionForLocation(
+        location,
+        remoteMode: remoteMode,
+      ),
+    );
   }
 
   /// 切换菜单项的展开状态
@@ -419,7 +431,7 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
 
   void _navigateAndMaybeClose(SidebarController controller, String route) {
     controller.selectItem(route);
-    goRouter.go(route);
+    goRouter.go(route, extra: kSidebarNavigationExtra);
     if (desktopScreen.isMobile.value) {
       controller.closeSidebar();
     }
@@ -602,20 +614,16 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Obx(
-          () => getIt<DesktopScreenProvider>().isMobile.value
-              ? const SizedBox.shrink()
-              : Platform.isMacOS
-              ? Padding(
-                  padding: EdgeInsets.only(
-                    top: AppTheme.metrics.kSpace8,
-                    left: isExpanded ? AppTheme.metrics.kSpace8 : 0,
-                  ),
-                  // 原生红黄绿常驻窗口左上角，这里留等大空白，保证撤销自绘后头部不位移
-                  child: const MacWindowButtonsReserve(),
-                )
-              : const SizedBox.shrink(),
-        ),
+        // 原生红黄绿常驻窗口左上角，这里留等大空白，保证撤销自绘后头部不位移。
+        // 窄窗也照留：原生灯不会因为窗口变窄就消失，丢掉占位只会让它压住头部。
+        if (Platform.isMacOS)
+          Padding(
+            padding: EdgeInsets.only(
+              top: AppTheme.metrics.kSpace8,
+              left: isExpanded ? AppTheme.metrics.kSpace8 : 0,
+            ),
+            child: const MacWindowButtonsReserve(),
+          ),
 
         _buildHeader(context, controller, isExpanded),
 
@@ -898,8 +906,8 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
                             child: Padding(
                               padding: EdgeInsets.all(AppTheme.metrics.kSpace6),
                               child: AnimatedRotation(
-                                duration: AppMotion.base,
-                                curve: AppMotion.standard,
+                                duration: AppMotion.slow,
+                                curve: AppMotion.decelerate,
                                 // 收合时 ›、展开时 ⌄。和分组标题那枚箭头是同一个图形，
                                 // 用整支箭头（带杆）会读成"往下跳"而不是"这一组有子项"。
                                 turns: isItemExpanded ? 0 : -0.25,
@@ -1051,8 +1059,8 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
 
             if (item.hasChildren)
               AnimatedSize(
-                duration: AppMotion.base,
-                curve: AppMotion.standard,
+                duration: AppMotion.slow,
+                curve: AppMotion.decelerate,
                 alignment: Alignment.topCenter,
                 child: !isItemExpanded
                     ? const SizedBox.shrink()
@@ -1357,8 +1365,9 @@ class _SidebarMenuItemButtonState extends State<_SidebarMenuItemButton> {
         child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: AppMotion.base,
-            curve: AppMotion.standard,
+            // 只有选中态抬升走单次过冲；hover 是高频反馈，仍走 fast，避免发黏。
+            duration: widget.isSelected ? AppMotion.springSettle : AppMotion.fast,
+            curve: widget.isSelected ? AppMotion.springCurve : AppMotion.standard,
             height: m.kSpace44,
             padding: EdgeInsets.symmetric(horizontal: m.kSpace4),
             decoration: BoxDecoration(
@@ -1390,8 +1399,8 @@ class _SidebarMenuItemButtonState extends State<_SidebarMenuItemButton> {
               children: [
                 if (widget.isExpanded)
                   AnimatedContainer(
-                    duration: AppMotion.base,
-                    curve: AppMotion.standard,
+                    duration: AppMotion.springSettle,
+                    curve: AppMotion.springCurve,
                     width: scaleW(3),
                     height: widget.isSelected ? m.kSpace20 : 0,
                     decoration: BoxDecoration(
@@ -1629,7 +1638,8 @@ class MobileSidebarState extends State<MobileSidebar> {
                               offset: Offset(AppTheme.metrics.kSpace2, 0),
                             ),
                             BoxShadow(
-                              color: AppBrand.soft.withAlpha(12),
+                              // 侧栏右缘那圈环境光：跟强调色同色相，不再是品牌紫
+                              color: s.accent.withAlpha(12),
                               blurRadius: AppTheme.metrics.kSpace32,
                               offset: Offset(0, AppTheme.metrics.kSpace4),
                             ),

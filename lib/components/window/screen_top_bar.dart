@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -14,9 +16,9 @@ class ScreenTopBar extends StatelessWidget {
 
   /// Windows 三颗自绘灯用它渲染「最大化」还是「还原」图标。
   ///
-  /// 这里只是最后已知状态的缓存，**不作为判断依据**：用户用系统按钮、快捷键或
-  /// 双击标题栏改状态时它都可能滞后。真正的判断一律 `await windowManager.isMaximized()`。
-  static bool isMaximized = true;
+  /// 由窗口事件（onWindowMaximize / onWindowUnmaximize）与启动时的实查共同维护：
+  /// 用户用系统快捷键、拖到屏幕边缘或双击标题栏改状态时，图标都得跟着变。
+  static final ValueNotifier<bool> isMaximized = ValueNotifier<bool>(false);
 
   /// 双击顶栏空白处：最大化 ⇄ 还原。
   static Future<void> handleDoubleTap() async {
@@ -26,7 +28,7 @@ class ScreenTopBar extends StatelessWidget {
     } else {
       await windowManager.maximize();
     }
-    isMaximized = !maximized;
+    isMaximized.value = !maximized;
   }
 
   @override
@@ -81,6 +83,12 @@ class MacWindowButtonsReserve extends StatelessWidget {
 class WindowsWindowButtons extends StatelessWidget {
   const WindowsWindowButtons({super.key});
 
+  /// 测试里临时置 true：非 Windows 平台的 CI 否则永远走不到自绘三按钮这条分支。
+  static bool? debugForceVisibleForTest;
+
+  /// 自绘三按钮要不要出现。常规顶栏与沉浸模式共用这一条判据，避免两处各写一遍平台判定。
+  static bool get shouldShow => debugForceVisibleForTest ?? Platform.isWindows;
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
@@ -116,19 +124,20 @@ class WindowsWindowButtons extends StatelessWidget {
       );
     }
 
-    return Row(
-      spacing: AppTheme.metrics.kSpace10,
-      children: [
-        button(StrokeIcons.assetWindowsToolsUnfold, '最小化', windowManager.minimize),
-        button(
-          ScreenTopBar.isMaximized
-              ? StrokeIcons.assetWindowsToolsMax
-              : StrokeIcons.assetWindowsToolsMin,
-          '最大化/还原',
-          ScreenTopBar.handleDoubleTap,
-        ),
-        button(StrokeIcons.assetWindowsToolsClose, '关闭', windowManager.close),
-      ],
+    return ValueListenableBuilder<bool>(
+      valueListenable: ScreenTopBar.isMaximized,
+      builder: (context, maximized, _) => Row(
+        spacing: AppTheme.metrics.kSpace10,
+        children: [
+          button(StrokeIcons.assetWindowsToolsUnfold, '最小化', windowManager.minimize),
+          button(
+            maximized ? StrokeIcons.assetWindowsToolsMax : StrokeIcons.assetWindowsToolsMin,
+            '最大化/还原',
+            ScreenTopBar.handleDoubleTap,
+          ),
+          button(StrokeIcons.assetWindowsToolsClose, '关闭', windowManager.close),
+        ],
+      ),
     );
   }
 }

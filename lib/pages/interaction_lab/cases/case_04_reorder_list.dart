@@ -390,7 +390,6 @@ class _Case04ReorderListState extends State<Case04ReorderList> with SingleTicker
                           child: Text(
                             p.initials,
                             style: const TextStyle(
-                              fontFamily: IlFont.family,
                               fontFamilyFallback: IlFont.fallback,
                               fontSize: 12,
                               height: 1,
@@ -430,7 +429,6 @@ class _Case04ReorderListState extends State<Case04ReorderList> with SingleTicker
                     duration: const Duration(milliseconds: 200),
                     curve: Curves.easeInOut,
                     style: TextStyle(
-                      fontFamily: IlFont.family,
                       fontFamilyFallback: IlFont.fallback,
                       fontSize: 12.5,
                       height: 1,

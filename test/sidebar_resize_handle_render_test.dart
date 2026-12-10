@@ -7,7 +7,8 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -112,10 +113,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     late double ratio;
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(1440, 900),
         builder: (context, _) {
-          ratio = ScreenUtil().setWidth(100) / 100;
+          ratio = scaleW(100) / 100;
           return const SizedBox.shrink();
         },
       ),
@@ -135,7 +136,8 @@ void main() {
     final gained = controller.expandedWidth.value -
         SidebarController.kDefaultExpandedWidth;
     expect(gained, greaterThan(0));
-    expect(gained, lessThanOrEqualTo(60 / ratio));
+    // 差值是 240 + 折算值 - 240 算出来的，减法本身会带 1 ULP 误差，断言留一点容差
+    expect(gained, lessThanOrEqualTo(60 / ratio + 1e-9));
 
     // 往右顶到上限：只是钳住，不动展开态
     controller.resizeBy(9999);

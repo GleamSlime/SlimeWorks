@@ -5,6 +5,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 
 bool isDesktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 bool isMobile = Platform.isAndroid || Platform.isIOS;
@@ -45,7 +46,7 @@ abstract class DesktopScreenProvider {
   /// 是否为桌面端
   RxBool get isDesktop => isDesktopObs;
   final RxBool isDesktopObs =
-      (double.parse(dotenv.env['APP_SIZE_WIDTH'] ?? "1520") > 600 &&
+      (!isPhoneWidth(double.parse(dotenv.env['APP_SIZE_WIDTH'] ?? "1520")) &&
               !Platform.isAndroid &&
               !Platform.isIOS)
           .obs;
@@ -53,7 +54,7 @@ abstract class DesktopScreenProvider {
   /// 是否为移动端
   RxBool get isMobile => isMobileObs;
   final RxBool isMobileObs =
-      (double.parse(dotenv.env['APP_SIZE_WIDTH'] ?? "1520") <= 600 ||
+      (isPhoneWidth(double.parse(dotenv.env['APP_SIZE_WIDTH'] ?? "1520")) ||
               Platform.isAndroid ||
               Platform.isIOS)
           .obs;

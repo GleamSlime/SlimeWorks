@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:slime_works/components/window/desktop_scaffold.dart';
@@ -15,11 +15,12 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
 
 // 真实页面离屏出图的公共铺垫
 //
 // 页面不像纯 Widget：它从 getIt 取服务、用 AppTheme 的 ThemeData、还要
-// ScreenUtil 已经按窗口尺寸算好系数。这三样少一样，第一帧就直接抛，
+// 度量已经按窗口尺寸算好系数。这三样少一样，第一帧就直接抛，
 // 所以每个页面级 golden 都从这里起步。
 
 /// 测试里当窗口用的一套尺寸，页面里的 scaleW/scaleS 都按它折算
@@ -54,12 +55,6 @@ Future<void> loadAppFonts() async {
     // 不钉这一份中文会整页变豆腐块（真机由系统字提供，不需要）
     ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
     ('FZLanTingYuanS-R-GB', 'assets/fonts/FZLanTingYuanS-R-GB.ttf'),
-    // Inter 四档静态字重都要挂全：只挂 Regular 时，w500/w600 会被引擎
-    // 合成加粗，字面比真机粗一圈，出图就没法当验收依据
-    ('Inter', 'assets/fonts/Inter-Regular.ttf'),
-    ('Inter', 'assets/fonts/Inter-Medium.ttf'),
-    ('Inter', 'assets/fonts/Inter-SemiBold.ttf'),
-    ('Inter', 'assets/fonts/Inter-Bold.ttf'),
     (
       'MaterialIcons',
       '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
@@ -103,6 +98,11 @@ void registerPageServices() {
       () => SystemMetricsService(),
     );
   }
+  if (!getIt.isRegistered<DashboardLayoutService>()) {
+    getIt.registerLazySingleton<DashboardLayoutService>(
+      () => DashboardLayoutService(),
+    );
+  }
 }
 
 /// 拿到测试自己填数据的那个指标服务
@@ -132,10 +132,8 @@ Future<void> pumpAppPage(
   final faithful = designSize != null;
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: designSize ?? size,
-      minTextAdapt: faithful,
-      splitScreenMode: faithful,
       builder: (context, _) {
         if (faithful) AppTheme.resetMetrics();
         return MaterialApp(
@@ -147,7 +145,7 @@ Future<void> pumpAppPage(
           // Material 而不是 ColoredBox：少了它，页面里的 InkWell 一族（胶囊按钮、
           // 标签页）第一帧就报 No Material widget found，而报错兜底出来的
           // ErrorWidget 宽是 10 万，接着就是一眼看上去像布局炸了的天量溢出。
-          // 必须用 Builder 里的 context 取语义色：ScreenUtilInit 的 context 在
+          // 必须用 Builder 里的 context 取语义色：ScreenMetricsScope 的 context 在
           // MaterialApp 之上，那儿还读不到主题，暗色版会拿成亮色画布。
           home: Builder(
             builder: (context) => Material(
