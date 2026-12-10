@@ -167,6 +167,23 @@ async function buildPage(data, availableFonts, originX, originY) {
   frame.clipsContent = true;
   frame.fills = [solid({ r: 245, g: 246, b: 248, a: 255 }, 1)];
 
+  if (data.exportError) {
+    const warning = figma.createText();
+    const warningFont = await chooseFont(availableFonts, 'PingFang SC', 'Regular');
+    await figma.loadFontAsync(warningFont);
+    warning.name = '导出状态';
+    warning.fontName = warningFont;
+    warning.characters = `未完成：${data.exportError}`;
+    warning.fontSize = 16;
+    warning.fills = [solid({ r: 184, g: 51, b: 41, a: 255 }, 1)];
+    warning.x = 24;
+    warning.y = 24;
+    warning.resize(frame.width - 48, 80);
+    warning.textAutoResize = 'HEIGHT';
+    frame.appendChild(warning);
+    return { frame, created: 1 };
+  }
+
   const referenceImages = [
     [data.screenshotBase64, '原图参考（默认隐藏，可显示对照）'],
     [data.realScreenshotBase64, '真实 App 校对（比例不同，默认隐藏）'],
@@ -320,7 +337,11 @@ figma.ui.onmessage = async (message) => {
     } else {
       importPage = figma.createPage();
     }
-    importPage.name = `${batchPrefix}${new Date().toISOString().slice(0, 10)} ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
+    const stamp = new Date().toLocaleString('zh-CN', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    });
+    importPage.name = `${batchPrefix}${stamp}`;
     figma.currentPage = importPage;
 
     const gap = 120;
