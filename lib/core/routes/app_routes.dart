@@ -229,6 +229,7 @@ class AppRoutes {
     const NcmDecryptRoute(),
     const PowerStatsRoute(),
     const DeviceWakeRoute(),
+    const LocationRoute(),
     const MijiaRoute(),
     const MijiaStatsRoute(),
 
