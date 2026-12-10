@@ -191,6 +191,11 @@ class LocationSession {
 }
 
 class LocationCapabilities {
+  /// 官方主站 tile.openstreetmap.org 在部分网络下不可达，默认使用
+  /// 同为 OSM 官方镜像且坐标系为 WGS84 的德国节点。
+  static const String defaultTileUrl =
+      'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
+
   const LocationCapabilities({
     required this.toolInstalled,
     required this.toolVersion,
@@ -212,9 +217,7 @@ class LocationCapabilities {
     return LocationCapabilities(
       toolInstalled: json['tool_installed'] == true,
       toolVersion: json['tool_version']?.toString() ?? '',
-      tileUrl:
-          map['tile_url']?.toString() ??
-          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      tileUrl: _nonEmpty(map['tile_url']) ?? defaultTileUrl,
       attribution:
           map['attribution']?.toString() ?? '© OpenStreetMap contributors',
       notes:
@@ -222,4 +225,9 @@ class LocationCapabilities {
           const [],
     );
   }
+}
+
+String? _nonEmpty(Object? value) {
+  final text = value?.toString().trim() ?? '';
+  return text.isEmpty ? null : text;
 }

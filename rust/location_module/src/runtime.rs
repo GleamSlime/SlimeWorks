@@ -148,7 +148,7 @@ impl LocationRuntime {
             "tool_version": GO_IOS_VERSION,
             "tool_installed": installed,
             "map": {
-                "tile_url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                "tile_url": "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
                 "attribution": "© OpenStreetMap contributors",
                 "coordinate_system": "WGS84",
                 "search_available": true,
