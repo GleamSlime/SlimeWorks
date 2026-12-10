@@ -136,6 +136,44 @@ void main() {
       );
     });
 
+    test('节点请求在远程始终可用，本机仅在节点服务启用时显示', () {
+      final requests =
+          DashboardWidgetCatalog.byId[DashboardWidgets.nodeRequests]!;
+
+      expect(
+        DashboardLayoutService.isRenderable(
+          requests,
+          remoteMode: true,
+          localNodeEnabled: false,
+        ),
+        isTrue,
+      );
+      expect(
+        DashboardLayoutService.isRenderable(
+          requests,
+          remoteMode: true,
+          localNodeEnabled: true,
+        ),
+        isTrue,
+      );
+      expect(
+        DashboardLayoutService.isRenderable(
+          requests,
+          remoteMode: false,
+          localNodeEnabled: false,
+        ),
+        isFalse,
+      );
+      expect(
+        DashboardLayoutService.isRenderable(
+          requests,
+          remoteMode: false,
+          localNodeEnabled: true,
+        ),
+        isTrue,
+      );
+    });
+
     test('无权限的入口不进入组件库和页面', () {
       RoleManager.currentUserRole = UserRole.guest;
       addTearDown(() => RoleManager.currentUserRole = UserRole.creator);

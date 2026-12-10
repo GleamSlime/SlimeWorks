@@ -162,6 +162,13 @@ class NodeSettingsService extends GetxService {
 
   /// 找出 [url] 归属的节点并取其授权码（内网地址优先，取最长匹配）。
   String? authCodeForUrl(String url) {
+    // 本机节点不在 remoteNodes 中，但概览统计等本机回环 action 仍需鉴权头。
+    final localBase = 'http://127.0.0.1:${localNodePort.value}';
+    if (localNodeAuthCode.value.isNotEmpty &&
+        (url == localBase || url.startsWith('$localBase/'))) {
+      return localNodeAuthCode.value;
+    }
+
     String? best;
     int bestLength = 0;
     for (final node in remoteNodes) {
@@ -2691,6 +2698,27 @@ class NodeSettingsService extends GetxService {
     if (node == null) {
       throw StateError('节点不存在: $nodeId');
     }
+    return _callNode(
+      node: node,
+      action: action,
+      params: params,
+      silent: silent,
+    );
+  }
+
+  /// 调用本机回环节点的 action。本机节点不在 [remoteNodes] 中，
+  /// 因此单独构造临时 endpoint，但仍复用同一套鉴权、超时与响应解析。
+  Future<Map<String, dynamic>> callLocalNodeAction({
+    required String action,
+    Map<String, dynamic> params = const {},
+    bool silent = true,
+  }) {
+    final node = NodeEndpoint(
+      id: '__local_loopback__',
+      name: '本机节点',
+      apiBaseUrl: 'http://127.0.0.1:${localNodePort.value}',
+      authCode: localNodeAuthCode.value,
+    );
     return _callNode(
       node: node,
       action: action,

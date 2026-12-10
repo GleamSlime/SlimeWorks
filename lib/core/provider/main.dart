@@ -20,6 +20,7 @@ import 'package:slime_works/core/services/extract_service.dart';
 import 'package:slime_works/core/services/ncm_decrypt_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
+import 'package:slime_works/core/services/weather_service.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
@@ -123,6 +124,9 @@ void getItInit() {
   getIt.registerLazySingleton<SystemMetricsService>(
     () => SystemMetricsService(),
   );
+
+  // 天气与 IP 粗略定位；不持久化自动定位结果。
+  getIt.registerLazySingleton<WeatherService>(() => WeatherService());
 
   // 概览组件布局
   getIt.registerLazySingleton<DashboardLayoutService>(

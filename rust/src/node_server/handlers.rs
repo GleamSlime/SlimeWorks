@@ -488,13 +488,31 @@ pub async fn dispatch_action(
         "get_system_metrics" => {
             let snapshot = crate::api::system_metrics::get_system_resource_snapshot()
                 .map_err(|e| format!("采集系统指标失败: {}", e))?;
+            let node_stats = super::node_stats::snapshot();
             Ok(json!({
                 "cpu_usage_percent": snapshot.cpu_usage_percent,
                 "memory_used_mb": snapshot.memory_used_mb,
                 "memory_total_mb": snapshot.memory_total_mb,
                 "rx_kbps": snapshot.rx_kbps,
                 "tx_kbps": snapshot.tx_kbps,
+                "node_requests_total": node_stats.requests_total,
+                "node_uplink_bytes": node_stats.uplink_bytes,
+                "node_downlink_bytes": node_stats.downlink_bytes,
             }))
+        }
+
+        // ── 概览布局 ─────────────────────────────────────────────────────────
+        // 布局属于节点自身数据，不依赖 Flutter SharedPreferences；revision 由
+        // 节点磁盘文档权威递增，避免多个客户端用过期 revision 相互覆盖。
+        "get_dashboard_layout" => {
+            let document = super::dashboard_layout::get_layout()?;
+            Ok(json!({ "document": document }))
+        }
+        "save_dashboard_layout" => {
+            // 兼容 {"document": {...}} 与直接提交文档两种请求形态。
+            let document = params.get("document").unwrap_or(&params);
+            let saved = super::dashboard_layout::save_layout(document)?;
+            Ok(json!({ "document": saved }))
         }
 
         // ── 设备唤醒 ─────────────────────────────────────────────────────────

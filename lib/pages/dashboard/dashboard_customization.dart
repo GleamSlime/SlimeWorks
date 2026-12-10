@@ -1,187 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
+import 'package:slime_works/pages/dashboard/dashboard_layout_document.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
 import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
-
-/// 编辑态卡片的手势与操作层。普通模式不覆盖任何按钮，避免影响卡片点击。
-class DashboardEditableItem extends StatelessWidget {
-  final String widgetId;
-  final String title;
-  final bool editing;
-  final VoidCallback onLongPress;
-  final VoidCallback onRemove;
-  final ValueChanged<String> onReorder;
-  final Widget child;
-
-  const DashboardEditableItem({
-    super.key,
-    required this.widgetId,
-    required this.title,
-    required this.editing,
-    required this.onLongPress,
-    required this.onRemove,
-    required this.onReorder,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final content = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onLongPress: editing ? null : onLongPress,
-      child: Stack(
-        children: [
-          child,
-          if (editing) ...[
-            Positioned.fill(
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: AppTheme.metrics.radiusCard,
-                    border: Border.all(
-                      color: AppSemantic.of(
-                        context,
-                      ).accent.withValues(alpha: 0.55),
-                      width: AppTheme.metrics.strokeRegular,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: AppTheme.metrics.kSpace8,
-              right: AppTheme.metrics.kSpace8,
-              child: _EditControls(
-                widgetId: widgetId,
-                title: title,
-                onRemove: onRemove,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    if (!editing) {
-      return KeyedSubtree(
-        key: ValueKey('dashboard-widget-$widgetId'),
-        child: content,
-      );
-    }
-
-    return KeyedSubtree(
-      key: ValueKey('dashboard-widget-$widgetId'),
-      child: DragTarget<String>(
-        onWillAcceptWithDetails: (details) => details.data != widgetId,
-        onAcceptWithDetails: (details) => onReorder(details.data),
-        builder: (context, candidateData, rejectedData) {
-          final highlighted = candidateData.isNotEmpty;
-          return AnimatedScale(
-            scale: highlighted ? 0.97 : 1,
-            duration: AppMotion.fast,
-            child: content,
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _EditControls extends StatelessWidget {
-  final String widgetId;
-  final String title;
-  final VoidCallback onRemove;
-
-  const _EditControls({
-    required this.widgetId,
-    required this.title,
-    required this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Container(
-      decoration: BoxDecoration(
-        color: s.surface.withValues(alpha: 0.94),
-        borderRadius: m.radiusPill,
-        border: Border.all(color: s.accentContainerBorder),
-        boxShadow: [BoxShadow(color: s.shadowKey, blurRadius: m.kSpace8)],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Draggable<String>(
-            key: ValueKey('dashboard-drag-$widgetId'),
-            data: widgetId,
-            feedback: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: m.kSpace12,
-                  vertical: m.kSpace8,
-                ),
-                decoration: BoxDecoration(
-                  color: s.accentContainer,
-                  borderRadius: m.radiusPill,
-                  border: Border.all(color: s.accentContainerBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DrawIcon(
-                      StrokeIcons.sort,
-                      size: m.iconSize16,
-                      color: s.accentText,
-                    ),
-                    SizedBox(width: m.kSpace6),
-                    Text(title, style: AppTextStyles.rowTitle(context)),
-                  ],
-                ),
-              ),
-            ),
-            child: Tooltip(
-              message: '拖动排序',
-              child: Padding(
-                padding: EdgeInsets.all(m.kSpace6),
-                child: DrawIcon(
-                  StrokeIcons.sort,
-                  size: m.iconSize16,
-                  color: s.textSecondary,
-                ),
-              ),
-            ),
-          ),
-          GestureDetector(
-            key: ValueKey('dashboard-remove-$widgetId'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onRemove,
-            child: Tooltip(
-              message: '移除$title',
-              child: Padding(
-                padding: EdgeInsets.all(m.kSpace6),
-                child: DrawIcon(
-                  StrokeIcons.close,
-                  size: m.iconSize16,
-                  color: s.danger.color,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 组件库底部面板。已添加项仍保留在列表中，方便确认当前布局。
 Future<void> showDashboardWidgetCatalog({
@@ -189,20 +19,62 @@ Future<void> showDashboardWidgetCatalog({
   required DashboardLayoutService layout,
   required bool remoteMode,
   required bool localNodeEnabled,
+  String? sectionId,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (context) {
-      final s = AppSemantic.of(context);
-      final m = AppTheme.metrics;
+    builder: (context) => _DashboardCatalogSheet(
+      layout: layout,
+      remoteMode: remoteMode,
+      localNodeEnabled: localNodeEnabled,
+      initialSectionId: sectionId,
+    ),
+  );
+}
+
+class _DashboardCatalogSheet extends StatefulWidget {
+  final DashboardLayoutService layout;
+  final bool remoteMode;
+  final bool localNodeEnabled;
+  final String? initialSectionId;
+
+  const _DashboardCatalogSheet({
+    required this.layout,
+    required this.remoteMode,
+    required this.localNodeEnabled,
+    required this.initialSectionId,
+  });
+
+  @override
+  State<_DashboardCatalogSheet> createState() => _DashboardCatalogSheetState();
+}
+
+class _DashboardCatalogSheetState extends State<_DashboardCatalogSheet> {
+  String? _targetSectionId;
+
+  @override
+  void initState() {
+    super.initState();
+    final document = widget.layout.document;
+    _targetSectionId =
+        document?.sectionById(widget.initialSectionId ?? '')?.id ??
+        document?.sections.firstOrNull?.id;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Obx(() {
+      final layout = widget.layout;
       final groups = <DashboardWidgetKind, List<DashboardWidgetDefinition>>{};
       for (final definition in DashboardWidgetCatalog.all) {
         if (!DashboardLayoutService.isRenderable(
           definition,
-          remoteMode: remoteMode,
-          localNodeEnabled: localNodeEnabled,
+          remoteMode: widget.remoteMode,
+          localNodeEnabled: widget.localNodeEnabled,
         )) {
           continue;
         }
@@ -213,6 +85,14 @@ Future<void> showDashboardWidgetCatalog({
         DashboardWidgetKind.insight: '业务概览',
         DashboardWidgetKind.feature: '功能入口',
       };
+      final document = layout.document;
+      final sections = document?.sections ?? const <DashboardSection>[];
+      if (!sections.any((section) => section.id == _targetSectionId)) {
+        _targetSectionId = sections.firstOrNull?.id;
+      }
+      final targetTitle = document == null || _targetSectionId == null
+          ? null
+          : document.sectionById(_targetSectionId!)?.title;
 
       return SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.76,
@@ -254,7 +134,9 @@ Future<void> showDashboardWidgetCatalog({
                             ),
                             SizedBox(height: m.kSpace2),
                             Text(
-                              '添加状态监控、业务概览或功能入口',
+                              targetTitle == null
+                                  ? '添加状态监控、业务概览或功能入口'
+                                  : '将组件添加到“$targetTitle”',
                               style: AppTextStyles.caption(context),
                             ),
                           ],
@@ -267,6 +149,46 @@ Future<void> showDashboardWidgetCatalog({
                     ],
                   ),
                 ),
+                if (sections.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      m.kSpace20,
+                      0,
+                      m.kSpace20,
+                      m.kSpace8,
+                    ),
+                    child: Row(
+                      children: [
+                        Text('添加到分区', style: AppTextStyles.caption(context)),
+                        SizedBox(width: m.kSpace12),
+                        Expanded(
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              key: const ValueKey(
+                                'dashboard-catalog-target-section',
+                              ),
+                              isExpanded: true,
+                              value: _targetSectionId,
+                              items: [
+                                for (final section in sections)
+                                  DropdownMenuItem(
+                                    value: section.id,
+                                    child: Text(
+                                      section.title,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value == null) return;
+                                setState(() => _targetSectionId = value);
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 Expanded(
                   child: Obx(
                     () => ListView(
@@ -292,7 +214,20 @@ Future<void> showDashboardWidgetCatalog({
                             _CatalogTile(
                               definition: definition,
                               added: layout.contains(definition.id),
-                              onAdd: () => layout.add(definition.id),
+                              onAdd: () {
+                                final target = _targetSectionId;
+                                if (target == null) return;
+                                final current = layout.document;
+                                final source = layout.mutationContext;
+                                if (current == null || source == null) return;
+                                final next = current.addWidget(
+                                  target,
+                                  DashboardWidgetItem(widgetId: definition.id),
+                                );
+                                unawaited(
+                                  layout.updateDocument(next, source: source),
+                                );
+                              },
                             ),
                         ],
                       ],
@@ -304,8 +239,8 @@ Future<void> showDashboardWidgetCatalog({
           ),
         ),
       );
-    },
-  );
+    });
+  }
 }
 
 class _CatalogTile extends StatelessWidget {

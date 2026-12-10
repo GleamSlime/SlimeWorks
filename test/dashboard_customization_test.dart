@@ -14,6 +14,32 @@ import 'package:slime_works/pages/dashboard_screen.dart';
 
 import 'helpers/page_golden.dart';
 
+Future<void> _enterEditingFromCardMenu(
+  WidgetTester tester,
+  String widgetId,
+) async {
+  await tester.longPress(
+    find.byKey(ValueKey('dashboard-widget-$widgetId')),
+  );
+  for (var index = 0; index < 12; index++) {
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  await tester.tap(
+    find.byKey(ValueKey('dashboard-edit-$widgetId')),
+  );
+  for (var index = 0; index < 20; index++) {
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    if (find.text('完成').evaluate().isNotEmpty) return;
+  }
+  await tester.pumpAndSettle(const Duration(milliseconds: 300));
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -51,10 +77,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.longPress(
-      find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
-    );
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    await _enterEditingFromCardMenu(tester, DashboardWidgets.cpu);
 
     expect(find.text('完成'), findsOneWidget);
     expect(find.text('添加组件'), findsOneWidget);
@@ -105,17 +128,23 @@ void main() {
     );
     await advance(tester, steps: 12);
 
-    await tester.longPress(
-      find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
-    );
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
-
-    await tester.drag(
-      find.byKey(const ValueKey('dashboard-drag-metric_cpu')),
-      const Offset(220, 0),
-    );
+    await tester.tap(find.text('编辑布局'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final card = find.byKey(const ValueKey('dashboard-widget-metric_cpu'));
+    final memory = find.byKey(
+      const ValueKey('dashboard-widget-metric_memory'),
+    );
+    final memoryRect = tester.getRect(memory);
+    final gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 550));
+    await gesture.moveTo(
+      memoryRect.center + Offset(memoryRect.width * 0.2, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 220));
+    await gesture.up();
+    await tester.pumpAndSettle();
 
     final ids = getIt<DashboardLayoutService>().widgetIds;
     expect(
@@ -154,10 +183,7 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
 
-    await tester.longPress(
-      find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
-    );
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    await _enterEditingFromCardMenu(tester, DashboardWidgets.cpu);
     expect(find.text('完成'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
