@@ -50,7 +50,6 @@ const _sheen = LinearGradient(
 
 /// 卡面文字：9.17/13.755 白字
 const _faceStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 9.17,
   height: 13.755 / 9.17,
@@ -59,7 +58,6 @@ const _faceStyle = TextStyle(
 
 /// 姓名/卡号那两行走等宽数字（`.p19-name/.p19-num` 用的是 mono 字体档）
 const _monoStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 9.17,
   height: 13.755 / 9.17,
@@ -68,7 +66,6 @@ const _monoStyle = TextStyle(
 );
 
 const _visaStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontStyle: FontStyle.italic,

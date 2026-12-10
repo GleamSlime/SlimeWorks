@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -18,11 +19,11 @@ bool ledgerNarrow(BuildContext context) =>
 
 /// 这一档窗口要不要走底部导航。
 ///
-/// 阈值必须是 600 而不是 [ledgerNarrow] 的 720：`ScreenChrome` 只在
+/// 阈值必须是 [kPhoneMaxWidth] 而不是 [ledgerNarrow] 的 720：`ScreenChrome` 只在
 /// "本地 Scaffold + AppBar"形态下才画 bottomBar，而它切到那个形态的条件就是
-/// 宽度 ≤600。用 720 会让 600~720 这段桌面窗口两头都不挂导航——页面变成孤岛。
+/// 手机档宽度。用 720 会让 600~720 这段桌面窗口两头都不挂导航——页面变成孤岛。
 bool ledgerBottomNavMode(BuildContext context) =>
-    PlatformUtil.isMobile || MediaQuery.of(context).size.width <= 600;
+    PlatformUtil.isMobile || isPhoneWidth(MediaQuery.of(context).size.width);
 
 /// 把库里存的 `#RRGGBB` 解析成颜色。
 ///
@@ -628,21 +629,13 @@ String ledgerCompactAmountLabel(double value) {
 /// 免得三处各写一遍名字和路径，改一个漏两个。
 typedef LedgerNavEntry = ({String label, StrokeIcon icon, String location});
 
-/// 移动端底部导航的四个落点（中间那颗"记一笔"另算，见 [LedgerBottomNav]）
-const List<LedgerNavEntry> kLedgerPrimaryNav = <LedgerNavEntry>[
-  (label: '概览', icon: StrokeIcons.chartLine, location: '/ledger'),
-  (label: '明细', icon: StrokeIcons.list, location: '/ledger/records'),
-  (label: '统计', icon: StrokeIcons.chartPie, location: '/ledger/stats'),
-  (label: '设置', icon: StrokeIcons.settings, location: '/ledger/settings'),
-];
-
 /// 模块内导航：一条胶囊 tab，桌面端挂顶栏 toolbar。
 ///
 /// 不用 TabBar/DefaultTabController：这几页各自是路由、各自有 ViewModel，
 /// 做成同一页内的 Tab 会把状态搅在一起，也没有返回栈。
 ///
-/// 只给**桌面宽屏**用。移动端与窄窗改走 [LedgerBottomNav]——五个胶囊在 390
-/// 宽上正好溢出一截，而底部导航是拇指能直接够到的位置。
+/// 只给**桌面宽屏**用。移动端与窄窗由全局外壳的四个主 tab 接管，
+/// 模块内的次级页面从各页入口进入。
 class LedgerTabs extends StatelessWidget {
   const LedgerTabs({super.key, required this.current});
 
@@ -650,8 +643,6 @@ class LedgerTabs extends StatelessWidget {
   final String current;
 
   static const List<LedgerNavEntry> _entries = <LedgerNavEntry>[
-    // 首项与 [kLedgerPrimaryNav] 用同一个名字：两条导航指的是同一个页面，
-    // 一边叫"流水"一边叫"概览"会让人以为是两个地方。
     (label: '概览', icon: StrokeIcons.chartLine, location: '/ledger'),
     (label: '明细', icon: StrokeIcons.list, location: '/ledger/records'),
     (label: '统计', icon: StrokeIcons.chartPie, location: '/ledger/stats'),
@@ -677,124 +668,6 @@ class LedgerTabs extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// 移动端/窄窗的底部导航：四个页面 + 中间一颗"记一笔"。
-///
-/// 中间那颗是整块区域唯一的强调控件——记账 App 的第一动作永远是记一笔，
-/// 把它和导航放同一条上、给它最大的形状，比另开一个悬浮按钮更省地方，
-/// 也不会盖住列表最后一行的金额。
-class LedgerBottomNav extends StatelessWidget {
-  const LedgerBottomNav({super.key, required this.current, this.onAdd});
-
-  final String current;
-
-  /// 各页自带自己的编辑器打开逻辑（默认账户、默认类别都不一样），所以不在这颗按钮里记账
-  final VoidCallback? onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final left = kLedgerPrimaryNav.take(2).toList(growable: false);
-    final right = kLedgerPrimaryNav.skip(2).toList(growable: false);
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.mobileChromeColor(s.isDark),
-        border: Border(top: BorderSide(color: s.hairline)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: m.kSpace56,
-          child: Row(
-            children: <Widget>[
-              for (final entry in left)
-                Expanded(
-                  child: _BottomNavItem(
-                    entry: entry,
-                    selected: current == entry.location,
-                  ),
-                ),
-              SizedBox(
-                width: m.kSpace56,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: m.kSpace6),
-                  child: _QuickAddButton(onTap: onAdd),
-                ),
-              ),
-              for (final entry in right)
-                Expanded(
-                  child: _BottomNavItem(
-                    entry: entry,
-                    selected: current == entry.location,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BottomNavItem extends StatelessWidget {
-  const _BottomNavItem({required this.entry, required this.selected});
-
-  final LedgerNavEntry entry;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final color = selected ? s.accent : s.textTertiary;
-    return InkWell(
-      onTap: () => context.go(entry.location),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          DrawIcon(entry.icon, size: m.iconSize20, color: color),
-          SizedBox(height: m.kSpace2),
-          Text(
-            entry.label,
-            style: AppTextStyles.caption(context).copyWith(
-              color: color,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            ),
-            maxLines: 1,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _QuickAddButton extends StatelessWidget {
-  const _QuickAddButton({required this.onTap});
-
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Material(
-      color: onTap == null ? s.surfaceHover : s.accentSolid,
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Center(
-          child: DrawIcon(
-            StrokeIcons.add,
-            size: m.iconSize24,
-            color: onTap == null ? s.textDisabled : s.accentOn,
-          ),
-        ),
       ),
     );
   }

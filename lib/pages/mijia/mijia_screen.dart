@@ -9,6 +9,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -18,6 +19,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -134,7 +136,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             return const Center(child: CircularProgressIndicator());
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -240,7 +242,7 @@ class _MijiaScreenState extends State<MijiaScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.violet),
+              DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '登录小米云',
@@ -259,11 +261,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             _buildQrPanel(m, p, s)
           else ...[
             Text(
-              _viewModel.isLocal
-                  ? '用手机账号登录后，插座电量会在本机定时抓取并持久化；'
-                      '口令只写入系统安全存储，不进日志。'
-                  : '远程节点模式：口令只随请求发到节点、留在节点内存，'
-                      '抓取与持久化都由节点完成。',
+              '用手机账号登录后可定时采集插座电量；口令仅用于登录，不写入日志。',
               style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
             ),
             SizedBox(height: m.kSpace12),
@@ -346,10 +344,10 @@ class _MijiaScreenState extends State<MijiaScreen>
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
           decoration: BoxDecoration(
-            color: active ? p.violet.withAlpha(30) : Colors.transparent,
+            color: active ? p.accentDeep.withAlpha(30) : Colors.transparent,
             borderRadius: m.radius20,
             border: Border.all(
-              color: active ? p.violet.withAlpha(90) : p.ink.withAlpha(40),
+              color: active ? p.accentDeep.withAlpha(90) : p.ink.withAlpha(40),
               width: AppTheme.metrics.strokeHairline,
             ),
           ),
@@ -358,7 +356,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             style: TextStyle(
               fontSize: m.fontSize12,
               fontWeight: FontWeight.w600,
-              color: active ? p.violet : p.ink.withAlpha(140),
+              color: active ? p.accentDeep : p.ink.withAlpha(140),
             ),
           ),
         ),
@@ -401,7 +399,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                 color: Colors.white,
                 borderRadius: m.radius12,
                 border: Border.all(
-                  color: p.violet.withAlpha(50),
+                  color: p.accentDeep.withAlpha(50),
                   width: AppTheme.metrics.strokeHairline,
                 ),
               ),
@@ -410,7 +408,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                       child: DrawIcon(
                         StrokeIcons.checkCircle,
                         size: m.iconSize32,
-                        color: p.violet,
+                        color: p.accentDeep,
                       ),
                     )
                   : url.isEmpty
@@ -522,22 +520,29 @@ class _MijiaScreenState extends State<MijiaScreen>
     final viz = AppVizSet.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {
-      final desc = _viewModel.isLocal
-          ? (_viewModel.enabled.value
-                ? '本机采集 · 每${_viewModel.intervalSecs.value}秒抓一轮，数据存手机本地'
-                : '本机模式 · 采集开关未开，可手动抓取')
-          : '远程节点模式 · 抓取与存储都在节点上';
+      final desc = _viewModel.enabled.value
+          ? '定时采集 · 每${_viewModel.intervalSecs.value}秒抓一轮'
+          : '采集开关未开，可手动抓取';
+      var latestSampleAt = 0;
+      for (final card in _viewModel.cards) {
+        final timestamp = card.latest?.timestamp ?? 0;
+        if (timestamp > latestSampleAt) latestSampleAt = timestamp;
+      }
+      // 只认真正落库的设备样本；失败的抓取时间不能冒充采样时间。
+      final lastSample = latestSampleAt > 0
+          ? mjSampleTime(
+              DateTime.fromMillisecondsSinceEpoch(latestSampleAt * 1000),
+            )
+          : '暂无';
       final items = <Widget>[
         _miniStat(m, StrokeIcons.devices, '设备', _viewModel.deviceCount.toDouble(), '台', viz.sky.base),
         _miniStat(m, StrokeIcons.bolt, '可采电量', _viewModel.supportedCount.toDouble(), '台', viz.amber.base),
         _miniStat(
           m,
           StrokeIcons.timer,
-          '上次抓取',
+          '最近采样',
           0,
-          _viewModel.lastFetch.value.isEmpty
-              ? '未抓取'
-              : _viewModel.lastFetch.value.split(' ').lastOrNull ?? '',
+          lastSample,
           viz.mint.base,
           textValue: true,
         ),
@@ -688,10 +693,9 @@ class _MijiaScreenState extends State<MijiaScreen>
                   ),
                 ),
                 const Spacer(),
-                Switch(
+                AppSwitch(
                   value: enabled,
                   onChanged: (v) => _viewModel.toggleEnabled(v),
-                  activeThumbColor: s.warning.color,
                 ),
               ],
             ),
@@ -700,7 +704,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               '间隔越短曲线越细，也更费云侧配额；一般 5 分钟够用。',
               style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
             ),
-            if (_viewModel.isLocal) ...[
+            ...[
               SizedBox(height: m.kSpace8),
               Row(
                 children: [
@@ -737,23 +741,25 @@ class _MijiaScreenState extends State<MijiaScreen>
               ),
             ],
             SizedBox(height: m.kSpace8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // 三个带图标的按钮在 390pt 窄屏硬挤一行会截断文字；
+                // 宽屏仍三等分，窄屏按内容换成两行。
+                final expanded = constraints.maxWidth >= scaleW(520);
+                final buttons = <Widget>[
+                  OutlinedButton.icon(
                     onPressed: () => _viewModel.isPolling.value
                         ? _viewModel.stopPolling()
                         : _viewModel.startPolling(),
                     icon: DrawIcon(
-                      _viewModel.isPolling.value ? StrokeIcons.stopCircle : StrokeIcons.playCircleOutline,
+                      _viewModel.isPolling.value
+                          ? StrokeIcons.stopCircle
+                          : StrokeIcons.playCircleOutline,
                       size: m.iconSize14,
                     ),
                     label: Text(_viewModel.isPolling.value ? '停止轮询' : '启动轮询'),
                   ),
-                ),
-                SizedBox(width: m.kSpace8),
-                Expanded(
-                  child: OutlinedButton.icon(
+                  OutlinedButton.icon(
                     onPressed: () async {
                       try {
                         await _viewModel.refreshDevices();
@@ -764,16 +770,34 @@ class _MijiaScreenState extends State<MijiaScreen>
                     icon: DrawIcon(StrokeIcons.history, size: m.iconSize14),
                     label: const Text('重拉设备'),
                   ),
-                ),
-                SizedBox(width: m.kSpace8),
-                Expanded(
-                  child: OutlinedButton.icon(
+                  OutlinedButton.icon(
                     onPressed: () => confirmAndLogout(context, _viewModel),
                     icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize14),
                     label: const Text('退出登录'),
                   ),
-                ),
-              ],
+                ];
+                if (expanded) {
+                  return Row(
+                    children: [
+                      for (var i = 0; i < buttons.length; i++) ...[
+                        if (i > 0) SizedBox(width: m.kSpace8),
+                        Expanded(child: buttons[i]),
+                      ],
+                    ],
+                  );
+                }
+                return Wrap(
+                  spacing: m.kSpace8,
+                  runSpacing: m.kSpace8,
+                  children: [
+                    for (final button in buttons)
+                      SizedBox(
+                        width: (constraints.maxWidth - m.kSpace8) / 2,
+                        child: button,
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -794,7 +818,7 @@ class _MijiaScreenState extends State<MijiaScreen>
           children: [
             Row(
               children: [
-                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.violet),
+                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.accentDeep),
                 SizedBox(width: m.kSpace8),
                 Text(
                   '抓取日志',

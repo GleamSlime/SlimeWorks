@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 
 class PlatformUtil {
   static bool get isDesktop => Platform.isMacOS || Platform.isWindows;
@@ -9,65 +9,19 @@ class PlatformUtil {
   static bool get isMobile => Platform.isIOS || Platform.isAndroid;
 }
 
-double _adaptiveScaleFactor() {
-  final double screenWidth = ScreenUtil().screenWidth;
+/// 宽度方向的尺寸：按设计稿宽度换算并钳制，系数见 [ScreenMetrics]。
+double scaleW(double w, {bool large = false}) => w * ScreenMetrics.widthScale;
 
-  if (screenWidth <= 0) {
-    return 1.0;
-  }
+/// 高度方向的尺寸：按设计稿高度换算并钳制。
+double scaleH(double h, {bool large = false}) => h * ScreenMetrics.heightScale;
 
-  if (PlatformUtil.isMobile || screenWidth < 600) {
-    if (screenWidth >= 430) {
-      return 0.94;
-    }
-    if (screenWidth >= 390) {
-      return 0.96;
-    }
-    return 1.0;
-  }
+/// 字号：按宽度换算并钳制。
+double scaleS(double fontSize, {bool large = false}) =>
+    fontSize * ScreenMetrics.textScale;
 
-  if (screenWidth >= 1920) {
-    return 1.08;
-  }
-  if (screenWidth >= 1600) {
-    return 1.10;
-  }
-  if (screenWidth >= 1366) {
-    return 1.12;
-  }
-  return 1.14;
-}
+/// 字号再乘用户自己在设置里选的字阶（用户字阶不参与钳制）。
+double scaleSWithUserFont(double fontSize) =>
+    fontSize * ScreenMetrics.textScale * AppTheme.fontScaleObs.value;
 
-double _adaptiveFontScaleFactor() {
-  final double factor = _adaptiveScaleFactor();
-
-  if (factor > 1.0) {
-    return 1.0 + ((factor - 1.0) * 0.7);
-  }
-  if (factor < 1.0) {
-    return 1.0 - ((1.0 - factor) * 0.6);
-  }
-  return 1.0;
-}
-
-double scaleW(double w, {bool large = false}) {
-  return ScreenUtil().setWidth(w * _adaptiveScaleFactor());
-}
-
-double scaleH(double h, {bool large = false}) {
-  return ScreenUtil().setHeight(h * _adaptiveScaleFactor());
-}
-
-double scaleS(double fontSize, {bool large = false}) {
-  return ScreenUtil().setSp(fontSize * _adaptiveFontScaleFactor());
-}
-
-double scaleSWithUserFont(double fontSize) {
-  final double userScale = AppTheme.fontScaleObs.value;
-  return ScreenUtil().setSp(fontSize * _adaptiveFontScaleFactor() * userScale);
-}
-
-bool get isPhone => ScreenUtil().screenWidth < 600;
-bool get isPad => !isPhone && ScreenUtil().screenHeight < 900 || ScreenUtil().screenWidth < 900;
-
-bool get isFold => ScreenUtil().screenHeight / ScreenUtil().screenWidth < 1.2;
+/// 圆角：宽高比例取较小的一档，窗口比例变形时不把圆角压扁。
+double scaleR(double r) => r * ScreenMetrics.radiusScale;

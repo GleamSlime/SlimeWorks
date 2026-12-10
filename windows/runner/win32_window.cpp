@@ -16,7 +16,9 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+// 直接复用头文件的类名单一来源；数组无法在 MSVC 下初始化另一个 constexpr 数组，
+// 这里取首元素指针，使用处本来就只按 LPCWSTR 传给 Win32 API。
+constexpr const wchar_t* kWindowClassName = kRunnerWindowClassName;
 
 /// Registry key for app theme preference.
 ///

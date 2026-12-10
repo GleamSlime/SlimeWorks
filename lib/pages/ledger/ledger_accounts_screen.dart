@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
@@ -227,7 +228,7 @@ class _AccountCard extends StatelessWidget {
           Row(
             children: <Widget>[
               // 停用而不是删除：让老数据留在原处，只是不再出现在记一笔的选项里
-              Switch(value: account.enabled, onChanged: (_) => onToggle()),
+              AppSwitch(value: account.enabled, onChanged: (_) => onToggle()),
               SizedBox(width: m.kSpace6),
               Text('启用', style: AppTextStyles.caption(context)),
               const Spacer(),

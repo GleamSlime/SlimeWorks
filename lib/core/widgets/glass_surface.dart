@@ -3,9 +3,11 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 
 /// 磨砂玻璃面板
 ///
@@ -59,32 +61,12 @@ class GlassSurface extends StatelessWidget {
     // 观感和桌面端"透出氛围底"几乎一致，却省掉了整层 BackdropFilter（§7.4 预算）。
     final bool blurEnabled = !Platform.isAndroid && !Platform.isIOS;
     if (!blurEnabled) {
-      return Container(
-        decoration: BoxDecoration(
-          color: Color.alphaBlend(effectiveTint, s.canvas),
-          borderRadius: radius,
-          border: Border.all(
-            color: borderColor ?? s.glassBorder,
-            width: scaleW(1),
-          ),
-          boxShadow: elevated ? s.elevation(Elevation.floating) : null,
-        ),
-        padding: padding,
-        child: child,
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: radius,
-      clipBehavior: clipBehavior,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: blur ?? s.glassBlur,
-          sigmaY: blur ?? s.glassBlur,
-        ),
-        child: Container(
+      return _withEdgeHighlight(
+        context,
+        radius,
+        Container(
           decoration: BoxDecoration(
-            color: effectiveTint,
+            color: Color.alphaBlend(effectiveTint, s.canvas),
             borderRadius: radius,
             border: Border.all(
               color: borderColor ?? s.glassBorder,
@@ -93,6 +75,84 @@ class GlassSurface extends StatelessWidget {
             boxShadow: elevated ? s.elevation(Elevation.floating) : null,
           ),
           padding: padding,
+          child: child,
+        ),
+      );
+    }
+
+    return _withEdgeHighlight(
+      context,
+      radius,
+      ClipRRect(
+        borderRadius: radius,
+        clipBehavior: clipBehavior,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: blur ?? s.glassBlur,
+            sigmaY: blur ?? s.glassBlur,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: effectiveTint,
+              borderRadius: radius,
+              border: Border.all(
+                color: borderColor ?? s.glassBorder,
+                width: scaleW(1),
+              ),
+              boxShadow: elevated ? s.elevation(Elevation.floating) : null,
+            ),
+            padding: padding,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 顶缘 0.5pt 高光：玻璃材质少了这道线，半透明面板压在柔彩底上会读成"贴了块塑料片"。
+  /// 与 [AppCard] 共用同一个实现，不在这里另写一份。
+  Widget _withEdgeHighlight(BuildContext context, BorderRadius radius, Widget panel) {
+    // 保留父级约束：网格给卡片的是紧宽高，默认 StackFit.loose 会把它放松，
+    // 白色面板因而缩成内容大小；passthrough 在滚动页的无界高度下仍让内容自适应。
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [panel, AppCard.edgeHighlight(context, radius)],
+    );
+  }
+}
+
+/// 封面 / 媒体舞台之上的悬浮信息卡
+///
+/// 与 [GlassSurface] 的分工：这里透出的是封面图而不是主题表面，着色与描边
+/// 统一走媒体墨档 `onMedia`，也不投主题阴影。游戏首页两处悬浮卡曾各抄一份
+/// 相同实现，收到这里后透明度与圆角只有一处。
+class MediaGlassCard extends StatelessWidget {
+  const MediaGlassCard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final radius = m.radiusCard;
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: AppGlass.blurSoft,
+          sigmaY: AppGlass.blurSoft,
+        ),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace16,
+            vertical: m.kSpace12,
+          ),
+          decoration: BoxDecoration(
+            color: s.onMedia.withAlpha(40),
+            borderRadius: radius,
+            border: Border.all(color: s.onMedia.withAlpha(60)),
+          ),
           child: child,
         ),
       ),

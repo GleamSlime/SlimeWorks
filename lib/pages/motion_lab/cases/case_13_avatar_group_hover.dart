@@ -37,7 +37,6 @@ const _avatarBg = Color(0xFFEEEEEF);
 const _moreBg = Color(0xFFC7C7C7);
 
 const _initialStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 11,
   fontWeight: FontWeight.w500,

@@ -25,7 +25,6 @@ class _Case18TextsRevealState extends State<Case18TextsReveal> with TickerProvid
   static const _cssEase = Cubic(0.25, 0.1, 0.25, 1); // 收场 transition 里裸写的 ease
 
   static const _primaryStyle = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 16,
     fontWeight: FontWeight.w500,
@@ -33,7 +32,6 @@ class _Case18TextsRevealState extends State<Case18TextsReveal> with TickerProvid
     color: LabColor.text,
   );
   static const _secondaryStyle = TextStyle(
-    fontFamily: LabFont.family,
     fontFamilyFallback: LabFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,

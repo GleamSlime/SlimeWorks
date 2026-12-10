@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -13,6 +14,8 @@ import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/core/widgets/app_update_markdown.dart';
 import 'package:slime_works/pages/about/widgets/ota_patch_section.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/gen/assets.gen.dart';
@@ -40,9 +43,12 @@ class AboutPage extends StatelessWidget {
       child: Scaffold(
         body: Center(
           child: SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace40,
-              vertical: AppTheme.metrics.kSpace32,
+            padding: mobileContentPadding(
+              context,
+              EdgeInsets.symmetric(
+                horizontal: AppTheme.metrics.kSpace40,
+                vertical: AppTheme.metrics.kSpace32,
+              ),
             ),
             // 内层 Center 让滚动容器撑满窗口宽度，滚动条才贴着窗口右边缘；
             // 内容宽度仍由 ConstrainedBox 限制并居中。
@@ -267,9 +273,8 @@ class AboutPage extends StatelessWidget {
               ),
             ),
             SizedBox(width: m.kSpace12),
-            Switch(
+            AppSwitch(
               value: _service.autoUpdateEnabled.value,
-              activeThumbColor: s.accent,
               onChanged: (v) async {
                 await _service.setAutoUpdateEnabled(v);
                 EasyLoading.showInfo(v ? '已开启自动更新' : '已关闭自动更新');
@@ -317,14 +322,9 @@ class AboutPage extends StatelessWidget {
               ),
               if (info.description.isNotEmpty) ...[
                 SizedBox(height: m.kSpace6),
-                Text(
-                  info.description,
-                  style: AppTextStyles.role(
-                    context,
-                    fontSize: m.fontSize11,
-                    color: s.textTertiary,
-                    height: 1.4,
-                  ),
+                AppUpdateMarkdown(
+                  data: info.description,
+                  fontSize: m.fontSize11,
                 ),
               ],
               SizedBox(height: m.kSpace12),

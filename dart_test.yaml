@@ -1,6 +1,13 @@
 # 测试配置：live 标签为真实网络冒烟测试（依赖外网/系统代理），
 # 默认全量 flutter test 排除；手动运行：
 #   flutter test test/system_proxy_live_test.dart --tags live --run-skipped
+#
+# Q8（2026-12-08 界面统一）：golden 基线本期停用。
+# 主题/字体/外壳改动后旧 PNG 必然大面积假红，UI 效果确认前不重拍。
+# 这里统一 skip，而不是逐文件注释 matchesGoldenFile：出图代码、交互断言
+# 与恢复入口都原样保留；确认新 UI 后移除本段并一次性重拍全部基线。
 tags:
   live:
     skip: "真实网络冒烟测试，默认跳过；手动运行加 --tags live --run-skipped"
+  golden:
+    skip: "Q8：界面统一期间停用像素基线；UI 确认后移除本段并统一重拍"

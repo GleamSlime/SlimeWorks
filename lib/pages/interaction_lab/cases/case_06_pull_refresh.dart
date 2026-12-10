@@ -573,7 +573,6 @@ class _Case06PullRefreshState extends State<Case06PullRefresh> with SingleTicker
   }
 
   static TextStyle _ts(double size, {Color? color, double? ls, double height = 1, double alpha = 1}) => TextStyle(
-        fontFamily: IlFont.family,
         fontFamilyFallback: IlFont.fallback,
         fontSize: size,
         fontWeight: FontWeight.w500,
@@ -605,16 +604,22 @@ class _Case06PullRefreshState extends State<Case06PullRefresh> with SingleTicker
   Widget _move(_Readout ro) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: Row(
-        children: [
-          Text(
-            // 负号是 U+2212，不是连字符
-            '${ro.delta < 0 ? '−' : '+'}${_hv(ro.delta.abs())} · ${ro.percent.toStringAsFixed(1)}%',
-            style: _ts(12.5, color: ro.up ? _textUp : _textDown, height: _moveH / 12.5),
-          ),
-          const SizedBox(width: 7),
-          Text(ro.when, style: _ts(12.5, height: _moveH / 12.5, alpha: 0.42)),
-        ],
+      // 这一行在窄窗口里会顶出去：整行按自然宽排完再等比缩，别把数字截掉
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              // 负号是 U+2212，不是连字符
+              '${ro.delta < 0 ? '−' : '+'}${_hv(ro.delta.abs())} · ${ro.percent.toStringAsFixed(1)}%',
+              style: _ts(12.5, color: ro.up ? _textUp : _textDown, height: _moveH / 12.5),
+            ),
+            const SizedBox(width: 7),
+            Text(ro.when, style: _ts(12.5, height: _moveH / 12.5, alpha: 0.42)),
+          ],
+        ),
       ),
     );
   }
@@ -814,7 +819,6 @@ class _TabButtonState extends State<_TabButton> {
                   child: Text(
                     widget.label,
                     style: TextStyle(
-                      fontFamily: IlFont.family,
                       fontFamilyFallback: IlFont.fallback,
                       fontSize: 12.5,
                       height: 19.5 / 12.5,

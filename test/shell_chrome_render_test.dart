@@ -82,7 +82,7 @@ Future<void> _mountTopBar(
 }) async {
   final controller = SidebarController();
   controller.isExpanded.value = true;
-  controller.selectedRoute.value = location;
+  controller.syncLocation(location);
   Get.put<SidebarController>(controller, permanent: true);
 
   await pumpAppPage(

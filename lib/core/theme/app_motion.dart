@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -171,26 +173,55 @@ class AppPageTransitions {
     return PageRouteBuilder<T>(
       settings: settings,
       transitionDuration: AppMotion.slow,
-      reverseTransitionDuration: AppMotion.fast,
+      // 退场取进场时长的相邻低档（slow → base），不要直接跳到 fast。
+      reverseTransitionDuration: AppMotion.base,
       pageBuilder: (_, _, _) => page,
-      transitionsBuilder: (_, animation, _, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: AppMotion.decelerate,
-          reverseCurve: AppMotion.accelerate,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.02),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
+      transitionsBuilder: buildTransitions,
     );
+  }
+
+  /// 路由页与命令式路由共用的唯一转场构建器。
+  ///
+  /// [backgroundColor] 只用于确实需要不透明底的路由（例如阅读器）；
+  /// 普通页面保持透明，让新旧两页在转场中自然叠加。
+  static Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child, {
+    Color? backgroundColor,
+  }) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: AppMotion.decelerate,
+      reverseCurve: AppMotion.accelerate,
+    );
+    final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
+    final faded = FadeTransition(opacity: curved, child: child);
+    final moving = reduceMotion
+        ? faded
+        : AnimatedBuilder(
+            animation: curved,
+            builder: (context, child) {
+              final progress = curved.value;
+              Widget result = Transform.translate(
+                offset: Offset(0, (1 - progress) * AppMotion.travelBase),
+                child: child,
+              );
+              // 只在转场途中保留整页模糊，落位后立即移除，避免长期 saveLayer。
+              final sigma = AppMotion.blurPage * (1 - progress);
+              if (sigma > 0.01) {
+                result = ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                  child: result,
+                );
+              }
+              return result;
+            },
+            child: faded,
+          );
+    if (backgroundColor == null) return moving;
+    return ColoredBox(color: backgroundColor, child: moving);
   }
 }
 

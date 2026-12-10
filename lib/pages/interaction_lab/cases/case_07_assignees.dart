@@ -344,7 +344,6 @@ class _Case07AssigneesState extends State<Case07Assignees> with SingleTickerProv
                     child: Text(
                       f.person.initials,
                       style: TextStyle(
-                        fontFamily: IlFont.family,
                         fontFamilyFallback: IlFont.fallback,
                         fontSize: _face * 0.36,
                         fontWeight: FontWeight.w500,
@@ -483,7 +482,6 @@ class _Case07AssigneesState extends State<Case07Assignees> with SingleTickerProv
             child: Text(
               p.initials,
               style: TextStyle(
-                fontFamily: IlFont.family,
                 fontFamilyFallback: IlFont.fallback,
                 fontSize: _av * 0.36,
                 fontWeight: FontWeight.w500,
@@ -532,7 +530,6 @@ class _Case07AssigneesState extends State<Case07Assignees> with SingleTickerProv
   int? _hover;
 
   static const _sayStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 14,
     fontWeight: FontWeight.w500,
@@ -541,7 +538,6 @@ class _Case07AssigneesState extends State<Case07Assignees> with SingleTickerProv
   );
 
   static const _nameStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 13,
     fontWeight: FontWeight.w400,
@@ -550,7 +546,6 @@ class _Case07AssigneesState extends State<Case07Assignees> with SingleTickerProv
   );
 
   static const _roleStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 11.5,
     fontWeight: FontWeight.w400,

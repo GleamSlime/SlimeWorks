@@ -9,9 +9,9 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class AliyunSettingsTab extends StatefulWidget {
   const AliyunSettingsTab({super.key});
@@ -64,39 +64,6 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
       ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
   }
 
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon, size: m.iconSize12, color: s.accent),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsCard({required Widget child}) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loading || _service == null || _nodeService == null) {
@@ -108,15 +75,14 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
 
-    return Obx(
-      () => SingleChildScrollView(
-        padding: EdgeInsets.all(m.kSpace24),
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(m.kSpace24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSectionTitle('数据来源', StrokeIcons.swapHoriz),
+            SectionBadgeTitle('数据来源', icon: StrokeIcons.swapHoriz),
             SizedBox(height: m.kSpace12),
-            _buildSettingsCard(
+            AppCard(hoverable: false, fullWidth: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -143,15 +109,6 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
                               '阿里云数据节点',
                               style: AppTextStyles.cardTitle(context),
                             ),
-                            SizedBox(height: m.kSpace2),
-                            Text(
-                              service.isLocal ? '本机' : '远程节点',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: m.fontSize12,
-                                color: s.textSecondary,
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -174,9 +131,9 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
               ),
             ),
             SizedBox(height: m.kSpace24),
-            _buildSectionTitle('AccessKey 配置', StrokeIcons.key),
+            SectionBadgeTitle('AccessKey 配置', icon: StrokeIcons.key),
             SizedBox(height: m.kSpace12),
-            _buildSettingsCard(
+            AppCard(hoverable: false, fullWidth: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -286,9 +243,9 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
               ),
             ),
             SizedBox(height: m.kSpace24),
-            _buildSectionTitle('检查间隔', StrokeIcons.timer),
+            SectionBadgeTitle('检查间隔', icon: StrokeIcons.timer),
             SizedBox(height: m.kSpace12),
-            _buildSettingsCard(
+            AppCard(hoverable: false, fullWidth: true,
               child: Obx(
                 () => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -388,7 +345,6 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
             ),
           ],
         ),
-      ),
     );
   }
 

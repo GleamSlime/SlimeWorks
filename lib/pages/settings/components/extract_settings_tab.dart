@@ -10,6 +10,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class ExtractSettingsTab extends StatelessWidget {
   const ExtractSettingsTab({super.key});
@@ -25,10 +26,9 @@ class ExtractSettingsTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionTitle(context, '解压方式', StrokeIcons.folderZip),
+          SectionBadgeTitle('解压方式', icon: StrokeIcons.folderZip),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
-            context,
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -70,10 +70,9 @@ class ExtractSettingsTab extends StatelessWidget {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle(context, '并行解压数', StrokeIcons.speed),
+          SectionBadgeTitle('并行解压数', icon: StrokeIcons.speed),
           SizedBox(height: m.kSpace12),
-          _buildSettingsCard(
-            context,
+          AppCard(hoverable: false, fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -115,42 +114,6 @@ class ExtractSettingsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildSectionTitle(BuildContext context, String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon,
-            size: m.iconSize12,
-            color: s.accent,
-          ),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSettingsCard(BuildContext context, {required Widget child}) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
-    );
-  }
-
   Widget _buildOutputModeOption(
     BuildContext context,
     String label,
@@ -189,7 +152,7 @@ class ExtractSettingsTab extends StatelessWidget {
       children: [
         Row(
           children: [
-            _buildSectionTitle(context, '解压密码管理', StrokeIcons.vpnKey),
+            SectionBadgeTitle('解压密码管理', icon: StrokeIcons.vpnKey),
             Spacer(),
             IconButton(
               icon: DrawIcon(StrokeIcons.addCircleOutline, size: m.iconSize20),
@@ -249,8 +212,7 @@ class ExtractSettingsTab extends StatelessWidget {
               ),
             );
           }
-          return _buildSettingsCard(
-            context,
+          return AppCard(hoverable: false, fullWidth: true,
             child: Column(
               children: passwords
                   .map((entry) => _buildPasswordItem(context, service, entry))

@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 
 import 'video_playback_session.dart';
 
@@ -13,8 +15,247 @@ double videoSliderValueMs({
   return (scrubMs ?? positionMs.toDouble()).clamp(0.0, max).toDouble();
 }
 
-/// 桌面窗口与移动端共用 600 断点；窄窗口必须折叠按钮，不能只看平台。
-bool isCompactVideoWidth(double width) => width <= 600;
+/// 播放器底部控制栏的统一高度。
+///
+/// 第三方播放/暂停按钮默认按 48px 触控目标布局；自定义按钮也使用同一档，
+/// 避免图标本身被放大到 33px，却仍受默认紧凑约束而造成视觉跳动。
+double get videoControlButtonSize => AppTheme.metrics.iconSize28;
+double get videoControlBarHeight => AppTheme.metrics.kSpace48;
+
+/// 速度、填充和窗口操作收起后，底部控制栏在窄窗口也只占一行。
+double get videoControlBarHeightForWidth => videoControlBarHeight;
+
+/// 单行视频控制栏。时间区域可收缩，按钮保持原触控尺寸；
+/// [trailing] 最后一项由调用方放全屏，保证它位于操作区最右侧。
+class VideoControlBar extends StatelessWidget {
+  const VideoControlBar({
+    super.key,
+    required this.leading,
+    required this.actions,
+    this.trailing = const [],
+  });
+
+  final List<Widget> leading;
+  final List<Widget> actions;
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final timeIndicator = leading.length > 1 ? leading.last : null;
+    return SizedBox(
+      height: videoControlBarHeight,
+      child: Row(
+        children: [
+          ...leading.take(leading.length > 1 ? leading.length - 1 : leading.length),
+          if (timeIndicator != null)
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: timeIndicator,
+              ),
+            ),
+          const Spacer(),
+          ...actions,
+          ...trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// 监听状态分支提供的 TickerMode 可见性；首次挂载不回调，只处理后续变化。
+class VideoRouteVisibility extends StatefulWidget {
+  const VideoRouteVisibility({
+    super.key,
+    required this.onVisibilityChanged,
+    required this.child,
+  });
+
+  final ValueChanged<bool> onVisibilityChanged;
+  final Widget child;
+
+  @override
+  State<VideoRouteVisibility> createState() => _VideoRouteVisibilityState();
+}
+
+class _VideoRouteVisibilityState extends State<VideoRouteVisibility> {
+  bool? _enabled;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_enabled == enabled) return;
+    final previous = _enabled;
+    _enabled = enabled;
+    if (previous != null) widget.onVisibilityChanged(enabled);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// 查看器右上角“更多”：播放设置与文件操作共用一个入口。
+/// 全屏属于窗口主导航，始终单独放在控制栏最右侧。
+class VideoPlaybackMoreMenu extends StatelessWidget {
+  const VideoPlaybackMoreMenu({
+    super.key,
+    this.rate = 1.0,
+    this.readRate,
+    this.fit = BoxFit.contain,
+    this.readFit,
+    this.showFit = false,
+    this.windowLabel = '',
+    this.onRateSelected,
+    this.onToggleFit,
+    this.onWindow,
+    this.busy = false,
+    this.onCaptureCover,
+    this.onDelete,
+    this.deleteLabel = '',
+  });
+
+  final double rate;
+  final ValueGetter<double>? readRate;
+  final BoxFit fit;
+  final ValueGetter<BoxFit>? readFit;
+  final bool showFit;
+  final String windowLabel;
+  final ValueChanged<double>? onRateSelected;
+  final VoidCallback? onToggleFit;
+  final VoidCallback? onWindow;
+  final bool busy;
+  final Future<void> Function()? onCaptureCover;
+  final Future<void> Function()? onDelete;
+  final String deleteLabel;
+
+  static const List<double> rates = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return ClipRRect(
+      borderRadius: AppTheme.metrics.radius22,
+      child: ColoredBox(
+        color: s.mediaScrimStrong,
+        child: PopupMenuButton<String>(
+          tooltip: '更多',
+          enabled: !busy,
+          color: s.mediaScrimStrong,
+          icon: busy
+              ? SizedBox(
+                  width: AppTheme.metrics.iconSize20,
+                  height: AppTheme.metrics.iconSize20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: AppTheme.metrics.strokeRegular,
+                    color: s.onMedia,
+                  ),
+                )
+              : Icon(
+                  Icons.more_vert_rounded,
+                  color: s.onMedia.withValues(alpha: 0.85),
+                  size: AppTheme.metrics.iconSize20,
+                ),
+          onSelected: (value) async {
+            if (value == 'capture_cover') {
+              await onCaptureCover?.call();
+            } else if (value == 'delete_file') {
+              await onDelete?.call();
+            } else if (value == 'fit') {
+              onToggleFit?.call();
+            } else if (value == 'window') {
+              onWindow?.call();
+            } else if (value == 'rate') {
+              final selected = await showMenu<double>(
+                context: context,
+                color: s.mediaScrimStrong,
+                position: const RelativeRect.fromLTRB(160, 0, 0, 0),
+                items: [
+                  for (final value in rates)
+                    PopupMenuItem<double>(
+                      value: value,
+                      child: Text(
+                        formatVideoRate(value),
+                        style: TextStyle(
+                          color: value == (readRate?.call() ?? rate)
+                              ? s.accent
+                              : s.onMedia,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+              if (selected != null) onRateSelected?.call(selected);
+            }
+          },
+          itemBuilder: (_) {
+            final currentRate = readRate?.call() ?? rate;
+            final currentFit = readFit?.call() ?? fit;
+            return [
+              if (onRateSelected != null)
+                PopupMenuItem<String>(
+                  value: 'rate',
+                  labelTextStyle: WidgetStatePropertyAll(
+                    TextStyle(color: s.onMedia),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('播放速度'),
+                      Text(
+                        formatVideoRate(currentRate),
+                        style: TextStyle(color: s.onMediaSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              if (showFit)
+                PopupMenuItem<String>(
+                  value: 'fit',
+                  labelTextStyle: WidgetStatePropertyAll(
+                    TextStyle(color: s.onMedia),
+                  ),
+                  child: Text(
+                    currentFit == BoxFit.cover ? '适应屏幕' : '填充屏幕',
+                  ),
+                ),
+              if (onWindow != null)
+                PopupMenuItem<String>(
+                  value: 'window',
+                  labelTextStyle: WidgetStatePropertyAll(
+                    TextStyle(color: s.onMedia),
+                  ),
+                  child: Text(windowLabel),
+                ),
+              if (onCaptureCover != null || onDelete != null)
+                const PopupMenuDivider(),
+              if (onCaptureCover != null)
+                PopupMenuItem<String>(
+                  value: 'capture_cover',
+                  labelTextStyle: WidgetStatePropertyAll(
+                    TextStyle(color: s.onMedia),
+                  ),
+                  child: const Text('截取当前画面作为封面'),
+                ),
+              if (onDelete != null)
+                PopupMenuItem<String>(
+                  value: 'delete_file',
+                  labelTextStyle: WidgetStatePropertyAll(
+                    TextStyle(color: s.danger.color),
+                  ),
+                  child: Text(deleteLabel),
+                ),
+            ];
+          },
+        ),
+      ),
+    );
+  }
+}
+
+String formatVideoRate(double rate) =>
+    rate == rate.truncateToDouble() ? '${rate.toInt()}x' : '${rate}x';
 
 /// 桌面全屏以窗口真实最大化为准。
 ///

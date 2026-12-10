@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
@@ -25,6 +26,10 @@ class DesktopScaffold extends StatefulWidget {
   // 不再锁 16:9：用户应能自由拖出竖向窗口，窄到手机比例时切移动布局。
   static const double _minWidth = 360.0;
   static const double _minHeight = 480.0;
+
+  /// 窗口位置、材质与首帧度量恢复完成后，才允许等待后续帧并显示窗口。
+  static Future<void>? get placementReady => _placementReady;
+  static Future<void>? _placementReady;
 
   static Future<void> initManager() async {
     if (Platform.isIOS || Platform.isAndroid) {
@@ -83,7 +88,9 @@ class DesktopScaffold extends StatefulWidget {
       title: desktopScreen.title.value,
     );
 
-    windowManager.waitUntilReadyToShow(windowOptions, () async {
+    _placementReady = windowManager.waitUntilReadyToShow(windowOptions).then((
+      _,
+    ) async {
       await windowManager.setMinimumSize(const Size(_minWidth, _minHeight));
       // 恢复上次的窗口位置
       await positionService.restorePosition();
@@ -93,12 +100,16 @@ class DesktopScaffold extends StatefulWidget {
       // refresh 作废旧矩形逼心跳立即重抓，跟帧循环会一直跟到宽高比/最小尺寸
       // 约束的收敛结束。
       await LiveFrost.refresh();
-      // 延迟到下一帧再计算度量，避免在 ScreenUtil 未初始化前访问它
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => AppTheme.resetMetrics(),
-      );
-      // await windowManager.show();
-      // await windowManager.focus();
+      // 窗口归位后再实查一次最大化状态：自绘灯的图标不能停在默认值上
+      ScreenTopBar.isMaximized.value = await windowManager.isMaximized();
+      // 首帧后按真实视口重算度量；等待该帧结束，避免显示旧尺寸布局。
+      final metricsReady = Completer<void>();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        AppTheme.resetMetrics();
+        if (!metricsReady.isCompleted) metricsReady.complete();
+      });
+      WidgetsBinding.instance.scheduleFrame();
+      await metricsReady.future;
     });
 
     // 窗口底色落地之后必须把材质重新挂一遍：window_manager 的透明底色走的是
@@ -158,6 +169,16 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
   }
 
   @override
+  void onWindowMaximize() {
+    ScreenTopBar.isMaximized.value = true;
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    ScreenTopBar.isMaximized.value = false;
+  }
+
+  @override
   void onWindowResize() {
     AppTheme.resetMetrics();
     _syncScreenSize();
@@ -170,7 +191,7 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
     _syncScreenSize();
   }
 
-  /// 把当前窗口宽高同步给布局提供者：宽度 <= 600 时桌面端也要切移动布局。
+  /// 把当前窗口宽高同步给布局提供者：宽度落到手机档时桌面端也要切移动布局。
   Future<void> _syncScreenSize() async {
     try {
       final size = await windowManager.getSize();
@@ -315,7 +336,7 @@ class DesktopTopBar extends StatelessWidget {
           : (chrome.titleWidget != null
                 ? null
                 : AppRoutes.breadcrumbFor(
-                    Get.find<SidebarController>().selectedRoute.value,
+                    Get.find<SidebarController>().currentLocation.value,
                     navigate: (location) => goRouter.go(location),
                     leafLabel: chrome.title,
                   ));
@@ -407,7 +428,7 @@ class DesktopTopBar extends StatelessWidget {
                   ),
                 ),
               ),
-            if (Platform.isWindows) const WindowsWindowButtons(),
+            if (WindowsWindowButtons.shouldShow) const WindowsWindowButtons(),
           ],
         ),
       );

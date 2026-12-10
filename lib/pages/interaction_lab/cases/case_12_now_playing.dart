@@ -353,7 +353,6 @@ class _Case12NowPlayingState extends State<Case12NowPlaying> with SingleTickerPr
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontFamily: IlFont.family,
                   fontFamilyFallback: IlFont.fallback,
                   fontSize: titleFs,
                   height: 1.25,
@@ -369,7 +368,6 @@ class _Case12NowPlayingState extends State<Case12NowPlaying> with SingleTickerPr
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontFamily: IlFont.family,
                   fontFamilyFallback: IlFont.fallback,
                   fontSize: byFs,
                   height: 1.25,
@@ -440,7 +438,6 @@ class _Case12NowPlayingState extends State<Case12NowPlaying> with SingleTickerPr
   }
 
   TextStyle _clockStyle() => TextStyle(
-        fontFamily: IlFont.family,
         fontFamilyFallback: IlFont.fallback,
         fontSize: _clockFs,
         height: 1,

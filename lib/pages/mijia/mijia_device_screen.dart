@@ -6,14 +6,15 @@ import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
@@ -142,7 +143,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           final card = _card;
           final latest = card?.latest;
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -174,7 +175,6 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
     MijiaLatest? latest,
     bool isNarrow,
   ) {
-    final s = AppSemantic.of(context);
     final p = PowerStatsPalette.of(context);
     final viz = AppVizSet.of(context);
     final on = latest?.switchOn ?? false;
@@ -190,7 +190,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      card?.name ?? '加载中…',
+                      card?.name ?? '设备不可用',
                       style: TextStyle(
                         fontSize: m.fontSize16,
                         fontWeight: FontWeight.w700,
@@ -200,7 +200,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                     SizedBox(height: m.kSpace4),
                     Text(
                       card == null
-                          ? '等待设备概览…'
+                          ? '未在当前节点找到该设备，可能已删除、换号或链接失效'
                           : '${card.model} · DID ${card.did}',
                       style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
                     ),
@@ -210,7 +210,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
               if (card != null && card.supported)
                 // value 已由外层 Obx 随 cards/latest 重建，这里不再套
                 // 不读取任何 Rx 的 Obx，否则 GetX 会报 improper use。
-                Switch(
+                AppSwitch(
                   value: on,
                   onChanged: _submittingSwitch
                       ? null
@@ -224,7 +224,6 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                             if (mounted) setState(() => _submittingSwitch = false);
                           }
                         },
-                  activeThumbColor: s.success.color,
                 ),
             ],
           ),
@@ -234,9 +233,10 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
             children: [
               PsSectionLabel('当前功率', color: viz.amber.base.withAlpha(200)),
               const Spacer(),
-              if (latest != null)
-                Text(
-                  latest.powerW < 0 ? '—' : latest.powerW.toStringAsFixed(1),
+              Text(
+                latest == null || latest.powerW < 0
+                    ? '—'
+                    : latest.powerW.toStringAsFixed(1),
                   style: TextStyle(
                     fontSize: scaleW(40),
                     fontWeight: FontWeight.w800,
@@ -255,8 +255,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           if (latest != null) ...[
             SizedBox(height: m.kSpace8),
             Text(
-              '采样于 ${latest.time.hour.toString().padLeft(2, '0')}:'
-              '${latest.time.minute.toString().padLeft(2, '0')} · '
+              '采样于 ${mjSampleTime(latest.time)} · '
               '今日 ${mjValueOrDash(latest.todayKwh, suffix: ' kWh', maxFix: 3)} · '
               '累计 ${mjValueOrDash(latest.cumulativeKwh, suffix: ' kWh', maxFix: 2)}',
               style: TextStyle(fontSize: m.fontSize11, color: p.ink.withAlpha(120)),
@@ -281,6 +280,8 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
 
     return GridView.builder(
       shrinkWrap: true,
+      // 外层滚动区已预留悬浮底栏空间，内嵌网格不能再次消费底部安全区。
+      padding: EdgeInsets.zero,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: isNarrow ? 2 : 5,
@@ -339,7 +340,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.violet),
+              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '功率趋势',
@@ -410,7 +411,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
       padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace12),
       child: Row(
         children: [
-          DrawIcon(StrokeIcons.chartPie, size: m.iconSize16, color: p.violet),
+          DrawIcon(StrokeIcons.chartPie, size: m.iconSize16, color: p.accentDeep),
           SizedBox(width: m.kSpace10),
           Expanded(
             child: Column(

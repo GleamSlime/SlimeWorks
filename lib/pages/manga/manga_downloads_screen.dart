@@ -38,7 +38,6 @@ class _MangaDownloadsScreenState
     return ScreenChrome(
       data: ScreenChromeData(
         title: '下载管理',
-        forceLocalChrome: true,
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () {

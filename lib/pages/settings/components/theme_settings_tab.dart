@@ -1,14 +1,18 @@
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/live_frost.dart';
-import 'package:slime_works/core/theme/app_colors.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/theme/app_accent_preset.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class ThemeSettingsTab extends StatefulWidget {
   const ThemeSettingsTab({super.key});
@@ -18,35 +22,17 @@ class ThemeSettingsTab extends StatefulWidget {
 }
 
 class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
-  static const _accentPalette = [
-    // 第一档是「跟随主题」：近黑，明暗各由语义层给一份
-    AppTheme.kFollowThemeAccent,
-    LightColors.primary,
-    LightColors.purple,
-    LightColors.indigo,
-    LightColors.blue,
-    LightColors.cyan,
-    LightColors.mint,
-    LightColors.green,
-    LightColors.yellow,
-    LightColors.orange,
-    LightColors.red,
-  ];
-
   static const String _themeModeKey = 'theme_mode';
-  static const String _accentColorKey = 'accent_color';
   static const String _fontScaleKey = 'font_scale';
 
   ThemeMode _themeMode = ThemeMode.system;
   double _fontScale = 1.0;
-  Color _accentColor = AppTheme.kFollowThemeAccent;
   bool _liveTranslucent = false;
 
   @override
   void initState() {
     super.initState();
     _themeMode = AppTheme.themeModeObs.value;
-    _accentColor = AppTheme.accentColorObs.value;
     _fontScale = AppTheme.fontScaleObs.value;
     _loadLiveTranslucent();
   }
@@ -68,11 +54,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     await prefs.setInt(_themeModeKey, mode.index);
   }
 
-  Future<void> _saveAccentColor(Color color) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_accentColorKey, color.toARGB32());
-  }
-
   Future<void> _saveFontScale(double scale) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_fontScaleKey, scale);
@@ -87,11 +68,13 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     _applyTheme();
   }
 
-  void _onAccentColorTap(Color color) {
-    if (_accentColor.toARGB32() == color.toARGB32()) return;
-    setState(() => _accentColor = color);
-    _saveAccentColor(color);
-    _applyTheme();
+  Future<void> _onAccentChanged(AppAccentPreset preset) async {
+    if (AppTheme.accentPresetObs.value == preset) return;
+    // 先更新响应式状态，让当前 MaterialApp、原生 tab tint 与所有语义色立即重建；
+    // 持久化失败不回滚本次会话的选择，下次启动仍沿用旧值。
+    AppTheme.accentPresetObs.value = preset;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(AppTheme.accentPresetKey, preset.id);
   }
 
   void _onFontScaleChanged(double value) {
@@ -103,7 +86,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
 
   void _applyTheme() {
     AppTheme.themeModeObs.value = _themeMode;
-    AppTheme.accentColorObs.value = _accentColor;
     AppTheme.fontScaleObs.value = _fontScale;
   }
 
@@ -177,72 +159,74 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     );
   }
 
-  Widget _buildAccentSwatch(Color color) {
+  Widget _buildAccentSwatch(AppAccentPreset preset) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isSelected = _accentColor.toARGB32() == color.toARGB32();
-    return GestureDetector(
-      onTap: () => _onAccentColorTap(color),
-      child: AnimatedContainer(
-        duration: AppMotion.base,
-        curve: AppMotion.standardCurve,
-        width: m.iconSize44,
-        height: m.iconSize44,
-        margin: EdgeInsets.only(bottom: m.kSpace4),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          // 色板预览：这里必须铺原始候选色本身，不能换成当前主题的语义色
-          color: color,
-          border: Border.all(
-            color: isSelected ? s.textPrimary : Colors.transparent,
-            width: isSelected ? 3 : 0,
-          ),
-          boxShadow: [
-            if (isSelected)
-              BoxShadow(
-                color: color.withAlpha(100),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+    return Obx(() {
+      final selected = AppTheme.accentPresetObs.value == preset;
+      // 选择圆点本身是非文字用途，亮/暗分别取该预设最鲜明的 accent。
+      final swatch = preset.accentFor(s.isDark);
+      return Semantics(
+        selected: selected,
+        button: true,
+        label: '${preset.label}主题色',
+        child: GestureDetector(
+          key: ValueKey('accent-preset-${preset.id}'),
+          onTap: () => _onAccentChanged(preset),
+          child: AnimatedContainer(
+            duration: AppMotion.base,
+            curve: AppMotion.standardCurve,
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace12,
+              vertical: m.kSpace10,
+            ),
+            decoration: BoxDecoration(
+              color: selected ? s.accentContainer : s.surface,
+              borderRadius: m.radius12,
+              border: Border.all(
+                color: selected ? s.accent : s.border,
+                width: selected ? 1.5 : 1,
               ),
-          ],
-        ),
-        child: isSelected
-            ? DrawIcon(
-                StrokeIcons.check,
-                // 勾的墨色跟着色板深浅走，与语义层无关
-                color: color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
-                size: m.iconSize20,
-              )
-            : null,
-      ),
-    );
-  }
-
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: m.kSpace18,
+                  height: m.kSpace18,
+                  decoration: BoxDecoration(
+                    color: swatch,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: s.glassBorder,
+                      width: m.strokeHairline,
+                    ),
+                  ),
+                  child: selected
+                      ? Icon(
+                          Icons.check,
+                          size: m.iconSize12,
+                          color: s.accentOn,
+                        )
+                      : null,
+                ),
+                SizedBox(width: m.kSpace8),
+                Text(
+                  preset.label,
+                  style: AppTextStyles.role(
+                    context,
+                    fontSize: m.fontSize13,
+                    height: 1.4,
+                    weight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? s.accentText : s.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-          child: DrawIcon(
-            icon,
-            size: m.iconSize12,
-            color: s.accent,
-          ),
         ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
+      );
+    });
   }
 
   @override
@@ -252,11 +236,11 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     final m = AppTheme.metrics;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(m.kSpace24),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionTitle('主题模式', StrokeIcons.palette),
+          SectionBadgeTitle('主题模式', icon: StrokeIcons.palette),
           SizedBox(height: m.kSpace12),
           Container(
             width: double.infinity,
@@ -272,10 +256,10 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('主题配色', StrokeIcons.colorLens),
+          SectionBadgeTitle('主题色', icon: StrokeIcons.colorLens),
           SizedBox(height: m.kSpace4),
           Text(
-            '选择全局强调色，将影响按钮、标签、滑块等组件',
+            '用于按钮、选中态、导航和强调文字；设置会自动保存',
             style: AppTextStyles.role(
               context,
               fontSize: m.fontSize12,
@@ -293,12 +277,12 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
             ),
             child: Wrap(
               spacing: m.kSpace12,
-              runSpacing: m.kSpace12,
-              children: _accentPalette.map(_buildAccentSwatch).toList(),
+              runSpacing: m.kSpace8,
+              children: AppAccentPreset.values.map(_buildAccentSwatch).toList(),
             ),
           ),
           SizedBox(height: m.kSpace24),
-          _buildSectionTitle('字号大小', StrokeIcons.textFields),
+          SectionBadgeTitle('字号大小', icon: StrokeIcons.textFields),
           SizedBox(height: m.kSpace4),
           Text(
             '调整全局文本缩放比例，影响所有页面的文字大小',
@@ -357,7 +341,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
           ),
           SizedBox(height: m.kSpace32),
           if (LiveFrost.supported) ...[
-            _buildSectionTitle('窗口效果', StrokeIcons.waterDrop),
+            SectionBadgeTitle('窗口效果', icon: StrokeIcons.waterDrop),
             SizedBox(height: m.kSpace4),
             Text(
               '开启后窗口底色实时透出并模糊桌面内容（磨砂质感）；关闭则使用不透明底色',
@@ -388,7 +372,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
                       ),
                     ),
                   ),
-                  Switch(
+                  AppSwitch(
                     value: _liveTranslucent,
                     onChanged: _onLiveTranslucentChanged,
                   ),
@@ -397,7 +381,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
             ),
             SizedBox(height: m.kSpace32),
           ],
-          _buildSectionTitle('预览样式', StrokeIcons.preview),
+          SectionBadgeTitle('预览样式', icon: StrokeIcons.preview),
           SizedBox(height: m.kSpace12),
           Container(
             width: double.infinity,

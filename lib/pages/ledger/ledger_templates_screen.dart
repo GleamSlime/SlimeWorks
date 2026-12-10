@@ -8,6 +8,7 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
@@ -423,7 +424,7 @@ class _ScheduleCard extends StatelessWidget {
                 ),
               ),
               if (!schedule.enabled) const StatusChip(label: '已停用', tone: Tone.neutral),
-              Switch(value: schedule.enabled, onChanged: (_) => onToggle()),
+              AppSwitch(value: schedule.enabled, onChanged: (_) => onToggle()),
               ToolIconButton(
                 icon: StrokeIcons.edit,
                 tooltip: '编辑规则',

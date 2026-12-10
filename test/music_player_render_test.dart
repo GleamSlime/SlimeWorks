@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -65,15 +65,13 @@ Future<void> _renderList(
   ];
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: const Size(520, 420),
-      minTextAdapt: true,
-      splitScreenMode: false,
       builder: (context, _) {
         AppTheme.resetMetrics();
         final theme = dark
-            ? AppTheme.buildCustomDark(AppTheme.kFollowThemeAccent, 1.0)
-            : AppTheme.buildCustomLight(AppTheme.kFollowThemeAccent, 1.0);
+            ? AppTheme.buildCustomDark(1.0)
+            : AppTheme.buildCustomLight(1.0);
         final semantic = dark ? AppSemantic.dark : AppSemantic.light;
         return MaterialApp(
           debugShowCheckedModeBanner: false,

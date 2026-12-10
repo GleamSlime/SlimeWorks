@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
@@ -13,6 +14,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class DebugLogSettingsTab extends StatefulWidget {
@@ -156,8 +158,10 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     return Scaffold(
+      // 保留外层 Shell 的全局导航 inset，供下方滚动 padding 使用。
+      extendBody: true,
       body: SingleChildScrollView(
-        padding: EdgeInsets.all(m.kSpace24),
+        padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -179,7 +183,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                             style: AppTextStyles.cardTitle(context),
                           ),
                         ),
-                        Switch(
+                        AppSwitch(
                           value: _debugLog.settings.enabled,
                           onChanged: _debugLog.setEnabled,
                         ),
@@ -256,7 +260,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                             ),
                           )
                         else
-                          Switch(
+                          AppSwitch(
                             value: _httpEnabled ?? false,
                             onChanged: _setAccess,
                           ),
@@ -290,6 +294,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         ConstrainedBox(
+                          // 日志 URL 是一整行不可断文本；420 是内容区里的阅读宽度，
+                          // 不是页面级容器档位，保留局部约束（PRD §5.1-8 的例外登记）
                           constraints: const BoxConstraints(maxWidth: 420),
                           child: SelectableText(
                             _debugLog.webLogBaseUrl(

@@ -51,6 +51,13 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 | 弹窗 | `showDialog` 而非 `Get.dialog` |
 | 新模块 | 静态链接参考 `ws_module/`，动态载入参考 `capture_proxy/` |
 
+### Windows 更新与托盘
+
+- Windows 原生入口必须保持单实例：重复启动只唤醒已有主窗口，不得再创建进程和托盘图标；窗口类名与互斥量按应用固定，避免误匹配其他 Flutter 程序。
+- 托盘由 GetX 管理，`exit()`、强杀和 GetX 销毁都不会可靠执行清理。菜单退出、更新退出、切换运行模式等主动结束路径必须先调用 `SystemTrayService.prepareForExitIfRegistered()` 等待图标销毁。
+- 更新/卸载前要结束所有同名界面进程及安装目录内的子进程，不能只清理当前 exe 所在目录；按目录前缀匹配时必须排除盘符根目录。重启和重试安装前确认没有残留实例，避免“安装返回 0 但旧进程仍在运行”。
+- 自动更新不要用 Inno `AppMutex` 阻塞或弹窗等待用户关应用，占用清理由安装步骤和更新接力脚本完成；安装成功仍须校验构建号与 Flutter 产物，不能只看安装器退出码。
+
 ---
 
 ## PRD 优先工作流（按需触发）
@@ -113,6 +120,14 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 最终验收以 **GitHub Actions** 为准，不再把本地 `scripts/precommit_gate.sh`、全量 golden 基线比对或本地 `fastforge` 打包作为放行条件。本地 analyze、定向测试和脚本只用于快速反馈与排查，不能替代 Actions 结论；涉及上面列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`。
 
+**只提交本次改动（硬性）**：工作区经常同时存在并行任务和用户尚未提交的改动。提交前先按下面步骤收窄范围，**不要因为文件"看起来相关"或"反正要提交"就整批带上**：
+
+1. 用 `git status --short` 列出工作区全部改动，对照本次任务实际修改的文件清单，只把本次文件显式传给 `git add`。
+2. 其他已修改/未跟踪文件一律不暂存、不回退、不格式化、不删除；也不要为了"清爽"执行 `git checkout .`、`git reset --hard`、`git clean`。
+3. 同一文件里混有本次与他人 hunk 时，用 `git add -p` 只暂存本次 hunk；无法安全拆分（同一段代码交织）则先向用户确认，禁止把他人半成品一起提交。
+4. 提交后回读 `git status --porcelain -uno`，确认暂存内容只含本次文件；其余改动应原样留在工作区。
+5. 分支落后 `origin/main` 时先同步再推送（rebase 到远端）；同步过程中同样只处理本次文件，不覆盖、不丢弃他人改动。
+
 顺序是**先提交推送，再追踪 Actions**：
 
 ```bash
@@ -170,4 +185,6 @@ git ls-remote origin refs/heads/main  # 回读：远端 SHA 必须等于本次 H
 
 ## AI 开发工具
 
-仓库提供 `.mcp.json`（Dart/Flutter 官方 MCP Server，`dart mcp-server` 统一入口，含分析/测试/hot reload 等工具）。本地 `dart` 命令必须解析到与 `.dart_tool/version` 一致的 SDK，详见 [docs/dev-environment.md](docs/dev-environment.md)。
+仓库提供 `.mcp.json`（Dart/Flutter 官方 MCP Server，`dart mcp-server` 统一入口，含分析/测试/hot reload 等工具），并开启 `flutter_app_lifecycle`、`run_tests`。本地 `dart` 命令必须解析到与 `.dart_tool/version` 一致的 SDK，详见 [docs/dev-environment.md](docs/dev-environment.md)。
+
+需要模拟器或真机 UI 实测时，用 `list_devices` 选择设备，通过 `launch_app` 指定 `test_driver/app.dart` 启动；该入口只注册 Flutter Driver 并调用正式 `main()`，不要把 Driver 扩展加进正式入口。连接后先用 `widget_inspector` 读取真实 widget 树，再用 `flutter_driver_command` 点击、输入、滚动、等待或截图，禁止凭空猜测选择器。固定回归仍写入 `integration_test/`，MCP 实时操作不能替代可重复测试；可能写入业务数据时必须先隔离数据目录。

@@ -186,7 +186,6 @@ class _BadgeDot extends StatelessWidget {
       child: const Text(
         '1',
         style: TextStyle(
-          fontFamily: LabFont.family,
           fontSize: 11.744,
           fontWeight: FontWeight.w500,
           height: 1,

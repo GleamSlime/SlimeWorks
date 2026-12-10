@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -42,27 +43,64 @@ class TreeConnector extends StatelessWidget {
 
   final Widget child;
 
+  static final Tween<double> _expandTween = Tween<double>(begin: 0, end: 1);
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final x = stemX ?? scaleW(12);
     final branch = branchLength ?? scaleW(10);
     final radius = scaleW(6);
+    final reduceMotion = MediaQuery.maybeReduceMotionOf(context) ?? false;
 
-    return CustomPaint(
-      painter: _TreeLinePainter(
-        childCount: childCount,
-        rowHeight: rowHeight,
-        spacing: spacing,
-        stemX: x,
-        branchLength: branch,
-        radius: radius,
-        color: s.border,
-      ),
+    return TweenAnimationBuilder<double>(
+      tween: _expandTween,
+      duration: reduceMotion ? Duration.zero : AppMotion.slow,
+      curve: AppMotion.decelerate,
+      builder: (context, progress, child) {
+        return CustomPaint(
+          painter: _TreeLinePainter(
+            childCount: childCount,
+            rowHeight: rowHeight,
+            spacing: spacing,
+            stemX: x,
+            branchLength: branch,
+            radius: radius,
+            color: s.border,
+            progress: progress,
+          ),
+          child: child,
+        );
+      },
       // 线在内容底下，所以文字那一侧要让出竖干 + 横枝的横向空间
-      child: Padding(padding: EdgeInsets.only(left: x + branch), child: child),
+      child: Padding(
+        padding: EdgeInsets.only(left: x + branch),
+        child: child,
+      ),
     );
   }
+}
+
+/// 竖干在展开时间轴前 62% 自上而下描完。
+@visibleForTesting
+double treeStemProgress(double t) =>
+    const Interval(0, 0.62, curve: AppMotion.decelerate).transform(t);
+
+/// 横枝从竖干描出一段后按 [AppMotion.stagger] 错开；子项很多时压缩间隔，
+/// 不能让最后一枝等到整族展开动画结束之后。
+@visibleForTesting
+double treeBranchProgress(double t, int index, int childCount) {
+  const startBase = 0.34;
+  final staggerFraction = math.min(
+    AppMotion.stagger.inMilliseconds / AppMotion.slow.inMilliseconds,
+    0.5 / math.max(1, childCount - 1),
+  );
+  final start = startBase + index * staggerFraction;
+  return Interval(
+    start,
+    math.min(1, start + 0.36),
+    curve: AppMotion.decelerate,
+  ).transform(t);
 }
 
 class _TreeLinePainter extends CustomPainter {
@@ -74,6 +112,7 @@ class _TreeLinePainter extends CustomPainter {
     required this.branchLength,
     required this.radius,
     required this.color,
+    required this.progress,
   });
 
   final int childCount;
@@ -83,10 +122,11 @@ class _TreeLinePainter extends CustomPainter {
   final double branchLength;
   final double radius;
   final Color color;
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (childCount <= 0) return;
+    if (childCount <= 0 || progress <= 0) return;
 
     // 线宽固定 1：吃缩放的话，缩放后不足 1 物理像素会被抗锯齿冲淡成一条灰边
     final paint = Paint()
@@ -100,10 +140,17 @@ class _TreeLinePainter extends CustomPainter {
     final elbow = math.min(radius, rowHeight / 4);
     final lastY = center(childCount - 1);
 
-    // 竖干：贴着本层顶端起，也就是父项那一行的下沿，一直画到末枝的转弯处
-    canvas.drawLine(Offset(stemX, 0), Offset(stemX, lastY - elbow), paint);
+    // 竖干：贴着本层顶端起，也就是父项那一行的下沿，一直画到末枝的转弯处。
+    // 展开时按 progress 自上而下描出；折叠时整族随 AnimatedSize 一起收起，不倒放。
+    final stemEnd = lastY - elbow;
+    final stemT = treeStemProgress(progress);
+    if (stemT > 0) {
+      canvas.drawLine(Offset(stemX, 0), Offset(stemX, stemEnd * stemT), paint);
+    }
 
     for (var i = 0; i < childCount; i++) {
+      final branchT = treeBranchProgress(progress, i, childCount);
+      if (branchT <= 0) continue;
       final y = center(i);
       final endX = stemX + branchLength;
       // 每一枝都是"竖着下来 → 圆角转弯 → 横着出去"，和参考图里 ╰╴ 那种枝一致。
@@ -116,7 +163,9 @@ class _TreeLinePainter extends CustomPainter {
           clockwise: true,
         )
         ..lineTo(endX, y);
-      canvas.drawPath(path, paint);
+      // 沿同一条路径的长度长出，圆角不会因为只缩短横线而反向折回。
+      final metric = path.computeMetrics().first;
+      canvas.drawPath(metric.extractPath(0, metric.length * branchT), paint);
     }
   }
 
@@ -127,5 +176,6 @@ class _TreeLinePainter extends CustomPainter {
       old.spacing != spacing ||
       old.stemX != stemX ||
       old.branchLength != branchLength ||
-      old.color != color;
+      old.color != color ||
+      old.progress != progress;
 }

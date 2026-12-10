@@ -98,9 +98,6 @@ dependencies:
   flutter_widget_from_html: ^0.15.2 # HTML渲染器（含图片/链接等完整支持）
   html: ^0.15.6 # HTML 解析库
 
-  # 屏幕适配
-  flutter_screenutil: ^5.9.3 # 屏幕适配方案
-
   # 设备信息
   device_info_plus: ^12.3.0 # 获取设备信息
   package_info_plus: ^8.0.0 # 获取应用版本信息
@@ -111,6 +108,8 @@ dependencies:
   url_launcher: ^6.3.2
   qr_flutter: ^4.1.0
   smart_context_menu: 1.1.0
+  cupertino_native_better: ^2.20.0
+  flutter_markdown_plus: ^1.0.12
 
 dependency_overrides:
   objective_c: ^9.5.0
@@ -121,6 +120,8 @@ dependency_overrides:
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  flutter_driver:
     sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
@@ -194,17 +195,8 @@ flutter:
   # see https://flutter.dev/to/font-from-package
 
   fonts:
-    # 界面主字体；静态字重比变量字体在各平台的取轴行为更确定
-    - family: Inter
-      fonts:
-        - asset: assets/fonts/Inter-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Inter-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Inter-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Inter-Bold.ttf
-          weight: 700
+    # 中文字族：系统字一个都没匹配上时（headless 出图、精简过的 Android 字库）
+    # 由它兜底，否则整页中文会变成豆腐块。
     - family: FZLanTingYuanS-EB-GB
       fonts:
         - asset: assets/fonts/FZLanTingYuanS-R-GB.ttf

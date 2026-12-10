@@ -43,7 +43,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     required this.neutral,
     required this.scrim,
     required this.shadowKey,
-    required this.shadowAmbient,
     required this.glassTint,
     required this.glassBorder,
     required this.glassBlur,
@@ -66,15 +65,16 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     textSecondary: AppSurfaces.lightTextSecondary,
     textTertiary: AppSurfaces.lightTextTertiary,
     textDisabled: AppSurfaces.lightTextDisabled,
-    // v2 主色：柔彩蓝。`accent` 是"亮着的东西"（线、游标、闪烁、选中字），
-    // 要压白字的**实心**底走 `accentSolid`——暗档两者不是一个值，见下方 ⚠️。
+    // 默认色相为琥珀；用户选择的预设由 AppAccentPreset 在主题构建时覆盖。
+    // `accent` 是"亮着的东西"（线、游标、闪烁、选中字），要压白字的**实心**
+    // 底走 `accentSolid`，正文强调字走 `accentText`。
     accent: AppBrand.accentLight,
     accentSolid: AppBrand.accentSolidLight,
     accentOn: Colors.white,
-    // 亮档强调色文字单独一档：暖画布把 accentLight 的对比度拉到 4.30:1（AA 正文要 4.5）
+    // 亮档强调色文字单独一档：accentLight 压暖白画布只有 3.42:1（AA 正文要 4.5）
     accentText: AppBrand.accentTextLight,
-    accentContainer: Color(0xFFF0F2FE),
-    accentContainerBorder: AppSurfaces.lightBorder,
+    accentContainer: Color(0xFFF6EBD6),
+    accentContainerBorder: Color(0xFFE6D5B5),
     accentGradient: AppBrand.accentLightGradient,
     success: AppStatusRole(
       color: AppStatus.lightSuccess,
@@ -97,11 +97,11 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       onContainer: AppStatus.lightNeutralText,
     ),
     scrim: LightColors.overlay,
-    // 现代精致自然阴影，剔除脏紫色投影
-    shadowKey: Color(0x0E0F172A),
-    shadowAmbient: Color(0x080F172A),
+    // 现代精致自然阴影，剔除脏紫色投影。全站只有这一层弥散阴影，所以浓度比
+    // 原来双层（key + ambient）时略高一点，否则卡片会读成"浮不起来"。
+    shadowKey: Color(0x1A0F172A),
     glassTint: Color(0xCCFFFFFF),
-    glassBorder: Color(0x80E2E8F0),
+    glassBorder: Color(0x80E5E3DE),
     glassBlur: AppGlass.blurMedium,
     glassPanelTint: Color(0xE6FFFFFF),
   );
@@ -126,8 +126,8 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     accentSolid: AppBrand.accentSolidDark,
     accentOn: Colors.white,
     accentText: AppBrand.accentDark,
-    accentContainer: Color(0xFF1E2638),
-    accentContainerBorder: Color(0xFF2D3748),
+    accentContainer: Color(0xFF2A2114),
+    accentContainerBorder: Color(0xFF3A2E1A),
     accentGradient: AppBrand.accentDarkGradient,
     success: AppStatusRole(
       color: AppStatus.darkSuccess,
@@ -155,8 +155,7 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       dark: true,
     ),
     scrim: DarkColors.overlay,
-    shadowKey: Color(0x38000000),
-    shadowAmbient: Color(0x28000000),
+    shadowKey: Color(0x40000000),
     glassTint: Color(0xCC161922),
     glassBorder: Color(0x20FFFFFF),
     glassBlur: AppGlass.blurMedium,
@@ -196,9 +195,10 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
 
   /// 实心强调底（上面要压白字的那一档）
   ///
-  /// 与 [accent] 分开是**对比度**要求，不是审美：暗档 `accent` 是 #7C9BFF，
-  /// 白字压上去只有 2.63:1；`accentSolid` 压深到 #3B63D8 才有 5.3:1。
-  /// 线/游标/闪烁/选中字用 `accent`，胶囊与主按钮的底用 `accentSolid`。
+  /// 与 [accent] 分开是**对比度**要求，不是审美：白字压 #B4791F 只有 3.69:1，
+  /// `accentSolid` 压深到 #96631A 才有 5.13:1。
+  /// 线/游标/闪烁/选中字用 `accent`，胶囊与选中底用 `accentSolid`；
+  /// 主按钮使用当前预设的 button/buttonOn 配色，不一定走这一档。
   final Color accentSolid;
   final Color accentOn;
   final Color accentText;
@@ -216,7 +216,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
   // 遮罩与投影
   final Color scrim;
   final Color shadowKey;
-  final Color shadowAmbient;
 
   // 磨砂玻璃
   final Color glassTint;
@@ -300,7 +299,10 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
   AppTerminalPalette get terminal =>
       isDark ? AppTerminalPalette.dark : AppTerminalPalette.light;
 
-  /// 统一的悬浮抬升投影：key + ambient 双层，替代散落的 95 处手写 BoxShadow
+  /// 统一的悬浮抬升投影：全站只有**一层**弥散阴影，替代散落的 95 处手写 BoxShadow。
+  ///
+  /// Native 的层次靠 1px 实心描边 + 半透明底拉开，投影只负责"离地一点点"；
+  /// 叠第二层环境投影会让卡片读成"贴了张纸上去"，所以这里只有 key 一层。
   List<BoxShadow> elevation(Elevation level, {Color? tint}) {
     final base = switch (level) {
       Elevation.none => const _ShadowSpec(0, 0, 0),
@@ -318,12 +320,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
         blurRadius: base.blur,
         offset: Offset(0, base.y),
         spreadRadius: base.spread,
-      ),
-      BoxShadow(
-        color: shadowAmbient,
-        blurRadius: base.blur * 2,
-        offset: Offset(0, base.y * 2),
-        spreadRadius: 0,
       ),
     ];
   }
@@ -367,7 +363,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
     AppStatusRole? neutral,
     Color? scrim,
     Color? shadowKey,
-    Color? shadowAmbient,
     Color? glassTint,
     Color? glassBorder,
     double? glassBlur,
@@ -402,7 +397,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       neutral: neutral ?? this.neutral,
       scrim: scrim ?? this.scrim,
       shadowKey: shadowKey ?? this.shadowKey,
-      shadowAmbient: shadowAmbient ?? this.shadowAmbient,
       glassTint: glassTint ?? this.glassTint,
       glassBorder: glassBorder ?? this.glassBorder,
       glassBlur: glassBlur ?? this.glassBlur,
@@ -443,7 +437,6 @@ class AppSemantic extends ThemeExtension<AppSemantic> {
       neutral: neutral.lerp(other.neutral, t),
       scrim: c(scrim, other.scrim),
       shadowKey: c(shadowKey, other.shadowKey),
-      shadowAmbient: c(shadowAmbient, other.shadowAmbient),
       glassTint: c(glassTint, other.glassTint),
       glassBorder: c(glassBorder, other.glassBorder),
       glassBlur: _lerpDouble(glassBlur, other.glassBlur, t),

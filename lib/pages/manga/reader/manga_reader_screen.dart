@@ -26,6 +26,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_toast.dart';
 import 'package:slime_works/pages/manga/components/image_viewer/manga_image_viewer_page.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
@@ -1590,7 +1591,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
                     ],
                   ),
                 ),
-                Switch(
+                AppSwitch(
                   value: _autoImmersiveOnScroll,
                   onChanged: (v) => setState(() => _autoImmersiveOnScroll = v),
                 ),

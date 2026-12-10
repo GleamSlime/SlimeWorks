@@ -17,6 +17,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/system_proxy.dart';
+import 'package:slime_works/core/widgets/app_update_markdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -759,17 +760,17 @@ class AppUpdateService {
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: scaleW(240)),
                     child: SingleChildScrollView(
-                      child: SelectableText(
-                        info.description.isEmpty
-                            ? '构建号：${info.buildNumber}'
-                            : info.description,
-                        style: AppTextStyles.role(
-                          ctx,
-                          fontSize: m.fontSize12,
-                          color: s.textSecondary,
-                          height: 1.5,
-                        ),
-                      ),
+                      child: info.description.isEmpty
+                          ? Text(
+                              '构建号：${info.buildNumber}',
+                              style: AppTextStyles.role(
+                                ctx,
+                                fontSize: m.fontSize12,
+                                color: s.textSecondary,
+                                height: 1.5,
+                              ),
+                            )
+                          : AppUpdateMarkdown(data: info.description),
                     ),
                   ),
                   // macOS 全自动安装的实时进度区

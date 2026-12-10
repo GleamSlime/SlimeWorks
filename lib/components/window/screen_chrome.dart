@@ -2,18 +2,18 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
-import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
 
 /// 页面 Chrome 管理器
 ///
 /// - **桌面端宽屏**：将 [ScreenChromeData] 注册到 [DesktopScreenProvider]，
 ///   由全局顶部栏统一渲染，直接返回 [child]。
 /// - **移动端**或**桌面端窄屏**：使用标准 [Scaffold] + [AppBar] 在页面内直接渲染
-///   顶部栏与底部栏，彻底避免全局状态带来的页面切换时序问题。
+///   顶部栏与页面级底栏；全局主导航由 [MobileLayout] 固定在 Shell 中。
 class ScreenChrome extends StatefulWidget {
   final ScreenChromeData data;
   final Widget child;
@@ -29,12 +29,23 @@ class _ScreenChromeState extends State<ScreenChrome> {
   late final DesktopScreenProvider _desktopScreen =
       getIt<DesktopScreenProvider>();
 
-  /// 是否使用本地 Scaffold 渲染（移动端 或 桌面端窄屏模式 或 forceLocalChrome）
+  /// StatefulShellRoute 保活的分支仍在树上，但处于 Offstage + TickerMode(disabled)。
+  /// 隐藏期间不能继续占用全局顶栏，否则上一页的标题和操作会残留到当前页。
+  bool _routeVisible = true;
+  int _chromeRevision = 0;
+  bool _lastUseLocalChrome = false;
+
+  /// 是否使用本地 Scaffold 渲染（移动端 或 桌面端窄屏模式）
   bool get _useLocalChrome {
-    if (widget.data.forceLocalChrome) return true;
     if (Platform.isAndroid || Platform.isIOS) return true;
     if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      return getIt<DesktopScreenProvider>().isMobile.value;
+      // 应用/测试销毁时 GetIt 可能先于 widget tree 重置；此时沿用最后一次
+      // 渲染形态，不能在 dispose 里重新查找已经注销的 provider。
+      if (!getIt.isRegistered<DesktopScreenProvider>()) {
+        return _lastUseLocalChrome;
+      }
+      _lastUseLocalChrome = getIt<DesktopScreenProvider>().isMobile.value;
+      return _lastUseLocalChrome;
     }
     return false;
   }
@@ -48,6 +59,13 @@ class _ScreenChromeState extends State<ScreenChrome> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible != _routeVisible) {
+      _routeVisible = visible;
+      if (!visible && !_useLocalChrome) {
+        _clearChrome();
+      }
+    }
     _schedulePublishChrome();
   }
 
@@ -59,25 +77,36 @@ class _ScreenChromeState extends State<ScreenChrome> {
 
   @override
   void dispose() {
+    _chromeRevision++;
     if (!_useLocalChrome) {
-      final desktopScreen = _desktopScreen;
-      final owner = _owner;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        desktopScreen.clearScreenChrome(owner: owner);
-      });
+      _clearChrome();
     }
     super.dispose();
   }
 
+  void _clearChrome() {
+    if (!getIt.isRegistered<DesktopScreenProvider>()) return;
+    final revision = ++_chromeRevision;
+    final desktopScreen = _desktopScreen;
+    final owner = _owner;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 清理后页面可能已在同一帧重新可见并发布新配置，不能误清。
+      if (revision != _chromeRevision) return;
+      desktopScreen.clearScreenChrome(owner: owner);
+    });
+  }
+
   void _publishChrome() {
-    if (!mounted) return;
+    if (!mounted || !_routeVisible || _useLocalChrome) return;
+    _chromeRevision++;
     _desktopScreen.setScreenChrome(widget.data, owner: _owner);
   }
 
   void _schedulePublishChrome() {
-    if (_useLocalChrome) return;
+    if (_useLocalChrome || !_routeVisible) return;
+    final revision = _chromeRevision;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || revision != _chromeRevision) return;
       _publishChrome();
     });
   }
@@ -90,67 +119,14 @@ class _ScreenChromeState extends State<ScreenChrome> {
     return widget.child;
   }
 
-  /// 移动端：将 [ScreenChromeData] 转为标准 [Scaffold]，AppBar / BottomBar 由
-  /// Flutter 框架正确处理安全区域和布局。
+  /// 移动端：交给唯一的页面骨架组合 AppBar 与页面级状态条。
+  /// 全局主导航固定在 [MobileLayout]，不随路由页面一起转场。
   Widget _buildMobileWidget(BuildContext context) {
-    final data = widget.data;
-
-    final bool hasAppBar =
-        data.hasLeading ||
-        data.hasBreadcrumb ||
-        data.title != null ||
-        data.titleWidget != null ||
-        data.hasActions ||
-        data.hasToolbar;
-
-    PreferredSizeWidget? appBar;
-    if (hasAppBar) {
-      // 移动端不铺整条面包屑：窄屏上"← 当前项"就够了，层级由返回手势承担
-      final title = data.hasBreadcrumb
-          ? Text(data.breadcrumb!.last.label)
-          : (data.titleWidget ??
-                (data.title != null ? Text(data.title!) : null));
-      final semantic = AppSemantic.of(context);
-      appBar = AppBar(
-        backgroundColor: AppTheme.mobileChromeColor(semantic.isDark),
-        surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        leading: data.hasLeading ? data.leading : null,
-        automaticallyImplyLeading: !data.hasLeading,
-        title: title,
-        actions: data.hasActions ? data.actions : null,
-        bottom: data.hasToolbar
-            ? PreferredSize(
-                preferredSize: Size.fromHeight(data.toolbarHeight ?? 48.0),
-                child: data.toolbar!,
-              )
-            : null,
-      );
-    }
-
-    // ★ 必须按 bottomBarHeight 给底栏一个确定高度。
-    // 直接把 bottomBar 丢进 bottomNavigationBar，高度由 child 自身撑开；
-    // 阅读页那种「Row + IconButton」的底栏没有内在高度约束，
-    // 结果底栏被压成很矮一条、并浮在屏幕中上部（移动端实测：屏幕高 874，
-    // 按钮却落在 y≈302）。这里统一用 SizedBox 定高，页面就不必各自处理。
-    Widget? bottomBar;
-    if (data.hasBottomBar) {
-      final h = data.bottomBarHeight;
-      bottomBar = Material(
-        color: AppTheme.mobileChromeColor(AppSemantic.of(context).isDark),
-        elevation: 0,
-        shadowColor: Colors.transparent,
-        child: h != null && h > 0
-            ? SizedBox(height: h, child: data.bottomBar)
-            : data.bottomBar,
-      );
-    }
-
-    return Scaffold(
-      appBar: appBar,
-      bottomNavigationBar: bottomBar,
-      body: widget.child,
+    return MobileChromeScaffold(
+      // 测试夹具可能没有初始化 AppRoutes；此时退回空路径，只影响页面底栏白名单。
+      location: AppRoutes.router?.state.uri.path ?? '',
+      chrome: widget.data,
+      child: widget.child,
     );
   }
 }

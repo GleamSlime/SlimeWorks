@@ -239,8 +239,14 @@ class _Case05InlineConfirmState extends State<Case05InlineConfirm>
                         padding: const EdgeInsets.only(right: 4),
                         child: Row(
                           children: [
-                            _deletedPart(),
-                            const Spacer(),
+                            // 胶囊是定宽 206（参考稿量死的）；字形变宽时左边那截缩字号，
+                            // 右边 Undo 原样留着 —— 它是这一格里唯一能点的东西
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FittedBox(fit: BoxFit.scaleDown, child: _deletedPart()),
+                              ),
+                            ),
                             _undoPart(),
                           ],
                         ),
@@ -327,7 +333,6 @@ const _undo2 = <String>[
 // `.say-*` 一律不声明字距，行高继承 body 的 1.5；字重只有 undo 那一档是 500
 
 const _faceStyle = TextStyle(
-  fontFamily: IlFont.family,
   fontFamilyFallback: IlFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w400,
@@ -337,7 +342,6 @@ const _faceStyle = TextStyle(
 );
 
 const _doneStyle = TextStyle(
-  fontFamily: IlFont.family,
   fontFamilyFallback: IlFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w400,
@@ -347,7 +351,6 @@ const _doneStyle = TextStyle(
 );
 
 const _undoStyle = TextStyle(
-  fontFamily: IlFont.family,
   fontFamilyFallback: IlFont.fallback,
   fontSize: 12.5,
   fontWeight: FontWeight.w500,

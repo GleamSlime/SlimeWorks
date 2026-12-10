@@ -79,7 +79,6 @@ class _Case11CommandBarState extends State<Case11CommandBar> with SingleTickerPr
   static const _upPath = ['m5 12 7-7 7 7', 'M12 19V5'];
 
   static const _fieldStyle = TextStyle(
-    fontFamily: IlFont.family,
     fontFamilyFallback: IlFont.fallback,
     fontSize: 15,
     height: 1,
@@ -372,7 +371,6 @@ class _Case11CommandBarState extends State<Case11CommandBar> with SingleTickerPr
                               key: ValueKey('placeholder'),
                               maxLines: 1,
                               style: TextStyle(
-                                fontFamily: IlFont.family,
                                 fontFamilyFallback: IlFont.fallback,
                                 fontSize: 15,
                                 height: 1,

@@ -41,15 +41,16 @@ bool sidebarDefaultHidden(String location) => kSidebarDefaultHiddenPaths.any(
   (base) => location == base || location.startsWith('$base/'),
 );
 
-/// 全局远程节点模式下隐藏的入口：这些功能没有节点侧实现，留在侧栏点进去
-/// 只会读到本机数据，与「所有功能走节点」直接冲突。宁可隐藏，也不静默回退本机。
+/// 全局远程节点模式下隐藏的入口：这些功能依赖本机设备、动态库或扩展工具，
+/// 留在侧栏点进去会造成“看起来能用、实际只有本机数据/能力”的歧义。
+/// 宁可隐藏，也不静默回退本机。
+///
+/// 例外：漫画、音乐、游戏（`/manga`、`/music`、`/game`）是用户明确要求保留的
+/// 本机内容模块。它们不读取全局节点数据，远程模式下仍可进入；全局节点选择不变。
 const Set<String> kRemoteUnsupportedPathPrefixes = {
   '/capture',
   '/tools',
   '/lan-transfer',
-  '/manga',
-  '/music',
-  '/game',
   '/motion-lab',
   '/interaction-lab',
   '/surface-lab',
@@ -67,6 +68,21 @@ bool remoteUnsupportedPath(String location) => kRemoteUnsupportedPathPrefixes.an
 
 /// 路由访问策略：权限与远程节点限制使用同一套判定，避免侧栏和深链行为不一致。
 abstract final class RouteAccessPolicy {
+  /// 侧栏、概览组件库与深链共用的入口可见性判断。
+  static bool canShow(
+    AppRouteData route, {
+    required bool remoteMode,
+    bool? mobilePlatform,
+    bool Function(Permission permission)? canAccess,
+  }) {
+    if (route.desktopOnly &&
+        (mobilePlatform ?? (Platform.isAndroid || Platform.isIOS))) {
+      return false;
+    }
+    if (remoteMode && remoteUnsupportedPath(route.location)) return false;
+    return (canAccess ?? RoleManager.canAccess)(route.permission);
+  }
+
   static String? redirectPath(
     String location, {
     required bool remoteMode,
@@ -124,12 +140,11 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
     const GameSettingsRoute(),
   ];
 
-  bool visible(AppRouteData route) {
-    if (route.desktopOnly && isMobilePlatform) return false;
-    if (remoteMode && remoteUnsupportedPath(route.location)) return false;
-    if (!RoleManager.canAccess(route.permission)) return false;
-    return true;
-  }
+  bool visible(AppRouteData route) => RouteAccessPolicy.canShow(
+    route,
+    remoteMode: remoteMode,
+    mobilePlatform: isMobilePlatform,
+  );
 
   // 顶层 = 进侧栏且没有父级；有父级的按 sidebarParent 归到父项下面。
   // 层级只从路由元数据读一份：侧栏和面包屑各写一遍迟早对不上。

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 
 class DesktopScreenProviderImpl extends DesktopScreenProvider {
   final List<ScreenChromeEntry> _chromeStack = <ScreenChromeEntry>[];
@@ -8,9 +9,9 @@ class DesktopScreenProviderImpl extends DesktopScreenProvider {
   @override
   void setWidth(double w) {
     width.value = w;
-    // 桌面端也遵循 600 断点：窗口拖到手机比例时应切移动布局，
+    // 桌面端也遵循手机档断点：窗口拖到手机比例时应切移动布局，
     // 而不是像旧实现那样只要平台是 macOS/Windows 就永远认成桌面。
-    final bool narrow = w <= 600;
+    final bool narrow = isPhoneWidth(w);
     final bool mobilePlatform = Platform.isAndroid || Platform.isIOS;
     isDesktopObs.value = !mobilePlatform && !narrow;
     isMobileObs.value = mobilePlatform || narrow;

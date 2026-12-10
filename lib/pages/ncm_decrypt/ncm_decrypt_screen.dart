@@ -8,6 +8,8 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/ncm_decrypt/components/ncm_folder_picker_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
 
 class NcmDecryptScreen extends StatefulWidget {
   const NcmDecryptScreen({super.key});
@@ -22,8 +24,9 @@ class _NcmDecryptScreenState extends State<NcmDecryptScreen> {
     final m = AppTheme.metrics;
     final service = getIt.get<NcmDecryptService>();
 
-    return Scaffold(
-      body: SingleChildScrollView(
+    return ScreenChrome(
+      data: const ScreenChromeData(title: 'NCM 解密'),
+      child: SingleChildScrollView(
         padding: EdgeInsets.all(m.kSpace24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,13 +1,18 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
+import 'package:slime_works/pages/mijia/mijia_device_screen.dart';
+import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/view_models/mijia_viewmodel.dart';
@@ -32,7 +37,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(800, 600),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -71,6 +76,57 @@ void main() {
     expect(size.width, greaterThan(150));
   });
 
+  testWidgets('网格中的实际玻璃容器同时填满宽高，而不只是外层 Stack 撑满', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: GridView.count(
+                crossAxisCount: 2,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 1.55,
+                children: const [
+                  PsGlassCard(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [Text('今日'), Text('0.000 kWh')],
+                    ),
+                  ),
+                  PsGlassCard(child: Text('昨日')),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    final grid = tester.getSize(find.byType(GridView).first);
+    final expectedWidth = (grid.width - 10) / 2;
+    final expectedHeight = expectedWidth / 1.55;
+    final panel = tester.getSize(
+      find.descendant(
+        of: find.byType(GlassSurface).first,
+        matching: find.byType(Container).first,
+      ),
+    );
+    expect(panel.width, closeTo(expectedWidth, 0.1));
+    expect(panel.height, closeTo(expectedHeight, 0.1));
+  });
+
   testWidgets('PsGlassCard 在纵向滚动的无界高度中仍按内容自适应', (
     tester,
   ) async {
@@ -79,7 +135,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(390, 844),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -124,7 +180,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(800, 600),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -181,7 +237,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      ScreenUtilInit(
+      ScreenMetricsScope(
         designSize: const Size(800, 600),
         builder: (context, _) {
           AppTheme.resetMetrics();
@@ -204,6 +260,203 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(ErrorWidget), findsNothing);
     expect(find.byType(Switch), findsOneWidget);
+  });
+
+  testWidgets('未适配设备不提供进入空采集详情的点击入口和箭头', (tester) async {
+    final viewModel = MijiaViewModel();
+    const card = MijiaDeviceCard(
+      did: 'camera-1',
+      name: '小米智能摄像机',
+      model: 'chuangmi.camera',
+      supported: false,
+      position: 0,
+    );
+    var tapped = 0;
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: MijiaDeviceTile(
+                card: card,
+                viewModel: viewModel,
+                onTap: () => tapped++,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+
+    final cardWidget = tester.widget<PsGlassCard>(find.byType(PsGlassCard));
+    expect(cardWidget.onTap, isNull);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    await tester.tap(find.text('小米智能摄像机'));
+    expect(tapped, 0);
+  });
+
+  testWidgets('统计页窄屏日期箭头保持同一行，缺数据不显示负零', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    dotenv.loadFromString(
+      envString: 'APP_NAME=测试\nAPP_SIZE_WIDTH=390\nAPP_SIZE_HEIGHT=844\n',
+    );
+    GetIt.instance.registerSingleton<DesktopScreenProvider>(
+      DesktopScreenProviderImpl(),
+    );
+    final service = _FakeMijiaService();
+    GetIt.instance.unregister<MijiaService>();
+    GetIt.instance.registerSingleton<MijiaService>(service);
+    service.overviews.value = [
+      <String, dynamic>{
+        'device': <String, dynamic>{
+          'did': 'camera-1',
+          'name': '摄像机',
+          'model': 'camera',
+          'supported': false,
+          'position': 0,
+        },
+      },
+      <String, dynamic>{
+        'device': <String, dynamic>{
+          'did': 'plug-1',
+          'name': '测试插座',
+          'model': 'plug',
+          'supported': true,
+          'position': 1,
+        },
+      },
+    ];
+    service.loggedIn.value = true;
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              // 与 MobileLayout 写入的悬浮底栏预留一致；内部网格不得重复消费。
+              data: MediaQuery.of(context).copyWith(
+                padding: const EdgeInsets.only(bottom: 110),
+              ),
+              child: child!,
+            ),
+            home: const MijiaStatsScreen(initialDid: 'plug-1'),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('今日'), findsOneWidget);
+    expect(find.textContaining('-0.000'), findsNothing);
+    expect(find.text('— kWh'), findsWidgets);
+    final left = tester.getCenter(find.byIcon(Icons.chevron_left).first);
+    final right = tester.getCenter(find.byIcon(Icons.chevron_right).first);
+    expect(right.dy, closeTo(left.dy, 1));
+    final lastSummaryCard = find.ancestor(
+      of: find.text('今日开启'),
+      matching: find.byType(PsGlassCard),
+    );
+    final summaryBottom = tester.getRect(lastSummaryCard.first).bottom;
+    final energyCard = find.ancestor(
+      of: find.text('区间总用电'),
+      matching: find.byType(PsGlassCard),
+    );
+    final energyRect = tester.getRect(energyCard.first);
+    expect(energyRect.top - summaryBottom, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设备指标网格不重复消费悬浮底栏安全区', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    dotenv.loadFromString(
+      envString: 'APP_NAME=测试\nAPP_SIZE_WIDTH=390\nAPP_SIZE_HEIGHT=844\n',
+    );
+    GetIt.instance.registerSingleton<DesktopScreenProvider>(
+      DesktopScreenProviderImpl(),
+    );
+    final service = _FakeMijiaService();
+    GetIt.instance.unregister<MijiaService>();
+    GetIt.instance.registerSingleton<MijiaService>(service);
+    service.loggedIn.value = true;
+    service.overviews.value = [
+      <String, dynamic>{
+        'device': <String, dynamic>{
+          'did': 'plug-1',
+          'name': '测试插座',
+          'model': 'plug',
+          'supported': true,
+          'position': 0,
+        },
+      },
+    ];
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                padding: const EdgeInsets.only(bottom: 110),
+              ),
+              child: child!,
+            ),
+            home: const MijiaDeviceScreen(did: 'plug-1'),
+          );
+        },
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 800));
+
+    final grid = find.byType(GridView);
+    expect(grid, findsOneWidget);
+    final metricCards = find.descendant(
+      of: grid,
+      matching: find.byType(PsGlassCard),
+    );
+    expect(metricCards, findsNWidgets(5));
+    final lastMetricBottom = tester.getRect(metricCards.last).bottom;
+    final trendCard = find.ancestor(
+      of: find.text('功率趋势'),
+      matching: find.byType(PsGlassCard),
+    );
+    final trendTop = tester.getRect(trendCard.first).top;
+    expect(trendTop - lastMetricBottom, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
+
+  test('采样时间跨天时补日期，当天只显示时分', () {
+    final now = DateTime(2026, 12, 9, 8);
+    expect(
+      mjSampleTime(DateTime(2026, 12, 9, 7, 5), now: now),
+      '07:05',
+    );
+    expect(
+      mjSampleTime(DateTime(2026, 12, 8, 23, 55), now: now),
+      '昨日 23:55',
+    );
+    expect(
+      mjSampleTime(DateTime.fromMillisecondsSinceEpoch(0), now: now),
+      '暂无',
+    );
   });
 
   test('共享 ViewModel 等最后一个页面退出才销毁，旧页面不能误删新实例', () {
@@ -241,4 +494,21 @@ class _FakeMijiaService extends MijiaService {
 
   @override
   Future<void> refreshLogs() async {}
+
+  @override
+  Future<Map<String, dynamic>> summary(String did) async => {
+    'today_kwh': -1.0,
+    'yesterday_kwh': -1.0,
+    'week_kwh': -1.0,
+    'month_kwh': -1.0,
+    'year_kwh': -1.0,
+    'today_on_seconds': 0,
+  };
+
+  @override
+  Future<Map<String, dynamic>> energyStats(
+    String did,
+    String preset,
+    String anchor,
+  ) async => {'total_kwh': -1.0, 'buckets': <dynamic>[]};
 }

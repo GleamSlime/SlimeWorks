@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
@@ -49,9 +51,7 @@ class _MangaFavouritesScreenState
         title: '我的收藏',
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
-          onPressed: () {
-            if (Navigator.of(context).canPop()) Navigator.of(context).pop();
-          },
+          onPressed: () => goBackOrDashboard(context),
         ),
       ),
       child: _buildBody(context),
@@ -120,7 +120,6 @@ class _MangaFavouritesScreenState
         );
       }
 
-      final crossAxisCount = PlatformUtil.isDesktop ? 6 : 3;
       return NotificationListener<ScrollEndNotification>(
         onNotification: (notification) {
           if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - scaleW(280)) {
@@ -190,19 +189,26 @@ class _MangaFavouritesScreenState
 
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
-                sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final comic = viewModel.comics[index];
-                    return MangaComicCard(
-                      comic: comic,
-                      onTap: () => MangaComicDetailRoute(comicId: comic.id).push(context),
-                    );
-                  }, childCount: viewModel.comics.length),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    mainAxisSpacing: metrics.kSpace8,
-                    crossAxisSpacing: metrics.kSpace8,
-                    childAspectRatio: 0.6,
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) => SliverGrid(
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final comic = viewModel.comics[index];
+                      return MangaComicCard(
+                        comic: comic,
+                        onTap: () => MangaComicDetailRoute(comicId: comic.id).push(context),
+                      );
+                    }, childCount: viewModel.comics.length),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: gridColumnsFor(
+                        constraints.crossAxisExtent,
+                        phone: 3,
+                        tablet: 5,
+                        desktop: 6,
+                      ),
+                      mainAxisSpacing: metrics.kSpace8,
+                      crossAxisSpacing: metrics.kSpace8,
+                      childAspectRatio: 0.6,
+                    ),
                   ),
                 ),
               ),

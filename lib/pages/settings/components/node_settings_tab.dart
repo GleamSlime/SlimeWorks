@@ -5,18 +5,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/headless_node_launcher.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class NodeSettingsTab extends StatefulWidget {
   const NodeSettingsTab({super.key});
@@ -268,6 +271,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         ],
       ),
     );
+    await SystemTrayService.prepareForExitIfRegistered();
     try {
       await windowManager.destroy();
     } catch (_) {
@@ -318,29 +322,6 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     }
   }
 
-  Widget _buildSectionTitle(String title, StrokeIcon icon) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace24,
-          height: m.kSpace24,
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius6,
-          ),
-          child: DrawIcon(icon, size: m.iconSize12, color: s.accent),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: AppTextStyles.sectionTitle(context),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final service = _service;
@@ -352,12 +333,12 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     final m = AppTheme.metrics;
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(m.kSpace16),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
       child: Obx(
         () => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSectionTitle('本机节点', StrokeIcons.dns),
+            SectionBadgeTitle('本机节点', icon: StrokeIcons.dns),
             SizedBox(height: m.kSpace12),
             Container(
               width: double.infinity,
@@ -391,7 +372,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                           style: AppTextStyles.cardTitle(context),
                         ),
                       ),
-                      Switch(value: service.localNodeEnabled.value, onChanged: _saveLocalSettings),
+                      AppSwitch(value: service.localNodeEnabled.value, onChanged: _saveLocalSettings),
                     ],
                   ),
                   SizedBox(height: m.kSpace12),
@@ -570,7 +551,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
             SizedBox(height: m.kSpace24),
             Row(
               children: [
-                _buildSectionTitle('远程节点', StrokeIcons.cloud),
+                SectionBadgeTitle('远程节点', icon: StrokeIcons.cloud),
                 Spacer(),
                 IconButton(
                   onPressed: service.refreshNodeConnectivity,
@@ -724,7 +705,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                             ),
                             // 内容行数会随错误提示变化，交由 ListTile 自适应高度
                             isThreeLine: false,
-                            leading: Switch(
+                            leading: AppSwitch(
                               value: node.enabled,
                               onChanged: (v) => service.setRemoteNodeEnabled(node.id, v),
                             ),

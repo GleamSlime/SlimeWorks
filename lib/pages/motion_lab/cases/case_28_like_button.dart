@@ -92,7 +92,6 @@ const _heartPath =
     ' 9.32801 1.8656 7.99511 3.42388Z';
 
 const _labelStyle = TextStyle(
-  fontFamily: LabFont.family,
   fontFamilyFallback: LabFont.fallback,
   fontSize: 13,
   fontWeight: FontWeight.w500,

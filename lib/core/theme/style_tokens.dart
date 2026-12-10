@@ -328,8 +328,6 @@ class DesignSpace {
 class DesignFont {
   DesignFont._();
 
-  static const String family = 'Inter';
-
   /// 中文与符号由系统字体兜底，系统字全落空时轮到项目自带的中文体
   static const List<String> fallback = [
     'PingFang SC',
@@ -356,7 +354,6 @@ ThemeData designThemeData(DesignPalette p) {
     FontWeight? weight,
     double? height,
   }) => TextStyle(
-    fontFamily: DesignFont.family,
     fontFamilyFallback: DesignFont.fallback,
     fontSize: size,
     color: color ?? fg,
@@ -369,7 +366,6 @@ ThemeData designThemeData(DesignPalette p) {
     brightness: p.brightness,
     scaffoldBackgroundColor: p.background,
     canvasColor: p.background,
-    fontFamily: DesignFont.family,
     fontFamilyFallback: DesignFont.fallback,
     colorScheme: ColorScheme.light(
       brightness: p.brightness,

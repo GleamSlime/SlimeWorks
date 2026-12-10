@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
 
@@ -46,12 +47,137 @@ void main() {
   });
 
   group('video desktop layout', () {
-    test('1920/2560 宽屏保持完整按钮，窄桌面窗口按 600 断点折叠', () {
-      expect(isCompactVideoWidth(1920), isFalse);
-      expect(isCompactVideoWidth(2560), isFalse);
-      expect(isCompactVideoWidth(601), isFalse);
-      expect(isCompactVideoWidth(600), isTrue);
-      expect(isCompactVideoWidth(360), isTrue);
+    testWidgets('分支隐藏与恢复时通知视频页', (tester) async {
+      final visibility = <bool>[];
+      Widget build(bool enabled) => MaterialApp(
+        home: TickerMode(
+          enabled: enabled,
+          child: VideoRouteVisibility(
+            onVisibilityChanged: visibility.add,
+            child: const SizedBox(),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build(true));
+      visibility.clear();
+      await tester.pumpWidget(build(false));
+      expect(visibility, [false]);
+      await tester.pumpWidget(build(true));
+      expect(visibility, [false, true]);
+    });
+
+    test('速度等设置收起后，控制栏只保留一行高度', () {
+      expect(videoControlBarHeightForWidth, 48);
+    });
+
+    testWidgets('窄屏与宽屏都保持单行，全屏始终是最后一个操作', (tester) async {
+      Widget build(double width) {
+        return WidgetsApp(
+          color: const Color(0xFF000000),
+          builder: (context, child) => Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              width: width,
+              child: VideoControlBar(
+                leading: const [
+                  SizedBox(key: Key('play'), width: 48, height: 48),
+                  SizedBox(key: Key('time'), width: 110, height: 20),
+                ],
+                trailing: const [
+                  SizedBox(key: Key('more'), width: 48, height: 48),
+                  SizedBox(key: Key('fullscreen'), width: 48, height: 48),
+                ],
+                actions: List.generate(
+                  3,
+                  (i) => SizedBox(key: Key('action-$i'), width: 48, height: 48),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(320));
+      expect(tester.takeException(), isNull);
+      final timeFittedBox = find.ancestor(
+        of: find.byKey(const Key('time')),
+        matching: find.byType(FittedBox),
+      ).first;
+      expect(tester.getSize(timeFittedBox).width, greaterThan(0));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(build(360));
+      expect(tester.takeException(), isNull);
+      final playCenter = tester.getCenter(find.byKey(const Key('play')));
+      final firstActionCenter = tester.getCenter(find.byKey(const Key('action-0')));
+      final fullscreenLeft = tester.getTopLeft(find.byKey(const Key('fullscreen')));
+      final moreRight = tester.getTopRight(find.byKey(const Key('more')));
+      expect(firstActionCenter.dy, closeTo(playCenter.dy, 0.01));
+      expect(tester.getSize(find.byKey(const Key('action-0'))).width, 48);
+      expect(fullscreenLeft.dx, greaterThanOrEqualTo(moreRight.dx));
+
+      await tester.pumpWidget(build(1200));
+      final widePlayCenter = tester.getCenter(find.byKey(const Key('play')));
+      final wideFirstActionCenter = tester.getCenter(find.byKey(const Key('action-0')));
+      expect(wideFirstActionCenter.dy, closeTo(widePlayCenter.dy, 0.01));
+    });
+
+    testWidgets('更多菜单收纳速度、填充和窗口化，不包含全屏', (tester) async {
+      var rate = 1.0;
+      var fit = BoxFit.contain;
+      var windowCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: VideoPlaybackMoreMenu(
+              rate: 1.0,
+              readRate: () => rate,
+              fit: fit,
+              readFit: () => fit,
+              showFit: true,
+              windowLabel: '窗口化',
+              onRateSelected: (value) => rate = value,
+              onToggleFit: () => fit =
+                  fit == BoxFit.cover ? BoxFit.contain : BoxFit.cover,
+              onWindow: () => windowCalls++,
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('播放速度'), findsOneWidget);
+      expect(find.text('填充屏幕'), findsOneWidget);
+      expect(find.text('窗口化'), findsOneWidget);
+      expect(find.text('全屏'), findsNothing);
+
+      await tester.tap(find.text('播放速度'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.5x'));
+      await tester.pumpAndSettle();
+      expect(rate, 1.5);
+
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('1.5x'), findsOneWidget);
+      await tester.tap(find.text('填充屏幕'));
+      await tester.pumpAndSettle();
+      expect(fit, BoxFit.cover);
+
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('适应屏幕'), findsOneWidget);
+      await tester.tap(find.text('适应屏幕'));
+      await tester.pumpAndSettle();
+      expect(fit, BoxFit.contain);
+
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('窗口化'));
+      await tester.pumpAndSettle();
+      expect(windowCalls, 1);
     });
 
     test('手动取消最大化后，下一次点击仍是进入而不是退出全屏', () {

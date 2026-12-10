@@ -49,7 +49,7 @@ procedure StopRunningApp;
 var
   ResultCode: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM slime_works.exe', '',
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM slime_works.exe /T', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 

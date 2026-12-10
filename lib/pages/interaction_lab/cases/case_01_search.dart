@@ -447,7 +447,6 @@ class _FieldState extends State<_Field> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     const style = TextStyle(
-      fontFamily: IlFont.family,
       fontFamilyFallback: IlFont.fallback,
       fontSize: 18,
       fontWeight: FontWeight.w400,

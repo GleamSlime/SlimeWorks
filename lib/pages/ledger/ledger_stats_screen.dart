@@ -42,9 +42,12 @@ class _LedgerStatsScreenState
             ? null
             : const LedgerTabs(current: '/ledger/stats'),
         toolbarHeight: m.kSpace44,
-        bottomBar: LedgerBottomNav(current: '/ledger/stats', onAdd: () => ledgerQuickAdd(context)),
-        bottomBarHeight: m.kSpace56,
         actions: <Widget>[
+          ToolIconButton(
+            icon: StrokeIcons.add,
+            tooltip: '记一笔',
+            onPressed: () => ledgerQuickAdd(context),
+          ),
           ToolIconButton(
             icon: StrokeIcons.refresh,
             tooltip: '刷新',

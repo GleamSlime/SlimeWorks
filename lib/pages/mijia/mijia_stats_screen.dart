@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -94,8 +95,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   void _pickInitialDevice() {
     final supported = _viewModel.cards.where((c) => c.supported).toList();
     if (supported.isEmpty) return;
-    final did = widget.initialDid != null && widget.initialDid!.isNotEmpty
-        ? widget.initialDid!
+    final requested = widget.initialDid ?? '';
+    final did = supported.any((c) => c.did == requested)
+        ? requested
         : supported.first.did;
     if (did != _selectedDid && mounted) {
       setState(() => _selectedDid = did);
@@ -255,7 +257,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
             });
           }
           return SingleChildScrollView(
-            padding: EdgeInsets.all(m.kSpace16),
+            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -380,23 +382,30 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
 
   // ── 汇总行：今日/昨日/7天/30天/365天/开启时长 ────────────────────────────
 
+  /// Rust 用 -1 表示设备不支持/没有有效读数；不能直接格式化成 -0.000。
+  String _kwhValue(String key, int fractions) {
+    final value = (_summary[key] as num?)?.toDouble();
+    if (value == null || value < 0) return '— kWh';
+    return '${value.toStringAsFixed(fractions)} kWh';
+  }
+
   Widget _buildSummaryRow(ThemeMetrics m, bool isNarrow) {
     final viz = AppVizSet.of(context);
-    final today = (_summary['today_kwh'] as num?)?.toDouble() ?? 0;
-    final yesterday = (_summary['yesterday_kwh'] as num?)?.toDouble() ?? 0;
+    final todayRaw = (_summary['today_kwh'] as num?)?.toDouble();
+    final yesterdayRaw = (_summary['yesterday_kwh'] as num?)?.toDouble();
+    final hasToday = todayRaw != null && todayRaw >= 0;
+    final hasYesterday = yesterdayRaw != null && yesterdayRaw >= 0;
+    final today = hasToday ? todayRaw : 0.0;
+    final yesterday = hasYesterday ? yesterdayRaw : 0.0;
     final delta = today - yesterday;
     final onSecs = (_summary['today_on_seconds'] as num?)?.toInt() ?? 0;
 
     final tiles = <(String, String, Color)>[
-      ('今日', '${today.toStringAsFixed(3)} kWh', viz.amber.base),
-      (
-        '昨日',
-        '${yesterday.toStringAsFixed(3)} kWh',
-        viz.sky.base,
-      ),
-      ('近7天', '${((_summary['week_kwh'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} kWh', viz.mint.base),
-      ('近30天', '${((_summary['month_kwh'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} kWh', viz.lilac.base),
-      ('近365天', '${((_summary['year_kwh'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)} kWh', viz.coral.base),
+      ('今日', _kwhValue('today_kwh', 3), viz.amber.base),
+      ('昨日', _kwhValue('yesterday_kwh', 3), viz.sky.base),
+      ('近7天', _kwhValue('week_kwh', 2), viz.mint.base),
+      ('近30天', _kwhValue('month_kwh', 2), viz.lilac.base),
+      ('近365天', _kwhValue('year_kwh', 1), viz.coral.base),
       ('今日开启', _fmtDuration(onSecs), viz.sky.base),
     ];
 
@@ -408,6 +417,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         if (columns > tiles.length) columns = tiles.length;
         return GridView.builder(
           shrinkWrap: true,
+          // 外层 SingleChildScrollView 已按悬浮底栏预留底部空间；
+          // 不显式清零时，GridView 会再次消费 MediaQuery.padding.bottom。
+          padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
@@ -441,7 +453,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                         ),
                       ),
                       // 「今日」下面补一行日环比，米家只给孤立数字没有对比
-                      if (i == 0 && yesterday > 0)
+                      if (i == 0 && hasToday && hasYesterday && yesterday > 0)
                         Text(
                           '${delta >= 0 ? '+' : ''}${delta.toStringAsFixed(3)} kWh vs 昨日',
                           style: TextStyle(
@@ -465,7 +477,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   Widget _buildEnergyCard(ThemeMetrics m, bool isNarrow) {
     final p = PowerStatsPalette.of(context);
     final viz = AppVizSet.of(context);
-    final total = (_energy['total_kwh'] as num?)?.toDouble() ?? 0;
+    final totalRaw = (_energy['total_kwh'] as num?)?.toDouble();
+    final hasTotal = totalRaw != null && totalRaw >= 0;
+    final total = hasTotal ? totalRaw : 0.0;
     final maxPower = (_energy['max_power'] as num?)?.toDouble() ?? 0;
     final maxAt = _energy['max_power_at'] as String? ?? '';
     final peakHour = (_energy['peak_hour'] as num?)?.toInt() ?? -1;
@@ -524,13 +538,18 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                     ),
                   ),
                 ),
-              const SizedBox(width: 4),
+            ],
+          ),
+          SizedBox(height: m.kSpace8),
+          Row(
+            children: [
               _anchorButton(m, Icons.chevron_left, () => _shiftAnchor(-1)),
-              SizedBox(
-                width: scaleW(96),
+              Expanded(
                 child: Text(
                   _anchorLabel,
                   textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: m.fontSize12,
                     fontWeight: FontWeight.w600,
@@ -561,7 +580,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Text(
-                          total.toStringAsFixed(3),
+                          hasTotal ? total.toStringAsFixed(3) : '—',
                           style: TextStyle(
                             fontSize: scaleW(30),
                             fontWeight: FontWeight.w800,
@@ -662,7 +681,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.violet),
+              DrawIcon(StrokeIcons.chartPie, size: m.iconSize14, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '功率趋势',
@@ -732,7 +751,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         children: [
           Row(
             children: [
-              DrawIcon(StrokeIcons.devices, size: m.iconSize14, color: p.violet),
+              DrawIcon(StrokeIcons.devices, size: m.iconSize14, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
                 '各设备今日对比',

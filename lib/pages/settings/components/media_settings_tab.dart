@@ -11,10 +11,13 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/core/widgets/fake_cover.dart';
 import 'package:slime_works/pages/settings/components/asr_subtitle_section.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 
 class MediaSettingsTab extends StatefulWidget {
   const MediaSettingsTab({super.key});
@@ -113,12 +116,14 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
     }
 
     return ListView(
-      padding: EdgeInsets.all(m.kSpace24),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
       children: [
         // ── 隐私模式 ────────────────────────────────────────────────────────
-        _SectionHeader(title: '隐私'),
+        SectionBadgeTitle('隐私'),
         SizedBox(height: m.kSpace12),
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final on = _prefs.privacyMode.value;
             final sigma = _prefs.privacyBlurSigma.value;
@@ -148,7 +153,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                         ],
                       ),
                     ),
-                    Switch(value: on, onChanged: (v) => _prefs.setPrivacyMode(v)),
+                    AppSwitch(value: on, onChanged: (v) => _prefs.setPrivacyMode(v)),
                   ],
                 ),
                 // 伪封面开着的时候糊不糊都看不见，强度滑块就别占位了
@@ -233,7 +238,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                         ],
                       ),
                     ),
-                    Switch(value: fake, onChanged: (v) => _prefs.setFakeCover(v)),
+                    AppSwitch(value: fake, onChanged: (v) => _prefs.setFakeCover(v)),
                   ],
                 ),
                 if (fake) ...[
@@ -289,9 +294,11 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace24),
 
         // ── 文件检测 ────────────────────────────────────────────────────────
-        _SectionHeader(title: '文件检测'),
+        SectionBadgeTitle('文件检测'),
         SizedBox(height: m.kSpace12),
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final depth = _prefs.fileCheckDepth.value;
             return Column(
@@ -342,9 +349,11 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace24),
 
         // ── 视频清晰度 ──────────────────────────────────────────────────────
-        _SectionHeader(title: '视频预览'),
+        SectionBadgeTitle('视频预览'),
         SizedBox(height: m.kSpace12),
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final q = _prefs.quality.value;
             return Column(
@@ -411,7 +420,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace16),
 
         // ── 节点可用图片清晰度 ──────────────────────────────────────────────
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final w = _prefs.remoteCoverWidth.value;
             final currentLabel = MediaPrefsService.remoteCoverWidthPresets
@@ -481,7 +492,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace16),
 
         // ── 拉取远程图片清晰度 ──────────────────────────────────────────────
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final w = _prefs.remoteImageWidth.value;
             final currentLabel = MediaPrefsService.remoteImageWidthPresets
@@ -550,7 +563,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace16),
 
         // ── 本地缩略图质量 ──────────────────────────────────────────────────
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final w = _prefs.localPreviewWidth.value;
             final currentLabel = MediaPrefsService.localPreviewWidthPresets
@@ -618,7 +633,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace16),
 
         // ── 视频 scrub 帧预生成 ────────────────────────────────────────────
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final on = _prefs.videoScrubPreload.value;
             return Row(
@@ -644,7 +661,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                     ],
                   ),
                 ),
-                Switch(value: on, onChanged: (v) => _prefs.setVideoScrubPreload(v)),
+                AppSwitch(value: on, onChanged: (v) => _prefs.setVideoScrubPreload(v)),
               ],
             );
           }),
@@ -653,7 +670,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace16),
 
         // ── 并发量 ─────────────────────────────────────────────────────────
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Obx(() {
             final c = _prefs.concurrency.value;
             return Column(
@@ -722,9 +741,11 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         SizedBox(height: m.kSpace24),
 
         // ── 缓存管理 ───────────────────────────────────────────────────────
-        _SectionHeader(title: '缓存管理'),
+        SectionBadgeTitle('缓存管理'),
         SizedBox(height: m.kSpace12),
-        _SettingsCard(
+        AppCard(
+          hoverable: false,
+          fullWidth: true,
           child: Row(
             children: [
               Expanded(
@@ -801,7 +822,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
         // ── 缓存大小上限 ────────────────────────────────────────────────────
         Obx(() {
           final limitBytes = _prefs.cacheLimitBytes.value;
-          return _SettingsCard(
+          return AppCard(
+            hoverable: false,
+            fullWidth: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -843,45 +866,6 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Text(
-      title,
-      style: AppTextStyles.role(
-        context,
-        fontSize: m.fontSize13,
-        weight: FontWeight.w600,
-        color: s.accent,
-        letterSpacing: 0.5,
-      ),
-    );
-  }
-}
-
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(m.kSpace16),
-      decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
-      child: child,
     );
   }
 }

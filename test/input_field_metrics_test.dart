@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -33,17 +33,13 @@ Future<void> _pump(
   AppTheme.fontScaleObs.value = fontScale;
 
   await tester.pumpWidget(
-    ScreenUtilInit(
+    ScreenMetricsScope(
       designSize: _kWindowSize,
-      minTextAdapt: true,
-      splitScreenMode: false,
       builder: (context, _) {
         AppTheme.resetMetrics();
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.buildCustomDark(
-            AppTheme.kFollowThemeAccent,
-            fontScale,
+          theme: AppTheme.buildCustomDark(fontScale,
           ),
           home: Scaffold(
             backgroundColor: AppSemantic.dark.canvas,

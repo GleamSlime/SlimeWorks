@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +15,7 @@ import 'package:slime_works/pages/location/location_screen.dart';
 
 void main() {
   setUp(() {
+    AppTheme.resetMetrics();
     dotenv.loadFromString(
       envString: 'APP_SIZE_WIDTH=390\nAPP_SIZE_HEIGHT=844\n',
     );
@@ -43,13 +44,11 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        ScreenUtilInit(
+        ScreenMetricsScope(
           designSize: const Size(375, 815),
-          minTextAdapt: true,
-          splitScreenMode: true,
-          builder: (context, child) => MaterialApp(
+          builder: (context, _) => MaterialApp(
             theme: AppTheme.lightTheme,
-            home: const LocationScreen(),
+            home: const Material(child: LocationScreen()),
           ),
         ),
       );
@@ -88,11 +87,11 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        ScreenUtilInit(
+        ScreenMetricsScope(
           designSize: const Size(375, 815),
-          builder: (context, child) => MaterialApp(
+          builder: (context, _) => MaterialApp(
             theme: AppTheme.lightTheme,
-            home: const LocationScreen(),
+            home: const Material(child: LocationScreen()),
           ),
         ),
       );
