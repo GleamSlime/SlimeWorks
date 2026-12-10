@@ -62,6 +62,10 @@ class _LocationScreenState extends State<LocationScreen> {
   String _activeNodeId = '';
   int _loadGeneration = 0;
 
+  /// 瓦片加载失败时显示提示，允许用户重试重建 TileLayer。
+  bool _tileFailed = false;
+  int _tileEpoch = 0;
+
   @override
   void initState() {
     super.initState();
@@ -108,6 +112,8 @@ class _LocationScreenState extends State<LocationScreen> {
     _capabilities = null;
     _searching = false;
     _busy = false;
+    _tileFailed = false;
+    _tileEpoch += 1;
     _loading = true;
     _error = null;
     _statusMessage = null;
@@ -481,8 +487,7 @@ class _LocationScreenState extends State<LocationScreen> {
   Widget _buildMap(BuildContext context) {
     final s = AppSemantic.of(context);
     final tileUrl =
-        _capabilities?.tileUrl ??
-        'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+        _capabilities?.tileUrl ?? LocationCapabilities.defaultTileUrl;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: AppCard.glassDecoration(
@@ -502,9 +507,15 @@ class _LocationScreenState extends State<LocationScreen> {
             ),
             children: [
               TileLayer(
+                key: ValueKey('tiles-$_tileEpoch'),
                 urlTemplate: tileUrl,
                 userAgentPackageName: 'com.slime.works',
                 maxZoom: 19,
+                // 瓦片失败时给出可操作提示，避免整块地图无信息空白。
+                errorTileCallback: (tile, error, stackTrace) {
+                  if (_tileFailed || !mounted) return;
+                  setState(() => _tileFailed = true);
+                },
               ),
               MarkerLayer(
                 markers: [
@@ -594,6 +605,36 @@ class _LocationScreenState extends State<LocationScreen> {
               ],
             ),
           ),
+          if (_tileFailed)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 36,
+              child: Material(
+                color: s.surface.withValues(alpha: 0.94),
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '地图瓦片加载失败，请检查控制端网络；仍可手动输入经纬度或重试。',
+                          style: AppTextStyles.caption(context),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _tileFailed = false;
+                          _tileEpoch += 1;
+                        }),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             right: 10,
             bottom: 8,

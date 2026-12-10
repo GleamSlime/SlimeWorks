@@ -15,6 +15,17 @@ void main() {
     expect(LocationCoordinate.tryParse('abc', '120'), isNull);
   });
 
+  test('empty tile url falls back to default OSM mirror', () {
+    final empty = LocationCapabilities.fromJson({
+      'map': {'tile_url': '   '},
+    });
+    expect(empty.tileUrl, LocationCapabilities.defaultTileUrl);
+    final custom = LocationCapabilities.fromJson({
+      'map': {'tile_url': 'https://example.com/{z}/{x}/{y}.png'},
+    });
+    expect(custom.tileUrl, 'https://example.com/{z}/{x}/{y}.png');
+  });
+
   test('parses devices and keeps unsupported preparation state explicit', () {
     final devices = LocationDevice.listFromJson({
       'devices': [
