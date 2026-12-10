@@ -253,6 +253,36 @@ class PowerStatsRoute extends AppRouteData with $PowerStatsRoute {
   }
 }
 
+@TypedGoRoute<LocationRoute>(path: '/location')
+class LocationRoute extends AppRouteData with $LocationRoute {
+  const LocationRoute();
+
+  @override
+  String get title => '虚拟定位';
+
+  @override
+  String get sidebarLabel => title;
+
+  @override
+  StrokeIcon get sidebarIcon => StrokeIcons.place;
+
+  @override
+  String get sidebarGroupId => 'tools';
+
+  @override
+  bool get desktopOnly => false;
+
+  static const Permission routePermission = Permission.accessLocation;
+
+  @override
+  Permission get permission => LocationRoute.routePermission;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const LocationScreen());
+  }
+}
+
 @TypedGoRoute<DeviceWakeRoute>(path: '/device-wake')
 class DeviceWakeRoute extends AppRouteData with $DeviceWakeRoute {
   const DeviceWakeRoute();

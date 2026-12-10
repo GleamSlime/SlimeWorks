@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
+import 'package:slime_rust/rust/api/location.dart';
 import 'package:slime_rust/rust/api/media_collection.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -102,6 +103,10 @@ class SystemTrayService extends GetxService with TrayListener {
     // 清理残留的 ffmpeg/ffprobe 子进程
     try {
       killAllFfmpegProcesses();
+    } catch (_) {}
+    try {
+      // 正常退出时停止定位模拟和隧道；仅隐藏窗口时不会走到这里。
+      locationShutdown();
     } catch (_) {}
     await windowManager.destroy();
     exit(0);

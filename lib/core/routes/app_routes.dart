@@ -61,6 +61,7 @@ import 'package:slime_works/pages/mijia/mijia_screen.dart';
 import 'package:slime_works/pages/mijia/mijia_device_screen.dart';
 import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
 import 'package:slime_works/pages/device_wake/device_wake_screen.dart';
+import 'package:slime_works/pages/location/location_screen.dart';
 import 'package:slime_works/pages/music_player/music_player_screen.dart';
 import 'package:slime_works/pages/ncm_decrypt/ncm_decrypt_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_screen.dart';
@@ -139,6 +140,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<NcmDecryptRoute>(path: '/ncm-decrypt'),
     TypedGoRoute<PowerStatsRoute>(path: '/power-stats'),
     TypedGoRoute<DeviceWakeRoute>(path: '/device-wake'),
+    TypedGoRoute<LocationRoute>(path: '/location'),
     TypedGoRoute<MijiaRoute>(path: '/mijia'),
     TypedGoRoute<MijiaStatsRoute>(path: '/mijia/stats'),
 

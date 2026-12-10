@@ -95,6 +95,7 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
     const AliyunDdnsRoute(),
     const PowerStatsRoute(),
     const DeviceWakeRoute(),
+    const LocationRoute(),
     const MijiaRoute(),
     const MijiaStatsRoute(),
     const LanTransferRoute(),

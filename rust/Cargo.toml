@@ -99,8 +99,10 @@ ledger_module = { path = "ledger_module" }
 # 米家设备模块（独立 crate，小米云插座电量采集，桌面+移动均可本机直跑）
 mijia_module = { path = "mijia_module" }
 
-# Whisper 语音识别模块（仅桌面端，whisper-rs-sys 不支持 Android armv7）
+# iOS 虚拟定位只在桌面节点执行；移动端通过 Node action 远程控制。
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+location_module = { path = "location_module" }
+# Whisper 语音识别模块（仅桌面端，whisper-rs-sys 不支持 Android armv7）
 whisper_module = { path = "whisper_module" }
 # 语音识别字幕模块（SenseVoice sidecar，仅桌面端）
 asr_module = { path = "asr_module" }
@@ -141,6 +143,8 @@ members = [
   "email_module",
   "ledger_module",
   "mijia_module",
+  # iOS 虚拟定位：设备会话、历史收藏与地图搜索（桌面/无头节点）
+  "location_module",
   # "ffmpeg_lib",
 ]
 

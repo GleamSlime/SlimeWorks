@@ -72,6 +72,8 @@ dependencies:
   flutter_secure_storage_platform_interface: any # macOS 文件后端需替换平台实现
   shared_preferences: ^2.3.4 # 简单键值对存储
   path_provider: ^2.1.5 # 获取应用路径
+  flutter_map: ^8.2.2 # iOS 虚拟定位地图选点（WGS84）
+  latlong2: ^0.9.1 # 地图经纬度模型
   file_picker: ^10.3.10 # 文件选择器
 
   # 图片相关
