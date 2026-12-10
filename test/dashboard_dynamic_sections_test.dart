@@ -366,17 +366,19 @@ void main() {
     final sourcePosition = find.byKey(
       const ValueKey('dashboard-position-metric_cpu'),
     );
-    final initialCpuX = tester.getTopLeft(sourcePosition).dx;
+    final initialCpu = tester.getTopLeft(sourcePosition);
     await gesture.moveTo(
       memoryRect.center + Offset(memoryRect.width * 0.2, 0),
     );
     await tester.pump(const Duration(milliseconds: 220));
-    expect(tester.getTopLeft(sourcePosition).dx, greaterThan(initialCpuX));
-    // 预览已把 CPU 移到原内存的位置；必须读取它的新 Rect 才能命中源卡。
-    final sourceCenterAfterPreview = tester.getCenter(sourcePosition);
-    await gesture.moveTo(sourceCenterAfterPreview);
+    expect(tester.getTopLeft(sourcePosition), initialCpu);
+    expect(
+      find.byKey(const ValueKey('dashboard-drop-indicator-metric_memory')),
+      findsOneWidget,
+    );
+
+    await gesture.moveTo(cpuCenter);
     await tester.pump(const Duration(milliseconds: 220));
-    expect(tester.getTopLeft(sourcePosition).dx, initialCpuX);
     await gesture.up();
     await tester.pumpAndSettle();
 
@@ -524,6 +526,171 @@ void main() {
     }
   });
 
+  testWidgets('窄桌面的默认卡片仍展示趋势图、功能说明和进入入口', (tester) async {
+    getIt<DashboardLayoutService>().documentRx.value = DashboardLayoutDocument(
+      revision: 1,
+      sections: [
+        DashboardSection(
+          id: 's1',
+          title: '常用组件',
+          items: [
+            DashboardWidgetItem(widgetId: DashboardWidgets.cpu),
+            DashboardWidgetItem(widgetId: DashboardWidgets.capture),
+          ],
+        ),
+      ],
+    );
+    pageMetrics().cpuHistory
+      ..clear()
+      ..addAll([for (var i = 0; i < 20; i++) 20 + i.toDouble()]);
+
+    await _mount(tester, width: 390);
+
+    final cpuCard = find.byKey(
+      const ValueKey('dashboard-widget-metric_cpu'),
+    );
+    expect(cpuCard, findsOneWidget);
+    expect(
+      find.descendant(
+        of: cpuCard,
+        matching: find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == '_SparklineChart',
+        ),
+      ),
+      findsOneWidget,
+      reason: '默认高度的指标卡不能因为窄桌面就删掉趋势图',
+    );
+    expect(
+      find.text('强大的数据采集和流量处理中心').hitTestable(),
+      findsOneWidget,
+      reason: '说明文字必须真正显示，不能只在 Offstage/隐藏分支中构建',
+    );
+    expect(find.text('进入').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await unmountPage(tester);
+  });
+
+  testWidgets('两行高的大卡和高卡仍展示趋势图、说明和进入入口', (tester) async {
+    getIt<DashboardLayoutService>().documentRx.value = DashboardLayoutDocument(
+      revision: 1,
+      sections: [
+        DashboardSection(
+          id: 's1',
+          title: '系统状态',
+          items: [
+            DashboardWidgetItem(
+              widgetId: DashboardWidgets.cpu,
+              size: DashboardWidgetSize.tall,
+            ),
+            DashboardWidgetItem(
+              widgetId: DashboardWidgets.capture,
+              size: DashboardWidgetSize.large,
+            ),
+          ],
+        ),
+      ],
+    );
+    pageMetrics().cpuHistory
+      ..clear()
+      ..addAll([for (var i = 0; i < 20; i++) 20 + i.toDouble()]);
+
+    await _mount(tester, width: 1200);
+
+    final cpuCard = find.byKey(
+      const ValueKey('dashboard-widget-metric_cpu'),
+    );
+    expect(
+      find.descendant(
+        of: cpuCard,
+        matching: find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == '_SparklineChart',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('强大的数据采集和流量处理中心'), findsOneWidget);
+    expect(find.text('进入'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await unmountPage(tester);
+  });
+
+  testWidgets('拖拽悬停时目标卡片保持原位，只更新插入指示', (tester) async {
+    await _mount(tester, editing: true);
+
+    final cpu = find.byKey(const ValueKey('dashboard-widget-metric_cpu'));
+    final memoryPosition = find.byKey(
+      const ValueKey('dashboard-position-metric_memory'),
+    );
+    final memory = find.byKey(
+      const ValueKey('dashboard-widget-metric_memory'),
+    );
+    final initialMemoryTopLeft = tester.getTopLeft(memoryPosition);
+    final memoryRect = tester.getRect(memory);
+    final gesture = await tester.startGesture(tester.getCenter(cpu));
+    await tester.pump(const Duration(milliseconds: 550));
+    await gesture.moveTo(
+      memoryRect.center + Offset(memoryRect.width * 0.2, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 180));
+
+    expect(tester.getTopLeft(memoryPosition), initialMemoryTopLeft);
+    expect(
+      find.byKey(const ValueKey('dashboard-drop-indicator-metric_memory')),
+      findsOneWidget,
+    );
+
+    // 在目标边缘来回小幅移动时，卡片几何位置也不能随之反复跳动。
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(Offset(i.isEven ? 2 : -2, 0));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.getTopLeft(memoryPosition), initialMemoryTopLeft);
+    }
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await unmountPage(tester);
+  });
+
+  testWidgets('右上角不再显示编辑布局按钮', (tester) async {
+    await _mount(tester);
+
+    expect(find.text('编辑布局'), findsNothing);
+    expect(find.text('完成'), findsNothing);
+
+    await unmountPage(tester);
+  });
+
+  testWidgets('长按后移动超过 20px 自动进入编辑并启动拖拽', (tester) async {
+    await _mount(tester);
+
+    final cpu = find.byKey(const ValueKey('dashboard-widget-metric_cpu'));
+    final gesture = await tester.startGesture(tester.getCenter(cpu));
+    await tester.pump(const Duration(milliseconds: 550));
+    await gesture.moveBy(const Offset(24, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+
+    expect(find.text('完成'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('dashboard-remove-metric_cpu')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('dashboard-drag-feedback-metric_cpu')),
+      findsOneWidget,
+    );
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await unmountPage(tester);
+  });
+
   testWidgets('长按卡片可打开尺寸子菜单并持久化七种尺寸之一', (tester) async {
     await _mount(tester);
 
@@ -604,9 +771,14 @@ Future<void> _mount(
   );
   await advance(tester, steps: 12);
   if (editing) {
-    await tester.tap(find.text('编辑布局'));
+    final card = find.byKey(const ValueKey('dashboard-widget-metric_cpu'));
+    final gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 550));
+    await gesture.moveBy(const Offset(24, 0));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
   }
 }
 

@@ -114,7 +114,8 @@ void main() {
       find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
       findsOneWidget,
     );
-    expect(find.text('编辑布局'), findsOneWidget);
+    expect(find.text('编辑布局'), findsNothing);
+    expect(find.text('添加组件'), findsOneWidget);
 
     await unmountPage(tester);
   });
@@ -128,11 +129,15 @@ void main() {
     );
     await advance(tester, steps: 12);
 
-    await tester.tap(find.text('编辑布局'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
     final card = find.byKey(const ValueKey('dashboard-widget-metric_cpu'));
+    final activate = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 550));
+    await activate.moveBy(const Offset(24, 0));
+    await tester.pump();
+    await activate.up();
+    await tester.pumpAndSettle();
+    expect(find.text('完成'), findsOneWidget);
+
     final memory = find.byKey(
       const ValueKey('dashboard-widget-metric_memory'),
     );

@@ -67,6 +67,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   String? _hoverSectionId;
   int? _hoverIndex;
   String? _hoverCardId;
+  bool _hoverInsertAfter = false;
+  bool _hoverHorizontal = true;
 
   @override
   void initState() {
@@ -203,10 +205,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           }
           final remoteMode = nodeService.isRemoteMode;
           final localNodeEnabled = nodeService.localNodeEnabled.value;
-          final preview = _previewDocument(document);
           final visibleBySection = <String, List<DashboardWidgetItem>>{};
           var visibleCount = 0;
-          for (final section in preview.sections) {
+          for (final section in document.sections) {
             final visible = [
               for (final item in section.items)
                 if (DashboardWidgetCatalog.byId[item.widgetId]
@@ -258,7 +259,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     child: _buildEmptyLayout(context, configured: configured),
                   ),
                 ),
-              for (final section in preview.sections) ...[
+              for (final section in document.sections) ...[
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
                     AppTheme.metrics.kSpace20,
@@ -371,12 +372,12 @@ class _DashboardScreenState extends State<DashboardScreen>
             icon: const Icon(Icons.create_new_folder_outlined, size: 16),
             label: const Text('新建分区'),
           ),
+          SizedBox(width: AppTheme.metrics.kSpace4),
+          FilledButton.tonal(
+            onPressed: () => setState(() => _editing = false),
+            child: const Text('完成'),
+          ),
         ],
-        SizedBox(width: AppTheme.metrics.kSpace4),
-        FilledButton.tonal(
-          onPressed: () => setState(() => _editing = !_editing),
-          child: Text(_editing ? '完成' : (compact ? '编辑' : '编辑布局')),
-        ),
       ],
     );
   }
@@ -937,9 +938,15 @@ class _DashboardScreenState extends State<DashboardScreen>
       onCardLeave: _handleCardLeave,
       onSectionHover: _updateDragTarget,
       onDragStarted: _handleDragStarted,
+      onActivateEditing: () {
+        if (!_editing) setState(() => _editing = true);
+      },
       onDragUpdate: _handleDragUpdate,
       onDragEnd: _handleDragEnd,
       dragAnchor: _dragAnchor,
+      hoverCardId: _hoverCardId,
+      hoverInsertAfter: _hoverInsertAfter,
+      hoverHorizontal: _hoverHorizontal,
     );
   }
 
@@ -1094,7 +1101,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     _dragPointerPosition = null;
     final source = _layout.mutationContext;
     setState(() {
-      _editing = true;
       _draggedWidgetId = widgetId;
       _dragAnchor = anchor;
       _dragSource = source;
@@ -1183,6 +1189,8 @@ class _DashboardScreenState extends State<DashboardScreen>
       hover.sectionId,
       hover.insertAfter ? targetIndex + 1 : targetIndex,
       cardId: hover.widgetId,
+      insertAfter: hover.insertAfter,
+      horizontal: hover.horizontal,
     );
   }
 
@@ -1191,17 +1199,27 @@ class _DashboardScreenState extends State<DashboardScreen>
     _clearDragTarget();
   }
 
-  void _updateDragTarget(String sectionId, int index, {String? cardId}) {
+  void _updateDragTarget(
+    String sectionId,
+    int index, {
+    String? cardId,
+    bool insertAfter = false,
+    bool horizontal = true,
+  }) {
     if (!mounted) return;
     if (_hoverSectionId == sectionId &&
         _hoverIndex == index &&
-        _hoverCardId == cardId) {
+        _hoverCardId == cardId &&
+        _hoverInsertAfter == insertAfter &&
+        _hoverHorizontal == horizontal) {
       return;
     }
     setState(() {
       _hoverSectionId = sectionId;
       _hoverIndex = index;
       _hoverCardId = cardId;
+      _hoverInsertAfter = insertAfter;
+      _hoverHorizontal = horizontal;
     });
   }
 
@@ -1217,28 +1235,6 @@ class _DashboardScreenState extends State<DashboardScreen>
       _hoverIndex = null;
       _hoverCardId = null;
     });
-  }
-
-  DashboardLayoutDocument _previewDocument(DashboardLayoutDocument document) {
-    final draggedId = _draggedWidgetId;
-    final sectionId = _hoverSectionId;
-    final index = _hoverIndex;
-    if (draggedId == null || sectionId == null || index == null) {
-      return document;
-    }
-    if (document.itemById(draggedId) == null ||
-        document.sectionById(sectionId) == null) {
-      return document;
-    }
-    try {
-      return document.moveWidget(
-        draggedId,
-        toSectionId: sectionId,
-        targetIndex: index,
-      );
-    } on ArgumentError {
-      return document;
-    }
   }
 
   Future<void> _handleDragEnd(bool accepted) async {
@@ -1488,7 +1484,7 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                     ],
                   ),
                 ),
-                if (!widget.placement.minimal &&
+                if (widget.placement.showMetricStats &&
                     (widget.data.peak != null ||
                         widget.data.valley != null ||
                         widget.data.average != null))
@@ -1568,8 +1564,8 @@ class _FeatureCardWidgetState extends State<_FeatureCardWidget> {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     final viz = widget.feature.viz;
-    // 功能卡是纵向结构：即使横向很宽，只要只有一行高，也要压缩图标并
-    // 隐藏“进入”，否则平板放大度量后会在垂直方向溢出。
+    // 功能卡是纵向结构：空间不足时压缩图标和间距；说明与“进入”的
+    // 显隐统一由 placement 按实际宽高决定，避免同一规则出现第二份阈值。
     final dense = widget.placement.minimal || widget.placement.height < 200;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1641,7 +1637,7 @@ class _FeatureCardWidgetState extends State<_FeatureCardWidget> {
                 const Spacer(),
               // 「进入」是可点标签，走强调色而不是卡片身份色：
               // 淡紫/浅海蓝压在白卡上只有 1.9:1，读不出"这行能点"
-              if (!dense)
+              if (widget.placement.showFooter)
                 Row(
                   children: [
                     Text(
