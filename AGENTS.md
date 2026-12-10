@@ -51,6 +51,13 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 | 弹窗 | `showDialog` 而非 `Get.dialog` |
 | 新模块 | 静态链接参考 `ws_module/`，动态载入参考 `capture_proxy/` |
 
+### Windows 更新与托盘
+
+- Windows 原生入口必须保持单实例：重复启动只唤醒已有主窗口，不得再创建进程和托盘图标；窗口类名与互斥量按应用固定，避免误匹配其他 Flutter 程序。
+- 托盘由 GetX 管理，`exit()`、强杀和 GetX 销毁都不会可靠执行清理。菜单退出、更新退出、切换运行模式等主动结束路径必须先调用 `SystemTrayService.prepareForExitIfRegistered()` 等待图标销毁。
+- 更新/卸载前要结束所有同名界面进程及安装目录内的子进程，不能只清理当前 exe 所在目录；按目录前缀匹配时必须排除盘符根目录。重启和重试安装前确认没有残留实例，避免“安装返回 0 但旧进程仍在运行”。
+- 自动更新不要用 Inno `AppMutex` 阻塞或弹窗等待用户关应用，占用清理由安装步骤和更新接力脚本完成；安装成功仍须校验构建号与 Flutter 产物，不能只看安装器退出码。
+
 ---
 
 ## PRD 优先工作流（按需触发）
