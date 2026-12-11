@@ -508,6 +508,55 @@ void main() {
     expect(find.text('游戏详情正文'), findsNothing);
   });
 
+  testWidgets('根 Navigator 手动打开的预览页没有 GoRouterState 也能返回', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/collection/library',
+      routes: [
+        GoRoute(
+          path: '/collection/library',
+          builder: (context, state) => Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () {
+                  Navigator.of(context, rootNavigator: true).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MobileChromeScaffold(
+                        // 故意保留模块路径：全局路由仍指向书库，但当前页面
+                        // 是手动 push 的预览，context 不在 RouteBase 子树。
+                        location: '/collection/library',
+                        chrome: ScreenChromeData(title: '书籍预览'),
+                        child: Text('预览正文'),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('打开预览'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final previousRouter = AppRoutes.router;
+    AppRoutes.router = router;
+    addTearDown(() {
+      AppRoutes.router = previousRouter;
+      router.dispose();
+    });
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开预览'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('预览正文'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mobile-back-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('打开预览'), findsOneWidget);
+    expect(find.text('预览正文'), findsNothing);
+  });
+
   testWidgets('阅读器路由不挂全局底栏，正文仍在', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

@@ -33,9 +33,17 @@ void goBackOrDashboard(BuildContext context) {
     navigator.maybePop();
     return;
   }
-  final location = GoRouterState.of(context).uri.path;
+  // 阅读器/预览可能由根 Navigator 手动 push，context 不在 RouteBase 子树，
+  // 因此不能调用 GoRouterState.of(context)。全局路由状态是唯一可靠来源。
+  final location = AppRoutes.router?.state.uri.path ?? '';
   final parent = AppRoutes.parentLocationFor(location);
-  context.go(parent != null && parent != location ? parent : '/dashboard');
+  final destination =
+      parent != null && parent != location ? parent : '/dashboard';
+  if (AppRoutes.router != null) {
+    AppRoutes.router!.go(destination);
+  } else {
+    context.go(destination);
+  }
 }
 
 /// 移动端 / 桌面窄窗的唯一页面骨架。
@@ -73,11 +81,13 @@ class MobileChromeScaffold extends StatelessWidget {
         ? Text(data.breadcrumb!.last.label)
         : (data.titleWidget ?? (data.title != null ? Text(data.title!) : null));
 
-    final router = GoRouter.maybeOf(context);
+    final router = GoRouter.maybeOf(context) ?? AppRoutes.router;
     final canPop =
         (router?.canPop() ?? false) ||
         (Navigator.maybeOf(context)?.canPop() ?? false);
-    final extra = router == null ? null : GoRouterState.of(context).extra;
+    // 同 goBackOrDashboard：手动 push 的预览页没有 GoRouterState，
+    // 侧栏来源只用于隐藏全局底栏，直接读取全局 state.extra。
+    final extra = router?.state.extra;
     final isRootDestination = kMobileNavDestinations.any(
       (d) => location == d.location,
     );
