@@ -337,8 +337,9 @@ OTA `versionCode` 都是 `run_number`，不要把两者混为一谈。常规 Rel
 `.env` 使用 `APP_NAME` 占位并追加 `AMAP_IOS_KEY`，context 标记为
 `app_name_amap_ci_v2`；独立 `ota-host` 使用 `picacg_amap_ci_v2`，两者的
 defines 不能交叉复现。旧 `app_name_ci_v1` / `picacg_ci_v1` 仅用于恢复历史
-宿主上下文。`AMAP_WEB_KEY` 由 Release / 独立 OTA 宿主 workflow 注入 Rust
-编译期默认值，**会进入客户端和节点二进制，可被提取**；节点仍可用进程环境
+宿主上下文。`AMAP_WEB_KEY` 仅由 Release 中编译桌面 App 与无头节点的步骤
+注入 Rust 编译期默认值，**会进入这些客户端和节点二进制，可被提取**；
+iOS 控制端不编译定位 Rust 模块，无需接收该 Secret。节点仍可用进程环境
 变量 `AMAP_WEB_KEY`，或 `slime_node` JSON 配置的 `amap_web_key` /
 `amapWebKey` 覆盖（优先级：环境变量 > JSON 配置 > 编译期默认值）。
 它不写入 Flutter `.env`，也不作为 Dart define 注入。部署时应在高德控制台

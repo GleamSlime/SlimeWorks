@@ -31,8 +31,6 @@ jobs:
       RUST_VERSION: "1.88.0"
       FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
       OTA_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
-      # 独立 OTA 宿主也重新编译 Rust，必须与主 Release 使用相同的高德默认配置。
-      AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
