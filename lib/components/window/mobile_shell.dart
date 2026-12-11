@@ -22,7 +22,7 @@ EdgeInsets mobileContentPadding(BuildContext context, EdgeInsets padding) {
 
 /// 页面返回：正常情况下回到上一级；从侧栏/深链直接进入、路由栈为空时，
 /// 优先回路由元数据中的直接父模块，没有父级再回概览。
-void goBackOrDashboard(BuildContext context) {
+void goBackOrDashboard(BuildContext context, {String? location}) {
   final router = GoRouter.maybeOf(context);
   if (router != null && router.canPop()) {
     router.pop();
@@ -34,13 +34,19 @@ void goBackOrDashboard(BuildContext context) {
     return;
   }
   // 阅读器/预览可能由根 Navigator 手动 push，context 不在 RouteBase 子树，
-  // 因此不能调用 GoRouterState.of(context)。全局路由状态是唯一可靠来源。
-  final location = AppRoutes.router?.state.uri.path ?? '';
-  final parent = AppRoutes.parentLocationFor(location);
+  // 因此不能调用 GoRouterState.of(context)。优先使用当前路由实例；显式传入
+  // 的 location 来自页面注册信息，也适用于测试夹具和无 GoRouterState 的页面。
+  final currentLocation =
+      location ??
+      router?.state.uri.path ??
+      AppRoutes.router?.state.uri.path ??
+      '';
+  final parent = AppRoutes.parentLocationFor(currentLocation);
   final destination =
-      parent != null && parent != location ? parent : '/dashboard';
-  if (AppRoutes.router != null) {
-    AppRoutes.router!.go(destination);
+      parent != null && parent != currentLocation ? parent : '/dashboard';
+  final targetRouter = router ?? AppRoutes.router;
+  if (targetRouter != null) {
+    targetRouter.go(destination);
   } else {
     context.go(destination);
   }
@@ -105,12 +111,14 @@ class MobileChromeScaffold extends StatelessWidget {
             key: const ValueKey('mobile-back-button'),
             tooltip: canPop ? '返回' : fallbackTooltip,
             icon: DrawIcon(StrokeIcons.arrowBack),
-            onPressed: () => goBackOrDashboard(context),
+            onPressed: () => goBackOrDashboard(context, location: location),
           )
         : null;
 
     PreferredSizeWidget? appBar;
-    if (_hasAppBar || leading != null) {
+    // 阅读器等沉浸页自己绘制可隐藏的顶栏，并自行处理安全区。即使当前
+    // Navigator 可 pop，也不能再补一条外壳 AppBar，否则会出现双标题/双返回。
+    if (!data.enableMobileImmersiveMode && (_hasAppBar || leading != null)) {
       appBar = AppBar(
         backgroundColor:
             data.mobileAppBarColor ??
