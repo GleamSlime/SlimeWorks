@@ -557,6 +557,46 @@ void main() {
     expect(find.text('预览正文'), findsNothing);
   });
 
+  testWidgets('沉浸式阅读器不叠加外壳 AppBar，由页面自绘返回', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MobileChromeScaffold(
+                  location: '/novel-reader',
+                  chrome: const ScreenChromeData(
+                    enableMobileImmersiveMode: true,
+                  ),
+                  child: Center(
+                    child: IconButton(
+                      key: const ValueKey('reader-own-back'),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            child: const Text('打开阅读器'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开阅读器'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const ValueKey('mobile-back-button')), findsNothing);
+    expect(find.byKey(const ValueKey('reader-own-back')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader-own-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('打开阅读器'), findsOneWidget);
+  });
+
   testWidgets('阅读器路由不挂全局底栏，正文仍在', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

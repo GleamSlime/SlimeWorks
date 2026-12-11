@@ -445,9 +445,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   /// 本地沉浸模式状态。
   ///
-  /// ★ 不要用全局 `DesktopScreenProvider.mobileImmersiveMode`：实测
-  /// `ScreenChromeData.enableMobileImmersiveMode` 在 ScreenChrome 里**从未被消费**
-  /// （是个死参数），所以走全局状态不会有任何视觉变化。
+  /// 顶栏/底栏的显隐由本页的 [_isImmersive] 与 AnimatedSlide 控制；
+  /// `ScreenChromeData.enableMobileImmersiveMode` 只负责禁止移动外壳补 AppBar，
+  /// 不负责这些覆盖层的动画。
   /// 本地阅读器 `novel_reader_page.dart` 早就改成"自己画覆盖层 + AnimatedSlide"，
   /// 远程阅读页照同一套做，两边观感才一致。
   final RxBool _isImmersive = false.obs;
@@ -1959,7 +1959,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
           () => ReaderImmersiveSystemUi(
             immersive: _isImmersive.value,
             child: ScreenChrome(
-              data: ScreenChromeData.empty,
+              data: const ScreenChromeData(enableMobileImmersiveMode: true),
               child: Scaffold(
                 key: _scaffoldKey,
                 backgroundColor: _readerBgColor,
