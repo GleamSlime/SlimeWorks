@@ -227,7 +227,7 @@ fn main() -> ExitCode {
     if let Some(path) = ffprobe.as_deref() {
         db_module::ffmpeg::register_ffprobe_path(path.to_string());
     }
-    // 仅注入定位模块进程内配置；环境变量仍优先，且不会传给 go-ios 子进程。
+    // 仅注入定位模块进程内配置；环境变量仍优先，外部 iOS 工具启动时会剔除该变量。
     location_module::runtime::configure_amap_web_key(amap_web_key);
 
     println!("[slime_node] 版本 {}", rust_lib_slime_works::build_version::BUILD_VERSION);
