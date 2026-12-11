@@ -16,11 +16,28 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const AMAP_WEB_ROOT: &str = "https://restapi.amap.com";
-const AMAP_WEB_KEY_COMPILE_TIME: Option<&str> = option_env!("AMAP_WEB_KEY");
+static AMAP_WEB_KEY_CONFIGURED: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+/// 节点启动时从本地配置注入；不要把 Web 服务 Key 编译进 App 或发行二进制。
+pub fn configure_amap_web_key(configured: Option<String>) {
+    let slot = AMAP_WEB_KEY_CONFIGURED.get_or_init(|| Mutex::new(None));
+    let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *guard = normalize_amap_key(configured.as_deref());
+}
+
+fn configured_amap_web_key() -> Option<String> {
+    let slot = AMAP_WEB_KEY_CONFIGURED.get()?;
+    let guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.clone()
+}
+
+pub fn resolve_amap_web_key(environment: Option<&str>, configured: Option<&str>) -> Option<String> {
+    normalize_amap_key(environment).or_else(|| normalize_amap_key(configured))
+}
 
 struct ChildSession {
     snapshot: SessionSnapshot,
@@ -134,9 +151,11 @@ impl LocationRuntime {
     }
 
     fn amap_web_key(&self) -> Result<String, String> {
-        normalize_amap_key(std::env::var("AMAP_WEB_KEY").ok().as_deref())
-            .or_else(|| normalize_amap_key(AMAP_WEB_KEY_COMPILE_TIME))
-            .ok_or_else(|| missing_amap_key_message().to_string())
+        resolve_amap_web_key(
+            std::env::var("AMAP_WEB_KEY").ok().as_deref(),
+            configured_amap_web_key().as_deref(),
+        )
+        .ok_or_else(|| missing_amap_key_message().to_string())
     }
 
     fn capabilities(&self) -> Result<Value, String> {
@@ -913,7 +932,7 @@ fn download_and_extract(asset: &ToolAsset, archive: &Path, binary: &Path) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_tool_error, redact_diagnostic};
+    use super::{classify_tool_error, redact_diagnostic, resolve_amap_web_key};
 
     #[test]
     fn remote_tool_error_does_not_include_raw_stderr() {
@@ -926,6 +945,19 @@ mod tests {
         assert!(!remote.contains(udid));
         assert!(!remote.contains("/Users/test"));
         assert!(!remote.contains("failed for"));
+    }
+
+    #[test]
+    fn amap_runtime_key_prefers_environment_then_node_config() {
+        assert_eq!(
+            resolve_amap_web_key(Some(" env-key "), Some("file-key")).as_deref(),
+            Some("env-key")
+        );
+        assert_eq!(
+            resolve_amap_web_key(Some("  "), Some(" file-key ")).as_deref(),
+            Some("file-key")
+        );
+        assert_eq!(resolve_amap_web_key(None, None), None);
     }
 
     #[test]
