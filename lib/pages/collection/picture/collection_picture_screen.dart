@@ -4,10 +4,13 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/dialogs/node_directory_picker.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/core/index.dart';
@@ -28,6 +31,8 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/pages/collection/picture/components/picture_action_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/navigation_back_button.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 
 part 'picture_screen_dialogs.dart';
 
@@ -270,7 +275,10 @@ class _CollectionPictureScreenState
     }
     if (viewModel.currentFolderId.value != null) {
       _exitFolder();
+      return;
     }
+    // 根目录的同一按钮只在确有路由上一级时显示；点击后退出媒体库。
+    goBackOrDashboard(context);
   }
 
   /// ESC 逐级返回：退出多选 → 交给 [_handleBack]。
@@ -328,39 +336,74 @@ class _CollectionPictureScreenState
           : null,
     );
 
+    final router = GoRouter.maybeOf(context);
+    final canPopRoute =
+        (router?.canPop() ?? false) || (Navigator.maybeOf(context)?.canPop() ?? false);
+    final location = router == null ? '' : GoRouterState.of(context).uri.path;
+    final fromSidebar =
+        router != null && GoRouterState.of(context).extra == kSidebarNavigationExtra;
+    final showRootRouteBack = location.isNotEmpty &&
+        shouldShowSharedBackButton(
+          location: location,
+          canPop: canPopRoute,
+          fromSidebar: fromSidebar,
+        );
+
     if (isMobile) {
-      // 移动端：将操作控件放入 toolbar 二级行，AppBar 只保留标题和返回键。
-      // 这样避免了 leading 区域挤占导致的视觉重叠问题。
+      // 移动端：AppBar 第一行显示当前位置，操作控件放 toolbar 第二行。
+      // 浏览态根目录也保留「媒体库」标题，不能把整行都让给搜索和排序。
       final inDetail = viewModel.isInDetail;
-      final showBack = inDetail || viewModel.currentFolderId.value != null;
+      final showBack =
+          inDetail || viewModel.currentFolderId.value != null || showRootRouteBack;
       return ScreenChromeData(
-        // title: inDetail ? viewModel.currentCollectionTitle : viewModel.currentBrowseTitle,
-        titleWidget: _escLayer(toolbar),
+        titleWidget: Obx(
+          () => PrivateText(
+            inDetail ? viewModel.currentCollectionTitle : viewModel.currentBrowseTitle,
+            maxLines: 1,
+            style: AppTextStyles.role(
+              context,
+              fontSize: AppTheme.metrics.fontSize15,
+              weight: FontWeight.w600,
+              color: AppSemantic.of(context).textPrimary,
+            ),
+          ),
+        ),
         leading: _escLayer(
           showBack
               ? SizedBox(
                   width: AppTheme.metrics.kSpace48,
                   child: IconButton(
+                    key: const ValueKey('media-library-internal-back'),
+                    tooltip: '返回上一级',
                     icon: DrawIcon(StrokeIcons.arrowBack),
-                    onPressed: () {
-                      if (inDetail) {
-                        _exitCollection();
-                      } else {
-                        _exitFolder();
-                      }
-                    },
+                    onPressed: _handleBack,
                   ),
                 )
               : null,
         ),
+        toolbar: _escLayer(toolbar),
         toolbarHeight: AppTheme.metrics.kSpace48,
-        // toolbar: toolbar,
       );
     }
 
     // 桌面端：leading 显示操作栏（面包屑/统计/排序），toolbar 显示图书馆快捷按钮
     return ScreenChromeData(
-      title: viewModel.isInDetail ? viewModel.currentCollectionTitle : viewModel.currentBrowseTitle,
+      // 集合详情在标题格显示集合名；浏览态的文件夹路径已在左侧操作栏，
+      // 这里留空，避免同一行出现两份当前位置。
+      titleWidget: Obx(
+        () => viewModel.isInDetail
+            ? PrivateText(
+                viewModel.currentCollectionTitle,
+                maxLines: 1,
+                style: AppTextStyles.role(
+                  context,
+                  fontSize: AppTheme.metrics.fontSize14,
+                  weight: FontWeight.w500,
+                  color: AppSemantic.of(context).textPrimary,
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
       leading: _escLayer(
         PictureActionBar(
           viewModel: viewModel,
@@ -371,6 +414,7 @@ class _CollectionPictureScreenState
           onColumnIncrement: () => _setDetailColumnCount(_detailColumnCount + 1),
           onExitToRoot: _exitToRoot,
           onEnterFolder: _enterFolder,
+          showRootRouteBack: showRootRouteBack,
         ),
       ),
       toolbarHeight: AppTheme.metrics.kSpace48,

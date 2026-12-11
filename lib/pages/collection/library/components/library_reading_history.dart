@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -9,6 +8,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 
 /// 阅读历史列表弹层。
@@ -126,7 +126,7 @@ class _ReadingHistoryTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  PrivateText(
                     novel.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -138,7 +138,7 @@ class _ReadingHistoryTile extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: appMetrics.kSpace4),
-                  Text(
+                  PrivateText(
                     subtitleParts.join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -200,31 +200,21 @@ class _HistoryCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = getIt.isRegistered<MediaPrefsService>()
-        ? getIt<MediaPrefsService>()
-        : null;
+    final prefs = getIt.isRegistered<MediaPrefsService>() ? getIt<MediaPrefsService>() : null;
     if (prefs?.fakeCover.value ?? false) {
       return const FakeCover();
     }
     final privacyOn = prefs?.privacyMode.value ?? false;
-    final blurSigma = prefs?.privacyBlurSigma.value ?? 15.0;
 
-    Widget cover = _buildRealCover(context);
     if (privacyOn) {
-      cover = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: cover,
-      );
+      return NovelTextCover(title: '', fontSize: scaleW(20));
     }
-    return cover;
+    return _buildRealCover(context);
   }
 
   Widget _buildRealCover(BuildContext context) {
     final path = novel.coverPath;
-    final fallback = NovelTextCover(
-      title: novel.title,
-      fontSize: scaleW(20),
-    );
+    final fallback = NovelTextCover(title: novel.title, fontSize: scaleW(20));
     if (path == null || path.isEmpty) return fallback;
     if (path.startsWith('data:image/')) {
       final commaIndex = path.indexOf(',');

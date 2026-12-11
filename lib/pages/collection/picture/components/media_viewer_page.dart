@@ -13,8 +13,7 @@ import 'package:get/get.dart' show Obx;
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart'
-    as media_controls;
+import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart' as media_controls;
 import 'package:better_player_platform_interface/better_player_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:slime_works/core/index.dart';
@@ -23,6 +22,8 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
 import 'package:slime_works/core/utils/format.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/widgets/privacy_media_gate.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
@@ -100,6 +101,12 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
   // ── 沉浸模式 ──────────────────────────────────────────────────────────────
   bool _uiVisible = true;
   Timer? _immersiveTimer;
+
+  /// 仅本次查看器会话内临时揭开；切项或重新开启全局隐私后自动复位。
+  bool _temporarilyVisible = false;
+  int _privacyRevealIndex = -1;
+  String? _privacyRevealItemId;
+  StreamSubscription<bool>? _privacySubscription;
 
   /// 进入预览前桌面沉浸模式的原值；null = 本次没改过（非桌面端）。
   /// 退出时按它还原，避免把别处（音乐播放器）开的沉浸状态一起关掉。
@@ -187,6 +194,22 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     } else {
       _enterDesktopImmersive();
     }
+    if (getIt.isRegistered<MediaPrefsService>()) {
+      _privacySubscription = getIt<MediaPrefsService>().privacyMode.listen(
+            _onPrivacyChanged,
+          );
+    }
+  }
+
+  void _onPrivacyChanged(bool enabled) {
+    if (!mounted) return;
+    if (enabled) unawaited(_videoController.pause());
+    // 开关双向变化都作废旧页缓存：开启时立即遮蔽，关闭时正常重载当前项。
+    _temporarilyVisible = false;
+    _privacyRevealIndex = -1;
+    _privacyRevealItemId = null;
+    _clearPageCache();
+    setState(() {});
   }
 
   /// 桌面端打开预览即进入沉浸模式：侧栏与顶部 appbar 一起让位给画面。
@@ -232,6 +255,7 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
 
   @override
   void dispose() {
+    _privacySubscription?.cancel();
     _immersiveTimer?.cancel();
     // 还原桌面沉浸模式：预览退出后顶栏与侧栏要回来
     final restoreTo = _restoreDesktopImmersiveTo;
@@ -270,6 +294,10 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
           _nextPageWidget = null;
           _currentIndex = pending;
           _currentItemId = widget.items.isNotEmpty ? widget.items[_currentIndex].id : null;
+          unawaited(_videoController.pause());
+          _temporarilyVisible = false;
+          _privacyRevealIndex = -1;
+          _privacyRevealItemId = null;
           _videoFullscreen = false;
           final kind = widget.items[_currentIndex].kind;
           _currentIsVideo = kind == media_api.MediaKind.video || kind == media_api.MediaKind.audio;
@@ -340,6 +368,11 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     if (_snapCtrl.isAnimating) _snapCtrl.stop();
     final next = (_currentIndex + delta).clamp(0, widget.items.length - 1);
     if (next == _currentIndex) return;
+    // 临时揭开只对正在看的那一项有效；切项后重新显示隐私门。
+    unawaited(_videoController.pause());
+    _temporarilyVisible = false;
+    _privacyRevealIndex = -1;
+    _privacyRevealItemId = null;
     final size = MediaQuery.sizeOf(context);
     final screenExtent = horizontal ? size.width : size.height;
     _isDraggingH = horizontal;
@@ -490,13 +523,14 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
     if (_deletingItem || widget.items.isEmpty) return;
     final item = widget.items[_currentIndex];
     final remote = _currentItemIsRemote;
+    final displayTitle = privacyModeEnabled() ? kPrivacyHiddenText : item.title;
     final confirmed = await showConfirmDialog(
       context,
       title: remote ? '删除远程本地文件' : '删除文件',
       message: remote
-          ? '确定要删除节点上「${item.title}」的本地文件吗？\n'
+          ? '确定要删除节点上「$displayTitle」的本地文件吗？\n'
                 '此操作将从节点磁盘永久删除该文件，集合记录保留。'
-          : '确定要删除「${item.title}」吗？\n此操作不可恢复，文件将从磁盘永久删除。',
+          : '确定要删除「$displayTitle」吗？\n此操作不可恢复，文件将从磁盘永久删除。',
       confirmLabel: '删除',
       confirmColor: AppSemantic.of(context).danger.color,
     );
@@ -533,16 +567,70 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
 
   // ── 页面构建 ─────────────────────────────────────────────────────────────
 
-  Widget _buildPageContent(BuildContext context, int index, {bool isActive = true}) {
+  bool get _privacyLocked =>
+      privacyModeEnabled() &&
+      (!_temporarilyVisible || _privacyRevealIndex != _currentIndex || _privacyRevealItemId != _currentItemId);
+
+  void _clearPageCache() {
+    _prevPageWidget = null;
+    _currPageWidget = null;
+    _nextPageWidget = null;
+  }
+
+  void _revealCurrentItem() {
+    setState(() {
+      _temporarilyVisible = true;
+      _privacyRevealIndex = _currentIndex;
+      _privacyRevealItemId = _currentItemId;
+      _clearPageCache();
+    });
+  }
+
+  void _hideCurrentItem() {
+    setState(() {
+      _temporarilyVisible = false;
+      _privacyRevealIndex = -1;
+      _privacyRevealItemId = null;
+      _clearPageCache();
+    });
+  }
+
+  Widget _buildPrivacyGate(BuildContext context) {
+    return PrivacyMediaGate(
+      locked: true,
+      onReveal: _revealCurrentItem,
+      child: const SizedBox.shrink(),
+    );
+  }
+
+  Widget _buildPageContent(
+    BuildContext context,
+    int index, {
+    bool isActive = true,
+  }) {
     if (index < 0 || index >= widget.items.length) {
       return const SizedBox.expand();
     }
+    // 必须在 buildMediaSource / 图片 / 播放器初始化之前返回：邻页预加载也不能
+    // 绕过这道门。揭开状态只对当前 index 和 item id 有效。
+    if (privacyModeEnabled() &&
+        (!_temporarilyVisible ||
+            index != _currentIndex ||
+            index != _privacyRevealIndex ||
+            widget.items[index].id != _privacyRevealItemId)) {
+      return _buildPrivacyGate(context);
+    }
     final isMobile = Platform.isAndroid || Platform.isIOS;
     final item = widget.items[index];
-    final source = widget.viewModel.buildMediaSource(item, collectionId: widget.collectionId);
+    final source = widget.viewModel.buildMediaSource(
+      item,
+      collectionId: widget.collectionId,
+    );
     // 临时调试：打印预览实际请求的图片地址，判断是否带 width 缩略参数
     if (item.kind == media_api.MediaKind.image) {
-      debugPrint('[ViewerDebug] index=$index kind=${item.kind.name} source=$source remoteImageWidth=${widget.viewModel.mediaPrefs.remoteImageWidth.value}');
+      debugPrint(
+        '[ViewerDebug] index=$index kind=${item.kind.name} source=$source remoteImageWidth=${widget.viewModel.mediaPrefs.remoteImageWidth.value}',
+      );
     }
     if (item.kind == media_api.MediaKind.video || item.kind == media_api.MediaKind.audio) {
       // 构建封面 URL：本地视频用文件路径，远程视频用节点封面 URL（mode=cover）
@@ -888,11 +976,14 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      _GlassChip(current: _currentIndex, total: widget.items.length),
+                          _GlassChip(
+                            current: _currentIndex,
+                            total: widget.items.length,
+                          ),
                       _FloatingActionMenu(
                         canGoPrev: _currentIndex > 0,
                         canGoNext: _currentIndex < widget.items.length - 1,
-                        onSave: isImage ? () => _saveCurrentItem(context) : null,
+                            onSave: isImage && !_privacyLocked ? () => _saveCurrentItem(context) : null,
                         onPrev: () => _jumpInstant(-1),
                         onNext: () => _jumpInstant(1),
                       ),
@@ -921,12 +1012,25 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
                           tooltip: '返回',
                           onTap: () => Navigator.of(context).maybePop(),
                         ),
+                          if (privacyModeEnabled() && !_privacyLocked) ...[
+                            KeyedSubtree(
+                              key: const ValueKey('privacy-hide-media'),
+                              child: _GlassIconButton(
+                                icon: Icons.visibility_off_outlined,
+                                tooltip: '重新隐藏',
+                                onTap: _hideCurrentItem,
+                              ),
+                            ),
                         SizedBox(width: AppTheme.metrics.kSpace10),
+                          ],
                         Expanded(
                           child: ClipRRect(
                             borderRadius: AppTheme.metrics.radius10,
                             child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+                                filter: ImageFilter.blur(
+                                  sigmaX: AppGlass.blurSoft,
+                                  sigmaY: AppGlass.blurSoft,
+                                ),
                               child: Container(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: appMetrics.kSpace10,
@@ -934,8 +1038,9 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
                                 ),
                                 // 深色玻璃标题条上的白字不随明暗翻转
                                 color: s.immersivePanel,
-                                child: Text(
+                                  child: PrivateText(
                                   widget.items[_currentIndex].title,
+                                    visible: !_privacyLocked,
                                   style: AppTextStyles.role(
                                     context,
                                     color: s.onMedia,
@@ -953,10 +1058,8 @@ class _MediaViewerPageState extends State<MediaViewerPage> with TickerProviderSt
                         // 始终保留入口，避免首帧控制器尚未绑定时图标闪没。
                         _VideoMoreMenu(
                           busy: _capturingCover || _deletingItem,
-                          onCaptureCover: _currentIsVideo
-                              ? _captureCurrentCoverFromTopBar
-                              : null,
-                          onDelete: _deleteCurrentItemFile,
+                            onCaptureCover: _currentIsVideo && !_privacyLocked ? _captureCurrentCoverFromTopBar : null,
+                            onDelete: _privacyLocked ? null : _deleteCurrentItemFile,
                           deleteLabel: _currentItemIsRemote ? '删除远程本地文件' : '删除文件',
                           playback: _currentIsVideo ? _videoController : null,
                           isAudio: widget.items[_currentIndex].kind == media_api.MediaKind.audio,

@@ -21,13 +21,13 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 
 Future<void> openLibraryNovel(
   BuildContext context,
   NovelLibraryViewModel viewModel,
   NovelMetadata metadata, {
-
   /// 搜索页等不在 ShellRoute 内容区里的页面会传 true：
   /// 这类页面本身挂在根 Navigator 上，本机阅读器也必须压到它上面才看得见。
   bool useRootNavigator = false,
@@ -255,6 +255,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
   }
 
   void _showRenameDialog(BuildContext ctx) {
+    if (!ensurePrivateNameEditingAllowed(ctx)) return;
     final controller = TextEditingController(text: widget.metadata.title);
     if (!mounted) return;
     showDialog(
@@ -324,7 +325,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                     children: [
                       DrawIcon(StrokeIcons.folder),
                       SizedBox(width: AppTheme.metrics.kSpace8),
-                      Text(f.name),
+                      PrivateText(f.name),
                     ],
                   ),
                 ),
@@ -357,7 +358,11 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       context: context,
       builder: (ctx2) => AlertDialog(
         title: const Text('删除书籍'),
-        content: Text('确定要删除《${widget.metadata.title}》吗？'),
+        content: Text(
+          privacyModeEnabled()
+              ? '确定要删除这本《$kPrivacyHiddenText》吗？'
+              : '确定要删除《${widget.metadata.title}》吗？',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx2).pop(),
@@ -701,10 +706,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                   ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(
+                                      PrivateText(
                                         widget.metadata.title,
                                         style: AppTextStyles.role(
                                           context,
@@ -716,7 +720,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       SizedBox(height: scaleW(4)),
-                                      Text(
+                                      PrivateText(
                                         widget.metadata.author ?? '',
                                         style: AppTextStyles.role(
                                           context,
@@ -730,7 +734,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                                         widget.metadata.id,
                                       )) ...[
                                         SizedBox(height: scaleW(4)),
-                                        Text(
+                                        PrivateText(
                                           '节点: ${widget.viewModel.getNovelNodeName(widget.metadata.id) ?? '未知'}',
                                           // 远程节点属提示类，走 info 而不是随手挑一个浅蓝
                                           style: AppTextStyles.role(
@@ -859,9 +863,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
   Widget _coverImage() {
     // 偏好项必须在任何提前 return 之前读一遍：Obx 本次构建没读到一个 Rx 会直接抛
     // "improper use of Obx"，丢失封面那条分支正好一个都不读。
-    final prefs = getIt.isRegistered<MediaPrefsService>()
-        ? getIt<MediaPrefsService>()
-        : null;
+    final prefs = getIt.isRegistered<MediaPrefsService>() ? getIt<MediaPrefsService>() : null;
     final fakeOn = prefs?.fakeCover.value ?? false;
     final privacyOn = prefs?.privacyMode.value ?? false;
     final blurSigma = prefs?.privacyBlurSigma.value ?? 15.0;
@@ -872,7 +874,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _buildDefaultCover(),
+            _buildDefaultCover(privacyOn: privacyOn),
             Positioned(
               left: AppTheme.metrics.kSpace8,
               top: AppTheme.metrics.kSpace8,
@@ -885,6 +887,11 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     // 伪封面排在真实封面之前：直接换成那张无害图片，真实封面连解码都不参与
     if (fakeOn && widget.metadata.coverPath != null) {
       return Positioned.fill(child: const FakeCover());
+    }
+    // 隐私模式直接不构建真实图片：仅在视觉上模糊仍会发起网络/磁盘读取，
+    // 且图片缓存、语义树和截图里可能留下原文。
+    if (privacyOn) {
+      return Positioned.fill(child: _buildDefaultCover(privacyOn: true));
     }
     return Positioned.fill(
       child: LayoutBuilder(
@@ -1019,10 +1026,13 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     return _buildDefaultCover();
   }
 
-  Widget _buildDefaultCover() {
+  Widget _buildDefaultCover({bool privacyOn = false}) {
     return Hero(
       tag: 'book_cover_${widget.metadata.id}',
-      child: NovelTextCover(title: widget.metadata.title, fontSize: scaleW(64)),
+      child: NovelTextCover(
+        title: privacyOn ? '' : widget.metadata.title,
+        fontSize: scaleW(64),
+      ),
     );
   }
 }

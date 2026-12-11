@@ -5,6 +5,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 
 /// 桌面端顶栏操作区（ScreenChrome.leading 注入）：
@@ -24,6 +25,7 @@ class PictureActionBar extends StatelessWidget {
     required this.onColumnIncrement,
     required this.onExitToRoot,
     required this.onEnterFolder,
+    this.showRootRouteBack = false,
   });
 
   final MediaLibraryViewModel viewModel;
@@ -40,6 +42,10 @@ class PictureActionBar extends StatelessWidget {
   final VoidCallback onExitToRoot;
   final void Function(String id) onEnterFolder;
 
+  /// 根目录没有库内层级可退，但从概览/深链进入且路由可返回时，
+  /// 仍在这颗统一按钮上提供路由返回，避免被面包屑操作栏占住 leading 后丢失。
+  final bool showRootRouteBack;
+
   @override
   Widget build(BuildContext context) {
     return Obx(() => _buildActionBar(context));
@@ -48,7 +54,8 @@ class PictureActionBar extends StatelessWidget {
   Widget _buildActionBar(BuildContext context) {
     final s = AppSemantic.of(context);
     final inDetail = viewModel.isInDetail;
-    final showBack = inDetail || viewModel.currentFolderId.value != null;
+    final showBack =
+        inDetail || viewModel.currentFolderId.value != null || showRootRouteBack;
     if (inDetail) {
       final items = viewModel.currentItems;
       final totalSize = items.fold(BigInt.zero, (sum, item) => sum + item.fileSize);
@@ -184,6 +191,18 @@ class PictureActionBar extends StatelessWidget {
           child: Row(
             mainAxisSize: hasBoundedWidth ? MainAxisSize.max : MainAxisSize.min,
             children: [
+              // 浏览层返回与面包屑并存：返回只退一层，面包屑可跨级。
+              // 根目录不显示，避免与外壳的模块级返回重复。
+              if (showBack) ...[
+                DesktopHeadToolsButton(
+                  key: const ValueKey('media-library-browse-back'),
+                  icon: DrawIcon(StrokeIcons.arrowBack),
+                  size: AppTheme.metrics.kSpace40,
+                  tooltip: '返回上一级',
+                  onTap: onBack,
+                ),
+                SizedBox(width: appMetrics.kSpace8),
+              ],
               // 左侧：面包屑 (带文件夹时) 或节点数提示 (纯根目录时)
               if (hasBreadcrumb) Flexible(child: _buildBreadcrumb(context)),
               if (!hasBreadcrumb && hasNodes)
@@ -284,13 +303,13 @@ class PictureActionBar extends StatelessWidget {
             DrawIcon(StrokeIcons.chevronRight, size: scaleW(18)),
             TextButton(
               onPressed: () => onEnterFolder(trail[index].id),
-              child: Text(trail[index].name),
+              child: PrivateText(trail[index].name),
             ),
           ],
           // 同名集合分组标题段（虚拟分组，面包屑末段，不可点击）
           if (viewModel.currentDupGroupTitle != null) ...[
             DrawIcon(StrokeIcons.chevronRight, size: scaleW(18)),
-            Text(viewModel.currentDupGroupTitle!, style: AppTextStyles.role(
+            PrivateText(viewModel.currentDupGroupTitle!, style: AppTextStyles.role(
               context,
               fontSize: appMetrics.fontSize12,
               color: AppSemantic.of(context).textSecondary,
@@ -305,7 +324,7 @@ class PictureActionBar extends StatelessWidget {
               children: [
                 DrawIcon(StrokeIcons.autoAwesome, size: scaleW(14)),
                 SizedBox(width: appMetrics.kSpace4),
-                Text(smartFolder.name, style: AppTextStyles.role(
+                PrivateText(smartFolder.name, style: AppTextStyles.role(
                   context,
                   fontSize: appMetrics.fontSize12,
                   color: AppSemantic.of(context).textSecondary,

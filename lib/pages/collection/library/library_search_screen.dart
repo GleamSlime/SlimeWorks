@@ -11,6 +11,9 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -169,14 +172,16 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   }
 
   Widget _buildSearchField(AppSemantic semantic, ThemeMetrics metrics) {
-    return Obx(
-      () => AppTextField(
+    return Obx(() {
+      final privacyHidden = privacyModeEnabled();
+      return AppTextField(
         controller: _controller,
         focusNode: _focusNode,
         autofocus: false,
         textInputAction: TextInputAction.search,
         onChanged: _onChanged,
         onSubmitted: (_) => _submit(),
+        obscureText: privacyHidden,
         decoration: InputDecoration(
           hintText: _contentSearch.value ? '搜索正文，回车开始' : '搜索书名',
           prefixIcon: Padding(
@@ -213,8 +218,8 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
             borderSide: BorderSide(color: semantic.accent),
           ),
         ),
-      ),
-    );
+      );
+    });
   }
 
   Widget _buildBody(AppSemantic semantic, ThemeMetrics metrics) {
@@ -287,7 +292,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
               children: [
                 for (final keyword in history)
                   ActionChip(
-                    label: Text(keyword),
+                    label: PrivateText(keyword),
                     onPressed: () => _useHistory(keyword),
                   ),
               ],
@@ -421,14 +426,13 @@ class _SearchResultTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
+                  PrivateText(
                     metadata.title,
                     maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.body(context),
                   ),
                   SizedBox(height: metrics.kSpace4),
-                  Text(
+                  PrivateText(
                     [
                       if ((metadata.author ?? '').trim().isNotEmpty)
                         metadata.author!.trim(),
@@ -436,15 +440,13 @@ class _SearchResultTile extends StatelessWidget {
                       if (metadata.isFavorite) '已收藏',
                     ].join(' · '),
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption(context),
                   ),
                   if (metadata.tags.isNotEmpty) ...[
                     SizedBox(height: metrics.kSpace4),
-                    Text(
+                    PrivateText(
                       metadata.tags.take(3).join(' · '),
                       maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption(
                         context,
                       ).copyWith(color: semantic.textTertiary),
@@ -477,11 +479,6 @@ class _SearchCover extends StatelessWidget {
     final metrics = AppTheme.metrics;
     final width = scaleW(42);
     final height = scaleW(58);
-    final cacheWidth = libraryCoverDecodeWidth(
-      logicalWidth: width,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      previewWidth: null,
-    );
     final radius = BorderRadius.circular(metrics.kSpace6);
 
     Widget fallback() => Container(
@@ -496,6 +493,27 @@ class _SearchCover extends StatelessWidget {
         ),
       ),
     );
+
+    final prefs = getIt.isRegistered<MediaPrefsService>()
+        ? getIt<MediaPrefsService>()
+        : null;
+    if (prefs == null) return _buildCoverImage(context, fallback);
+    return Obx(() {
+      // 隐私态不创建 ImageProvider，避免封面在列表里重新发起请求。
+      if (prefs.privacyMode.value) return fallback();
+      return _buildCoverImage(context, fallback);
+    });
+  }
+
+  Widget _buildCoverImage(BuildContext context, Widget Function() fallback) {
+    final width = scaleW(42);
+    final height = scaleW(58);
+    final cacheWidth = libraryCoverDecodeWidth(
+      logicalWidth: width,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      previewWidth: null,
+    );
+    final radius = BorderRadius.circular(AppTheme.metrics.kSpace6);
 
     Widget? cover;
     final path = metadata.coverPath?.trim();

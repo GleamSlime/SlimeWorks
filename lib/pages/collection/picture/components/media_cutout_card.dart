@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/picture/components/debug_image_size_badge.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -194,22 +195,28 @@ class MediaCutoutCard extends StatelessWidget {
       // Container 已经把描边让进盒子，这里只补上圆角差
       child: ClipRRect(
         borderRadius: BorderRadius.all(
-          Radius.circular(appMetrics.radiusCard.topLeft.x - MediaCutoutGeometry.edge),
+          Radius.circular(
+            appMetrics.radiusCard.topLeft.x - MediaCutoutGeometry.edge,
+          ),
         ),
         child: Stack(
           children: [
             Column(
               children: [
                 Expanded(
-                  child: _CutoutMedia(
+                  child: Obx(() {
+                    final privacyOn = privacyModeEnabled();
+                    return _CutoutMedia(
                     label: label,
                     tagLabel: tagLabel,
                     tagIcon: tagIcon,
-                    topLeftTag: topLeftTag,
+                      // 左上角是用户标签/智能匹配规则等自由文本，隐私态一并隐藏。
+                      topLeftTag: privacyOn ? null : topLeftTag,
                     overlay: mediaOverlay,
                     hovered: hovered,
                     child: media,
-                  ),
+                    );
+                  }),
                 ),
                 SizedBox(
                   height: MediaCutoutGeometry.contentExtent(
@@ -552,7 +559,7 @@ class _CutoutContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Flexible(
-            child: Text(
+            child: PrivateText(
               title,
               maxLines: titleMaxLines,
               overflow: TextOverflow.ellipsis,
@@ -563,12 +570,15 @@ class _CutoutContent extends StatelessWidget {
           Expanded(
             child: body == null || body!.isEmpty
                 ? const SizedBox.shrink()
-                : Text(
+                : PrivateText(
                     body!,
                     maxLines: withFoot ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: bodyMono
-                        ? AppTextStyles.mono(context, size: appMetrics.fontSize11)
+                        ? AppTextStyles.mono(
+                            context,
+                            size: appMetrics.fontSize11,
+                          )
                         : AppTextStyles.caption(context),
                   ),
           ),
@@ -583,7 +593,7 @@ class _CutoutContent extends StatelessWidget {
                   SizedBox(width: appMetrics.kSpace8),
                 ],
                 Expanded(
-                  child: Text(
+                  child: PrivateText(
                     footName ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

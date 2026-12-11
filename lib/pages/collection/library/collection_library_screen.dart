@@ -30,6 +30,8 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 
 class CollectionLibraryScreen extends BasePage<NovelLibraryViewModel> {
   const CollectionLibraryScreen({super.key});
@@ -64,6 +66,9 @@ class _CollectionLibraryScreenState
 
   /// 滚动控制器，用于保存和恢复滚动位置
   late final ScrollController _scrollController;
+
+  /// 文件夹层级变化时重建 ScreenChrome，让返回键与当前层级同步。
+  Worker? _folderNavigationWorker;
   final Map<String, GlobalKey> _libraryItemKeys = <String, GlobalKey>{};
   late final LibraryPerfMonitor _perfMonitor = LibraryPerfMonitor(
     totalItems: () =>
@@ -89,6 +94,18 @@ class _CollectionLibraryScreenState
 
     // 添加滚动监听，接近底部时加载更多
     _scrollController.addListener(_onScroll);
+
+    // currentFolderId 是 Rx，进入/退出文件夹不一定触发整页 GetBuilder。
+    // 只在层级变化时重建顶栏配置，避免返回键停留在旧状态。
+    var lastFolderId = viewModel.currentFolderId.value;
+    _folderNavigationWorker = ever<String?>(
+      viewModel.currentFolderId,
+      (folderId) {
+        if (!mounted || folderId == lastFolderId) return;
+        lastFolderId = folderId;
+        setState(() {});
+      },
+    );
   }
 
   void _onScroll() {
@@ -133,48 +150,27 @@ class _CollectionLibraryScreenState
     await openLibraryNovel(context, viewModel, picked);
   }
 
-  /// 标题格：根目录显示「书库」；文件夹内显示「‹ 返回 + 文件夹名」，
-  /// 返回键与侧栏同款水洗药丸。原先行内那条 FolderBreadcrumb 整个退休。
+  /// 标题格：根目录显示「书库」；文件夹内只显示当前文件夹名。
+  /// 返回统一由 [ScreenChromeData.leading] / 移动 AppBar 提供，避免双返回。
   Widget _buildLibraryTitleWidget(BuildContext context) {
     final s = AppSemantic.of(context);
     return Obx(() {
       final folderId = viewModel.currentFolderId.value;
-      if (folderId == null) {
-        // 根目录标题仍是纯文字：包一层拖拽区，Windows 上抓标题拖窗口照旧
-        return WindowDragRegion(
-          doubleTapToMaximize: true,
-          child: Text(
-            '书库',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.role(
-              context,
-              fontSize: AppTheme.metrics.fontSize14,
-              weight: FontWeight.w500,
-              color: s.textPrimary,
-            ),
+      final title = folderId == null ? '书库' : viewModel.currentFolderName;
+      // 根目录标题仍是纯文字：包一层拖拽区，Windows 上抓标题拖窗口照旧
+      return WindowDragRegion(
+        doubleTapToMaximize: true,
+        child: PrivateText(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.role(
+            context,
+            fontSize: AppTheme.metrics.fontSize14,
+            weight: folderId == null ? FontWeight.w500 : FontWeight.w600,
+            color: s.textPrimary,
           ),
-        );
-      }
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _FolderBackPill(onTap: viewModel.exitFolder),
-          SizedBox(width: AppTheme.metrics.kSpace8),
-          Flexible(
-            child: Text(
-              viewModel.currentFolderName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.role(
-                context,
-                fontSize: AppTheme.metrics.fontSize14,
-                weight: FontWeight.w600,
-                color: s.textPrimary,
-              ),
-            ),
-          ),
-        ],
+        ),
       );
     });
   }
@@ -237,8 +233,17 @@ class _CollectionLibraryScreenState
 
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
     final s = AppSemantic.of(context);
+    final inFolder = viewModel.currentFolderId.value != null;
     return ScreenChromeData(
       title: '书库',
+      leading: inFolder
+          ? IconButton(
+              key: const ValueKey('library-folder-back'),
+              tooltip: '返回上一级',
+              icon: DrawIcon(StrokeIcons.arrowBack),
+              onPressed: viewModel.exitFolder,
+            )
+          : null,
       titleWidget: _buildLibraryTitleWidget(context),
       toolbarHeight: AppTheme.metrics.kSpace48,
       toolbar: Obx(() {
@@ -249,10 +254,12 @@ class _CollectionLibraryScreenState
             .length;
         return Align(
           alignment: Alignment.centerRight,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            reverse: true,
-            child: Row(
+          child: HorizontalToolbarFade(
+            builder: (context, scrollController) => SingleChildScrollView(
+              controller: scrollController,
+              scrollDirection: Axis.horizontal,
+              reverse: true,
+              child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: AppTheme.metrics.kSpace8,
               children: [
@@ -268,7 +275,9 @@ class _CollectionLibraryScreenState
                 _buildReadingHistoryButton(),
                 _buildLibrarySearchToolbar(),
                 DesktopHeadToolsButton(
-                  icon: DrawIcon(StrokeIcons.refresh),
+                  key: const ValueKey('clear-library-button'),
+                  icon: DrawIcon(StrokeIcons.deleteSweep),
+                  tooltip: '清空书库',
                   size: AppTheme.metrics.kSpace40,
                   onTap: () => _confirmClearAll(context),
                 ),
@@ -361,6 +370,7 @@ class _CollectionLibraryScreenState
                 ),
                 LibraryBookAppendButton(viewModel: viewModel),
               ],
+            ),
             ),
           ),
         );
@@ -927,6 +937,8 @@ class _CollectionLibraryScreenState
       viewModel.savedScrollOffset.value = _scrollController.offset;
     }
     _scrollController.dispose();
+    _folderNavigationWorker?.dispose();
+    _folderNavigationWorker = null;
     _perfMonitor.stop();
     super.dispose();
   }
@@ -943,18 +955,28 @@ class _CollectionLibraryScreenState
   @override
   Widget buildContent(BuildContext context) {
     final s = AppSemantic.of(context);
-    return ScreenChrome(
-      data: _buildScreenChromeData(context),
-      child: Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) {
-          if (event is KeyDownEvent) {
-            if (event.logicalKey.keyLabel == 'Escape') {
-              if (viewModel.isSelecting.value) {
-                viewModel.exitSelection();
-                return KeyEventResult.handled;
-              }
-            } else if (event.logicalKey.keyLabel.toLowerCase() == 'f' &&
+    final inFolder = viewModel.currentFolderId.value != null;
+    return PopScope(
+      canPop: !inFolder,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) viewModel.exitFolder();
+      },
+      child: ScreenChrome(
+        data: _buildScreenChromeData(context),
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent) {
+              if (event.logicalKey.keyLabel == 'Escape') {
+                if (viewModel.isSelecting.value) {
+                  viewModel.exitSelection();
+                  return KeyEventResult.handled;
+                }
+                if (viewModel.currentFolderId.value != null) {
+                  viewModel.exitFolder();
+                  return KeyEventResult.handled;
+                }
+              } else if (event.logicalKey.keyLabel.toLowerCase() == 'f' &&
                 (HardwareKeyboard.instance.isControlPressed ||
                     HardwareKeyboard.instance.isMetaPressed)) {
               unawaited(_openLibrarySearchPage());
@@ -1043,6 +1065,7 @@ class _CollectionLibraryScreenState
                 ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -1662,77 +1685,5 @@ class _SelectionBoxPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SelectionBoxPainter oldDelegate) {
     return oldDelegate.start != start || oldDelegate.end != end;
-  }
-}
-
-/// 文件夹内的返回键：chevronLeft + 「返回」，悬停整颗药丸换底色，
-/// 与面包屑/侧栏菜单同一套水洗反馈（不叠描边不叠投影）。
-class _FolderBackPill extends StatefulWidget {
-  const _FolderBackPill({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  State<_FolderBackPill> createState() => _FolderBackPillState();
-}
-
-class _FolderBackPillState extends State<_FolderBackPill> {
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final bg = _pressed
-        ? s.surfaceActive
-        : _hovered
-        ? s.surfaceHover
-        : Colors.transparent;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _pressed = false;
-      }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        child: AnimatedContainer(
-          duration: AppMotion.fast,
-          curve: AppMotion.standard,
-          padding: EdgeInsets.symmetric(
-            horizontal: AppTheme.metrics.kSpace6,
-            vertical: AppTheme.metrics.kSpace2,
-          ),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: AppTheme.metrics.radiusControl,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DrawIcon(
-                StrokeIcons.chevronLeft,
-                size: AppTheme.metrics.fontSize18,
-                color: s.accent,
-              ),
-              Text(
-                '返回',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: AppTheme.metrics.fontSize13,
-                  color: s.accent,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

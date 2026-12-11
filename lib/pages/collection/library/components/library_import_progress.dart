@@ -2,6 +2,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
 class LibraryImportProgressBanner extends StatelessWidget {
@@ -19,14 +20,14 @@ class LibraryImportProgressBanner extends StatelessWidget {
 
       final m = AppTheme.metrics;
       final s = AppSemantic.of(context);
-      final status = viewModel.scanStatusText.value;
+      final rawStatus = viewModel.scanStatusText.value;
+      final status = privacyModeEnabled() && !rawStatus.contains('失败') ? kPrivacyHiddenText : rawStatus;
       final completed = viewModel.detectionCompleted.value;
       final total = viewModel.detectionTotal.value;
       final sampleCompleted = viewModel.detectionSampleCompleted.value;
       final sampleTotal = viewModel.detectionSampleTotal.value;
       final task = viewModel.activeNovelAiTask.value;
-      final showPauseAction =
-          !scanning && task != null && (detecting || paused);
+      final showPauseAction = !scanning && task != null && (detecting || paused);
       final detail = detecting || paused
           ? task == null
                 ? '$completed/$total 本'

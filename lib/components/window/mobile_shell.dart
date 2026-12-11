@@ -5,6 +5,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 
@@ -20,7 +21,7 @@ EdgeInsets mobileContentPadding(BuildContext context, EdgeInsets padding) {
 }
 
 /// 页面返回：正常情况下回到上一级；从侧栏/深链直接进入、路由栈为空时，
-/// 回概览而不是让返回按钮变成无响应的死按钮。
+/// 优先回路由元数据中的直接父模块，没有父级再回概览。
 void goBackOrDashboard(BuildContext context) {
   final router = GoRouter.maybeOf(context);
   if (router != null && router.canPop()) {
@@ -32,7 +33,9 @@ void goBackOrDashboard(BuildContext context) {
     navigator.maybePop();
     return;
   }
-  context.go('/dashboard');
+  final location = GoRouterState.of(context).uri.path;
+  final parent = AppRoutes.parentLocationFor(location);
+  context.go(parent != null && parent != location ? parent : '/dashboard');
 }
 
 /// 移动端 / 桌面窄窗的唯一页面骨架。
@@ -83,12 +86,14 @@ class MobileChromeScaffold extends StatelessWidget {
     final showFallbackBack =
         !isRootDestination ||
         !mobileBottomNavVisibleForLocation(location, extra: extra);
+    final parent = AppRoutes.parentLocationFor(location);
+    final fallbackTooltip = parent != null && parent != location ? '返回上级模块' : '返回概览';
     final leading = data.hasLeading
         ? data.leading
         : (canPop || showFallbackBack)
         ? IconButton(
             key: const ValueKey('mobile-back-button'),
-            tooltip: canPop ? '返回' : '返回概览',
+            tooltip: canPop ? '返回' : fallbackTooltip,
             icon: DrawIcon(StrokeIcons.arrowBack),
             onPressed: () => goBackOrDashboard(context),
           )
