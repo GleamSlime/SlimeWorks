@@ -26,9 +26,6 @@ env:
   # 固定到 rust/target/cargokit，与 headless 的 rust/target/release 隔离；
   # 本地未设置此变量时仍使用各构建系统的原临时目录。
   CARGOKIT_TARGET_TEMP_DIR: ${{ github.workspace }}/rust/target/cargokit
-  # 高德 Web 服务 Key 作为 Rust 编译期默认值进入 App 与无头节点；
-  # 节点仍可用 AMAP_WEB_KEY 环境变量或 JSON 配置覆盖。不要在日志中打印。
-  AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
 
 jobs:
   detect-version:
@@ -195,6 +192,7 @@ jobs:
         env:
           # 自更新靠这一串判断线上版本是否更新，必须与 tag 去 v 后一致
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: |
           # bindgen 需要 libclang；runner 上 Xcode 目录带版本号，现取
           export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
@@ -248,6 +246,7 @@ jobs:
       - name: 构建无头节点
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: cargo build --release --bin slime_node --bin slime_node_updater
         working-directory: rust
 
@@ -293,6 +292,7 @@ jobs:
       - name: 构建无头节点
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: cargo build --release --bin slime_node --bin slime_node_updater
         working-directory: rust
 
@@ -542,6 +542,9 @@ jobs:
         run: dart pub global activate fastforge
 
       - name: 打包 macOS DMG
+        env:
+          # 内嵌 Rust 节点与 FFI 定位模块使用编译期高德 Web Key。
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: |
           export PATH="$PATH:$HOME/.pub-cache/bin"
           fastforge package --platform macos --target dmg --skip-clean
@@ -817,6 +820,8 @@ jobs:
         run: dart pub global activate fastforge
 
       - name: 打包 Windows EXE
+        env:
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: |
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
