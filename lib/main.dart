@@ -34,6 +34,7 @@ import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
+import 'package:slime_works/core/services/windows_update_installer.dart';
 import 'package:slime_works/core/services/initialize/ffmpeg.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/platform/native_glass.dart';
@@ -282,6 +283,10 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 这些只在 Dart 侧的日志，以前 release 版完全不落文件，排查性能问题时
   // 会被误判成"队列没生效"。
   Loggers.enableFileLogging();
+  if (Platform.isWindows) {
+    // 回读上一次自动更新接力结果，避免“关闭后没装上”完全无据可查。
+    unawaited(WindowsUpdateInstaller.reportPreviousAttempt(_logger));
+  }
 
   // 应用初始化完毕：确认远程节点连通性并预热远程媒体库元数据。
   // 放在这里而不是 NodeSettingsService.init()：那一步在 runApp 之前，

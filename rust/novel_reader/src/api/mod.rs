@@ -754,9 +754,25 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
 
     match ext.to_lowercase().as_str() {
         "epub" => {
-            // EPUB: 按需加载章节内容和图片
-            println!("[Novel] Loading EPUB chapter {} on-demand", chapter_index);
-            let result = crate::parser::EpubParser::get_chapter_content(&path, chapter_index)
+            // 对外 chapter_index 是过滤封面/空白页后的可见列表下标；
+            // 章节 id 保存了原始 spine 位置，旧客户端也无需感知这层过滤。
+            let content = get_novel_content(file_path.clone())?;
+            let chapter = content.chapters.get(chapter_index).ok_or_else(|| {
+                format!(
+                    "Chapter {} not found (visible chapters: {})",
+                    chapter_index,
+                    content.chapters.len()
+                )
+            })?;
+            let spine_index =
+                crate::parser::EpubParser::source_spine_index(&chapter.id).ok_or_else(|| {
+                    format!("Chapter {} is missing EPUB source index", chapter.id)
+                })?;
+            println!(
+                "[Novel] Loading EPUB chapter {} (spine {}) on-demand",
+                chapter_index, spine_index
+            );
+            let result = crate::parser::EpubParser::get_chapter_content(&path, spine_index)
                 .map_err(|e| {
                     println!("[Novel] Failed to load EPUB chapter: {}", e);
                     e.to_string()
@@ -2491,8 +2507,8 @@ mod tests {
                 .iter()
                 .map(|chapter| chapter.index)
                 .collect::<Vec<_>>(),
-            vec![1, 2],
-            "测试 EPUB 必须在首个正文前保留非 HTML spine 项"
+            vec![0, 1],
+            "对外章节序号是过滤后的可见列表下标，非 HTML spine 项不占编号"
         );
         let document = sample_novel_for_detection(
             path.to_string_lossy().into_owned(),
