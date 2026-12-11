@@ -184,7 +184,8 @@ void main() {
     expect(viewModel.activeNovelAiTask.value, isNull);
     expect(viewModel.scanStatusText.value, contains('正在重试'));
 
-    await tester.pump(const Duration(seconds: 3));
+    // 首次列表失败按 5、15、30、60 秒退避，不能再沿用旧的 3 秒轮询假设。
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
     expect(service.listCalls, 2);
     expect(viewModel.activeNovelAiTask.value?.id, 'task-node-a');
