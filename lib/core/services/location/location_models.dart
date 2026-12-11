@@ -1,3 +1,5 @@
+import 'package:slime_works/core/services/location/location_map_config.dart';
+
 /// 统一使用 WGS84。国内地图的 GCJ-02/BD-09 必须先转换，不能直接传给 iOS。
 class LocationCoordinate {
   const LocationCoordinate({required this.latitude, required this.longitude});
@@ -191,10 +193,9 @@ class LocationSession {
 }
 
 class LocationCapabilities {
-  /// 官方主站 tile.openstreetmap.org 在部分网络下不可达，默认使用
-  /// 同为 OSM 官方镜像且坐标系为 WGS84 的德国节点。
-  static const String defaultTileUrl =
-      'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
+  /// 保留旧字段名，避免大面积改动；默认源已统一切换为高德 GCJ-02 瓦片。
+  static const String defaultTileUrl = LocationMapConfig.desktopTileUrl;
+  static const String defaultAttribution = '© 高德地图';
 
   const LocationCapabilities({
     required this.toolInstalled,
@@ -217,14 +218,30 @@ class LocationCapabilities {
     return LocationCapabilities(
       toolInstalled: json['tool_installed'] == true,
       toolVersion: json['tool_version']?.toString() ?? '',
-      tileUrl: _nonEmpty(map['tile_url']) ?? defaultTileUrl,
-      attribution:
-          map['attribution']?.toString() ?? '© OpenStreetMap contributors',
+      tileUrl: _amapTileUrl(map['tile_url']) ?? defaultTileUrl,
+      attribution: _isAmapTileUrl(map['tile_url'])
+          ? (_nonEmpty(map['attribution']) ?? defaultAttribution)
+          : defaultAttribution,
       notes:
           (json['notes'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
     );
   }
+}
+
+String? _amapTileUrl(Object? value) {
+  final url = _nonEmpty(value);
+  return _isAmapTileUrl(url) ? url : null;
+}
+
+bool _isAmapTileUrl(Object? value) {
+  final uri = Uri.tryParse(value?.toString().trim() ?? '');
+  if (uri == null || uri.scheme != 'https') return false;
+  final host = uri.host.toLowerCase();
+  return host == 'autonavi.com' ||
+      host.endsWith('.autonavi.com') ||
+      host == 'amap.com' ||
+      host.endsWith('.amap.com');
 }
 
 String? _nonEmpty(Object? value) {

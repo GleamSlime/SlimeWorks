@@ -143,7 +143,7 @@ jobs:
           fi
           test "$VERSION" = "${{ inputs.version_code }}"
           case "$DEFINES_PROFILE" in
-            picacg_ci_v1|app_name_ci_v1) ;;
+            picacg_ci_v1|picacg_amap_ci_v2|app_name_ci_v1|app_name_amap_ci_v2) ;;
             *) echo "不支持的宿主 defines_profile: $DEFINES_PROFILE" >&2; exit 2 ;;
           esac
           echo "host_commit=$HOST_COMMIT" >> "$GITHUB_OUTPUT"
@@ -169,6 +169,7 @@ jobs:
         env:
           PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
           PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
           # 必须先按宿主 profile 恢复 .env，再跑 build_runner：.env 已声明为
           # Flutter 资源且 assets.gen.dart 入库；顺序反了会生成掉 Assets.aEnv，
@@ -179,8 +180,18 @@ jobs:
               printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\n' \
                 "$PICACG_API_KEY" "$PICACG_SIGN_KEY" > .env
               ;;
+            picacg_amap_ci_v2)
+              test -n "$AMAP_IOS_KEY"
+              printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\nAMAP_IOS_KEY=%s\n' \
+                "$PICACG_API_KEY" "$PICACG_SIGN_KEY" "$AMAP_IOS_KEY" > .env
+              ;;
             app_name_ci_v1)
               printf 'APP_NAME = 史莱姆工坊\n' > .env
+              ;;
+            app_name_amap_ci_v2)
+              test -n "$AMAP_IOS_KEY"
+              printf 'APP_NAME = 史莱姆工坊\nAMAP_IOS_KEY=%s\n' \
+                "$AMAP_IOS_KEY" > .env
               ;;
             *)
               echo "不支持的宿主 defines_profile: $OTA_DEFINES_PROFILE" >&2

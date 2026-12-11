@@ -71,13 +71,16 @@ jobs:
           "$FLUTTER_ROOT/bin/flutter" --version
 
       - name: 依赖、代码生成与构建信息
+        env:
+          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
           # .env 是已声明的 Flutter 资源，必须先于 build_runner 创建，避免
           # FlutterGen 因文件尚不存在而删除 Assets.aEnv、改写受跟踪的生成文件。
-          cat > .env <<'ENVEOF'
-          PICACG_API_KEY=${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY=${{ secrets.PICACG_SIGN_KEY }}
-          ENVEOF
+          test -n "$AMAP_IOS_KEY"
+          printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\nAMAP_IOS_KEY=%s\n' \
+            "$PICACG_API_KEY" "$PICACG_SIGN_KEY" "$AMAP_IOS_KEY" > .env
           flutter pub get --enforce-lockfile
           for attempt in 1 2; do
             if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
@@ -109,7 +112,7 @@ jobs:
               'target': 'lib/main.dart',
               'defines_sha256': hashlib.sha256(pathlib.Path('.env').read_bytes()).hexdigest(),
               'build_info_sha256': hashlib.sha256(pathlib.Path('lib/core/build_info.dart').read_bytes()).hexdigest(),
-              'defines_profile': 'picacg_ci_v1',
+              'defines_profile': 'picacg_amap_ci_v2',
           }
           pathlib.Path('ota-build-context.json').write_text(json.dumps(context, indent=2))
           PY

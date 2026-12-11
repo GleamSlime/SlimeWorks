@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
+import 'package:slime_works/core/services/location/location_map_config.dart';
+import 'package:slime_works/core/services/location/location_map_view.dart';
 import 'package:slime_works/core/services/location/location_models.dart';
 import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -31,7 +32,6 @@ class LocationScreen extends StatefulWidget {
 class _LocationScreenState extends State<LocationScreen> {
   static const _defaultPoint = LatLng(30.21434834, 120.21842471);
 
-  final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _latitudeController = TextEditingController(
     text: '30.21434834',
@@ -91,7 +91,6 @@ class _LocationScreenState extends State<LocationScreen> {
   void dispose() {
     _nodeWorker?.dispose();
     _sessionTimer?.cancel();
-    _mapController.dispose();
     _searchController.dispose();
     _latitudeController.dispose();
     _longitudeController.dispose();
@@ -415,7 +414,6 @@ class _LocationScreenState extends State<LocationScreen> {
       if (address.isNotEmpty) _addressController.text = address;
       _suggestions = const [];
     });
-    _mapController.move(point, _mapController.camera.zoom);
   }
 
   Future<void> _chooseSuggestion(LocationSuggestion suggestion) async {
@@ -612,8 +610,7 @@ class _LocationScreenState extends State<LocationScreen> {
 
   Widget _buildMap(BuildContext context) {
     final s = AppSemantic.of(context);
-    final tileUrl =
-        _capabilities?.tileUrl ?? LocationCapabilities.defaultTileUrl;
+    final tileUrl = _capabilities?.tileUrl ?? LocationMapConfig.desktopTileUrl;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: AppCard.glassDecoration(
@@ -622,42 +619,19 @@ class _LocationScreenState extends State<LocationScreen> {
       ),
       child: Stack(
         children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: _draftPoint,
-              initialZoom: 13,
-              minZoom: 3,
-              maxZoom: 19,
-              onTap: (_, point) => _choosePoint(point),
-            ),
-            children: [
-              TileLayer(
-                key: ValueKey('tiles-$_tileEpoch'),
-                urlTemplate: tileUrl,
-                userAgentPackageName: 'com.slime.works',
-                maxZoom: 19,
-                // 瓦片失败时给出可操作提示，避免整块地图无信息空白。
-                errorTileCallback: (tile, error, stackTrace) {
-                  if (_tileFailed || !mounted) return;
-                  setState(() => _tileFailed = true);
-                },
-              ),
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: _draftPoint,
-                    width: 48,
-                    height: 48,
-                    child: Icon(
-                      Icons.location_on,
-                      size: 44,
-                      color: s.danger.color,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          LocationMapView(
+            wgsPoint: _draftPoint,
+            tileUrl: tileUrl,
+            tileEpoch: _tileEpoch,
+            onTap: _choosePoint,
+            onTileFailed: () {
+              if (_tileFailed || !mounted) return;
+              setState(() => _tileFailed = true);
+            },
+            onRetry: () => setState(() {
+              _tileFailed = false;
+              _tileEpoch += 1;
+            }),
           ),
           Positioned(
             left: 12,
@@ -769,7 +743,8 @@ class _LocationScreenState extends State<LocationScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 child: Text(
-                  _capabilities?.attribution ?? '© OpenStreetMap contributors',
+                  _capabilities?.attribution ??
+                      LocationCapabilities.defaultAttribution,
                   style: AppTextStyles.caption(context),
                 ),
               ),
