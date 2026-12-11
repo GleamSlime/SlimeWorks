@@ -16,6 +16,27 @@ from pathlib import Path
 TOOL_DIR = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2] / "build" / "figma_export"
 
+# 只匹配明确的错误状态，避免把“错误日志”“暂无异常”等正常功能文案误判为失败。
+VISIBLE_ERROR_RE = re.compile(
+    r"(?:初始化|加载|读取|保存|导入|导出|连接|同步|扫描|删除|安装|启动)失败[:：]"
+    r"|MissingPluginException\b"
+    r"|UnimplementedError\b"
+    r"|Bad state:\s*Figma 导出未实现"
+)
+
+
+def find_visible_errors(page: dict) -> list[str]:
+    """识别已画进页面的错误条；这类问题不会总是被 Flutter 测试抛成异常。"""
+    errors = []
+    for node in page.get("nodes") or []:
+        text = node.get("text")
+        if not isinstance(text, str):
+            continue
+        match = VISIBLE_ERROR_RE.search(text)
+        if match:
+            errors.append(text[match.start():][:500])
+    return errors
+
 
 def merge(root: Path, routes_file: Path) -> int:
     report_dir = root / "report"
@@ -28,9 +49,23 @@ def merge(root: Path, routes_file: Path) -> int:
         report = json.loads(report_file.read_text("utf-8"))
         reports.append(report)
         page_file = pages_dir / f"{report['slug']}.json"
+        report["clean"] = False
         if not page_file.exists():
             continue
         data = json.loads(page_file.read_text("utf-8"))
+        visible_errors = find_visible_errors(data)
+        if visible_errors:
+            report["visibleErrors"] = visible_errors
+        warnings = [
+            *(report.get("warnings") or []),
+            *(data.get("exportWarnings") or []),
+            *visible_errors,
+        ]
+        report["clean"] = (
+            report.get("ok") is True
+            and not report.get("missing")
+            and not warnings
+        )
         # 单页 JSON 由旧版本导出或字段缺失时，以同 slug 报告为元数据兜底。
         data.setdefault("slug", report["slug"])
         if report.get("path"):
@@ -63,6 +98,7 @@ def merge(root: Path, routes_file: Path) -> int:
             "path": path,
             "name": name,
             "ok": False,
+            "clean": False,
             "warnings": ["未生成 report/page：导出中断、超时或尚未运行"],
             "missing": True,
         }
@@ -94,8 +130,12 @@ def merge(root: Path, routes_file: Path) -> int:
         encoding="utf-8",
     )
     ok = sum(1 for item in reports if item.get("ok"))
+    clean = sum(1 for item in reports if item.get("clean"))
     size_mb = (root / "pages.json").stat().st_size / 1024 / 1024
-    print(f"merged {len(pages)} pages ({ok} reports), {size_mb:.1f} MB")
+    print(
+        f"merged {len(pages)} pages ({ok} written, {clean} clean reports), "
+        f"{size_mb:.1f} MB"
+    )
     return len(pages)
 
 

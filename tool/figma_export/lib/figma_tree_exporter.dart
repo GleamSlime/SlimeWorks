@@ -171,16 +171,21 @@ class FigmaTreeExporter {
       if (_shouldCapturePatch(object, rect)) {
         final hasChildren = <RenderObject>[];
         object.visitChildren(hasChildren.add);
-        if (hasChildren.isEmpty) {
+        // 长封面、图表和地图可能只有一部分位于屏幕内。截图只能取可见区域，
+        // 节点尺寸也必须同步裁到该区域，否则 Figma 会把截图压缩进完整布局高度。
+        final patchRect = rect.intersect(_rootRect);
+        if (hasChildren.isEmpty &&
+            patchRect.width >= 1 &&
+            patchRect.height >= 1) {
           _add(
             FigmaExportNode(
               id: 'n${_seq++}',
               kind: 'IMAGE',
               name: object is RenderImage ? '图片截图' : '自绘图形截图',
-              x: rect.left,
-              y: rect.top,
-              width: rect.width,
-              height: rect.height,
+              x: patchRect.left,
+              y: patchRect.top,
+              width: patchRect.width,
+              height: patchRect.height,
               opacity: opacity,
               patch: true,
             ),

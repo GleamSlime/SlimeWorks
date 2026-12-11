@@ -37,6 +37,48 @@ void main() {
     expect(images.single.toJson()['patch'], isTrue);
   });
 
+  testWidgets('部分越界补丁按可见视口裁剪且不生成完全离屏补丁', (tester) async {
+    tester.view.physicalSize = const Size(200, 200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            Positioned(
+              left: 180,
+              top: 40,
+              width: 40,
+              height: 40,
+              child: CustomPaint(painter: _DotPainter()),
+            ),
+            Positioned(
+              left: 20,
+              top: 210,
+              width: 40,
+              height: 40,
+              child: CustomPaint(painter: _DotPainter()),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final result = FigmaTreeExporter().export(
+      tester.binding.renderViews.first,
+      name: 'clipped',
+    );
+    final images = result.nodes.where((node) => node.kind == 'IMAGE').toList();
+
+    expect(images, hasLength(1));
+    expect(images.single.x, 180);
+    expect(images.single.y, 40);
+    expect(images.single.width, 20);
+    expect(images.single.height, 40);
+  });
+
   testWidgets('包含子节点的 CustomPaint 不整块位图化', (tester) async {
     tester.view.physicalSize = const Size(200, 200);
     tester.view.devicePixelRatio = 1;

@@ -13,6 +13,11 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+// 以下平台接口是传递依赖，仅用于在导出测试中提供无原生实现的替身。
+// ignore: depend_on_referenced_packages
+import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +34,7 @@ import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/mock/data/novel_mock_data.dart';
 import 'package:slime_works/view_models/lan_transfer_viewmodel.dart';
+import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
@@ -58,6 +64,8 @@ void main() {
       .toList();
 
   setUpAll(() async {
+    PathProviderPlatform.instance = _ExportPathProvider();
+    ConnectivityPlatform.instance = _ExportConnectivity();
     await loadAppFonts();
     await _loadCompleteSystemFonts();
     installFigmaRustMock();
@@ -86,6 +94,18 @@ void main() {
     final route = routes[routeIndex];
     testWidgets('export ${route.path}', (tester) async {
       stdout.writeln('[export] start ${route.path}');
+      // 单页重导或失败时不能沿用上一轮 JSON/截图，否则 merge 会把旧结果
+      // 当成本轮成功产物。只清理当前路由的生成物，真实校对截图不受影响。
+      await tester.runAsync(() async {
+        for (final path in [
+          '$outputDir/pages/${route.slug}.json',
+          '$outputDir/shots/${route.slug}.png',
+          '$outputDir/report/${route.slug}.json',
+        ]) {
+          final file = File(path);
+          if (file.existsSync()) await file.delete();
+        }
+      });
       // ignore: invalid_use_of_visible_for_testing_member
       SharedPreferences.setMockInitialValues(const {'mock_mode_enabled': true});
       await MockMode.load();
@@ -96,8 +116,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final router = AppRoutes.router ?? AppRoutes.createRouter();
-
+      // 每页使用新的路由 delegate，避免上一页的 extra、异常和导航状态串入报告。
+      AppRoutes.router = null;
+      final router = AppRoutes.createRouter();
       await tester.pumpWidget(
         ScreenMetricsScope(
           designSize: designSize,
@@ -231,11 +252,49 @@ void main() {
 
       // 卸载整棵路由树，再推进足够长的虚拟时间，让页面周期定时器自行取消。
       await tester.pumpWidget(const SizedBox.shrink());
+      // 媒体库是 permanent VM，正常切页不会 onClose；其缩略图队列会留下 60 秒
+      // 缓存裁剪定时器。导出环境每页重建该实例，避免污染下一页和测试收尾。
+      if (Get.isRegistered<MediaLibraryViewModel>()) {
+        Get.delete<MediaLibraryViewModel>(force: true);
+      }
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }, timeout: Timeout(Duration(milliseconds: route.waitMs + 90000)));
   }
+}
+
+/// 导出环境没有原生网络状态插件；固定为 WiFi 且不推送变化，
+/// 避免 BasePage 的网络监听把 MissingPluginException 记成页面异常。
+class _ExportConnectivity extends ConnectivityPlatform {
+  @override
+  Future<List<ConnectivityResult>> checkConnectivity() async => const [
+    ConnectivityResult.wifi,
+  ];
+
+  @override
+  Stream<List<ConnectivityResult>> get onConnectivityChanged =>
+      const Stream<List<ConnectivityResult>>.empty();
+}
+
+/// flutter_map 的原生瓦片缓存会获取系统缓存目录；导出不加载真实瓦片，
+/// 给一个稳定的临时目录即可，不读写用户真正的缓存。
+class _ExportPathProvider extends PathProviderPlatform {
+  @override
+  Future<String?> getApplicationCachePath() async =>
+      '${Directory.systemTemp.path}/slime_figma_export/map_cache';
+
+  @override
+  Future<String?> getTemporaryPath() async =>
+      '${Directory.systemTemp.path}/slime_figma_export';
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async =>
+      '${Directory.systemTemp.path}/slime_figma_export/documents';
+
+  @override
+  Future<String?> getApplicationSupportPath() async =>
+      '${Directory.systemTemp.path}/slime_figma_export/support';
 }
 
 /// 只用于静态外观导出：屏蔽原生 mpv 初始化和播放进度持久化。
@@ -307,6 +366,8 @@ Future<void> _loadCompleteSystemFonts() async {
     'Hiragino Sans GB',
     'Microsoft YaHei',
     'Noto Sans SC',
+    'FZLanTingYuanS-EB-GB',
+    'FZLanTingYuanS-R-GB',
     // 未显式指定字族的数字/拉丁在 widget test 中默认落到 Ahem（方块字形）。
     'Ahem',
     'Roboto',
@@ -319,11 +380,11 @@ Future<void> _loadCompleteSystemFonts() async {
 }
 
 Future<void> _encodePatches(
-  Iterable<dynamic> nodes,
+  Iterable<FigmaExportNode> nodes,
   ui.Image screenshot,
   List<Object> exceptions,
 ) async {
-  for (final dynamic node in nodes) {
+  for (final node in nodes) {
     try {
       final left = node.x.clamp(0.0, screenshot.width.toDouble());
       final top = node.y.clamp(0.0, screenshot.height.toDouble());
@@ -336,7 +397,10 @@ Future<void> _encodePatches(
         screenshot.height.toDouble(),
       );
       final source = Rect.fromLTRB(left, top, right, bottom);
-      if (source.width < 1 || source.height < 1) continue;
+      if (source.width < 1 || source.height < 1) {
+        node.imageBase64 = null;
+        continue;
+      }
       final width = source.width.round();
       final height = source.height.round();
       final recorder = ui.PictureRecorder();
@@ -352,10 +416,14 @@ Future<void> _encodePatches(
       final data = await patch.toByteData(format: ui.ImageByteFormat.png);
       picture.dispose();
       patch.dispose();
-      if (data != null) {
+      if (data == null) {
+        node.imageBase64 = null;
+        exceptions.add('patch ${node.name}: PNG 编码返回空数据');
+      } else {
         node.imageBase64 = base64Encode(data.buffer.asUint8List());
       }
     } catch (error) {
+      node.imageBase64 = null;
       exceptions.add('patch ${node.name}: $error');
     }
   }

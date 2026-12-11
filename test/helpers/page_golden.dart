@@ -51,12 +51,16 @@ Future<void> loadAppFonts() async {
 
   final isFigmaExport = Platform.environment['SLIME_FIGMA_EXPORT'] == '1';
   final fonts = <(String, String)>[
-    ('FZLanTingYuanS-EB-GB', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
+    // Figma 导出随后会把这两个字族也改挂完整系统字库；若先加载项目子集，
+    // 显式使用该字族的标题仍可能出现缺字黑块，因此导出模式整组跳过。
+    if (!isFigmaExport)
+      ('FZLanTingYuanS-EB-GB', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
     // 出图环境里没有系统中文字体，主题的回退链第一档就是 PingFang SC，
     // 不钉这一份中文会整页变豆腐块（真机由系统字提供，不需要）。
     // Figma 全页导出需要完整数字/汉字覆盖，会在导出器里改挂系统完整字库。
     if (!isFigmaExport) ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
-    ('FZLanTingYuanS-R-GB', 'assets/fonts/FZLanTingYuanS-R-GB.ttf'),
+    if (!isFigmaExport)
+      ('FZLanTingYuanS-R-GB', 'assets/fonts/FZLanTingYuanS-R-GB.ttf'),
     (
       'MaterialIcons',
       '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
