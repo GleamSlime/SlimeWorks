@@ -23,7 +23,7 @@ void main() {
     expect(LocationMapCoordinates.gcjToWgs(tokyo), tokyo);
   });
 
-  test('AMap SDK key comes only from compile-time environment', () {
+  test('AMap SDK key value object reports whether it is configured', () {
     const config = LocationMapConfig(iosKey: 'test-ios-key');
     expect(config.iosKey, 'test-ios-key');
     expect(config.hasIosKey, isTrue);

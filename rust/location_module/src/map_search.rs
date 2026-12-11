@@ -89,8 +89,14 @@ pub fn parse_amap_pois(value: &Value, limit: usize) -> Result<Vec<PlaceSuggestio
         if address.is_empty() {
             address = amap_text(item, "address");
         }
+        let id = amap_text(item, "id");
+        let id = if id.is_empty() {
+            format!("poi:{latitude:.8}:{longitude:.8}")
+        } else {
+            id
+        };
         places.push(PlaceSuggestion {
-            id: amap_text(item, "id"),
+            id,
             name,
             address,
             latitude,
@@ -202,24 +208,6 @@ fn transform_lon(x: f64, y: f64) -> f64 {
     result
 }
 
-pub fn parse_reverse_geocode(value: &Value, latitude: f64, longitude: f64) -> PlaceSuggestion {
-    let address = value["display_name"].as_str().unwrap_or("").to_string();
-    let name = value["name"]
-        .as_str()
-        .filter(|name| !name.trim().is_empty())
-        .or_else(|| address.split(',').next())
-        .unwrap_or("所选位置")
-        .to_string();
-    PlaceSuggestion {
-        id: format!("reverse:{latitude:.8}:{longitude:.8}"),
-        name,
-        address,
-        latitude,
-        longitude,
-        coordinate_system: "WGS84",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,12 +308,16 @@ mod tests {
             "status": "1",
             "pois": [
                 {"id": "bad", "name": "bad", "location": "not-a-coordinate"},
+                {"name": "missing-id", "location": "120.100000,30.100000"},
                 {"id": "valid", "name": "A", "location": "120.200000,30.200000"},
                 {"id": "valid2", "name": "B", "location": "121.000000,31.000000"}
             ]
         });
         let places = parse_amap_pois(&value, 1).unwrap();
         assert_eq!(places.len(), 1);
-        assert_eq!(places[0].id, "valid");
+        assert!(places[0].id.starts_with("poi:"));
+
+        let places = parse_amap_pois(&value, 3).unwrap();
+        assert_eq!(places[1].id, "valid");
     }
 }
