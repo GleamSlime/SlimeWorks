@@ -111,12 +111,16 @@ class _RasterMapViewState extends State<_RasterMapView> {
   final MapController _controller = MapController();
   bool _mapReady = false;
 
+  void _moveToLatestPoint() {
+    if (!_mapReady) return;
+    final zoom = _controller.camera.zoom;
+    _controller.move(LocationMapCoordinates.wgsToGcj(widget.wgsPoint), zoom);
+  }
+
   @override
   void didUpdateWidget(covariant _RasterMapView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_mapReady || oldWidget.wgsPoint == widget.wgsPoint) return;
-    final zoom = _controller.camera.zoom;
-    _controller.move(LocationMapCoordinates.wgsToGcj(widget.wgsPoint), zoom);
+    if (oldWidget.wgsPoint != widget.wgsPoint) _moveToLatestPoint();
   }
 
   @override
@@ -125,7 +129,11 @@ class _RasterMapViewState extends State<_RasterMapView> {
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
-        onMapReady: () => _mapReady = true,
+        onMapReady: () {
+          _mapReady = true;
+          // 首帧前收到的搜索结果只更新了 marker，这里补一次相机同步。
+          _moveToLatestPoint();
+        },
         initialCenter: gcjPoint,
         initialZoom: 13,
         minZoom: 3,
