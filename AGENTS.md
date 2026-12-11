@@ -90,9 +90,9 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 
 ## 全量模拟回归测试（按需触发）
 
-无头节点 / 远程节点模式的**行为回归**，与上面的提交门是两回事：提交门验「能不能编、测试过不过」，这个脚本验「用户在远程模式下点按钮，数据到底变没变」。
+无头节点 / 远程节点模式的**行为回归**，与下面的 Actions 门禁是两回事：Actions 验「能不能编、测试过不过」，这个脚本验「用户在远程模式下点按钮，数据到底变没变」。
 
-**什么时候跑**：用户明确要求时；或 Agent 判断改动碰了以下任一区域时**应当主动跑**——
+**什么时候跑**：用户明确要求时；或改动碰了以下任一区域时**必须运行**（这是行为回归要求，不是额外的本地 macOS 编译/打包前置）——
 `rust/src/node_server/**`、`rust/media_collection/**`、`rust/ledger_module/**`、
 `lib/core/services/node/**`、`lib/view_models/media_library_**`、
 `lib/view_models/novel_library**`、`lib/view_models/ledger/**`。
@@ -118,7 +118,7 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 ## 校验与提交（硬性门槛）
 
-最终验收以 **GitHub Actions** 为准，不再把本地 `scripts/precommit_gate.sh`、全量 golden 基线比对或本地 `fastforge` 打包作为放行条件。本地 analyze、定向测试和脚本只用于快速反馈与排查，不能替代 Actions 结论；涉及上面列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`。
+默认工作流是：完成必要的代码自查后直接提交、推送，再由 **GitHub Actions** 编译、测试、打包并作最终验收。**不要求在本地 macOS 先行执行 `flutter build`、`cargo build`、Xcode 构建或 `fastforge` 打包，也不要求跑完整测试套件作为提交前置**；不得因等待本地 macOS 编译或打包而阻塞提交，也不得用本地构建成功替代 Actions 结论。本地 analyze、定向测试和脚本只用于复现、快速反馈与排查；涉及下面明确列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`，依赖/锁文件校验仍按下文执行。本地 `scripts/precommit_gate.sh` 和全量 golden 基线比对同样不是提交前置条件。
 
 **只提交本次改动（硬性）**：工作区经常同时存在并行任务和用户尚未提交的改动。提交前先按下面步骤收窄范围，**不要因为文件"看起来相关"或"反正要提交"就整批带上**：
 
