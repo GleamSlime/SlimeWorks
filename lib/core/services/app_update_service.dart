@@ -727,6 +727,7 @@ class AppUpdateService {
             : Platform.isIOS
                 ? '前往蒲公英下载'
                 : '前往下载页面';
+        final releaseNotes = AppUpdateMarkdown.dialogContent(info.description);
         return Obx(() {
           // busy 覆盖"点击后到首包之间"的空窗期，downloading 只管进度条显隐
           final busy = autoInstallBusy.value;
@@ -760,7 +761,7 @@ class AppUpdateService {
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: scaleW(240)),
                     child: SingleChildScrollView(
-                      child: info.description.isEmpty
+                      child: releaseNotes.isEmpty
                           ? Text(
                               '构建号：${info.buildNumber}',
                               style: AppTextStyles.role(
@@ -770,7 +771,7 @@ class AppUpdateService {
                                 height: 1.5,
                               ),
                             )
-                          : AppUpdateMarkdown(data: info.description),
+                          : AppUpdateMarkdown(data: releaseNotes),
                     ),
                   ),
                   // macOS 全自动安装的实时进度区

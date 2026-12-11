@@ -37,4 +37,35 @@ void main() {
     expect(text, isNot(contains('**')));
     expect(text, isNot(contains('`48580b14`')));
   });
+
+  test('弹窗正文隐藏重复版本标题和下载方式，保留构建号与提交记录', () {
+    const source = '''
+## SlimeWorks v1.0.0
+
+构建号：20261211.11cc1ad
+
+### 提交记录（本次推送，1 个非合并提交）
+
+- `11cc1adc` fix(location): 外部 iOS 工具不继承高德 Web Key
+
+### 下载
+
+- **macOS**：自动更新（应用内）或 `.dmg` 拖进「应用程序」
+- **Windows**：`.exe` 安装包（应用内弹窗跳转下载）
+- **iOS**：`.ipa`（Ad Hoc，测试机 UDID 需已登记进描述文件）
+''';
+
+    final content = AppUpdateMarkdown.dialogContent(source);
+
+    expect(content, isNot(contains('SlimeWorks v1.0.0')));
+    expect(content, contains('构建号：20261211.11cc1ad'));
+    expect(content, contains('提交记录'));
+    expect(content, contains('11cc1adc'));
+    expect(content, isNot(contains('### 下载')));
+    expect(content, isNot(contains('macOS')));
+    expect(content, isNot(contains('Windows')));
+    expect(content, isNot(contains('`.dmg`')));
+    expect(content, isNot(contains('`.exe`')));
+    expect(content, isNot(contains('`.ipa`')));
+  });
 }

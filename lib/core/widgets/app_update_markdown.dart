@@ -14,6 +14,36 @@ class AppUpdateMarkdown extends StatelessWidget {
   final String data;
   final double? fontSize;
 
+  /// 更新弹窗不重复展示版本标题和文末的各平台下载方式。
+  static String dialogContent(String data) {
+    final headingPattern = RegExp(r'^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$');
+    final titlePattern = RegExp(r'^SlimeWorks\s+v', caseSensitive: false);
+    final lines = data.split('\n');
+    final kept = <String>[];
+    var skippingDownloads = false;
+
+    for (final line in lines) {
+      final heading = headingPattern.firstMatch(line);
+      if (heading != null) {
+        final level = heading.group(1)!.length;
+        final text = heading
+            .group(2)!
+            .replaceAll(RegExp(r'[*_`~]'), '')
+            .trim();
+        if (level <= 3 && text == '下载') {
+          skippingDownloads = true;
+          continue;
+        }
+        if (level <= 3) skippingDownloads = false;
+        if (!skippingDownloads && level <= 2 && titlePattern.hasMatch(text)) {
+          continue;
+        }
+      }
+      if (!skippingDownloads) kept.add(line);
+    }
+    return kept.join('\n').trim();
+  }
+
   Future<void> _openLink(String href) async {
     final uri = Uri.tryParse(href.trim());
     // 更新正文来自网络，只允许网页链接；自定义 scheme / file: 不交给系统，
