@@ -61,7 +61,7 @@ python3 tool/figma_export/merge.py
 - `report/<slug>.json`：节点数和页面异常；
 - `pages.json`：插件读取的合并数据。
 
-**测试退出码为 0 不代表页面没有异常。** 请查看对应 report 的 `warnings` 和截图；异步异常、溢出、缺失依赖都可能只记录在报告中。合并后的 `report` 另外提供 `clean`：只有页面已写出且没有任何 `warnings`/`exportWarnings` 时才为 `true`；缺失页为 `ok=false`、`clean=false`。一键脚本会先合并保留部分产物，再返回 Flutter 测试的真实退出码，非 0 不能视为全量通过。
+**测试退出码为 0 不代表页面没有异常。** 请查看对应 report 的 `warnings`、`visibleErrors` 和截图；异步异常、溢出、缺失依赖都可能只记录在报告中，已经画进页面的“初始化失败”等错误条会进入 `visibleErrors`。合并后的 `report` 另外提供 `clean`：只有页面已写出，且没有任何 `warnings`、`exportWarnings`、`visibleErrors` 时才为 `true`；缺失页为 `ok=false`、`clean=false`。一键脚本会先合并保留部分产物，再返回 Flutter 测试的真实退出码，非 0 不能视为全量通过。
 
 ## 3. 导出移动端页面
 
