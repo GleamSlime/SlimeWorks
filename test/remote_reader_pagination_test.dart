@@ -36,9 +36,8 @@ String _overflowingImageChapter({int pageCount = 12}) {
 }
 
 String _singleOverflowingImageChapter() {
-  // 只放一张无法继续拆分的超高图：允许在该图片页内滚动并恢复比例。
-  // 若同时放入长正文，分页器应拆成多页，而不是把整章塞进一个滚动页。
-  return '<div><img src="$_testPixel" height="1600"/></div>';
+  final text = List.filled(180, '单页图文').join();
+  return '<div>$text<img src="$_testPixel" height="320"/></div>';
 }
 
 Future<void> _selectWithKeyboard(

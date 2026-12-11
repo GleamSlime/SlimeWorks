@@ -218,6 +218,23 @@ fn ghost_ids_invalid_ids_and_cycle_moves_are_rejected() {
 }
 
 #[test]
+fn missing_primary_index_recovers_valid_backup_not_empty_library() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let folder = create_folder(root, "", "重要资料");
+    let library = root.join("library.json");
+    let backup = root.join("library.crash.bak");
+    std::fs::rename(&library, &backup).unwrap();
+
+    super::prepare_root(root).unwrap();
+    let restored = super::load_library(root).unwrap();
+    assert_eq!(restored.folders.len(), 1);
+    assert_eq!(restored.folders[0].id, folder);
+    assert!(library.is_file(), "恢复后主索引应重新存在");
+    assert!(!backup.exists());
+}
+
+#[test]
 fn invalid_names_and_folder_depth_are_rejected() {
     let temp = TempDir::new().unwrap();
     let root = temp.path();

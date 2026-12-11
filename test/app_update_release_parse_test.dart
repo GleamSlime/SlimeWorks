@@ -382,25 +382,6 @@ void main() {
       expect(mainCpp, contains('SW_RESTORE'));
     });
 
-    test('Windows 自带无 PowerShell 依赖的更新接力器并纳入构建', () {
-      final cmake = File('windows/runner/CMakeLists.txt').readAsStringSync();
-      final relay = File('windows/runner/update_relay.cpp').readAsStringSync();
-      final installer = File(
-        'lib/core/services/windows_update_installer.dart',
-      ).readAsStringSync();
-      expect(cmake, contains('add_executable(slime_update_relay WIN32'));
-      expect(
-        cmake,
-        contains('add_dependencies(\${BINARY_NAME} slime_update_relay)'),
-      );
-      expect(relay, contains('relay-started.json'));
-      expect(relay, contains('VerifySha256'));
-      expect(relay, contains('SnapshotAccepted'));
-      expect(installer, isNot(contains('mode: ProcessStartMode.detached')));
-      expect(installer, contains('relay-started.json'));
-      expect(installer, contains('reportPreviousAttempt'));
-    });
-
     test('Inno 不使用 AppMutex 阻塞静默更新，进程关闭由安装步骤负责', () {
       final iss = File('windows/packaging/exe/inno_setup.iss').readAsStringSync();
       // AppMutex 会在 taskkill 之前弹出“应用正在运行”，静默更新可能因此中止。

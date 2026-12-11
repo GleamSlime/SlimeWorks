@@ -70,7 +70,6 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
   /// 最近一次「加载成功」的章节；进度只按它保存。
   /// 直接按 _selected 存会把「点开但加载失败」的那一章也记成已读。
   int _lastSuccessfulIndex = 0;
-
   /// 章节请求代际：快速切章时旧请求晚回来不能覆盖新章正文。
   int _chapterRequestId = 0;
 
@@ -2402,10 +2401,16 @@ class _AnnotatedHtmlBodyState extends State<_AnnotatedHtmlBody> {
             );
           },
           customStylesBuilder: (element) {
-            return readerHtmlBlockStyles(
-              element,
-              lineHeight: widget.lineHeight,
-            );
+            switch (element.localName) {
+              case 'p':
+              case 'div':
+                return {
+                  'display': 'block',
+                  'line-height': widget.lineHeight.toStringAsFixed(2),
+                  'margin-bottom': '16px',
+                };
+            }
+            return null;
           },
           renderMode: RenderMode.column,
           enableCaching: true,
@@ -2530,7 +2535,16 @@ Widget _buildChapterBody(
               );
             },
             customStylesBuilder: (element) {
-              return readerHtmlBlockStyles(element, lineHeight: lineHeight);
+              switch (element.localName) {
+                case 'p':
+                case 'div':
+                  return {
+                    'display': 'block',
+                    'line-height': lineHeight.toStringAsFixed(2),
+                    'margin-bottom': '16px',
+                  };
+              }
+              return null;
             },
             renderMode: RenderMode.column,
             enableCaching: true,

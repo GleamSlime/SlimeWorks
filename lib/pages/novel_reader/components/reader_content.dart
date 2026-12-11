@@ -1577,12 +1577,22 @@ class ReaderContentState extends State<ReaderContent> {
                                   resolvedLineHeight,
                                 ),
                                 customStylesBuilder: (element) {
-                                  final blockStyle = readerHtmlBlockStyles(
-                                    element,
-                                    lineHeight: resolvedLineHeight,
-                                  );
-                                  if (blockStyle != null) return blockStyle;
-                                  switch (element.localName) {
+                                  final tag = element.localName;
+                                  switch (tag) {
+                                    case 'p':
+                                      return {
+                                        'display': 'block',
+                                        'line-height': resolvedLineHeight
+                                            .toStringAsFixed(2),
+                                        'margin-bottom': '16px',
+                                      };
+                                    case 'div':
+                                      return {
+                                        'display': 'block',
+                                        'line-height': resolvedLineHeight
+                                            .toStringAsFixed(2),
+                                        'margin-bottom': '16px',
+                                      };
                                     case 'mark':
                                       return _markCss(s, selected: false);
                                     case 'mark_selected':
@@ -2133,12 +2143,14 @@ class ReaderContentState extends State<ReaderContent> {
                 return true;
               },
               customStylesBuilder: (element) {
-                final blockStyle = readerHtmlBlockStyles(
-                  element,
-                  lineHeight: lineHeight,
-                );
-                if (blockStyle != null) return blockStyle;
                 switch (element.localName) {
+                  case 'p':
+                  case 'div':
+                    return {
+                      'display': 'block',
+                      'line-height': lineHeight.toStringAsFixed(2),
+                      'margin-bottom': '16px',
+                    };
                   case 'mark':
                     return _markCss(semantic, selected: false);
                   case 'mark_selected':
@@ -2569,12 +2581,20 @@ class ReaderContentState extends State<ReaderContent> {
       textStyle: _bodyStyle(context, controller.fontSize.value, lineHeight),
       customStylesBuilder: (element) {
         final s = AppSemantic.of(context);
-        final blockStyle = readerHtmlBlockStyles(
-          element,
-          lineHeight: lineHeight,
-        );
-        if (blockStyle != null) return blockStyle;
-        switch (element.localName) {
+        final tag = element.localName;
+        switch (tag) {
+          case 'p':
+            return {
+              'display': 'block',
+              'line-height': lineHeight.toStringAsFixed(2),
+              'margin-bottom': '16px',
+            };
+          case 'div':
+            return {
+              'display': 'block',
+              'line-height': lineHeight.toStringAsFixed(2),
+              'margin-bottom': '16px',
+            };
           case 'mark':
             return _markCss(s, selected: false);
           case 'mark_selected':

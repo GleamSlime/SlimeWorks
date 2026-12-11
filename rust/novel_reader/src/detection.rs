@@ -222,9 +222,7 @@ pub(crate) async fn sample_novel_for_detection_impl(
             Some(text) if matches!(ext.as_str(), "docx" | "pdf") => html_to_plain_text(text),
             Some(text) => text.to_string(),
             None if ext == "epub" => {
-                let spine_index = crate::parser::EpubParser::source_spine_index(&chapter.id)
-                    .ok_or_else(|| format!("章节 {} 缺少原始 spine 索引", chapter.id))?;
-                let html = crate::parser::EpubParser::get_chapter_raw_html(path, spine_index)
+                let html = crate::parser::EpubParser::get_chapter_raw_html(path, chapter.index)
                     .map_err(|error| error.to_string())?;
                 html_to_plain_text(&html)
             }

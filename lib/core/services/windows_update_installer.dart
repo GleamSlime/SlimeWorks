@@ -7,7 +7,6 @@ import 'package:dio/dio.dart';
 import 'system_tray_service.dart';
 import '../utils/logger.dart';
 import '../utils/system_proxy.dart';
-import 'app_info_service.dart';
 
 /// Windows 全自动更新安装器（与 MacosUpdateInstaller 同构，语义对齐）。
 ///
@@ -49,8 +48,7 @@ class WindowsUpdateInstaller {
 
   /// 更新工作目录（%TEMP%\SlimeWorksUpdate）
   Directory get _workDir {
-    final tmp =
-        Platform.environment['TEMP'] ??
+    final tmp = Platform.environment['TEMP'] ??
         Platform.environment['TMP'] ??
         Directory.systemTemp.path;
     return Directory('$tmp\\$_workDirName');
@@ -92,8 +90,8 @@ class WindowsUpdateInstaller {
 
     // 完整性校验：sha256 来自 GitHub API 的 asset digest（HTTPS 信道内可信）
     if (expectedSha256 != null && expectedSha256.isNotEmpty) {
-      final actual = (await target.openRead().transform(sha256).first)
-          .toString();
+      final actual =
+          (await target.openRead().transform(sha256).first).toString();
       if (actual.toLowerCase() != expectedSha256.toLowerCase()) {
         target.deleteSync();
         throw StateError('安装包 sha256 校验不匹配（期望 $expectedSha256，实际 $actual）');
@@ -103,12 +101,7 @@ class WindowsUpdateInstaller {
     return target.path;
   }
 
-  /// 启动"等待→静默就地安装→校验→重启"接力器，收到它的启动回执后退出主进程。
-  ///
-  /// 优先使用随安装包分发的原生 [_relayExeName]；PowerShell 只作为开发版兜底。
-  /// 旧实现直接使用 ProcessStartMode.detached，且不检查子进程是否真的执行：
-  /// 在部分无控制台/安全软件环境里 PowerShell 会静默退出，主程序却照常 exit，
-  /// 最终表现就是“下载完→应用关闭→没有安装→手动打开仍是旧版本”。
+  /// 生成并脱离会话执行"等待→静默就地安装→校验→重启"脚本，随后主进程应尽快 exit(0)。
   Future<void> installAndRelaunch(
     String setupPath, {
     required String currentExe,
@@ -117,210 +110,42 @@ class WindowsUpdateInstaller {
     String? expectedBuildNumber,
     String? expectedSha256,
   }) async {
-    final workDir = _workDir;
-    final startedFile = File('${workDir.path}\\relay-started.json');
-    final sessionFile = File('${workDir.path}\\relay-session.json');
-    final resultFile = File('${workDir.path}\\result.json');
-    for (final file in [startedFile, sessionFile, resultFile]) {
-      if (file.existsSync()) file.deleteSync();
-    }
-
-    final expectedNumber = expectedBuildNumber ?? AppInfoService.buildNumber;
-    final relayPath = await _prepareRelay(currentExe, workDir);
-    final Process proc;
-    final List<String> arguments;
-    if (relayPath != null) {
-      arguments = <String>[
-        '--setup',
-        setupPath,
-        '--exe',
-        currentExe,
-        '--work-dir',
-        workDir.path,
-        '--pid',
-        '$mainPid',
-        '--expected-code',
-        '${expectedBuildCode ?? 0}',
-        '--expected-number',
-        expectedNumber,
-        if (expectedSha256 != null && expectedSha256.isNotEmpty) ...[
-          '--sha256',
-          expectedSha256,
-        ],
-      ];
-      proc = await Process.start(
-        relayPath,
-        arguments,
-        mode: ProcessStartMode.normal,
-      );
-    } else {
-      final scriptFile = File('${workDir.path}\\sw_update_install.ps1');
-      // Windows PowerShell 5.1 读取无 BOM 的 .ps1 时按系统 ANSI 解码，中文
-      // 乱码可能破坏引号；统一写 UTF-8 BOM。
-      scriptFile.writeAsBytesSync(<int>[
-        0xEF,
-        0xBB,
-        0xBF,
-        ...utf8.encode(
-          buildInstallerScript(
-            setupPath: setupPath,
-            currentExe: currentExe,
-            mainPid: mainPid,
-            expectedBuildCode: expectedBuildCode,
-            expectedBuildNumber: expectedNumber,
-            expectedSha256: expectedSha256,
-          ),
+    final scriptFile = File('${_workDir.path}\\sw_update_install.ps1');
+    // Windows PowerShell 5.1 读取无 BOM 的 .ps1 时按系统 ANSI 解码：
+    // 脚本里的中文会被当成乱码，极端情况下还会吞掉相邻的引号导致解析失败。
+    // 统一写成带 UTF-8 BOM 的文件，脚本内容与日志就都不会被编码坑到。
+    scriptFile.writeAsBytesSync(<int>[
+      0xEF,
+      0xBB,
+      0xBF,
+      ...utf8.encode(
+        buildInstallerScript(
+          setupPath: setupPath,
+          currentExe: currentExe,
+          mainPid: mainPid,
+          expectedBuildCode: expectedBuildCode,
+          expectedBuildNumber: expectedBuildNumber,
+          expectedSha256: expectedSha256,
         ),
-      ]);
-      arguments = <String>[
-        '-NoLogo',
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        scriptFile.path,
-      ];
-      proc = await Process.start(
+      ),
+    ]);
+    final proc = await Process.start(
         'powershell.exe',
-        arguments,
-        mode: ProcessStartMode.normal,
-      );
-    }
-
-    // 必须消费 stdout/stderr，否则子进程写满管道后会永久阻塞。
-    final stdoutFile = File('${workDir.path}\\relay-stdout.log');
-    final stderrFile = File('${workDir.path}\\relay-stderr.log');
-    final stdoutSink = stdoutFile.openWrite(mode: FileMode.append);
-    final stderrSink = stderrFile.openWrite(mode: FileMode.append);
-    proc.stdout.listen(stdoutSink.add, onError: (_) {});
-    proc.stderr.listen(stderrSink.add, onError: (_) {});
-
-    // 接力器会在任何安装/提权动作前写回执。没有回执就绝不能关闭主程序。
-    var ready = false;
-    Object? earlyExitCode;
-    proc.exitCode.then((code) {
-      if (!ready) earlyExitCode = code;
-    });
-    final deadline = DateTime.now().add(const Duration(seconds: 15));
-    while (DateTime.now().isBefore(deadline)) {
-      if (startedFile.existsSync() && startedFile.lengthSync() > 0) {
-        ready = true;
-        break;
-      }
-      if (earlyExitCode != null) break;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    if (!ready) {
-      final detail = stderrFile.existsSync()
-          ? stderrFile.readAsStringSync().trim()
-          : '';
-      logger.error(
-        '[Windows 更新] 接力进程未就绪 pid=${proc.pid} '
-        'exit=$earlyExitCode stderr=$detail',
-      );
-      // 超时不代表子进程永远不会醒；保留它可能在用户继续使用时突然杀进程。
-      if (earlyExitCode == null) proc.kill();
-      await stdoutSink.flush();
-      await stderrSink.flush();
-      await stdoutSink.close();
-      await stderrSink.close();
-      throw StateError(
-        '更新接力程序未能启动${earlyExitCode == null ? '（15 秒内无响应）' : '（退出码 $earlyExitCode）'}'
-        '${detail.isEmpty ? '' : '：$detail'}',
-      );
-    }
-
-    logger.info(
-      '[Windows 更新] 安装接力器已就绪 (pid=${proc.pid}, '
-      '${relayPath == null ? 'PowerShell' : '原生'})，主进程即将退出',
-    );
-    Loggers.flushLogsNow();
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          scriptFile.path,
+        ],
+        mode: ProcessStartMode.detached);
+    logger.info('[Windows 更新] 安装接力脚本已脱离会话启动 (pid=${proc.pid})，主进程即将退出');
     // exit() 不执行 GetX 生命周期，先同步移除托盘图标，避免留下失效图标。
     await SystemTrayService.prepareForExitIfRegistered();
-    Loggers.flushLogsNow();
-    // 给接力器时间进入等待主进程退出的循环；它本身也会按 PID 等待并兜底强杀。
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    // 给脚本足够时间拉起并进入等待循环，再主动退出：
+    // Inno 无法替换正在运行的 exe，必须由脚本观察到主进程消失后才开装
+    await Future<void>.delayed(const Duration(milliseconds: 500));
     exit(0);
-  }
-
-  /// 把原生接力器复制到临时目录。它不能从安装目录直接运行：安装器会替换
-  /// 整个目录，运行中的 exe 会造成新的文件占用。
-  Future<String?> _prepareRelay(String currentExe, Directory workDir) async {
-    final source = File('${File(currentExe).parent.path}\\$_relayExeName');
-    if (!source.existsSync()) {
-      logger.info('[Windows 更新] 未找到原生接力器，使用 PowerShell 兜底: ${source.path}');
-      return null;
-    }
-    final target = File('${workDir.path}\\$_relayExeName');
-    try {
-      source.copySync(target.path);
-      return target.path;
-    } catch (e) {
-      logger.error('[Windows 更新] 复制原生接力器失败，改用 PowerShell: $e');
-      return null;
-    }
-  }
-
-  static const _relayExeName = 'slime_update_relay.exe';
-
-  /// 下次启动时回读上次更新接力结果。结果文件只由接力器在安装结束时写入，
-  /// 因此不会把“本次刚开始”的运行状态误报成失败。
-  static Future<void> reportPreviousAttempt(Loggers log) async {
-    if (!Platform.isWindows) return;
-    try {
-      final dir = Directory(
-        '${Platform.environment['TEMP'] ?? Directory.systemTemp.path}'
-        '\\$_workDirName',
-      );
-      final resultFile = File('${dir.path}\\result.json');
-      final startedFile = File('${dir.path}\\relay-started.json');
-      if (!resultFile.existsSync()) {
-        if (startedFile.existsSync()) {
-          final startedAt = startedFile.lastModifiedSync();
-          final sessionFile = File('${dir.path}\\relay-session.json');
-          final session = sessionFile.existsSync()
-              ? sessionFile.readAsStringSync()
-              : '{}';
-          // 主进程刚退出、安装仍在进行时不要误报；超过 10 分钟仍无结果才记录。
-          if (DateTime.now().difference(startedAt) >
-              const Duration(minutes: 10)) {
-            log.error('[Windows 更新] 上次接力没有结果，最后状态: $session');
-          }
-        }
-        return;
-      }
-      final raw = resultFile.readAsStringSync();
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return;
-      final success = decoded['success'] == true;
-      final reason = '${decoded['reason'] ?? ''}';
-      final stage = '${decoded['stage'] ?? ''}';
-      final expected = decoded['expectedBuild'];
-      final installed = decoded['installedBuild'];
-      if (success) {
-        log.info(
-          '[Windows 更新] 上次自动安装成功（target=$expected, '
-          'installed=$installed, stage=$stage）',
-        );
-      } else {
-        log.error(
-          '[Windows 更新] 上次自动安装失败（stage=$stage, target=$expected, '
-          'installed=$installed）：$reason；日志=${dir.path}',
-        );
-      }
-      final restartFile = File('${dir.path}\\restart.json');
-      if (restartFile.existsSync()) {
-        log.info('[Windows 更新] 上次重启回执: ${restartFile.readAsStringSync()}');
-      }
-      // 只报告一次，避免每次启动重复刷同一条错误。started 标记也必须清掉，
-      // 否则十分钟后会被当成“上次接力没有结果”再报一次。
-      resultFile.deleteSync();
-      if (startedFile.existsSync()) startedFile.deleteSync();
-    } catch (e) {
-      log.error('[Windows 更新] 读取上次安装结果失败: $e');
-    }
   }
 
   /// 安装脚本正文（独立成 static 便于单测检查生成形态）。
@@ -357,30 +182,6 @@ $Log = Join-Path $WorkDir 'install.log'
 $SetupLog = Join-Path $WorkDir 'setup.log'
 $ResultFile = Join-Path $WorkDir 'result.json'
 function Log($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m" | Out-File -FilePath $Log -Append -Encoding utf8 }
-$script:Stage = 'starting'
-function Write-Session([string]$Stage, [string]$Error = '') {
-  try {
-    $script:Stage = $Stage
-    [ordered]@{
-      stage = $Stage
-      error = $Error
-      relayPid = $PID
-      updatedAt = (Get-Date).ToString('s')
-    } | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $WorkDir 'relay-session.json') -Encoding utf8
-  } catch { }
-}
-
-# App 只有看到这个回执才会退出主进程；脚本在解析阶段就失败时不会产生回执，
-# Dart 会保留 App 并提示“接力程序未能启动”，不再静默关闭。
-try {
-  [ordered]@{
-    relayPid = $PID
-    startedAt = (Get-Date).ToString('s')
-    setupPath = $Setup
-    exe = $Exe
-  } | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $WorkDir 'relay-started.json') -Encoding utf8
-  Write-Session 'powershell-running'
-} catch { }
 
 # Flutter 3.50 的 FileVersion/ProductVersion 均为 1.0.0+277，不是 1.0.0.277。
 # 兼容旧包的四段数字形式，避免校验恒返回 -1。
@@ -446,7 +247,6 @@ function Write-Result([bool]$Success, [string]$Reason) {
       setupLog = $SetupLog
       time = (Get-Date).ToString('s')
     }
-    $result['stage'] = $script:Stage
     $json = $result | ConvertTo-Json -Compress
     [System.IO.File]::WriteAllText($ResultFile, $json, (New-Object System.Text.UTF8Encoding($false)))
   } catch { Log "写入结果文件失败：$_" }
@@ -470,7 +270,6 @@ function Show-Failure([string]$Reason) {
 
 function Fail-Update([string]$Reason) {
   Log "更新失败：$Reason；安装日志：$SetupLog"
-  Write-Session 'failed' $Reason
   Write-Result $false $Reason
   Restart-App
   Show-Failure $Reason
@@ -493,15 +292,9 @@ function Complete-Install {
   }
   if (-not $snapshotOk) { return '安装未生效：Flutter 产物仍是旧版本' }
 
-  Write-Session 'install-verified'
   Write-Result $true ''
   Log "安装成功，重启应用"
   Restart-App
-  $restart = [ordered]@{
-    startedAt = (Get-Date).ToString('s')
-    exe = $Exe
-  } | ConvertTo-Json -Compress
-  [System.IO.File]::WriteAllText((Join-Path $WorkDir 'restart.json'), $restart, (New-Object System.Text.UTF8Encoding($false)))
   Remove-Item -LiteralPath $Setup -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath "$PSCommandPath" -Force -ErrorAction SilentlyContinue
   exit 0

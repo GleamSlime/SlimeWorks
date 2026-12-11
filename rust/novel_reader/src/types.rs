@@ -80,10 +80,7 @@ pub struct NovelChapter {
     pub id: String,
     /// 章节标题
     pub title: String,
-    /// 章节在可见章节列表中的索引。
-    ///
-    /// EPUB 会过滤封面和空白页；原始 spine 位置保存在章节 id 中，
-    /// 仅供解析器内部读取正文，不对客户端暴露第二套下标。
+    /// 章节在书中的索引
     pub index: usize,
     /// 章节内容（可能为空，按需加载）
     pub content: Option<String>,

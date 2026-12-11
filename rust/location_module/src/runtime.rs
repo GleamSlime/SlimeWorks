@@ -20,12 +20,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const AMAP_WEB_ROOT: &str = "https://restapi.amap.com";
-/// CI Release 通过 AMAP_WEB_KEY 注入默认值；本地开发通常不设置。
-/// 运行时环境变量和节点 JSON 配置可覆盖它，便于独立部署使用自己的 Key。
-const AMAP_WEB_KEY_COMPILE_TIME: Option<&str> = option_env!("AMAP_WEB_KEY");
 static AMAP_WEB_KEY_CONFIGURED: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
-/// 节点启动时从本地 JSON 配置注入；优先级高于编译期默认值、低于进程环境变量。
+/// 节点启动时从本地配置注入；不要把 Web 服务 Key 编译进 App 或发行二进制。
 pub fn configure_amap_web_key(configured: Option<String>) {
     let slot = AMAP_WEB_KEY_CONFIGURED.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -38,14 +35,8 @@ fn configured_amap_web_key() -> Option<String> {
     guard.clone()
 }
 
-pub fn resolve_amap_web_key(
-    environment: Option<&str>,
-    configured: Option<&str>,
-    compile_time: Option<&str>,
-) -> Option<String> {
-    normalize_amap_key(environment)
-        .or_else(|| normalize_amap_key(configured))
-        .or_else(|| normalize_amap_key(compile_time))
+pub fn resolve_amap_web_key(environment: Option<&str>, configured: Option<&str>) -> Option<String> {
+    normalize_amap_key(environment).or_else(|| normalize_amap_key(configured))
 }
 
 struct ChildSession {
@@ -163,7 +154,6 @@ impl LocationRuntime {
         resolve_amap_web_key(
             std::env::var("AMAP_WEB_KEY").ok().as_deref(),
             configured_amap_web_key().as_deref(),
-            AMAP_WEB_KEY_COMPILE_TIME,
         )
         .ok_or_else(|| missing_amap_key_message().to_string())
     }
@@ -965,27 +955,16 @@ mod tests {
     }
 
     #[test]
-    fn amap_runtime_key_prefers_environment_node_config_then_build_default() {
+    fn amap_runtime_key_prefers_environment_then_node_config() {
         assert_eq!(
-            resolve_amap_web_key(
-                Some(" env-key "),
-                Some("file-key"),
-                Some("build-key")
-            )
-            .as_deref(),
+            resolve_amap_web_key(Some(" env-key "), Some("file-key")).as_deref(),
             Some("env-key")
         );
         assert_eq!(
-            resolve_amap_web_key(Some("  "), Some(" file-key "), Some("build-key"))
-                .as_deref(),
+            resolve_amap_web_key(Some("  "), Some(" file-key ")).as_deref(),
             Some("file-key")
         );
-        assert_eq!(
-            resolve_amap_web_key(None, None, Some(" build-key ")).as_deref(),
-            Some("build-key")
-        );
-        assert_eq!(resolve_amap_web_key(None, None, Some("  ")), None);
-        assert_eq!(resolve_amap_web_key(None, None, None), None);
+        assert_eq!(resolve_amap_web_key(None, None), None);
     }
 
     #[test]
