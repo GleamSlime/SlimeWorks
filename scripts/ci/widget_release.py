@@ -40,9 +40,23 @@ EXPECTED_GROUPS = {
 }
 EXPECTED_KEYCHAIN_GROUP = "768STVFH48.com.gleamslime.works.shared"
 IOS_SOURCE_KEYCHAIN_GROUP = "$(AppIdentifierPrefix)com.gleamslime.works.shared"
+IOS_RUNNER_TARGET_ID = "97C146ED1CF9000F007C117D"
+IOS_WIDGET_DEPENDENCY_ID = "B6F00082D8B824FD7942B034"
+IOS_EMBED_EXTENSIONS_PHASE_ID = "95541768B8D31C1D780B9C73"
+IOS_WIDGET_DISABLED_ENTITLEMENTS = "Runner/CIWithoutWidget.entitlements"
 WIDGET_POINT_ID = "com.apple.widgetkit-extension"
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def ios_widget_enabled() -> bool:
+    """iOS Widget 发布开关；关闭只影响 CI 临时工程，不删除仓库源码。"""
+    value = os.environ.get("IOS_WIDGET_ENABLED", "true").strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    fail(f"IOS_WIDGET_ENABLED 只能是 true/false，实际为 {value!r}")
 
 
 class ValidationError(RuntimeError):
@@ -145,14 +159,14 @@ def validate_profile(
         )
 
     groups = entitlements.get(APP_GROUP_KEY) or []
-    if expected_group not in groups:
+    if expected_group and expected_group not in groups:
         fail(
             f"{role} profile {name} 未授权 App Group {expected_group}；"
             f"实际授权={groups}"
         )
 
     keychain_groups = entitlements.get(KEYCHAIN_GROUP_KEY) or []
-    if EXPECTED_KEYCHAIN_GROUP not in keychain_groups:
+    if expected_group and EXPECTED_KEYCHAIN_GROUP not in keychain_groups:
         fail(
             f"{role} profile {name} 未授权 Keychain group "
             f"{EXPECTED_KEYCHAIN_GROUP}；实际授权={keychain_groups}"
@@ -160,7 +174,8 @@ def validate_profile(
 
     print(
         f"✅ {role} profile: Name={name}; UUID={uuid}; "
-        f"过期={expiry.isoformat()}; AppID={app_id}; AppGroup={expected_group}"
+        f"过期={expiry.isoformat()}; AppID={app_id}; "
+        f"AppGroup={expected_group or 'disabled'}"
     )
     return name, uuid
 
@@ -186,10 +201,14 @@ def install_profiles(args: argparse.Namespace) -> None:
     work_dir = pathlib.Path(args.work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    for role, env_name, bundle_id in (
-        ("main", args.main_env, args.main_bundle_id),
-        ("widget", args.widget_env, args.widget_bundle_id),
-    ):
+    widget_enabled = ios_widget_enabled()
+    roles = [("main", args.main_env, args.main_bundle_id)]
+    if widget_enabled:
+        roles.append(("widget", args.widget_env, args.widget_bundle_id))
+    else:
+        print("ℹ️ IOS_WIDGET_ENABLED=false：跳过 Widget profile 与 App Group 校验")
+
+    for role, env_name, bundle_id in roles:
         raw = os.environ.get(env_name, "")
         if not raw.strip():
             fail(f"缺少 Secret {env_name}；Widget 发布需要独立的 {WIDGET_BUNDLE_ID} profile")
@@ -207,7 +226,7 @@ def install_profiles(args: argparse.Namespace) -> None:
             role=role,
             team_id=team_id,
             bundle_id=bundle_id,
-            expected_group=expected_group,
+            expected_group=expected_group if widget_enabled else None,
         )
         # Xcode 与 Flutter 查找 profile 的目录不同，两处都按 UUID 安装。
         for directory in (pp_dir, xcode_dir):
@@ -218,19 +237,23 @@ def install_profiles(args: argparse.Namespace) -> None:
         source.unlink()
 
     main_name, main_uuid = profiles["main"]
-    widget_name, widget_uuid = profiles["widget"]
-    github_env(
-        args.github_env,
-        {
-            "IOS_MAIN_PROFILE_NAME": main_name,
-            "IOS_MAIN_PROFILE_UUID": main_uuid,
-            "IOS_WIDGET_PROFILE_NAME": widget_name,
-            "IOS_WIDGET_PROFILE_UUID": widget_uuid,
-            # 兼容旧步骤名称；新步骤应使用明确的 MAIN/WIDGET 变量。
-            "PP_NAME": main_name,
-            "PP_UUID": main_uuid,
-        },
-    )
+    env_values = {
+        "IOS_MAIN_PROFILE_NAME": main_name,
+        "IOS_MAIN_PROFILE_UUID": main_uuid,
+        "IOS_WIDGET_ENABLED": "true" if widget_enabled else "false",
+        # 兼容旧步骤名称；新步骤应使用明确的 MAIN/WIDGET 变量。
+        "PP_NAME": main_name,
+        "PP_UUID": main_uuid,
+    }
+    if widget_enabled:
+        widget_name, widget_uuid = profiles["widget"]
+        env_values.update(
+            {
+                "IOS_WIDGET_PROFILE_NAME": widget_name,
+                "IOS_WIDGET_PROFILE_UUID": widget_uuid,
+            }
+        )
+    github_env(args.github_env, env_values)
 
 
 def _escape_pbx(value: str) -> str:
@@ -259,6 +282,38 @@ def _existing_setting(block: str, key: str) -> str | None:
     return match.group(1).strip().strip('"')
 
 
+def _remove_line_containing(block: str, object_id: str) -> str:
+    pattern = re.compile(rf"^[ \t]*{re.escape(object_id)}\b[^\n]*\n", re.MULTILINE)
+    updated, count = pattern.subn("", block)
+    if count > 1:
+        fail(f"pbxproj 中 {object_id} 在 Runner target 内出现 {count} 次，拒绝猜测删除")
+    return updated
+
+
+def _disable_ios_widget_target(text: str, project: pathlib.Path) -> str:
+    """解除主 App 对 Widget 的构建/嵌入；Widget target 本体保留以便恢复。"""
+    marker = f"\t\t{IOS_RUNNER_TARGET_ID} /* Runner */ = {{"
+    start = text.find(marker)
+    if start < 0:
+        fail(f"pbxproj 缺少 Runner native target：{IOS_RUNNER_TARGET_ID}")
+    end = text.find("\n\t\t};", start)
+    if end < 0:
+        fail("Runner native target 块未正确结束")
+    block = text[start:end]
+    updated = _remove_line_containing(block, IOS_WIDGET_DEPENDENCY_ID)
+    updated = _remove_line_containing(updated, IOS_EMBED_EXTENSIONS_PHASE_ID)
+    text = text[:start] + updated + text[end:]
+
+    ios_dir = project.parent.parent
+    source = ios_dir / "Runner/Runner.entitlements"
+    destination = ios_dir / IOS_WIDGET_DISABLED_ENTITLEMENTS
+    entitlements = load_plist(source)
+    entitlements.pop(APP_GROUP_KEY, None)
+    entitlements.pop(KEYCHAIN_GROUP_KEY, None)
+    destination.write_bytes(plistlib.dumps(entitlements, fmt=plistlib.FMT_XML))
+    return text
+
+
 def configure_ios_project(args: argparse.Namespace) -> None:
     path = pathlib.Path(args.project)
     text = path.read_text(encoding="utf-8")
@@ -266,18 +321,28 @@ def configure_ios_project(args: argparse.Namespace) -> None:
     if not identity:
         fail("缺少 codesign identity（--identity 或 SIGNING_IDENTITY）")
 
+    widget_enabled = ios_widget_enabled()
+    main_entitlements = (
+        "Runner/Runner.entitlements"
+        if widget_enabled
+        else IOS_WIDGET_DISABLED_ENTITLEMENTS
+    )
+    if not widget_enabled:
+        text = _disable_ios_widget_target(text, path)
+
     targets = {
         args.main_bundle_id: {
             "profile": args.main_profile,
-            "entitlements": "Runner/Runner.entitlements",
-            "found": 0,
-        },
-        args.widget_bundle_id: {
-            "profile": args.widget_profile,
-            "entitlements": "WidgetExtension/WidgetExtension.entitlements",
+            "entitlements": main_entitlements,
             "found": 0,
         },
     }
+    if widget_enabled:
+        targets[args.widget_bundle_id] = {
+            "profile": args.widget_profile,
+            "entitlements": "WidgetExtension/WidgetExtension.entitlements",
+            "found": 0,
+        }
 
     config_pattern = re.compile(
         r"(\t\t[A-Fa-f0-9]+ /\* Release \*/ = \{\n)(.*?)(\n\t\t\};)",
@@ -293,15 +358,23 @@ def configure_ios_project(args: argparse.Namespace) -> None:
         target["found"] += 1
 
         actual_entitlements = _existing_setting(block, "CODE_SIGN_ENTITLEMENTS")
-        if actual_entitlements != target["entitlements"]:
+        allowed_entitlements = {target["entitlements"]}
+        if bundle_id == args.main_bundle_id and not widget_enabled:
+            # 首次从仓库正式 entitlements 迁移到 CI 去共享组副本；
+            # 第二次（OTA）已是目标值，不接受其他未知文件。
+            allowed_entitlements.add("Runner/Runner.entitlements")
+        if actual_entitlements not in allowed_entitlements:
             fail(
                 f"{bundle_id} 的 CODE_SIGN_ENTITLEMENTS 为 "
                 f"{actual_entitlements!r}，拒绝用空文件或未知文件覆盖；"
-                f"预期 {target['entitlements']!r}"
+                f"预期 {sorted(allowed_entitlements)}"
             )
 
         block = _set_scalar_setting(block, "CODE_SIGN_STYLE", "Manual")
         block = _set_scalar_setting(block, "CODE_SIGN_IDENTITY", identity)
+        block = _set_scalar_setting(
+            block, "CODE_SIGN_ENTITLEMENTS", target["entitlements"]
+        )
         block = _set_scalar_setting(block, "DEVELOPMENT_TEAM", args.team_id)
         block = _set_scalar_setting(
             block, "PROVISIONING_PROFILE_SPECIFIER", target["profile"]
@@ -321,28 +394,30 @@ def configure_ios_project(args: argparse.Namespace) -> None:
     path.write_text(updated, encoding="utf-8")
     print(
         "✅ 已按 target 配置 iOS Release 手动签名："
-        f"main={args.main_profile}, widget={args.widget_profile}；"
-        "保留各自 CODE_SIGN_ENTITLEMENTS"
+        f"main={args.main_profile}, widget={args.widget_profile if widget_enabled else 'disabled'}；"
+        f"主 App entitlements={main_entitlements}"
     )
 
 
 def write_export_options(args: argparse.Namespace) -> None:
     output = pathlib.Path(args.output)
+    widget_enabled = ios_widget_enabled()
+    profiles = {args.main_bundle_id: args.main_profile}
+    if widget_enabled:
+        profiles[args.widget_bundle_id] = args.widget_profile
     options = {
         "method": args.method,
         "teamID": args.team_id,
         "signingStyle": "manual",
-        "provisioningProfiles": {
-            args.main_bundle_id: args.main_profile,
-            args.widget_bundle_id: args.widget_profile,
-        },
+        "provisioningProfiles": profiles,
         "stripSwiftSymbols": True,
         "uploadSymbols": True,
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("wb") as handle:
         plistlib.dump(options, handle, fmt=plistlib.FMT_XML, sort_keys=False)
-    print(f"✅ ExportOptions 已写入 {output}，包含主 App 与 Widget 两个 Bundle ID")
+    scope = "主 App 与 Widget" if widget_enabled else "仅主 App（Widget 已关闭）"
+    print(f"✅ ExportOptions 已写入 {output}，包含{scope}")
 
 
 OTA_EXPORT_OLD = """      if (request.exportMethod != null) ...[
@@ -374,11 +449,15 @@ def patch_ota_exporter(args: argparse.Namespace) -> None:
 
 
 def check_source(args: argparse.Namespace) -> None:
+    widget_enabled = args.platform != "ios" or ios_widget_enabled()
     if args.platform == "ios":
         files = {
             "main": ROOT / "ios/Runner/Runner.entitlements",
-            "widget": ROOT / "ios/WidgetExtension/WidgetExtension.entitlements",
         }
+        if widget_enabled:
+            files["widget"] = ROOT / "ios/WidgetExtension/WidgetExtension.entitlements"
+        else:
+            print("ℹ️ IOS_WIDGET_ENABLED=false：跳过共享 App Group/Keychain 源校验")
     else:
         files = {
             "main": ROOT / "macos/Runner/Release.entitlements",
@@ -387,6 +466,9 @@ def check_source(args: argparse.Namespace) -> None:
     expected_group = EXPECTED_GROUPS[args.platform]
     for role, path in files.items():
         entitlements = load_plist(path)
+        if not widget_enabled:
+            print(f"ℹ️ 无 Widget 模式不要求共享组：{role} {path.relative_to(ROOT)}")
+            continue
         groups = entitlements.get(APP_GROUP_KEY) or []
         if expected_group not in groups:
             fail(f"{path} 缺少 App Group {expected_group}: {groups}")
@@ -460,61 +542,77 @@ def _find_widget(main_app: Bundle, platform: str) -> Bundle:
     return widget
 
 
-def _check_info(main: Bundle, widget: Bundle, platform: str, require_arm64: bool) -> None:
+def _check_info(
+    main: Bundle,
+    widget: Bundle | None,
+    platform: str,
+    require_arm64: bool,
+    *,
+    widget_enabled: bool = True,
+) -> None:
     if main.bundle_id != MAIN_BUNDLE_ID:
         fail(f"主 App Bundle ID 错误：{main.bundle_id!r} != {MAIN_BUNDLE_ID!r}")
-    if widget.bundle_id != WIDGET_BUNDLE_ID:
+    if widget is None:
+        if widget_enabled:
+            fail("Widget 校验启用时缺少 appex")
+    elif widget.bundle_id != WIDGET_BUNDLE_ID:
         fail(f"Widget Bundle ID 错误：{widget.bundle_id!r}")
 
-    extension = widget.info.get("NSExtension")
-    if not isinstance(extension, dict):
-        fail("Widget Info.plist 缺少 NSExtension")
-    if extension.get("NSExtensionPointIdentifier") != WIDGET_POINT_ID:
-        fail(
-            "Widget NSExtensionPointIdentifier 错误："
-            f"{extension.get('NSExtensionPointIdentifier')!r}"
-        )
-
-    expected_group = EXPECTED_GROUPS[platform]
-    for bundle in (main, widget):
+    expected_group = EXPECTED_GROUPS[platform] if widget is not None else None
+    bundles = (main, widget) if widget is not None else (main,)
+    for bundle in bundles:
         if not bundle.info.get("CFBundleShortVersionString"):
             fail(f"{bundle.role} 缺少 CFBundleShortVersionString")
         if not bundle.info.get("CFBundleVersion"):
             fail(f"{bundle.role} 缺少 CFBundleVersion")
-        if bundle.info.get("WidgetAppGroup") != expected_group:
-            fail(
-                f"{bundle.role} Info.plist 的 WidgetAppGroup 不是 {expected_group}: "
-                f"{bundle.info.get('WidgetAppGroup')!r}"
-            )
-        if bundle.info.get("WidgetKeychainAccessGroup") != EXPECTED_KEYCHAIN_GROUP:
-            fail(
-                f"{bundle.role} Info.plist 的 WidgetKeychainAccessGroup 不是 "
-                f"{EXPECTED_KEYCHAIN_GROUP}"
-            )
+        if widget is not None:
+            if bundle.info.get("WidgetAppGroup") != expected_group:
+                fail(
+                    f"{bundle.role} Info.plist 的 WidgetAppGroup 不是 {expected_group}: "
+                    f"{bundle.info.get('WidgetAppGroup')!r}"
+                )
+            if bundle.info.get("WidgetKeychainAccessGroup") != EXPECTED_KEYCHAIN_GROUP:
+                fail(
+                    f"{bundle.role} Info.plist 的 WidgetKeychainAccessGroup 不是 "
+                    f"{EXPECTED_KEYCHAIN_GROUP}"
+                )
         print(
             f"✅ Info：{bundle.role}={bundle.bundle_id}, "
             f"version={bundle.info.get('CFBundleShortVersionString')} "
             f"({bundle.info.get('CFBundleVersion')})"
         )
 
-    if main.info["CFBundleVersion"] != widget.info["CFBundleVersion"]:
-        fail("主 App 与 Widget 的 CFBundleVersion 不一致")
-    if main.info["CFBundleShortVersionString"] != widget.info["CFBundleShortVersionString"]:
-        fail("主 App 与 Widget 的 CFBundleShortVersionString 不一致")
-
     main_arches = main.architectures()
-    widget_arches = widget.architectures()
-    if not main_arches or not widget_arches:
-        fail("无法读取主 App/Widget 架构")
-    if platform == "macos":
-        missing = main_arches - widget_arches
-        if missing:
-            fail(f"Widget 缺少主 App 的架构切片：{sorted(missing)}")
-    if require_arm64:
-        for role, arches in (("main", main_arches), ("widget", widget_arches)):
-            if "arm64" not in arches:
-                fail(f"正式 iOS 设备包的 {role} 缺少 arm64：{sorted(arches)}")
-    print(f"✅ 架构：main={sorted(main_arches)}, widget={sorted(widget_arches)}")
+    if not main_arches:
+        fail("无法读取主 App 架构")
+    if widget is not None:
+        extension = widget.info.get("NSExtension")
+        if not isinstance(extension, dict):
+            fail("Widget Info.plist 缺少 NSExtension")
+        if extension.get("NSExtensionPointIdentifier") != WIDGET_POINT_ID:
+            fail(
+                "Widget NSExtensionPointIdentifier 错误："
+                f"{extension.get('NSExtensionPointIdentifier')!r}"
+            )
+        if main.info["CFBundleVersion"] != widget.info["CFBundleVersion"]:
+            fail("主 App 与 Widget 的 CFBundleVersion 不一致")
+        if main.info["CFBundleShortVersionString"] != widget.info["CFBundleShortVersionString"]:
+            fail("主 App 与 Widget 的 CFBundleShortVersionString 不一致")
+
+        widget_arches = widget.architectures()
+        if not widget_arches:
+            fail("无法读取 Widget 架构")
+        if platform == "macos":
+            missing = main_arches - widget_arches
+            if missing:
+                fail(f"Widget 缺少主 App 的架构切片：{sorted(missing)}")
+        if require_arm64 and "arm64" not in widget_arches:
+            fail(f"正式 iOS 设备包的 widget 缺少 arm64：{sorted(widget_arches)}")
+
+    if require_arm64 and "arm64" not in main_arches:
+        fail(f"正式 iOS 设备包的 main 缺少 arm64：{sorted(main_arches)}")
+    suffix = f", widget={sorted(widget_arches)}" if widget is not None else ""
+    print(f"✅ 架构：main={sorted(main_arches)}{suffix}")
 
 
 def _codesign_entitlements(bundle: Bundle) -> dict:
@@ -538,9 +636,21 @@ def _codesign_entitlements(bundle: Bundle) -> dict:
 
 
 def _check_signed_entitlements(
-    main: Bundle, widget: Bundle, expected_group: str
+    main: Bundle, widget: Bundle | None, expected_group: str
 ) -> None:
     main_entitlements = _codesign_entitlements(main)
+    if widget is None:
+        groups = set(main_entitlements.get(APP_GROUP_KEY) or [])
+        keychain_groups = set(main_entitlements.get(KEYCHAIN_GROUP_KEY) or [])
+        unexpected = groups & set(EXPECTED_GROUPS.values())
+        if unexpected or EXPECTED_KEYCHAIN_GROUP in keychain_groups:
+            fail(
+                "无 Widget 包的主 App 仍含共享组 entitlement："
+                f"groups={sorted(groups)}, keychain={sorted(keychain_groups)}"
+            )
+        print("✅ 已签名 entitlement：无 Widget 共享组")
+        return
+
     widget_entitlements = _codesign_entitlements(widget)
     for bundle, entitlements in (
         (main, main_entitlements),
@@ -588,8 +698,20 @@ def _verify_embedded_ios_profile(bundle: Bundle, expected_group: str) -> None:
 
 
 def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
-    widget = _find_widget(main_app, args.platform)
-    _check_info(main_app, widget, args.platform, args.require_arm64)
+    widget_enabled = args.platform != "ios" or ios_widget_enabled()
+    widget = _find_widget(main_app, args.platform) if widget_enabled else None
+    if widget is None and not widget_enabled:
+        plugins = main_app.path / "PlugIns"
+        unexpected = list(plugins.glob("*.appex")) if plugins.is_dir() else []
+        if unexpected:
+            fail(f"IOS_WIDGET_ENABLED=false，但包内仍有 appex：{unexpected}")
+    _check_info(
+        main_app,
+        widget,
+        args.platform,
+        args.require_arm64,
+        widget_enabled=widget_enabled,
+    )
 
     if args.mode == "static":
         print(
@@ -598,14 +720,18 @@ def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
         )
         return
 
-    _verify_codesign(widget, deep=False)
+    if widget is not None:
+        _verify_codesign(widget, deep=False)
     _verify_codesign(main_app, deep=True)
     expected_group = EXPECTED_GROUPS[args.platform]
     _check_signed_entitlements(main_app, widget, expected_group)
 
     if args.platform == "ios":
-        for bundle in (main_app, widget):
-            _verify_embedded_ios_profile(bundle, expected_group)
+        bundles = (main_app, widget) if widget is not None else (main_app,)
+        for bundle in bundles:
+            _verify_embedded_ios_profile(
+                bundle, expected_group if widget is not None else ""
+            )
     print("SIGNED PASS：签名、实际 entitlement、App Group/Keychain 均通过。")
 
 

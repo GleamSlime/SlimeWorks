@@ -862,11 +862,10 @@ jobs:
 
   # ===== build-ios：iOS 打包（Ad Hoc 签名，产物交 publish-pgyer 统一发布） =====
   # 依赖 secrets：IOS_CERTIFICATE_P12 / IOS_CERTIFICATE_PASSWORD / IOS_KEYCHAIN_PASSWORD /
-  #              IOS_PROVISIONING_PROFILE（含 App Groups 的主 App）/
-  #              IOS_WIDGET_PROVISIONING_PROFILE（com.gleamslime.works.widgets）/
-  #              IOS_TEAM_ID / IOS_BUNDLE_ID
-  # 注意：CI 在检出副本中按 Runner / SlimeWidgets 两个 target 写 Manual 签名，
-  #       不能只在 xcodebuild 命令行给所有 target 传同一个 profile。
+  #              IOS_PROVISIONING_PROFILE / IOS_TEAM_ID / IOS_BUNDLE_ID。
+  # IOS_WIDGET_ENABLED=true 时还需要含 App Groups 的主 profile，以及
+  # IOS_WIDGET_PROVISIONING_PROFILE（com.gleamslime.works.widgets）。
+  # 当前为 false：CI 只给主 App 签名，不构建/嵌入/校验 iOS appex。
   # release 不依赖本 job，iOS 失败不会阻塞桌面端 GitHub Release；
   # 常规 IPA 在 OTA 步骤前上传；publish-pgyer 等待该产物，不等待 OTA 完成。
 
@@ -886,6 +885,11 @@ jobs:
       # 常规 Release 的 run_number 同时作为 iOS CFBundleVersion 与 OTA 宿主
       # versionCode；CiBuildInfo.buildNumber 仍保留日期.commit 展示格式。
       OTA_VERSION_CODE: ${{ github.run_number }}
+      # 暂时关闭 iOS Widget 发布：现有主 profile 未授权 App Group，且缺少
+      # IOS_WIDGET_PROVISIONING_PROFILE。关闭后仅在 CI 副本解除 appex 依赖并
+      # 使用不含共享组的主 App entitlements；补齐双 profile 后改为 true 即恢复。
+      # 源码和 macOS Widget 不受此开关影响。
+      IOS_WIDGET_ENABLED: "false"
     outputs:
       # 标记本次新宿主/baseline 是否完整归档，供通知说明；旧宿主补丁计划
       # 不读取此输出，避免 build-ios 排队或失败阻塞既有宿主的热修复。
@@ -1121,7 +1125,7 @@ jobs:
           echo "✅ 使用的签名身份: $SIGNING_IDENTITY"
           echo "SIGNING_IDENTITY=$SIGNING_IDENTITY" >> $GITHUB_ENV
 
-      - name: 导入并校验主 App / Widget Provisioning Profile
+      - name: 导入并校验 iOS Provisioning Profile
         env:
           IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
           IOS_WIDGET_PROVISIONING_PROFILE: ${{ secrets.IOS_WIDGET_PROVISIONING_PROFILE }}
@@ -1356,9 +1360,9 @@ jobs:
             done
             wait $CS_PID || cat /tmp/regular-sigcheck.log
           fi
-          # 只改本次 CI checkout 的 Release target：主 App 与 SlimeWidgets
-          # 分别使用各自 profile 名称，并保留正式 entitlements。禁止再用空
-          # CIAdHoc.entitlements 覆盖主 App，否则 App Group/Keychain 会丢失。
+          # 只改本次 CI checkout 的 Release target：开启 Widget 时主 App 与
+          # SlimeWidgets 分别使用各自 profile；关闭时解除 appex 依赖并使用
+          # CIWithoutWidget.entitlements，不允许用空文件覆盖正式 entitlements。
           python3 ../scripts/ci/widget_release.py check-source --platform ios
           python3 ../scripts/ci/widget_release.py configure-ios-project \
             --project Runner.xcodeproj/project.pbxproj \
@@ -1471,9 +1475,8 @@ jobs:
         run: |
           set -euo pipefail
           # 常规 archive 已把本次 CI checkout 的 Release 改为 Manual；这里幂等
-          # 校验并补齐两个 target。flutter_patcher 随后会复制整个仓库到隔离
-          # 工程，因此正式 entitlements、Widget 源码与双 Bundle ID 导出选项都会
-          # 一并复制；不能再写空 CIAdHoc.entitlements。
+          # 重放当前 Widget 开关。flutter_patcher 随后复制整个仓库到隔离工程，
+          # 因此 CI entitlements、工程改动与 ExportOptions 会一并复制。
           python3 scripts/ci/widget_release.py configure-ios-project \
             --project ios/Runner.xcodeproj/project.pbxproj \
             --main-profile "$IOS_MAIN_PROFILE_NAME" \
