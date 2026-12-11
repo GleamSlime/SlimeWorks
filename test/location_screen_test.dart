@@ -5,6 +5,8 @@ import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:slime_works/core/services/location/location_map_view.dart';
 import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -30,6 +32,7 @@ void main() {
 
   tearDown(() async {
     LocationService.debugServiceFactory = null;
+    LocationMapView.debugBuilder = null;
     if (GetIt.instance.isRegistered<NodeSettingsService>()) {
       await GetIt.instance.unregister<NodeSettingsService>();
     }
@@ -118,6 +121,56 @@ void main() {
       expect(find.text('iPhone node-b'), findsOneWidget);
     },
   );
+
+  testWidgets('map tap keeps WGS84 draft and updates coordinate inputs', (
+    tester,
+  ) async {
+    LocationService.debugServiceFactory = (_) =>
+        LocationService(transport: _FakeTransport(), nodeId: 'remote-1');
+    LocationMapView.debugBuilder = (context, point, onTap, retry) {
+      return ColoredBox(
+        color: const Color(0xFFEEEEEE),
+        child: Center(
+          child: TextButton(
+            onPressed: () => onTap(const LatLng(30.21434834, 120.21842471)),
+            child: const Text('simulate-map-tap'),
+          ),
+        ),
+      );
+    };
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Material(child: LocationScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('simulate-map-tap'));
+    await tester.pump();
+
+    final longitude = tester.widget<EditableText>(
+      find.descendant(
+        of: find.widgetWithText(AppTextField, '经度'),
+        matching: find.byType(EditableText),
+      ),
+    );
+    final latitude = tester.widget<EditableText>(
+      find.descendant(
+        of: find.widgetWithText(AppTextField, '纬度'),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(longitude.controller.text, '120.21842471');
+    expect(latitude.controller.text, '30.21434834');
+  });
 
   testWidgets('manual coordinate favorite dialog saves name and WGS84 point', (
     tester,

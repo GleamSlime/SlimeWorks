@@ -3,7 +3,10 @@ use crate::bridge::{
 };
 use crate::device::{device_alias, parse_device_list, public_device, ConnectedDevice};
 use crate::history::{HistoryStore, SavePlaceInput};
-use crate::map_search::{parse_nominatim_results, parse_reverse_geocode};
+use crate::map_search::{
+    missing_amap_key_message, normalize_amap_key, parse_amap_pois, parse_amap_reverse,
+    wgs84_to_gcj02,
+};
 use crate::protocol::{coordinate_from_params, optional_string_param, string_param};
 use crate::session::{SessionPhase, SessionSnapshot};
 use anyhow::{anyhow, Context, Result};
@@ -16,7 +19,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const NOMINATIM_ROOT: &str = "https://nominatim.openstreetmap.org";
+const AMAP_WEB_ROOT: &str = "https://restapi.amap.com";
+const AMAP_WEB_KEY_COMPILE_TIME: Option<&str> = option_env!("AMAP_WEB_KEY");
 
 struct ChildSession {
     snapshot: SessionSnapshot,
@@ -31,7 +35,6 @@ struct Inner {
     sessions: HashMap<String, ChildSession>,
     tunnel_agent: Option<Child>,
     tunnel_agent_udid: Option<String>,
-    http: reqwest::blocking::Client,
 }
 
 #[derive(Clone)]
@@ -48,10 +51,6 @@ impl LocationRuntime {
         let location_dir = data_dir.join("location");
         std::fs::create_dir_all(&location_dir)?;
         let history = HistoryStore::open(location_dir.join("location.db"))?;
-        let http = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .user_agent("SlimeWorks-Location/1.0")
-            .build()?;
         Ok(Self {
             inner: Arc::new(Mutex::new(Inner {
                 data_dir,
@@ -61,7 +60,6 @@ impl LocationRuntime {
                 sessions: HashMap::new(),
                 tunnel_agent: None,
                 tunnel_agent_udid: None,
-                http,
             })),
             operation_lock: Arc::new(Mutex::new(())),
         })
@@ -135,6 +133,12 @@ impl LocationRuntime {
         }
     }
 
+    fn amap_web_key(&self) -> Result<String, String> {
+        normalize_amap_key(std::env::var("AMAP_WEB_KEY").ok().as_deref())
+            .or_else(|| normalize_amap_key(AMAP_WEB_KEY_COMPILE_TIME))
+            .ok_or_else(|| missing_amap_key_message().to_string())
+    }
+
     fn capabilities(&self) -> Result<Value, String> {
         let inner = self.lock()?;
         #[cfg(target_os = "macos")]
@@ -149,11 +153,14 @@ impl LocationRuntime {
             "tool_version": GO_IOS_VERSION,
             "tool_installed": installed,
             "map": {
-                "tile_url": "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
-                "attribution": "© OpenStreetMap contributors",
+                "provider": "amap",
+                "tile_url": "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+                "subdomains": ["1", "2", "3", "4"],
+                "attribution": "© 高德地图",
                 "coordinate_system": "WGS84",
-                "search_available": true,
-                "tianditu_configured": std::env::var("TIANDITU_MAP_KEY").is_ok(),
+                "display_coordinate_system": "GCJ02",
+                "search_provider": "amap_web_service",
+                "search_configured": self.amap_web_key().is_ok(),
             },
             "supported_target": "iPhone14,3 / iOS 27.2.1（其它机型与版本需真机验证）",
             "notes": [
@@ -552,49 +559,60 @@ impl LocationRuntime {
             return Err("搜索词过长".to_string());
         }
         let limit = params["limit"].as_u64().unwrap_or(8).clamp(1, 10) as usize;
-        let url = format!("{NOMINATIM_ROOT}/search");
-        let inner = self.lock()?;
-        let response = inner
-            .http
-            .get(url)
+        let key = self.amap_web_key()?;
+        // 不在持有 inner 锁时等待网络；HTTP client 自身可并发复用。
+        let client = self.http_request(Duration::from_secs(12));
+        let response = client
+            .get(format!("{AMAP_WEB_ROOT}/v3/place/text"))
             .query(&[
-                ("q", query.as_str()),
-                ("format", "jsonv2"),
-                ("limit", &limit.to_string()),
-                ("accept-language", "zh-CN"),
+                ("key", key.as_str()),
+                ("keywords", query.as_str()),
+                ("offset", &limit.to_string()),
+                ("page", "1"),
+                ("extensions", "base"),
+                ("output", "JSON"),
             ])
             .send()
-            .map_err(|e| format!("地点搜索请求失败: {e}"))?;
+            .map_err(|_| "高德地点搜索请求失败，请检查节点网络".to_string())?;
         if !response.status().is_success() {
-            return Err(format!("地点搜索服务返回 HTTP {}", response.status()));
+            return Err(format!(
+                "高德地点搜索服务返回 HTTP {}",
+                response.status().as_u16()
+            ));
         }
         let value: Value = response
             .json()
-            .map_err(|e| format!("解析地点搜索响应失败: {e}"))?;
-        let places = parse_nominatim_results(&value, limit)?;
+            .map_err(|_| "解析高德地点搜索响应失败".to_string())?;
+        let places = parse_amap_pois(&value, limit)?;
         Ok(json!({"places": places, "coordinate_system": "WGS84"}))
     }
 
     fn reverse_geocode(&self, params: &Value) -> Result<Value, String> {
         let coordinate = coordinate_from_params(params)?;
-        let url = format!("{NOMINATIM_ROOT}/reverse");
-        let inner = self.lock()?;
-        let response = inner
-            .http
-            .get(url)
+        let key = self.amap_web_key()?;
+        let (gcj_lat, gcj_lon) = wgs84_to_gcj02(coordinate.latitude, coordinate.longitude);
+        let location = format!("{gcj_lon:.8},{gcj_lat:.8}");
+        let client = self.http_request(Duration::from_secs(12));
+        let response = client
+            .get(format!("{AMAP_WEB_ROOT}/v3/geocode/regeo"))
             .query(&[
-                ("lat", coordinate.latitude.to_string()),
-                ("lon", coordinate.longitude.to_string()),
-                ("format", "jsonv2".to_string()),
-                ("accept-language", "zh-CN".to_string()),
+                ("key", key.as_str()),
+                ("location", location.as_str()),
+                ("extensions", "base"),
+                ("output", "JSON"),
             ])
             .send()
-            .map_err(|e| format!("逆地理编码请求失败: {e}"))?;
+            .map_err(|_| "高德逆地理编码请求失败，请检查节点网络".to_string())?;
         if !response.status().is_success() {
-            return Err(format!("地址服务返回 HTTP {}", response.status()));
+            return Err(format!(
+                "高德地址服务返回 HTTP {}",
+                response.status().as_u16()
+            ));
         }
-        let value: Value = response.json().map_err(|e| format!("解析地址失败: {e}"))?;
-        let place = parse_reverse_geocode(&value, coordinate.latitude, coordinate.longitude);
+        let value: Value = response
+            .json()
+            .map_err(|_| "解析高德逆地理编码响应失败".to_string())?;
+        let place = parse_amap_reverse(&value, coordinate.latitude, coordinate.longitude)?;
         Ok(json!({"place": place}))
     }
 

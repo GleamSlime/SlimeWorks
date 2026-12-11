@@ -34,16 +34,34 @@ void main() {
     expect(unwrapNodeLocationData({'success': true}), isEmpty);
   });
 
-  test('empty tile url falls back to default OSM mirror', () {
-    final empty = LocationCapabilities.fromJson({
-      'map': {'tile_url': '   '},
-    });
-    expect(empty.tileUrl, LocationCapabilities.defaultTileUrl);
-    final custom = LocationCapabilities.fromJson({
-      'map': {'tile_url': 'https://example.com/{z}/{x}/{y}.png'},
-    });
-    expect(custom.tileUrl, 'https://example.com/{z}/{x}/{y}.png');
-  });
+  test(
+    'non-AMap or empty tile urls fall back to shared AMap raster source',
+    () {
+      for (final tileUrl in [
+        null,
+        '   ',
+        'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+        'http://webrd01.is.autonavi.com/{z}/{x}/{y}.png',
+        'https://example.com/{z}/{x}/{y}.png',
+      ]) {
+        final capabilities = LocationCapabilities.fromJson({
+          'map': {'tile_url': tileUrl, 'attribution': '© OSM'},
+        });
+        expect(capabilities.tileUrl, LocationCapabilities.defaultTileUrl);
+        expect(capabilities.attribution, '© 高德地图');
+      }
+
+      final amap = LocationCapabilities.fromJson({
+        'map': {
+          'tile_url':
+              'https://webrd0{s}.is.autonavi.com/appmaptile?x={x}&y={y}&z={z}',
+          'attribution': '© 高德地图',
+        },
+      });
+      expect(amap.tileUrl, contains('autonavi.com'));
+      expect(amap.attribution, '© 高德地图');
+    },
+  );
 
   test('parses devices and keeps unsupported preparation state explicit', () {
     final devices = LocationDevice.listFromJson({
