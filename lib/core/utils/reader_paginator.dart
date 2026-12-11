@@ -689,11 +689,16 @@ class _HtmlPaginationJob {
       'p',
     };
     if (!containers.contains(element.localName)) return false;
-    // 含图片、Ruby、链接等结构的段落不按子元素拆散，避免破坏注音、
-    // 交互和图文相对位置；纯文本 span/em/strong 等包装可以继续展开。
-    if (element.localName == 'p' &&
-        element.children.any((child) => !_isTransparentInline(child))) {
-      return false;
+    // 含图片、Ruby、链接或混合文本的段落不按子节点拆散：词间空格在独立
+    // 分页中可能被块边界折叠，拼回校验失败会让整章退回一页。只有整段都
+    // 由同一个纯文本行内包装承载时，才继续展开以支持超长 span 分行。
+    if (element.localName == 'p') {
+      final children = element.children;
+      return children.length == 1 &&
+          _isTransparentInline(children.single) &&
+          element.nodes.whereType<dom.Text>().every(
+            (text) => text.data.trim().isEmpty,
+          );
     }
     // 表格、列表等有特殊布局，不能拆成失去语义的独立片段。
     return element.nodes.any((child) => child is dom.Element);

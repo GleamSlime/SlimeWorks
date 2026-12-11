@@ -157,6 +157,27 @@ void main() {
     }
   });
 
+  test('混合行内样式的段落不会因词间空格丢失而导致整章回退', () {
+    final paragraphs = List.generate(
+      40,
+      (i) =>
+          '<p>第$i段 Hello <b>world</b> and <em>friends</em>。'
+          '这是一段足够长的正文，用于验证多个混合行内样式段落仍能正常分页。</p>',
+    ).join();
+    final html = '<div class="chapter">$paragraphs</div>';
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: pageSize,
+      style: style,
+    );
+
+    expect(pages.length, greaterThan(1), reason: '不能因拼回文本不一致回退成整章一页');
+    final actual = pages
+        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
+        .join();
+    expect(actual, ReaderHtmlTextMap.fromHtml(html).text);
+  });
+
   test('超长 span 段落仍应继续拆分且不丢文字', () {
     final text = List.generate(40, (i) => '这是第$i句超长段落正文。').join();
     final html = '<div><p><span class="c">$text</span></p></div>';
