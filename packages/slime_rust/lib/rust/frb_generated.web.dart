@@ -32,6 +32,7 @@ import 'api/simple.dart';
 import 'api/system_metrics.dart';
 import 'api/websocket.dart';
 import 'api/whisper.dart';
+import 'api/widget.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';

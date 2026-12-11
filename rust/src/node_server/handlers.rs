@@ -2155,6 +2155,22 @@ pub async fn dispatch_action(
             Ok(json!({"result": result}))
         }
 
+        // ── 系统小组件统一只读快照 ───────────────────────────────────────────
+        // 与现有查询 action 一样允许从节点持久化配置恢复模块；初始化只恢复
+        // 既有配置，不主动抓取或启动轮询。其它真实错误仍保持 Err。
+        "widget_get_snapshot" => {
+            let kind = s_field(&params, "kind");
+            let did = s_field(&params, "did");
+            match kind.as_str() {
+                "power" => ensure_power_stats_ready()?,
+                "mijia" => ensure_mijia_ready()?,
+                _ => {}
+            }
+            let snapshot = crate::api::widget::widget_get_snapshot(kind, did)?;
+            serde_json::from_str(&snapshot)
+                .map_err(|error| format!("解析 Widget 快照失败: {error}"))
+        }
+
         // ── 电力定时统计操作 ───────────────────────────────────────────────────
         "power_stats_get_config" => {
             ensure_power_stats_ready()?;

@@ -3,7 +3,8 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use chrono::{Datelike, Local, TimeZone};
-use serde_json::json;
+use flutter_rust_bridge::frb;
+use serde_json::{json, Value};
 use slime_logger::{sw_info, sw_warn};
 use tokio::sync::Mutex as TokioMutex;
 use tokio::task::JoinHandle;
@@ -669,6 +670,248 @@ pub fn mijia_get_status() -> Result<String, String> {
     serde_json::to_string(&status).map_err(|e| format!("序列化状态失败: {}", e))
 }
 
+/// Widget 只读快照的数据部分。设备目录保留云端顺序；Top 图只取今日电量为正的前 5 台。
+/// 返回值第一项是顶层 state，第二项是 data。
+#[doc(hidden)]
+#[frb(ignore)]
+pub fn build_mijia_widget_data(
+    devices: &[MijiaDevice],
+    logged_in: bool,
+    did: &str,
+    samples_by_did: &HashMap<String, Vec<MijiaSample>>,
+    trend: Value,
+) -> (&'static str, Value) {
+    let selected_index = if did.is_empty() {
+        None
+    } else {
+        match devices.iter().position(|d| d.did == did && d.supported) {
+            Some(index) => Some(index),
+            None => {
+                return (
+                    "device_unavailable",
+                    json!({
+                        "scope": "device",
+                        "logged_in": logged_in,
+                        "supported_device_count": 0,
+                        "sampled_device_count": 0,
+                        "no_data_device_count": 0,
+                        "current_power_w": Value::Null,
+                        "today_kwh": Value::Null,
+                        "today_on_seconds": Value::Null,
+                        "last_sample_at": Value::Null,
+                        "devices": [],
+                        "top_devices": [],
+                        "trend": [],
+                        "selected_device": Value::Null,
+                    }),
+                );
+            }
+        }
+    };
+
+    struct Row {
+        did: String,
+        today_kwh: f64,
+        today_on_seconds: i64,
+        current_power_w: Option<f64>,
+        last_sample_at: Option<i64>,
+        has_sample: bool,
+        value: Value,
+    }
+
+    let supported: Vec<&MijiaDevice> = devices.iter().filter(|d| d.supported).collect();
+    let mut rows = Vec::with_capacity(supported.len());
+    for device in supported {
+        let samples = samples_by_did
+            .get(&device.did)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let latest = samples.last();
+        let current_power_w = latest
+            .map(|sample| sample.power_w)
+            .filter(|power| *power >= 0.0);
+        let last_sample_at = latest.map(|sample| sample.timestamp);
+        let stats = aggregator::energy_stats(samples, "day", None);
+        let value = json!({
+            "did": device.did,
+            "name": device.name,
+            "model": device.model,
+            "current_power_w": current_power_w,
+            "today_kwh": stats.total_kwh,
+            "today_on_seconds": stats.on_seconds,
+            "has_sample": latest.is_some(),
+            "last_sample_at": last_sample_at,
+        });
+        rows.push(Row {
+            did: device.did.clone(),
+            today_kwh: stats.total_kwh,
+            today_on_seconds: stats.on_seconds,
+            current_power_w,
+            last_sample_at,
+            has_sample: latest.is_some(),
+            value,
+        });
+    }
+
+    // 顶层指标在单设备范围只汇总所选设备；目录计数始终对应完整 supported 目录。
+    let aggregate_rows: Vec<&Row> = match selected_index {
+        Some(index) => rows
+            .iter()
+            .filter(|row| row.did == devices[index].did)
+            .collect(),
+        None => rows.iter().collect(),
+    };
+    // 范围完全没有样本时返回 null，而不是把“未知”显示成 0。
+    // 只要有任一样本，设备缺失的今日统计仍按既有 energy_stats 口径为 0。
+    let scope_has_energy_sample = aggregate_rows.iter().any(|row| row.has_sample);
+    let current_power_w = if scope_has_energy_sample {
+        Some(
+            aggregate_rows
+                .iter()
+                .filter_map(|row| row.current_power_w)
+                .sum::<f64>(),
+        )
+    } else {
+        None
+    };
+    let today_kwh = if scope_has_energy_sample {
+        Some(aggregate_rows.iter().map(|row| row.today_kwh).sum::<f64>())
+    } else {
+        None
+    };
+    let today_on_seconds = if scope_has_energy_sample {
+        Some(
+            aggregate_rows
+                .iter()
+                .map(|row| row.today_on_seconds)
+                .sum::<i64>(),
+        )
+    } else {
+        None
+    };
+    let last_sample_at = aggregate_rows
+        .iter()
+        .filter_map(|row| row.last_sample_at)
+        .max();
+    let scope_has_sample = aggregate_rows.iter().any(|row| row.has_sample);
+    let sampled_device_count = rows.iter().filter(|row| row.has_sample).count();
+
+    let mut top_rows: Vec<&Row> = rows.iter().filter(|row| row.today_kwh > 0.0).collect();
+    top_rows.sort_by(|a, b| {
+        b.today_kwh
+            .partial_cmp(&a.today_kwh)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let top_devices: Vec<Value> = if selected_index.is_none() {
+        top_rows
+            .into_iter()
+            .take(5)
+            .map(|row| row.value.clone())
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let selected_device = selected_index.map(|index| {
+        let device = &devices[index];
+        json!({
+            "did": device.did,
+            "name": device.name,
+            "model": device.model,
+        })
+    });
+    let state = if rows.is_empty() {
+        if logged_in {
+            "no_devices"
+        } else {
+            "logged_out"
+        }
+    } else if !scope_has_sample {
+        "no_data"
+    } else {
+        "ok"
+    };
+    let data = json!({
+        "scope": if selected_index.is_some() { "device" } else { "overview" },
+        "logged_in": logged_in,
+        "supported_device_count": rows.len(),
+        "sampled_device_count": sampled_device_count,
+        "no_data_device_count": rows.len().saturating_sub(sampled_device_count),
+        "current_power_w": current_power_w,
+        "today_kwh": today_kwh,
+        "today_on_seconds": today_on_seconds,
+        "last_sample_at": last_sample_at,
+        "devices": rows.iter().map(|row| row.value.clone()).collect::<Vec<_>>(),
+        "top_devices": top_devices,
+        "trend": if selected_index.is_some() { trend } else { json!([]) },
+        "selected_device": selected_device,
+    });
+    (state, data)
+}
+
+/// 读取 Widget 所需的全部米家数据；不登录云端、不抓取、不写采样或配置。
+#[frb(ignore)]
+pub fn mijia_get_widget_data(did: &str) -> Result<(&'static str, Value), String> {
+    let manager = get_manager()?;
+    let devices = manager
+        .devices
+        .read()
+        .map_err(|e| format!("{}", e))?
+        .clone();
+    let logged_in = MijiaManager::session_valid(
+        &manager
+            .session
+            .read()
+            .map(|session| session.clone())
+            .ok()
+            .flatten(),
+    );
+    let valid_selection = did.is_empty()
+        || devices
+            .iter()
+            .any(|device| device.did == did && device.supported);
+    if !valid_selection {
+        return Ok(build_mijia_widget_data(
+            &devices,
+            logged_in,
+            did,
+            &HashMap::new(),
+            json!([]),
+        ));
+    }
+
+    let persist = manager
+        .config
+        .read()
+        .map(|config| config.persist)
+        .unwrap_or(false);
+    let mut samples_by_did = HashMap::new();
+    for device in devices.iter().filter(|device| device.supported) {
+        // 窗口以该设备最新采样为锚点，既保留最新值，也覆盖今日自然日及首个差值基准。
+        let samples = if persist && storage::is_ready() {
+            storage::get_samples_window(&device.did, 3 * 86_400)
+                .map_err(|e| format!("读取设备 {} 采样失败: {}", device.did, e))?
+        } else {
+            fallback_latest(&manager, &device.did)
+        };
+        samples_by_did.insert(device.did.clone(), samples);
+    }
+
+    let trend = if did.is_empty() {
+        json!([])
+    } else {
+        let text = mijia_get_trend(did.to_string(), "1day".to_string())?;
+        serde_json::from_str(&text).map_err(|e| format!("解析设备趋势失败: {}", e))?
+    };
+    Ok(build_mijia_widget_data(
+        &devices,
+        logged_in,
+        did,
+        &samples_by_did,
+        trend,
+    ))
+}
+
 pub fn mijia_get_logs() -> Result<String, String> {
     let manager = get_manager()?;
     let logs = manager.logs.read().map_err(|e| format!("{}", e))?.clone();
@@ -859,6 +1102,161 @@ mod tests {
     fn preset_bounds_year() {
         let (from, to) = preset_bounds("year", "2026").unwrap();
         assert!(to - from == 365 * 86_400 || to - from == 366 * 86_400);
+    }
+
+    fn widget_device(did: &str, name: &str, supported: bool) -> MijiaDevice {
+        MijiaDevice {
+            did: did.to_string(),
+            name: name.to_string(),
+            model: "test-model".to_string(),
+            localip: String::new(),
+            home_id: String::new(),
+            position: 0,
+            supported,
+        }
+    }
+
+    fn widget_sample(ts: i64, power_w: f64, cumulative_kwh: f64, switch_on: bool) -> MijiaSample {
+        MijiaSample {
+            timestamp: ts,
+            power_w,
+            cumulative_kwh,
+            today_kwh: -1.0,
+            voltage: 220.0,
+            current_a: -1.0,
+            temperature: -1.0,
+            switch_on,
+        }
+    }
+
+    #[test]
+    fn widget_overview_sums_devices_and_sorts_positive_today_energy() {
+        let (day_start, _) = preset_bounds("day", "").unwrap();
+        let devices = vec![
+            widget_device("a", "A", true),
+            widget_device("b", "B", true),
+            widget_device("empty", "Empty", true),
+            widget_device("unsupported", "Hidden", false),
+        ];
+        let mut samples = HashMap::new();
+        samples.insert(
+            "a".to_string(),
+            vec![
+                widget_sample(day_start + 3_600, 100.0, 10.0, true),
+                widget_sample(day_start + 7_200, 200.0, 11.0, true),
+            ],
+        );
+        samples.insert(
+            "b".to_string(),
+            vec![
+                widget_sample(day_start + 3_600, 300.0, 20.0, true),
+                widget_sample(day_start + 5_400, 300.0, 23.0, true),
+            ],
+        );
+
+        let (state, data) = build_mijia_widget_data(&devices, true, "", &samples, json!([]));
+
+        assert_eq!(state, "ok");
+        assert_eq!(data["scope"], "overview");
+        assert_eq!(data["supported_device_count"], 3);
+        assert_eq!(data["sampled_device_count"], 2);
+        assert_eq!(data["no_data_device_count"], 1);
+        assert_eq!(data["current_power_w"], 500.0);
+        assert_eq!(data["today_kwh"], 4.0);
+        assert_eq!(data["today_on_seconds"], 5_400);
+        assert_eq!(data["last_sample_at"], day_start + 7_200);
+        assert_eq!(data["devices"].as_array().unwrap().len(), 3);
+        assert!(data["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["did"] != "unsupported"));
+        let empty = data["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["did"] == "empty")
+            .unwrap();
+        assert_eq!(empty["current_power_w"], Value::Null);
+        assert_eq!(empty["has_sample"], false);
+        let top = data["top_devices"].as_array().unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0]["did"], "b");
+        assert_eq!(top[0]["today_kwh"], 3.0);
+        assert_eq!(top[1]["did"], "a");
+        assert_eq!(top[1]["today_kwh"], 1.0);
+    }
+
+    #[test]
+    fn widget_empty_states_distinguish_no_devices_logged_out_and_no_samples() {
+        let (state, logged_out) =
+            build_mijia_widget_data(&[], false, "", &HashMap::new(), json!([]));
+        assert_eq!(state, "logged_out");
+        assert_eq!(logged_out["devices"], json!([]));
+
+        let (state, _logged_in_empty) =
+            build_mijia_widget_data(&[], true, "", &HashMap::new(), json!([]));
+        assert_eq!(state, "no_devices");
+
+        let devices = vec![widget_device("a", "A", true)];
+        let (state, no_samples) =
+            build_mijia_widget_data(&devices, true, "", &HashMap::new(), json!([]));
+        assert_eq!(state, "no_data");
+        assert_eq!(no_samples["current_power_w"], Value::Null);
+        assert_eq!(no_samples["today_kwh"], Value::Null);
+        assert_eq!(no_samples["last_sample_at"], Value::Null);
+        assert_eq!(no_samples["no_data_device_count"], 1);
+    }
+
+    #[test]
+    fn widget_invalid_or_unsupported_did_never_falls_back_to_first_device() {
+        let devices = vec![
+            widget_device("a", "A", true),
+            widget_device("old", "Old", false),
+        ];
+        let mut samples = HashMap::new();
+        samples.insert("a".to_string(), vec![widget_sample(1_000, 88.0, 1.0, true)]);
+
+        for did in ["missing", "old"] {
+            let (state, data) =
+                build_mijia_widget_data(&devices, true, did, &samples, json!([{"timestamp": 1}]));
+            assert_eq!(state, "device_unavailable");
+            assert_eq!(data["scope"], "device");
+            assert_eq!(data["selected_device"], Value::Null);
+            assert_eq!(data["devices"], json!([]));
+            assert_eq!(data["trend"], json!([]));
+            assert_eq!(data["current_power_w"], Value::Null);
+            assert_eq!(data["today_kwh"], Value::Null);
+            assert_eq!(data["today_on_seconds"], Value::Null);
+        }
+    }
+
+    #[test]
+    fn widget_single_device_keeps_selection_and_existing_trend() {
+        let devices = vec![widget_device("a", "A", true), widget_device("b", "B", true)];
+        let trend = json!([{"timestamp": 123, "avg_power": 12.0}]);
+        let (state, data) =
+            build_mijia_widget_data(&devices, true, "b", &HashMap::new(), trend.clone());
+        assert_eq!(state, "no_data");
+        assert_eq!(data["scope"], "device");
+        assert_eq!(data["selected_device"]["did"], "b");
+        assert_eq!(data["selected_device"]["name"], "B");
+        assert_eq!(data["devices"].as_array().unwrap().len(), 2);
+        assert_eq!(data["sampled_device_count"], 0);
+        assert_eq!(data["trend"], trend);
+    }
+
+    #[test]
+    fn widget_single_device_without_samples_is_no_data_even_if_other_device_has_samples() {
+        let devices = vec![widget_device("a", "A", true), widget_device("b", "B", true)];
+        let mut samples = HashMap::new();
+        samples.insert("a".to_string(), vec![widget_sample(1_000, 88.0, 1.0, true)]);
+
+        let (state, data) = build_mijia_widget_data(&devices, true, "b", &samples, json!([]));
+        assert_eq!(state, "no_data");
+        assert_eq!(data["current_power_w"], Value::Null);
+        assert_eq!(data["last_sample_at"], Value::Null);
+        assert_eq!(data["selected_device"]["did"], "b");
     }
 
     #[test]

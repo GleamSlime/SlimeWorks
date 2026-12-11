@@ -7,7 +7,10 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/services/widget/widget_bridge.dart';
+import 'package:slime_works/core/services/widget/widget_snapshot_coordinator.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -165,8 +168,26 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     _loading.value = true;
     try {
       await Future.wait([_loadSummary(), _loadEnergy(), _loadTrend(), _loadCompare()]);
+      await _publishCurrentDeviceWidget();
     } finally {
       _loading.value = false;
+    }
+  }
+
+  Future<void> _publishCurrentDeviceWidget() async {
+    if (_selectedDid.isEmpty || !getIt.isRegistered<WidgetSnapshotCoordinator>()) return;
+    try {
+      final snapshot = await getIt<WidgetSnapshotCoordinator>().fetchDeviceSnapshot(
+        _selectedDid,
+      );
+      if (snapshot == null || !mounted || _selectedDid != snapshot.$1) return;
+      await getIt<WidgetBridge>().updateDeviceSnapshot(
+        did: snapshot.$1,
+        nodeId: snapshot.$2,
+        snapshot: snapshot.$3,
+      );
+    } catch (_) {
+      // Widget 是旁路能力，统计页本身的错误提示不受影响。
     }
   }
 

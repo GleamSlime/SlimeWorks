@@ -17,6 +17,9 @@ import better_player_ios
     if let shortcut = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem {
       QuickActionsBridge.shared.remember(shortcut)
     }
+    if let url = launchOptions?[.url] as? URL {
+      _ = WidgetHostBridge.shared.remember(url: url)
+    }
 
     // 预配置音频会话类别以支持后台播放；不主动 setActive，
     // 避免启动时抢占打断正在播放的其他 App 音乐，实际播放时由播放器自行激活。
@@ -34,7 +37,9 @@ import better_player_ios
       forPlugin: "SlimeWorksQuickActions"
     ) {
       quickActionsRegistrar.addSceneDelegate(QuickActionsSceneDelegate.shared)
+      quickActionsRegistrar.addSceneDelegate(WidgetLinksSceneDelegate.shared)
       QuickActionsBridge.shared.attach(messenger: quickActionsRegistrar.messenger())
+      WidgetHostBridge.shared.attach(messenger: quickActionsRegistrar.messenger())
     }
 
     // ── 媒体会话 MethodChannel ────────────────────────────────────────────────
@@ -787,6 +792,27 @@ final class QuickActionsBridge {
       type = .compose
     }
     return UIApplicationShortcutIcon(type: type)
+  }
+}
+
+/// Widget 自定义 URL 的场景回调；非 widget 链接返回 false，交给其他插件。
+final class WidgetLinksSceneDelegate: NSObject, FlutterSceneLifeCycleDelegate {
+  static let shared = WidgetLinksSceneDelegate()
+
+  private override init() {}
+
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    guard let url = connectionOptions?.URLContexts.first?.url else { return false }
+    return WidgetHostBridge.shared.remember(url: url)
+  }
+
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+    guard let url = URLContexts.first?.url else { return false }
+    return WidgetHostBridge.shared.remember(url: url)
   }
 }
 

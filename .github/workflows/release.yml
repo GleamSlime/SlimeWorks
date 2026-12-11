@@ -330,6 +330,11 @@ jobs:
       - name: 确认 Xcode 版本
         run: xcodebuild -version
 
+      - name: WidgetCore SwiftPM 测试
+        # 放在重型 Flutter/Rust 构建前：DTO、隐私、Deep Link、节点请求等
+        # 纯 Swift 契约失败时尽快停止；macOS Security/CryptoKit 可直接运行。
+        run: swift test --package-path widgets/WidgetCore
+
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -546,8 +551,17 @@ jobs:
           # 内嵌 Rust 节点与 FFI 定位模块使用编译期高德 Web Key。
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: |
+          set -euo pipefail
+          python3 scripts/ci/widget_release.py check-source --platform macos
           export PATH="$PATH:$HOME/.pub-cache/bin"
           fastforge package --platform macos --target dmg --skip-clean
+          APP_PATH=$(find build/macos/Build/Products/Release \
+            -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP_PATH"
+          # 此时尚未进行 CI 固定身份重签：只验证嵌入、Bundle ID、Info.plist、
+          # 版本和架构，不把它误报成 codesign/entitlement 签名验收。
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform macos --mode static --app "$APP_PATH"
 
       - name: 稳定身份代码签名（保住系统权限授权）
         env:
@@ -555,6 +569,7 @@ jobs:
           MAC_SIGN_IDENTITY_PASSWORD: ${{ secrets.MAC_SIGN_IDENTITY_PASSWORD }}
           MAC_SIGN_IDENTITY_NAME: ${{ secrets.MAC_SIGN_IDENTITY_NAME }}
         run: |
+          set -euo pipefail
           # TCC 授权（完全磁盘访问/外置卷）按签名身份记录：ad-hoc 每次构建 CDHash 都变，
           # 用户每次更新后都要重授权限。改用 CI 固定的自签证书（scripts/make_mac_signing_cert.sh
           # 一次性生成，填 MAC_SIGN_IDENTITY_* secrets），身份跨版本不变，授权得以保留。
@@ -564,16 +579,13 @@ jobs:
             exit 1
           fi
           if [ -z "$MAC_SIGN_IDENTITY_P12" ] || [ -z "$MAC_SIGN_IDENTITY_NAME" ]; then
-            # 用 error 而不是 warning：ad-hoc 签名会让用户每次更新后被 macOS
-            # 重新索要「完全磁盘访问」等 TCC 权限（授权按签名身份记录，ad-hoc
-            # 每次构建 CDHash 都变 = 每次都被当成另一个 App）。
-            # 这是一条会长期困扰用户的真实缺陷，不该淹没在 warning 里。
-            echo "::error::未配置 MAC_SIGN_IDENTITY_* secrets —— 产物将是 ad-hoc 签名，"
-            echo "::error::用户每次自动更新后都要重新授予磁盘权限。"
+            # 不再悄悄发布 ad-hoc 包：TCC 身份会漂移，且 Widget 的 App Group /
+            # entitlement 无法按正式签名验收。保留明确错误，要求补齐 secrets。
+            echo "::error::未配置 MAC_SIGN_IDENTITY_P12 / MAC_SIGN_IDENTITY_NAME，"
+            echo "::error::无法完成 macOS Widget 与主 App 的固定身份重签和验签。"
             echo "::error::先跑 scripts/make_mac_signing_cert.sh 生成自签证书，把"
             echo "::error::P12/PASSWORD/NAME 三项填进仓库 Secrets，再重跑本 job。"
-            codesign --force --deep --sign - "$DMG_PATH"
-            exit 0
+            exit 1
           fi
           # 临时钥匙串：分区列表必须带 codesign:，否则 codesign 弹授权框 CI 挂死（同 iOS job 教训）
           KC="$RUNNER_TEMP/sign.keychain-db"
@@ -639,16 +651,40 @@ jobs:
             ls -la "$STAGE" || true
             exit 1
           fi
-          codesign --force --deep --sign "$MAC_SIGN_IDENTITY_NAME" \
+          # 先逐个重签 Frameworks / helper，再签 appex，最后签主 App。
+          # 不要对主 App 使用 --deep：它会递归重签扩展且不携带其独立
+          # entitlement，可能覆盖 App Group / Keychain / sandbox 权限。
+          FRAMEWORKS_DIR="$STAGE/$APP_NAME/Contents/Frameworks"
+          if [ -d "$FRAMEWORKS_DIR" ]; then
+            find "$FRAMEWORKS_DIR" -mindepth 1 -maxdepth 1 \
+              \( -name '*.framework' -o -name '*.dylib' -o -name '*.app' -o -name '*.xpc' \) \
+              -print0 | while IFS= read -r -d '' nested; do
+                codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
+                  --timestamp=none "$nested"
+              done
+          fi
+          WIDGET_APPEX="$STAGE/$APP_NAME/Contents/PlugIns/SlimeWidgets.appex"
+          test -d "$WIDGET_APPEX"
+          codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
+            --entitlements macos/WidgetExtension/WidgetExtension.entitlements \
+            --timestamp=none "$WIDGET_APPEX"
+          codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
             --entitlements macos/Runner/Release.entitlements \
             --timestamp=none "$STAGE/$APP_NAME"
-          echo "重签结果："
+          echo "主 App 重签结果："
           codesign -dv "$STAGE/$APP_NAME" 2>&1 | head -6
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform macos --mode signed --app "$STAGE/$APP_NAME"
           ln -s /Applications "$STAGE/Applications"
           rm -f "$DMG_PATH"
           hdiutil create -srcfolder "$STAGE" -volname "史莱姆工坊" -format UDZO "$DMG_PATH" >/dev/null
-          # DMG 容器本身 ad-hoc 签一层即可（Sparkle EdDSA 步骤随后会覆盖字节级校验）
-          codesign --force --deep --sign - "$DMG_PATH"
+          # DMG 容器本身 ad-hoc 签一层即可；不要 --deep 触碰 App 内扩展。
+          # Sparkle EdDSA 步骤随后会覆盖字节级校验。
+          codesign --force --sign - "$DMG_PATH"
+          # 挂载最终 DMG 重新校验，确认分发容器里的 appex 与签名没有在
+          # ditto/hdiutil 过程中丢失。
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform macos --mode signed --dmg "$DMG_PATH"
 
       - name: Sparkle EdDSA 签名
         env:
@@ -835,8 +871,11 @@ jobs:
 
   # ===== build-ios：iOS 打包（Ad Hoc 签名，产物交 publish-pgyer 统一发布） =====
   # 依赖 secrets：IOS_CERTIFICATE_P12 / IOS_CERTIFICATE_PASSWORD / IOS_KEYCHAIN_PASSWORD /
-  #              IOS_PROVISIONING_PROFILE / IOS_TEAM_ID / IOS_BUNDLE_ID
-  # 注意：签名参数必须用 xcodebuild 命令行覆盖传入，不能只靠 -xcconfig（target 级设置优先级更高）
+  #              IOS_PROVISIONING_PROFILE（含 App Groups 的主 App）/
+  #              IOS_WIDGET_PROVISIONING_PROFILE（com.gleamslime.works.widgets）/
+  #              IOS_TEAM_ID / IOS_BUNDLE_ID
+  # 注意：CI 在检出副本中按 Runner / SlimeWidgets 两个 target 写 Manual 签名，
+  #       不能只在 xcodebuild 命令行给所有 target 传同一个 profile。
   # release 不依赖本 job，iOS 失败不会阻塞桌面端 GitHub Release；
   # 常规 IPA 在 OTA 步骤前上传；publish-pgyer 等待该产物，不等待 OTA 完成。
 
@@ -1091,45 +1130,20 @@ jobs:
           echo "✅ 使用的签名身份: $SIGNING_IDENTITY"
           echo "SIGNING_IDENTITY=$SIGNING_IDENTITY" >> $GITHUB_ENV
 
-      - name: 导入 Provisioning Profile
+      - name: 导入并校验主 App / Widget Provisioning Profile
         env:
           IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          IOS_WIDGET_PROVISIONING_PROFILE: ${{ secrets.IOS_WIDGET_PROVISIONING_PROFILE }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: |
-          if [ -z "$IOS_PROVISIONING_PROFILE" ]; then
-            echo "❌ 未配置 IOS_PROVISIONING_PROFILE secret"
-            exit 1
-          fi
-          PP_DIR=~/Library/MobileDevice/Provisioning\ Profiles
-          mkdir -p "$PP_DIR"
-          echo "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$PP_DIR/profile.mobileprovision"
-          # 解码 mobileprovision（PKCS#7 签名格式）为 plist 临时文件
-          security cms -D -i "$PP_DIR/profile.mobileprovision" > /tmp/profile.plist
-          # 提取 UUID 和 Name（codesign 通过 UUID 文件名查找 profile）
-          PP_UUID=$(plutil -extract UUID raw -o - /tmp/profile.plist)
-          PP_NAME=$(plutil -extract Name raw -o - /tmp/profile.plist)
-          # 打印过期时间：profile 过期是 CI 上最常见的静默签名失败原因之一
-          PP_EXPIRY=$(plutil -extract ExpirationDate raw -o - /tmp/profile.plist 2>/dev/null || echo "(该 profile 无 ExpirationDate)")
-          # 打印 profile 授权的能力清单：app 的 entitlements 必须是它的子集，
-          # 缺哪个键 archive 就会报 "X capabilities are present in the app's entitlements, but not in the profile"
-          echo "=== Profile 授权的 Entitlements keys ==="
-          plutil -extract Entitlements xml1 -o - /tmp/profile.plist | grep -E "<key>" || echo "(无 Entitlements)"
-          rm -f /tmp/profile.plist
-          if [ -z "$PP_UUID" ]; then
-            echo "❌ 未能从 profile 中提取 UUID，请检查 IOS_PROVISIONING_PROFILE 是否为单行连续 base64、且是 .mobileprovision 文件"
-            exit 1
-          fi
-          # 用 UUID 重命名（codesign 按文件名匹配）
-          mv "$PP_DIR/profile.mobileprovision" "$PP_DIR/${PP_UUID}.mobileprovision"
-          # Flutter 3.50 生成手动签名 ExportOptions 时读取 Xcode UserData；
-          # 只放 MobileDevice 会 archive 成功但 exportArchive 找不到 profile。
-          XCODE_PP_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
-          mkdir -p "$XCODE_PP_DIR"
-          cp "$PP_DIR/${PP_UUID}.mobileprovision" "$XCODE_PP_DIR/${PP_UUID}.mobileprovision"
-          echo "PP_UUID=$PP_UUID" >> $GITHUB_ENV
-          echo "PP_NAME=$PP_NAME" >> $GITHUB_ENV
-          echo "Profile UUID: $PP_UUID"
-          echo "Profile Name: $PP_NAME"
-          echo "Profile 过期时间: $PP_EXPIRY"
+          # 不输出 profile 正文或 Entitlements 全量 XML：脚本只打印名称、UUID、
+          # 过期时间、App ID 与所需 group。主 App secret 必须已加入 App Groups /
+          # Keychain Sharing；Widget secret 对应 com.gleamslime.works.widgets。
+          python3 scripts/ci/widget_release.py install-profiles \
+            --main-env IOS_PROVISIONING_PROFILE \
+            --widget-env IOS_WIDGET_PROVISIONING_PROFILE \
+            --team-id "${IOS_TEAM_ID:-768STVFH48}" \
+            --github-env "$GITHUB_ENV"
 
       # Xcode 版本由上面的 setup-xcode(latest-stable) 决定，当前解析到 26.3（SDK iphoneos26.2）。
       # 不要再手动 xcode-select 覆盖：runner 上 /Applications/Xcode.app 实为 16.4，
@@ -1313,8 +1327,10 @@ jobs:
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
-          PP_UUID: ${{ env.PP_UUID }}
+          IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
+          IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
         run: |
+          set -euo pipefail
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings build.keychain
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
@@ -1337,57 +1353,57 @@ jobs:
             done
             wait $CS_PID || cat /tmp/regular-sigcheck.log
           fi
-          cat > Runner/CIAdHoc.entitlements <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict/></plist>
-          EOF
+          # 只改本次 CI checkout 的 Release target：主 App 与 SlimeWidgets
+          # 分别使用各自 profile 名称，并保留正式 entitlements。禁止再用空
+          # CIAdHoc.entitlements 覆盖主 App，否则 App Group/Keychain 会丢失。
+          python3 ../scripts/ci/widget_release.py check-source --platform ios
+          python3 ../scripts/ci/widget_release.py configure-ios-project \
+            --project Runner.xcodeproj/project.pbxproj \
+            --main-profile "$IOS_MAIN_PROFILE_NAME" \
+            --widget-profile "$IOS_WIDGET_PROFILE_NAME" \
+            --identity "$SIGNING_IDENTITY" \
+            --team-id "${IOS_TEAM_ID:-768STVFH48}" \
+            --disable-explicit-modules
           xcodebuild archive \
             -workspace Runner.xcworkspace \
             -scheme Runner \
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath build/Runner.xcarchive \
-            "CODE_SIGN_STYLE=Manual" \
-            "CODE_SIGN_IDENTITY=${SIGNING_IDENTITY}" \
-            "DEVELOPMENT_TEAM=${IOS_TEAM_ID}" \
-            "PROVISIONING_PROFILE_SPECIFIER=${PP_UUID}" \
             "CURRENT_PROJECT_VERSION=${OTA_VERSION_CODE}" \
-            "FLUTTER_BUILD_NUMBER=${OTA_VERSION_CODE}" \
-            "CODE_SIGN_ENTITLEMENTS=Runner/CIAdHoc.entitlements" \
-            "CLANG_ENABLE_EXPLICIT_MODULES=NO" \
-            "SWIFT_ENABLE_EXPLICIT_MODULES=NO"
+            "FLUTTER_BUILD_NUMBER=${OTA_VERSION_CODE}"
 
-      - name: 生成 ExportOptions.plist
+      - name: 校验常规 iOS archive 的 Widget 与签名
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find ios/build/Runner.xcarchive/Products/Applications \
+            -maxdepth 1 -name '*.app' -type d | head -1)
+          test -n "$APP_PATH"
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform ios --mode signed --app "$APP_PATH" --require-arm64
+
+      - name: 生成双 Bundle ID ExportOptions.plist
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
-          IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
-          PP_UUID: ${{ env.PP_UUID }}
+          IOS_MAIN_PROFILE_UUID: ${{ env.IOS_MAIN_PROFILE_UUID }}
+          IOS_WIDGET_PROFILE_UUID: ${{ env.IOS_WIDGET_PROFILE_UUID }}
         run: |
-          BUNDLE_ID="${IOS_BUNDLE_ID:-com.gleamslime.works}"
-          cat > ios/ExportOptions.plist <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>method</key>
-              <string>release-testing</string>
-              <key>teamID</key>
-              <string>${IOS_TEAM_ID}</string>
-              <key>signingStyle</key>
-              <string>manual</string>
-              <key>provisioningProfiles</key>
-              <dict>
-                  <key>${BUNDLE_ID}</key>
-                  <string>${PP_UUID}</string>
-              </dict>
-              <key>stripSwiftSymbols</key>
-              <true/>
-              <key>uploadSymbols</key>
-              <true/>
-          </dict>
-          </plist>
-          EOF
+          # ExportOptions 的 profile 名/UUID 均可；UUID 与已安装文件名一致，
+          # 可避免两个同名或更新后的描述文件产生歧义。
+          python3 scripts/ci/widget_release.py write-export-options \
+            --output ios/ExportOptions.plist \
+            --main-profile "$IOS_MAIN_PROFILE_UUID" \
+            --widget-profile "$IOS_WIDGET_PROFILE_UUID" \
+            --team-id "${IOS_TEAM_ID:-768STVFH48}" \
+            --method release-testing
+          # OTA 命令原来显式使用 --export-method ad-hoc；自定义 plist 不会
+          # 自动继承常规包的 release-testing，因此单独保留 ad-hoc 方式。
+          python3 scripts/ci/widget_release.py write-export-options \
+            --output ios/ExportOptions-OTA.plist \
+            --main-profile "$IOS_MAIN_PROFILE_UUID" \
+            --widget-profile "$IOS_WIDGET_PROFILE_UUID" \
+            --team-id "${IOS_TEAM_ID:-768STVFH48}" \
+            --method ad-hoc
 
       - name: Xcode exportArchive（生成常规 IPA）
         env:
@@ -1428,6 +1444,11 @@ jobs:
           assert info['CFBundleIdentifier'] == bundle_id, (info['CFBundleIdentifier'], bundle_id)
           print(f'✅ 常规 IPA CFBundleVersion={expected}, bundle={bundle_id}')
           PY
+          # 导出后的 IPA 是实际分发物：再次验证 appex、两个 embedded profile、
+          # 实际签名 entitlement，防止 archive 正确但 export 重签丢失能力。
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform ios --mode signed \
+            --ipa "build/ios/ipa/$IPA_NAME" --require-arm64
 
       - name: 提前上传常规 IPA（供蒲公英发布，不等待 OTA）
         uses: actions/upload-artifact@v4
@@ -1442,50 +1463,21 @@ jobs:
         continue-on-error: true
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
-          PP_UUID: ${{ env.PP_UUID }}
+          IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
+          IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
         run: |
-          # flutter_patcher 内部执行 flutter build ipa，不能接收原来裸
-          # xcodebuild archive 的签名参数。只修改本次 CI checkout 的 Release
-          # target，不把签名配置提交回仓库。
-          python3 - <<'PY'
-          import os, pathlib
-          path = pathlib.Path('ios/Runner.xcodeproj/project.pbxproj')
-          text = path.read_text()
-          marker = '97C147071CF9000F007C117D /* Release */ = {'
-          start = text.index(marker)
-          end = text.index('\n\t\t};', start)
-          block = text[start:end]
-          identity = os.environ['SIGNING_IDENTITY']
-          team = os.environ['IOS_TEAM_ID']
-          profile = os.environ['PP_UUID']
-          replacements = {
-              'CODE_SIGN_IDENTITY = "Apple Development";':
-                  f'CODE_SIGN_IDENTITY = "{identity}";',
-              'CODE_SIGN_STYLE = Automatic;': 'CODE_SIGN_STYLE = Manual;',
-              'DEVELOPMENT_TEAM = 768STVFH48;': f'DEVELOPMENT_TEAM = {team};',
-              'PROVISIONING_PROFILE_SPECIFIER = "";':
-                  f'PROVISIONING_PROFILE_SPECIFIER = "{profile}";',
-          }
-          for old, new in replacements.items():
-              if old not in block:
-                  raise SystemExit(f'Release 签名配置缺少预期项: {old}')
-              block = block.replace(old, new)
-          anchor = 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;'
-          additions = (
-              '\n\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/CIAdHoc.entitlements;'
-              '\n\t\t\t\tCLANG_ENABLE_EXPLICIT_MODULES = NO;'
-              '\n\t\t\t\tSWIFT_ENABLE_EXPLICIT_MODULES = NO;'
-          )
-          if 'CODE_SIGN_ENTITLEMENTS' not in block:
-              block = block.replace(anchor, anchor + additions, 1)
-          text = text[:start] + block + text[end:]
-          path.write_text(text)
-          PY
-          cat > ios/Runner/CIAdHoc.entitlements <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict/></plist>
-          EOF
+          set -euo pipefail
+          # 常规 archive 已把本次 CI checkout 的 Release 改为 Manual；这里幂等
+          # 校验并补齐两个 target。flutter_patcher 随后会复制整个仓库到隔离
+          # 工程，因此正式 entitlements、Widget 源码与双 Bundle ID 导出选项都会
+          # 一并复制；不能再写空 CIAdHoc.entitlements。
+          python3 scripts/ci/widget_release.py configure-ios-project \
+            --project ios/Runner.xcodeproj/project.pbxproj \
+            --main-profile "$IOS_MAIN_PROFILE_NAME" \
+            --widget-profile "$IOS_WIDGET_PROFILE_NAME" \
+            --identity "$SIGNING_IDENTITY" \
+            --team-id "${IOS_TEAM_ID:-768STVFH48}" \
+            --disable-explicit-modules
           # 与独立 ota-host 相同：放宽插件 baseline manifest 的 64 MiB 限制，
           # 并补齐 Cargokit 对 rust/ 的相对路径。只修改 runner pub cache。
           PATCHER_ROOT=$(find "${PUB_CACHE:-$HOME/.pub-cache}" -type d -path '*/flutter_patcher-1.1.3' | head -1)
@@ -1493,6 +1485,12 @@ jobs:
           python3 scripts/ota/patch_patcher.py \
             "$PATCHER_ROOT/lib/src/cli/baseline/manifest.dart" \
             "$PATCHER_ROOT/lib/src/cli/build/workspace.dart"
+          # Flutter 自动生成的 ExportOptions 只包含主 App（其源码明确有
+          # multi-target TODO）。让 patcher 把 --export-method 换成已生成的
+          # 双 Bundle ID plist，避免 OTA 导出阶段找不到 Widget profile。
+          python3 scripts/ci/widget_release.py patch-ota-exporter \
+            --patcher-ios-dart "$PATCHER_ROOT/lib/src/cli/build/ios.dart" \
+            --export-options ios/ExportOptions-OTA.plist
           mkdir -p "$RUNNER_TEMP/ota-host"
           cp lib/core/build_info.dart "$RUNNER_TEMP/ota-host/host-build-info.dart"
 
@@ -1506,7 +1504,6 @@ jobs:
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
-          PP_UUID: ${{ env.PP_UUID }}
           FLUTTER_PATCHER_KEYS: ""
         run: |
           # 解锁 keychain 确保私钥可访问
@@ -1547,8 +1544,8 @@ jobs:
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
             -s -k "$IOS_KEYCHAIN_PASSWORD" build.keychain
-          # 空 entitlements 已在上一步写入。工程没有 APNs/推送代码，避免
-          # Xcode 自行合成 profile 不包含的 aps-environment。
+          # 主 App / Widget 均使用仓库正式 entitlements；两个 target 的
+          # profile 映射与双 Bundle ID ExportOptions 已在上一步完成。
           # 后台 CPU 监控：每 60 秒打印一次占用最高的进程，
           # 用于判断卡住时是真在编译（clang/swift 高 CPU）还是死锁（全员 0%）
           # 附带磁盘余量检查：macOS runner 磁盘打满会让链接阶段假死
@@ -1631,6 +1628,11 @@ jobs:
           assert info['CFBundleIdentifier'] == bundle_id, (info['CFBundleIdentifier'], bundle_id)
           print(f'✅ IPA CFBundleVersion={expected}, bundle={bundle_id}')
           PY
+          # OTA 新宿主也是完整原生包：Dart 补丁本身不能新增/修改 Widget，
+          # 但新宿主 baseline 必须包含并正确签名扩展。
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform ios --mode signed \
+            --ipa "$IPA_SRC" --require-arm64
           cp ota-build-context.json dist-ota-context/build-context.json
           cp lib/core/build_info.dart dist-ota-context/host-build_info.dart
           python3 scripts/ota/baseline_store.py verify-draft --repo "$GITHUB_REPOSITORY"

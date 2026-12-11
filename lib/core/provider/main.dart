@@ -24,6 +24,10 @@ import 'package:slime_works/core/services/weather_service.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
+import 'package:slime_works/core/services/widget/widget_bridge.dart';
+import 'package:slime_works/core/services/widget/widget_snapshot_coordinator.dart';
+import 'package:slime_works/core/services/widget/node_widget_snapshot_fetcher.dart';
+import 'package:slime_works/core/services/widget/widget_state_adapters.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
@@ -142,6 +146,44 @@ void getItInit() {
 
   // 米家智能插座采集服务（本机 FFI 直连小米云，或切到远程节点）
   getIt.registerLazySingleton<MijiaService>(() => MijiaService());
+
+  // 系统 Widget 快照：平台桥缺失时全部 no-op，不影响其他平台启动。
+  getIt.registerLazySingleton<WidgetBridge>(() => MethodChannelWidgetBridge());
+  getIt.registerLazySingleton<WidgetSnapshotFetcher>(
+    () => NodeWidgetSnapshotFetcher(
+      nodes: getIt<NodeSettingsService>(),
+      prepareLocal: (kind) async {
+        // 与页面共用初始化锁；这里只加载配置，不启动采集。
+        if (kind == 'power') {
+          await getIt<PowerStatsService>().ensureInitialized();
+        } else if (kind == 'mijia') {
+          await getIt<MijiaService>().ensureInitialized();
+        }
+      },
+    ),
+  );
+  getIt.registerLazySingleton<WidgetSnapshotCoordinator>(
+    () => WidgetSnapshotCoordinator(
+      nodes: GetxWidgetNodeState(getIt<NodeSettingsService>()),
+      power: RxWidgetSelection(getIt<PowerStatsService>().selectedNodeId),
+      mijia: RxWidgetSelection(getIt<MijiaService>().selectedNodeId),
+      prefs: RxWidgetPrivacy(getIt<MediaPrefsService>().privacyMode),
+      bridge: getIt<WidgetBridge>(),
+      fetcher: getIt<WidgetSnapshotFetcher>(),
+    ),
+  );
+  getIt.registerLazySingleton<WidgetStateSubscriptions>(
+    () => WidgetStateSubscriptions(
+      nodes: getIt<NodeSettingsService>(),
+      power: getIt<PowerStatsService>().selectedNodeId,
+      mijia: getIt<MijiaService>().selectedNodeId,
+      powerSummary: getIt<PowerStatsService>().summary,
+      powerAggregated: getIt<PowerStatsService>().aggregated,
+      mijiaOverviews: getIt<MijiaService>().overviews,
+      privacy: getIt<MediaPrefsService>().privacyMode,
+      coordinator: getIt<WidgetSnapshotCoordinator>(),
+    ),
+  );
 
   // 流水账服务（手工记账 + 邮件账单自动入账）
   getIt.registerLazySingleton<LedgerService>(() => LedgerService());

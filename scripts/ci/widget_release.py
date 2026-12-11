@@ -1,0 +1,745 @@
+#!/usr/bin/env python3
+"""Widget 发布签名配置与构建后校验。
+
+子命令：
+  install-profiles        安装并校验主 App / Widget 两个 iOS profile。
+  configure-ios-project   在 CI 检出副本中按 target 写 Manual 签名设置。
+  write-export-options    生成包含主 App 与 Widget 的 ExportOptions.plist。
+  check-source            校验仓库中的正式 entitlement（不是签名结果）。
+  verify-app              校验 .app / .ipa / .dmg。
+
+verify-app 的 static 模式只检查嵌入位置、Bundle ID、Info.plist、版本与架构，
+明确不验证 codesign、实际 entitlement 或 provisioning profile；signed 模式
+才检查这些发布门禁。脚本不打印 profile 正文、证书或私钥。
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import datetime as dt
+import os
+import pathlib
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from typing import Iterable
+
+MAIN_BUNDLE_ID = "com.gleamslime.works"
+WIDGET_BUNDLE_ID = "com.gleamslime.works.widgets"
+DEFAULT_TEAM_ID = "768STVFH48"
+APP_GROUP_KEY = "com.apple.security.application-groups"
+KEYCHAIN_GROUP_KEY = "keychain-access-groups"
+EXPECTED_GROUPS = {
+    "ios": "group.com.gleamslime.works.widgets",
+    "macos": "768STVFH48.group.com.gleamslime.works.widgets",
+}
+EXPECTED_KEYCHAIN_GROUP = "768STVFH48.com.gleamslime.works.shared"
+IOS_SOURCE_KEYCHAIN_GROUP = "$(AppIdentifierPrefix)com.gleamslime.works.shared"
+WIDGET_POINT_ID = "com.apple.widgetkit-extension"
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+class ValidationError(RuntimeError):
+    pass
+
+
+def fail(message: str) -> None:
+    raise ValidationError(message)
+
+
+def run(
+    args: Iterable[str],
+    *,
+    check: bool = True,
+    capture_output: bool = True,
+) -> subprocess.CompletedProcess:
+    result = subprocess.run(
+        [str(arg) for arg in args],
+        text=False if args[0] in {"security", "codesign"} else True,
+        stdout=subprocess.PIPE if capture_output else None,
+        stderr=subprocess.PIPE if capture_output else None,
+    )
+    if check and result.returncode != 0:
+        stderr = result.stderr
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", "replace")
+        detail = (stderr or "").strip()[-1200:]
+        fail(f"命令失败 ({result.returncode}): {' '.join(map(str, args))}\n{detail}")
+    return result
+
+
+def load_plist(path: pathlib.Path) -> dict:
+    try:
+        with path.open("rb") as handle:
+            value = plistlib.load(handle)
+    except (OSError, plistlib.InvalidFileException) as exc:
+        fail(f"无法读取 plist：{path}: {exc}")
+    if not isinstance(value, dict):
+        fail(f"plist 根节点不是字典：{path}")
+    return value
+
+
+def decode_profile(path: pathlib.Path) -> dict:
+    result = run(["security", "cms", "-D", "-i", path])
+    try:
+        value = plistlib.loads(result.stdout)
+    except plistlib.InvalidFileException as exc:
+        fail(f"描述文件解码失败：{path}: {exc}")
+    if not isinstance(value, dict):
+        fail(f"描述文件根节点不是字典：{path}")
+    return value
+
+
+def _profile_value(profile: dict, key: str) -> str:
+    value = profile.get(key)
+    return value.strip() if isinstance(value, str) and value.strip() else ""
+
+
+def validate_profile(
+    profile: dict,
+    *,
+    role: str,
+    team_id: str,
+    bundle_id: str,
+    expected_group: str,
+) -> tuple[str, str]:
+    name = _profile_value(profile, "Name")
+    uuid = _profile_value(profile, "UUID")
+    if not name or not uuid:
+        fail(f"{role} profile 缺少 Name/UUID")
+    if not re.fullmatch(
+        r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-"
+        r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}",
+        uuid,
+    ):
+        fail(f"{role} profile UUID 格式异常，拒绝作为文件名使用：{uuid!r}")
+
+    teams = profile.get("TeamIdentifier") or []
+    if team_id and team_id not in teams:
+        fail(f"{role} profile {name} 的 TeamIdentifier 不含 {team_id}: {teams}")
+
+    expiry = profile.get("ExpirationDate")
+    if not isinstance(expiry, dt.datetime):
+        fail(f"{role} profile {name} 缺少 ExpirationDate")
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=dt.timezone.utc)
+    if expiry <= dt.datetime.now(dt.timezone.utc):
+        fail(f"{role} profile {name} 已过期：{expiry.isoformat()}")
+
+    entitlements = profile.get("Entitlements")
+    if not isinstance(entitlements, dict):
+        fail(f"{role} profile {name} 缺少 Entitlements")
+
+    app_id = str(entitlements.get("application-identifier", ""))
+    expected_app_id = f"{team_id}.{bundle_id}"
+    if app_id != expected_app_id:
+        fail(
+            f"{role} profile {name} 的 application-identifier 不匹配："
+            f"{app_id!r} != {expected_app_id!r}"
+        )
+
+    groups = entitlements.get(APP_GROUP_KEY) or []
+    if expected_group not in groups:
+        fail(
+            f"{role} profile {name} 未授权 App Group {expected_group}；"
+            f"实际授权={groups}"
+        )
+
+    keychain_groups = entitlements.get(KEYCHAIN_GROUP_KEY) or []
+    if EXPECTED_KEYCHAIN_GROUP not in keychain_groups:
+        fail(
+            f"{role} profile {name} 未授权 Keychain group "
+            f"{EXPECTED_KEYCHAIN_GROUP}；实际授权={keychain_groups}"
+        )
+
+    print(
+        f"✅ {role} profile: Name={name}; UUID={uuid}; "
+        f"过期={expiry.isoformat()}; AppID={app_id}; AppGroup={expected_group}"
+    )
+    return name, uuid
+
+
+def github_env(path: str | None, values: dict[str, str]) -> None:
+    if not path:
+        return
+    with pathlib.Path(path).open("a", encoding="utf-8") as handle:
+        for key, value in values.items():
+            if "\n" in value or "\r" in value:
+                fail(f"GitHub output 值含换行：{key}")
+            handle.write(f"{key}={value}\n")
+
+
+def install_profiles(args: argparse.Namespace) -> None:
+    team_id = args.team_id or os.environ.get("IOS_TEAM_ID") or DEFAULT_TEAM_ID
+    expected_group = EXPECTED_GROUPS["ios"]
+    profiles: dict[str, tuple[str, str]] = {}
+    pp_dir = pathlib.Path.home() / "Library/MobileDevice/Provisioning Profiles"
+    xcode_dir = pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+    pp_dir.mkdir(parents=True, exist_ok=True)
+    xcode_dir.mkdir(parents=True, exist_ok=True)
+    work_dir = pathlib.Path(args.work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    for role, env_name, bundle_id in (
+        ("main", args.main_env, args.main_bundle_id),
+        ("widget", args.widget_env, args.widget_bundle_id),
+    ):
+        raw = os.environ.get(env_name, "")
+        if not raw.strip():
+            fail(f"缺少 Secret {env_name}；Widget 发布需要独立的 {WIDGET_BUNDLE_ID} profile")
+        try:
+            contents = base64.b64decode("".join(raw.split()), validate=True)
+        except Exception as exc:
+            fail(f"{env_name} 不是合法的单行 base64 mobileprovision：{exc}")
+
+        source = work_dir / f"{role}.mobileprovision"
+        source.write_bytes(contents)
+        os.chmod(source, 0o600)
+        profile = decode_profile(source)
+        name, uuid = validate_profile(
+            profile,
+            role=role,
+            team_id=team_id,
+            bundle_id=bundle_id,
+            expected_group=expected_group,
+        )
+        # Xcode 与 Flutter 查找 profile 的目录不同，两处都按 UUID 安装。
+        for directory in (pp_dir, xcode_dir):
+            destination = directory / f"{uuid}.mobileprovision"
+            shutil.copyfile(source, destination)
+            os.chmod(destination, 0o600)
+        profiles[role] = (name, uuid)
+        source.unlink()
+
+    main_name, main_uuid = profiles["main"]
+    widget_name, widget_uuid = profiles["widget"]
+    github_env(
+        args.github_env,
+        {
+            "IOS_MAIN_PROFILE_NAME": main_name,
+            "IOS_MAIN_PROFILE_UUID": main_uuid,
+            "IOS_WIDGET_PROFILE_NAME": widget_name,
+            "IOS_WIDGET_PROFILE_UUID": widget_uuid,
+            # 兼容旧步骤名称；新步骤应使用明确的 MAIN/WIDGET 变量。
+            "PP_NAME": main_name,
+            "PP_UUID": main_uuid,
+        },
+    )
+
+
+def _escape_pbx(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _set_scalar_setting(block: str, key: str, value: str) -> str:
+    rendered = f'{key} = "{_escape_pbx(value)}";'
+    pattern = re.compile(rf"^(?P<indent>[ \t]*){re.escape(key)}\s*=\s*[^;]*;[^\n]*$", re.MULTILINE)
+    if pattern.search(block):
+        return pattern.sub(
+            lambda match: f"{match.group('indent')}{rendered}", block, count=1
+        )
+    needle = "buildSettings = {"
+    if needle not in block:
+        fail("XCBuildConfiguration 缺少 buildSettings")
+    return block.replace(needle, f"{needle}\n\t\t\t\t{rendered}", 1)
+
+
+def _existing_setting(block: str, key: str) -> str | None:
+    match = re.search(
+        rf"^\s*{re.escape(key)}\s*=\s*([^;]*);\s*$", block, re.MULTILINE
+    )
+    if not match:
+        return None
+    return match.group(1).strip().strip('"')
+
+
+def configure_ios_project(args: argparse.Namespace) -> None:
+    path = pathlib.Path(args.project)
+    text = path.read_text(encoding="utf-8")
+    identity = args.identity or os.environ.get("SIGNING_IDENTITY", "")
+    if not identity:
+        fail("缺少 codesign identity（--identity 或 SIGNING_IDENTITY）")
+
+    targets = {
+        args.main_bundle_id: {
+            "profile": args.main_profile,
+            "entitlements": "Runner/Runner.entitlements",
+            "found": 0,
+        },
+        args.widget_bundle_id: {
+            "profile": args.widget_profile,
+            "entitlements": "WidgetExtension/WidgetExtension.entitlements",
+            "found": 0,
+        },
+    }
+
+    config_pattern = re.compile(
+        r"(\t\t[A-Fa-f0-9]+ /\* Release \*/ = \{\n)(.*?)(\n\t\t\};)",
+        re.DOTALL,
+    )
+
+    def replace_config(match: re.Match) -> str:
+        header, block, footer = match.groups()
+        bundle_id = _existing_setting(block, "PRODUCT_BUNDLE_IDENTIFIER")
+        if bundle_id not in targets:
+            return match.group(0)
+        target = targets[bundle_id]
+        target["found"] += 1
+
+        actual_entitlements = _existing_setting(block, "CODE_SIGN_ENTITLEMENTS")
+        if actual_entitlements != target["entitlements"]:
+            fail(
+                f"{bundle_id} 的 CODE_SIGN_ENTITLEMENTS 为 "
+                f"{actual_entitlements!r}，拒绝用空文件或未知文件覆盖；"
+                f"预期 {target['entitlements']!r}"
+            )
+
+        block = _set_scalar_setting(block, "CODE_SIGN_STYLE", "Manual")
+        block = _set_scalar_setting(block, "CODE_SIGN_IDENTITY", identity)
+        block = _set_scalar_setting(block, "DEVELOPMENT_TEAM", args.team_id)
+        block = _set_scalar_setting(
+            block, "PROVISIONING_PROFILE_SPECIFIER", target["profile"]
+        )
+        if args.disable_explicit_modules:
+            block = _set_scalar_setting(block, "CLANG_ENABLE_EXPLICIT_MODULES", "NO")
+            block = _set_scalar_setting(block, "SWIFT_ENABLE_EXPLICIT_MODULES", "NO")
+        return header + block + footer
+
+    updated = config_pattern.sub(replace_config, text)
+    for bundle_id, target in targets.items():
+        if target["found"] != 1:
+            fail(
+                f"Release 配置中应唯一找到 {bundle_id}，实际 {target['found']} 处；"
+                "请重新核对 pbxproj 结构"
+            )
+    path.write_text(updated, encoding="utf-8")
+    print(
+        "✅ 已按 target 配置 iOS Release 手动签名："
+        f"main={args.main_profile}, widget={args.widget_profile}；"
+        "保留各自 CODE_SIGN_ENTITLEMENTS"
+    )
+
+
+def write_export_options(args: argparse.Namespace) -> None:
+    output = pathlib.Path(args.output)
+    options = {
+        "method": args.method,
+        "teamID": args.team_id,
+        "signingStyle": "manual",
+        "provisioningProfiles": {
+            args.main_bundle_id: args.main_profile,
+            args.widget_bundle_id: args.widget_profile,
+        },
+        "stripSwiftSymbols": True,
+        "uploadSymbols": True,
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("wb") as handle:
+        plistlib.dump(options, handle, fmt=plistlib.FMT_XML, sort_keys=False)
+    print(f"✅ ExportOptions 已写入 {output}，包含主 App 与 Widget 两个 Bundle ID")
+
+
+OTA_EXPORT_OLD = """      if (request.exportMethod != null) ...[
+        '--export-method',
+        request.exportMethod!,
+      ],"""
+OTA_EXPORT_NEW = """      // SlimeWorks：Flutter 自动生成的 ExportOptions 只覆盖主 App，
+      // 这里无条件改用包含 Widget Bundle ID 的手动签名 plist。
+      '--export-options-plist',
+      p.join(project, '__EXPORT_OPTIONS__'),"""
+
+
+def patch_ota_exporter(args: argparse.Namespace) -> None:
+    """只修改 CI pub cache 中 flutter_patcher 的 iOS 导出参数。"""
+    path = pathlib.Path(args.patcher_ios_dart)
+    text = path.read_text(encoding="utf-8")
+    replacement = OTA_EXPORT_NEW.replace("__EXPORT_OPTIONS__", args.export_options)
+    if replacement in text and OTA_EXPORT_OLD not in text:
+        print("✅ flutter_patcher 已使用双 Bundle ID ExportOptions（幂等）")
+        return
+    count = text.count(OTA_EXPORT_OLD)
+    if count != 1:
+        fail(
+            f"{path}: 期望唯一 flutter_patcher export-method 代码块，实际 {count} 处；"
+            "请重新评估 flutter_patcher 版本，不能静默跳过 OTA Widget 导出配置"
+        )
+    path.write_text(text.replace(OTA_EXPORT_OLD, replacement, 1), encoding="utf-8")
+    print(f"✅ 已让 OTA 宿主构建使用 {args.export_options}（仅 CI pub cache）")
+
+
+def check_source(args: argparse.Namespace) -> None:
+    if args.platform == "ios":
+        files = {
+            "main": ROOT / "ios/Runner/Runner.entitlements",
+            "widget": ROOT / "ios/WidgetExtension/WidgetExtension.entitlements",
+        }
+    else:
+        files = {
+            "main": ROOT / "macos/Runner/Release.entitlements",
+            "widget": ROOT / "macos/WidgetExtension/WidgetExtension.entitlements",
+        }
+    expected_group = EXPECTED_GROUPS[args.platform]
+    for role, path in files.items():
+        entitlements = load_plist(path)
+        groups = entitlements.get(APP_GROUP_KEY) or []
+        if expected_group not in groups:
+            fail(f"{path} 缺少 App Group {expected_group}: {groups}")
+        keychain_groups = entitlements.get(KEYCHAIN_GROUP_KEY) or []
+        expected_keychain = (
+            IOS_SOURCE_KEYCHAIN_GROUP
+            if args.platform == "ios"
+            else EXPECTED_KEYCHAIN_GROUP
+        )
+        if expected_keychain not in keychain_groups:
+            fail(f"{path} 缺少 Keychain group {expected_keychain}: {keychain_groups}")
+        print(f"✅ 源 entitlement（尚未签名）正确：{role} {path.relative_to(ROOT)}")
+
+
+class Bundle:
+    def __init__(self, path: pathlib.Path, role: str):
+        self.path = path
+        self.role = role
+        mac_info = path / "Contents/Info.plist"
+        if mac_info.is_file():
+            self.info_path = mac_info
+            self.executable_dir = path / "Contents/MacOS"
+        else:
+            self.info_path = path / "Info.plist"
+            self.executable_dir = path
+        self.info = load_plist(self.info_path)
+
+    @property
+    def bundle_id(self) -> str:
+        return str(self.info.get("CFBundleIdentifier", ""))
+
+    @property
+    def executable(self) -> pathlib.Path:
+        name = self.info.get("CFBundleExecutable")
+        if not isinstance(name, str) or not name:
+            fail(f"{self.role} 缺少 CFBundleExecutable：{self.info_path}")
+        executable = self.executable_dir / name
+        if not executable.is_file():
+            fail(f"{self.role} 可执行文件不存在：{executable}")
+        return executable
+
+    def architectures(self) -> set[str]:
+        result = run(["lipo", "-archs", self.executable])
+        if isinstance(result.stdout, bytes):
+            output = result.stdout.decode("utf-8", "replace")
+        else:
+            output = result.stdout
+        return set(output.split())
+
+
+def _find_widget(main_app: Bundle, platform: str) -> Bundle:
+    plugins = (
+        main_app.path / "Contents/PlugIns"
+        if platform == "macos"
+        else main_app.path / "PlugIns"
+    )
+    candidates: list[Bundle] = []
+    if plugins.is_dir():
+        for path in sorted(plugins.glob("*.appex")):
+            bundle = Bundle(path, "widget-candidate")
+            if bundle.bundle_id == WIDGET_BUNDLE_ID:
+                candidates.append(bundle)
+    if len(candidates) != 1:
+        found = [p.name for p in plugins.glob("*.appex")] if plugins.is_dir() else []
+        fail(
+            f"期望唯一 {WIDGET_BUNDLE_ID} appex 位于 {plugins}，"
+            f"实际匹配 {len(candidates)} 个；PlugIns={found}"
+        )
+    widget = candidates[0]
+    widget.role = "widget"
+    return widget
+
+
+def _check_info(main: Bundle, widget: Bundle, platform: str, require_arm64: bool) -> None:
+    if main.bundle_id != MAIN_BUNDLE_ID:
+        fail(f"主 App Bundle ID 错误：{main.bundle_id!r} != {MAIN_BUNDLE_ID!r}")
+    if widget.bundle_id != WIDGET_BUNDLE_ID:
+        fail(f"Widget Bundle ID 错误：{widget.bundle_id!r}")
+
+    extension = widget.info.get("NSExtension")
+    if not isinstance(extension, dict):
+        fail("Widget Info.plist 缺少 NSExtension")
+    if extension.get("NSExtensionPointIdentifier") != WIDGET_POINT_ID:
+        fail(
+            "Widget NSExtensionPointIdentifier 错误："
+            f"{extension.get('NSExtensionPointIdentifier')!r}"
+        )
+
+    expected_group = EXPECTED_GROUPS[platform]
+    for bundle in (main, widget):
+        if not bundle.info.get("CFBundleShortVersionString"):
+            fail(f"{bundle.role} 缺少 CFBundleShortVersionString")
+        if not bundle.info.get("CFBundleVersion"):
+            fail(f"{bundle.role} 缺少 CFBundleVersion")
+        if bundle.info.get("WidgetAppGroup") != expected_group:
+            fail(
+                f"{bundle.role} Info.plist 的 WidgetAppGroup 不是 {expected_group}: "
+                f"{bundle.info.get('WidgetAppGroup')!r}"
+            )
+        if bundle.info.get("WidgetKeychainAccessGroup") != EXPECTED_KEYCHAIN_GROUP:
+            fail(
+                f"{bundle.role} Info.plist 的 WidgetKeychainAccessGroup 不是 "
+                f"{EXPECTED_KEYCHAIN_GROUP}"
+            )
+        print(
+            f"✅ Info：{bundle.role}={bundle.bundle_id}, "
+            f"version={bundle.info.get('CFBundleShortVersionString')} "
+            f"({bundle.info.get('CFBundleVersion')})"
+        )
+
+    if main.info["CFBundleVersion"] != widget.info["CFBundleVersion"]:
+        fail("主 App 与 Widget 的 CFBundleVersion 不一致")
+    if main.info["CFBundleShortVersionString"] != widget.info["CFBundleShortVersionString"]:
+        fail("主 App 与 Widget 的 CFBundleShortVersionString 不一致")
+
+    main_arches = main.architectures()
+    widget_arches = widget.architectures()
+    if not main_arches or not widget_arches:
+        fail("无法读取主 App/Widget 架构")
+    if platform == "macos":
+        missing = main_arches - widget_arches
+        if missing:
+            fail(f"Widget 缺少主 App 的架构切片：{sorted(missing)}")
+    if require_arm64:
+        for role, arches in (("main", main_arches), ("widget", widget_arches)):
+            if "arm64" not in arches:
+                fail(f"正式 iOS 设备包的 {role} 缺少 arm64：{sorted(arches)}")
+    print(f"✅ 架构：main={sorted(main_arches)}, widget={sorted(widget_arches)}")
+
+
+def _codesign_entitlements(bundle: Bundle) -> dict:
+    result = run(
+        [
+            "codesign",
+            "-d",
+            "--entitlements",
+            ":-",
+            "--xml",
+            bundle.path,
+        ]
+    )
+    try:
+        entitlements = plistlib.loads(result.stdout)
+    except plistlib.InvalidFileException as exc:
+        fail(f"{bundle.role} 没有可解析的已签名 entitlement：{exc}")
+    if not isinstance(entitlements, dict) or not entitlements:
+        fail(f"{bundle.role} 的签名 entitlement 为空")
+    return entitlements
+
+
+def _check_signed_entitlements(
+    main: Bundle, widget: Bundle, expected_group: str
+) -> None:
+    main_entitlements = _codesign_entitlements(main)
+    widget_entitlements = _codesign_entitlements(widget)
+    for bundle, entitlements in (
+        (main, main_entitlements),
+        (widget, widget_entitlements),
+    ):
+        groups = set(entitlements.get(APP_GROUP_KEY) or [])
+        if expected_group not in groups:
+            fail(
+                f"{bundle.role} 签名缺少 App Group {expected_group}："
+                f"actual={sorted(groups)}"
+            )
+        keychain_groups = set(entitlements.get(KEYCHAIN_GROUP_KEY) or [])
+        if EXPECTED_KEYCHAIN_GROUP not in keychain_groups:
+            fail(
+                f"{bundle.role} 签名缺少 Keychain group "
+                f"{EXPECTED_KEYCHAIN_GROUP}：actual={sorted(keychain_groups)}"
+            )
+    print(
+        f"✅ 已签名 entitlement：AppGroup={expected_group}, "
+        f"KeychainGroup={EXPECTED_KEYCHAIN_GROUP}"
+    )
+
+
+def _verify_codesign(bundle: Bundle, *, deep: bool) -> None:
+    args = ["codesign", "--verify", "--strict", "--verbose=2"]
+    if deep:
+        args.append("--deep")
+    args.append(bundle.path)
+    run(args)
+    print(f"✅ codesign verify：{bundle.role}")
+
+
+def _verify_embedded_ios_profile(bundle: Bundle, expected_group: str) -> None:
+    path = bundle.path / "embedded.mobileprovision"
+    if not path.is_file():
+        fail(f"{bundle.role} 缺少 embedded.mobileprovision：{path}")
+    profile = decode_profile(path)
+    validate_profile(
+        profile,
+        role=bundle.role,
+        team_id=DEFAULT_TEAM_ID,
+        bundle_id=bundle.bundle_id,
+        expected_group=expected_group,
+    )
+
+
+def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
+    widget = _find_widget(main_app, args.platform)
+    _check_info(main_app, widget, args.platform, args.require_arm64)
+
+    if args.mode == "static":
+        print(
+            "STATIC PASS：仅验证嵌入、Bundle ID、Info.plist、版本与架构；"
+            "codesign、实际 entitlements 和 provisioning profile 均未验证。"
+        )
+        return
+
+    _verify_codesign(widget, deep=False)
+    _verify_codesign(main_app, deep=True)
+    expected_group = EXPECTED_GROUPS[args.platform]
+    _check_signed_entitlements(main_app, widget, expected_group)
+
+    if args.platform == "ios":
+        for bundle in (main_app, widget):
+            _verify_embedded_ios_profile(bundle, expected_group)
+    print("SIGNED PASS：签名、实际 entitlement、App Group/Keychain 均通过。")
+
+
+def _find_main_app(root: pathlib.Path) -> Bundle:
+    candidates = sorted(root.glob("Payload/*.app"))
+    if len(candidates) != 1:
+        fail(f"IPA 中应唯一存在 Payload/*.app，实际 {len(candidates)} 个")
+    return Bundle(candidates[0], "main")
+
+
+def verify_app(args: argparse.Namespace) -> None:
+    if bool(args.app) + bool(args.ipa) + bool(args.dmg) != 1:
+        fail("verify-app 必须且只能指定 --app、--ipa、--dmg 之一")
+
+    if args.app:
+        verify_bundle(Bundle(pathlib.Path(args.app), "main"), args)
+        return
+
+    with tempfile.TemporaryDirectory(prefix="widget-verify-") as temp_name:
+        temp = pathlib.Path(temp_name)
+        if args.ipa:
+            with zipfile.ZipFile(args.ipa) as archive:
+                for info in archive.infolist():
+                    target = (temp / info.filename).resolve()
+                    if temp.resolve() not in target.parents and target != temp.resolve():
+                        fail(f"IPA 含越界路径：{info.filename}")
+                archive.extractall(temp)
+            verify_bundle(_find_main_app(temp), args)
+            return
+
+        mount = temp / "dmg"
+        mount.mkdir()
+        attached = False
+        try:
+            run(
+                [
+                    "hdiutil",
+                    "attach",
+                    args.dmg,
+                    "-nobrowse",
+                    "-readonly",
+                    "-mountpoint",
+                    mount,
+                ]
+            )
+            attached = True
+            apps = sorted(mount.glob("*.app"))
+            if len(apps) != 1:
+                fail(f"DMG 根目录应唯一包含 .app，实际 {len(apps)} 个")
+            verify_bundle(Bundle(apps[0], "main"), args)
+        finally:
+            if attached:
+                subprocess.run(
+                    ["hdiutil", "detach", mount, "-quiet"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    install = sub.add_parser("install-profiles")
+    install.add_argument("--main-env", default="IOS_PROVISIONING_PROFILE")
+    install.add_argument("--widget-env", default="IOS_WIDGET_PROVISIONING_PROFILE")
+    install.add_argument("--team-id", default="")
+    install.add_argument("--main-bundle-id", default=MAIN_BUNDLE_ID)
+    install.add_argument("--widget-bundle-id", default=WIDGET_BUNDLE_ID)
+    install.add_argument("--github-env", default="")
+    install.add_argument("--work-dir", default="")
+    install.set_defaults(func=install_profiles)
+
+    configure = sub.add_parser("configure-ios-project")
+    configure.add_argument("--project", required=True)
+    configure.add_argument("--main-profile", required=True)
+    configure.add_argument("--widget-profile", required=True)
+    configure.add_argument("--identity", default="")
+    configure.add_argument("--team-id", default=DEFAULT_TEAM_ID)
+    configure.add_argument("--main-bundle-id", default=MAIN_BUNDLE_ID)
+    configure.add_argument("--widget-bundle-id", default=WIDGET_BUNDLE_ID)
+    configure.add_argument("--disable-explicit-modules", action="store_true")
+    configure.set_defaults(func=configure_ios_project)
+
+    export = sub.add_parser("write-export-options")
+    export.add_argument("--output", required=True)
+    export.add_argument("--main-profile", required=True)
+    export.add_argument("--widget-profile", required=True)
+    export.add_argument("--team-id", default=DEFAULT_TEAM_ID)
+    export.add_argument("--main-bundle-id", default=MAIN_BUNDLE_ID)
+    export.add_argument("--widget-bundle-id", default=WIDGET_BUNDLE_ID)
+    export.add_argument("--method", default="release-testing")
+    export.set_defaults(func=write_export_options)
+
+    source = sub.add_parser("check-source")
+    source.add_argument("--platform", choices=["ios", "macos"], required=True)
+    source.set_defaults(func=check_source)
+
+    verify = sub.add_parser("verify-app")
+    verify.add_argument("--platform", choices=["ios", "macos"], required=True)
+    verify.add_argument("--mode", choices=["static", "signed"], required=True)
+    verify.add_argument("--app")
+    verify.add_argument("--ipa")
+    verify.add_argument("--dmg")
+    verify.add_argument(
+        "--require-arm64",
+        action="store_true",
+        help="正式 iOS 设备包要求主 App 与 Widget 都含 arm64",
+    )
+    verify.set_defaults(func=verify_app)
+
+    ota_export = sub.add_parser("patch-ota-exporter")
+    ota_export.add_argument("--patcher-ios-dart", required=True)
+    ota_export.add_argument("--export-options", default="ios/ExportOptions.plist")
+    ota_export.set_defaults(func=patch_ota_exporter)
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    try:
+        if args.command == "install-profiles" and not args.work_dir:
+            args.work_dir = tempfile.mkdtemp(prefix="widget-profiles-")
+        args.func(args)
+        return 0
+    except ValidationError as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 1
+    except (OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

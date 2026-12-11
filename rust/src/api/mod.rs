@@ -26,6 +26,7 @@ pub mod simple;
 pub mod system_metrics;
 pub mod websocket; // WebSocket 模块
 pub mod whisper; // Whisper 语音识别模块
+pub mod widget; // 系统小组件统一只读快照
 
 // 数据库模块
 pub use db_module::*;
