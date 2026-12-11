@@ -33,6 +33,7 @@ const KNOWN_WIDGET_IDS: &[&str] = &[
     "ambient_temperature",
     "feature_capture",
     "feature_ledger",
+    "feature_markdown",
     "feature_aliyun",
     "feature_tools",
     "feature_media",

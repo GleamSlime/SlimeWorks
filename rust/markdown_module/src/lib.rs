@@ -141,11 +141,11 @@ fn store(root: &Path) -> Result<Arc<Mutex<Store>>, String> {
 }
 
 fn has_library_backup(root: &Path) -> Result<bool, String> {
-    Ok(library_backup_paths(root)?.next().is_some())
+    Ok(!library_backup_paths(root)?.is_empty())
 }
 
-fn library_backup_paths(root: &Path) -> Result<impl Iterator<Item = PathBuf>, String> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(root)
+fn library_backup_paths(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let paths: Vec<PathBuf> = fs::read_dir(root)
         .map_err(io_error)?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
@@ -154,9 +154,7 @@ fn library_backup_paths(root: &Path) -> Result<impl Iterator<Item = PathBuf>, St
             name.starts_with("library.") && name.ends_with(".bak")
         })
         .collect();
-    paths.sort();
-    paths.reverse();
-    Ok(paths.into_iter())
+    Ok(paths)
 }
 
 fn load_library(root: &Path) -> Result<Library, String> {
@@ -164,18 +162,31 @@ fn load_library(root: &Path) -> Result<Library, String> {
     if !path.exists() {
         // write_library 先把旧主索引改名为 backup，再把新索引 rename 到主路径。
         // 崩溃若停在两步之间，只能恢复备份，绝不能把已有文档库当成空库。
+        let mut candidates = Vec::new();
         for backup in library_backup_paths(root)? {
             if backup.is_symlink() || !backup.is_file() {
                 continue;
             }
             if let Ok(bytes) = fs::read(&backup) {
                 if let Ok(candidate) = serde_json::from_slice::<Library>(&bytes) {
-                    if validate_library(candidate).is_ok() {
-                        fs::rename(&backup, &path).map_err(io_error)?;
-                        break;
+                    if let Ok(candidate) = validate_library(candidate) {
+                        let modified = fs::metadata(&backup)
+                            .and_then(|metadata| metadata.modified())
+                            .ok();
+                        candidates.push((candidate.revision, modified, candidate, backup));
                     }
                 }
             }
+        }
+        // 文件名含随机 UUID，不能按字典序判断新旧。revision 是索引提交序号；
+        // 同 revision 时再用修改时间稳定选择，绝不恢复更旧的目录视图。
+        candidates.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then(a.3.file_name().cmp(&b.3.file_name()))
+        });
+        if let Some((_, _, _, backup)) = candidates.pop() {
+            fs::rename(&backup, &path).map_err(io_error)?;
         }
     }
     if !path.exists() {

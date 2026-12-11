@@ -223,15 +223,26 @@ fn missing_primary_index_recovers_valid_backup_not_empty_library() {
     let root = temp.path();
     let folder = create_folder(root, "", "重要资料");
     let library = root.join("library.json");
-    let backup = root.join("library.crash.bak");
-    std::fs::rename(&library, &backup).unwrap();
+    let old_backup = root.join("library.aaa-old.bak");
+    std::fs::copy(&library, &old_backup).unwrap();
+    ok(
+        root,
+        "markdown_rename_folder",
+        json!({"id": folder, "name": "最新名称"}),
+    );
+    let new_backup = root.join("library.zzz-new.bak");
+    std::fs::copy(&library, &new_backup).unwrap();
+    std::fs::remove_file(&library).unwrap();
 
     super::prepare_root(root).unwrap();
     let restored = super::load_library(root).unwrap();
     assert_eq!(restored.folders.len(), 1);
     assert_eq!(restored.folders[0].id, folder);
+    assert_eq!(restored.folders[0].name, "最新名称");
+    assert_eq!(restored.revision, 2);
     assert!(library.is_file(), "恢复后主索引应重新存在");
-    assert!(!backup.exists());
+    assert!(!new_backup.exists());
+    assert!(old_backup.exists(), "只提升选中的最新备份");
 }
 
 #[test]

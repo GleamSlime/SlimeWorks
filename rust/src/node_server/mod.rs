@@ -285,11 +285,11 @@ static BUSY_REJECTIONS: AtomicUsize = AtomicUsize::new(0);
 /// `Content-Length` 决定，先分配再读。申报 1 GiB 就真分配 1 GiB，
 /// 10 秒读超时救不了**已经完成的分配**，一个请求就能把节点 RSS 顶起来。
 ///
-/// 8 MiB 的现实依据：走这条路径的只有 `POST /node/call`（纯 JSON 动作参数）
-/// 与 Sentry 兼容端点，最大的调用方是 `ledger_import` 一类批量导入，
-/// 实测最大的备份 JSON 也在 2 MiB 以内。归档上传走独立通道
-/// （`/node/upload/archive`，上限 8 GiB 且流式落盘），不受此限。
-const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+/// 32 MiB 的现实依据：`markdown_save_document` 允许 5 MiB 正文，而 JSON
+/// 字符串中的控制字符最坏可膨胀到 6 字节/字符，再加上 Base64 图片等参数，
+/// 8 MiB 会让合法正文仅在远程节点失败。其他批量导入仍受业务自身限额约束。
+/// 归档上传走独立通道（`/node/upload/archive`，上限 8 GiB 且流式落盘）。
+const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// 并发打满时回一个 503，而不是静默断开。
 ///
