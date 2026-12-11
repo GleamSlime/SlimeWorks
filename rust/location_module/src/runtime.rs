@@ -703,8 +703,15 @@ fn public_snapshot(snapshot: &SessionSnapshot) -> Value {
     serde_json::to_value(snapshot).unwrap_or_else(|_| json!({"phase": "error", "effective": false}))
 }
 
+fn location_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    // Web Key 只允许节点自身发起搜索时读取，不能传给 go-ios 等外部程序。
+    command.env_remove("AMAP_WEB_KEY");
+    command
+}
+
 fn spawn_command(command: &crate::bridge::BridgeCommand) -> Result<Child> {
-    let mut child = Command::new(&command.program)
+    let mut child = location_command(&command.program)
         .args(&command.args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -790,7 +797,7 @@ fn run_command(
     _pairing: Option<&Path>,
     timeout: Duration,
 ) -> Result<CommandOutput> {
-    let mut child = Command::new(program)
+    let mut child = location_command(program)
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -932,7 +939,7 @@ fn download_and_extract(asset: &ToolAsset, archive: &Path, binary: &Path) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_tool_error, redact_diagnostic, resolve_amap_web_key};
+    use super::{classify_tool_error, location_command, redact_diagnostic, resolve_amap_web_key};
 
     #[test]
     fn remote_tool_error_does_not_include_raw_stderr() {
@@ -958,6 +965,15 @@ mod tests {
             Some("file-key")
         );
         assert_eq!(resolve_amap_web_key(None, None), None);
+    }
+
+    #[test]
+    fn external_location_commands_remove_amap_web_key_environment() {
+        let command = location_command("go-ios");
+        let removal = command
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy() == "AMAP_WEB_KEY");
+        assert_eq!(removal.map(|(_, value)| value), Some(None));
     }
 
     #[test]
