@@ -45,6 +45,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   bool _reloadRequested = false;
   Completer<void>? _loadCompleter;
   bool _saving = false;
+  bool _nodeChanging = false;
   bool _disposed = false;
   bool _applyingRemote = false;
   String _loadedContent = '';
@@ -62,12 +63,17 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     _nodeWorker = ever(nodes.activeNodeId, (_) {
       _service.resetGeneration();
       _editGeneration++;
+      _debounce?.cancel();
+      _nodeChanging = true;
       if (isDirty || _uploadTokens.isNotEmpty) {
-        // 不把旧节点的未保存正文静默覆盖成新节点内容。
+        // 不把旧节点的未保存正文静默覆盖成新节点内容，也不能让离开页面
+        // 或手动保存把旧草稿以相同版本号写到刚切换的节点。
         nodeChanged.value = true;
         return;
       }
-      loadDocument();
+      loadDocument().whenComplete(() {
+        if (!nodeChanged.value) _nodeChanging = false;
+      });
     });
     controller.addListener(_onTextChanged);
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -126,6 +132,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     controller.text = _loadedContent;
     _applyingRemote = false;
     nodeChanged.value = false;
+    _nodeChanging = false;
     _editGeneration++;
     await loadDocument();
   }
@@ -160,7 +167,11 @@ class MarkdownDocumentViewModel extends BaseViewModel {
 
   Future<bool> saveNow() async {
     _debounce?.cancel();
-    if (_saving || _disposed) return false;
+    if (_saving || _disposed || _nodeChanging || nodeChanged.value) {
+      return false;
+    }
+    // 节点切换后的首次加载尚未完成时，旧 baseVersion 同样不能用于保存。
+    if (_loading || document.value == null) return false;
     // 上传占位只存在于当前编辑器，成功替换为真实引用后才能保存。
     if (_uploadTokens.isNotEmpty) return false;
     if (!isDirty) {

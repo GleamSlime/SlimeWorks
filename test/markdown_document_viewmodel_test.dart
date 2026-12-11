@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
@@ -23,6 +24,7 @@ class FakeDocumentService extends MarkdownLibraryService {
     content: '初始正文',
   );
   MarkdownSaveResult? saveResult;
+  int saveCalls = 0;
   String? savedContent;
   int? savedBaseVersion;
   int getDocumentCalls = 0;
@@ -62,6 +64,7 @@ class FakeDocumentService extends MarkdownLibraryService {
     required String content,
     required int baseVersion,
   }) async {
+    saveCalls++;
     savedContent = content;
     savedBaseVersion = baseVersion;
     return saveResult ??
@@ -167,6 +170,32 @@ void main() {
     expect(vm.document.value, isNotNull);
     expect(vm.loadError.value, isEmpty);
     expect(vm.controller.text, '初始正文');
+    vm.onClose();
+  });
+
+  test('节点切换后未保存草稿不能通过手动保存或离开覆盖新节点', () async {
+    final nodes = NodeSettingsService();
+    GetIt.instance.registerSingleton<NodeSettingsService>(nodes);
+    addTearDown(GetIt.instance.unregister<NodeSettingsService>);
+    final service = FakeDocumentService();
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.onInitAsync();
+    vm.controller.text = '旧节点未保存草稿';
+
+    nodes.activeNodeId.value = 'node-b';
+    await Future<void>.delayed(Duration.zero);
+
+    expect(vm.nodeChanged.value, isTrue);
+    expect(await vm.saveNow(), isFalse);
+    expect(await vm.flushBeforeLeave(), isFalse);
+    expect(service.saveCalls, 0);
+    expect(service.getDocumentCalls, 1, reason: '保留草稿时不得加载并覆盖编辑区');
+
+    await vm.discardLocalDraftAndReload();
+    expect(vm.nodeChanged.value, isFalse);
+    expect(vm.baseVersion, 1);
+    expect(await vm.saveNow(), isTrue);
+    expect(service.saveCalls, 0, reason: '放弃草稿后正文与服务端一致，不应无意义保存');
     vm.onClose();
   });
 
