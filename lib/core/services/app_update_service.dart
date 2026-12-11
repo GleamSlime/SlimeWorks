@@ -17,6 +17,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/system_proxy.dart';
+import 'package:slime_works/core/widgets/app_update_action_button.dart';
 import 'package:slime_works/core/widgets/app_update_markdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -729,9 +730,9 @@ class AppUpdateService {
                 : '前往下载页面';
         final releaseNotes = AppUpdateMarkdown.dialogContent(info.description);
         return Obx(() {
-          // busy 覆盖"点击后到首包之间"的空窗期，downloading 只管进度条显隐
+          // busy 覆盖"点击后到首包之间"的空窗期，downloading 只管进度数值
           final busy = autoInstallBusy.value;
-          final downloading = downloadProgress.value != null;
+          final installing = installPhase.value.startsWith('正在安装');
           return AlertDialog(
             backgroundColor: s.surfaceRaised,
             shape: RoundedRectangleBorder(borderRadius: m.radius16),
@@ -774,26 +775,6 @@ class AppUpdateService {
                           : AppUpdateMarkdown(data: releaseNotes),
                     ),
                   ),
-                  // macOS 全自动安装的实时进度区
-                  if (supportsAutoInstall &&
-                      (downloading || installPhase.value.isNotEmpty)) ...[
-                    SizedBox(height: m.kSpace12),
-                    Text(
-                      installPhase.value,
-                      style: AppTextStyles.role(
-                        ctx,
-                        fontSize: m.fontSize12,
-                        color: s.accentText,
-                      ),
-                    ),
-                    if (downloading) ...[
-                      SizedBox(height: m.kSpace6),
-                      LinearProgressIndicator(
-                        value: downloadProgress.value,
-                        minHeight: scaleW(4),
-                      ),
-                    ],
-                  ],
                 ],
               ),
             ),
@@ -805,11 +786,22 @@ class AppUpdateService {
                   // 会把 fontFamily 整条顶掉，中文会变兜底字
                   child: const Text('稍后提醒'),
                 ),
-              FilledButton(
-                // 下载/安装进行中禁止重复触发（busy 从点击瞬间即为 true）
-                onPressed: busy ? null : () => performUpdateAction(ctx, info),
-                child: Text(actionLabel),
-              ),
+              if (supportsAutoInstall)
+                AppUpdateActionButton(
+                  idleLabel: actionLabel,
+                  stage: !busy
+                      ? AppUpdateActionStage.idle
+                      : installing
+                      ? AppUpdateActionStage.installing
+                      : AppUpdateActionStage.downloading,
+                  progress: downloadProgress.value,
+                  onPressed: busy ? null : () => performUpdateAction(ctx, info),
+                )
+              else
+                FilledButton(
+                  onPressed: () => performUpdateAction(ctx, info),
+                  child: Text(actionLabel),
+                ),
             ],
           );
         });
