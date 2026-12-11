@@ -42,6 +42,9 @@ struct NodeConfigFile {
     update_api_base: Option<String>,
     #[serde(alias = "debugLogHttp")]
     debug_log_http: Option<bool>,
+    /// 高德 Web 服务 Key 只保存在节点所在机器，不编译进发行二进制。
+    #[serde(alias = "amapWebKey")]
+    amap_web_key: Option<String>,
 }
 
 /// 命令行参数（全部可缺省）。
@@ -95,7 +98,7 @@ SlimeWorks 无头节点
 
 环境变量: SLIME_NODE_HOST / PORT / NAME / AUTH / DATA_DIR / FFMPEG / FFPROBE / LOG_DIR / CONFIG
          SLIME_NODE_AUTO_UPDATE / SLIME_NODE_UPDATE_INTERVAL_HOURS / SLIME_NODE_UPDATE_API_BASE
-         SLIME_NODE_DEBUG_LOG_HTTP
+         SLIME_NODE_DEBUG_LOG_HTTP / AMAP_WEB_KEY（高德搜索与逆地理，勿写入 Flutter .env）
 
 自更新需要同目录的 slime_node_updater：节点只负责查版本、下载与自检，
 替换和重启由它在本进程退出后完成。
@@ -151,6 +154,7 @@ fn main() -> ExitCode {
     let ffmpeg = pick_string(cli.ffmpeg, "SLIME_NODE_FFMPEG", file.ffmpeg);
     let ffprobe = pick_string(cli.ffprobe, "SLIME_NODE_FFPROBE", file.ffprobe);
     let log_dir = pick_string(cli.log_dir, "SLIME_NODE_LOG_DIR", file.log_dir);
+    let amap_web_key = file.amap_web_key;
 
     // ── 自更新配置（默认关闭，需显式开启）──────────────────────────────
     let auto_update = cli
@@ -223,6 +227,8 @@ fn main() -> ExitCode {
     if let Some(path) = ffprobe.as_deref() {
         db_module::ffmpeg::register_ffprobe_path(path.to_string());
     }
+    // 仅注入定位模块进程内配置；环境变量仍优先，且不会传给 go-ios 子进程。
+    location_module::runtime::configure_amap_web_key(amap_web_key);
 
     println!("[slime_node] 版本 {}", rust_lib_slime_works::build_version::BUILD_VERSION);
     println!("[slime_node] 监听 {host}:{port}");
@@ -376,4 +382,19 @@ fn parse_args() -> Result<CliOptions, String> {
         }
     }
     Ok(cli)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NodeConfigFile;
+
+    #[test]
+    fn node_config_accepts_both_amap_web_key_field_names() {
+        let snake: NodeConfigFile =
+            serde_json::from_str(r#"{"amap_web_key":"test-key"}"#).unwrap();
+        assert_eq!(snake.amap_web_key.as_deref(), Some("test-key"));
+        let camel: NodeConfigFile =
+            serde_json::from_str(r#"{"amapWebKey":"test-key-2"}"#).unwrap();
+        assert_eq!(camel.amap_web_key.as_deref(), Some("test-key-2"));
+    }
 }

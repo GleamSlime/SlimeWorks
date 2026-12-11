@@ -12,6 +12,8 @@ use std::path::PathBuf;
 lazy_static! {
     static ref RUNTIME: location_module::runtime::LocationRuntime = {
         let data_dir = default_data_dir();
+        // 桌面 App/开发环境可从进程环境提供；不把 Web Key 编译进客户端。
+        location_module::runtime::configure_amap_web_key(std::env::var("AMAP_WEB_KEY").ok());
         location_module::runtime::LocationRuntime::initialize(data_dir)
             .expect("初始化虚拟定位数据库失败")
     };
