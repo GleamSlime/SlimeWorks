@@ -43,6 +43,7 @@ struct NodeConfigFile {
     #[serde(alias = "debugLogHttp")]
     debug_log_http: Option<bool>,
     /// 高德 Web 服务 Key 只保存在节点所在机器，不编译进发行二进制。
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[serde(alias = "amapWebKey")]
     amap_web_key: Option<String>,
 }
@@ -154,6 +155,7 @@ fn main() -> ExitCode {
     let ffmpeg = pick_string(cli.ffmpeg, "SLIME_NODE_FFMPEG", file.ffmpeg);
     let ffprobe = pick_string(cli.ffprobe, "SLIME_NODE_FFPROBE", file.ffprobe);
     let log_dir = pick_string(cli.log_dir, "SLIME_NODE_LOG_DIR", file.log_dir);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let amap_web_key = file.amap_web_key;
 
     // ── 自更新配置（默认关闭，需显式开启）──────────────────────────────
@@ -227,7 +229,8 @@ fn main() -> ExitCode {
     if let Some(path) = ffprobe.as_deref() {
         db_module::ffmpeg::register_ffprobe_path(path.to_string());
     }
-    // 仅注入定位模块进程内配置；环境变量仍优先，外部 iOS 工具启动时会剔除该变量。
+    // 仅桌面节点编译定位模块；环境变量仍优先，外部 iOS 工具启动时会剔除该变量。
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     location_module::runtime::configure_amap_web_key(amap_web_key);
 
     println!("[slime_node] 版本 {}", rust_lib_slime_works::build_version::BUILD_VERSION);
@@ -388,6 +391,7 @@ fn parse_args() -> Result<CliOptions, String> {
 mod tests {
     use super::NodeConfigFile;
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
     fn node_config_accepts_both_amap_web_key_field_names() {
         let snake: NodeConfigFile =
