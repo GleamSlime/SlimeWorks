@@ -39,16 +39,5 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "advapi32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
-# 无控制台的更新接力器。必须和主程序放在同一目录，由 Dart 在更新前复制到
-# %TEMP% 再启动；不能让 PowerShell 成为静默安装的唯一接力路径。
-add_executable(slime_update_relay WIN32 "update_relay.cpp")
-apply_standard_settings(slime_update_relay)
-target_compile_definitions(slime_update_relay PRIVATE "NOMINMAX")
-target_link_libraries(slime_update_relay PRIVATE "bcrypt.lib" "version.lib")
-add_dependencies(slime_update_relay flutter_assemble)
-
-# 构建主程序时一并生成接力器，确保 Inno 的 Release 目录始终包含它。
-add_dependencies(${BINARY_NAME} slime_update_relay)
-
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

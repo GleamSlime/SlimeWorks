@@ -1,6 +1,7 @@
+import 'dart:io';
+
 import 'package:amap_map/amap_map.dart' as amap;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -51,7 +52,7 @@ class LocationMapView extends StatelessWidget {
     if (testBuilder != null) {
       return testBuilder(context, wgsPoint, onTap, onRetry);
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    if (!kIsWeb && Platform.isIOS) {
       final resolvedIosKey = iosKey.isNotEmpty
           ? iosKey
           : LocationMapConfig.resolveIosKey(
@@ -328,11 +329,6 @@ class _AmapIosViewState extends State<_AmapIosView> {
     final target = LocationMapCoordinates.wgsToGcj(widget.wgsPoint);
     final position = amap_base.LatLng(target.latitude, target.longitude);
     return amap.AMapWidget(
-      // 地图位于可滚动页面中；平台视图必须赢得手势竞技场，否则垂直拖动
-      // 会被外层 SingleChildScrollView 当成页面滚动，无法平移/缩放地图。
-      gestureRecognizers: {
-        Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
-      },
       initialCameraPosition: amap.CameraPosition(target: position, zoom: 15),
       minMaxZoomPreference: const amap.MinMaxZoomPreference(3, 19),
       compassEnabled: false,

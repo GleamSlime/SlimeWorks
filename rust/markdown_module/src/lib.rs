@@ -117,7 +117,7 @@ fn prepare_root(root: &Path) -> Result<(), String> {
     if metadata.is_symlink() || (metadata.exists() && !metadata.is_file()) {
         return Err("markdown_path_escape: 索引文件不能是符号链接或目录".into());
     }
-    if metadata.exists() {
+    if metadata.exists() || has_library_backup(root)? {
         load_library(root)?;
     } else {
         let library = Library::empty();
@@ -140,14 +140,54 @@ fn store(root: &Path) -> Result<Arc<Mutex<Store>>, String> {
     Ok(store)
 }
 
+fn has_library_backup(root: &Path) -> Result<bool, String> {
+    Ok(library_backup_paths(root)?.next().is_some())
+}
+
+fn library_backup_paths(root: &Path) -> Result<impl Iterator<Item = PathBuf>, String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(root)
+        .map_err(io_error)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("library.") && name.ends_with(".bak")
+        })
+        .collect();
+    paths.sort();
+    paths.reverse();
+    Ok(paths.into_iter())
+}
+
 fn load_library(root: &Path) -> Result<Library, String> {
     let path = root.join("library.json");
     if !path.exists() {
-        return Ok(Library::empty());
+        // write_library 先把旧主索引改名为 backup，再把新索引 rename 到主路径。
+        // 崩溃若停在两步之间，只能恢复备份，绝不能把已有文档库当成空库。
+        for backup in library_backup_paths(root)? {
+            if backup.is_symlink() || !backup.is_file() {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&backup) {
+                if let Ok(candidate) = serde_json::from_slice::<Library>(&bytes) {
+                    if validate_library(candidate).is_ok() {
+                        fs::rename(&backup, &path).map_err(io_error)?;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if !path.exists() {
+        return Err("markdown_corrupt_metadata: 主索引缺失且没有可恢复备份".into());
     }
     let bytes = fs::read(&path).map_err(io_error)?;
     let library: Library =
         serde_json::from_slice(&bytes).map_err(|e| format!("markdown_corrupt_metadata: {e}"))?;
+    validate_library(library)
+}
+
+fn validate_library(library: Library) -> Result<Library, String> {
     if library.schema_version != 1 {
         return Err("markdown_corrupt_metadata: 不支持的索引版本".into());
     }

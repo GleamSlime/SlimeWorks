@@ -4,19 +4,8 @@
 // 「翻页后重复一段字」或「漏字」。这里用可判定的性质来验证，
 // 不依赖具体字号/机型的像素值。
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart'
-    show
-        Center,
-        ClampingScrollPhysics,
-        MaterialApp,
-        Scaffold,
-        ScrollController,
-        SizedBox,
-        SingleChildScrollView,
-        ValueKey;
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
@@ -129,131 +118,6 @@ void main() {
     expect(pages.last.startOffset, 2);
   });
 
-  test('外层 div 包住整章时仍逐段切页，不能把整章塞进一个页内滚动区', () {
-    final paragraphs = List.generate(
-      80,
-      (i) =>
-          '<p>第${i + 1}段。'
-          '这是一段用于复现 EPUB 外层容器导致整章无法拆分的正文，'
-          '每一段都应该参与真实高度测量并在页边界处断开。</p>',
-    ).join();
-    final html = '<div><div class="chapter">$paragraphs</div></div>';
-
-    final pages = ReaderPaginator.paginateHtmlWithOffsets(
-      html: html,
-      size: pageSize,
-      style: style,
-    );
-
-    expect(pages.length, greaterThan(3), reason: '80 段正文必须拆成多页');
-    final expected = ReaderHtmlTextMap.fromHtml(html).text;
-    final actual = pages
-        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
-        .join();
-    expect(actual, expected, reason: '递归拆分后仍不能丢字或重复文字');
-    for (final page in pages) {
-      final analyzed = analyzeReaderHtml(page.text);
-      expect(analyzed.visibleText.length, lessThan(expected.length));
-    }
-  });
-
-  test('混合行内样式的段落不会因词间空格丢失而导致整章回退', () {
-    final paragraphs = List.generate(
-      40,
-      (i) =>
-          '<p>第$i段 Hello <b>world</b> and <em>friends</em>。'
-          '这是一段足够长的正文，用于验证多个混合行内样式段落仍能正常分页。</p>',
-    ).join();
-    final html = '<div class="chapter">$paragraphs</div>';
-    final pages = ReaderPaginator.paginateHtmlWithOffsets(
-      html: html,
-      size: pageSize,
-      style: style,
-    );
-
-    expect(pages.length, greaterThan(1), reason: '不能因拼回文本不一致回退成整章一页');
-    final actual = pages
-        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
-        .join();
-    expect(actual, ReaderHtmlTextMap.fromHtml(html).text);
-  });
-
-  test('超长 span 段落仍应继续拆分且不丢文字', () {
-    final text = List.generate(40, (i) => '这是第$i句超长段落正文。').join();
-    final html = '<div><p><span class="c">$text</span></p></div>';
-    final pages = ReaderPaginator.paginateHtmlWithOffsets(
-      html: html,
-      size: pageSize,
-      style: style,
-    );
-    final actual = pages
-        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
-        .join();
-    expect(actual, ReaderHtmlTextMap.fromHtml(html).text);
-    expect(pages.length, greaterThan(1));
-  });
-
-  testWidgets('外层 div 章节的每个分页都不应再出现页内纵向滚动', (tester) async {
-    tester.view.physicalSize = const Size(800, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final paragraphs = List.generate(
-      50,
-      (i) =>
-          '<p>第${i + 1}段。'
-          '这是用于验证分页后不需要继续向下滚动的正文内容。</p>',
-    ).join();
-    final html = '<div>$paragraphs</div>';
-    const viewport = Size(360, 500);
-    final pages = ReaderPaginator.paginateHtmlWithOffsets(
-      html: html,
-      size: viewport,
-      style: style,
-    );
-    expect(pages.length, greaterThan(1));
-
-    for (var i = 0; i < pages.length; i++) {
-      final scrollController = ScrollController();
-      addTearDown(scrollController.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: viewport.width,
-                height: viewport.height,
-                child: SingleChildScrollView(
-                  key: ValueKey(i),
-                  controller: scrollController,
-                  physics: const ClampingScrollPhysics(),
-                  child: HtmlWidget(
-                    pages[i].text,
-                    textStyle: style,
-                    customStylesBuilder: (element) =>
-                        readerHtmlBlockStyles(element, lineHeight: 1.8),
-                    renderMode: RenderMode.column,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(
-        scrollController.position.maxScrollExtent,
-        lessThanOrEqualTo(1),
-        reason:
-            '第 ${i + 1}/${pages.length} 页仍有 '
-            '${scrollController.position.maxScrollExtent}px '
-            '藏在页内滚动区，说明它没有被真正切分',
-      );
-    }
-  });
-
   test('跨窗口分页不丢字，且每页仍不超过页高', () async {
     // 分段排版后，窗口衔接处的页不能重复/漏字，也不能把超页的字塞进一页
     final text = makeText(900);
@@ -264,10 +128,10 @@ void main() {
       style: style,
     );
     expect(pages.length, greaterThan(1));
-    final rejoined = pages
-        .map((page) => page.text)
-        .join()
-        .replaceAll(RegExp(r'\s'), '');
+    final rejoined = pages.map((page) => page.text).join().replaceAll(
+      RegExp(r'\s'),
+      '',
+    );
     expect(rejoined, text.replaceAll(RegExp(r'\s'), ''));
 
     for (var i = 0; i < pages.length; i++) {

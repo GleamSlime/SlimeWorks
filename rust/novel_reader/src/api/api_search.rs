@@ -106,15 +106,9 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
                 if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
                     break;
                 }
-                let Some(spine_index) =
-                    crate::parser::EpubParser::source_spine_index(&chapter.id)
-                else {
+                let Some(text) = raw_chapters.get(chapter.index) else {
                     continue;
                 };
-                let Some(text) = raw_chapters.get(spine_index) else {
-                    continue;
-                };
-                // chapter.index 已是可见列表下标，搜索结果可直接用于跳章。
                 // 搜索只要文本：走 raw 路径，完全不碰图片 base64
                 let clean_text = strip_all_html_tags(text);
                 search_in_text(&clean_text, &keyword, chapter, &mut matches);
