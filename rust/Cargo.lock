@@ -2346,6 +2346,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "markdown_module"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3468,6 +3479,7 @@ dependencies = [
  "libloading",
  "location_module",
  "manga_module",
+ "markdown_module",
  "md5",
  "media_collection",
  "mijia_module",

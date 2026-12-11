@@ -49,6 +49,29 @@ void main() {
     });
   });
 
+  group('Markdown 路由契约', () {
+    test('列表和正文均登记且远程模式可进入', () {
+      expect(AppRoutes.routeAt('/markdown'), isA<MarkdownRoute>());
+      expect(
+        AppRoutes.routeAt('/markdown/document/doc-1'),
+        isA<MarkdownDocumentRoute>(),
+      );
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/markdown/document/doc-1',
+          remoteMode: true,
+          canAccess: (_) => true,
+        ),
+        isNull,
+      );
+      expect(remoteUnsupportedPath('/markdown'), isFalse);
+      expect(
+        AppRoutes.parentLocationFor('/markdown/document/doc-1'),
+        '/markdown',
+      );
+    });
+  });
+
   group('路由访问策略', () {
     test('远程模式允许漫画、音乐、游戏进入本机页面', () {
       for (final path in [

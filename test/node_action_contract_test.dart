@@ -11,6 +11,22 @@ void main() {
     }
   });
 
+  test('Markdown action 与 Rust 分发分支一致', () {
+    final source = File('rust/src/node_server/handlers.rs').readAsStringSync();
+    final markdownSource = File(
+      'rust/markdown_module/src/lib.rs',
+    ).readAsStringSync();
+    expect(source, contains('action.starts_with("markdown_")'));
+    for (final action in NodeActions.markdown) {
+      expect(
+        markdownSource,
+        contains('"$action"'),
+        reason: 'Rust 缺少 action: $action',
+      );
+    }
+    expect(NodeActions.markdown.toSet(), hasLength(NodeActions.markdown.length));
+  });
+
   test('NodeActions 不重复登记', () {
     expect(NodeActions.mediaPilot.toSet(), hasLength(NodeActions.mediaPilot.length));
   });
