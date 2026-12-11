@@ -348,6 +348,14 @@ class AppRoutes {
     ];
   }
 
+  /// 深链打开子页且导航栈为空时，返回按钮应去的直接上级。
+  /// 只取一层：面包屑负责跨级跳转，返回动作保持“上一级”的语义。
+  static String? parentLocationFor(String location) {
+    final current = routeAt(location);
+    if (current == null) return null;
+    return _parentOf(current)?.location;
+  }
+
   static AppRouteData? _parentOf(AppRouteData route) {
     final parent = route.sidebarParent;
     if (parent == null) return null;

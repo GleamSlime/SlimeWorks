@@ -890,6 +890,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       return;
     }
     final nodeChanged = _novelAiTaskNodeId != nodeId;
+    if (nodeChanged) _novelAiTaskListFailureCount = 0;
     _novelAiTaskNodeId = nodeId;
     if (nodeChanged) {
       _novelAiTaskId = null;
@@ -907,6 +908,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           ? rust_api.listNovelAiTasks()
           : await nodeSettingsService.listNodeNovelAiTasks(nodeId: nodeId);
       if (generation != _novelAiTaskGeneration || isClosed) return;
+      _novelAiTaskListFailureCount = 0;
       // 暂停的任务既不是终态也不会自己推进，但必须优先于历史任务展示出来，
       // 否则用户暂停后重进页面就找不到「继续」入口。
       final snapshot =
@@ -945,9 +947,13 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       if (!isScanning.value) {
         scanStatusText.value = 'AI 任务进度暂时无法获取，正在重试';
       }
-      _novelAiTaskPollTimer = Timer.periodic(
-        const Duration(seconds: 3),
-        (_) => unawaited(refreshNovelAiTasks()),
+      final failure = ++_novelAiTaskListFailureCount;
+      // 5、15、30、60 秒封顶；成功一次即清零，避免临时网络抖动后长期慢轮询。
+      const delays = [5, 15, 30, 60];
+      final seconds = delays[(failure - 1).clamp(0, delays.length - 1)];
+      _novelAiTaskPollTimer = Timer(
+        Duration(seconds: seconds),
+        () => unawaited(refreshNovelAiTasks()),
       );
     }
   }

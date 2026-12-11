@@ -8,12 +8,15 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
@@ -118,6 +121,67 @@ void main() {
   tearDown(() async {
     Get.delete<NovelLibraryViewModel>(force: true);
     await getIt.reset();
+  });
+
+  testWidgets('进入书库文件夹后顶栏返回键出现，退出后消失', (tester) async {
+    vm.folders.assignAll([
+      NovelFolder(id: 'folder-a', name: '隐秘文件夹', createdAt: 0, order: 0),
+    ]);
+    await tester.runAsync(() => vm.onInitAsync());
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      withTopBar: true,
+    );
+    // 书库有持续的加载/进度动画，不能用 pumpAndSettle 等待静止。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byKey(const ValueKey('library-folder-back')), findsNothing);
+
+    vm.enterFolder('folder-a');
+    await tester.pump();
+    await tester.pump();
+    expect(vm.currentFolderId.value, 'folder-a');
+    final publishedChrome = tester.widget<ScreenChrome>(find.byType(ScreenChrome));
+    expect(publishedChrome.data.leading, isNotNull);
+    expect(find.byKey(const ValueKey('library-folder-back')), findsOneWidget);
+    expect(find.text('隐秘文件夹'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('library-folder-back')));
+    await tester.pump();
+    await tester.pump();
+    expect(vm.currentFolderId.value, isNull);
+    expect(find.byKey(const ValueKey('library-folder-back')), findsNothing);
+  });
+
+  testWidgets('书籍详情临时揭开后重新开启隐私会立即重新锁定', (tester) async {
+    final prefs = MediaPrefsService();
+    getIt.registerSingleton<MediaPrefsService>(prefs);
+    prefs.privacyMode.value = true;
+    final book = _book('book-a', '不能泄露的书名');
+
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: LibraryBookInfoDialog(metadata: book, viewModel: vm),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('不能泄露的书名'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('privacy-reveal-book-info')));
+    await tester.pump();
+    expect(find.text('不能泄露的书名'), findsOneWidget);
+
+    prefs.privacyMode.value = false;
+    await tester.pump();
+    prefs.privacyMode.value = true;
+    await tester.pump();
+    expect(find.text('不能泄露的书名'), findsNothing);
+    expect(find.text('隐私内容'), findsWidgets);
   });
 
   testWidgets('搜索结果点击后选中状态与打开回调一致', (tester) async {

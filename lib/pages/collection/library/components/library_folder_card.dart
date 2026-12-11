@@ -16,6 +16,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 
 class LibraryFolderCard extends StatefulWidget {
   final NovelFolder folder;
@@ -200,6 +201,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
   }
 
   void _showRenameDialog(BuildContext ctx) {
+    if (!ensurePrivateNameEditingAllowed(ctx)) return;
     final controller = TextEditingController(text: widget.folder.name);
     showDialog(
       context: ctx,
@@ -327,9 +329,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                 child: Obx(() {
                   // 保持对 epoch 的订阅：prefs 未注册时也要有依赖，避免空 Obx 抛错
                   widget.viewModel.coverCheckEpoch.value;
-                  final prefs = getIt.isRegistered<MediaPrefsService>()
-                      ? getIt<MediaPrefsService>()
-                      : null;
+                  final prefs = getIt.isRegistered<MediaPrefsService>() ? getIt<MediaPrefsService>() : null;
                   final fakeOn = prefs?.fakeCover.value ?? false;
                   final privacyOn = prefs?.privacyMode.value ?? false;
                   final blurSigma = prefs?.privacyBlurSigma.value ?? 15.0;
@@ -535,18 +535,12 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                                 )
                               : GestureDetector(
                                   behavior: HitTestBehavior.opaque,
-                                  onTap:
-                                      widget.isSelecting || widget.isBookHover
-                                      ? null
-                                      : () {}, // 空handler阻止事件冒泡到外层
-                                  onDoubleTap:
-                                      widget.isSelecting || widget.isBookHover
+                                  onTap: widget.isSelecting || widget.isBookHover ? null : () {}, // 空handler阻止事件冒泡到外层
+                                  onDoubleTap: widget.isSelecting || widget.isBookHover || privacyModeEnabled()
                                       ? null
                                       : _startEditing,
-                                  child: Text(
-                                    widget.isBookHover
-                                        ? '放入此文件夹'
-                                        : widget.folder.name,
+                                  child: PrivateText(
+                                    widget.isBookHover ? '放入此文件夹' : widget.folder.name,
                                     style: AppTextStyles.role(
                                       context,
                                       fontSize: appMetrics.fontSize11,

@@ -577,6 +577,7 @@ mixin PictureScreenDialogs
   }
 
   Future<void> _showRenameSmartFolderDialog(String id, String currentName) async {
+    if (!ensurePrivateNameEditingAllowed(context)) return;
     final ctrl = TextEditingController(text: currentName);
     await showDialog<void>(
       context: context,
@@ -805,7 +806,9 @@ mixin PictureScreenDialogs
     final confirmed = await showConfirmDialog(
       context,
       title: '删除文件',
-      message: '确定要删除「${item.title}」吗？\n此操作不可恢复，文件将从磁盘永久删除。',
+      message:
+          '确定要删除「${privacyModeEnabled() ? kPrivacyHiddenText : item.title}」吗？\n'
+          '此操作不可恢复，文件将从磁盘永久删除。',
       confirmLabel: '删除',
       confirmColor: AppSemantic.of(context).danger.color,
     );
@@ -817,7 +820,7 @@ mixin PictureScreenDialogs
       context,
       title: '删除节点本地文件',
       message:
-          '确定要删除节点上「${item.title}」的本地文件吗？\n'
+          '确定要删除节点上「${privacyModeEnabled() ? kPrivacyHiddenText : item.title}」的本地文件吗？\n'
           '此操作将从节点磁盘永久删除该文件，集合记录保留。',
       confirmLabel: '删除',
       confirmColor: AppSemantic.of(context).danger.color,
@@ -826,6 +829,7 @@ mixin PictureScreenDialogs
   }
 
   Future<void> _showRenameDialog(String collectionId, String currentTitle) async {
+    if (!ensurePrivateNameEditingAllowed(context)) return;
     final controller = TextEditingController(text: currentTitle);
     await showDialog<void>(
       context: context,
@@ -857,6 +861,7 @@ mixin PictureScreenDialogs
   }
 
   Future<void> _showRenameFolderDialog(String folderId, String currentTitle) async {
+    if (!ensurePrivateNameEditingAllowed(context)) return;
     final controller = TextEditingController(text: currentTitle);
     await showDialog<void>(
       context: context,

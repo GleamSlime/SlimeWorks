@@ -28,7 +28,17 @@ class DesktopHeadToolsButton extends StatefulWidget {
 
   final void Function()? onTap;
 
-  const DesktopHeadToolsButton({super.key, this.child, this.icon, this.onTap, required this.size});
+  /// 桌面悬停提示；为空时保持原有无 Tooltip 结构。
+  final String? tooltip;
+
+  const DesktopHeadToolsButton({
+    super.key,
+    this.child,
+    this.icon,
+    this.onTap,
+    this.tooltip,
+    required this.size,
+  });
 
   @override
   State<DesktopHeadToolsButton> createState() => _DesktopHeadToolsButtonState();
@@ -47,7 +57,7 @@ class _DesktopHeadToolsButtonState extends State<DesktopHeadToolsButton> {
               ? s.surfaceHover
               : Colors.transparent;
 
-    return MouseRegion(
+    Widget button = MouseRegion(
       cursor: widget.onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() {
@@ -74,5 +84,8 @@ class _DesktopHeadToolsButtonState extends State<DesktopHeadToolsButton> {
         ),
       ),
     );
+    final tooltip = widget.tooltip;
+    if (tooltip == null || tooltip.isEmpty) return button;
+    return Tooltip(message: tooltip, child: button);
   }
 }

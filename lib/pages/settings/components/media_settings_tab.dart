@@ -142,7 +142,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                           Text('隐私模式', style: AppTextStyles.cardTitle(context)),
                           SizedBox(height: m.kSpace4),
                           Text(
-                            '开启后所有封面图将显示高斯模糊效果，防止敏感内容被旁人窥视。',
+                            '开启后隐藏书库、媒体库的敏感文字，封面按下方设置遮蔽；书籍详情与媒体查看器可单独临时揭开。',
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize12,

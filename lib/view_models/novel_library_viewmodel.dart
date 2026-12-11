@@ -114,6 +114,10 @@ class NovelLibraryViewModel extends BaseViewModel {
   String? _novelAiTaskId;
   int _novelAiTaskGeneration = 0;
   bool _novelAiTaskPollInFlight = false;
+
+  /// 全量 AI 任务列表拉取失败后的退避次数。
+  /// 该响应可能有十余 MB，不能在节点不支持时每 3 秒重试一次。
+  int _novelAiTaskListFailureCount = 0;
   final _notifiedNovelAiTasks = <String>{};
   final searchQuery = ''.obs;
   final searchByContent = false.obs;

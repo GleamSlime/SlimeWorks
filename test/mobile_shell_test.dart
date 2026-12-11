@@ -397,13 +397,17 @@ void main() {
     expect(find.byType(MobileBottomNav), findsNothing);
   });
 
-  testWidgets('侧栏直达的二级页无路由栈时，返回按钮回概览', (tester) async {
+  testWidgets('深链进入游戏详情且无路由栈时，返回游戏库父级', (tester) async {
     final router = GoRouter(
       initialLocation: '/game/detail/9',
       routes: [
         GoRoute(
           path: '/dashboard',
           builder: (context, state) => const Scaffold(body: Text('概览')),
+        ),
+        GoRoute(
+          path: '/game/library',
+          builder: (context, state) => const Scaffold(body: Text('游戏库')),
         ),
         GoRoute(
           path: '/game/detail/:id',
@@ -426,13 +430,43 @@ void main() {
     expect(back, findsOneWidget);
     expect(
       tester.widget<IconButton>(back).tooltip,
-      '返回概览',
+      '返回上级模块',
     );
     await tester.tap(back);
     await tester.pumpAndSettle();
 
-    expect(find.text('概览'), findsOneWidget);
+    expect(find.text('游戏库'), findsOneWidget);
+    expect(router.state.uri.path, '/game/library');
     expect(router.canPop(), isFalse);
+  });
+
+  testWidgets('无父级元数据的工具页空栈返回概览', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/device-wake',
+      routes: [
+        GoRoute(
+          path: '/dashboard',
+          builder: (context, state) => const Scaffold(body: Text('概览')),
+        ),
+        GoRoute(
+          path: '/device-wake',
+          builder: (context, state) => MobileChromeScaffold(
+            location: '/device-wake',
+            chrome: const ScreenChromeData(title: '设备唤醒'),
+            child: const Text('设备唤醒正文'),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    final back = find.byKey(const ValueKey('mobile-back-button'));
+    expect(tester.widget<IconButton>(back).tooltip, '返回概览');
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.text('概览'), findsOneWidget);
   });
 
   testWidgets('有上一级时返回按钮仍 pop，而不是强制回概览', (tester) async {

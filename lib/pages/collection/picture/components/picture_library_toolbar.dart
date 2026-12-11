@@ -7,6 +7,7 @@ import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/privacy_content.dart';
 
 /// 图片库操作工具栏。
 ///
@@ -447,6 +448,9 @@ class _LibrarySearchFieldState extends State<_LibrarySearchField> {
               // 尺寸与描边全部交给主题基准：这一档框高正好与旁边的
               // DesktopHeadToolsButton（kSpace40）同高，不再自己凑数字。
               decoration: InputDecoration(hintText: widget.hintText),
+              // 搜索词可能直接包含文件夹或资源名；隐私态下以圆点显示，
+              // 但不改变实际查询，避免为了遮蔽而牺牲搜索能力。
+              obscureText: privacyModeEnabled(),
             ),
           ),
           Tooltip(

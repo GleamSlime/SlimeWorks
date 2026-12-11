@@ -11,9 +11,11 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
+import 'package:slime_works/core/widgets/navigation_back_button.dart';
 import 'package:slime_works/components/window/floating_task_progress.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/live_frost.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/components/window/window_drag_region.dart';
@@ -328,6 +330,14 @@ class DesktopTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Obx(() {
       final chrome = getIt<DesktopScreenProvider>().screenChrome.value.data;
+      final location = Get.find<SidebarController>().currentLocation.value;
+      // 此 Widget 位于 MaterialApp.router.builder 中，不能用当前 context 查
+      // GoRouterState；直接读全局路由状态，否则 canPop/extra 永远为空。
+      final router = AppRoutes.router;
+      final canPop = router?.canPop() ?? false;
+      final fromSidebar = router?.state.extra == kSidebarNavigationExtra;
+      final showSharedBack = !chrome.hasLeading &&
+          shouldShowSharedBackButton(location: location, canPop: canPop, fromSidebar: fromSidebar);
       // 面包屑和标题占同一格、互斥：叠成上下两行会把 60 高的顶栏挤爆，
       // 而且"标题 + 上面一行小标题"读起来像两个页面粘在一起。
       // 页面给了自定义标题位（带控件的标题）就不抢，它比路由名更有信息量。
@@ -336,7 +346,7 @@ class DesktopTopBar extends StatelessWidget {
           : (chrome.titleWidget != null
                 ? null
                 : AppRoutes.breadcrumbFor(
-                    Get.find<SidebarController>().currentLocation.value,
+                    location,
                     navigate: (location) => goRouter.go(location),
                     leafLabel: chrome.title,
                   ));
@@ -390,7 +400,10 @@ class DesktopTopBar extends StatelessWidget {
           spacing: appMetrics.kSpace12,
           children: [
             if (lightsHere) const MacWindowButtonsReserve(withLeadingGap: true),
-            if (chrome.hasLeading) chrome.leading!,
+            if (chrome.hasLeading)
+              chrome.leading!
+            else if (showSharedBack)
+              SharedNavigationBackButton(location: location),
             Expanded(
               // 纯文本标题 / 面包屑纳入窗口拖拽区。Windows 上没有系统标题栏
               // 兜底，而标题文字自己会吃掉命中（RenderParagraph 的 hitTestSelf

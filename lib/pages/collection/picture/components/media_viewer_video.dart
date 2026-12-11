@@ -100,6 +100,11 @@ class MediaViewerVideoController {
     await _player?.call()?.setRate(rate);
   }
 
+  /// 隐私遮蔽等场景立即停止声音；页面销毁时仍走完整释放流程。
+  Future<void> pause() async {
+    await _player?.call()?.pause();
+  }
+
   void toggleFit() => _toggleFit?.call();
   void toggleWindow() => _toggleWindow?.call();
 

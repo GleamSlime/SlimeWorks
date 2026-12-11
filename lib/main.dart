@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 // ignore: implementation_imports
@@ -303,13 +304,17 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
     });
   }
 
-  // 初始化Sentry日志存储
+  // 初始化Sentry日志存储。移动端当前工作目录是只读的应用 Bundle，
+  // 必须放到可写的应用支持目录；桌面保持既有路径，避免看不到历史事件。
   try {
-    final appDir = Platform.isMacOS || Platform.isLinux
-        ? '${Platform.environment['HOME']}/.slime_works'
-        : Platform.isWindows
-        ? '${Platform.environment['APPDATA']}/slime_works'
-        : '.';
+    final String appDir;
+    if (Platform.isIOS || Platform.isAndroid) {
+      appDir = (await getApplicationSupportDirectory()).path;
+    } else if (Platform.isMacOS || Platform.isLinux) {
+      appDir = '${Platform.environment['HOME']}/.slime_works';
+    } else {
+      appDir = '${Platform.environment['APPDATA']}/slime_works';
+    }
     sentryLogInit(dbPath: '$appDir/sentry_log.db');
   } catch (e) {
     _logger.error('[主程序] 初始化Sentry日志存储失败: $e');
