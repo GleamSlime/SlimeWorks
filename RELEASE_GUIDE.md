@@ -334,9 +334,10 @@ bash scripts/release.sh 1.0.1 26
 
 展示用 `CiBuildInfo.buildNumber` 仍是 `YYYYMMDD.commit`，`buildCode` 与
 OTA `versionCode` 都是 `run_number`，不要把两者混为一谈。常规 Release 的
-`.env` 继续使用非敏感 `APP_NAME` 占位，context 中标记为
-`app_name_ci_v1`；独立 `ota-host` 使用 `picacg_ci_v1`，两者的 defines
-不能交叉复现。
+`.env` 使用 `APP_NAME` 占位并追加 `AMAP_IOS_KEY`，context 标记为
+`app_name_amap_ci_v2`；独立 `ota-host` 使用 `picacg_amap_ci_v2`，两者的
+defines 不能交叉复现。旧 `app_name_ci_v1` / `picacg_ci_v1` 仅用于恢复历史
+宿主上下文。`AMAP_WEB_KEY` 只进入 Rust/节点构建，不写入 Flutter `.env`。
 
 `build-ios`、GitHub Release 成功后，`ota-auto-plan` 会选择**小于当前 N 的
 最大完整宿主**（context、build_info、release baseline 三者齐全），比较

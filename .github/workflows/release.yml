@@ -984,8 +984,8 @@ jobs:
 
       - name: 创建 OTA 编译变量与宿主上下文
         run: |
-          # .env 已在代码生成前按 app_name_ci_v1 写入；这里只记录上下文。
-          # 后续补丁按 context 的 app_name_ci_v1 恢复同一份文件。
+          # .env 先写入 APP_NAME，并在 archive/OTA 编译前追加 AMAP_IOS_KEY；
+          # 这里记录上下文，后续补丁按 defines_profile 恢复同一份文件。
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           context = {
