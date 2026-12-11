@@ -1,0 +1,9 @@
+// 只读取 Flutter 生成的版本号；不要 include Flutter-Debug/Release，
+// 否则主 App 的 Pods 链接参数会让 Widget 链接 Ass 等无关框架。
+#include "../Flutter/ephemeral/Flutter-Generated.xcconfig"
+
+OTHER_LDFLAGS = -framework WidgetKit -framework SwiftUI
+FRAMEWORK_SEARCH_PATHS = $(SDKROOT)/System/Library/Frameworks
+LIBRARY_SEARCH_PATHS = $(SDKROOT)/usr/lib/swift
+OTHER_SWIFT_FLAGS =
+GCC_PREPROCESSOR_DEFINITIONS =

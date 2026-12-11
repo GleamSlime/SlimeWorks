@@ -26,6 +26,11 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/widget/widget_bridge.dart';
+import 'package:slime_works/core/services/widget/widget_deep_link_navigation.dart';
+import 'package:slime_works/core/services/widget/widget_snapshot_coordinator.dart';
+import 'package:slime_works/core/services/widget/widget_state_adapters.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
@@ -216,6 +221,8 @@ Future<void> main() async {
     getIt<DebugLogService>().attachRouteAfterStartup();
   });
 
+  unawaited(_startWidgetDeepLinks());
+
   // 首帧后检查更新；整包优先，iOS 无整包时再询问 OTA。
   unawaited(_checkUpdatesAfterStartup());
 
@@ -225,6 +232,28 @@ Future<void> main() async {
   }
 
   unawaited(_postAppInit(desktopTest));
+}
+
+Future<void> _startWidgetDeepLinks() async {
+  try {
+    final service = WidgetDeepLinkService(
+      bridge: getIt<WidgetBridge>(),
+      navigate: (raw) => navigateToWidgetLink(
+        raw,
+        showWindow: Platform.isMacOS || Platform.isWindows || Platform.isLinux
+            ? () async {
+                await windowManager.show();
+                await windowManager.focus();
+              }
+            : null,
+        go: goRouter.go,
+      ),
+    );
+    getIt.registerSingleton<WidgetDeepLinkService>(service);
+    await service.start();
+  } catch (_) {
+    // 原生 Widget 不存在时不影响主 App。
+  }
 }
 
 /// 隐藏窗口时系统可能推迟 GPU 呈现回调，因此等帧构建结束而不是等光栅化。
@@ -293,6 +322,30 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 提前跑一次就成了唯一一次——节点当时没起来就只能等用户进媒体库才恢复。
   // 排在最前：预热只依赖节点配置，不该被 ffmpeg/Sentry 这些无关的启动步骤排队拖慢。
   unawaited(getIt<NodeSettingsService>().warmUpAfterLaunch());
+
+  // 系统 Widget 仅存在于 iOS/macOS；其他平台不增加轮询或节点请求。
+  if (Platform.isIOS || Platform.isMacOS) {
+    unawaited(
+      () async {
+        // 首份快照前恢复隐私位和页面节点记忆，避免锁屏短暂泄密，
+        // 或本机模式下误用另一个页面记住的远程节点。
+        try {
+          await getIt<MediaPrefsService>().init();
+        } catch (_) {}
+        try {
+          await Future.wait([
+            getIt<PowerStatsService>().ensureInitialized(),
+            getIt<MijiaService>().ensureInitialized(),
+          ]);
+        } catch (_) {
+          // 单项初始化失败仍让协调器写入安全错误态，不阻塞另一个组件。
+        }
+        // 隐私和节点恢复后再监听，避免初始化事件以默认非隐私态覆盖旧缓存。
+        getIt<WidgetStateSubscriptions>();
+        await getIt<WidgetSnapshotCoordinator>().start();
+      }().catchError((Object _) {}),
+    );
+  }
 
   // 异步解析 ffmpeg/ffprobe 路径：先探测系统 PATH（命中则跳过下载），
   // 未命中则触发内置模块下载。完成后将解析结果注册到 media_collection。
@@ -497,6 +550,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
     // 转发给 AppUpdateService 更新闲置时间戳（仅桌面端自动更新生效）
     if (Platform.isMacOS || Platform.isWindows) {
       getIt<AppUpdateService>().onLifecycleStateChanged(state);
+    }
+    if (state == AppLifecycleState.resumed &&
+        getIt.isRegistered<WidgetSnapshotCoordinator>()) {
+      unawaited(
+        getIt<WidgetSnapshotCoordinator>()
+            .handleAppResumed()
+            .catchError((Object _) {}),
+      );
     }
   }
 

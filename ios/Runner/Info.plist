@@ -22,6 +22,19 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.gleamslime.works.widget-links</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>slimeworks</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -38,6 +51,10 @@
 	<string>用于保存图片到您的相册。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于访问您的相册以选择图片或保存文件。</string>
+	<key>WidgetAppGroup</key>
+	<string>group.com.gleamslime.works.widgets</string>
+	<key>WidgetKeychainAccessGroup</key>
+	<string>768STVFH48.com.gleamslime.works.shared</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

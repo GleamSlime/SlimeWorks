@@ -40,6 +40,7 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    WidgetHostBridge.shared.attach(messenger: flutterViewController.engine.binaryMessenger)
 
     enableBehindWindowVibrancy()
 

@@ -45,6 +45,9 @@ abstract final class NodeActions {
     markdownCopyDocument,
   ];
 
+  /// 系统 Widget 统一只读快照（电力 / 米家）。
+  static const String widgetGetSnapshot = 'widget_get_snapshot';
+
   static const List<String> mediaPilot = [
     listMediaFolders,
     listSmartFolders,

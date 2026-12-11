@@ -365,6 +365,21 @@ if want C; then
       fi
     done
 
+    # Widget 只读快照也必须在冷启动时完成模块兜底初始化；空态不能伪装成全 0。
+    for kind in power mijia; do
+      j="$(call widget_get_snapshot "{\"kind\":\"$kind\",\"did\":\"\"}")"
+      state="$(jget "$j" "(d['data'].get('state') if isinstance(d.get('data'),dict) and 'state' in d['data'] else (d['data'].get('data') or {}).get('state'))")"
+      if is_ok "$j"; then
+        case "$state" in
+          not_configured|no_data|no_devices|logged_out)
+            ok "Widget $kind 冷启动空态（${state}）" ;;
+          *) bad "Widget $kind 返回异常状态：$state" ;;
+        esac
+      else
+        bad "Widget $kind 未初始化：$(jget "$j" "d.get('error','')")"
+      fi
+    done
+
     # Sentry 走独立 HTTP 路由，不在 /node/call 里
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/sentry/stats" 2>/dev/null)"
     stats="$(curl -s --max-time 10 "$BASE/sentry/stats" 2>/dev/null)"
