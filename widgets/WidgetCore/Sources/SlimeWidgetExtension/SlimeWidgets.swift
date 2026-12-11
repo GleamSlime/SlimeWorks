@@ -98,7 +98,7 @@ public final class SlimeTimelineProvider: Sendable {
         let privacyHidden = host.privacyHidden(for: kind.snapshotKind)
         let node = host.nodes[kind.snapshotKind.rawValue] ?? store.loadNode(for: kind.snapshotKind)
         let nodeID = node?.nodeID ?? "missing"
-        let defaults = UserDefaults(suiteName: store.appGroup)
+        let defaults = store.refreshDefaults ?? UserDefaults(suiteName: store.appGroup)
         let key = stateKeyPrefix + nodeID + "." + kind.rawValue + "." + (selectedDID ?? "overview")
         var cached = store.loadMergedBundle()
         if kind == .mijiaDevice, let node {

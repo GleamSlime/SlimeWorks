@@ -286,7 +286,14 @@ final class WidgetCoreTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("widget-race-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WidgetSnapshotStore(appGroup: "test.group", directory: directory)
+        let suiteName = "widget-race-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let store = WidgetSnapshotStore(
+            appGroup: suiteName,
+            directory: directory,
+            refreshDefaults: defaults
+        )
         let node = WidgetNodeConfig(
             nodeID: "n1", baseURL: "http://192.168.1.10", authRequired: false
         )
@@ -307,6 +314,7 @@ final class WidgetCoreTests: XCTestCase {
         defer {
             session.invalidateAndCancel()
             WidgetStubURLProtocol.handler = nil
+            defaults.removePersistentDomain(forName: suiteName)
         }
         let client = WidgetNodeClient(session: session)
         let provider = SlimeTimelineProvider(store: store, client: client)

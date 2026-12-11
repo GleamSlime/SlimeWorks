@@ -59,10 +59,17 @@ public enum WidgetSharedConfiguration {
 public final class WidgetSnapshotStore: @unchecked Sendable {
     public let directory: URL?
     public let appGroup: String
+    /// 测试可注入独立 suite；正式扩展保持 nil，使用 appGroup 对应的共享 defaults。
+    public let refreshDefaults: UserDefaults?
 
-    public init(appGroup: String? = nil, directory: URL? = nil) {
+    public init(
+        appGroup: String? = nil,
+        directory: URL? = nil,
+        refreshDefaults: UserDefaults? = nil
+    ) {
         let resolvedGroup = appGroup ?? WidgetSharedConfiguration.appGroup()
         self.appGroup = resolvedGroup
+        self.refreshDefaults = refreshDefaults
         self.directory = directory ?? WidgetSharedConfiguration.containerURL(appGroup: resolvedGroup)
     }
 
