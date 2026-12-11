@@ -659,8 +659,8 @@ class AppUpdateService {
       }
       installPhase.value = '正在安装并重启…';
       await _installAndRelaunch(pkgPath, info);
-      // 接力脚本已接管：等主进程退出即可，正常情况下不会走到这里
-      _logger.info('[应用更新] 安装脚本已接管，应用即将自动重启');
+      // 接力器已确认启动：等主进程退出即可，正常情况下不会走到这里
+      _logger.info('[应用更新] 安装接力器已接管，应用即将自动重启');
     } catch (e) {
       installPhase.value = '';
       downloadProgress.value = null;
@@ -697,7 +697,7 @@ class AppUpdateService {
     );
   }
 
-  /// 按平台委派"接管安装并重启"的脱离会话脚本
+  /// 按平台委派"接管安装并重启"的更新接力器
   Future<void> _installAndRelaunch(String pkgPath, AppUpdateInfo info) {
     if (Platform.isWindows) {
       final expectedCode = info.remoteBuildCode ?? 0;

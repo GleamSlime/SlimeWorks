@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use regex::Regex;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -19,6 +20,8 @@ impl EpubParser {
 
         let novel_id = format!("{:x}", md5::compute(path.to_string_lossy().as_bytes()));
         println!("EpubParser: Parsing metadata from TOC/spine (no content loading)");
+        let cover_paths = Self::cover_resource_paths(path);
+        let mut content_archive = ZipArchive::new(File::open(path)?)?;
 
         // ── 1. 从 TOC 构建 资源路径 → 标题 映射 ──
         let mut toc_title_map: std::collections::HashMap<String, String> =
@@ -63,6 +66,7 @@ impl EpubParser {
             }
 
             let resource_path = resource.path.to_string_lossy().to_string();
+            let normalized_path = resource_path.replace('\\', "/");
 
             // 从 TOC 映射获取标题
             let title = toc_title_map
@@ -83,10 +87,33 @@ impl EpubParser {
                     }
                 });
 
+            let is_named_first_cover = index == 0 && {
+                let title = title.trim().trim_matches(['：', ':', '-', '—']);
+                let title_matches = title.eq_ignore_ascii_case("cover")
+                    || title == "封面"
+                    || title == "封面页";
+                let file_stem = normalized_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .split('.')
+                    .next()
+                    .unwrap_or_default();
+                title_matches || file_stem.eq_ignore_ascii_case("cover")
+            };
+            if cover_paths.contains(&normalized_path) || is_named_first_cover {
+                continue;
+            }
+            if Self::is_blank_chapter_archive(&mut content_archive, &resource.path) {
+                continue;
+            }
+
             chapters.push(NovelChapter {
                 id: format!("{}_{}::res::{}", novel_id, index, resource_id),
                 title,
-                index,
+                // 对外统一使用过滤后的可见列表下标；原始 spine 位置保存在 id
+                // 的 `_<spineIndex>::res::<resourceId>` 段中，仅供内部读取映射。
+                index: chapters.len(),
                 content: None, // 延迟加载，由 get_chapter_content 提供
             });
         }
@@ -96,6 +123,204 @@ impl EpubParser {
             chapters.len()
         );
         Ok(NovelContent { novel_id, chapters })
+    }
+
+    /// OPF 中明确标记的封面文档（不是封面图片本身）。
+    ///
+    /// 只按「第一页是图片」猜测会误删彩页，因此仅接受 guide type=cover
+    /// 或 manifest properties=cover 明确指向的 XHTML；首页文件名回退见 parse。
+    fn cover_resource_paths(path: &Path) -> std::collections::HashSet<String> {
+        let mut covers = std::collections::HashSet::new();
+        let Ok(file) = File::open(path) else {
+            return covers;
+        };
+        let mut archive = match ZipArchive::new(file) {
+            Ok(archive) => archive,
+            Err(_) => return covers,
+        };
+        let Ok(mut container) = archive.by_name("META-INF/container.xml") else {
+            return covers;
+        };
+        let mut container_xml = String::new();
+        if container.read_to_string(&mut container_xml).is_err() {
+            return covers;
+        }
+        drop(container);
+        let Some(opf_path) = regex::Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#)
+            .ok()
+            .and_then(|re| re.captures(&container_xml))
+            .map(|caps| caps[1].to_string())
+        else {
+            return covers;
+        };
+        let Ok(mut opf_file) = archive.by_name(&opf_path) else {
+            return covers;
+        };
+        let mut opf = String::new();
+        if opf_file.read_to_string(&mut opf).is_err() {
+            return covers;
+        }
+        drop(opf_file);
+
+        let Ok(item_re) = regex::Regex::new(r"(?is)<item\b([^>]*)>") else {
+            return covers;
+        };
+        let Ok(reference_re) =
+            regex::Regex::new(r#"(?is)<reference\b[^>]*type\s*=\s*["']cover["'][^>]*>"#)
+        else {
+            return covers;
+        };
+        let attr = |attrs: &str, name: &str| {
+            regex::Regex::new(&format!(
+                r#"(?is)\b{}\s*=\s*["']([^"']+)["']"#,
+                regex::escape(name)
+            ))
+            .ok()?
+            .captures(attrs)
+            .map(|caps| caps[1].trim().to_string())
+        };
+        let opf_base = Path::new(&opf_path)
+            .parent()
+            .unwrap_or_else(|| Path::new(""))
+            .to_string_lossy()
+            .replace('\\', "/");
+        let resolve = |href: &str| {
+            let plain = href.split('#').next().unwrap_or(href);
+            let mut parts: Vec<&str> = opf_base
+                .split('/')
+                .filter(|part| !part.is_empty() && *part != ".")
+                .collect();
+            for segment in plain.split('/') {
+                match segment {
+                    "" | "." => {}
+                    ".." => {
+                        parts.pop();
+                    }
+                    other => parts.push(other),
+                }
+            }
+            parts.join("/")
+        };
+
+        for caps in item_re.captures_iter(&opf) {
+            let attrs = &caps[1];
+            let properties = attr(attrs, "properties").unwrap_or_default();
+            let media_type = attr(attrs, "media-type").unwrap_or_default();
+            if properties
+                .split_ascii_whitespace()
+                .any(|property| property.eq_ignore_ascii_case("cover"))
+                && (media_type.contains("html") || media_type.contains("xml"))
+            {
+                if let Some(href) = attr(attrs, "href") {
+                    covers.insert(resolve(&href));
+                }
+            }
+        }
+
+        // EPUB2 guide 的 cover reference 直接指向 XHTML 封面文档。
+        for reference in reference_re.captures_iter(&opf) {
+            let tag = &reference[0];
+            if let Some(href) = attr(tag, "href") {
+                covers.insert(resolve(&href));
+            }
+        }
+
+        covers
+    }
+
+    /// 空白章节不进入阅读列表；含图片等可视资源的章节必须保留。
+    fn is_blank_chapter_archive(
+        archive: &mut ZipArchive<File>,
+        resource_path: &Path,
+    ) -> bool {
+        let name = resource_path.to_string_lossy().replace('\\', "/");
+        let Ok(mut entry) = archive.by_name(&name) else {
+            return false;
+        };
+        if entry.is_dir() {
+            return false;
+        }
+        let mut bytes = Vec::new();
+        if entry.read_to_end(&mut bytes).is_err() {
+            // 读失败时保留章节，不能因为一次 I/O 异常让正文从目录里消失。
+            return false;
+        }
+        let html = Self::decode_chapter_bytes(&bytes);
+        Self::is_blank_chapter_html(&html)
+    }
+
+    fn is_blank_chapter_html(html: &str) -> bool {
+        use std::sync::OnceLock;
+        static BODY: OnceLock<Regex> = OnceLock::new();
+        static HIDDEN: OnceLock<Vec<Regex>> = OnceLock::new();
+        static MEDIA: OnceLock<Regex> = OnceLock::new();
+        static COMMENT: OnceLock<Regex> = OnceLock::new();
+        static NUMERIC_ENTITY: OnceLock<Regex> = OnceLock::new();
+        static TAG: OnceLock<Regex> = OnceLock::new();
+
+        let body_re = BODY.get_or_init(|| {
+            Regex::new(r"(?is)<body\b[^>]*>(.*?)</body>").unwrap()
+        });
+        let hidden = HIDDEN.get_or_init(|| {
+            [
+                r"(?is)<script\b[^>]*>.*?</script\s*>",
+                r"(?is)<style\b[^>]*>.*?</style\s*>",
+                r"(?is)<noscript\b[^>]*>.*?</noscript\s*>",
+                r"(?is)<template\b[^>]*>.*?</template\s*>",
+                r"(?is)<head\b[^>]*>.*?</head\s*>",
+            ]
+            .into_iter()
+            .map(|pattern| Regex::new(pattern).unwrap())
+            .collect::<Vec<_>>()
+        });
+        let media_re = MEDIA.get_or_init(|| {
+            Regex::new(
+                r"(?is)<(img|image|svg|video|audio|canvas|iframe|object|embed|input|textarea|table|hr|math)\b",
+            )
+            .unwrap()
+        });
+        let comment_re = COMMENT.get_or_init(|| Regex::new(r"(?is)<!--.*?-->").unwrap());
+        let tag_re = TAG.get_or_init(|| Regex::new(r"(?s)<[^>]*>").unwrap());
+
+        let body = body_re
+            .captures(html)
+            .and_then(|caps| caps.get(1))
+            .map(|m| m.as_str())
+            .unwrap_or(html);
+        let mut without_hidden = body.to_string();
+        for regex in hidden {
+            without_hidden = regex.replace_all(&without_hidden, "").into_owned();
+        }
+        let without_comments = comment_re.replace_all(&without_hidden, "");
+        if media_re.is_match(&without_comments) {
+            return false;
+        }
+        let text = tag_re.replace_all(&without_comments, "");
+        let named_decoded = text
+            .replace("&nbsp;", " ")
+            .replace("&emsp;", " ")
+            .replace("&ensp;", " ")
+            .replace("&thinsp;", " ")
+            .replace("&zwsp;", "");
+        let numeric_entity_re = NUMERIC_ENTITY.get_or_init(|| {
+            Regex::new(r"(?i)&#(?:x([0-9a-f]+)|([0-9]+));").unwrap()
+        });
+        let decoded =
+            numeric_entity_re.replace_all(&named_decoded, |caps: &regex::Captures<'_>| {
+                let hex = caps
+                    .get(1)
+                    .and_then(|m| u32::from_str_radix(m.as_str(), 16).ok());
+                let decimal = caps.get(2).and_then(|m| m.as_str().parse::<u32>().ok());
+                let Some(code) = hex.or(decimal) else {
+                    return caps[0].to_string();
+                };
+                match char::from_u32(code) {
+                    Some('\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}') => String::new(),
+                    Some(ch) if ch.is_whitespace() => " ".to_string(),
+                    _ => caps[0].to_string(),
+                }
+            });
+        decoded.chars().all(char::is_whitespace)
     }
 
     /// 读取章节原始 HTML（不含图片 base64，也不落盘 CSS）。
@@ -164,7 +389,18 @@ impl EpubParser {
         content
     }
 
-    /// 获取指定章节的内容（按需提取图片并转base64）
+    /// 从章节 id 提取解析时保存的原始 spine 位置。
+    /// id 形如 `<md5>_<spineIndex>::res::<resourceId>`。
+    pub fn source_spine_index(chapter_id: &str) -> Option<usize> {
+        let before_marker = chapter_id.split("::res::").next()?;
+        let (_, index) = before_marker.rsplit_once('_')?;
+        index.parse().ok()
+    }
+
+    /// 获取指定 spine 章节的内容（按需提取图片并转base64）。
+    ///
+    /// 公共 API 的可见章节下标转换在 `api::get_chapter_content` 完成；
+    /// 这里和 AI 原始 HTML 抽样都直接使用 spine 位置。
     pub fn get_chapter_content<P: AsRef<Path>>(path: P, chapter_index: usize) -> Result<String> {
         let path = path.as_ref();
         let mut doc = epub::doc::EpubDoc::new(path)
@@ -986,6 +1222,10 @@ mod tests {
         with_creator: bool,
         /// 是否写入 NCX 目录（toc）
         with_toc: bool,
+        /// 是否在正文前加入封面、空白页和有效插图页
+        with_front_matter: bool,
+        /// 是否用 EPUB2 guide 明确标记封面
+        with_cover_guide: bool,
     }
 
     impl Default for EpubBuildOptions {
@@ -994,6 +1234,8 @@ mod tests {
                 title: Some("测试书籍"),
                 with_creator: true,
                 with_toc: true,
+                with_front_matter: false,
+                with_cover_guide: true,
             }
         }
     }
@@ -1042,27 +1284,47 @@ mod tests {
         } else {
             r#"progression="ltr""#
         };
+        let (front_manifest, front_spine, guide) = if opts.with_front_matter {
+            let guide = if opts.with_cover_guide {
+                r#"<guide><reference type="cover" title="Cover" href="cover.xhtml"/></guide>"#
+            } else {
+                ""
+            };
+            (
+                r#"<item id="Cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="blank" href="blank.xhtml" media-type="application/xhtml+xml"/>
+    <item id="illustration" href="illustration.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<itemref idref="Cover"/>
+    <itemref idref="blank"/>
+    <itemref idref="illustration"/>"#,
+                guide,
+            )
+        } else {
+            ("", "", "")
+        };
         let opf = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="bookid">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    {}
-    {}
+    {title_xml}
+    {creator_xml}
     <dc:identifier id="bookid">urn:uuid:1a2b3c4d-0000-4000-8000-000000000001</dc:identifier>
     <dc:language>zh-CN</dc:language>
     <meta name="generator" content="test"/>
   </metadata>
   <manifest>
-    {}
+    {ncx_item}
+    {front_manifest}
     <item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>
     <item id="ch2" href="chapter2.xhtml" media-type="application/xhtml+xml"/>
   </manifest>
-  <spine {}>
+  <spine {spine_attrs}>
+    {front_spine}
     <itemref idref="ch1"/>
     <itemref idref="ch2"/>
   </spine>
-</package>"#,
-            title_xml, creator_xml, ncx_item, spine_attrs
+  {guide}
+</package>"#
         );
         writer.start_file("OEBPS/content.opf", stored).unwrap();
         writer.write_all(opf.as_bytes()).unwrap();
@@ -1091,6 +1353,25 @@ mod tests {
 </ncx>"#;
             writer.start_file("OEBPS/toc.ncx", stored).unwrap();
             writer.write_all(ncx.as_bytes()).unwrap();
+        }
+
+        if opts.with_front_matter {
+            writer.start_file("OEBPS/cover.xhtml", stored).unwrap();
+            writer.write_all(
+                br#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Cover</title></head><body><div><img src="cover.jpg" alt="Cover"/></div></body></html>"#,
+            ).unwrap();
+            writer.start_file("OEBPS/blank.xhtml", stored).unwrap();
+            writer.write_all(
+                br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><!-- comment text is not body content --><p><br/></p><div>&#x3000;&#12288;&nbsp;   </div></body></html>"#,
+            ).unwrap();
+            writer.start_file("OEBPS/illustration.xhtml", stored).unwrap();
+            writer.write_all(
+                br#"<html xmlns="http://www.w3.org/1999/xhtml"><body><div><img src="illustration.jpg" alt="illustration"/></div></body></html>"#,
+            ).unwrap();
+            for name in ["OEBPS/cover.jpg", "OEBPS/illustration.jpg"] {
+                writer.start_file(name, stored).unwrap();
+                writer.write_all(b"not-a-real-jpeg-but-present-for-presence-check").unwrap();
+            }
         }
 
         // 两个 XHTML 章节
@@ -1361,6 +1642,82 @@ mod tests {
         assert!(content.chapters[0].content.is_none(), "章节内容应延迟加载");
         assert!(content.chapters[0].id.contains("::res::ch1"));
         assert_eq!(content.novel_id.len(), 32, "novel_id 应为 md5 十六进制");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_parse_hides_cover_and_empty_pages_but_keeps_illustrations() {
+        let dir = make_temp_dir("front_matter");
+        let opts = EpubBuildOptions {
+            with_front_matter: true,
+            ..EpubBuildOptions::default()
+        };
+        let path = build_minimal_epub(&dir, "front.epub", &opts);
+
+        let content = EpubParser::parse(&path).expect("epub 解析应成功");
+        assert_eq!(
+            content.chapters.len(),
+            3,
+            "封面和空白页应移除，正文插图页不能被当成空文本删掉"
+        );
+        assert!(content.chapters[0].id.contains("::res::illustration"));
+        assert_eq!(content.chapters[0].index, 0);
+        assert_eq!(content.chapters[1].index, 1);
+        assert_eq!(content.chapters[2].index, 2);
+        assert_eq!(
+            EpubParser::source_spine_index(&content.chapters[0].id),
+            Some(2)
+        );
+        assert_eq!(
+            EpubParser::source_spine_index(&content.chapters[1].id),
+            Some(3)
+        );
+        assert_eq!(
+            EpubParser::source_spine_index(&content.chapters[2].id),
+            Some(4)
+        );
+
+        for chapter in &content.chapters {
+            let spine_index = EpubParser::source_spine_index(&chapter.id).unwrap();
+            let raw = EpubParser::get_chapter_raw_html(&path, spine_index)
+                .expect("按原始 spine 序号读取章节");
+            if chapter.index == 0 {
+                assert!(raw.contains("illustration.jpg"));
+            } else if chapter.index == 1 {
+                assert!(raw.contains("正文内容一"));
+            } else {
+                assert!(raw.contains("正文内容二"));
+            }
+        }
+
+        let path_string = path.to_string_lossy().to_string();
+        crate::api::clear_novel_cache(path_string.clone()).unwrap();
+        let visible_0 = crate::api::get_chapter_content(path_string.clone(), 0).unwrap();
+        let visible_1 = crate::api::get_chapter_content(path_string.clone(), 1).unwrap();
+        let visible_2 = crate::api::get_chapter_content(path_string.clone(), 2).unwrap();
+        assert!(visible_0.contains("illustration.jpg") || visible_0.contains("data:image"));
+        assert!(!visible_0.contains("正文内容一"));
+        assert!(visible_1.contains("正文内容一"));
+        assert!(!visible_1.contains("正文内容二"));
+        assert!(visible_2.contains("正文内容二"));
+        assert!(crate::api::get_chapter_content(path_string, 3).is_err());
+
+        // 没有 guide/properties 声明时，首页文件名明确为 cover 也应隐藏；
+        // 不能因此误伤后面的有效插图页。
+        let without_guide = EpubBuildOptions {
+            with_front_matter: true,
+            with_cover_guide: false,
+            ..EpubBuildOptions::default()
+        };
+        let fallback_path = build_minimal_epub(&dir, "front_without_guide.epub", &without_guide);
+        let fallback = EpubParser::parse(&fallback_path).expect("无 guide 的 EPUB 也应解析");
+        assert_eq!(fallback.chapters.len(), 3);
+        assert!(fallback.chapters[0].id.contains("::res::illustration"));
+        assert_eq!(
+            EpubParser::source_spine_index(&fallback.chapters[0].id),
+            Some(2)
+        );
 
         std::fs::remove_dir_all(&dir).ok();
     }

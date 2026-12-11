@@ -9,6 +9,33 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 
+/// 跨页时为保留原始 class/样式而克隆的祖先容器标记。
+const String kReaderPageAncestorAttribute = 'data-reader-page-ancestor';
+
+/// 阅读器 HTML 块的唯一样式来源；本机、远程和分页测量测试共用。
+///
+/// 祖先容器只是跨页样式外壳，不能每个内容块都再产生一份 16px 下边距。
+Map<String, String>? readerHtmlBlockStyles(
+  dom.Element element, {
+  required double lineHeight,
+}) {
+  final tag = element.localName;
+  if (tag != 'p' && tag != 'div') return null;
+  if (element.attributes.containsKey(kReaderPageAncestorAttribute)) {
+    return {
+      'display': 'block',
+      'line-height': lineHeight.toStringAsFixed(2),
+      'margin': '0',
+      'padding': '0',
+    };
+  }
+  return {
+    'display': 'block',
+    'line-height': lineHeight.toStringAsFixed(2),
+    'margin-bottom': '16px',
+  };
+}
+
 /// Android 的 SelectableText 会以 eagerVictory 抢走横滑，分页器需自行接管。
 class ReaderPageDragTracker {
   int? _pointer;
@@ -322,8 +349,8 @@ class ReaderPaginator {
     return node.toString();
   }
 
-  static double _measureHtmlNode(
-    dom.Node node, {
+  static double _measureHtmlNodes(
+    List<dom.Node> nodes, {
     required String visibleText,
     required Size size,
     required TextStyle style,
@@ -340,22 +367,31 @@ class ReaderPaginator {
       painter.dispose();
     }
 
-    void addImages(dom.Node current) {
-      if (current is dom.Element && current.localName == 'img') {
-        height += _estimatedImageHeight(current, viewport: size);
+    var blockMargins = 0.0;
+    void addImagesAndMargins(dom.Node current) {
+      if (current is dom.Element) {
+        if (current.localName == 'img') {
+          height += _estimatedImageHeight(current, viewport: size);
+        }
+        // p 保留 HtmlWidget 默认的 1em 上边距，另有 16px 下边距；
+        // div 只有阅读器统一设置的 16px 下边距。跨页祖先外壳不在这里测量。
+        if (current.localName == 'p' && visibleText.isNotEmpty) {
+          blockMargins += style.fontSize ?? 16;
+        }
+        if ((current.localName == 'p' || current.localName == 'div') &&
+            visibleText.isNotEmpty) {
+          blockMargins += 16;
+        }
       }
       for (final child in current.nodes) {
-        addImages(child);
+        addImagesAndMargins(child);
       }
     }
 
-    addImages(node);
-    if (node is dom.Element &&
-        (node.localName == 'p' || node.localName == 'div') &&
-        visibleText.isNotEmpty) {
-      height += 16;
+    for (final node in nodes) {
+      addImagesAndMargins(node);
     }
-    return height;
+    return height + blockMargins;
   }
 
   static double _estimatedImageHeight(
@@ -571,7 +607,12 @@ class _TextPaginationJob {
   }
 }
 
-/// HTML 分页的节点状态机：一次 [step] 处理一批节点，[finish] 产出并校验。
+/// HTML 分页的节点状态机：一次 [step] 处理一批内容块，[finish] 产出并校验。
+///
+/// EPUB 常见结构是 `<body><div><p>…</p><p>…</p></div></body>`。旧实现只看
+/// fragment 的顶层节点，于是外层 div 的高度等于整章，永远无法在段间切页。
+/// 这里先把容器展开为「内容块 + 祖先标签」，分页时再克隆祖先，既保留样式，
+/// 又能在任意段落边界换页。
 class _HtmlPaginationJob {
   _HtmlPaginationJob({
     required this.html,
@@ -582,6 +623,7 @@ class _HtmlPaginationJob {
     _nodes = size.width > 0 && size.height > 0
         ? html_parser.parseFragment(html).nodes.toList()
         : const <dom.Node>[];
+    _blocks = _flattenBlocks(_nodes);
   }
 
   static const int _nodesPerSlice = 24;
@@ -592,11 +634,12 @@ class _HtmlPaginationJob {
   final TextScaler scaler;
 
   late final List<dom.Node> _nodes;
+  late final List<_HtmlContentBlock> _blocks;
   int _index = 0;
 
   final List<({String text, int startOffset})> pages =
       <({String text, int startOffset})>[];
-  final List<dom.Node> _current = <dom.Node>[];
+  final List<_HtmlContentBlock> _current = <_HtmlContentBlock>[];
   double _currentHeight = 0;
   int _pageOffset = 0;
   int _visibleOffset = 0;
@@ -604,49 +647,175 @@ class _HtmlPaginationJob {
   bool get _invalid =>
       html.isEmpty || size.width <= 0 || size.height <= 0 || _nodes.isEmpty;
 
-  double get progress =>
-      _invalid ? 1.0 : (_index / _nodes.length).clamp(0.0, 1.0);
+  double get progress => _invalid || _blocks.isEmpty
+      ? 1.0
+      : (_index / _blocks.length).clamp(0.0, 1.0);
+
+  /// 展开只包含一个元素子节点的透明容器；多子节点 div/section 等保留为
+  /// 一个整体时仍可能超过页高，因此所有块级容器都继续展开，直到段落/图片。
+  List<_HtmlContentBlock> _flattenBlocks(List<dom.Node> nodes) {
+    final result = <_HtmlContentBlock>[];
+
+    void visit(dom.Node node, List<dom.Element> ancestors) {
+      if (node is dom.Element && _isSplittableContainer(node)) {
+        final nextAncestors = [...ancestors, node];
+        for (final child in node.nodes) {
+          visit(child, nextAncestors);
+        }
+        return;
+      }
+      if (node is dom.Text && node.data.trim().isEmpty) return;
+      result.add(
+        _HtmlContentBlock(node, List<dom.Element>.unmodifiable(ancestors)),
+      );
+    }
+
+    for (final node in nodes) {
+      visit(node, const []);
+    }
+    return result;
+  }
+
+  bool _isSplittableContainer(dom.Element element) {
+    const containers = {
+      'div',
+      'section',
+      'article',
+      'body',
+      'main',
+      'header',
+      'footer',
+      'blockquote',
+      'p',
+    };
+    if (!containers.contains(element.localName)) return false;
+    // 含图片、Ruby、链接或混合文本的段落不按子节点拆散：词间空格在独立
+    // 分页中可能被块边界折叠，拼回校验失败会让整章退回一页。只有整段都
+    // 由同一个纯文本行内包装承载时，才继续展开以支持超长 span 分行。
+    if (element.localName == 'p') {
+      final children = element.children;
+      return children.length == 1 &&
+          _isTransparentInline(children.single) &&
+          element.nodes.whereType<dom.Text>().every(
+            (text) => text.data.trim().isEmpty,
+          );
+    }
+    // 表格、列表等有特殊布局，不能拆成失去语义的独立片段。
+    return element.nodes.any((child) => child is dom.Element);
+  }
+
+  bool _isTransparentInline(dom.Element element) {
+    const transparent = {'span', 'em', 'strong', 'b', 'i', 'u', 'small'};
+    return transparent.contains(element.localName) &&
+        element.children.every(_isTransparentInline);
+  }
+
+  String _serializeBlock(_HtmlContentBlock block) {
+    var html = ReaderPaginator._serializeNode(block.node);
+    for (var i = block.ancestors.length - 1; i >= 0; i--) {
+      final ancestor = block.ancestors[i];
+      final clone = ancestor.clone(false);
+      clone.attributes[kReaderPageAncestorAttribute] = 'true';
+      // 祖先只是跨页样式外壳，不能再产生一份段落外边距。
+      clone.attributes['style'] = _appendStyle(
+        clone.attributes['style'],
+        'margin:0;padding:0;',
+      );
+      final opening = clone.outerHtml;
+      final openingEnd = opening.indexOf('>');
+      html =
+          '${opening.substring(0, openingEnd + 1)}'
+          '$html</${clone.localName}>';
+    }
+    return html;
+  }
+
+  static String _appendStyle(String? original, String addition) {
+    final base = (original ?? '').trim();
+    if (base.isEmpty) return addition;
+    return base.endsWith(';') ? '$base$addition' : '$base;$addition';
+  }
+
+  String _serializeCurrent() => _current.map(_serializeBlock).join();
+
+  void _flushPage() {
+    if (_current.isEmpty) return;
+    final pageHtml = _serializeCurrent();
+    pages.add((text: pageHtml, startOffset: _pageOffset));
+    // 以页面实际可见文本为准，自动计入长段行尾裁剪与 HTML 空白折叠。
+    _visibleOffset += ReaderHtmlTextMap.fromHtml(pageHtml).text.length;
+    _current.clear();
+    _currentHeight = 0;
+    _pageOffset = _visibleOffset;
+  }
 
   bool step() {
-    if (_invalid) return false;
-    final end = math.min(_index + _nodesPerSlice, _nodes.length);
+    if (_invalid || _blocks.isEmpty) return false;
+    final end = math.min(_index + _nodesPerSlice, _blocks.length);
     for (; _index < end; _index++) {
-      final node = _nodes[_index];
-      final chunk = ReaderPaginator._serializeNode(node);
+      final block = _blocks[_index];
+      final chunk = ReaderPaginator._serializeNode(block.node);
       final analyzed = analyzeReaderHtml(chunk);
-      final visibleLength = analyzed.map.text.length;
-      final height = ReaderPaginator._measureHtmlNode(
-        node,
-        visibleText: analyzed.visibleText,
+      var height = ReaderPaginator._measureHtmlNodes(
+        [block.node],
+        visibleText: analyzed.map.text,
         size: size,
         style: style,
         scaler: scaler,
       );
-      if (_current.isNotEmpty && _currentHeight + height > size.height + 0.5) {
-        pages.add((
-          text: _current.map(ReaderPaginator._serializeNode).join(),
-          startOffset: _pageOffset,
-        ));
-        _current.clear();
-        _currentHeight = 0;
-        _pageOffset = _visibleOffset;
+
+      // 单个段落/文本块高于一屏时，沿用纯文本行级分页把它切开，避免又退化成
+      // 页内滚动。含图片或复杂行内结构的元素不能只按 text 重建，否则会丢图；
+      // 这类块优先尝试拆它的子节点。图片本身保持完整，长图允许页内查看。
+      final canSplitText =
+          block.node is dom.Text ||
+          (block.node is dom.Element &&
+              (block.node as dom.Element).children.isEmpty);
+      if (_current.isEmpty && height > size.height + 0.5 && canSplitText) {
+        _splitOversizedText(block, analyzed.map.text);
+        continue;
       }
-      _current.add(node);
+
+      if (_current.isNotEmpty && _currentHeight + height > size.height + 0.5) {
+        _flushPage();
+      }
+      _current.add(block);
       _currentHeight += height;
-      _visibleOffset += visibleLength;
     }
-    return _index < _nodes.length;
+    return _index < _blocks.length;
+  }
+
+  void _splitOversizedText(_HtmlContentBlock block, String visibleText) {
+    final textPages = ReaderPaginator.paginateWithOffsets(
+      text: visibleText,
+      size: size,
+      style: style,
+      scaler: scaler,
+    );
+    final original = block.node;
+    for (final textPage in textPages) {
+      dom.Node textNode = dom.Text(textPage.text);
+      if (original is dom.Element) {
+        final clone = original.clone(false);
+        clone.nodes.clear();
+        clone.append(textNode);
+        textNode = clone;
+      }
+      final splitBlock = _HtmlContentBlock(textNode, block.ancestors);
+      if (_current.isNotEmpty) _flushPage();
+      _current.add(splitBlock);
+      _currentHeight = size.height;
+      _flushPage();
+    }
   }
 
   List<({String text, int startOffset})> finish() {
     if (_invalid) {
       return <({String text, int startOffset})>[(text: html, startOffset: 0)];
     }
-    if (_current.isNotEmpty) {
-      pages.add((
-        text: _current.map(ReaderPaginator._serializeNode).join(),
-        startOffset: _pageOffset,
-      ));
+    _flushPage();
+    if (pages.isEmpty) {
+      return <({String text, int startOffset})>[(text: html, startOffset: 0)];
     }
 
     // 页数过多时逐页重解析校验本身就会卡住（几千页 × 整页 HTML）。
@@ -663,4 +832,11 @@ class _HtmlPaginationJob {
     }
     return pages;
   }
+}
+
+class _HtmlContentBlock {
+  const _HtmlContentBlock(this.node, this.ancestors);
+
+  final dom.Node node;
+  final List<dom.Element> ancestors;
 }
