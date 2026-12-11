@@ -3,7 +3,7 @@
 # 用法：
 #   bash tool/figma_export/export_desktop.sh
 #   bash tool/figma_export/export_desktop.sh '/dashboard,/settings'
-set -euo pipefail
+set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -31,6 +31,12 @@ else
   "$FLUTTER_BIN" test tool/figma_export/export_pages_test.dart \
     --no-pub --reporter expanded
 fi
+test_status=$?
 
+# 即使部分页面有异步异常，也保留已写出的截图/节点并标记缺失项。
 python3 tool/figma_export/merge.py
-echo "导出完成：$ROOT/build/figma_export/pages.json"
+echo "导出产物：$ROOT/build/figma_export/pages.json"
+if [[ $test_status -ne 0 ]]; then
+  echo "Flutter 测试有失败/异常（$test_status），请查看 report 与测试日志。" >&2
+fi
+exit "$test_status"
