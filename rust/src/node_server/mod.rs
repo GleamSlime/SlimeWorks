@@ -19,7 +19,7 @@ mod types;
 mod upload_handler;
 mod wake;
 
-pub use handlers::dispatch_action;
+pub use handlers::{dispatch_action, get_app_data_path};
 pub use media_handler::*;
 pub use router::*;
 pub use types::*;

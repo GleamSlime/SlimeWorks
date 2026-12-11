@@ -41,7 +41,7 @@ String get slimeNodeBinary {
 class RealHeadlessNode {
   RealHeadlessNode._(this._process, this.baseUrl, this.dataDir);
 
-  final Process _process;
+  final Process? _process;
 
   /// 形如 `http://127.0.0.1:18123`
   final String baseUrl;
@@ -64,10 +64,25 @@ class RealHeadlessNode {
     ),
   );
 
+  /// 复用测试宿主机已经启动的节点（iOS 模拟器无法启动 macOS 子进程）。
+  static Future<RealHeadlessNode> connectExternal({
+    required String baseUrl,
+    String dataDir = '',
+  }) async {
+    final node = RealHeadlessNode._(null, baseUrl, dataDir);
+    final response = await node._dio.get<dynamic>('$baseUrl/health');
+    if (response.statusCode != 200) {
+      throw StateError('外部测试节点未就绪：$baseUrl');
+    }
+    return node;
+  }
+
   /// 起一个真实节点，并等到 `/health` 真的应答（不是靠 sleep 猜）。
   ///
   /// [sandboxRoot] 下的 `node_data` 作为节点数据目录。
-  static Future<RealHeadlessNode> start({required Directory sandboxRoot}) async {
+  static Future<RealHeadlessNode> start({
+    required Directory sandboxRoot,
+  }) async {
     final binary = File(slimeNodeBinary);
     if (!binary.existsSync()) {
       throw StateError(
@@ -100,10 +115,20 @@ class RealHeadlessNode {
       if (nodeLogTail.length > 200) nodeLogTail.removeAt(0);
     }
 
-    process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(pumpLine);
-    process.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen(pumpLine);
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(pumpLine);
+    process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(pumpLine);
 
-    final node = RealHeadlessNode._(process, 'http://127.0.0.1:$port', dataDir.path);
+    final node = RealHeadlessNode._(
+      process,
+      'http://127.0.0.1:$port',
+      dataDir.path,
+    );
     node._nodeLogTail = nodeLogTail;
 
     // 等 /health 真应答。节点首次起来要初始化各模块数据库，可能几秒。
@@ -166,8 +191,10 @@ class RealHeadlessNode {
   ]) async {
     final body = await call(action, params);
     if (body['success'] != true) {
-      throw StateError('节点 action "$action" 失败：${body['error']}\n'
-          '请求参数：${jsonEncode(params)}');
+      throw StateError(
+        '节点 action "$action" 失败：${body['error']}\n'
+        '请求参数：${jsonEncode(params)}',
+      );
     }
     return body['data'];
   }
@@ -210,12 +237,14 @@ class RealHeadlessNode {
 
   /// 收尾：先 SIGTERM 让节点正常关库，兜底 SIGKILL，再清数据目录。
   Future<void> dispose() async {
+    final process = _process;
+    if (process == null) return;
     try {
-      _process.kill(ProcessSignal.sigterm);
-      await _process.exitCode.timeout(const Duration(seconds: 5));
+      process.kill(ProcessSignal.sigterm);
+      await process.exitCode.timeout(const Duration(seconds: 5));
     } catch (_) {
       try {
-        _process.kill(ProcessSignal.sigkill);
+        process.kill(ProcessSignal.sigkill);
       } catch (_) {}
     }
     try {
@@ -278,8 +307,12 @@ void _writeWav(File file, {double frequency = 440.0, int sampleRate = 8000}) {
   file.writeAsBytesSync(<int>[...header, ...frames]);
 }
 
-List<int> _le32(int v) =>
-    <int>[v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
+List<int> _le32(int v) => <int>[
+  v & 0xFF,
+  (v >> 8) & 0xFF,
+  (v >> 16) & 0xFF,
+  (v >> 24) & 0xFF,
+];
 List<int> _le16(int v) => <int>[v & 0xFF, (v >> 8) & 0xFF];
 
 /// 递归列出目录下所有文件（用于断言「磁盘文件真的没了」）。

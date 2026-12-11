@@ -13,6 +13,38 @@ abstract final class NodeActions {
   static const String createDirectory = 'create_directory';
   static const String renameDirectory = 'rename_directory';
 
+  static const String markdownGetTree = 'markdown_get_tree';
+  static const String markdownCreateFolder = 'markdown_create_folder';
+  static const String markdownRenameFolder = 'markdown_rename_folder';
+  static const String markdownMoveFolder = 'markdown_move_folder';
+  static const String markdownDeleteFolder = 'markdown_delete_folder';
+  static const String markdownCreateDocument = 'markdown_create_document';
+  static const String markdownGetDocument = 'markdown_get_document';
+  static const String markdownSaveDocument = 'markdown_save_document';
+  static const String markdownRenameDocument = 'markdown_rename_document';
+  static const String markdownMoveDocument = 'markdown_move_document';
+  static const String markdownDeleteDocument = 'markdown_delete_document';
+  static const String markdownUploadImage = 'markdown_upload_image';
+  static const String markdownGetImage = 'markdown_get_image';
+  static const String markdownCopyDocument = 'markdown_copy_document';
+
+  static const List<String> markdown = [
+    markdownGetTree,
+    markdownCreateFolder,
+    markdownRenameFolder,
+    markdownMoveFolder,
+    markdownDeleteFolder,
+    markdownCreateDocument,
+    markdownGetDocument,
+    markdownSaveDocument,
+    markdownRenameDocument,
+    markdownMoveDocument,
+    markdownDeleteDocument,
+    markdownUploadImage,
+    markdownGetImage,
+    markdownCopyDocument,
+  ];
+
   static const List<String> mediaPilot = [
     listMediaFolders,
     listSmartFolders,

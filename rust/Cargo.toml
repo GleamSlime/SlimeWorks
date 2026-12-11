@@ -96,6 +96,9 @@ email_module = { path = "email_module" }
 # 流水账模块（独立 crate，手工记账 + 邮件账单自动入账）
 ledger_module = { path = "ledger_module" }
 
+# Markdown 文档库（独立 crate，文件夹、正文与图片附件）
+markdown_module = { path = "markdown_module" }
+
 # 米家设备模块（独立 crate，小米云插座电量采集，桌面+移动均可本机直跑）
 mijia_module = { path = "mijia_module" }
 
@@ -142,6 +145,7 @@ members = [
   "asr_module",
   "email_module",
   "ledger_module",
+  "markdown_module",
   "mijia_module",
   # iOS 虚拟定位：设备会话、历史收藏与地图搜索（桌面/无头节点）
   "location_module",

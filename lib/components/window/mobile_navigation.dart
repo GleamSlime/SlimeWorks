@@ -1,4 +1,8 @@
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:go_router/go_router.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -67,6 +71,7 @@ const List<String> kMobileNavHiddenPrefixes = <String>[
   '/novel-reader',
   '/manga/read',
   '/music',
+  '/markdown/document',
 ];
 
 bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
@@ -160,7 +165,19 @@ class MobileBottomNav extends StatelessWidget {
           NativeGlassTabItem(label: d.label, sfSymbol: d.sfSymbol),
       ],
     );
-    if (native != null) return native;
+    if (native != null) {
+      // 原生标签栏可能在根 Localizations 就绪前完成首次构建；局部提供一份
+      // Cupertino 本地化，避免启动瞬时“无 CupertinoLocalizations”异常。
+      return Localizations(
+        locale:
+            Localizations.maybeLocaleOf(context) ?? const Locale('zh', 'CN'),
+        delegates: const [
+          GlobalCupertinoLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+        ],
+        child: native,
+      );
+    }
 
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(

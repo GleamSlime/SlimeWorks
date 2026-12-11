@@ -543,6 +543,16 @@ pub async fn dispatch_action(
             Ok(json!({ "document": saved }))
         }
 
+        // ── Markdown 文档库 ──────────────────────────────────────────────────
+        action if action.starts_with("markdown_") => {
+            let action = action.to_string();
+            let params = params.clone();
+            ledger_blocking("文档库", move || {
+                crate::api::markdown::dispatch(&action, params)
+            })
+            .await
+        }
+
         // ── 设备唤醒 ─────────────────────────────────────────────────────────
         // 魔术包必须从目标主机所在局域网发出，外网客户端经此动作中继
         "wake_host" => {

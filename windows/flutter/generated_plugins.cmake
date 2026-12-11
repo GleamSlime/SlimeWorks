@@ -8,6 +8,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_secure_storage_windows
   gal
   media_kit_libs_windows_video
+  pasteboard
   permission_handler_windows
   screen_retriever_windows
   tray_manager

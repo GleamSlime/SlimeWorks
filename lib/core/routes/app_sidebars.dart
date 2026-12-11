@@ -126,6 +126,7 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
     const LedgerOrganizeRoute(),
     const LedgerTemplatesRoute(),
     const LedgerDataRoute(),
+    const MarkdownRoute(),
     const CollectionPictureRoute(),
     const CollectionLibraryRoute(),
     const GameLibraryRoute(),
@@ -190,6 +191,7 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
     'music': _GroupConfig(id: 'music', sort: 42, permission: Permission.accessCollection),
     // 流水账单独一段、不给标题：顶层那格就叫"流水账"，再挂一个同名分组头是重复。
     'ledger': _GroupConfig(id: 'ledger', sort: 44, permission: Permission.accessLedger),
+    'markdown': _GroupConfig(id: 'markdown', sort: 45, permission: Permission.accessMarkdown),
     // 米家同理不给标题：顶层格就叫"米家"；排在账本前面，贴近"设备/采集"那一档。
     'mijia': _GroupConfig(id: 'mijia', sort: 43, permission: Permission.accessMijia),
     'tools': _GroupConfig(id: 'tools', title: '工具', sort: 45, permission: Permission.accessTools),

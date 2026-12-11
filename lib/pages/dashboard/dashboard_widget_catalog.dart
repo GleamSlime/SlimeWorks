@@ -16,6 +16,7 @@ abstract final class DashboardWidgets {
 
   static const capture = 'feature_capture';
   static const ledger = 'feature_ledger';
+  static const markdown = 'feature_markdown';
   static const aliyun = 'feature_aliyun';
   static const tools = 'feature_tools';
   static const media = 'feature_media';
@@ -146,6 +147,13 @@ abstract final class DashboardWidgetCatalog {
       icon: StrokeIcons.waterDrop,
       kind: DashboardWidgetKind.feature,
       route: LedgerRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.markdown,
+      description: '多级文件夹、自动保存与图片笔记',
+      icon: StrokeIcons.description,
+      kind: DashboardWidgetKind.feature,
+      route: MarkdownRoute(),
     ),
     DashboardWidgetDefinition(
       id: DashboardWidgets.aliyun,

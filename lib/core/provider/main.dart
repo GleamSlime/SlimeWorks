@@ -25,6 +25,7 @@ import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
+import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
@@ -144,6 +145,10 @@ void getItInit() {
 
   // 流水账服务（手工记账 + 邮件账单自动入账）
   getIt.registerLazySingleton<LedgerService>(() => LedgerService());
+
+  getIt.registerLazySingleton<MarkdownLibraryService>(
+    () => MarkdownLibraryService(nodeSettings: getIt<NodeSettingsService>()),
+  );
 
   // 应用更新服务
   getIt.registerLazySingleton<AppUpdateService>(() => AppUpdateService());

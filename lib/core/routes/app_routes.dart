@@ -74,6 +74,8 @@ import 'package:slime_works/pages/ledger/ledger_accounts_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_organize_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_templates_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_data_screen.dart';
+import 'package:slime_works/pages/markdown/markdown_library_screen.dart';
+import 'package:slime_works/pages/markdown/markdown_document_screen.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/power_stats_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -97,6 +99,7 @@ part 'routes/manga_routes.dart';
 part 'routes/game_library_routes.dart';
 part 'routes/music_player_routes.dart';
 part 'routes/ledger_routes.dart';
+part 'routes/markdown_routes.dart';
 part 'routes/mijia_routes.dart';
 
 const Loggers _logger = Loggers(name: '路由');
@@ -133,6 +136,8 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<LedgerOrganizeRoute>(path: '/ledger/organize'),
     TypedGoRoute<LedgerTemplatesRoute>(path: '/ledger/templates'),
     TypedGoRoute<LedgerDataRoute>(path: '/ledger/data'),
+    TypedGoRoute<MarkdownRoute>(path: '/markdown'),
+    TypedGoRoute<MarkdownDocumentRoute>(path: '/markdown/document/:documentId'),
     TypedGoRoute<LanTransferRoute>(path: '/lan-transfer'),
     TypedGoRoute<SettingsRoute>(path: '/settings'),
     TypedGoRoute<AboutRoute>(path: '/about'),
@@ -220,6 +225,8 @@ class AppRoutes {
     const LedgerOrganizeRoute(),
     const LedgerTemplatesRoute(),
     const LedgerDataRoute(),
+    const MarkdownRoute(),
+    const MarkdownDocumentRoute(documentId: ''),
     const LanTransferRoute(),
     const SettingsRoute(),
     const AboutRoute(),

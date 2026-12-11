@@ -7,6 +7,7 @@ pub mod game_library;
 pub mod http_bridge;
 pub mod lan_transfer;
 pub mod ledger; // 流水账模块（手工记账 + 邮件账单自动入账）
+pub mod markdown; // Markdown 文档库
 pub mod location; // iOS 虚拟定位（移动端仅返回“请使用远程节点”，不编译设备实现）
 pub mod logger;
 // pub mod module_api;         // 已删除 - 依赖旧module_manager结构
