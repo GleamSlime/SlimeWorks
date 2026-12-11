@@ -55,9 +55,9 @@ PY
 fi
 
 python3 tool/figma_export/merge.py --mobile
-if [[ $status -ne 0 ]]; then
+if [[ ${status} -ne 0 ]]; then
   echo "部分页面测试报告异常；请查看 build/figma_mobile/report/。已生成可用页面与缺失标记。" >&2
 fi
 echo "导出完成：$ROOT/build/figma_mobile/pages.json"
 # 保留 Flutter 测试的真实退出码；部分产物仍可用于校对，但不能伪装成全部通过。
-exit "$status"
+exit "${status}"
