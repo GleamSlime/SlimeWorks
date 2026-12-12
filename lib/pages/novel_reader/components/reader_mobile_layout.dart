@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/utils/breakpoints.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 移动端横竖屏共用的正文布局参数。
 @immutable
@@ -26,6 +28,10 @@ class ReaderMobileLayout {
       (contentWidth - columnSpacing * (columns - 1)) / columns,
     );
   }
+
+  /// 手机无论横竖屏都使用移动布局；桌面窄窗口也沿用同一套规则。
+  static bool usesMobileLayout(double width) =>
+      PlatformUtil.isMobile || isPhoneWidth(width);
 
   static int resolveColumns({
     required bool isDesktop,

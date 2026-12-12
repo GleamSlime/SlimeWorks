@@ -17,7 +17,6 @@ import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
-import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
@@ -36,7 +35,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
 bool _usesDesktopReaderLayout(BuildContext context) =>
-    !isPhoneWidth(MediaQuery.sizeOf(context).width) && !PlatformUtil.isMobile;
+    !ReaderMobileLayout.usesMobileLayout(MediaQuery.sizeOf(context).width);
 
 class RemoteNovelReaderDialog extends StatefulWidget {
   final NovelMetadata metadata;

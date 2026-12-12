@@ -178,7 +178,9 @@ class ReaderContentState extends State<ReaderContent> {
     final hasSelection =
         widget.annotationController?.pendingSelection != null ||
         _hasExpandedTextSelection();
-    final isDesktop = !isPhoneWidth(MediaQuery.sizeOf(context).width);
+    final isDesktop = !ReaderMobileLayout.usesMobileLayout(
+      MediaQuery.sizeOf(context).width,
+    );
     if (down.dx < width / 3) {
       // 划词后点空白必须还能翻页：早退会让选区永远卡在屏幕上，
       // 用户只能退出阅读器重进才能恢复。
@@ -1072,7 +1074,9 @@ class ReaderContentState extends State<ReaderContent> {
     final controller = widget.controller;
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final isNarrow = isPhoneWidth(MediaQuery.of(context).size.width);
+    final isNarrow = ReaderMobileLayout.usesMobileLayout(
+      MediaQuery.sizeOf(context).width,
+    );
     // 双栏只作用于分页正文；自然滚动模式仍保持单栏行宽。
     final columns = widget.paginated
         ? _resolveColumnCount(isNarrow, constraints.maxWidth)
