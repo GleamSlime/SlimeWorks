@@ -8,6 +8,7 @@ import os
 import pathlib
 import plistlib
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -170,6 +171,119 @@ class IosWidgetDisabledTest(unittest.TestCase):
         codesign.assert_called_once()
         profile.assert_called_once()
         self.assertEqual(profile.call_args.args[0].role, "main")
+
+
+class MacosWidgetDisabledTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="mac-widget-test-")
+        self.root = pathlib.Path(self.temp.name)
+        self.env = mock.patch.dict(os.environ, {"MACOS_WIDGET_ENABLED": "false"})
+        self.env.start()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.temp.cleanup()
+
+    def _project_copy(self) -> tuple[pathlib.Path, pathlib.Path]:
+        macos = self.root / "macos"
+        project_dir = macos / "Runner.xcodeproj"
+        runner_dir = macos / "Runner"
+        project_dir.mkdir(parents=True)
+        runner_dir.mkdir()
+        project = project_dir / "project.pbxproj"
+        shutil.copyfile(wr.ROOT / "macos/Runner.xcodeproj/project.pbxproj", project)
+        shutil.copyfile(
+            wr.ROOT / "macos/Runner/Release.entitlements",
+            runner_dir / "Release.entitlements",
+        )
+        return macos, project
+
+    def test_disable_command_is_idempotent_and_removes_restricted_groups(self) -> None:
+        macos, project = self._project_copy()
+        args = argparse.Namespace(project=str(project))
+        wr.disable_macos_widget(args)
+        wr.disable_macos_widget(args)
+
+        text = project.read_text()
+        start = text.index("33CC10EC2044A3C60003C045 /* Runner */ = {")
+        end = text.index("\n\t\t};", start)
+        runner = text[start:end]
+        self.assertNotIn("70A168DAAB51636F24A1682F", runner)
+        self.assertNotIn("8CE0F54D631E559402229AAE", runner)
+        entitlements = plistlib.loads(
+            (macos / "Runner/Release.entitlements").read_bytes()
+        )
+        self.assertNotIn(wr.APP_GROUP_KEY, entitlements)
+        self.assertNotIn(wr.KEYCHAIN_GROUP_KEY, entitlements)
+        self.assertTrue(entitlements["com.apple.security.network.client"])
+
+        lint = subprocess.run(
+            ["plutil", "-lint", str(project)], capture_output=True, text=True
+        )
+        self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
+
+    def test_check_source_without_widget_only_checks_main_file_exists(self) -> None:
+        with mock.patch.object(wr, "ROOT", self.root):
+            main = self.root / "macos/Runner/Release.entitlements"
+            main.parent.mkdir(parents=True)
+            main.write_bytes(plistlib.dumps({"com.apple.security.network.client": True}))
+            wr.check_source(argparse.Namespace(platform="macos"))
+
+    def test_verify_without_widget_rejects_appex_and_accepts_main_only(self) -> None:
+        app = self.root / "Slime.app"
+        widget = app / "Contents/PlugIns/SlimeWidgets.appex"
+        (app / "Contents/MacOS").mkdir(parents=True)
+        widget.mkdir(parents=True)
+        common = {
+            "CFBundleShortVersionString": "1.0.0",
+            "CFBundleVersion": "1",
+            "WidgetAppGroup": wr.EXPECTED_GROUPS["macos"],
+            "WidgetKeychainAccessGroup": wr.EXPECTED_KEYCHAIN_GROUP,
+        }
+        (app / "Contents/Info.plist").write_bytes(
+            plistlib.dumps(
+                {
+                    **common,
+                    "CFBundleIdentifier": wr.MAIN_BUNDLE_ID,
+                    "CFBundleExecutable": "Slime",
+                }
+            )
+        )
+        (widget / "Info.plist").write_bytes(
+            plistlib.dumps(
+                {
+                    **common,
+                    "CFBundleIdentifier": wr.WIDGET_BUNDLE_ID,
+                    "CFBundleExecutable": "SlimeWidgets",
+                    "NSExtension": {
+                        "NSExtensionPointIdentifier": wr.WIDGET_POINT_ID
+                    },
+                }
+            )
+        )
+        args = argparse.Namespace(
+            platform="macos", mode="static", require_arm64=False
+        )
+        with mock.patch.object(wr.Bundle, "architectures", return_value={"arm64"}):
+            with self.assertRaises(wr.ValidationError):
+                wr.verify_bundle(wr.Bundle(app, "main"), args)
+
+        shutil.rmtree(widget)
+        with mock.patch.object(wr.Bundle, "architectures", return_value={"arm64"}):
+            wr.verify_bundle(wr.Bundle(app, "main"), args)
+
+
+class MacosProvisioningRequirementTest(unittest.TestCase):
+    def test_signed_widget_requires_matching_provision_profiles(self) -> None:
+        app = pathlib.Path("/tmp/unused-macos-widget.app")
+        main = wr.Bundle.__new__(wr.Bundle)
+        main.path = app
+        main.role = "main"
+        widget = wr.Bundle.__new__(wr.Bundle)
+        widget.path = app / "Contents/PlugIns/SlimeWidgets.appex"
+        widget.role = "widget"
+        with self.assertRaises(wr.ValidationError):
+            wr._verify_embedded_macos_profiles(main, widget)
 
 
 class IosWidgetSwitchTest(unittest.TestCase):

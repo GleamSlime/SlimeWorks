@@ -308,6 +308,12 @@ jobs:
   build-macos:
     needs: [detect-version]
     runs-on: macos-15
+    # 当前自签发布身份没有匹配的 macOS provisioning profile，App Group /
+    # Keychain 受限权限会被 AMFI 拒绝并导致主 App 启动即被杀。暂不发布
+    # appex，同时在 CI 副本移除这两个共享组；源码保留，补齐 profile 后
+    # 改为 true 即可恢复。TCC 固定签名身份不变。
+    env:
+      MACOS_WIDGET_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
 
@@ -543,6 +549,9 @@ jobs:
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
         run: |
           set -euo pipefail
+          python3 scripts/ci/widget_release.py prepare-macos-release \
+            --project macos/Runner.xcodeproj/project.pbxproj \
+            --github-env "$GITHUB_ENV"
           python3 scripts/ci/widget_release.py check-source --platform macos
           export PATH="$PATH:$HOME/.pub-cache/bin"
           fastforge package --platform macos --target dmg --skip-clean
@@ -570,8 +579,8 @@ jobs:
             exit 1
           fi
           if [ -z "$MAC_SIGN_IDENTITY_P12" ] || [ -z "$MAC_SIGN_IDENTITY_NAME" ]; then
-            # 不再悄悄发布 ad-hoc 包：TCC 身份会漂移，且 Widget 的 App Group /
-            # entitlement 无法按正式签名验收。保留明确错误，要求补齐 secrets。
+            # 不发布 ad-hoc 包：TCC 身份会漂移，也无法验证固定签名要求。
+            # 保留明确错误，要求补齐 secrets。
             echo "::error::未配置 MAC_SIGN_IDENTITY_P12 / MAC_SIGN_IDENTITY_NAME，"
             echo "::error::无法完成 macOS Widget 与主 App 的固定身份重签和验签。"
             echo "::error::先跑 scripts/make_mac_signing_cert.sh 生成自签证书，把"
@@ -642,7 +651,7 @@ jobs:
             ls -la "$STAGE" || true
             exit 1
           fi
-          # 先逐个重签 Frameworks / helper，再签 appex，最后签主 App。
+          # 先逐个重签 Frameworks / helper；Widget 开启时再签 appex，最后签主 App。
           # 不要对主 App 使用 --deep：它会递归重签扩展且不携带其独立
           # entitlement，可能覆盖 App Group / Keychain / sandbox 权限。
           FRAMEWORKS_DIR="$STAGE/$APP_NAME/Contents/Frameworks"
@@ -655,10 +664,15 @@ jobs:
               done
           fi
           WIDGET_APPEX="$STAGE/$APP_NAME/Contents/PlugIns/SlimeWidgets.appex"
-          test -d "$WIDGET_APPEX"
-          codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
-            --entitlements macos/WidgetExtension/WidgetExtension.entitlements \
-            --timestamp=none "$WIDGET_APPEX"
+          if [ "$MACOS_WIDGET_ENABLED" = "true" ]; then
+            test -d "$WIDGET_APPEX"
+            codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
+              --entitlements macos/WidgetExtension/WidgetExtension.entitlements \
+              --timestamp=none "$WIDGET_APPEX"
+          else
+            test ! -e "$WIDGET_APPEX"
+          fi
+          # prepare-macos-release 已在 CI 副本按同一开关处理主 App 共享组。
           codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
             --entitlements macos/Runner/Release.entitlements \
             --timestamp=none "$STAGE/$APP_NAME"
