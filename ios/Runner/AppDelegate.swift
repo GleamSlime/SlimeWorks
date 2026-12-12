@@ -806,7 +806,7 @@ final class WidgetLinksSceneDelegate: NSObject, FlutterSceneLifeCycleDelegate {
     willConnectTo session: UISceneSession,
     options connectionOptions: UIScene.ConnectionOptions?
   ) -> Bool {
-    guard let url = connectionOptions?.URLContexts.first?.url else { return false }
+    guard let url = connectionOptions?.urlContexts.first?.url else { return false }
     return WidgetHostBridge.shared.remember(url: url)
   }
 
