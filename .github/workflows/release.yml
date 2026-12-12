@@ -162,6 +162,8 @@ jobs:
   build-headless-macos:
     needs: [detect-version]
     runs-on: macos-15
+    outputs:
+      manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -202,16 +204,25 @@ jobs:
           tar -czf "out/slime_node-${VERSION}+${BUILD}-macos-arm64.tar.gz" -C out slime_node-macos-arm64 slime_node_updater-macos-arm64
           rm "out/slime_node-macos-arm64" "out/slime_node_updater-macos-arm64"
 
+      - name: 生成产物 SHA-256 清单
+        id: manifest
+        shell: bash
+        run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-macos --include '*.tar.gz' --github-output "$GITHUB_OUTPUT"
+
       - name: 上传无头节点产物
         uses: actions/upload-artifact@v4
         with:
           name: headless-macos
-          path: out/*.tar.gz
+          path: |
+            out/*.tar.gz
+            out/headless-macos.sha256.json
           retention-days: 7
 
   build-headless-linux:
     needs: [detect-version]
     runs-on: ubuntu-latest
+    outputs:
+      manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -251,16 +262,24 @@ jobs:
           tar -czf "out/slime_node-${VERSION}+${BUILD}-linux-x86_64.tar.gz" -C out slime_node-linux-x86_64 slime_node_updater-linux-x86_64
           rm out/slime_node-linux-x86_64 out/slime_node_updater-linux-x86_64
 
+      - name: 生成产物 SHA-256 清单
+        id: manifest
+        run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-linux --include '*.tar.gz' --github-output "$GITHUB_OUTPUT"
+
       - name: 上传无头节点产物
         uses: actions/upload-artifact@v4
         with:
           name: headless-linux
-          path: out/*.tar.gz
+          path: |
+            out/*.tar.gz
+            out/headless-linux.sha256.json
           retention-days: 7
 
   build-headless-windows:
     needs: [detect-version]
     runs-on: windows-2022
+    outputs:
+      manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -298,16 +317,25 @@ jobs:
           Compress-Archive -Path out/slime_node-windows-x86_64.exe, out/slime_node_updater-windows-x86_64.exe -DestinationPath "out/slime_node-$version+$build-windows-x86_64.zip"
           Remove-Item out/slime_node-windows-x86_64.exe, out/slime_node_updater-windows-x86_64.exe
 
+      - name: 生成产物 SHA-256 清单
+        id: manifest
+        shell: bash
+        run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-windows --include '*.zip' --github-output "$GITHUB_OUTPUT"
+
       - name: 上传无头节点产物
         uses: actions/upload-artifact@v4
         with:
           name: headless-windows
-          path: out/*.zip
+          path: |
+            out/*.zip
+            out/headless-windows.sha256.json
           retention-days: 7
 
   build-macos:
     needs: [detect-version]
     runs-on: macos-15
+    outputs:
+      manifest-digest: ${{ steps.manifest.outputs.digest }}
     # 当前自签发布身份没有匹配的 macOS provisioning profile，App Group /
     # Keychain 受限权限会被 AMFI 拒绝并导致主 App 启动即被杀。暂不发布
     # appex，同时在 CI 副本移除这两个共享组；源码保留，补齐 profile 后
@@ -729,11 +757,17 @@ jobs:
           "$SIGN_TOOL" --ed-key-file "$KEY_FILE" -p "$DMG_PATH" > dist/sparkle_ed_signature.txt
           echo "✅ EdDSA 签名: $(cat dist/sparkle_ed_signature.txt)"
 
+      - name: 生成产物 SHA-256 清单
+        id: manifest
+        run: python3 scripts/ci/artifact_manifest.py create --root dist --name macos-dmg --include '*.dmg' --output dist/macos-dmg.sha256.json --github-output "$GITHUB_OUTPUT"
+
       - name: 上传 macOS 产物
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
-          path: dist/**/*.dmg
+          path: |
+            dist/**/*.dmg
+            dist/macos-dmg.sha256.json
           retention-days: 7
 
       - name: 上传 Sparkle 签名
@@ -746,6 +780,8 @@ jobs:
   build-windows:
     needs: [detect-version]
     runs-on: windows-2022
+    outputs:
+      manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - name: 配置 Git 支持 Unicode
         run: |
@@ -867,11 +903,18 @@ jobs:
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
 
+      - name: 生成产物 SHA-256 清单
+        id: manifest
+        shell: bash
+        run: python scripts/ci/artifact_manifest.py create --root dist --name windows-exe --include '*.exe' --output dist/windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
+
       - name: 上传 Windows 产物
         uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: dist/**/*.exe
+          path: |
+            dist/**/*.exe
+            dist/windows-exe.sha256.json
           retention-days: 7
 
   # ===== build-ios：iOS 打包（Ad Hoc 签名，产物交 publish-pgyer 统一发布） =====
@@ -1470,11 +1513,17 @@ jobs:
             --platform ios --mode signed \
             --ipa "build/ios/ipa/$IPA_NAME" --require-arm64
 
+      - name: 生成 IPA SHA-256 清单
+        id: ipa-manifest
+        run: python3 scripts/ci/artifact_manifest.py create --root build/ios/ipa --name ios-ipa --include '*.ipa' --github-output "$GITHUB_OUTPUT"
+
       - name: 提前上传常规 IPA（供蒲公英发布，不等待 OTA）
         uses: actions/upload-artifact@v4
         with:
           name: ios-ipa
-          path: build/ios/ipa/*.ipa
+          path: |
+            build/ios/ipa/*.ipa
+            build/ios/ipa/ios-ipa.sha256.json
           retention-days: 7
           overwrite: true
 
@@ -1754,8 +1803,9 @@ jobs:
           name: ios-ipa
           path: ipa/
 
-      - name: 校验 iOS 产物
+      - name: 校验 iOS 产物及 SHA-256
         run: |
+          python3 scripts/ci/artifact_manifest.py verify --root ipa
           IPA_PATH=$(find ipa/ -name "*.ipa" -type f | head -1)
           if [ -z "$IPA_PATH" ]; then
             echo "❌ 未找到 IPA 文件"
@@ -1833,6 +1883,21 @@ jobs:
       # 而本 job 的 needs 只覆盖部分子流程（如 build-ios 失败不阻塞桌面发布），
       # 下载产物又是 best-effort。必须在创建 Release 前硬校验一遍需要随 Release
       # 分发的包，缺任何一项直接失败，避免「打包没成功却冒出」的幽灵更新。
+      - name: 校验发布产物 SHA-256
+        env:
+          MACOS_DMG_DIGEST: ${{ needs.build-macos.outputs.manifest-digest }}
+          WINDOWS_EXE_DIGEST: ${{ needs.build-windows.outputs.manifest-digest }}
+          HEADLESS_MACOS_DIGEST: ${{ needs.build-headless-macos.outputs.manifest-digest }}
+          HEADLESS_LINUX_DIGEST: ${{ needs.build-headless-linux.outputs.manifest-digest }}
+          HEADLESS_WINDOWS_DIGEST: ${{ needs.build-headless-windows.outputs.manifest-digest }}
+        run: |
+          python3 scripts/ci/artifact_manifest.py verify --root dist \
+            --expected "macos-dmg=$MACOS_DMG_DIGEST" \
+            --expected "windows-exe=$WINDOWS_EXE_DIGEST" \
+            --expected "headless-macos=$HEADLESS_MACOS_DIGEST" \
+            --expected "headless-linux=$HEADLESS_LINUX_DIGEST" \
+            --expected "headless-windows=$HEADLESS_WINDOWS_DIGEST"
+
       - name: 校验发布资产齐全
         run: |
           missing=0
