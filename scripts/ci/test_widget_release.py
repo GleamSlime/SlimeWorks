@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import pathlib
 import plistlib
@@ -284,6 +285,50 @@ class MacosProvisioningRequirementTest(unittest.TestCase):
         widget.role = "widget"
         with self.assertRaises(wr.ValidationError):
             wr._verify_embedded_macos_profiles(main, widget)
+
+
+class IosProfileEntitlementTest(unittest.TestCase):
+    def _profile(self, keychain_groups):
+        return {
+            "Name": "Test",
+            "UUID": "7944d4bb-ce90-4e15-9f61-c5d3b0137f1b",
+            "TeamIdentifier": [wr.DEFAULT_TEAM_ID],
+            "ExpirationDate": dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=30),
+            "Entitlements": {
+                "application-identifier": f"{wr.DEFAULT_TEAM_ID}.{wr.MAIN_BUNDLE_ID}",
+                wr.APP_GROUP_KEY: ["group.com.gleamslime.works.widgets"],
+                wr.KEYCHAIN_GROUP_KEY: keychain_groups,
+            },
+        }
+
+    def test_team_wildcard_keychain_group_is_accepted(self):
+        name, uuid = wr.validate_profile(
+            self._profile([f"{wr.DEFAULT_TEAM_ID}.*", "com.apple.token"]),
+            role="main",
+            team_id=wr.DEFAULT_TEAM_ID,
+            bundle_id=wr.MAIN_BUNDLE_ID,
+            expected_group="group.com.gleamslime.works.widgets",
+        )
+        self.assertEqual((name, uuid), ("Test", "7944d4bb-ce90-4e15-9f61-c5d3b0137f1b"))
+
+    def test_explicit_shared_keychain_group_is_accepted(self):
+        wr.validate_profile(
+            self._profile([wr.EXPECTED_KEYCHAIN_GROUP]),
+            role="main",
+            team_id=wr.DEFAULT_TEAM_ID,
+            bundle_id=wr.MAIN_BUNDLE_ID,
+            expected_group="group.com.gleamslime.works.widgets",
+        )
+
+    def test_foreign_keychain_team_is_rejected(self):
+        with self.assertRaises(wr.ValidationError):
+            wr.validate_profile(
+                self._profile(["OTHER.*"]),
+                role="main",
+                team_id=wr.DEFAULT_TEAM_ID,
+                bundle_id=wr.MAIN_BUNDLE_ID,
+                expected_group="group.com.gleamslime.works.widgets",
+            )
 
 
 class IosWidgetSwitchTest(unittest.TestCase):
