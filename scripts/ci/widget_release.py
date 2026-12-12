@@ -179,10 +179,16 @@ def validate_profile(
         )
 
     keychain_groups = entitlements.get(KEYCHAIN_GROUP_KEY) or []
-    if expected_group and EXPECTED_KEYCHAIN_GROUP not in keychain_groups:
+    # 普通显式 App ID 在 Apple 网页端没有单独的 Keychain Sharing 开关；
+    # 新 profile 通常写入 <TeamID>.*，表示允许此前缀下的 keychain group。
+    # 不能要求 profile 逐项列出 ...shared，但也不能接受其他 Team 的通配组。
+    allowed_keychain_groups = {EXPECTED_KEYCHAIN_GROUP}
+    if team_id:
+        allowed_keychain_groups.add(f"{team_id}.*")
+    if expected_group and not allowed_keychain_groups.intersection(keychain_groups):
         fail(
             f"{role} profile {name} 未授权 Keychain group "
-            f"{EXPECTED_KEYCHAIN_GROUP}；实际授权={keychain_groups}"
+            f"{EXPECTED_KEYCHAIN_GROUP} 或 Team 通配组；实际授权={keychain_groups}"
         )
 
     print(
