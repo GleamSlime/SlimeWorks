@@ -254,14 +254,22 @@ class MarkdownLibraryService {
     required String ref,
   }) async {
     final builder = BytesBuilder(copy: false);
+    final sessionGeneration = _generation;
+    final sessionNode = nodeId;
     var offset = 0;
     while (true) {
-      final chunk = await _run(NodeActions.markdownDownloadChunk, {
-        'document_id': documentId,
-        'ref': ref,
-        'offset': offset,
-        'length': 768 * 1024,
-      }, MarkdownAssetChunk.fromJson);
+      final chunk = await _run(
+        NodeActions.markdownDownloadChunk,
+        {
+          'document_id': documentId,
+          'ref': ref,
+          'offset': offset,
+          'length': 768 * 1024,
+        },
+        MarkdownAssetChunk.fromJson,
+        sessionGeneration: sessionGeneration,
+        sessionNode: sessionNode,
+      );
       if (chunk.offset != offset ||
           chunk.nextOffset != offset + chunk.bytes.length ||
           (chunk.bytes.isEmpty && !chunk.eof)) {
