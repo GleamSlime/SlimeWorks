@@ -1577,11 +1577,7 @@ class ReaderContentState extends State<ReaderContent> {
                                   resolvedLineHeight,
                                 ),
                                 customStylesBuilder: (element) {
-                                  final blockStyle = readerHtmlBlockStyles(
-                                    element,
-                                    lineHeight: resolvedLineHeight,
-                                    fontSize: controller.fontSize.value,
-                                  );
+                                  final blockStyle = readerHtmlBlockStyles(element, lineHeight: resolvedLineHeight, fontSize: controller.fontSize.value);
                                   if (blockStyle != null) return blockStyle;
                                   switch (element.localName) {
                                     case 'mark':
@@ -2134,11 +2130,7 @@ class ReaderContentState extends State<ReaderContent> {
                 return true;
               },
               customStylesBuilder: (element) {
-                final blockStyle = readerHtmlBlockStyles(
-                  element,
-                  lineHeight: lineHeight,
-                  fontSize: controller.fontSize.value,
-                );
+                final blockStyle = readerHtmlBlockStyles(element, lineHeight: lineHeight, fontSize: controller.fontSize.value);
                 if (blockStyle != null) return blockStyle;
                 switch (element.localName) {
                   case 'mark':
@@ -2571,11 +2563,7 @@ class ReaderContentState extends State<ReaderContent> {
       textStyle: _bodyStyle(context, controller.fontSize.value, lineHeight),
       customStylesBuilder: (element) {
         final s = AppSemantic.of(context);
-        final blockStyle = readerHtmlBlockStyles(
-          element,
-          lineHeight: lineHeight,
-          fontSize: controller.fontSize.value,
-        );
+        final blockStyle = readerHtmlBlockStyles(element, lineHeight: lineHeight, fontSize: controller.fontSize.value);
         if (blockStyle != null) return blockStyle;
         switch (element.localName) {
           case 'mark':

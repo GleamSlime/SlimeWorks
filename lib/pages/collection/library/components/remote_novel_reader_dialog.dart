@@ -2402,11 +2402,7 @@ class _AnnotatedHtmlBodyState extends State<_AnnotatedHtmlBody> {
             );
           },
           customStylesBuilder: (element) {
-            return readerHtmlBlockStyles(
-              element,
-              lineHeight: widget.lineHeight,
-              fontSize: widget.textStyle.fontSize ?? 16,
-            );
+            return readerHtmlBlockStyles(element, lineHeight: widget.lineHeight, fontSize: widget.textStyle.fontSize ?? 16);
           },
           renderMode: RenderMode.column,
           enableCaching: true,
@@ -2531,11 +2527,7 @@ Widget _buildChapterBody(
               );
             },
             customStylesBuilder: (element) {
-              return readerHtmlBlockStyles(
-                element,
-                lineHeight: lineHeight,
-                fontSize: textStyle.fontSize ?? 16,
-              );
+              return readerHtmlBlockStyles(element, lineHeight: lineHeight, fontSize: textStyle.fontSize ?? 16);
             },
             renderMode: RenderMode.column,
             enableCaching: true,
