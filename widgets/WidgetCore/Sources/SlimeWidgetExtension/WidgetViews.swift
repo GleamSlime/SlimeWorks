@@ -258,9 +258,10 @@ private struct MijiaOverviewWidgetView: View {
     let entry: SlimeWidgetEntry
     let medium: Bool
     private var data: WidgetSnapshotData { entry.model.snapshot.data }
+    private var currentPower: Double? { entry.model.currentPowerW() }
 
     var body: some View {
-        if let message = entry.model.blockingMessage, data.currentPowerW == nil && data.todayKWH == nil {
+        if let message = entry.model.blockingMessage, currentPower == nil && data.todayKWH == nil {
             StateView(entry: entry, message: message)
         } else {
             VStack(alignment: .leading, spacing: 7) {
@@ -270,7 +271,12 @@ private struct MijiaOverviewWidgetView: View {
                     detail: data.loggedIn == false ? "未登录" : nil
                 )
                 HStack(spacing: 8) {
-                    Metric(label: "总功率", value: WidgetFormat.power(data.currentPowerW), prominent: true, tint: .cyan)
+                    Metric(
+                        label: entry.model.isCurrentPowerComplete() ? "总功率" : "已知功率",
+                        value: WidgetFormat.power(currentPower),
+                        prominent: true,
+                        tint: .cyan
+                    )
                     Metric(label: "今日用电", value: WidgetFormat.energy(data.todayKWH, digits: 1))
                 }
                 if medium {
@@ -320,7 +326,12 @@ private struct MijiaDeviceWidgetView: View {
             VStack(alignment: .leading, spacing: 7) {
                 WidgetHeader(title: device.displayName, symbol: "powerplug.fill")
                 HStack(spacing: 8) {
-                    Metric(label: "当前功率", value: WidgetFormat.power(device.currentPowerW), prominent: true, tint: .cyan)
+                    Metric(
+                        label: entry.model.isPowerStale(device) ? "功率已过期" : "当前功率",
+                        value: entry.model.isPowerStale(device) ? "—" : WidgetFormat.power(device.currentPowerW),
+                        prominent: true,
+                        tint: .cyan
+                    )
                     Metric(label: "今日用电", value: WidgetFormat.energy(device.todayKWH, digits: 1))
                 }
                 if medium {

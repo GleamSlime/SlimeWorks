@@ -42,6 +42,20 @@ impl Default for MijiaQrState {
     }
 }
 
+/// 将云端原始属性写入采样；功率/电量/电流的型号系数只能在这里应用一次。
+fn apply_property_value(sample: &mut MijiaSample, key: &str, value: f64, factor: f64) {
+    match key {
+        "switch" => sample.switch_on = value != 0.0,
+        "power" => sample.power_w = value * factor,
+        "cum" => sample.cumulative_kwh = value * factor,
+        "today" => sample.today_kwh = value * factor,
+        "voltage" => sample.voltage = value,
+        "current" => sample.current_a = value * factor,
+        "temp" => sample.temperature = value,
+        _ => {}
+    }
+}
+
 fn get_manager() -> Result<Arc<MijiaManager>, String> {
     MANAGER
         .read()
@@ -151,7 +165,7 @@ impl MijiaManager {
                 }
             };
             add(p.switch, "switch", 1.0);
-            add(p.power, "power", 1.0);
+            add(p.power, "power", p.power_factor);
             add(p.energy_cum, "cum", p.energy_cum_factor);
             add(p.energy_today, "today", p.energy_today_factor);
             add(p.voltage, "voltage", 1.0);
@@ -209,16 +223,7 @@ impl MijiaManager {
             };
             for (siid, piid, key, factor) in fields {
                 if let Some(v) = value_map.get(&(d.did.clone(), siid, piid)) {
-                    match key {
-                        "switch" => sample.switch_on = *v != 0.0,
-                        "power" => sample.power_w = *v,
-                        "cum" => sample.cumulative_kwh = *v * factor,
-                        "today" => sample.today_kwh = *v * factor,
-                        "voltage" => sample.voltage = *v,
-                        "current" => sample.current_a = *v * factor,
-                        "temp" => sample.temperature = *v,
-                        _ => {}
-                    }
+                    apply_property_value(&mut sample, key, *v, factor);
                 }
             }
             // 一个有效读数都没有就当失败，避免写一条全 -1 的污染采样
@@ -681,6 +686,29 @@ pub fn build_mijia_widget_data(
     samples_by_did: &HashMap<String, Vec<MijiaSample>>,
     trend: Value,
 ) -> (&'static str, Value) {
+    build_mijia_widget_data_at(
+        devices,
+        logged_in,
+        did,
+        samples_by_did,
+        trend,
+        chrono::Local::now().timestamp(),
+    )
+}
+
+/// 当前功率只接受 30 分钟内的采样；历史电量/趋势仍使用完整样本窗口。
+const CURRENT_POWER_MAX_AGE_SECS: i64 = 30 * 60;
+
+#[doc(hidden)]
+#[frb(ignore)]
+pub fn build_mijia_widget_data_at(
+    devices: &[MijiaDevice],
+    logged_in: bool,
+    did: &str,
+    samples_by_did: &HashMap<String, Vec<MijiaSample>>,
+    trend: Value,
+    now_ts: i64,
+) -> (&'static str, Value) {
     let selected_index = if did.is_empty() {
         None
     } else {
@@ -696,6 +724,8 @@ pub fn build_mijia_widget_data(
                         "sampled_device_count": 0,
                         "no_data_device_count": 0,
                         "current_power_w": Value::Null,
+                        "current_power_complete": Value::Null,
+                        "stale_power_device_count": 0,
                         "today_kwh": Value::Null,
                         "today_on_seconds": Value::Null,
                         "last_sample_at": Value::Null,
@@ -711,9 +741,12 @@ pub fn build_mijia_widget_data(
 
     struct Row {
         did: String,
+        supports_power: bool,
         today_kwh: f64,
         today_on_seconds: i64,
         current_power_w: Option<f64>,
+        last_power_w: Option<f64>,
+        power_stale: bool,
         last_sample_at: Option<i64>,
         has_sample: bool,
         value: Value,
@@ -727,16 +760,30 @@ pub fn build_mijia_widget_data(
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let latest = samples.last();
-        let current_power_w = latest
+        let supports_power = props_for_model(&device.model)
+            .and_then(|props| props.power)
+            .is_some();
+        let last_power_w = latest
             .map(|sample| sample.power_w)
             .filter(|power| *power >= 0.0);
         let last_sample_at = latest.map(|sample| sample.timestamp);
+        // 没有有效功率字段不等于“过期”；只有确实读到过功率但采样超时才计数。
+        let power_stale = supports_power
+            && last_power_w.is_some_and(|_| {
+                last_sample_at.is_none_or(|timestamp| {
+                    now_ts.saturating_sub(timestamp) > CURRENT_POWER_MAX_AGE_SECS
+                })
+            });
+        let current_power_w = if power_stale { None } else { last_power_w };
         let stats = aggregator::energy_stats(samples, "day", None);
         let value = json!({
             "did": device.did,
             "name": device.name,
             "model": device.model,
+            "supports_power": supports_power,
             "current_power_w": current_power_w,
+            "last_power_w": last_power_w,
+            "power_stale": power_stale,
             "today_kwh": stats.total_kwh,
             "today_on_seconds": stats.on_seconds,
             "has_sample": latest.is_some(),
@@ -744,9 +791,12 @@ pub fn build_mijia_widget_data(
         });
         rows.push(Row {
             did: device.did.clone(),
+            supports_power,
             today_kwh: stats.total_kwh,
             today_on_seconds: stats.on_seconds,
             current_power_w,
+            last_power_w,
+            power_stale,
             last_sample_at,
             has_sample: latest.is_some(),
             value,
@@ -761,10 +811,19 @@ pub fn build_mijia_widget_data(
             .collect(),
         None => rows.iter().collect(),
     };
-    // 范围完全没有样本时返回 null，而不是把“未知”显示成 0。
-    // 只要有任一样本，设备缺失的今日统计仍按既有 energy_stats 口径为 0。
+    // 只有新鲜功率才计入“当前功率”；全部过期/未知时返回 null，而不是 0。
+    // 今日电量仍按各自完整样本窗口计算，不受这个实时阈值影响。
     let scope_has_energy_sample = aggregate_rows.iter().any(|row| row.has_sample);
-    let current_power_w = if scope_has_energy_sample {
+    let power_rows: Vec<&Row> = aggregate_rows
+        .iter()
+        .copied()
+        .filter(|row| row.supports_power || row.last_power_w.is_some())
+        .collect();
+    let fresh_power_count = power_rows
+        .iter()
+        .filter(|row| row.current_power_w.is_some())
+        .count();
+    let current_power_w = if fresh_power_count > 0 {
         Some(
             aggregate_rows
                 .iter()
@@ -774,6 +833,15 @@ pub fn build_mijia_widget_data(
     } else {
         None
     };
+    let current_power_complete = if power_rows.is_empty() {
+        None
+    } else {
+        Some(fresh_power_count == power_rows.len())
+    };
+    let stale_power_device_count = aggregate_rows
+        .iter()
+        .filter(|row| row.power_stale)
+        .count();
     let today_kwh = if scope_has_energy_sample {
         Some(aggregate_rows.iter().map(|row| row.today_kwh).sum::<f64>())
     } else {
@@ -838,6 +906,8 @@ pub fn build_mijia_widget_data(
         "sampled_device_count": sampled_device_count,
         "no_data_device_count": rows.len().saturating_sub(sampled_device_count),
         "current_power_w": current_power_w,
+        "current_power_complete": current_power_complete,
+        "stale_power_device_count": stale_power_device_count,
         "today_kwh": today_kwh,
         "today_on_seconds": today_on_seconds,
         "last_sample_at": last_sample_at,
@@ -1105,10 +1175,19 @@ mod tests {
     }
 
     fn widget_device(did: &str, name: &str, supported: bool) -> MijiaDevice {
+        widget_device_model(did, name, supported, "chuangmi.plug.212a01")
+    }
+
+    fn widget_device_model(
+        did: &str,
+        name: &str,
+        supported: bool,
+        model: &str,
+    ) -> MijiaDevice {
         MijiaDevice {
             did: did.to_string(),
             name: name.to_string(),
-            model: "test-model".to_string(),
+            model: model.to_string(),
             localip: String::new(),
             home_id: String::new(),
             position: 0,
@@ -1127,6 +1206,16 @@ mod tests {
             temperature: -1.0,
             switch_on,
         }
+    }
+
+    #[test]
+    fn fetched_power_uses_model_factor_exactly_once() {
+        let mut sample = widget_sample(1_000, -1.0, -1.0, false);
+        apply_property_value(&mut sample, "power", 6_000.0, 0.01);
+        assert_eq!(sample.power_w, 60.0);
+
+        apply_property_value(&mut sample, "power", 60.0, 1.0);
+        assert_eq!(sample.power_w, 60.0);
     }
 
     #[test]
@@ -1154,7 +1243,8 @@ mod tests {
             ],
         );
 
-        let (state, data) = build_mijia_widget_data(&devices, true, "", &samples, json!([]));
+        let (state, data) =
+            build_mijia_widget_data_at(&devices, true, "", &samples, json!([]), day_start + 7_200);
 
         assert_eq!(state, "ok");
         assert_eq!(data["scope"], "overview");
@@ -1185,6 +1275,41 @@ mod tests {
         assert_eq!(top[0]["today_kwh"], 3.0);
         assert_eq!(top[1]["did"], "a");
         assert_eq!(top[1]["today_kwh"], 1.0);
+    }
+
+    #[test]
+    fn widget_current_power_excludes_stale_device_samples() {
+        let now = chrono::Local::now().timestamp();
+        let devices = vec![
+            widget_device("fresh", "Fresh", true),
+            widget_device("stale", "Stale", true),
+        ];
+        let mut samples = HashMap::new();
+        samples.insert(
+            "fresh".to_string(),
+            vec![widget_sample(now - 60, 60.0, 10.0, true)],
+        );
+        samples.insert(
+            "stale".to_string(),
+            vec![widget_sample(now - 10 * 3_600, 440.0, 20.0, true)],
+        );
+
+        let (_, data) =
+            build_mijia_widget_data_at(&devices, true, "", &samples, json!([]), now);
+
+        assert_eq!(data["current_power_w"], 60.0);
+        assert_eq!(data["current_power_complete"], false);
+        assert_eq!(data["stale_power_device_count"], 1);
+        let stale = data["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|device| device["did"] == "stale")
+            .unwrap();
+        assert_eq!(stale["current_power_w"], Value::Null);
+        assert_eq!(stale["last_power_w"], 440.0);
+        assert_eq!(stale["power_stale"], true);
+        assert_eq!(stale["has_sample"], true);
     }
 
     #[test]

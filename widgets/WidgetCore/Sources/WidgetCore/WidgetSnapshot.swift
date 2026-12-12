@@ -155,6 +155,8 @@ public struct WidgetMijiaDevice: Codable, Equatable, Identifiable, Sendable {
     public let model: String?
     public let supported: Bool
     public let currentPowerW: Double?
+    public let lastPowerW: Double?
+    public let powerStale: Bool?
     public let todayKWH: Double?
     public let todayOnSeconds: Double?
     public let hasSample: Bool
@@ -170,6 +172,8 @@ public struct WidgetMijiaDevice: Codable, Equatable, Identifiable, Sendable {
         case did, name, model, supported
         case isSupported = "is_supported"
         case currentPowerW = "current_power_w"
+        case lastPowerW = "last_power_w"
+        case powerStale = "power_stale"
         case todayKWH = "today_kwh"
         case todayOnSeconds = "today_on_seconds"
         case hasSample = "has_sample"
@@ -182,6 +186,8 @@ public struct WidgetMijiaDevice: Codable, Equatable, Identifiable, Sendable {
         model: String?,
         supported: Bool,
         currentPowerW: Double?,
+        lastPowerW: Double? = nil,
+        powerStale: Bool? = nil,
         todayKWH: Double?,
         todayOnSeconds: Double?,
         hasSample: Bool? = nil,
@@ -192,6 +198,8 @@ public struct WidgetMijiaDevice: Codable, Equatable, Identifiable, Sendable {
         self.model = model
         self.supported = supported
         self.currentPowerW = currentPowerW
+        self.lastPowerW = lastPowerW
+        self.powerStale = powerStale
         self.todayKWH = todayKWH
         self.todayOnSeconds = todayOnSeconds
         self.hasSample = hasSample ?? (currentPowerW != nil)
@@ -205,6 +213,8 @@ public struct WidgetMijiaDevice: Codable, Equatable, Identifiable, Sendable {
         model = c.lenientString(.model)
         supported = c.lenientBool(.supported) ?? c.lenientBool(.isSupported) ?? true
         currentPowerW = c.lenientDouble(.currentPowerW)
+        lastPowerW = c.lenientDouble(.lastPowerW)
+        powerStale = c.lenientBool(.powerStale)
         todayKWH = c.lenientDouble(.todayKWH)
         todayOnSeconds = c.lenientDouble(.todayOnSeconds)
         hasSample = c.lenientBool(.hasSample) ?? (currentPowerW != nil)
@@ -218,6 +228,8 @@ public struct WidgetMijiaDevice: Codable, Equatable, Identifiable, Sendable {
         try c.encodeIfPresent(model, forKey: .model)
         try c.encode(supported, forKey: .supported)
         try c.encodeIfPresent(currentPowerW, forKey: .currentPowerW)
+        try c.encodeIfPresent(lastPowerW, forKey: .lastPowerW)
+        try c.encodeIfPresent(powerStale, forKey: .powerStale)
         try c.encodeIfPresent(todayKWH, forKey: .todayKWH)
         try c.encodeIfPresent(todayOnSeconds, forKey: .todayOnSeconds)
         try c.encode(hasSample, forKey: .hasSample)
@@ -300,6 +312,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
     public let sampledDeviceCount: Int?
     public let noDataDeviceCount: Int?
     public let currentPowerW: Double?
+    public let currentPowerComplete: Bool?
+    public let stalePowerDeviceCount: Int?
     public let todayKWH: Double?
     public let todayOnSeconds: Double?
     public let lastSampleAt: Date?
@@ -325,6 +339,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         case sampledDeviceCount = "sampled_device_count"
         case noDataDeviceCount = "no_data_device_count"
         case currentPowerW = "current_power_w"
+        case currentPowerComplete = "current_power_complete"
+        case stalePowerDeviceCount = "stale_power_device_count"
         case todayKWH = "today_kwh"
         case todayOnSeconds = "today_on_seconds"
         case lastSampleAt = "last_sample_at"
@@ -349,6 +365,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         sampledDeviceCount: Int? = nil,
         noDataDeviceCount: Int? = nil,
         currentPowerW: Double? = nil,
+        currentPowerComplete: Bool? = nil,
+        stalePowerDeviceCount: Int? = nil,
         todayKWH: Double? = nil,
         todayOnSeconds: Double? = nil,
         lastSampleAt: Date? = nil,
@@ -372,6 +390,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         self.sampledDeviceCount = sampledDeviceCount
         self.noDataDeviceCount = noDataDeviceCount
         self.currentPowerW = currentPowerW
+        self.currentPowerComplete = currentPowerComplete
+        self.stalePowerDeviceCount = stalePowerDeviceCount
         self.todayKWH = todayKWH
         self.todayOnSeconds = todayOnSeconds
         self.lastSampleAt = lastSampleAt
@@ -400,6 +420,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         sampledDeviceCount = c.lenientInt(.sampledDeviceCount)
         noDataDeviceCount = c.lenientInt(.noDataDeviceCount)
         currentPowerW = c.lenientDouble(.currentPowerW)
+        currentPowerComplete = c.lenientBool(.currentPowerComplete)
+        stalePowerDeviceCount = c.lenientInt(.stalePowerDeviceCount)
         todayKWH = c.lenientDouble(.todayKWH)
         todayOnSeconds = c.lenientDouble(.todayOnSeconds)
         lastSampleAt = c.lenientDate(.lastSampleAt)
@@ -426,6 +448,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         try c.encodeIfPresent(sampledDeviceCount, forKey: .sampledDeviceCount)
         try c.encodeIfPresent(noDataDeviceCount, forKey: .noDataDeviceCount)
         try c.encodeIfPresent(currentPowerW, forKey: .currentPowerW)
+        try c.encodeIfPresent(currentPowerComplete, forKey: .currentPowerComplete)
+        try c.encodeIfPresent(stalePowerDeviceCount, forKey: .stalePowerDeviceCount)
         try c.encodeIfPresent(todayKWH, forKey: .todayKWH)
         try c.encodeIfPresent(todayOnSeconds, forKey: .todayOnSeconds)
         try c.encodeIfPresent(lastSampleAt?.timeIntervalSince1970, forKey: .lastSampleAt)

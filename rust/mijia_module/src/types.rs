@@ -35,8 +35,9 @@ pub struct MijiaSession {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlugProps {
     pub switch: Option<(u8, u8)>,
-    /// 实时功率，单位 W（系数固定 1）
+    /// 实时功率坐标；W = raw * power_factor，不同型号可能不同
     pub power: Option<(u8, u8)>,
+    pub power_factor: f64,
     /// 累计电量（上电以来总用电量），kWh = raw * energy_cum_factor
     pub energy_cum: Option<(u8, u8)>,
     pub energy_cum_factor: f64,

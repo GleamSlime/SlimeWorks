@@ -150,6 +150,7 @@ pub fn props_for_model(model: &str) -> Option<PlugProps> {
         "cuco.plug.v3" => Some(PlugProps {
             switch: Some((2, 1)),
             power: Some((11, 2)),
+            power_factor: 1.0,
             // cuco 的 (11,1) 是设备自报的「当日电量」，零点清零，系数 0.1kWh（待长期对照校准）
             energy_cum: None,
             energy_cum_factor: -1.0,
@@ -163,6 +164,8 @@ pub fn props_for_model(model: &str) -> Option<PlugProps> {
         "chuangmi.plug.212a01" => Some(PlugProps {
             switch: Some((2, 1)),
             power: Some((5, 6)),
+            // MIOT 规格标明 0.01W；openHAB 同型号数据库也使用 /100。
+            power_factor: 0.01,
             // 累计电量 0.01kWh：实测 raw 6793 对应 App 约 67 度
             energy_cum: Some((5, 1)),
             energy_cum_factor: 0.01,
@@ -938,6 +941,18 @@ mod tests {
         assert!(props_for_model("cuco.plug.v3").is_some());
         assert!(props_for_model("chuangmi.plug.212a01").is_some());
         assert!(props_for_model("xiaomi.wifispeaker.lx04").is_none());
+    }
+
+    #[test]
+    fn power_scale_matches_model_specific_miot_spec() {
+        let cuco = props_for_model("cuco.plug.v3").unwrap();
+        assert_eq!(cuco.power, Some((11, 2)));
+        assert_eq!(cuco.power_factor, 1.0);
+
+        let chuangmi = props_for_model("chuangmi.plug.212a01").unwrap();
+        assert_eq!(chuangmi.power, Some((5, 6)));
+        // MIOT 规格与 openHAB 数据库均为 /100，raw 6000 表示 60W。
+        assert_eq!(chuangmi.power_factor, 0.01);
     }
 
     #[test]
