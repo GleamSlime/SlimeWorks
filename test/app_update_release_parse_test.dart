@@ -334,7 +334,7 @@ void main() {
       expect(script, contains('MessageBox'));
     });
 
-    test('受限目录只提权一次，取消 UAC 时恢复旧版本', () {
+    test('受限目录不自动提权运行 TEMP 安装包，避免校验后被替换', () {
       final script = WindowsUpdateInstaller.buildInstallerScript(
         setupPath: r'C:\Temp\SlimeWorksUpdate\update_setup.exe',
         currentExe: r'C:\Program Files\SlimeWorks\slime_works.exe',
@@ -344,11 +344,10 @@ void main() {
       expect(script, contains('Clear-ReadOnlyAttributes'));
       expect(script, contains('Test-InstallDirWritable'));
       expect(script, contains(r"Open($Exe, 'Open', 'ReadWrite', 'None')"));
-      expect(script, contains('Verify-SetupHash'));
-      expect(script, contains('-Verb RunAs'));
       expect(script, contains(r'/DIR=`"$InstallDir`"'));
-      // 提权安装已经完成，不能再以普通权限跑第二遍
-      expect(script, contains(r'(-not $usedElevation)'));
+      expect(script, isNot(contains('-Verb RunAs')));
+      expect(script, isNot(contains('usedElevation')));
+      expect(script, contains('手动右键以管理员身份运行安装包'));
     });
 
     test('按程序名清理历史目录中的残留实例，避免重启后仍运行旧版本', () {
@@ -396,6 +395,9 @@ void main() {
       expect(relay, contains('relay-started.json'));
       expect(relay, contains('VerifySha256'));
       expect(relay, contains('SnapshotAccepted'));
+      expect(relay, contains('IsVolumeRoot'));
+      expect(relay, contains('WaitForMainProcess(options.main_pid)'));
+      expect(relay, isNot(contains('L"runas"')));
       expect(installer, isNot(contains('mode: ProcessStartMode.detached')));
       expect(installer, contains('relay-started.json'));
       expect(installer, contains('reportPreviousAttempt'));
