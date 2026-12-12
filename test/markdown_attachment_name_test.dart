@@ -8,4 +8,25 @@ void main() {
     expect(safeMarkdownAttachmentName('..'), 'attachment');
     expect(safeMarkdownAttachmentName('正常 文件名.zip'), '正常 文件名.zip');
   });
+
+  test('链接文字没有扩展名时继承真实附件类型', () {
+    expect(
+      preferredMarkdownAttachmentName(fileName: '报告', ref: '01234567-abc.pdf'),
+      '报告.pdf',
+    );
+    expect(
+      preferredMarkdownAttachmentName(
+        fileName: '说明',
+        ref: '01234567-abc.final.zip',
+      ),
+      '说明.zip',
+    );
+    expect(
+      preferredMarkdownAttachmentName(
+        fileName: '报告.txt',
+        ref: '01234567-abc.pdf',
+      ),
+      '报告.txt',
+    );
+  });
 }

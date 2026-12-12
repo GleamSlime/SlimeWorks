@@ -20,8 +20,9 @@ class MarkdownAttachmentSaver {
     required String fileName,
     void Function(int received, int total)? onProgress,
   }) async {
-    final safeName = safeMarkdownAttachmentName(
-      fileName.isEmpty ? p.basename(ref) : fileName,
+    final safeName = preferredMarkdownAttachmentName(
+      fileName: fileName,
+      ref: ref,
     );
     final tempDir = await getTemporaryDirectory();
     final directory = Directory(
@@ -39,7 +40,8 @@ class MarkdownAttachmentSaver {
       onProgress: onProgress,
     );
 
-    if (!kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
+    if (!kIsWeb &&
+        (Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
       final destination = await FilePicker.platform.saveFile(
         dialogTitle: '保存附件',
         fileName: safeName,
@@ -51,10 +53,29 @@ class MarkdownAttachmentSaver {
     }
 
     await SharePlus.instance.share(
-      ShareParams(files: [XFile(file.path, name: safeName)], subject: safeName),
+      ShareParams(
+        files: [XFile(file.path, name: safeName)],
+        subject: safeName,
+      ),
     );
     return file.path;
   }
+}
+
+@visibleForTesting
+String preferredMarkdownAttachmentName({
+  required String fileName,
+  required String ref,
+}) {
+  final requested = fileName.trim().isEmpty ? p.basename(ref) : fileName;
+  var safeName = safeMarkdownAttachmentName(requested);
+  if (p.extension(safeName).isEmpty) {
+    final extension = p.extension(p.basename(ref));
+    if (RegExp(r'^\.[A-Za-z0-9]{1,16}$').hasMatch(extension)) {
+      safeName = '$safeName$extension';
+    }
+  }
+  return safeName;
 }
 
 @visibleForTesting
@@ -64,5 +85,7 @@ String safeMarkdownAttachmentName(String input) {
       .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '_')
       .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') return 'attachment';
-  return cleaned.length > 180 ? cleaned.substring(cleaned.length - 180) : cleaned;
+  return cleaned.length > 180
+      ? cleaned.substring(cleaned.length - 180)
+      : cleaned;
 }
