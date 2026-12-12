@@ -29,10 +29,10 @@ class ReaderMobileLayout {
 
   static int resolveColumns({
     required bool isDesktop,
-    required bool hasImages,
+    bool hasImages = false,
     required double width,
   }) {
-    if (isDesktop || hasImages || !width.isFinite) return 1;
+    if (isDesktop || !width.isFinite) return 1;
     return width >= 700 ? 2 : 1;
   }
 

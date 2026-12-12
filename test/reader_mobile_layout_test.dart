@@ -4,21 +4,13 @@ import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.d
 
 void main() {
   group('横屏阅读布局', () {
-    test('手机横屏使用双列，竖屏和含图章节保持单列', () {
+    test('手机横屏使用双列，竖屏保持单列', () {
       expect(
-        ReaderMobileLayout.resolveColumns(
-          isDesktop: false,
-          hasImages: false,
-          width: 844,
-        ),
+        ReaderMobileLayout.resolveColumns(isDesktop: false, width: 844),
         2,
       );
       expect(
-        ReaderMobileLayout.resolveColumns(
-          isDesktop: false,
-          hasImages: false,
-          width: 390,
-        ),
+        ReaderMobileLayout.resolveColumns(isDesktop: false, width: 390),
         1,
       );
       expect(
@@ -27,7 +19,7 @@ void main() {
           hasImages: true,
           width: 844,
         ),
-        1,
+        2,
       );
     });
 
@@ -121,9 +113,7 @@ void main() {
     );
     final positioned = tester.widget<Positioned>(
       find.ancestor(
-        of: find.byKey(
-          const ValueKey<String>('reader-page-indicator'),
-        ),
+        of: find.byKey(const ValueKey<String>('reader-page-indicator')),
         matching: find.byType(Positioned),
       ),
     );
@@ -131,18 +121,14 @@ void main() {
     expect(positioned.bottom, 23);
     final opacity = tester.widget<Opacity>(
       find.ancestor(
-        of: find.byKey(
-          const ValueKey<String>('reader-page-indicator'),
-        ),
+        of: find.byKey(const ValueKey<String>('reader-page-indicator')),
         matching: find.byType(Opacity),
       ),
     );
     expect(opacity.opacity, lessThan(0.6));
     expect(
       find.ancestor(
-        of: find.byKey(
-          const ValueKey<String>('reader-page-indicator'),
-        ),
+        of: find.byKey(const ValueKey<String>('reader-page-indicator')),
         matching: find.byType(IgnorePointer),
       ),
       findsOneWidget,

@@ -1666,7 +1666,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final hasImages = mobileSource.hasImages;
     final columns = ReaderMobileLayout.resolveColumns(
       isDesktop: _desktopLayout,
-      hasImages: hasImages,
       width: constraints.maxWidth,
     );
     const columnSpacing = 32.0;
@@ -1764,6 +1763,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                     }
                     final page = _pages[index];
                     final baseOffset = _pageOffsets[index];
+                    final columnPadding = columns > 1
+                        ? EdgeInsets.only(
+                            top: contentPadding.top,
+                            bottom: contentPadding.bottom,
+                          )
+                        : contentPadding;
                     if (hasImages) {
                       final imageScrollController = _imageScrollControllerFor(
                         index,
@@ -1776,7 +1781,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                         child: _buildChapterContent(
                           context,
                           page,
-                          contentPadding: contentPadding,
+                          contentPadding: columnPadding,
                           fontSize: _readerFontSize,
                           lineHeight: _readerLineHeight,
                           textColor: AppReaderPaper.foregroundFor(
@@ -1805,12 +1810,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                     if (page.trim().isEmpty) {
                       return const Center(child: Text('正文为空'));
                     }
-                    final columnPadding = columns > 1
-                        ? EdgeInsets.only(
-                            top: contentPadding.top,
-                            bottom: contentPadding.bottom,
-                          )
-                        : contentPadding;
                     return buildRemoteChapterBody(
                       context,
                       page,
