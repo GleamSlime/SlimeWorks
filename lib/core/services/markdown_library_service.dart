@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:slime_rust/rust/api/markdown.dart' as rust;
@@ -230,11 +231,23 @@ class MarkdownLibraryService {
     required String documentId,
     required List<int> bytes,
     required String fileName,
-  }) => _run(NodeActions.markdownUploadImage, {
-    'document_id': documentId,
-    'file_name': fileName,
-    'content_base64': base64Encode(bytes),
-  }, MarkdownImageUpload.fromJson);
+  }) async {
+    // 剪贴板/键盘图片本来就在内存中，但传输仍统一走分块会话，避免第二套上传契约。
+    final directory = await Directory.systemTemp.createTemp(
+      'markdown-clipboard-upload',
+    );
+    final file = File(p.join(directory.path, 'clipboard-upload.bin'));
+    try {
+      await file.writeAsBytes(bytes, flush: true);
+      return await uploadAttachmentFile(
+        documentId: documentId,
+        filePath: file.path,
+        fileName: fileName,
+      );
+    } finally {
+      await directory.delete(recursive: true);
+    }
+  }
 
   Future<Uint8List> getImage({
     required String documentId,
