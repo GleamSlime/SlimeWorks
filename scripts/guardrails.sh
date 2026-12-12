@@ -24,7 +24,11 @@ run_static() {
   echo "== CI 辅助脚本测试 =="
   python3 scripts/ci/test_artifact_manifest.py
   python3 scripts/ci/test_verify_release_assets.py
+  python3 scripts/ci/test_private_strings.py
   (cd scripts/ci && python3 test_widget_release.py)
+
+  echo "== 新增内容私密信息检查 =="
+  python3 scripts/ci/check_private_strings.py --base "${GUARDRAILS_PRIVATE_BASE:-HEAD}"
 
   if [ "${GUARDRAILS_FRB_CODEGEN:-0}" = "1" ]; then
     echo "== FRB 重新生成一致性 =="
