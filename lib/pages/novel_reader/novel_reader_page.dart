@@ -639,6 +639,8 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                             _isImmersive.value &&
                             controller.errorMessage.value.isEmpty,
                         safeBottom: MediaQuery.paddingOf(context).bottom,
+                        safeLeft: MediaQuery.paddingOf(context).left,
+                        safeRight: MediaQuery.paddingOf(context).right,
                         bottom: _mobileReaderBottomBarHeight() + scaleW(8),
                         fontSize: AppTheme.metrics.fontSize12,
                         color: AppReaderPaper.foregroundFor(_readerBgColor),
