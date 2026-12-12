@@ -100,6 +100,8 @@ void main() {
               pageCount: 20,
               immersive: true,
               safeBottom: 21,
+              safeLeft: 47,
+              safeRight: 34,
               bottom: 80,
               fontSize: 12,
               color: Color(0xFF000000),
@@ -117,7 +119,7 @@ void main() {
         matching: find.byType(Positioned),
       ),
     );
-    expect(positioned.left, 16);
+    expect(positioned.left, 47);
     expect(positioned.bottom, 23);
     final opacity = tester.widget<Opacity>(
       find.ancestor(

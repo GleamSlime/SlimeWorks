@@ -2138,6 +2138,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                               pageCount: _screenCount,
                               immersive: isImmersive,
                               safeBottom: MediaQuery.paddingOf(context).bottom,
+                              safeLeft: MediaQuery.paddingOf(context).left,
+                              safeRight: MediaQuery.paddingOf(context).right,
                               bottom:
                                   _mobileReaderBottomBarHeight() + scaleW(8),
                               fontSize: appMetrics.fontSize12,

@@ -65,6 +65,8 @@ class ReaderPageIndicator extends StatelessWidget {
     required this.pageCount,
     required this.immersive,
     required this.safeBottom,
+    this.safeLeft = 0,
+    this.safeRight = 0,
     required this.bottom,
     required this.fontSize,
     required this.color,
@@ -78,6 +80,8 @@ class ReaderPageIndicator extends StatelessWidget {
   final int pageCount;
   final bool immersive;
   final double safeBottom;
+  final double safeLeft;
+  final double safeRight;
   final double bottom;
   final double fontSize;
   final Color color;
@@ -101,13 +105,13 @@ class ReaderPageIndicator extends StatelessWidget {
     );
     if (immersive) {
       return Positioned(
-        left: 16,
+        left: math.max(16, safeLeft),
         bottom: safeBottom + 2,
         child: IgnorePointer(child: Opacity(opacity: 0.45, child: label)),
       );
     }
     return Positioned(
-      right: 16,
+      right: math.max(16, safeRight),
       bottom: bottom,
       child: Material(
         color: background,
