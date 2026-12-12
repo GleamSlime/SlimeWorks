@@ -94,6 +94,8 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 - **回归面与测试有效性**：完成前列出被改变的既有文件、运行路径及原因，只保留必要改动；缺陷回归测试针对所报告行为，能在修复前失败、修复后通过，断言用户可见结果或对外 API，不绑定私有状态和调用顺序。新增测试须确认被实际 CI 命令覆盖，仅特定 feature/平台运行的要在对应 workflow 显式启用。
 - **提交前做熵检**：是否让同一规则多出第二份副本？是否新增没有清理计划的 fallback/开关？是否有被替代的旧代码可删？是否把业务规则写进了 UI 或脚本？任一项为“是”，先收敛再提交。
 
+轻量守卫统一从 `bash scripts/guardrails.sh static` 进入（FRB 元数据与 CI 脚本测试，CI 必跑）；`bash scripts/guardrails.sh contracts` 运行路由、Node action、无头节点和 Widget 契约测试，`all` 两者都跑。需要验证 FRB 重新生成无漂移时设置 `GUARDRAILS_FRB_CODEGEN=1`，codegen 版本必须与 `pubspec.yaml` 一致。
+
 ---
 
 ## 全量模拟回归测试（按需触发）

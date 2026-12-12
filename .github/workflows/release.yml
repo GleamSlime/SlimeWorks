@@ -74,6 +74,9 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
 
+      - name: 轻量静态守卫
+        run: bash scripts/guardrails.sh static
+
       - name: Flutter 依赖 + 代码生成
         shell: bash
         run: |

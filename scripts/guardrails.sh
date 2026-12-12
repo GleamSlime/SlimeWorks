@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# 轻量守卫统一入口：static 不依赖 Flutter/Rust，contracts 复用现有契约测试。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+MODE="${1:-static}"
+case "$MODE" in
+  static|contracts|all) ;;
+  *)
+    echo "用法: bash scripts/guardrails.sh [static|contracts|all]" >&2
+    exit 2
+    ;;
+esac
+
+run_static() {
+  echo "== FRB 版本与生成文件标记 =="
+  python3 scripts/ci/check_frb.py metadata
+
+  echo "== Workflow 输出引用 =="
+  python3 scripts/ci/check_workflow_outputs.py
+
+  echo "== CI 辅助脚本测试 =="
+  python3 scripts/ci/test_artifact_manifest.py
+  python3 scripts/ci/test_verify_release_assets.py
+  (cd scripts/ci && python3 test_widget_release.py)
+
+  if [ "${GUARDRAILS_FRB_CODEGEN:-0}" = "1" ]; then
+    echo "== FRB 重新生成一致性 =="
+    python3 scripts/ci/check_frb.py codegen
+  fi
+}
+
+run_contracts() {
+  if ! command -v flutter >/dev/null 2>&1; then
+    echo "::error::未找到 flutter，无法运行契约测试" >&2
+    exit 1
+  fi
+  flutter test \
+    test/route_contract_test.dart \
+    test/node_action_contract_test.dart \
+    test/e2e_headless_node_contract_test.dart \
+    test/dashboard_widget_contract_test.dart
+}
+
+if [ "$MODE" = "static" ] || [ "$MODE" = "all" ]; then
+  run_static
+fi
+if [ "$MODE" = "contracts" ] || [ "$MODE" = "all" ]; then
+  run_contracts
+fi
+
+echo "守卫检查通过：$MODE"
