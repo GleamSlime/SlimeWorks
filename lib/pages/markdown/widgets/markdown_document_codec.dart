@@ -47,7 +47,11 @@ class MarkdownDocumentCodec {
     final protected = _scan(source);
     final document = deserializeMarkdownToDocument(protected.markdown);
     _restoreCodeLanguages(document, protected.codeLanguages);
-    _replaceRawMarkers(document, protected.rawBlocks);
+    _replaceRawMarkers(
+      document,
+      protected.rawBlocks,
+      protected.rawMarkerPrefix,
+    );
     return document;
   }
 
@@ -60,20 +64,15 @@ class MarkdownDocumentCodec {
         .whereType<MarkdownRawBlockNode>()
         .map((node) => node.markdown)
         .toList();
+    final markerPrefix = _uniqueMarkerPrefix(markdown, 'SLIMERAWPROTECT');
     var protected = markdown;
     for (var i = 0; i < rawBlocks.length; i++) {
-      protected = protected.replaceFirst(
-        rawBlocks[i],
-        'SLIMERAWPROTECT${i}TOKEN',
-      );
+      protected = protected.replaceFirst(rawBlocks[i], '$markerPrefix$i');
     }
     final normalized = _normalizeStrikethrough(protected);
     var restored = normalized;
     for (var i = 0; i < rawBlocks.length; i++) {
-      restored = restored.replaceFirst(
-        'SLIMERAWPROTECT${i}TOKEN',
-        rawBlocks[i],
-      );
+      restored = restored.replaceFirst('$markerPrefix$i', rawBlocks[i]);
     }
     return restored;
   }
@@ -118,6 +117,7 @@ class MarkdownDocumentCodec {
     final output = <String>[];
     final rawBlocks = <String>[];
     final codeLanguages = <String>[];
+    final rawMarkerPrefix = _uniqueMarkerPrefix(source, 'SLIMERAWBLOCK');
 
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
@@ -134,7 +134,7 @@ class MarkdownDocumentCodec {
       if (_startsRawBlock(lines, i)) {
         final end = _rawBlockEnd(lines, i);
         final raw = lines.sublist(i, end + 1).join('\n');
-        final marker = 'SLIMERAWBLOCK${rawBlocks.length}TOKEN';
+        final marker = '$rawMarkerPrefix${rawBlocks.length}TOKEN';
         rawBlocks.add(raw);
         if (output.isNotEmpty && output.last.isNotEmpty) output.add('');
         output.add(marker);
@@ -146,7 +146,12 @@ class MarkdownDocumentCodec {
       output.add(line);
     }
 
-    return _ProtectedMarkdown(output.join('\n'), rawBlocks, codeLanguages);
+    return _ProtectedMarkdown(
+      output.join('\n'),
+      rawBlocks,
+      codeLanguages,
+      rawMarkerPrefix,
+    );
   }
 
   int _appendFencedCode(
@@ -228,12 +233,25 @@ class MarkdownDocumentCodec {
     }
   }
 
-  void _replaceRawMarkers(MutableDocument document, List<String> rawBlocks) {
+  String _uniqueMarkerPrefix(String source, String base) {
+    var prefix = base;
+    var attempt = 0;
+    while (source.contains(prefix)) {
+      attempt++;
+      prefix = '${base}${attempt}_';
+    }
+    return prefix;
+  }
+
+  void _replaceRawMarkers(
+    MutableDocument document,
+    List<String> rawBlocks,
+    String markerPrefix,
+  ) {
+    final pattern = RegExp('^${RegExp.escape(markerPrefix)}(\\d+)TOKEN\$');
     for (final node in document.toList(growable: false)) {
       if (node is! ParagraphNode) continue;
-      final match = RegExp(
-        r'^SLIMERAWBLOCK(\d+)TOKEN$',
-      ).firstMatch(node.text.toPlainText().trim());
+      final match = pattern.firstMatch(node.text.toPlainText().trim());
       if (match == null) continue;
       final index = int.tryParse(match.group(1) ?? '');
       if (index == null || index >= rawBlocks.length) continue;
@@ -246,11 +264,17 @@ class MarkdownDocumentCodec {
 }
 
 class _ProtectedMarkdown {
-  const _ProtectedMarkdown(this.markdown, this.rawBlocks, this.codeLanguages);
+  const _ProtectedMarkdown(
+    this.markdown,
+    this.rawBlocks,
+    this.codeLanguages,
+    this.rawMarkerPrefix,
+  );
 
   final String markdown;
   final List<String> rawBlocks;
   final List<String> codeLanguages;
+  final String rawMarkerPrefix;
 }
 
 class _RawBlockSerializer

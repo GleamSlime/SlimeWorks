@@ -868,6 +868,24 @@ pub fn retain_referenced_vaults(library: &mut Library) -> Vec<String> {
     removed
 }
 
+/// 一个 vault 可能仍被已移出原文件夹的条目共享。只有确认没有任何索引引用
+/// 时才能删除 DEK；否则必须把记录恢复为 active，供剩余密文继续使用。
+fn finish_vault_references(guard: &mut Store, vault_id: &str) {
+    let removed = retain_referenced_vaults(&mut guard.library);
+    if removed.contains(&vault_id.to_string()) {
+        guard.vault_keys.remove(vault_id);
+        return;
+    }
+    if let Some(record) = guard
+        .library
+        .vaults
+        .iter_mut()
+        .find(|record| record.id == vault_id)
+    {
+        record.state = "active".into();
+    }
+}
+
 pub fn forget_document_assets(library: &mut Library, document_ids: &[String]) {
     library
         .assets
@@ -1130,10 +1148,7 @@ fn decrypt_folder(root: &Path, params: Value) -> Result<Value, String> {
                     document.vault_id.clear();
                 }
             }
-            let removed = retain_referenced_vaults(&mut guard.library);
-            if removed.contains(&record.id) {
-                guard.vault_keys.remove(&record.id);
-            }
+            finish_vault_references(&mut guard, &record.id);
             guard.library.revision = guard.library.revision.saturating_add(1);
             write_library(root, &guard.library)?;
             let folder = guard
@@ -1193,10 +1208,7 @@ fn decrypt_document(root: &Path, params: Value) -> Result<Value, String> {
         .position(|item| item.id == id)
         .ok_or_else(|| not_found("文档"))?;
     guard.library.documents[index].vault_id.clear();
-    let removed = retain_referenced_vaults(&mut guard.library);
-    if removed.contains(&record.id) {
-        guard.vault_keys.remove(&record.id);
-    }
+    finish_vault_references(&mut guard, &record.id);
     guard.library.revision = guard.library.revision.saturating_add(1);
     write_library(root, &guard.library)?;
     let document = guard.library.documents[index].clone();
@@ -1235,8 +1247,7 @@ fn recover_folder(root: &Path, params: Value) -> Result<Value, String> {
                 document.vault_id.clear();
             }
         }
-        guard.library.vaults.retain(|item| item.id != record.id);
-        guard.vault_keys.remove(&record.id);
+        finish_vault_references(&mut guard, &record.id);
         guard.library.revision += 1;
         write_library(root, &guard.library)?;
         Ok(json!({"recovered": true, "documents": documents, "assets": assets, "encrypted": false}))
@@ -1246,6 +1257,53 @@ fn recover_folder(root: &Path, params: Value) -> Result<Value, String> {
             json!({"recovered": true, "documents": result["documents"], "assets": result["assets"], "encrypted": true}),
         )
     }
+}
+
+/// 保存流程的 UUID `.bak` 是旧索引版本的正文副本。只接受通过当前对象认证
+/// 且长度匹配的备份，恢复后清理同一崩溃留下的未提交新正文。
+pub fn restore_saved_document_backup(
+    root: &Path,
+    document: &Document,
+    key: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    let directory = root.join("documents");
+    let prefix = format!("{}.", document.id);
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .map_err(io_error)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|candidate| {
+            let name = candidate.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with(&prefix) && name.ends_with(".bak") && !name.ends_with(".convert-bak")
+        })
+        .collect();
+    candidates.sort();
+    let path = document_path(root, &document.id)?;
+    for backup in candidates.into_iter().rev() {
+        if backup.is_symlink() || !backup.is_file() {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&backup) else {
+            continue;
+        };
+        let Ok(plain) =
+            vault::decrypt_bytes(key, &document.vault_id, "document", &document.id, &bytes)
+        else {
+            continue;
+        };
+        if plain.len() as u64 != document.size || String::from_utf8(plain.clone()).is_err() {
+            continue;
+        }
+        if path.exists() {
+            let uncommitted =
+                directory.join(format!("{}.{}.uncommitted", document.id, Uuid::new_v4()));
+            std::fs::rename(&path, &uncommitted).map_err(io_error)?;
+            let _ = std::fs::remove_file(uncommitted);
+        }
+        std::fs::rename(&backup, &path).map_err(io_error)?;
+        return Ok(plain);
+    }
+    Err("markdown_conversion_pending: 正文缺失或与索引不一致，且没有可认证的保存备份".into())
 }
 
 pub fn conversion_backup_path(path: &Path) -> PathBuf {
@@ -1365,10 +1423,18 @@ fn asset_files(root: &Path, document_id: &str) -> Result<Vec<PathBuf>, String> {
         }
         let name = entry.file_name();
         let name = name.to_str().ok_or("markdown_invalid_id: 附件名无效")?;
-        if name.ends_with(".convert-tmp")
-            || name.ends_with(".convert-bak")
-            || name.ends_with(".upload-tmp")
-        {
+        if let Some(reference) = name.strip_suffix(".convert-bak") {
+            // 崩溃可能发生在“旧附件改名备份、新附件尚未 rename”之间。
+            // 主文件缺失时必须先恢复备份，否则枚举会漏掉唯一的附件副本。
+            valid_asset_ref(reference)?;
+            let primary = directory.join(reference);
+            if !primary.exists() {
+                std::fs::rename(entry.path(), &primary).map_err(io_error)?;
+            }
+            files.push(primary);
+            continue;
+        }
+        if name.ends_with(".convert-tmp") || name.ends_with(".upload-tmp") {
             continue;
         }
         valid_asset_ref(name)?;
@@ -1481,7 +1547,29 @@ fn convert_subtree(
         if changed {
             documents_done += 1;
         }
-        for path in asset_files(root, &document.id)? {
+        let paths = asset_files(root, &document.id)?;
+        let references: HashSet<String> = paths
+            .iter()
+            .filter_map(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_string)
+            })
+            .collect();
+        for asset in guard
+            .library
+            .assets
+            .iter()
+            .filter(|asset| asset.document_id == document.id)
+        {
+            if !references.contains(&asset.reference) {
+                return Err(format!(
+                    "文档 {} 的已登记附件 {} 缺少正式文件或转换备份，禁止完成转换或删除密钥",
+                    document.id, asset.reference
+                ));
+            }
+        }
+        for path in paths {
             let changed =
                 convert_asset(root, &document, &path, &key, encrypt).map_err(|error| {
                     let reference = path
@@ -1517,9 +1605,55 @@ fn convert_subtree(
                 });
             }
         }
+        cleanup_document_scratch(root, &document.id)?;
     }
     let _ = folder_ids;
     Ok((documents_done, assets_done))
+}
+
+/// 保存和上传崩溃可能留下独立的明文副本。仅在正文及全部登记附件转换成功
+/// 后调用；符号链接不跟随，直接拒绝，避免删除到文档目录之外。
+fn cleanup_document_scratch(root: &Path, document_id: &str) -> Result<(), String> {
+    let documents = root.join("documents");
+    let prefix = format!("{document_id}.");
+    if documents.is_dir() {
+        for entry in std::fs::read_dir(&documents).map_err(io_error)? {
+            let path = entry.map_err(io_error)?.path();
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            if !name.starts_with(&prefix)
+                || !(name.ends_with(".tmp")
+                    || name.ends_with(".bak")
+                    || name.ends_with(".uncommitted"))
+            {
+                continue;
+            }
+            if path.is_symlink() || !path.is_file() {
+                return Err("markdown_path_escape: 正文临时文件不能是符号链接".into());
+            }
+            std::fs::remove_file(path).map_err(io_error)?;
+        }
+    }
+    let assets = assets_dir(root, document_id)?;
+    if assets.is_dir() {
+        for entry in std::fs::read_dir(&assets).map_err(io_error)? {
+            let path = entry.map_err(io_error)?.path();
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            if !name.ends_with(".upload-tmp") {
+                continue;
+            }
+            if path.is_symlink() || !path.is_file() {
+                return Err("markdown_path_escape: 附件临时文件不能是符号链接".into());
+            }
+            std::fs::remove_file(path).map_err(io_error)?;
+        }
+    }
+    Ok(())
 }
 
 /// 移动前检查边界。跨域一律明确拒绝；明文进入已解锁域时，索引先继承目标

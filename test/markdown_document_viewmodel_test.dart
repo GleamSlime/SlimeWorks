@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,13 +36,27 @@ class FakeDocumentService extends MarkdownLibraryService {
   Object? unlockError;
   Future<MarkdownImageUpload> Function()? uploadHandler;
   List<int> imageBytes = const [];
+  final List<Completer<MarkdownDocumentContent>> pendingDocuments = [];
 
   @override
-  Future<Uint8List> getImage({
+  Future<T> withImageFile<T>({
     required String documentId,
     required String ref,
-  }) async => Uint8List.fromList(imageBytes);
-  final List<Completer<MarkdownDocumentContent>> pendingDocuments = [];
+    required Future<T> Function(File file) read,
+  }) async {
+    final directory = await Directory.systemTemp.createTemp(
+      'fake-markdown-image',
+    );
+    final file = File('${directory.path}/image.bin');
+    try {
+      await file.writeAsBytes(imageBytes, flush: true);
+      return await read(file);
+    } finally {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    }
+  }
 
   @override
   Future<MarkdownImageUpload> uploadImage({
@@ -292,6 +306,55 @@ void main() {
     expect(vm.baseVersion, 1);
     expect(await vm.saveNow(), isTrue);
     expect(service.saveCalls, 0, reason: '放弃草稿后正文与服务端一致，不应无意义保存');
+    vm.onClose();
+  });
+
+  test('加载非空正文后的第一次撤销不会恢复到编辑器初始空快照', () async {
+    final service = FakeDocumentService();
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.loadDocument();
+    expect(vm.richEditor.serialize(), '初始正文');
+
+    vm.richEditor.insertPlainText('新增内容');
+    expect(vm.richEditor.serialize(), contains('新增内容'));
+    vm.richEditor.undo();
+
+    expect(vm.richEditor.serialize(), '初始正文');
+    expect(vm.controller.text, '初始正文');
+    expect(vm.isDirty, isFalse);
+    vm.onClose();
+  });
+
+  test('节点切换后加载失败仍阻止旧正文保存，重试成功才解除阻断', () async {
+    final nodes = NodeSettingsService();
+    GetIt.instance.registerSingleton<NodeSettingsService>(nodes);
+    addTearDown(GetIt.instance.unregister<NodeSettingsService>);
+    final service = FakeDocumentService();
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.onInitAsync();
+    service.getDocumentError = const MarkdownException(
+      '新节点不可达',
+      code: 'markdown_network_error',
+    );
+
+    nodes.activeNodeId.value = 'node-b';
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(vm.document.value, isNull);
+    expect(vm.loadError.value, contains('新节点不可达'));
+    expect(vm.nodeChanged.value, isTrue);
+    vm.controller.text = '仍属于旧节点的修改';
+    expect(await vm.saveNow(), isFalse);
+    expect(await vm.flushBeforeLeave(), isFalse);
+    expect(service.saveCalls, 0);
+
+    service.getDocumentError = null;
+    await vm.discardLocalDraftAndReload();
+    expect(vm.nodeChanged.value, isFalse);
+    expect(vm.loadError.value, isEmpty);
+    expect(await vm.saveNow(), isTrue);
+    expect(service.saveCalls, 0);
     vm.onClose();
   });
 

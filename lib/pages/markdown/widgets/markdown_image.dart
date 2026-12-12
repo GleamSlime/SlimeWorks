@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -61,18 +59,23 @@ class MarkdownAssetImageProvider
     MarkdownAssetImageProvider key,
     ImageDecoderCallback decode,
   ) async {
-    final bytes = await _AssetCache.instance.load(service, documentId, ref);
-    if (bytes.isEmpty) throw StateError('图片为空');
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    return decode(
-      buffer,
-      getTargetSize: (intrinsicWidth, intrinsicHeight) {
-        if (intrinsicWidth <= key.maxWidth) {
-          return const ui.TargetImageSize();
-        }
-        final height = (intrinsicHeight * key.maxWidth / intrinsicWidth)
-            .round();
-        return ui.TargetImageSize(width: key.maxWidth, height: height);
+    return service.withImageFile(
+      documentId: documentId,
+      ref: ref,
+      read: (file) async {
+        if (await file.length() == 0) throw StateError('图片为空');
+        final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+        return decode(
+          buffer,
+          getTargetSize: (intrinsicWidth, intrinsicHeight) {
+            if (intrinsicWidth <= key.maxWidth) {
+              return const ui.TargetImageSize();
+            }
+            final height = (intrinsicHeight * key.maxWidth / intrinsicWidth)
+                .round();
+            return ui.TargetImageSize(width: key.maxWidth, height: height);
+          },
+        );
       },
     );
   }
@@ -87,46 +90,6 @@ class MarkdownAssetImageProvider
 
   @override
   int get hashCode => Object.hash(documentId, ref, maxWidth, scope);
-}
-
-class _AssetCache {
-  _AssetCache._();
-  static final _AssetCache instance = _AssetCache._();
-  final LinkedHashMap<String, Uint8List> _cache = LinkedHashMap();
-  final Map<String, Future<Uint8List>> _pending = {};
-  static const int _maxEntries = 48;
-  static const int _maxBytes = 64 * 1024 * 1024;
-  int _bytes = 0;
-
-  Future<Uint8List> load(
-    MarkdownLibraryService service,
-    String documentId,
-    String ref,
-  ) {
-    final key = '${service.generation}:${service.nodeId}/$documentId/$ref';
-    final cached = _cache.remove(key);
-    if (cached != null) {
-      _cache[key] = cached;
-      return Future.value(cached);
-    }
-    return _pending.putIfAbsent(key, () async {
-      try {
-        final bytes = await service.getImage(documentId: documentId, ref: ref);
-        final previous = _cache.remove(key);
-        _bytes -= previous?.lengthInBytes ?? 0;
-        _cache[key] = bytes;
-        _bytes += bytes.lengthInBytes;
-        while (_cache.length > _maxEntries || _bytes > _maxBytes) {
-          final oldest = _cache.remove(_cache.keys.first);
-          _bytes -= oldest?.lengthInBytes ?? 0;
-          if (_cache.isEmpty) break;
-        }
-        return bytes;
-      } finally {
-        _pending.remove(key);
-      }
-    });
-  }
 }
 
 class MarkdownDocumentImage extends StatelessWidget {

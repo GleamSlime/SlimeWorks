@@ -502,6 +502,15 @@ pub fn decrypt_stream<R: Read + Seek, W: Write>(
     Ok(total)
 }
 
+/// 读取未认证信封中声明的正文长度，仅用于判断保存崩溃窗口；
+/// 不能据此信任内容，真正恢复备份时仍逐帧认证。
+pub fn declared_plaintext_len(bytes: &[u8], expected_vault: &str) -> Option<u64> {
+    let mut input = Cursor::new(bytes);
+    read_header_from(&mut input, expected_vault)
+        .ok()
+        .map(|header| header.plaintext_len)
+}
+
 pub fn decrypt_bytes(
     key: &[u8; KEY_LEN],
     expected_vault: &str,
@@ -541,6 +550,64 @@ fn decrypt_after_header<R: Read>(
         return Err(format_error());
     }
     Ok(())
+}
+
+/// 在两个对象绑定之间逐帧重加密。每帧解密后立即加密并写出，
+/// 不在内存中保留整个附件，也不产生明文中间文件。
+#[allow(clippy::too_many_arguments)]
+pub fn reencrypt_stream<R: Read + Seek, W: Write>(
+    source_key: &[u8; KEY_LEN],
+    source_vault: &str,
+    source_object: &str,
+    target_key: &[u8; KEY_LEN],
+    target_vault: &str,
+    target_object: &str,
+    input: &mut R,
+    output: &mut W,
+) -> Result<(), String> {
+    let source_header = read_header_from(input, source_vault)?;
+    let actual_len = input
+        .seek(SeekFrom::End(0))
+        .map_err(|error| format!("markdown_storage_io: {error}"))?;
+    input
+        .seek(SeekFrom::Start(FILE_HEADER_LEN as u64))
+        .map_err(|error| format!("markdown_storage_io: {error}"))?;
+    if actual_len != expected_file_len(&source_header) {
+        return Err(truncated_error());
+    }
+    let source_cipher = Aes256Gcm::new_from_slice(source_key)
+        .map_err(|_| "markdown_crypto_error: 密钥初始化失败".to_string())?;
+    let target_cipher = Aes256Gcm::new_from_slice(target_key)
+        .map_err(|_| "markdown_crypto_error: 密钥初始化失败".to_string())?;
+    let nonce = random_bytes::<NONCE_LEN>();
+    let target_header = encode_header(target_vault, source_header.plaintext_len, &nonce);
+    write_all(output, &target_header)?;
+    let frames = frame_count(source_header.plaintext_len, source_header.chunk_size);
+    for index in 0..frames {
+        let (plain, last) = read_frame(
+            input,
+            &source_cipher,
+            &source_header,
+            "asset",
+            source_object,
+            index,
+        )?;
+        let aad = frame_aad(&target_header, "asset", target_object, index, last);
+        let sealed = target_cipher
+            .encrypt(
+                Nonce::from_slice(&nonce_for(&nonce, index)),
+                Payload {
+                    msg: &plain,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| "markdown_crypto_error: 加密失败".to_string())?;
+        write_all(output, &(sealed.len() as u32).to_be_bytes())?;
+        write_all(output, &sealed)?;
+    }
+    output
+        .flush()
+        .map_err(|error| format!("markdown_storage_io: {error}"))
 }
 
 pub fn encrypt_bytes(

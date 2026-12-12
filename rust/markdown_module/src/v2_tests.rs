@@ -477,6 +477,222 @@ fn missing_document_with_conversion_backup_is_recovered_not_empty() {
 }
 
 #[test]
+fn encrypted_save_backups_recover_missing_or_uncommitted_new_body() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let vault = folder(root, "", "保存崩溃恢复");
+    let missing = doc(root, &vault, "正式文件缺失");
+    let mismatched = doc(root, &vault, "新正文已就位");
+    let old = "OLD_COMMITTED_BODY";
+    save(root, &missing, old, 1);
+    save(root, &mismatched, old, 1);
+    encrypt(root, &vault, PASSWORD);
+    unlock(root, &vault, PASSWORD);
+
+    for document in [&missing, &mismatched] {
+        let path = root.join("documents").join(format!("{document}.md"));
+        let backup = root
+            .join("documents")
+            .join(format!("{document}.crash-save.bak"));
+        std::fs::copy(&path, &backup).unwrap();
+        save(
+            root,
+            document,
+            "UNCOMMITTED_NEW_BODY_THAT_IS_LONGER_THAN_OLD_INDEX_SIZE",
+            2,
+        );
+    }
+
+    // 两次保存都已写正文，但索引提交前崩溃：恢复为旧 version/size。
+    let library_path = root.join("library.json");
+    let mut library: Value =
+        serde_json::from_slice(&std::fs::read(&library_path).unwrap()).unwrap();
+    for item in library["documents"].as_array_mut().unwrap() {
+        if item["id"] == missing || item["id"] == mismatched {
+            item["version"] = json!(2);
+            item["size"] = json!(old.as_bytes().len());
+        }
+    }
+    std::fs::write(&library_path, serde_json::to_vec_pretty(&library).unwrap()).unwrap();
+    let missing_path = root.join("documents").join(format!("{missing}.md"));
+    std::fs::rename(
+        &missing_path,
+        missing_path.with_file_name(format!("{missing}.uncommitted")),
+    )
+    .unwrap();
+    super::tests::clear_store_for_test(root);
+    unlock(root, &vault, PASSWORD);
+
+    for document in [&missing, &mismatched] {
+        assert_eq!(
+            ok(root, "markdown_get_document", json!({"id": document}))["content"],
+            old
+        );
+        let path = root.join("documents").join(format!("{document}.md"));
+        assert!(path.exists());
+        let plain = ok(root, "markdown_get_document", json!({"id": document}));
+        assert_eq!(plain["document"]["size"], json!(old.as_bytes().len()));
+    }
+}
+
+#[test]
+fn encryption_removes_stale_plaintext_save_and_upload_scratch_files() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let vault = folder(root, "", "临时副本");
+    let document = doc(root, &vault, "临时文件");
+    save(root, &document, "COMMITTED_SECRET", 1);
+    let uploaded = upload(root, &document, "a.bin", b"COMMITTED_ASSET");
+    let reference = id(&uploaded, "ref");
+    let document_dir = root.join("documents");
+    let asset_dir = root.join("assets").join(&document);
+    let stale_document_tmp = document_dir.join(format!("{document}.stale.tmp"));
+    let stale_document_bak = document_dir.join(format!("{document}.stale.bak"));
+    let stale_asset_tmp = asset_dir.join(".stale.upload-tmp");
+    std::fs::write(&stale_document_tmp, b"STALE_DOCUMENT_PLAINTEXT").unwrap();
+    std::fs::write(&stale_document_bak, b"STALE_DOCUMENT_BACKUP").unwrap();
+    std::fs::write(&stale_asset_tmp, b"STALE_ASSET_PLAINTEXT").unwrap();
+
+    encrypt(root, &vault, PASSWORD);
+
+    assert!(!stale_document_tmp.exists());
+    assert!(!stale_document_bak.exists());
+    assert!(!stale_asset_tmp.exists());
+    let mut disk = Vec::new();
+    for path in walkdir(&document_dir) {
+        disk.extend(std::fs::read(path).unwrap());
+    }
+    for path in walkdir(&asset_dir) {
+        disk.extend(std::fs::read(path).unwrap());
+    }
+    assert!(!contains_bytes(&disk, b"STALE_DOCUMENT_PLAINTEXT"));
+    assert!(!contains_bytes(&disk, b"STALE_DOCUMENT_BACKUP"));
+    assert!(!contains_bytes(&disk, b"STALE_ASSET_PLAINTEXT"));
+    unlock(root, &vault, PASSWORD);
+    assert_eq!(download(root, &document, &reference), b"COMMITTED_ASSET");
+}
+
+#[test]
+fn encrypted_copy_reencrypts_each_asset_for_target_document() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let vault = folder(root, "", "复制加密");
+    let document = doc(root, &vault, "源文档");
+    let bytes = vec![31u8; 2 * CHUNK + 37];
+    let reference = id(&upload(root, &document, "copy.bin", &bytes), "ref");
+    encrypt(root, &vault, PASSWORD);
+    unlock(root, &vault, PASSWORD);
+
+    let copied = ok(
+        root,
+        "markdown_copy_document",
+        json!({
+            "source_id": document,
+            "title": "加密副本",
+            "folder_id": vault,
+            "content": "复制正文",
+        }),
+    );
+    let target = id(&copied, "document.id");
+    assert_ne!(target, document);
+    assert_eq!(download(root, &target, &reference), bytes);
+    assert_eq!(
+        ok(root, "markdown_get_document", json!({"id": target}))["content"],
+        "复制正文"
+    );
+}
+
+#[test]
+fn decrypt_root_with_external_document_keeps_shared_vault_key() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let vault = folder(root, "", "加密域");
+    let outside = folder(root, "", "域外");
+    let document = doc(root, &vault, "将移出");
+    save(root, &document, "SHARED_VAULT_SECRET", 1);
+    encrypt(root, &vault, PASSWORD);
+    unlock(root, &vault, PASSWORD);
+    ok(
+        root,
+        "markdown_move_document",
+        json!({"id": document, "folder_id": outside}),
+    );
+
+    // 模拟解密转换已完成、最终索引提交前崩溃；recover 必须保留外部文档的 DEK。
+    let library_path = root.join("library.json");
+    let mut library: Value =
+        serde_json::from_slice(&std::fs::read(&library_path).unwrap()).unwrap();
+    library["vaults"][0]["state"] = json!("decrypting");
+    std::fs::write(&library_path, serde_json::to_vec_pretty(&library).unwrap()).unwrap();
+    super::tests::clear_store_for_test(root);
+
+    let recovered = ok(
+        root,
+        "markdown_recover_folder",
+        json!({"id": vault, "password": PASSWORD}),
+    );
+    assert_eq!(recovered["encrypted"], false);
+    let tree = ok(root, "markdown_get_tree", json!({}));
+    let external = tree["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == document)
+        .unwrap();
+    assert!(!external["vault_id"].as_str().unwrap().is_empty());
+    assert_eq!(
+        ok(root, "markdown_get_document", json!({"id": document}))["content"],
+        "SHARED_VAULT_SECRET"
+    );
+
+    super::tests::clear_store_for_test(root);
+    unlock(root, &document_vault_id(root, &document), PASSWORD);
+    assert_eq!(
+        ok(root, "markdown_get_document", json!({"id": document}))["content"],
+        "SHARED_VAULT_SECRET"
+    );
+}
+
+#[test]
+fn missing_asset_with_convert_backup_is_restored_and_decrypted() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let vault = folder(root, "", "附件恢复");
+    let document = doc(root, &vault, "附件");
+    let reference = id(
+        &upload(root, &document, "a.bin", b"ASSET_BACKUP_SECRET"),
+        "ref",
+    );
+    encrypt(root, &vault, PASSWORD);
+    unlock(root, &vault, PASSWORD);
+
+    let path = root.join("assets").join(&document).join(&reference);
+    let backup = super::v2::conversion_backup_path(&path);
+    std::fs::rename(&path, &backup).unwrap();
+    let recovered = decrypt(root, &vault, PASSWORD);
+    assert_eq!(recovered["decrypted"], true);
+    assert_eq!(
+        download(root, &document, &reference),
+        b"ASSET_BACKUP_SECRET"
+    );
+    assert!(path.exists());
+    assert!(!backup.exists());
+}
+
+fn document_vault_id(root: &Path, document: &str) -> String {
+    let tree = ok(root, "markdown_get_tree", json!({}));
+    tree["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == document)
+        .unwrap()["vault_id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
 fn legacy_v1_index_is_read_and_upgraded_to_v2_on_write() {
     let temp = TempDir::new().unwrap();
     let root = temp.path();

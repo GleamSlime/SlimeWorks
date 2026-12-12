@@ -249,37 +249,55 @@ class MarkdownLibraryService {
     }
   }
 
-  Future<Uint8List> getImage({
+  /// 图片不经过整图 BytesBuilder：每块直接写入临时文件，交给引擎后立即删除。
+  /// 临时目录由系统隔离，文件名随机；即使下载失败也不能遗留解密图片。
+  Future<T> withImageFile<T>({
     required String documentId,
     required String ref,
+    required Future<T> Function(File file) read,
   }) async {
-    final builder = BytesBuilder(copy: false);
-    final sessionGeneration = _generation;
-    final sessionNode = nodeId;
-    var offset = 0;
-    while (true) {
-      final chunk = await _run(
-        NodeActions.markdownDownloadChunk,
-        {
-          'document_id': documentId,
-          'ref': ref,
-          'offset': offset,
-          'length': 768 * 1024,
-        },
-        MarkdownAssetChunk.fromJson,
-        sessionGeneration: sessionGeneration,
-        sessionNode: sessionNode,
-      );
-      if (chunk.offset != offset ||
-          chunk.nextOffset != offset + chunk.bytes.length ||
-          (chunk.bytes.isEmpty && !chunk.eof)) {
-        throw const MarkdownException('图片分块偏移不连续');
+    final directory = await Directory.systemTemp.createTemp(
+      'slime-markdown-image',
+    );
+    final file = File(p.join(directory.path, 'image.bin'));
+    IOSink? sink;
+    try {
+      sink = file.openWrite();
+      final sessionGeneration = _generation;
+      final sessionNode = nodeId;
+      var offset = 0;
+      while (true) {
+        final chunk = await _run(
+          NodeActions.markdownDownloadChunk,
+          {
+            'document_id': documentId,
+            'ref': ref,
+            'offset': offset,
+            'length': 768 * 1024,
+          },
+          MarkdownAssetChunk.fromJson,
+          sessionGeneration: sessionGeneration,
+          sessionNode: sessionNode,
+        );
+        if (chunk.offset != offset ||
+            chunk.nextOffset != offset + chunk.bytes.length ||
+            (chunk.bytes.isEmpty && !chunk.eof)) {
+          throw const MarkdownException('图片分块偏移不连续');
+        }
+        sink.add(chunk.bytes);
+        offset = chunk.nextOffset;
+        if (chunk.eof) break;
       }
-      builder.add(chunk.bytes);
-      offset = chunk.nextOffset;
-      if (chunk.eof) break;
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      return await read(file);
+    } finally {
+      await sink?.close();
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
     }
-    return builder.takeBytes();
   }
 
   Future<MarkdownFolder> encryptFolder({

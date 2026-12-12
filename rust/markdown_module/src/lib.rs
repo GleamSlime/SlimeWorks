@@ -338,12 +338,36 @@ fn read_document_content(
     document: &Document,
 ) -> Result<String, String> {
     let path = document_path(root, &document.id)?;
-    v2::restore_conversion_backup(&path)?;
+    if document.vault_id.is_empty() {
+        v2::restore_conversion_backup(&path)?;
+    } else if path.exists() || v2::conversion_backup_path(&path).exists() {
+        // 两者都缺失时继续尝试保存流程的 UUID .bak，不能在这里提前返回。
+        v2::restore_conversion_backup(&path)?;
+    }
     if !document.vault_id.is_empty() {
         let key = v2::active_key(store, &document.vault_id)?;
-        let bytes = fs::read(&path).map_err(io_error)?;
+        let read = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let plain = v2::restore_saved_document_backup(root, document, key)?;
+                return String::from_utf8(plain)
+                    .map_err(|_| "markdown_corrupt_metadata: 正文不是 UTF-8".into());
+            }
+            Err(error) => return Err(io_error(error)),
+        };
         let plain =
-            vault::decrypt_bytes(key, &document.vault_id, "document", &document.id, &bytes)?;
+            match vault::decrypt_bytes(key, &document.vault_id, "document", &document.id, &read) {
+                Ok(plain) if plain.len() as u64 == document.size => plain,
+                Ok(_) => v2::restore_saved_document_backup(root, document, key)?,
+                Err(error)
+                    if error.starts_with("markdown_cipher_truncated")
+                        && vault::declared_plaintext_len(&read, &document.vault_id)
+                            .is_some_and(|len| len != document.size) =>
+                {
+                    v2::restore_saved_document_backup(root, document, key)?
+                }
+                Err(error) => return Err(error),
+            };
         if plain.len() as u64 != document.size {
             return Err("markdown_corrupt_metadata: 解密正文长度与索引不一致".into());
         }
@@ -1266,28 +1290,66 @@ fn copy_document_assets(
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or("markdown_invalid_id: 附件名无效")?;
-        let stored = fs::read(&path).map_err(io_error)?;
-        let plain = match source_key {
-            Some(key) => vault::decrypt_bytes(
-                key,
-                &source.vault_id,
-                "asset",
-                &v2::asset_object_for(&source.id, reference),
-                &stored,
-            )?,
-            None => stored,
-        };
-        let output = match target_key {
-            Some(key) => vault::encrypt_bytes(
-                key,
-                &target.vault_id,
-                "asset",
-                &v2::asset_object_for(&target.id, reference),
-                &plain,
-            )?,
-            None => plain,
-        };
-        fs::write(target_dir.join(reference), output).map_err(io_error)?;
+        let target_path = target_dir.join(reference);
+        let source_object = v2::asset_object_for(&source.id, reference);
+        let target_object = v2::asset_object_for(&target.id, reference);
+        match (source_key, target_key) {
+            (None, None) => {
+                fs::copy(&path, &target_path).map_err(io_error)?;
+            }
+            (None, Some(key)) => {
+                let mut input = fs::File::open(&path).map_err(io_error)?;
+                let len = input.metadata().map_err(io_error)?.len();
+                let mut output = fs::File::create(&target_path).map_err(io_error)?;
+                if let Err(error) = vault::encrypt_stream(
+                    key,
+                    &target.vault_id,
+                    "asset",
+                    &target_object,
+                    len,
+                    &mut input,
+                    &mut output,
+                ) {
+                    drop(output);
+                    let _ = fs::remove_file(target_path);
+                    return Err(error);
+                }
+            }
+            (Some(key), None) => {
+                let mut input = fs::File::open(&path).map_err(io_error)?;
+                let mut output = fs::File::create(&target_path).map_err(io_error)?;
+                if let Err(error) = vault::decrypt_stream(
+                    key,
+                    &source.vault_id,
+                    "asset",
+                    &source_object,
+                    &mut input,
+                    &mut output,
+                ) {
+                    drop(output);
+                    let _ = fs::remove_file(target_path);
+                    return Err(error);
+                }
+            }
+            (Some(source_key_bytes), Some(target_key_bytes)) => {
+                let mut input = fs::File::open(&path).map_err(io_error)?;
+                let mut output = fs::File::create(&target_path).map_err(io_error)?;
+                if let Err(error) = vault::reencrypt_stream(
+                    source_key_bytes,
+                    &source.vault_id,
+                    &source_object,
+                    target_key_bytes,
+                    &target.vault_id,
+                    &target_object,
+                    &mut input,
+                    &mut output,
+                ) {
+                    drop(output);
+                    let _ = fs::remove_file(target_path);
+                    return Err(error);
+                }
+            }
+        }
     }
     Ok(())
 }

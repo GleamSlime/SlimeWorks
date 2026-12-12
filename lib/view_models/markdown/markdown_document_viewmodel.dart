@@ -80,15 +80,16 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       _editGeneration++;
       _debounce?.cancel();
       _nodeChanging = true;
+      loadError.value = '';
       if (isDirty || _uploadTokens.isNotEmpty) {
         // 不把旧节点的未保存正文静默覆盖成新节点内容，也不能让离开页面
         // 或手动保存把旧草稿以相同版本号写到刚切换的节点。
         nodeChanged.value = true;
         return;
       }
-      loadDocument().whenComplete(() {
-        if (!nodeChanged.value) _nodeChanging = false;
-      });
+      // 立即作废旧节点会话。即使新节点加载失败，也不能继续展示并保存旧正文。
+      _invalidateDocumentSession();
+      unawaited(loadDocument());
     });
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       checkExternalUpdate();
@@ -122,6 +123,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
           if (generation == _editGeneration) {
             _applyDocument(result);
             nodeChanged.value = false;
+            _nodeChanging = false;
             vaultLocked.value = false;
             loadError.value = '';
             saveStatus.value = MarkdownSaveStatus.saved;
@@ -131,6 +133,10 @@ class MarkdownDocumentViewModel extends BaseViewModel {
           if (!_isStale(error) && generation == _editGeneration) {
             final exception = MarkdownException.from(error);
             vaultLocked.value = exception.code == 'markdown_vault_locked';
+            if (_nodeChanging) {
+              nodeChanged.value = true;
+              _invalidateDocumentSession();
+            }
             final message = _message(error);
             loadError.value = message;
             if (!vaultLocked.value) setError(message);
@@ -203,12 +209,30 @@ class MarkdownDocumentViewModel extends BaseViewModel {
 
   Future<void> discardLocalDraftAndReload() async {
     _applyingRemote = true;
-    controller.text = _loadedContent;
+    controller.text = '';
+    _loadedContent = '';
     _applyingRemote = false;
     nodeChanged.value = false;
-    _nodeChanging = false;
+    _nodeChanging = true;
+    vaultLocked.value = false;
+    loadError.value = '';
+    document.value = null;
+    _baseVersion = 0;
+    _loadedContent = '';
     _editGeneration++;
     await loadDocument();
+  }
+
+  void _invalidateDocumentSession() {
+    document.value = null;
+    _baseVersion = 0;
+    _loadedContent = '';
+    _applyingRemote = true;
+    controller.clear();
+    richEditor.replaceDocument('');
+    _applyingRemote = false;
+    saveStatus.value = MarkdownSaveStatus.idle;
+    externalVersion.value = null;
   }
 
   void _applyDocument(MarkdownDocumentContent result) {
