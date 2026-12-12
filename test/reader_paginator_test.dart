@@ -205,6 +205,77 @@ void main() {
     expect(controller.position.maxScrollExtent, lessThanOrEqualTo(1));
   });
 
+  testWidgets('段尾 br 不多算一整行，避免正文提前翻页留下空白', (tester) async {
+    const viewport = Size(396, 500);
+    const htmlStyle = TextStyle(fontSize: 20, height: 1.4, letterSpacing: 0.5);
+    final html =
+        '<div>${List.generate(14, (i) => '<p>短段落$i<br></p>').join()}</div>';
+
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: viewport,
+      style: htmlStyle,
+    );
+    final firstPageParagraphs = RegExp(
+      r'<p\b(?!\s+data-reader-page-ancestor)',
+    ).allMatches(pages.first.text).length;
+    expect(
+      firstPageParagraphs,
+      greaterThanOrEqualTo(9),
+      reason: '段尾 br 不会额外占一行；旧估算每段多算 28px，导致第一页只放 6 段',
+    );
+
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: viewport.width,
+            height: viewport.height,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: HtmlWidget(
+                pages.first.text,
+                textStyle: htmlStyle,
+                customStylesBuilder: (element) => readerHtmlBlockStyles(
+                  element,
+                  lineHeight: 1.4,
+                  fontSize: 20,
+                ),
+                renderMode: RenderMode.column,
+                enableCaching: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.position.maxScrollExtent, lessThanOrEqualTo(1));
+  });
+
+  test('单独的 br 段落按一个空行估算，不按两行计算', () {
+    const viewport = Size(396, 500);
+    const htmlStyle = TextStyle(fontSize: 20, height: 1.4, letterSpacing: 0.5);
+    final html =
+        '<div>${List.generate(12, (i) => i.isEven ? '<p>短段落$i</p>' : '<p><br></p>').join()}</div>';
+
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: viewport,
+      style: htmlStyle,
+    );
+    final firstPageBlocks = RegExp(
+      r'<p\b(?!\s+data-reader-page-ancestor)',
+    ).allMatches(pages.first.text).length;
+    expect(
+      firstPageBlocks,
+      greaterThanOrEqualTo(9),
+      reason: '每个空 br 段落实际约 20px 字号高度；旧估算按两行 56px，会提前换页',
+    );
+  });
+
   test('混合行内样式的段落不会因词间空格丢失而导致整章回退', () {
     final paragraphs = List.generate(
       40,
