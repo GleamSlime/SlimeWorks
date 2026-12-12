@@ -99,9 +99,12 @@ void main() {
         reason: '分页指示应显示真实页码，不要硬编码「章节」',
       );
       expect(
-        readerSrc.contains(r"'${_pageIndex + 1}/${_pages.length}'"),
+        readerSrc.contains(r"'${_pageIndex + 1}/$_screenCount'"),
         isTrue,
+        reason: '双列时页码应显示当前屏/总屏数，而不是列号/总列数',
       );
+      expect(readerSrc.contains('pageCount: () => _screenCount'), isTrue);
+      expect(readerSrc.contains('pageCount: _screenCount'), isTrue);
     });
   });
 
