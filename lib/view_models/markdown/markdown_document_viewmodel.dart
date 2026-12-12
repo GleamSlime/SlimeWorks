@@ -8,6 +8,7 @@ import '../../core/services/markdown_library_service.dart';
 import '../../core/services/node/node_settings_service.dart';
 import '../../core/viewmodels/base_viewmodel.dart';
 import '../../pages/markdown/models/markdown_models.dart';
+import '../../pages/markdown/widgets/markdown_rich_editor.dart';
 
 enum MarkdownEditorMode { edit, render, source }
 
@@ -17,18 +18,29 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   MarkdownDocumentViewModel({
     required this.documentId,
     MarkdownLibraryService? service,
-  }) : _service = service ?? GetIt.instance<MarkdownLibraryService>();
+  }) : _service = service ?? GetIt.instance<MarkdownLibraryService>() {
+    // 直接创建 VM 的测试/路由不一定执行 onInitAsync，正文绑定不能依赖它。
+    controller.addListener(_onTextChanged);
+    controller.addListener(_onExternalControllerChanged);
+    _richTextSubscription = richEditor.markdownChanges.listen(
+      _onRichTextChanged,
+    );
+  }
 
   final String documentId;
   final MarkdownLibraryService _service;
   final TextEditingController controller = TextEditingController();
   final UndoHistoryController undoController = UndoHistoryController();
   final FocusNode editorFocus = FocusNode();
+  final MarkdownRichEditorController richEditor =
+      MarkdownRichEditorController();
   final Rx<MarkdownDocument?> document = Rx<MarkdownDocument?>(null);
   final Rx<MarkdownEditorMode> mode = MarkdownEditorMode.edit.obs;
   final Rx<MarkdownSaveStatus> saveStatus = MarkdownSaveStatus.idle.obs;
   final RxString saveError = ''.obs;
   final RxString loadError = ''.obs;
+  final RxBool vaultLocked = false.obs;
+  final RxBool unlocking = false.obs;
   final RxBool nodeChanged = false.obs;
   final RxBool uploadingImage = false.obs;
   final RxString uploadingImageName = ''.obs;
@@ -38,16 +50,19 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   Timer? _debounce;
   Timer? _pollTimer;
   Worker? _nodeWorker;
+  StreamSubscription<String>? _richTextSubscription;
   AppLifecycleListener? _appLifecycle;
   int _baseVersion = 0;
   int _editGeneration = 0;
   bool _loading = false;
+  bool _syncingRichText = false;
   bool _reloadRequested = false;
   Completer<void>? _loadCompleter;
   bool _saving = false;
   bool _nodeChanging = false;
   bool _disposed = false;
   bool _applyingRemote = false;
+  final List<void Function(String)> _documentReplacementListeners = [];
   String _loadedContent = '';
   final Set<String> _uploadTokens = <String>{};
   final Map<String, String> _uploadLeadingBreaks = <String, String>{};
@@ -75,7 +90,6 @@ class MarkdownDocumentViewModel extends BaseViewModel {
         if (!nodeChanged.value) _nodeChanging = false;
       });
     });
-    controller.addListener(_onTextChanged);
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       checkExternalUpdate();
     });
@@ -108,15 +122,18 @@ class MarkdownDocumentViewModel extends BaseViewModel {
           if (generation == _editGeneration) {
             _applyDocument(result);
             nodeChanged.value = false;
+            vaultLocked.value = false;
             loadError.value = '';
             saveStatus.value = MarkdownSaveStatus.saved;
             clearError();
           }
         } catch (error) {
           if (!_isStale(error) && generation == _editGeneration) {
+            final exception = MarkdownException.from(error);
+            vaultLocked.value = exception.code == 'markdown_vault_locked';
             final message = _message(error);
             loadError.value = message;
-            setError(message);
+            if (!vaultLocked.value) setError(message);
           }
         }
         if (!_reloadRequested) break;
@@ -124,6 +141,63 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     } finally {
       _loading = false;
       if (!completer.isCompleted) completer.complete();
+    }
+  }
+
+  Future<bool> unlockForEditing(String password) async {
+    if (unlocking.value) return false;
+    unlocking.value = true;
+    try {
+      final tree = await _service.getTree();
+      final doc = tree.documents
+          .where((item) => item.id == documentId)
+          .firstOrNull;
+      if (doc == null || doc.vaultId.isEmpty) {
+        throw const MarkdownException(
+          '未找到文档所属的加密文件夹，请返回列表刷新后重试',
+          code: 'markdown_vault_not_found',
+        );
+      }
+      // 优先找加密域根目录；旧节点只返回当前文件夹时也可直接使用其 ID。
+      final sameVault = tree.folders
+          .where((item) => item.vaultId == doc.vaultId)
+          .toList();
+      final root = sameVault
+          .where(
+            (item) =>
+                item.parentId.isEmpty ||
+                !sameVault.any((parent) => parent.id == item.parentId),
+          )
+          .firstOrNull;
+      final ids = <String>{
+        if (root != null) root.id,
+        if (doc.folderId.isNotEmpty) doc.folderId,
+        doc.vaultId,
+      };
+      Object? lastError;
+      var unlocked = false;
+      for (final id in ids) {
+        try {
+          await _service.unlockFolder(id: id, password: password);
+          unlocked = true;
+          break;
+        } catch (error) {
+          lastError = error;
+          final code = MarkdownException.from(error).code;
+          if (code != 'markdown_folder_not_found' &&
+              code != 'markdown_vault_not_found') {
+            rethrow;
+          }
+        }
+      }
+      if (!unlocked) throw lastError ?? const MarkdownException('未找到加密文件夹');
+      await loadDocument();
+      return !vaultLocked.value && loadError.value.isEmpty;
+    } catch (error) {
+      loadError.value = _message(error);
+      return false;
+    } finally {
+      unlocking.value = false;
     }
   }
 
@@ -142,15 +216,59 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     document.value = result.document;
     _baseVersion = result.document.version;
     _loadedContent = result.content;
-    controller.text = result.content;
-    controller.selection = TextSelection.collapsed(
-      offset: result.content.length,
+    controller.value = TextEditingValue(
+      text: result.content,
+      selection: TextSelection.collapsed(offset: result.content.length),
     );
+    _replaceRichDocument(result.content);
     _applyingRemote = false;
   }
 
+  void _replaceRichDocument(String markdown) {
+    richEditor.replaceDocument(markdown);
+    for (final listener in _documentReplacementListeners) {
+      listener(markdown);
+    }
+  }
+
+  /// 页面在外部加载、冲突放弃或节点切换时订阅；普通输入不会触发。
+  void addDocumentReplacementListener(void Function(String markdown) listener) {
+    _documentReplacementListeners.add(listener);
+  }
+
+  void removeDocumentReplacementListener(
+    void Function(String markdown) listener,
+  ) {
+    _documentReplacementListeners.remove(listener);
+  }
+
+  /// 富文本事务的唯一正文入口。[fromUser] 保留用于明确区分程序化兼容调用。
+  void updateRichText(String markdown, {bool fromUser = true}) {
+    if (_disposed) return;
+    _syncControllerFromRichText(markdown);
+  }
+
+  void _onRichTextChanged(String markdown) => updateRichText(markdown);
+
+  void _syncControllerFromRichText(String markdown) {
+    if (controller.text == markdown) {
+      _onTextChanged();
+      return;
+    }
+    _syncingRichText = true;
+    final selection = controller.selection;
+    final offset = selection.isValid
+        ? selection.baseOffset.clamp(0, markdown.length)
+        : markdown.length;
+    controller.value = TextEditingValue(
+      text: markdown,
+      selection: TextSelection.collapsed(offset: offset),
+    );
+    _syncingRichText = false;
+  }
+
   void _onTextChanged() {
-    if (_applyingRemote || _disposed) return;
+    if (_disposed || _applyingRemote) return;
     if (saveStatus.value == MarkdownSaveStatus.conflict) return;
     saveStatus.value = isDirty
         ? MarkdownSaveStatus.dirty
@@ -158,6 +276,17 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     if (isDirty && mode.value == MarkdownEditorMode.edit) {
       if (_uploadTokens.isEmpty) scheduleSave();
     }
+  }
+
+  void _onExternalControllerChanged() {
+    if (_disposed ||
+        _syncingRichText ||
+        _applyingRemote ||
+        mode.value != MarkdownEditorMode.edit) {
+      return;
+    }
+    // 兼容旧调用方与测试：源码/程序化修改在编辑模式下也更新 Document。
+    richEditor.setMarkdownFromSource(controller.text);
   }
 
   void scheduleSave() {
@@ -250,6 +379,10 @@ class MarkdownDocumentViewModel extends BaseViewModel {
 
   void setMode(MarkdownEditorMode next) {
     if (next == mode.value) return;
+    if (mode.value == MarkdownEditorMode.source &&
+        next == MarkdownEditorMode.edit) {
+      richEditor.setMarkdownFromSource(controller.text);
+    }
     mode.value = next;
     if (next == MarkdownEditorMode.edit) scheduleSave();
   }
@@ -324,6 +457,10 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   }
 
   void insertPlainTextAtCursor(String text) {
+    if (mode.value == MarkdownEditorMode.edit) {
+      richEditor.insertPlainText(text);
+      return;
+    }
     final value = controller.value;
     final selection = value.selection;
     final start = selection.isValid ? selection.start : value.text.length;
@@ -350,6 +487,9 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       text: newText,
       selection: TextSelection.collapsed(offset: offset + insertion.length),
     );
+    if (mode.value == MarkdownEditorMode.edit) {
+      richEditor.replaceDocument(newText);
+    }
   }
 
   String _blockBreakBefore(String text, int offset) {
@@ -361,7 +501,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     return '\n\n';
   }
 
-  String _uploadMarker(String token) => '![图片上传中…](sw-upload:$token)';
+  String _uploadMarker(String token) => '![附件上传中…](sw-upload:$token)';
 
   void _replaceUploadPlaceholder(String token, String? markdown) {
     final marker = _uploadMarker(token);
@@ -388,8 +528,9 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     }
     final replacement = markdown ?? '';
     final selection = value.selection;
+    final nextText = value.text.replaceRange(index, end, replacement);
     controller.value = TextEditingValue(
-      text: value.text.replaceRange(index, end, replacement),
+      text: nextText,
       selection: _selectionAfterReplace(
         selection,
         index,
@@ -397,6 +538,9 @@ class MarkdownDocumentViewModel extends BaseViewModel {
         replacement.length,
       ),
     );
+    if (mode.value == MarkdownEditorMode.edit) {
+      richEditor.replaceDocument(nextText, preserveSelection: true);
+    }
   }
 
   TextSelection _selectionAfterReplace(
@@ -422,9 +566,39 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     List<int> bytes,
     String fileName, {
     String? ref,
+  }) => _runUpload(
+    fileName: fileName,
+    upload: (documentId) => _service.uploadImage(
+      documentId: documentId,
+      bytes: bytes,
+      fileName: fileName,
+    ),
+  );
+
+  Future<bool> uploadAttachmentFile({
+    required String filePath,
+    required String fileName,
+  }) => _runUpload(
+    fileName: fileName,
+    upload: (documentId) => _service.uploadAttachmentFile(
+      documentId: documentId,
+      filePath: filePath,
+      fileName: fileName,
+    ),
+  );
+
+  Future<bool> _runUpload({
+    required String fileName,
+    required Future<MarkdownImageUpload> Function(String documentId) upload,
   }) async {
     final current = document.value;
-    if (current == null || uploadingImage.value) return false;
+    if (current == null ||
+        uploadingImage.value ||
+        _nodeChanging ||
+        nodeChanged.value ||
+        _disposed) {
+      return false;
+    }
     final token = '${++_uploadSequence}-${current.id}';
     _uploadTokens.add(token);
     _insertUploadPlaceholder(token);
@@ -432,11 +606,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     uploadingImageName.value = fileName;
     final generation = _editGeneration;
     try {
-      final uploaded = await _service.uploadImage(
-        documentId: current.id,
-        bytes: bytes,
-        fileName: fileName,
-      );
+      final uploaded = await upload(current.id);
       if (_disposed || generation != _editGeneration) return false;
       _replaceUploadPlaceholder(token, uploaded.markdown);
       return true;
@@ -491,8 +661,11 @@ class MarkdownDocumentViewModel extends BaseViewModel {
         : MarkdownException.from(error);
     return switch (exception.code) {
       'markdown_not_found' => '文档不存在或已被删除',
-      'markdown_payload_too_large' => '正文或图片超过 5 MiB 限制',
-      'markdown_unsupported_media' => '仅支持 PNG、JPEG、GIF、WebP 图片',
+      'markdown_payload_too_large' => '正文超过 5 MiB 或附件超过节点允许的大小',
+      'markdown_unsupported_media' => '仅 PNG、JPEG、GIF、WebP 可内嵌，其他格式可作为附件',
+      'markdown_vault_locked' => '文件夹已锁定，请输入密码解锁',
+      'markdown_wrong_password' => '密码错误，请重试',
+      'markdown_vault_key_required' => '请先解锁相关文件夹',
       'markdown_version_conflict' => '文档已有新版本，请先处理冲突',
       'markdown_node_changed' => '节点已切换，请重新打开文档',
       _ => exception.message,
@@ -506,10 +679,13 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     _pollTimer?.cancel();
     _appLifecycle?.dispose();
     _nodeWorker?.dispose();
+    _richTextSubscription?.cancel();
     controller.removeListener(_onTextChanged);
+    controller.removeListener(_onExternalControllerChanged);
     controller.dispose();
     undoController.dispose();
     editorFocus.dispose();
+    richEditor.dispose();
     super.onClose();
   }
 }

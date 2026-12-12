@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 int markdownInt(Object? value) => switch (value) {
   final num number => number.toInt(),
   final String text => int.tryParse(text.trim()) ?? 0,
@@ -28,22 +31,19 @@ String markdownDisplayTitle(String title) {
 }
 
 bool isMarkdownAssetRef(String ref) {
-  if (ref.isEmpty ||
-      ref.length > 160 ||
-      ref.contains('?') ||
-      ref.contains('#') ||
-      ref.contains('%')) {
-    return false;
-  }
+  if (ref.isEmpty || ref.length > 160) return false;
   final name = ref.replaceAll('\\', '/');
   if (name != ref || name == '.' || name == '..' || name.contains('/')) {
     return false;
   }
-  return RegExp(
-    r'^[A-Za-z0-9_-]+\.(?:png|jpg|gif|webp)$',
-    caseSensitive: false,
-  ).hasMatch(ref);
+  // 服务端会再次校验 UUID 引用并绑定当前文档；这里只拒绝路径、控制字符
+  // 和 URL 分隔符，不能按扩展名限制 PDF/ZIP 等任意附件。
+  return RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(ref) && !ref.contains('..');
 }
+
+bool isMarkdownImageRef(String ref) =>
+    isMarkdownAssetRef(ref) &&
+    RegExp(r'\.(?:png|jpg|jpeg|gif|webp)$', caseSensitive: false).hasMatch(ref);
 
 class MarkdownFolder {
   const MarkdownFolder({
@@ -52,6 +52,8 @@ class MarkdownFolder {
     required this.name,
     required this.createdAt,
     required this.updatedAt,
+    this.vaultId = '',
+    this.locked = false,
   });
 
   final String id;
@@ -59,6 +61,10 @@ class MarkdownFolder {
   final String name;
   final int createdAt;
   final int updatedAt;
+  final String vaultId;
+  final bool locked;
+
+  bool get encrypted => vaultId.isNotEmpty;
 
   factory MarkdownFolder.fromJson(Map<String, dynamic> json) => MarkdownFolder(
     id: json['id']?.toString() ?? '',
@@ -66,6 +72,10 @@ class MarkdownFolder {
     name: json['name']?.toString() ?? '',
     createdAt: markdownInt(json['created_at']),
     updatedAt: markdownInt(json['updated_at']),
+    vaultId: json['encrypted'] == false
+        ? ''
+        : json['vault_id']?.toString() ?? '',
+    locked: markdownBool(json['locked']),
   );
 }
 
@@ -78,6 +88,8 @@ class MarkdownDocument {
     required this.size,
     required this.createdAt,
     required this.updatedAt,
+    this.vaultId = '',
+    this.locked = false,
   });
 
   final String id;
@@ -87,10 +99,21 @@ class MarkdownDocument {
   final int size;
   final int createdAt;
   final int updatedAt;
+  final String vaultId;
+  final bool locked;
+
+  bool get encrypted => vaultId.isNotEmpty;
 
   String get displayTitle => markdownDisplayTitle(title);
 
-  MarkdownDocument copyWith({String? folderId, String? title, int? version, int? size}) {
+  MarkdownDocument copyWith({
+    String? folderId,
+    String? title,
+    int? version,
+    int? size,
+    String? vaultId,
+    bool? locked,
+  }) {
     return MarkdownDocument(
       id: id,
       folderId: folderId ?? this.folderId,
@@ -99,18 +122,23 @@ class MarkdownDocument {
       size: size ?? this.size,
       createdAt: createdAt,
       updatedAt: updatedAt,
+      vaultId: vaultId ?? this.vaultId,
+      locked: locked ?? this.locked,
     );
   }
 
-  factory MarkdownDocument.fromJson(Map<String, dynamic> json) => MarkdownDocument(
-    id: json['id']?.toString() ?? '',
-    folderId: json['folder_id']?.toString() ?? '',
-    title: json['title']?.toString() ?? '',
-    version: markdownInt(json['version']),
-    size: markdownInt(json['size']),
-    createdAt: markdownInt(json['created_at']),
-    updatedAt: markdownInt(json['updated_at']),
-  );
+  factory MarkdownDocument.fromJson(Map<String, dynamic> json) =>
+      MarkdownDocument(
+        id: json['id']?.toString() ?? '',
+        folderId: json['folder_id']?.toString() ?? '',
+        title: json['title']?.toString() ?? '',
+        version: markdownInt(json['version']),
+        size: markdownInt(json['size']),
+        createdAt: markdownInt(json['created_at']),
+        updatedAt: markdownInt(json['updated_at']),
+        vaultId: json['vault_id']?.toString() ?? '',
+        locked: markdownBool(json['locked']),
+      );
 }
 
 class MarkdownTree {
@@ -142,7 +170,10 @@ class MarkdownTree {
 }
 
 class MarkdownDocumentContent {
-  const MarkdownDocumentContent({required this.document, required this.content});
+  const MarkdownDocumentContent({
+    required this.document,
+    required this.content,
+  });
 
   final MarkdownDocument document;
   final String content;
@@ -177,16 +208,67 @@ class MarkdownSaveResult {
 }
 
 class MarkdownImageUpload {
-  const MarkdownImageUpload({required this.ref, required this.markdown});
+  const MarkdownImageUpload({
+    required this.ref,
+    required this.markdown,
+    this.fileName = '',
+    this.size = 0,
+    this.sha256 = '',
+    this.isImage = true,
+  });
 
   final String ref;
   final String markdown;
+  final String fileName;
+  final int size;
+  final String sha256;
+  final bool isImage;
 
   factory MarkdownImageUpload.fromJson(Map<String, dynamic> json) =>
       MarkdownImageUpload(
         ref: json['ref']?.toString() ?? '',
         markdown: json['markdown']?.toString() ?? '',
+        fileName: json['file_name']?.toString() ?? '',
+        size: markdownInt(json['size']),
+        sha256: json['sha256']?.toString() ?? '',
+        isImage: json['is_image'] is bool
+            ? json['is_image'] == true
+            : json['kind']?.toString() == 'image' ||
+                  markdownBool(json['image']),
       );
+}
+
+class MarkdownAssetChunk {
+  const MarkdownAssetChunk({
+    required this.bytes,
+    required this.offset,
+    required this.nextOffset,
+    required this.size,
+    required this.eof,
+    this.fileName = '',
+    this.sha256 = '',
+  });
+
+  final Uint8List bytes;
+  final int offset;
+  final int nextOffset;
+  final int size;
+  final bool eof;
+  final String fileName;
+  final String sha256;
+
+  factory MarkdownAssetChunk.fromJson(Map<String, dynamic> json) {
+    final encoded = json['content_base64']?.toString() ?? '';
+    return MarkdownAssetChunk(
+      bytes: base64Decode(encoded),
+      offset: markdownInt(json['offset']),
+      nextOffset: markdownInt(json['next_offset']),
+      size: markdownInt(json['size']),
+      eof: markdownBool(json['eof']),
+      fileName: json['file_name']?.toString() ?? '',
+      sha256: json['sha256']?.toString() ?? '',
+    );
+  }
 }
 
 class MarkdownException implements Exception {
@@ -198,12 +280,15 @@ class MarkdownException implements Exception {
   bool get isConflict => code == 'markdown_version_conflict';
 
   factory MarkdownException.from(Object error) {
+    // toString 只暴露用户消息，不能把已携带的稳定错误码重新解析丢了。
+    if (error is MarkdownException) return error;
     final text = error.toString().replaceFirst('Exception: ', '').trim();
     final separator = text.indexOf(':');
     final possibleCode = separator > 0 ? text.substring(0, separator) : text;
+    final embedded = RegExp(r'(markdown_[a-z0-9_]+)').firstMatch(text);
     final code = possibleCode.startsWith('markdown_')
         ? possibleCode
-        : 'markdown_error';
+        : embedded?.group(1) ?? 'markdown_error';
     return MarkdownException(text, code: code);
   }
 

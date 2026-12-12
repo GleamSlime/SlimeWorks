@@ -11,10 +11,27 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 const MAX_CONTENT: usize = 5 * 1024 * 1024;
-const MAX_IMAGE: usize = 5 * 1024 * 1024;
+const MAX_ASSET: u64 = 8 * 1024 * 1024 * 1024;
 const MAX_NAME: usize = 120;
 const MAX_DEPTH: usize = 32;
 const MAX_NODES: usize = 10_000;
+
+// 节点契约测试直接扫描本文件；新增 action 必须同时登记在这里。
+pub const V2_ACTIONS: &[&str] = &[
+    "markdown_upload_start",
+    "markdown_upload_chunk",
+    "markdown_upload_complete",
+    "markdown_upload_abort",
+    "markdown_download_chunk",
+    "markdown_get_asset_info",
+    "markdown_encrypt_folder",
+    "markdown_decrypt_folder",
+    "markdown_decrypt_document",
+    "markdown_unlock_folder",
+    "markdown_lock_folder",
+    "markdown_vault_status",
+    "markdown_recover_folder",
+];
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Folder {
@@ -23,6 +40,8 @@ struct Folder {
     name: String,
     created_at: i64,
     updated_at: i64,
+    #[serde(default)]
+    vault_id: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -34,6 +53,20 @@ struct Document {
     size: u64,
     created_at: i64,
     updated_at: i64,
+    #[serde(default)]
+    vault_id: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct AssetRecord {
+    document_id: String,
+    reference: String,
+    file_name: String,
+    size: u64,
+    sha256: String,
+    kind: String,
+    mime_type: String,
+    created_at: i64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -42,27 +75,51 @@ struct Library {
     revision: u64,
     folders: Vec<Folder>,
     documents: Vec<Document>,
+    #[serde(default)]
+    assets: Vec<AssetRecord>,
+    #[serde(default)]
+    vaults: Vec<vault::VaultRecord>,
 }
 
 impl Library {
     fn empty() -> Self {
         Self {
-            schema_version: 1,
+            schema_version: 2,
             revision: 0,
             folders: Vec::new(),
             documents: Vec::new(),
+            assets: Vec::new(),
+            vaults: Vec::new(),
         }
     }
 }
 
+struct UploadSession {
+    document_id: String,
+    file_name: String,
+    declared_size: Option<u64>,
+    next_offset: u64,
+    received_chunks: u64,
+    hasher: sha2::Sha256,
+    first_bytes: Vec<u8>,
+    cipher: Option<vault::UploadCipher>,
+    path: PathBuf,
+    last_active: i64,
+}
+
 struct Store {
     library: Library,
+    vault_keys: HashMap<String, zeroize::Zeroizing<[u8; 32]>>,
+    uploads: HashMap<String, UploadSession>,
 }
 
 static ROOT: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<Store>>>>> = OnceLock::new();
 
 use std::sync::Arc;
+
+mod v2;
+mod vault;
 
 fn root_slot() -> &'static RwLock<Option<PathBuf>> {
     ROOT.get_or_init(|| RwLock::new(None))
@@ -101,7 +158,7 @@ fn prepare_root(root: &Path) -> Result<(), String> {
         return Err("markdown_path_escape: 文档库根目录不是安全目录".into());
     }
     fs::create_dir_all(root).map_err(io_error)?;
-    for name in ["documents", "assets"] {
+    for name in ["documents", "assets", "uploads"] {
         let path = root.join(name);
         if path.is_symlink() || (path.exists() && !path.is_dir()) {
             return Err(format!(
@@ -134,10 +191,29 @@ fn store(root: &Path) -> Result<Arc<Mutex<Store>>, String> {
     // 初始化必须与同进程其他 store 创建互斥；否则索引原子替换期间的暂时缺失
     // 可能被另一个线程误判为“新库”，写入空索引。
     prepare_root(root)?;
+    reset_orphan_uploads(root);
     let library = load_library(root)?;
-    let store = Arc::new(Mutex::new(Store { library }));
+    let store = Arc::new(Mutex::new(Store {
+        library,
+        vault_keys: HashMap::new(),
+        uploads: HashMap::new(),
+    }));
     map.insert(root.to_path_buf(), Arc::clone(&store));
     Ok(store)
+}
+
+fn reset_orphan_uploads(root: &Path) {
+    // 上传密钥只存在于 Store 内存；新进程无法解开旧 part，且必须避免把
+    // 加密域未完成上传的明文残留留在磁盘。所有旧会话直接废弃。
+    let directory = root.join("uploads");
+    if let Ok(entries) = fs::read_dir(directory) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_file() && path.extension().and_then(|value| value.to_str()) == Some("part") {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
 }
 
 fn has_library_backup(root: &Path) -> Result<bool, String> {
@@ -198,10 +274,11 @@ fn load_library(root: &Path) -> Result<Library, String> {
     validate_library(library)
 }
 
-fn validate_library(library: Library) -> Result<Library, String> {
-    if library.schema_version != 1 {
+fn validate_library(mut library: Library) -> Result<Library, String> {
+    if library.schema_version != 1 && library.schema_version != 2 {
         return Err("markdown_corrupt_metadata: 不支持的索引版本".into());
     }
+    library.schema_version = 2;
     let mut ids = HashSet::new();
     for folder in &library.folders {
         valid_id(&folder.id)?;
@@ -227,6 +304,7 @@ fn validate_library(library: Library) -> Result<Library, String> {
 }
 
 fn write_library(root: &Path, library: &Library) -> Result<(), String> {
+    validate_library(library.clone())?;
     let path = root.join("library.json");
     if path.is_symlink() {
         return Err("markdown_path_escape: 索引文件不能是符号链接".into());
@@ -254,9 +332,30 @@ fn write_library(root: &Path, library: &Library) -> Result<(), String> {
     Ok(())
 }
 
-fn read_document_content(root: &Path, document: &Document) -> Result<String, String> {
+fn read_document_content(
+    root: &Path,
+    store: &Store,
+    document: &Document,
+) -> Result<String, String> {
     let path = document_path(root, &document.id)?;
+    v2::restore_conversion_backup(&path)?;
+    if !document.vault_id.is_empty() {
+        let key = v2::active_key(store, &document.vault_id)?;
+        let bytes = fs::read(&path).map_err(io_error)?;
+        let plain =
+            vault::decrypt_bytes(key, &document.vault_id, "document", &document.id, &bytes)?;
+        if plain.len() as u64 != document.size {
+            return Err("markdown_corrupt_metadata: 解密正文长度与索引不一致".into());
+        }
+        return String::from_utf8(plain)
+            .map_err(|_| "markdown_corrupt_metadata: 正文不是 UTF-8".into());
+    }
     let bytes = fs::read(&path).map_err(io_error)?;
+    if vault::is_encrypted_bytes(&bytes) {
+        return Err(
+            "markdown_conversion_pending: 正文密文与索引状态不一致，请重试加密/解密".into(),
+        );
+    }
     if bytes.len() as u64 != document.size {
         // 崩溃可能停在“新正文已就位、索引尚未提交”。保存流程会保留与旧索引
         // 匹配的正文备份；只有大小吻合时才恢复，不猜测或接受未知文件。
@@ -515,14 +614,18 @@ fn commit_tree<T>(
 }
 
 pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Value, String> {
+    if v2::handles(action) {
+        return v2::handle(root, action, params);
+    }
     match action {
         "markdown_get_tree" => {
             let store = store(root)?;
             let guard = store.lock().unwrap_or_else(|e| e.into_inner());
             Ok(json!({
                 "revision": guard.library.revision,
-                "folders": guard.library.folders,
-                "documents": guard.library.documents,
+                "folders": guard.library.folders.iter().map(|folder| v2::folder_json(&guard, folder)).collect::<Vec<_>>(),
+                "documents": guard.library.documents.iter().map(|document| v2::document_json(&guard, document)).collect::<Vec<_>>(),
+                "vaults": v2::vault_summaries(&guard.library),
             }))
         }
         "markdown_create_folder" => {
@@ -535,6 +638,8 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             if guard.library.folders.len() + guard.library.documents.len() >= MAX_NODES {
                 return Err("markdown_payload_too_large: 条目数量达到上限".into());
             }
+            let vault_id = v2::inherited_vault(&guard.library, &parent)?;
+            v2::ensure_vault_write(&guard, &vault_id)?;
             let timestamp = now_ms();
             let folder = Folder {
                 id: Uuid::new_v4().to_string(),
@@ -542,6 +647,7 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 name,
                 created_at: timestamp,
                 updated_at: timestamp,
+                vault_id,
             };
             let previous = guard.library.clone();
             guard.library.folders.push(folder.clone());
@@ -583,12 +689,59 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             let name = guard.library.folders[index].name.clone();
             ensure_move_target(&guard.library, &id, &parent)?;
             duplicate(&guard.library, &parent, &name, Some(&id))?;
+            let (folder_ids, document_ids) = v2::subtree_ids(&guard.library, &id)?;
+            let source_vault = guard.library.folders[index].vault_id.clone();
+            let target_vault = v2::inherited_vault(&guard.library, &parent)?;
+            v2::check_move(&guard, &source_vault, &target_vault)?;
+            for member in &guard.library.folders {
+                if folder_ids.contains(&member.id)
+                    && !member.vault_id.is_empty()
+                    && member.vault_id != source_vault
+                {
+                    return Err(
+                        "markdown_cross_vault_move: 子树包含多个加密域，不能整体移动".into(),
+                    );
+                }
+            }
+            for document in &guard.library.documents {
+                if document_ids.contains(&document.id)
+                    && !document.vault_id.is_empty()
+                    && document.vault_id != source_vault
+                {
+                    return Err("markdown_cross_vault_move: 子树包含其他加密域的文档".into());
+                }
+            }
+            let assign_vault = if source_vault.is_empty() {
+                target_vault.clone()
+            } else {
+                source_vault.clone()
+            };
+            let converting = !assign_vault.is_empty() && source_vault.is_empty();
             let previous = guard.library.clone();
             guard.library.folders[index].parent_id = parent;
             guard.library.folders[index].updated_at = now_ms();
+            if converting {
+                for folder in &mut guard.library.folders {
+                    if folder_ids.contains(&folder.id) {
+                        folder.vault_id = assign_vault.clone();
+                    }
+                }
+                for document in &mut guard.library.documents {
+                    if document_ids.contains(&document.id) {
+                        document.vault_id = assign_vault.clone();
+                    }
+                }
+            }
             let folder = guard.library.folders[index].clone();
-            commit_tree(root, &mut guard.library, &previous, folder)
-                .map(|folder| json!({"folder": folder, "revision": guard.library.revision}))
+            commit_tree(root, &mut guard.library, &previous, ())?;
+            if converting {
+                if let Err(error) = v2::convert_moved_folder(root, &mut guard, &folder_ids) {
+                    return Err(format!("markdown_conversion_incomplete: 移动后的递归加密未完成，可重试恢复；{error}"));
+                }
+            }
+            Ok(
+                json!({"folder": v2::folder_json(&guard, &folder), "revision": guard.library.revision}),
+            )
         }
         "markdown_delete_folder" => {
             let id = required_id(&params, "id")?;
@@ -615,6 +768,14 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 .filter(|doc| folder_ids.contains(&doc.folder_id))
                 .cloned()
                 .collect();
+            for folder in &guard.library.folders {
+                if folder_ids.contains(&folder.id) {
+                    v2::ensure_vault_write(&guard, &folder.vault_id)?;
+                }
+            }
+            for document in &documents {
+                v2::ensure_vault_write(&guard, &document.vault_id)?;
+            }
             let previous = guard.library.clone();
             guard
                 .library
@@ -624,10 +785,26 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 .library
                 .documents
                 .retain(|doc| !folder_ids.contains(&doc.folder_id));
-            let output = json!({"deleted_documents": documents.len()});
             // 先让索引提交删除，再清理正文和附件。文件清理失败只留下不可达
             // 数据，不会让仍在索引中的文档因正文缺失而拒读。
-            commit_tree(root, &mut guard.library, &previous, output)?;
+            v2::forget_document_assets(
+                &mut guard.library,
+                &documents
+                    .iter()
+                    .map(|doc| doc.id.clone())
+                    .collect::<Vec<_>>(),
+            );
+            let removed_vaults = v2::retain_referenced_vaults(&mut guard.library);
+            for vault_id in removed_vaults {
+                guard.vault_keys.remove(&vault_id);
+            }
+            // 元数据清理与目录删除在同一个 revision 中原子提交；失败时恢复
+            // 内存索引与已移除的密钥，不清理任何正文或附件。
+            guard.library.revision = guard.library.revision.saturating_add(1);
+            if let Err(error) = write_library(root, &guard.library) {
+                guard.library = previous;
+                return Err(error);
+            }
             for document in &documents {
                 if let Err(error) = remove_document_files(root, &document.id) {
                     eprintln!(
@@ -648,6 +825,8 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             if guard.library.folders.len() + guard.library.documents.len() >= MAX_NODES {
                 return Err("markdown_payload_too_large: 条目数量达到上限".into());
             }
+            let vault_id = v2::inherited_vault(&guard.library, &folder)?;
+            let key = v2::ensure_vault_write(&guard, &vault_id)?;
             let timestamp = now_ms();
             let document = Document {
                 id: Uuid::new_v4().to_string(),
@@ -657,9 +836,16 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 size: 0,
                 created_at: timestamp,
                 updated_at: timestamp,
+                vault_id: vault_id.clone(),
             };
             let path = document_path(root, &document.id)?;
-            fs::write(&path, []).map_err(io_error)?;
+            if let Some(key) = key {
+                let encrypted =
+                    vault::encrypt_bytes(key, &vault_id, "document", &document.id, &[])?;
+                fs::write(&path, encrypted).map_err(io_error)?;
+            } else {
+                fs::write(&path, []).map_err(io_error)?;
+            }
             let previous = guard.library.clone();
             guard.library.documents.push(document.clone());
             commit_tree(root, &mut guard.library, &previous, document)
@@ -676,8 +862,8 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 .find(|item| item.id == id)
                 .ok_or_else(|| not_found("文档"))?
                 .clone();
-            let content = read_document_content(root, &document)?;
-            Ok(json!({"document": document, "content": content}))
+            let content = read_document_content(root, &guard, &document)?;
+            Ok(json!({"document": v2::document_json(&guard, &document), "content": content}))
         }
         "markdown_save_document" => {
             let id = required_id(&params, "id")?;
@@ -696,19 +882,33 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 .iter()
                 .position(|item| item.id == id)
                 .ok_or_else(|| not_found("文档"))?;
+            let current_document = guard.library.documents[index].clone();
+            let vault_id = current_document.vault_id.clone();
+            v2::ensure_vault_write(&guard, &vault_id)?;
+            if !vault_id.is_empty() {
+                let path = document_path(root, &id)?;
+                if vault::is_encrypted_file(&path)? {
+                    // active 域中的明文只可能来自未完成的异常移动；禁止覆盖。
+                } else {
+                    return Err("markdown_conversion_pending: 加密域正文尚未完成转换".into());
+                }
+            } else if vault::is_encrypted_file(&document_path(root, &id)?)? {
+                return Err("markdown_conversion_pending: 正文密文与索引状态不一致".into());
+            }
             if guard.library.documents[index].version != base_version {
                 let current = guard.library.documents[index].clone();
-                let external = read_document_content(root, &current)?;
+                let external = read_document_content(root, &guard, &current)?;
                 return Ok(json!({
                     "saved": false,
                     "conflict": {"document": current, "content": external},
                 }));
             }
             let path = document_path(root, &id)?;
+            let encoded = v2::encode_document(&guard, &current_document, content.as_bytes())?;
             let temporary = root
                 .join("documents")
                 .join(format!("{}.{}.tmp", id, Uuid::new_v4()));
-            fs::write(&temporary, content.as_bytes()).map_err(io_error)?;
+            fs::write(&temporary, encoded).map_err(io_error)?;
             let backup = root
                 .join("documents")
                 .join(format!("{}.{}.bak", id, Uuid::new_v4()));
@@ -788,23 +988,55 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             ensure_parent(&guard.library, &folder_id)?;
             let title = guard.library.documents[index].title.clone();
             duplicate(&guard.library, &folder_id, &title, Some(&id))?;
+            let source_vault = guard.library.documents[index].vault_id.clone();
+            let target_vault = v2::inherited_vault(&guard.library, &folder_id)?;
+            v2::check_move(&guard, &source_vault, &target_vault)?;
+            let new_vault = if !source_vault.is_empty() {
+                source_vault.clone()
+            } else {
+                target_vault
+            };
+            let converting = !new_vault.is_empty() && source_vault.is_empty();
             let previous = guard.library.clone();
             guard.library.documents[index].folder_id = folder_id;
+            guard.library.documents[index].vault_id = new_vault;
             guard.library.documents[index].updated_at = now_ms();
-            let document = guard.library.documents[index].clone();
-            commit_tree(root, &mut guard.library, &previous, document)
-                .map(|document| json!({"document": document}))
+            let mut document = guard.library.documents[index].clone();
+            commit_tree(root, &mut guard.library, &previous, ())?;
+            if converting {
+                if let Err(error) = v2::convert_moved_document(root, &guard, &document) {
+                    return Err(format!(
+                        "markdown_conversion_incomplete: 移动后的加密未完成，可重试恢复；{error}"
+                    ));
+                }
+            }
+            document = guard.library.documents[index].clone();
+            Ok(json!({"document": v2::document_json(&guard, &document)}))
         }
         "markdown_delete_document" => {
             let id = required_id(&params, "id")?;
             let store = store(root)?;
             let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
-            if !guard.library.documents.iter().any(|item| item.id == id) {
-                return Err(not_found("文档"));
-            }
+            let document = guard
+                .library
+                .documents
+                .iter()
+                .find(|item| item.id == id)
+                .cloned()
+                .ok_or_else(|| not_found("文档"))?;
+            v2::ensure_vault_write(&guard, &document.vault_id)?;
             let previous = guard.library.clone();
             guard.library.documents.retain(|item| item.id != id);
-            commit_tree(root, &mut guard.library, &previous, ())?;
+            v2::forget_document_assets(&mut guard.library, &[id.clone()]);
+            let removed_vaults = v2::retain_referenced_vaults(&mut guard.library);
+            for vault_id in removed_vaults {
+                guard.vault_keys.remove(&vault_id);
+            }
+            guard.library.revision = guard.library.revision.saturating_add(1);
+            if let Err(error) = write_library(root, &guard.library) {
+                guard.library = previous;
+                return Err(error);
+            }
             if let Err(error) = remove_document_files(root, &id) {
                 eprintln!("[markdown] 文档 {id} 的索引已删除，但文件清理失败：{error}");
             }
@@ -816,20 +1048,20 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(encoded)
                 .map_err(|_| "markdown_invalid_base64: 图片数据无法解码".to_string())?;
-            if bytes.len() > MAX_IMAGE {
-                return Err("markdown_payload_too_large: 图片不能超过 5 MiB".into());
+            if bytes.len() as u64 > MAX_ASSET {
+                return Err("markdown_payload_too_large: 附件不能超过 8 GiB".into());
             }
             let (extension, mime) = sniff_image(&bytes)?;
             let store = store(root)?;
-            let _guard = store.lock().unwrap_or_else(|e| e.into_inner());
-            if !_guard
+            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            let document = guard
                 .library
                 .documents
                 .iter()
-                .any(|doc| doc.id == document_id)
-            {
-                return Err(not_found("文档"));
-            }
+                .find(|doc| doc.id == document_id)
+                .cloned()
+                .ok_or_else(|| not_found("文档"))?;
+            let key = v2::ensure_vault_write(&guard, &document.vault_id)?;
             let directory = assets_dir(root, &document_id)?;
             if let Some(parent) = directory.parent() {
                 if parent.is_symlink() {
@@ -842,11 +1074,45 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             if path.exists() {
                 return Err("markdown_path_escape: 附件 ID 冲突".into());
             }
-            fs::write(&path, &bytes).map_err(io_error)?;
+            let stored = if let Some(key) = key {
+                vault::encrypt_bytes(
+                    key,
+                    &document.vault_id,
+                    "asset",
+                    &v2::asset_object_for(&document_id, &reference),
+                    &bytes,
+                )?
+            } else {
+                bytes.clone()
+            };
+            fs::write(&path, &stored).map_err(io_error)?;
+            let sha256 = vault::hash_bytes(&bytes);
+            guard.library.assets.push(AssetRecord {
+                document_id: document_id.clone(),
+                reference: reference.clone(),
+                file_name: format!("attachment.{extension}"),
+                size: bytes.len() as u64,
+                sha256: sha256.clone(),
+                kind: "image".into(),
+                mime_type: mime.into(),
+                created_at: now_ms(),
+            });
+            let previous = guard.library.clone();
+            guard.library.revision = guard.library.revision.saturating_add(1);
+            if let Err(error) = write_library(root, &guard.library) {
+                guard.library = previous;
+                let _ = fs::remove_file(&path);
+                return Err(error);
+            }
             Ok(json!({
                 "ref": reference,
                 "markdown": format!("![](assets/{reference})"),
-                "asset": {"mime_type": mime, "size": bytes.len()},
+                "file_name": format!("attachment.{extension}"),
+                "size": bytes.len(),
+                "kind": "image",
+                "is_image": true,
+                "sha256": sha256,
+                "asset": {"mime_type": mime, "size": bytes.len(), "sha256": sha256},
             }))
         }
         "markdown_get_image" => {
@@ -854,20 +1120,31 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             let reference = valid_asset_ref(params["ref"].as_str().unwrap_or(""))?;
             let store = store(root)?;
             let guard = store.lock().unwrap_or_else(|e| e.into_inner());
-            if !guard
+            let document = guard
                 .library
                 .documents
                 .iter()
-                .any(|doc| doc.id == document_id)
-            {
-                return Err(not_found("文档"));
-            }
+                .find(|doc| doc.id == document_id)
+                .cloned()
+                .ok_or_else(|| not_found("文档"))?;
             let directory = assets_dir(root, &document_id)?;
             let path = directory.join(&reference);
             if !path.is_file() || path.is_symlink() {
                 return Err(not_found("图片"));
             }
-            let bytes = fs::read(&path).map_err(io_error)?;
+            let stored = fs::read(&path).map_err(io_error)?;
+            let bytes = if !document.vault_id.is_empty() {
+                let key = v2::active_key(&guard, &document.vault_id)?;
+                vault::decrypt_bytes(
+                    key,
+                    &document.vault_id,
+                    "asset",
+                    &v2::asset_object_for(&document_id, &reference),
+                    &stored,
+                )?
+            } else {
+                stored
+            };
             let (_, mime) = sniff_image(&bytes)?;
             Ok(json!({
                 "content_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
@@ -884,23 +1161,31 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
             }
             let store = store(root)?;
             let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
-            if !guard
+            let source = guard
                 .library
                 .documents
                 .iter()
-                .any(|doc| doc.id == source_id)
-            {
-                return Err(not_found("源文档"));
-            }
+                .find(|doc| doc.id == source_id)
+                .cloned()
+                .ok_or_else(|| not_found("源文档"))?;
             ensure_parent(&guard.library, &folder_id)?;
             duplicate(&guard.library, &folder_id, &title, None)?;
-            let target_id = Uuid::new_v4().to_string();
-            let source_assets = assets_dir(root, &source_id)?;
-            let target_assets = assets_dir(root, &target_id)?;
-            if source_assets.is_dir() {
-                copy_assets(&source_assets, &target_assets)?;
+            let inherited = v2::inherited_vault(&guard.library, &folder_id)?;
+            if !source.vault_id.is_empty() && !inherited.is_empty() && source.vault_id != inherited
+            {
+                return Err(
+                    "markdown_cross_vault_move: 不同加密域之间必须先分别解密，当前不允许直接复制"
+                        .into(),
+                );
             }
-            fs::write(document_path(root, &target_id)?, content.as_bytes()).map_err(io_error)?;
+            let target_vault = if source.vault_id.is_empty() {
+                inherited
+            } else {
+                source.vault_id.clone()
+            };
+            v2::check_move(&guard, &source.vault_id, &target_vault)?;
+            let key = v2::ensure_vault_write(&guard, &target_vault)?;
+            let target_id = Uuid::new_v4().to_string();
             let timestamp = now_ms();
             let document = Document {
                 id: target_id.clone(),
@@ -910,7 +1195,27 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 size: content.as_bytes().len() as u64,
                 created_at: timestamp,
                 updated_at: timestamp,
+                vault_id: target_vault.clone(),
             };
+            let encoded = v2::encode_document(&guard, &document, content.as_bytes())?;
+            fs::write(document_path(root, &target_id)?, encoded).map_err(io_error)?;
+            let target_assets = assets_dir(root, &target_id)?;
+            if let Err(error) = copy_document_assets(root, &guard, &source, &document, key) {
+                let _ = fs::remove_file(document_path(root, &target_id)?);
+                let _ = fs::remove_dir_all(target_assets);
+                return Err(error);
+            }
+            let copied_assets: Vec<AssetRecord> = guard
+                .library
+                .assets
+                .iter()
+                .filter(|asset| asset.document_id == source_id)
+                .map(|asset| AssetRecord {
+                    document_id: target_id.clone(),
+                    ..asset.clone()
+                })
+                .collect();
+            guard.library.assets.extend(copied_assets);
             let previous = guard.library.clone();
             guard.library.documents.push(document.clone());
             if let Err(error) = commit_tree(root, &mut guard.library, &previous, ()) {
@@ -920,7 +1225,7 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
                 let _ = fs::remove_dir_all(target_assets);
                 return Err(error);
             }
-            Ok(json!({"document": document, "content": content}))
+            Ok(json!({"document": v2::document_json(&guard, &document), "content": content}))
         }
         _ => Err(format!("markdown_unknown_action: {action}")),
     }
@@ -938,21 +1243,51 @@ fn remove_document_files(root: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_assets(source: &Path, target: &Path) -> Result<(), String> {
-    if source.is_symlink() {
-        return Err("markdown_path_escape: 源附件目录不能是符号链接".into());
+fn copy_document_assets(
+    root: &Path,
+    store: &Store,
+    source: &Document,
+    target: &Document,
+    target_key: Option<&[u8; 32]>,
+) -> Result<(), String> {
+    let source_dir = assets_dir(root, &source.id)?;
+    if !source_dir.is_dir() {
+        return Ok(());
     }
-    fs::create_dir_all(target).map_err(io_error)?;
-    for entry in fs::read_dir(source).map_err(io_error)? {
-        let entry = entry.map_err(io_error)?;
-        let file_type = entry.file_type().map_err(io_error)?;
-        if !file_type.is_file() || file_type.is_symlink() {
-            continue;
-        }
-        let name = entry.file_name();
-        let name = name.to_str().ok_or("markdown_invalid_id: 附件名无效")?;
-        valid_asset_ref(name)?;
-        fs::copy(entry.path(), target.join(name)).map_err(io_error)?;
+    let target_dir = assets_dir(root, &target.id)?;
+    fs::create_dir_all(&target_dir).map_err(io_error)?;
+    let source_key = if source.vault_id.is_empty() {
+        None
+    } else {
+        Some(v2::active_key(store, &source.vault_id)?)
+    };
+    for path in v2::asset_files_for_copy(root, &source.id)? {
+        let reference = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("markdown_invalid_id: 附件名无效")?;
+        let stored = fs::read(&path).map_err(io_error)?;
+        let plain = match source_key {
+            Some(key) => vault::decrypt_bytes(
+                key,
+                &source.vault_id,
+                "asset",
+                &v2::asset_object_for(&source.id, reference),
+                &stored,
+            )?,
+            None => stored,
+        };
+        let output = match target_key {
+            Some(key) => vault::encrypt_bytes(
+                key,
+                &target.vault_id,
+                "asset",
+                &v2::asset_object_for(&target.id, reference),
+                &plain,
+            )?,
+            None => plain,
+        };
+        fs::write(target_dir.join(reference), output).map_err(io_error)?;
     }
     Ok(())
 }
@@ -975,3 +1310,5 @@ fn sniff_image(bytes: &[u8]) -> Result<(&'static str, &'static str), String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod v2_tests;

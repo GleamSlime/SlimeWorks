@@ -12,12 +12,12 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
-import '../../core/widgets/app_text_field.dart';
 import '../../components/icons/draw_icon.dart';
 import '../../components/icons/stroke_icons.g.dart';
 import '../../view_models/markdown/markdown_document_viewmodel.dart';
 import 'models/markdown_models.dart';
 import 'widgets/markdown_dialogs.dart';
+import 'widgets/markdown_rich_editor.dart';
 import 'widgets/markdown_renderer.dart';
 import 'widgets/markdown_toolbar.dart';
 
@@ -36,12 +36,27 @@ class _MarkdownDocumentScreenState
   MarkdownDocumentViewModel createViewModel() =>
       MarkdownDocumentViewModel(documentId: widget.documentId);
 
-  final ScrollController _editScroll = ScrollController();
+  final ScrollController _sourceScroll = ScrollController();
+  final FocusNode _sourceFocus = FocusNode();
   bool _leaving = false;
 
   @override
+  void initState() {
+    super.initState();
+    viewModel.controller.addListener(_onSourceControllerChanged);
+  }
+
+  void _onSourceControllerChanged() {
+    if (viewModel.mode.value == MarkdownEditorMode.source && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
-    _editScroll.dispose();
+    viewModel.controller.removeListener(_onSourceControllerChanged);
+    _sourceScroll.dispose();
+    _sourceFocus.dispose();
     super.dispose();
   }
 
@@ -91,6 +106,14 @@ class _MarkdownDocumentScreenState
         final vm = viewModel;
         final document = vm.document.value;
         final compact = MediaQuery.sizeOf(context).width < 600;
+        if (document == null && vm.vaultLocked.value) {
+          return _VaultUnlockPanel(
+            error: vm.loadError.value,
+            unlocking: vm.unlocking.value,
+            onBack: _handleBack,
+            onSubmit: vm.unlockForEditing,
+          );
+        }
         if (document == null) {
           final error = vm.loadError.value;
           return Padding(
@@ -192,16 +215,23 @@ class _MarkdownDocumentScreenState
                   padding: EdgeInsets.zero,
                   child: Column(
                     children: [
-                      _ViewSwitcher(mode: mode, onChanged: vm.setMode),
-                      if (mode == MarkdownEditorMode.edit)
+                      if (mode != MarkdownEditorMode.render)
                         ListenableBuilder(
-                          listenable: vm.undoController,
+                          listenable: vm.richEditor.historyChanges,
                           builder: (context, _) => MarkdownToolbar(
-                            canUndo: vm.undoController.value.canUndo,
-                            canRedo: vm.undoController.value.canRedo,
+                            canUndo: mode == MarkdownEditorMode.edit
+                                ? vm.richEditor.canUndo
+                                : vm.undoController.value.canUndo,
+                            canRedo: mode == MarkdownEditorMode.edit
+                                ? vm.richEditor.canRedo
+                                : vm.undoController.value.canRedo,
                             uploading: vm.uploadingImage.value,
-                            onUndo: vm.undoController.undo,
-                            onRedo: vm.undoController.redo,
+                            onUndo: mode == MarkdownEditorMode.edit
+                                ? vm.richEditor.undo
+                                : vm.undoController.undo,
+                            onRedo: mode == MarkdownEditorMode.edit
+                                ? vm.richEditor.redo
+                                : vm.undoController.redo,
                             onFormat: _format,
                             onPickImages: _pickImages,
                             onPasteImage: _pasteClipboardImage,
@@ -214,7 +244,11 @@ class _MarkdownDocumentScreenState
                           child: _buildEditorBody(mode),
                         ),
                       ),
-                      _DocumentFooter(document: document, mode: mode),
+                      _DocumentFooter(
+                        document: document,
+                        mode: mode,
+                        onCycleMode: _cycleMode,
+                      ),
                     ],
                   ),
                 ),
@@ -250,11 +284,31 @@ class _MarkdownDocumentScreenState
       );
     }
     if (mode == MarkdownEditorMode.source) {
-      return SingleChildScrollView(
+      return Padding(
         key: const ValueKey('markdown-source-view'),
-        padding: EdgeInsets.all(AppTheme.metrics.kSpace20),
-        child: SelectableText(
-          vm.controller.text,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? AppTheme.metrics.kSpace16 : scaleW(44),
+          vertical: AppTheme.metrics.kSpace24,
+        ),
+        child: TextField(
+          controller: vm.controller,
+          focusNode: _sourceFocus,
+          undoController: vm.undoController,
+          scrollController: _sourceScroll,
+          expands: true,
+          maxLines: null,
+          minLines: null,
+          textAlignVertical: TextAlignVertical.top,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline,
+          decoration: InputDecoration(
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
+            isCollapsed: true,
+            hintText: '直接编辑 Markdown 原文…',
+          ),
           style: AppTextStyles.mono(
             context,
             size: AppTheme.metrics.fontSize13,
@@ -263,95 +317,111 @@ class _MarkdownDocumentScreenState
         ),
       );
     }
-    return AppTextField(
+    return KeyedSubtree(
       key: const ValueKey('markdown-editor'),
-      controller: vm.controller,
-      focusNode: vm.editorFocus,
-      undoController: vm.undoController,
-      contentInsertionConfiguration: ContentInsertionConfiguration(
-        allowedMimeTypes: const [
-          'image/png',
-          'image/jpeg',
-          'image/gif',
-          'image/webp',
-        ],
-        onContentInserted: (content) {
-          final bytes = content.data;
-          if (bytes == null || bytes.isEmpty) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('无法读取键盘图片，请改用工具栏选择图片')),
-              );
-            }
-            return;
-          }
-          final extension = switch (content.mimeType) {
-            'image/jpeg' => 'jpg',
-            'image/gif' => 'gif',
-            'image/webp' => 'webp',
-            _ => 'png',
-          };
-          unawaited(
-            viewModel.uploadImageBytes(bytes, 'keyboard.$extension').then((ok) {
-              if (!ok && mounted) _showImageError();
-            }),
-          );
-        },
-      ),
-      scrollController: _editScroll,
-      expands: true,
-      maxLines: null,
-      minLines: null,
-      textAlignVertical: TextAlignVertical.top,
-      keyboardType: TextInputType.multiline,
-      textInputAction: TextInputAction.newline,
-      decoration: InputDecoration(
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        filled: false,
-        contentPadding: EdgeInsets.symmetric(
+      child: MarkdownRichEditor(
+        controller: vm.richEditor,
+        focusNode: vm.editorFocus,
+        documentId: widget.documentId,
+        service: service,
+        padding: EdgeInsets.symmetric(
           horizontal: compact ? AppTheme.metrics.kSpace16 : scaleW(44),
           vertical: AppTheme.metrics.kSpace24,
         ),
-        hintText: '从第一行开始记录…\n\n支持 Markdown 语法，粘贴图片即可上传。',
-      ),
-      style: AppTextStyles.role(
-        context,
-        fontSize: AppTheme.metrics.fontSize14,
-        color: AppSemantic.of(context).textPrimary,
-        height: 1.75,
       ),
     );
   }
 
+  void _cycleMode() {
+    final current = viewModel.mode.value;
+    final next = switch (current) {
+      MarkdownEditorMode.edit => MarkdownEditorMode.render,
+      MarkdownEditorMode.render => MarkdownEditorMode.source,
+      MarkdownEditorMode.source => MarkdownEditorMode.edit,
+    };
+    if (current == MarkdownEditorMode.source &&
+        next == MarkdownEditorMode.edit) {
+      viewModel.richEditor.setMarkdownFromSource(viewModel.controller.text);
+    }
+    viewModel.setMode(next);
+  }
+
   void _format(MarkdownFormat format) {
     final vm = viewModel;
+    final mode = vm.mode.value;
     switch (format) {
       case MarkdownFormat.heading:
-        vm.insertText('## ', placeholder: '标题', linePrefix: true);
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.heading();
+        } else {
+          vm.insertText('## ', placeholder: '标题', linePrefix: true);
+        }
       case MarkdownFormat.bold:
-        vm.insertText('**', suffix: '**', placeholder: '粗体文字');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.bold();
+        } else {
+          vm.insertText('**', suffix: '**', placeholder: '粗体文字');
+        }
       case MarkdownFormat.italic:
-        vm.insertText('*', suffix: '*', placeholder: '斜体文字');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.italic();
+        } else {
+          vm.insertText('*', suffix: '*', placeholder: '斜体文字');
+        }
       case MarkdownFormat.strikethrough:
-        vm.insertText('~~', suffix: '~~', placeholder: '删除线文字');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.strikethrough();
+        } else {
+          vm.insertText('~~', suffix: '~~', placeholder: '删除线文字');
+        }
       case MarkdownFormat.bullet:
-        vm.insertText('- ', placeholder: '列表项', linePrefix: true);
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.bulletList();
+        } else {
+          vm.insertText('- ', placeholder: '列表项', linePrefix: true);
+        }
       case MarkdownFormat.numbered:
-        vm.insertText('1. ', placeholder: '列表项', linePrefix: true);
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.numberedList();
+        } else {
+          vm.insertText('1. ', placeholder: '列表项', linePrefix: true);
+        }
       case MarkdownFormat.task:
-        vm.insertText('- [ ] ', placeholder: '待办事项', linePrefix: true);
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.task();
+        } else {
+          vm.insertText('- [ ] ', placeholder: '待办事项', linePrefix: true);
+        }
       case MarkdownFormat.quote:
-        vm.insertText('> ', placeholder: '引用内容', linePrefix: true);
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.quote();
+        } else {
+          vm.insertText('> ', placeholder: '引用内容', linePrefix: true);
+        }
       case MarkdownFormat.code:
-        vm.insertText('`', suffix: '`', placeholder: 'code');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.code();
+        } else {
+          vm.insertText('`', suffix: '`', placeholder: 'code');
+        }
       case MarkdownFormat.codeBlock:
-        vm.insertText('\n```dart\n', suffix: '\n```\n', placeholder: '// 代码');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.codeBlock();
+        } else {
+          vm.insertText('\n```dart\n', suffix: '\n```\n', placeholder: '// 代码');
+        }
       case MarkdownFormat.link:
-        vm.insertText('[', suffix: '](https://)', placeholder: '链接文字');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.link();
+        } else {
+          vm.insertText('[', suffix: '](https://)', placeholder: '链接文字');
+        }
       case MarkdownFormat.table:
-        vm.insertText('\n| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |\n');
+        if (mode == MarkdownEditorMode.edit) {
+          vm.richEditor.table();
+        } else {
+          vm.insertText('\n| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |\n');
+        }
       case MarkdownFormat.image:
         _pickImages();
     }
@@ -359,13 +429,16 @@ class _MarkdownDocumentScreenState
 
   Future<void> _pickImages() async {
     try {
-      final files = await pickMarkdownImages();
+      final files = await pickMarkdownAttachments();
       for (final file in files) {
-        final bytes = file.bytes;
-        if (bytes == null) continue;
-        final ok = await viewModel.uploadImageBytes(
-          Uint8List.fromList(bytes),
-          file.name,
+        final path = file.path;
+        if (path == null || path.isEmpty) {
+          if (mounted) _showImageError('无法读取所选文件，请重新选择');
+          continue;
+        }
+        final ok = await viewModel.uploadAttachmentFile(
+          filePath: path,
+          fileName: file.name,
         );
         if (!ok && mounted) _showImageError();
       }
@@ -434,9 +507,9 @@ class _MarkdownDocumentScreenState
     }
   }
 
-  void _showImageError() {
+  void _showImageError([String? fallback]) {
     final message = viewModel.saveError.value.isEmpty
-        ? '图片读取或上传失败'
+        ? (fallback ?? '附件读取或上传失败')
         : viewModel.saveError.value;
     ScaffoldMessenger.of(
       context,
@@ -642,56 +715,132 @@ class _SaveStatusLabel extends StatelessWidget {
   }
 }
 
-class _ViewSwitcher extends StatelessWidget {
-  const _ViewSwitcher({required this.mode, required this.onChanged});
+class _VaultUnlockPanel extends StatefulWidget {
+  const _VaultUnlockPanel({
+    required this.error,
+    required this.unlocking,
+    required this.onBack,
+    required this.onSubmit,
+  });
 
-  final MarkdownEditorMode mode;
-  final ValueChanged<MarkdownEditorMode> onChanged;
+  final String error;
+  final bool unlocking;
+  final VoidCallback onBack;
+  final Future<bool> Function(String password) onSubmit;
+
+  @override
+  State<_VaultUnlockPanel> createState() => _VaultUnlockPanelState();
+}
+
+class _VaultUnlockPanelState extends State<_VaultUnlockPanel> {
+  final _controller = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_controller.text.isEmpty || widget.unlocking) return;
+    await widget.onSubmit(_controller.text);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace16,
-        vertical: m.kSpace8,
-      ),
-      child: Row(
-        children: [
-          const Spacer(),
-          SegmentedButton<MarkdownEditorMode>(
-            segments: const [
-              ButtonSegment(
-                value: MarkdownEditorMode.edit,
-                icon: Icon(Icons.edit_outlined),
-                label: Text('编辑'),
+      padding: EdgeInsets.all(m.kSpace24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.lock_outline, size: scaleW(42), color: s.accentText),
+              SizedBox(height: m.kSpace16),
+              Text('文档已加密', style: Theme.of(context).textTheme.titleMedium),
+              SizedBox(height: m.kSpace8),
+              Text(
+                '输入所属文件夹的密码以解密正文和附件。密码无法找回；节点重启后需要重新解锁。',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: s.textSecondary, height: 1.6),
               ),
-              ButtonSegment(
-                value: MarkdownEditorMode.render,
-                icon: Icon(Icons.visibility_outlined),
-                label: Text('渲染'),
+              SizedBox(height: m.kSpace20),
+              TextField(
+                key: const ValueKey('markdown-document-unlock-password'),
+                controller: _controller,
+                autofocus: true,
+                obscureText: _obscure,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  labelText: '文件夹密码',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: _obscure ? '显示密码' : '隐藏密码',
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
               ),
-              ButtonSegment(
-                value: MarkdownEditorMode.source,
-                icon: Icon(Icons.code),
-                label: Text('源码'),
+              if (widget.error.isNotEmpty) ...[
+                SizedBox(height: m.kSpace10),
+                Text(
+                  widget.error,
+                  key: const ValueKey('markdown-document-unlock-error'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              SizedBox(height: m.kSpace20),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: m.kSpace12,
+                children: [
+                  OutlinedButton(
+                    onPressed: widget.unlocking ? null : widget.onBack,
+                    child: const Text('返回文档库'),
+                  ),
+                  FilledButton.icon(
+                    key: const ValueKey('markdown-document-unlock-submit'),
+                    onPressed: widget.unlocking ? null : _submit,
+                    icon: widget.unlocking
+                        ? SizedBox(
+                            width: scaleW(16),
+                            height: scaleW(16),
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(Icons.lock_open),
+                    label: Text(widget.unlocking ? '解锁中…' : '解锁'),
+                  ),
+                ],
               ),
             ],
-            selected: {mode},
-            showSelectedIcon: false,
-            onSelectionChanged: (selection) => onChanged(selection.first),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
 class _DocumentFooter extends StatelessWidget {
-  const _DocumentFooter({required this.document, required this.mode});
+  const _DocumentFooter({
+    required this.document,
+    required this.mode,
+    required this.onCycleMode,
+  });
 
   final MarkdownDocument document;
   final MarkdownEditorMode mode;
+  final VoidCallback onCycleMode;
 
   @override
   Widget build(BuildContext context) {
@@ -713,8 +862,38 @@ class _DocumentFooter extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          Tooltip(
+            message: switch (mode) {
+              MarkdownEditorMode.edit => '编辑模式，点击切换到渲染',
+              MarkdownEditorMode.render => '渲染模式，点击切换到源码',
+              MarkdownEditorMode.source => '源码模式，点击切换到编辑',
+            },
+            child: TextButton.icon(
+              key: const ValueKey('markdown-mode-button'),
+              onPressed: onCycleMode,
+              style: TextButton.styleFrom(
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: Icon(switch (mode) {
+                MarkdownEditorMode.edit => Icons.edit_outlined,
+                MarkdownEditorMode.render => Icons.visibility_outlined,
+                MarkdownEditorMode.source => Icons.code,
+              }, size: 13),
+              label: Text(switch (mode) {
+                MarkdownEditorMode.edit => '编辑',
+                MarkdownEditorMode.render => '渲染',
+                MarkdownEditorMode.source => '源码',
+              }, style: Theme.of(context).textTheme.labelSmall),
+            ),
+          ),
+          const SizedBox(width: 8),
           Text(
-            mode == MarkdownEditorMode.render ? '阅读模式' : 'Markdown · UTF-8',
+            mode == MarkdownEditorMode.render
+                ? '渲染模式 · 点击切换到源码'
+                : 'Markdown · UTF-8',
             style: Theme.of(
               context,
             ).textTheme.labelSmall?.copyWith(color: s.textTertiary),
@@ -754,7 +933,7 @@ class _ImageUploadingBar extends StatelessWidget {
           SizedBox(width: AppTheme.metrics.kSpace8),
           Expanded(
             child: Text(
-              '正在上传图片${fileName.isEmpty ? '' : '：$fileName'}，成功后才会插入正文',
+              '正在上传附件${fileName.isEmpty ? '' : '：$fileName'}，成功后才会插入正文',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

@@ -80,6 +80,154 @@ class _MarkdownNameDialogState extends State<_MarkdownNameDialog> {
   }
 }
 
+class MarkdownPasswordResult {
+  const MarkdownPasswordResult(this.password);
+  final String password;
+}
+
+Future<MarkdownPasswordResult?> showMarkdownPasswordDialog(
+  BuildContext context, {
+  required String title,
+  required String confirmLabel,
+  bool requireConfirmation = false,
+  String description = '',
+}) {
+  return showDialog<MarkdownPasswordResult>(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => _MarkdownPasswordDialog(
+      title: title,
+      confirmLabel: confirmLabel,
+      requireConfirmation: requireConfirmation,
+      description: description,
+    ),
+  );
+}
+
+class _MarkdownPasswordDialog extends StatefulWidget {
+  const _MarkdownPasswordDialog({
+    required this.title,
+    required this.confirmLabel,
+    required this.requireConfirmation,
+    required this.description,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final bool requireConfirmation;
+  final String description;
+
+  @override
+  State<_MarkdownPasswordDialog> createState() =>
+      _MarkdownPasswordDialogState();
+}
+
+class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
+  final _passwordController = TextEditingController();
+  final _confirmController = TextEditingController();
+  String? _error;
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final password = _passwordController.text;
+    if (password.isEmpty) {
+      setState(() => _error = '请输入密码');
+      return;
+    }
+    if (password.length > 1024) {
+      setState(() => _error = '密码过长（最多 1024 个字符）');
+      return;
+    }
+    if (widget.requireConfirmation && password != _confirmController.text) {
+      setState(() => _error = '两次输入的密码不一致');
+      return;
+    }
+    Navigator.of(context).pop(MarkdownPasswordResult(password));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 430,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.description,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            AppTextField(
+              key: const ValueKey('markdown-vault-password'),
+              controller: _passwordController,
+              autofocus: true,
+              obscureText: _obscure,
+              decoration: InputDecoration(
+                labelText: '密码',
+                suffixIcon: IconButton(
+                  tooltip: _obscure ? '显示密码' : '隐藏密码',
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+              textInputAction: widget.requireConfirmation
+                  ? TextInputAction.next
+                  : TextInputAction.done,
+              onSubmitted: (_) {
+                if (!widget.requireConfirmation) _submit();
+              },
+            ),
+            if (widget.requireConfirmation) ...[
+              const SizedBox(height: 12),
+              AppTextField(
+                key: const ValueKey('markdown-vault-password-confirm'),
+                controller: _confirmController,
+                obscureText: _obscure,
+                decoration: const InputDecoration(labelText: '确认密码'),
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                key: const ValueKey('markdown-vault-password-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('markdown-vault-password-submit'),
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
 Future<bool> showMarkdownConfirmDialog(
   BuildContext context, {
   required String title,

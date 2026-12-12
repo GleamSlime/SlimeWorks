@@ -26,6 +26,15 @@ abstract final class NodeActions {
   static const String markdownDeleteDocument = 'markdown_delete_document';
   static const String markdownUploadImage = 'markdown_upload_image';
   static const String markdownGetImage = 'markdown_get_image';
+  static const String markdownUploadStart = 'markdown_upload_start';
+  static const String markdownUploadChunk = 'markdown_upload_chunk';
+  static const String markdownUploadComplete = 'markdown_upload_complete';
+  static const String markdownUploadAbort = 'markdown_upload_abort';
+  static const String markdownDownloadChunk = 'markdown_download_chunk';
+  static const String markdownEncryptFolder = 'markdown_encrypt_folder';
+  static const String markdownDecryptFolder = 'markdown_decrypt_folder';
+  static const String markdownUnlockFolder = 'markdown_unlock_folder';
+  static const String markdownLockFolder = 'markdown_lock_folder';
   static const String markdownCopyDocument = 'markdown_copy_document';
 
   static const List<String> markdown = [
@@ -42,6 +51,15 @@ abstract final class NodeActions {
     markdownDeleteDocument,
     markdownUploadImage,
     markdownGetImage,
+    markdownUploadStart,
+    markdownUploadChunk,
+    markdownUploadComplete,
+    markdownUploadAbort,
+    markdownDownloadChunk,
+    markdownEncryptFolder,
+    markdownDecryptFolder,
+    markdownUnlockFolder,
+    markdownLockFolder,
     markdownCopyDocument,
   ];
 

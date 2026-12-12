@@ -1,0 +1,68 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../../core/services/markdown_library_service.dart';
+
+/// 下载附件并交给系统保存/分享；远程字节只写入临时文件，不整文件驻留内存。
+class MarkdownAttachmentSaver {
+  const MarkdownAttachmentSaver(this.service);
+
+  final MarkdownLibraryService service;
+
+  Future<String?> downloadAndSave({
+    required String documentId,
+    required String ref,
+    required String fileName,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final safeName = safeMarkdownAttachmentName(
+      fileName.isEmpty ? p.basename(ref) : fileName,
+    );
+    final tempDir = await getTemporaryDirectory();
+    final directory = Directory(
+      p.join(tempDir.path, 'markdown_attachments', documentId),
+    );
+    await directory.create(recursive: true);
+    final staged = p.join(
+      directory.path,
+      '${DateTime.now().microsecondsSinceEpoch}_$safeName',
+    );
+    final file = await service.downloadAttachmentFile(
+      documentId: documentId,
+      ref: ref,
+      destinationPath: staged,
+      onProgress: onProgress,
+    );
+
+    if (!kIsWeb && (Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
+      final destination = await FilePicker.platform.saveFile(
+        dialogTitle: '保存附件',
+        fileName: safeName,
+        type: FileType.any,
+      );
+      if (destination == null) return null;
+      await file.copy(destination);
+      return destination;
+    }
+
+    await SharePlus.instance.share(
+      ShareParams(files: [XFile(file.path, name: safeName)], subject: safeName),
+    );
+    return file.path;
+  }
+}
+
+@visibleForTesting
+String safeMarkdownAttachmentName(String input) {
+  final base = p.basename(input.replaceAll('\\', '/')).trim();
+  final cleaned = base
+      .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '_')
+      .replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') return 'attachment';
+  return cleaned.length > 180 ? cleaned.substring(cleaned.length - 180) : cleaned;
+}

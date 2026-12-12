@@ -64,7 +64,9 @@ import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/main.dart' as app;
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
+import 'package:slime_works/pages/markdown/markdown_document_screen.dart';
 import 'package:slime_works/pages/markdown/widgets/markdown_image.dart';
+import 'package:super_editor/super_editor_test.dart';
 
 import 'helpers/real_app_node.dart';
 
@@ -278,19 +280,22 @@ SLIME_E2E_HOME 设为文件系统根目录或当前用户的真实主目录。�
         '',
       ].join('\n');
 
-      await tester.enterText(editor, initialContent);
-      await _pumpReal(tester, 1);
-
-      // 真实点击粗体工具栏。输入后选区在末尾，预期插入粗体占位文字。
-      final boldButton = find.byKey(const ValueKey('markdown-format-bold'));
-      await tester.ensureVisible(boldButton);
-      await tester.tap(boldButton);
-      await _pumpReal(tester, 2);
-      expect(
-        _editorText(tester),
-        contains('**粗体文字**'),
-        reason: '粗体按钮应在当前光标处插入 Markdown 粗体语法',
+      await _switchModeViaUi(tester, '源码', 'markdown-source-view');
+      final sourceField = find.descendant(
+        of: find.byKey(const ValueKey('markdown-source-view')),
+        matching: find.byType(TextField),
       );
+      await tester.enterText(sourceField, initialContent);
+      await _pumpReal(tester, 2);
+      await _switchModeViaUi(tester, '编辑', 'markdown-editor');
+
+      // 富文本已经由源码重建；真实 IME 输入验证排版状态下仍可继续编辑。
+      await tester.placeCaretInParagraph(
+        SuperEditorInspector.findDocument()!.last.id,
+        0,
+      );
+      await tester.typeImeText('富文本继续输入。');
+      await _pumpReal(tester, 2);
       final savedContent = _editorText(tester);
 
       await _saveViaUiAndWaitNodeContent(
@@ -367,19 +372,28 @@ SLIME_E2E_HOME 设为文件系统根目录或当前用户的真实主目录。�
       // 不调用 VM 的上传方法，而是把返回的 Markdown 引用通过真实输入放进
       // 编辑器，确保后续保存、重开和渲染仍走用户链路。
       final markdownService = getIt<MarkdownLibraryService>();
-      final uploaded = await markdownService.uploadImage(
+      final fixture = Platform.isIOS
+          ? File(p.join(sandbox, 'small_e2e.png'))
+          : File('/tmp/sw_markdown_v2_fixtures/large_random.png');
+      if (Platform.isIOS) {
+        await fixture.writeAsBytes(base64Decode(_minimalPngBase64));
+      }
+      final uploaded = await markdownService.uploadAttachmentFile(
         documentId: documentId,
-        bytes: base64Decode(_minimalPngBase64),
-        fileName: 'markdown_e2e.png',
+        filePath: fixture.path,
+        fileName: Platform.isIOS ? 'small_e2e.png' : 'large_random.png',
       );
       expect(uploaded.ref, isNotEmpty);
       expect(uploaded.markdown, contains(uploaded.ref));
 
       final imageContent = '$savedContent\n${uploaded.markdown}\n';
-      await tester.enterText(
-        find.byKey(const ValueKey('markdown-editor')),
-        imageContent,
+      await _switchModeViaUi(tester, '源码', 'markdown-source-view');
+      final imageSourceField = find.descendant(
+        of: find.byKey(const ValueKey('markdown-source-view')),
+        matching: find.byType(TextField),
       );
+      await tester.enterText(imageSourceField, imageContent);
+      await _pumpReal(tester, 2);
       await _saveViaUiAndWaitNodeContent(
         tester,
         remoteNode,
@@ -387,17 +401,16 @@ SLIME_E2E_HOME 设为文件系统根目录或当前用户的真实主目录。�
         imageContent,
       );
 
-      // 节点侧再取一次附件，确认不是仅客户端缓存里有图。
-      final imageData = markdownMap(
-        await remoteNode.callOk(NodeActions.markdownGetImage, <String, dynamic>{
-          'document_id': documentId,
-          'ref': uploaded.ref,
-        }),
+      // 节点侧再分块下载一次，确认大文件不是仅客户端缓存里有图。
+      final downloaded = await markdownService.downloadAttachmentFile(
+        documentId: documentId,
+        ref: uploaded.ref,
+        destinationPath: p.join(sandbox, 'downloaded_large.png'),
       );
+      expect(await downloaded.length(), await fixture.length());
       expect(
-        base64Decode(imageData['content_base64']?.toString() ?? ''),
-        base64Decode(_minimalPngBase64),
-        reason: '节点读回的 PNG 字节应与上传内容一致',
+        await markdownService.attachmentSha256(downloaded.path),
+        await markdownService.attachmentSha256(fixture.path),
       );
 
       // 返回文档库，再通过文档 tile 的真实点击重新进入同一篇文档。
@@ -690,28 +703,29 @@ Future<void> _switchModeViaUi(
   String label,
   String targetKey,
 ) async {
-  final segment = find.descendant(
-    of: find.byWidgetPredicate((widget) => widget is SegmentedButton),
-    matching: find.text(label),
+  final button = find.byKey(const ValueKey('markdown-mode-button'));
+  expect(button, findsOneWidget, reason: '右下角应有循环模式按钮');
+  for (var attempt = 0; attempt < 3; attempt++) {
+    // 按钮 label 是最后一个 Text；直接读取所有文本更稳妥。
+    final currentLabels = tester
+        .widgetList<Text>(
+          find.descendant(of: button, matching: find.byType(Text)),
+        )
+        .map((text) => text.data)
+        .toList();
+    if (currentLabels.contains(label)) break;
+    await tester.tap(button, warnIfMissed: true);
+    await _pumpReal(tester, 2);
+  }
+  expect(
+    tester
+        .widgetList<Text>(
+          find.descendant(of: button, matching: find.byType(Text)),
+        )
+        .map((text) => text.data),
+    contains(label),
+    reason: '循环按钮应切换到$label',
   );
-  expect(segment, findsOneWidget, reason: '视图切换器应有“$label”');
-  await _waitUntilPumped(
-    tester,
-    () {
-      final box = tester.renderObject<RenderBox>(segment);
-      if (!box.attached || !box.hasSize) return false;
-      final topLeft = box.localToGlobal(Offset.zero);
-      final center = topLeft + box.size.center(Offset.zero);
-      final view = tester.view.physicalSize / tester.view.devicePixelRatio;
-      return center.dx >= 0 &&
-          center.dy >= 0 &&
-          center.dx <= view.width &&
-          center.dy <= view.height;
-    },
-    what: '$label 按钮进入可点击视口（等待路由过渡结束）',
-    timeoutMs: 15000,
-  );
-  await tester.tap(segment, warnIfMissed: true);
   await _waitUntilPumped(
     tester,
     () => find.byKey(ValueKey(targetKey)).evaluate().isNotEmpty,
@@ -759,10 +773,8 @@ Future<void> _saveViaUiAndWaitNodeContent(
 }
 
 String _editorText(WidgetTester tester) {
-  final field = tester.widget<AppTextField>(
-    find.byKey(const ValueKey('markdown-editor')),
-  );
-  return field.controller?.text ?? '';
+  final state = tester.state<State>(find.byType(MarkdownDocumentScreen));
+  return (state as dynamic).viewModel.controller.text as String;
 }
 
 String _allRichText(WidgetTester tester) {
@@ -907,6 +919,6 @@ Future<void> _waitUntilPumped(
   throw StateError('等待「$what」超时（${timeoutMs}ms）；输入框=$texts');
 }
 
-// 360×180 的可辨认测试图：黄色边框、绿色方块、蓝色圆形，便于人工检查渲染。
+// iOS 沙箱内的小 PNG；macOS 使用宿主机 15 MiB 夹具验证旧限制已移除。
 const String _minimalPngBase64 =
     'iVBORw0KGgoAAAANSUhEUgAAAWgAAAC0CAIAAAA2DCFiAAADV0lEQVR42u3UsQ3CUBBEQVdCQgOUQkxMTcQuxw2REJGRY+SPvTvSq2DvNNNruUnSV00mkAQOSeCQBA5J4JAEDkkCh6ShcJzOF0nlgUMSOCSBQxI4JIFDEjjAIQkcksAhCRySwCEJHOCQBA5J4JAEDkngkAQOcEgChyRwSAKHJHBIAockcIBDEjgkgUMSOCSBQxI4wCEJHJLAIQkcksAhCRzgkAQOSeCQBA5J4JAEjq3guC6zPvlIgQMc4Bja/fFcl+nAAQ5Y/JRJwQEOXhAEHODQEDLwAQ5wIAMf4AAHMvABDnCA4xBk4AMc4KAGO8ABDmqwAxzg0M7JwAc4wEENdoADHNRgBzjAQQ12gAMc4MhUo9AOcICDGuwABziowQ5wgIMa7AAHOMABDnCAAxzUqLQDHOCgBjvAAQ5qsAMc4AAHOMABDnC0qJFtBzjAAQ5wgAMc1GAHOMABDnCAAxzVcBSqkWoHOMABDnCAAxzUYAc4wAEOcIADHOAABzjAAQ5qVNoBDnCAAxzgAAc4wAEOcIADHOAARyMcyMizAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAAQ5wgAMc4AAHOMABDnCAAxzgAAc4wAEOcAgc4AAHOMABDnCAAxzgAAc4wAEOcIADHOAABzjAwQ5qgAMc4AAHOMABDnCAAxzgAAc4wAEOdlADHOAABzjAAQ5wgAMc4AAHO8rUAAc4wAEOcICDHdQABzjAAQ5wgAMcdXakHhEc4AAHOMABDnZQAxzgAAc4wAEOcLTYkX0+cICDHdQABzjYQQ1wgAMc4AAHOMARbkfJ1cABDnZQAxzgYAc1wAEOdlADHOAAR6AdhZcCBzjYQQ1wgIMd1AAHOPCBDHCAAxwJdjgNOMDBDmqAAxz4QAY4wKE98GF8cIADH8gABzjwgQxwgEP/FcSk4AAHRGARCockcEgCBzgkgUMSOCSBQxI4JIEDHJLAIQkcksAhCRySwCEJHOCQBA5J4JAEDkngkAQOcEgChyRwSAKHJHBIAgc4JIFDEjgkgUMSOCSBAxySwCEJHJLAIQkcksAhCRzgkAQOSeCQdFQ4JAkcksAhCRySwCEJHJIEDkngkDS0N47E1gBoCOdwAAAAAElFTkSuQmCC';

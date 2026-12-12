@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
+import 'markdown_attachment.dart';
 import 'markdown_image.dart';
 
 class MarkdownRenderer extends StatelessWidget {
@@ -19,8 +20,18 @@ class MarkdownRenderer extends StatelessWidget {
   final String documentId;
   final MarkdownLibraryService service;
 
-  Future<void> _openLink(String? href) async {
-    final uri = Uri.tryParse((href ?? '').trim());
+  Future<void> _openLink(
+    BuildContext context,
+    String text,
+    String? href,
+  ) async {
+    final raw = (href ?? '').trim();
+    final attachmentRef = resolveMarkdownAssetRef(raw);
+    if (attachmentRef != null) {
+      await _downloadAttachment(context, text, attachmentRef);
+      return;
+    }
+    final uri = Uri.tryParse(raw);
     if (uri == null ||
         !uri.hasScheme ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
@@ -28,6 +39,21 @@ class MarkdownRenderer extends StatelessWidget {
       return;
     }
     await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _downloadAttachment(
+    BuildContext context,
+    String fileName,
+    String ref,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      await MarkdownAttachmentSaver(
+        service,
+      ).downloadAndSave(documentId: documentId, ref: ref, fileName: fileName);
+    } catch (error) {
+      messenger?.showSnackBar(SnackBar(content: Text('附件下载失败：$error')));
+    }
   }
 
   @override
@@ -52,7 +78,7 @@ class MarkdownRenderer extends StatelessWidget {
       data: data,
       selectable: true,
       shrinkWrap: true,
-      onTapLink: (_, href, _) => _openLink(href),
+      onTapLink: (text, href, _) => _openLink(context, text, href),
       imageBuilder: (uri, title, alt) {
         final ref = resolveMarkdownImageRef(uri.toString());
         if (ref != null) {

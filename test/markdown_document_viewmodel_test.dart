@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
 import 'package:slime_works/view_models/markdown/markdown_document_viewmodel.dart';
+import 'package:super_editor/super_editor.dart';
 
 class FakeDocumentService extends MarkdownLibraryService {
   FakeDocumentService() : super(nodeSettings: NodeSettingsService());
@@ -29,7 +31,17 @@ class FakeDocumentService extends MarkdownLibraryService {
   int? savedBaseVersion;
   int getDocumentCalls = 0;
   Object? getDocumentError;
+  MarkdownTree tree = MarkdownTree.empty;
+  final List<String> unlockFolderIds = [];
+  Object? unlockError;
   Future<MarkdownImageUpload> Function()? uploadHandler;
+  List<int> imageBytes = const [];
+
+  @override
+  Future<Uint8List> getImage({
+    required String documentId,
+    required String ref,
+  }) async => Uint8List.fromList(imageBytes);
   final List<Completer<MarkdownDocumentContent>> pendingDocuments = [];
 
   @override
@@ -45,6 +57,20 @@ class FakeDocumentService extends MarkdownLibraryService {
       bytes: bytes,
       fileName: fileName,
     );
+  }
+
+  @override
+  Future<MarkdownTree> getTree() async => tree;
+
+  @override
+  Future<MarkdownFolder> unlockFolder({
+    required String id,
+    required String password,
+  }) async {
+    unlockFolderIds.add(id);
+    final error = unlockError;
+    if (error != null) throw error;
+    return MarkdownFolder.fromJson({'id': id, 'vault_id': 'v1'});
   }
 
   @override
@@ -95,6 +121,76 @@ void main() {
     expect(vm.baseVersion, 2);
     expect(vm.saveStatus.value, MarkdownSaveStatus.saved);
     await vm.flushBeforeLeave();
+    vm.onClose();
+  });
+
+  test('锁定文档通过所属 vault 根目录解锁，错误密码保留锁定状态', () async {
+    final service = FakeDocumentService();
+    service.tree = MarkdownTree.fromJson({
+      'revision': 1,
+      'folders': [
+        {'id': 'root', 'name': '加密域', 'vault_id': 'v1', 'locked': true},
+        {
+          'id': 'child',
+          'parent_id': 'root',
+          'name': '子目录',
+          'vault_id': 'v1',
+          'locked': true,
+        },
+      ],
+      'documents': [
+        {
+          'id': 'd1',
+          'folder_id': 'child',
+          'title': '测试',
+          'vault_id': 'v1',
+          'locked': true,
+        },
+      ],
+    });
+    service.getDocumentError = const MarkdownException(
+      'locked',
+      code: 'markdown_vault_locked',
+    );
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.loadDocument();
+    expect(vm.vaultLocked.value, isTrue);
+
+    service.unlockError = const MarkdownException(
+      'wrong',
+      code: 'markdown_wrong_password',
+    );
+    expect(await vm.unlockForEditing('bad'), isFalse);
+    expect(vm.loadError.value, contains('密码错误'));
+    expect(service.unlockFolderIds, ['root']);
+
+    service.unlockError = null;
+    service.getDocumentError = null;
+    expect(await vm.unlockForEditing('good'), isTrue);
+    expect(service.unlockFolderIds.last, 'root');
+    expect(vm.vaultLocked.value, isFalse);
+    expect(vm.controller.text, '初始正文');
+    vm.onClose();
+  });
+
+  test('富文本监听只同步 Markdown，不回写重建文档，并进入 800ms 去抖保存', () async {
+    final service = FakeDocumentService();
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.loadDocument();
+
+    var documentRebuilds = 0;
+    vm.addDocumentReplacementListener((_) => documentRebuilds++);
+    vm.updateRichText('# 标题\n\n**最新中文**', fromUser: true);
+
+    expect(vm.controller.text, '# 标题\n\n**最新中文**');
+    expect(vm.isDirty, isTrue);
+    expect(documentRebuilds, 0);
+
+    await Future<void>.delayed(const Duration(milliseconds: 790));
+    expect(service.saveCalls, 0);
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(service.saveCalls, 1);
+    expect(service.savedContent, '# 标题\n\n**最新中文**');
     vm.onClose();
   });
 
@@ -208,8 +304,27 @@ void main() {
       baseOffset: 0,
       extentOffset: 4,
     );
+    vm.richEditor.replaceDocument('重点内容');
+    final node = vm.richEditor.document.first as TextNode;
+    vm.richEditor.editor.execute([
+      ChangeSelectionRequest(
+        DocumentSelection(
+          base: DocumentPosition(
+            nodeId: node.id,
+            nodePosition: const TextNodePosition(offset: 0),
+          ),
+          extent: DocumentPosition(
+            nodeId: node.id,
+            nodePosition: const TextNodePosition(offset: 4),
+          ),
+        ),
+        SelectionChangeType.expandSelection,
+        SelectionReason.userInteraction,
+      ),
+    ]);
 
-    vm.insertText('**', suffix: '**', placeholder: '粗体文字');
+    vm.richEditor.bold();
+    expect(vm.richEditor.serialize(), '**重点内容**');
     expect(vm.controller.text, '**重点内容**');
     expect(vm.controller.selection.isValid, isTrue);
     vm.onClose();
