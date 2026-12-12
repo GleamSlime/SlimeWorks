@@ -1,0 +1,128 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
+
+/// 移动端横竖屏共用的正文布局参数。
+@immutable
+class ReaderMobileLayout {
+  const ReaderMobileLayout({
+    required this.columns,
+    required this.padding,
+    required this.columnSpacing,
+  });
+
+  final int columns;
+  final EdgeInsets padding;
+  final double columnSpacing;
+
+  bool get isTwoColumns => columns > 1;
+
+  double columnWidth(double availableWidth) {
+    final contentWidth = availableWidth - padding.horizontal;
+    return math.max(
+      0,
+      (contentWidth - columnSpacing * (columns - 1)) / columns,
+    );
+  }
+
+  static int resolveColumns({
+    required bool isDesktop,
+    required bool hasImages,
+    required double width,
+  }) {
+    if (isDesktop || hasImages || !width.isFinite) return 1;
+    return width >= 700 ? 2 : 1;
+  }
+
+  static EdgeInsets resolvePadding(
+    MediaQueryData media, {
+    required double baseHorizontal,
+    required double top,
+    required double bottom,
+  }) {
+    return EdgeInsets.fromLTRB(
+      math.max(baseHorizontal, media.padding.left),
+      media.padding.top + top,
+      math.max(baseHorizontal, media.padding.right),
+      media.padding.bottom + bottom,
+    );
+  }
+}
+
+/// 沉浸模式下仅保留页码，贴底并降低存在感；非沉浸模式由完整翻页胶囊显示。
+class ReaderPageIndicator extends StatelessWidget {
+  const ReaderPageIndicator({
+    super.key,
+    required this.page,
+    required this.pageCount,
+    required this.immersive,
+    required this.safeBottom,
+    required this.bottom,
+    required this.fontSize,
+    required this.color,
+    required this.background,
+    required this.onPrevious,
+    required this.onNext,
+    this.indicatorKey = const ValueKey<String>('reader-page-indicator'),
+  });
+
+  final int page;
+  final int pageCount;
+  final bool immersive;
+  final double safeBottom;
+  final double bottom;
+  final double fontSize;
+  final Color color;
+  final Color background;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final Key indicatorKey;
+
+  @override
+  Widget build(BuildContext context) {
+    if (pageCount <= 0) return const SizedBox.shrink();
+    final label = Text(
+      '$page/$pageCount',
+      key: indicatorKey,
+      style: TextStyle(
+        fontSize: fontSize,
+        height: immersive ? 1 : null,
+        color: color,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    if (immersive) {
+      return Positioned(
+        left: 16,
+        bottom: safeBottom + 2,
+        child: IgnorePointer(child: Opacity(opacity: 0.45, child: label)),
+      );
+    }
+    return Positioned(
+      right: 16,
+      bottom: bottom,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '上一页',
+              onPressed: onPrevious,
+              icon: DrawIcon(StrokeIcons.chevronLeft),
+            ),
+            label,
+            IconButton(
+              tooltip: '下一页',
+              onPressed: onNext,
+              icon: DrawIcon(StrokeIcons.chevronRight),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

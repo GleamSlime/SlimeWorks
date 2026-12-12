@@ -378,6 +378,80 @@ void main() {
     );
   });
 
+  testWidgets('标题、分割线和长图混排时不能漏算标题高度导致页内滚动', (tester) async {
+    tester.view.physicalSize = const Size(428, 926);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final jpeg = <int>[
+      0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08,
+      0x06, 0xF4, // 1780
+      0x04, 0xE8, // 1256
+      0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+      0xFF, 0xD9,
+    ];
+    final uri = 'data:image/jpeg;base64,${base64Encode(jpeg)}';
+    final html =
+        '<title></title><h1 style="text-align: center;">&nbsp;插图</h1>'
+        '<hr class="sigil_split_marker"><div data-reader-page-ancestor="true" '
+        'style="margin:0;padding:0;"><br></div>'
+        '<h2 style="text-align: center;">第一卷</h2>'
+        '<div data-reader-page-ancestor="true" style="margin:0;padding:0;">'
+        '<img alt="01" src="$uri"></div>';
+    const viewport = Size(401.7, 688.3);
+    const htmlStyle = TextStyle(fontSize: 19, height: 1.473684);
+    const scaler = TextScaler.linear(0.8235294);
+
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: viewport,
+      style: htmlStyle,
+      scaler: scaler,
+    );
+    expect(pages.length, greaterThan(1));
+    expect(pages.first.text, isNot(contains('<img')));
+    expect(pages.elementAt(1).text, contains('<img'));
+
+    for (final page in pages.take(2)) {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: viewport.width,
+              height: viewport.height,
+              child: SingleChildScrollView(
+                controller: controller,
+                child: MediaQuery(
+                  data: const MediaQueryData(textScaler: scaler),
+                  child: HtmlWidget(
+                    page.text,
+                    textStyle: htmlStyle,
+                    customStylesBuilder: (element) => readerHtmlBlockStyles(
+                      element,
+                      lineHeight: 1.473684,
+                      fontSize: 19,
+                    ),
+                    renderMode: RenderMode.column,
+                    enableCaching: false,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        controller.position.maxScrollExtent,
+        lessThanOrEqualTo(1),
+        reason:
+            '页面包含：${page.text.replaceAll(RegExp(r'data:image/[^"]+'), '<image>')}',
+      );
+    }
+  });
+
   test('混合行内样式的段落不会因词间空格丢失而导致整章回退', () {
     final paragraphs = List.generate(
       40,

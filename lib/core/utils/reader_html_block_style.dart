@@ -12,7 +12,52 @@ const String kReaderPageAncestorAttribute = 'data-reader-page-ancestor';
 double readerHtmlBlockBottomMargin(String? tag, double fontSize) {
   if (tag == 'p') return math.max(fontSize, 16);
   if (tag == 'div') return 16;
+  final heading = _headingStyle(tag);
+  if (heading != null) return fontSize * heading.$1 * heading.$2;
+  if (tag == 'hr') return fontSize * 0.5;
   return 0;
+}
+
+(double, double)? _headingStyle(String? tag) {
+  switch (tag) {
+    case 'h1':
+      return (2, 0.67);
+    case 'h2':
+      return (1.5, 0.83);
+    case 'h3':
+      return (1.17, 1);
+    case 'h4':
+      return (1, 1.33);
+    case 'h5':
+      return (0.83, 1.67);
+    case 'h6':
+      return (0.67, 2.33);
+    default:
+      return null;
+  }
+}
+
+double readerHtmlBlockFontSize(String? tag, double bodyFontSize) {
+  final heading = _headingStyle(tag);
+  return bodyFontSize * (heading?.$1 ?? 1);
+}
+
+double readerHtmlBlockTopMargin(String? tag, double fontSize) {
+  // 标题与 hr 保留框架默认的上下 margin；p/div 已统一为仅段后间距。
+  if (_headingStyle(tag) != null || tag == 'hr') {
+    return readerHtmlBlockBottomMargin(tag, fontSize);
+  }
+  return 0;
+}
+
+bool readerHtmlBlockMarginIsFontRelative(String? tag) =>
+    _headingStyle(tag) != null || tag == 'hr';
+
+double? readerHtmlBlockMarginEm(String? tag) {
+  final heading = _headingStyle(tag);
+  if (heading != null) return heading.$2;
+  if (tag == 'hr') return 0.5;
+  return null;
 }
 
 /// 估算图片在正文宽度下的高度。EPUB 常只有 data URI 而没有 width/height，
@@ -126,6 +171,15 @@ double? _embeddedImageAspectRatio(String? src) {
   return null;
 }
 
+String _blockMarginCss(String? tag, double fontSize, {required bool top}) {
+  final marginEm = readerHtmlBlockMarginEm(tag);
+  if (marginEm != null) return '${marginEm}em';
+  final value = top
+      ? readerHtmlBlockTopMargin(tag, fontSize)
+      : readerHtmlBlockBottomMargin(tag, fontSize);
+  return '${value.toStringAsFixed(1)}px';
+}
+
 Map<String, String>? readerHtmlBlockStyles(
   dom.Element element, {
   required double lineHeight,
@@ -142,12 +196,15 @@ Map<String, String>? readerHtmlBlockStyles(
       'padding': '0',
     };
   }
+  final headingSize = readerHtmlBlockFontSize(tag, fontSize);
   return {
     'display': 'block',
     'line-height': lineHeight.toStringAsFixed(2),
-    // 原先 p 的默认 1em 上边距与 16px 下边距在相邻段落间折叠为较大者。
-    // 这里只保留一个等价的段后间距，分页估算才能与实际高度一致。
-    'margin-top': '0',
-    'margin-bottom': '${bottomMargin.toStringAsFixed(1)}px',
+    if (headingSize != fontSize)
+      'font-size': '${headingSize.toStringAsFixed(1)}px',
+    if (_headingStyle(tag) != null) 'font-weight': 'bold',
+    // 普通段落只保留段后间距；标题/hr 保留上下间距，与分页测量一致。
+    'margin-top': _blockMarginCss(tag, fontSize, top: true),
+    'margin-bottom': _blockMarginCss(tag, fontSize, top: false),
   };
 }

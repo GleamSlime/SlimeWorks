@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -401,6 +402,24 @@ void main() {
     expect(service.chapterRequests.last, 0);
     await _expectSelectedChapter(tester, '第一章');
     expect(_currentPage(tester), pages);
+  });
+
+  testWidgets('iOS 末页继续左滑也应进入下一章，而不是只回弹', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final service = await _mountReader(tester);
+    final pages = _totalPages(tester);
+    for (var i = 1; i < pages; i++) {
+      await _tapReader(tester, _phoneSize.width * 0.9);
+    }
+    expect(_currentPage(tester), pages);
+
+    await tester.drag(_readerGestures, const Offset(-140, 0));
+    await tester.pumpAndSettle();
+
+    expect(service.chapterRequests.last, 1);
+    await _expectSelectedChapter(tester, '第二章');
+    expect(_currentPage(tester), 1);
   });
 
   testWidgets('首末页继续滑动会切章，进入上一章时落在末页', (tester) async {
@@ -1335,16 +1354,12 @@ void main() {
       expect(find.byTooltip('更多'), findsOneWidget);
 
       final viewport = tester.getSize(find.byType(RemoteNovelReaderPage));
-      await tester.tapAt(
-        Offset(viewport.width / 2, viewport.height * 0.45),
-      );
+      await tester.tapAt(Offset(viewport.width / 2, viewport.height * 0.45));
       await tester.pumpAndSettle();
       expect(_toolbarOffsets(tester), isNot(everyElement(Offset.zero)));
       expect(_currentPage(tester), 1);
 
-      await tester.tapAt(
-        Offset(viewport.width / 2, viewport.height * 0.45),
-      );
+      await tester.tapAt(Offset(viewport.width / 2, viewport.height * 0.45));
       await tester.pumpAndSettle();
       expect(_toolbarOffsets(tester), everyElement(Offset.zero));
 
@@ -1412,7 +1427,9 @@ void main() {
         find.byKey(const ValueKey<String>('remote-reader-pages')),
       );
 
-      await tester.tapAt(Offset(area.right - area.width * 0.05, area.center.dy));
+      await tester.tapAt(
+        Offset(area.right - area.width * 0.05, area.center.dy),
+      );
       await tester.pumpAndSettle();
       expect(_currentPage(tester), 2);
 

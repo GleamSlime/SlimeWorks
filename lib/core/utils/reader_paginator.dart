@@ -343,17 +343,29 @@ class ReaderPaginator {
     if (measuredText.endsWith('\n')) {
       measuredText = measuredText.substring(0, measuredText.length - 1);
     }
+    final rootElement = nodes.whereType<dom.Element>().firstOrNull;
+    final baseFontSize = style.fontSize ?? 16;
+    final blockFontSize = readerHtmlBlockFontSize(
+      rootElement?.localName,
+      baseFontSize,
+    );
+    final isHorizontalRule = rootElement?.localName == 'hr';
     if (measuredText.isNotEmpty) {
       final painter = TextPainter(
-        text: TextSpan(text: measuredText, style: style),
+        text: TextSpan(
+          text: measuredText,
+          style: style.copyWith(fontSize: blockFontSize),
+        ),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
       )..layout(maxWidth: size.width);
       height = painter.height;
       painter.dispose();
+    } else if (isHorizontalRule) {
+      height = 1;
     } else if (hasRenderedBlock) {
       // 单独的空白段落或 <p><br></p> 约为一个字号高，而不是两行。
-      height = style.fontSize ?? 16;
+      height = blockFontSize;
     }
 
     var blockMargins = 0.0;
@@ -364,14 +376,16 @@ class ReaderPaginator {
         }
         // 分页时每个块会连同祖先外壳单独序列化，段后间距不会与下一块折叠；
         // 因此每块只计一次 margin-bottom，页末那块也不能漏掉。
-        final bottomMargin = readerHtmlBlockBottomMargin(
-          current.localName,
-          style.fontSize ?? 16,
-        );
-        if (hasRenderedBlock && bottomMargin > 0) {
+        final tag = current.localName;
+        final bottomMargin = readerHtmlBlockBottomMargin(tag, baseFontSize);
+        final topMargin = readerHtmlBlockTopMargin(tag, baseFontSize);
+        final scale = readerHtmlBlockMarginIsFontRelative(tag)
+            ? scaler.scale(baseFontSize) / baseFontSize
+            : 1.0;
+        if (hasRenderedBlock && (bottomMargin > 0 || topMargin > 0)) {
           // Ruby 注音和中文字体的实际行高可能比 TextPainter 高 1–2px；
           // 每个块留少量舍入余量，避免页底最后一行落入页内滚动区。
-          blockMargins += bottomMargin + 2;
+          blockMargins += (bottomMargin + topMargin) * scale + 2;
         }
       }
       for (final child in current.nodes) {
@@ -390,7 +404,11 @@ class ReaderPaginator {
     if (node is! dom.Element) return false;
     const nonRendered = {'script', 'style', 'noscript', 'template', 'head'};
     if (nonRendered.contains(node.localName)) return false;
-    if (node.localName == 'br' || node.localName == 'img') return true;
+    if (node.localName == 'br' ||
+        node.localName == 'img' ||
+        node.localName == 'hr') {
+      return true;
+    }
     // 空 <p></p>、<p> </p> 也会形成一个段落行盒，不能因没有文字而漏掉。
     const blocks = {
       'p',
