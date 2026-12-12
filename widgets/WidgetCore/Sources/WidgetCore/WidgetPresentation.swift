@@ -164,10 +164,13 @@ public struct WidgetTimelineEntry: Equatable, Sendable {
     public static let currentPowerMaxAge: TimeInterval = 30 * 60
 
     public func isPowerStale(_ device: WidgetMijiaDevice, at now: Date = Date()) -> Bool {
-        if let explicit = device.powerStale { return explicit }
+        if device.powerStale == true { return true }
         guard device.lastPowerW ?? device.currentPowerW != nil else { return false }
-        guard let sampleAt = device.lastSampleAt else { return true }
-        return now.timeIntervalSince(sampleAt) > Self.currentPowerMaxAge
+        if let sampleAt = device.lastSampleAt {
+            return now.timeIntervalSince(sampleAt) > Self.currentPowerMaxAge
+        }
+        // 节点明确说新鲜但没给时间时只能信任；完全没有标记则按未知/过期处理。
+        return device.powerStale != false
     }
 
     public func currentPowerW(at now: Date = Date()) -> Double? {
@@ -179,13 +182,11 @@ public struct WidgetTimelineEntry: Equatable, Sendable {
             // 旧节点可能不返回 devices；此时只能展示它给出的总览值。
             return snapshot.data.currentPowerW
         }
-        let fresh = devices.filter { !isPowerStale($0, at: now) }
-        let powers = fresh.compactMap(\.currentPowerW)
+        let powers = devices
+            .filter { !isPowerStale($0, at: now) }
+            .compactMap(\.currentPowerW)
+        // 节点返回的是生成时的总和；缓存继续展示时必须按当前时间剔除刚过期的设备。
         if powers.isEmpty { return nil }
-        // 新节点的 current_power_w 是唯一聚合口径，直接使用可避免与 Top/筛选集合不一致。
-        if snapshot.data.currentPowerComplete != nil {
-            return snapshot.data.currentPowerW
-        }
         return powers.reduce(0, +)
     }
 
@@ -194,16 +195,20 @@ public struct WidgetTimelineEntry: Equatable, Sendable {
     }
 
     public func hasStalePowerDevices(at now: Date = Date()) -> Bool {
-        if let count = snapshot.data.stalePowerDeviceCount { return count > 0 }
         let devices = snapshot.data.devices.filter(\.supported)
         if kind == .mijiaDevice, let device { return isPowerStale(device, at: now) }
-        return devices.contains { isPowerStale($0, at: now) }
+        if !devices.isEmpty {
+            return devices.contains { isPowerStale($0, at: now) }
+        }
+        if let count = snapshot.data.stalePowerDeviceCount { return count > 0 }
+        return false
     }
 
     public func isCurrentPowerComplete(at now: Date = Date()) -> Bool {
-        if let complete = snapshot.data.currentPowerComplete { return complete }
         let devices = snapshot.data.devices.filter(\.supported)
-        guard !devices.isEmpty else { return true }
+        guard !devices.isEmpty else {
+            return snapshot.data.currentPowerComplete ?? true
+        }
         return devices.allSatisfy { !isPowerStale($0, at: now) && $0.currentPowerW != nil }
     }
 

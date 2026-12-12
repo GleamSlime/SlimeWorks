@@ -428,6 +428,31 @@ final class WidgetCoreTests: XCTestCase {
         XCTAssertFalse(entry.isCurrentPowerComplete(at: now))
     }
 
+    func testCachedFreshResponseBecomesStaleAsTimePasses() {
+        let generatedAt = Date(timeIntervalSince1970: 100_000)
+        let viewingTime = generatedAt.addingTimeInterval(10 * 3_600)
+        let device = WidgetMijiaDevice(
+            did: "cached", name: "缓存设备", model: nil, supported: true,
+            currentPowerW: 500, powerStale: false,
+            todayKWH: 1, todayOnSeconds: 60,
+            hasSample: true, lastSampleAt: generatedAt.addingTimeInterval(-60)
+        )
+        let data = WidgetSnapshotData(
+            currentPowerW: 500,
+            currentPowerComplete: true,
+            stalePowerDeviceCount: 0,
+            devices: [device]
+        )
+        let snapshot = WidgetSnapshot(kind: .mijia, generatedAt: generatedAt, data: data)
+        let bundle = WidgetSnapshotBundle(schemaVersion: 1, snapshots: [.mijia: snapshot])
+        let entry = WidgetTimelineEntry(kind: .mijiaOverview, bundle: bundle, generatedAt: viewingTime)
+
+        XCTAssertTrue(entry.isPowerStale(device, at: viewingTime))
+        XCTAssertNil(entry.currentPowerW(at: viewingTime))
+        XCTAssertTrue(entry.hasStalePowerDevices(at: viewingTime))
+        XCTAssertFalse(entry.isCurrentPowerComplete(at: viewingTime))
+    }
+
     func testSelectedDevicePrefersCompleteRowOverSummary() throws {
         let now = Date(timeIntervalSince1970: 10_000)
         let json = """
