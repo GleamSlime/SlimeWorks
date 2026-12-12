@@ -13,7 +13,9 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  # 避免在 GitHub Release 已更新、appcast 尚未推送时被新运行取消。
+  # 同组最多保留一个等待运行，新运行会替换旧的等待运行。
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: "3.50.1"
