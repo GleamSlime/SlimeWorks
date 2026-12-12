@@ -3,7 +3,10 @@
 // 分页是「微信读书式左右翻页」的地基：切错页会直接表现成
 // 「翻页后重复一段字」或「漏字」。这里用可判定的性质来验证，
 // 不依赖具体字号/机型的像素值。
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart' show MediaQuery, MediaQueryData;
 import 'package:material_ui/material_ui.dart'
     show
         Center,
@@ -273,6 +276,105 @@ void main() {
       firstPageBlocks,
       greaterThanOrEqualTo(9),
       reason: '每个空 br 段落实际约 20px 字号高度；旧估算按两行 56px，会提前换页',
+    );
+  });
+
+  testWidgets('仅含全角空格的段落仍占一行和段后间距，不能按零高度分页', (tester) async {
+    tester.view.physicalSize = const Size(428, 926);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const viewport = Size(401.7, 688);
+    const htmlStyle = TextStyle(fontSize: 19, height: 1.473684);
+    final html = List.generate(12, (i) => '<p>第$i句对白</p><p>　</p>').join();
+
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: viewport,
+      style: htmlStyle,
+      scaler: const TextScaler.linear(0.8235294),
+    );
+    final firstPageBlocks = RegExp(
+      r'<p\b(?!\s+data-reader-page-ancestor)',
+    ).allMatches(pages.first.text).length;
+    expect(
+      firstPageBlocks,
+      lessThan(24),
+      reason: '旧估算漏掉空段后会把 24 块全部放入一页；修复后必须重新切页',
+    );
+
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: viewport.width,
+            height: viewport.height,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: MediaQuery(
+                data: const MediaQueryData(
+                  textScaler: TextScaler.linear(0.8235294),
+                ),
+                child: HtmlWidget(
+                  pages.first.text,
+                  textStyle: htmlStyle,
+                  customStylesBuilder: (element) => readerHtmlBlockStyles(
+                    element,
+                    lineHeight: 1.473684,
+                    fontSize: 19,
+                  ),
+                  renderMode: RenderMode.column,
+                  enableCaching: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.position.maxScrollExtent, lessThanOrEqualTo(1));
+  });
+
+  test('无尺寸属性的 JPEG 按真实宽高比预留高度，避免图片页纵向溢出', () {
+    final appSegment = <int>[
+      0xFF,
+      0xE0,
+      0x01,
+      0x60,
+      ...List<int>.filled(350, 0x41),
+    ];
+    final jpeg = <int>[
+      0xFF, 0xD8,
+      ...appSegment,
+      0xFF, 0xC0, 0x00, 0x11, 0x08,
+      0x03, 0xB6, // 950
+      0x02, 0x82, // 642
+      0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+      0xFF, 0xD9,
+    ];
+    final uri = 'data:image/jpeg;base64,${base64Encode(jpeg)}';
+    final html =
+        '<p><img alt="006" src="$uri"><br></p>'
+        '${List.generate(6, (i) => '<p>正文段落$i</p>').join()}';
+
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: html,
+      size: const Size(401.7, 688.3),
+      style: const TextStyle(fontSize: 19, height: 1.473684),
+      scaler: const TextScaler.linear(0.8235294),
+    );
+    final firstPageParagraphs = RegExp(
+      r'<p\b(?!\s+data-reader-page-ancestor)',
+    ).allMatches(pages.first.text).length;
+
+    expect(pages.length, greaterThan(1));
+    expect(
+      firstPageParagraphs,
+      lessThanOrEqualTo(2),
+      reason: '642×950 图片在 401.7 宽下约高 594.5px，旧估算按 401.7px 会塞入全部 7 段',
     );
   });
 
