@@ -157,6 +157,54 @@ void main() {
     }
   });
 
+  testWidgets('相邻段落不重复计入 margin 导致页底大片空白', (tester) async {
+    final paragraphs = List.generate(24, (i) => '<p>短段落$i。</p>').join();
+    const viewport = Size(590, 562);
+    const htmlStyle = TextStyle(fontSize: 20, height: 1.4);
+    final pages = ReaderPaginator.paginateHtmlWithOffsets(
+      html: '<div>$paragraphs</div>',
+      size: viewport,
+      style: htmlStyle,
+    );
+
+    // 旧估算把每个 p 的 1em 上边距与 16px 下边距重复计算，第一页只放 8 段，
+    // 底部留下约 180px 空白；修正后应放入 11 段且不需要页内滚动。
+    expect(pages.length, greaterThan(1));
+    expect(
+      RegExp(r'<p\b').allMatches(pages.first.text).length,
+      greaterThanOrEqualTo(11),
+    );
+
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: viewport.width,
+            height: viewport.height,
+            child: SingleChildScrollView(
+              controller: controller,
+              child: HtmlWidget(
+                pages.first.text,
+                textStyle: htmlStyle,
+                customStylesBuilder: (element) => readerHtmlBlockStyles(
+                  element,
+                  lineHeight: 1.4,
+                  fontSize: 20,
+                ),
+                renderMode: RenderMode.column,
+                enableCaching: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(controller.position.maxScrollExtent, lessThanOrEqualTo(1));
+  });
+
   test('混合行内样式的段落不会因词间空格丢失而导致整章回退', () {
     final paragraphs = List.generate(
       40,
@@ -231,8 +279,11 @@ void main() {
                   child: HtmlWidget(
                     pages[i].text,
                     textStyle: style,
-                    customStylesBuilder: (element) =>
-                        readerHtmlBlockStyles(element, lineHeight: 1.8),
+                    customStylesBuilder: (element) => readerHtmlBlockStyles(
+                      element,
+                      lineHeight: 1.8,
+                      fontSize: 16,
+                    ),
                     renderMode: RenderMode.column,
                   ),
                 ),

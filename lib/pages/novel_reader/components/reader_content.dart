@@ -1580,6 +1580,7 @@ class ReaderContentState extends State<ReaderContent> {
                                   final blockStyle = readerHtmlBlockStyles(
                                     element,
                                     lineHeight: resolvedLineHeight,
+                                    fontSize: controller.fontSize.value,
                                   );
                                   if (blockStyle != null) return blockStyle;
                                   switch (element.localName) {
@@ -2136,6 +2137,7 @@ class ReaderContentState extends State<ReaderContent> {
                 final blockStyle = readerHtmlBlockStyles(
                   element,
                   lineHeight: lineHeight,
+                  fontSize: controller.fontSize.value,
                 );
                 if (blockStyle != null) return blockStyle;
                 switch (element.localName) {
@@ -2572,6 +2574,7 @@ class ReaderContentState extends State<ReaderContent> {
         final blockStyle = readerHtmlBlockStyles(
           element,
           lineHeight: lineHeight,
+          fontSize: controller.fontSize.value,
         );
         if (blockStyle != null) return blockStyle;
         switch (element.localName) {
