@@ -67,6 +67,8 @@ std::wstring DirName(const std::wstring& path) {
   const size_t pos = path.find_last_of(L"\\/");
   if (pos == std::wstring::npos) return L".";
   if (pos == 0) return path.substr(0, 1);
+  // C:\foo 的最后一个分隔符就在盘符后；必须保留成 C:\，不能返回 C:。
+  if (pos == 2 && path[1] == L':') return path.substr(0, 3);
   return path.substr(0, pos);
 }
 
@@ -321,17 +323,33 @@ std::wstring ProcessPath(HANDLE process) {
   return buffer;
 }
 
+bool IsVolumeRoot(const std::wstring& path) {
+  wchar_t volume[MAX_PATH]{};
+  if (!GetVolumePathNameW(path.c_str(), volume, MAX_PATH)) return false;
+  auto normalize = [](std::wstring value) {
+    std::replace(value.begin(), value.end(), L'/', L'\\');
+    while (value.size() > 1 && value.back() == L'\\') value.pop_back();
+    return ToLower(value);
+  };
+  return normalize(path) == normalize(volume);
+}
+
 bool IsTargetProcess(const std::wstring& path, const std::wstring& install_dir) {
   if (path.empty()) return false;
   const std::wstring prefix = install_dir.back() == L'\\'
                                   ? install_dir
                                   : install_dir + L"\\";
+  // 盘符/共享根目录不能做前缀匹配，否则 C:\ 会匹配盘上所有进程。
+  // 这种位置只按 slime_works.exe 进程名清理，绝不扩大到整盘。
+  const bool allow_dir_prefix = !IsVolumeRoot(install_dir);
 #ifdef SW_UPDATE_RELAY_TEST
   // 沙盒测试不能按进程名结束用户正在运行的正式版。
-  if (g_test_restrict_to_install_dir) return StartsWithIgnoreCase(path, prefix);
+  if (g_test_restrict_to_install_dir) {
+    return allow_dir_prefix && StartsWithIgnoreCase(path, prefix);
+  }
 #endif
   if (ToLower(BaseName(path)) == L"slime_works.exe") return true;
-  return StartsWithIgnoreCase(path, prefix);
+  return allow_dir_prefix && StartsWithIgnoreCase(path, prefix);
 }
 
 void StopAppProcesses(const std::wstring& install_dir) {
@@ -569,7 +587,7 @@ bool SnapshotAccepted(const SnapshotState& before, const SnapshotState& after) {
 }
 
 bool RunInstaller(const Options& options, const std::wstring& install_dir,
-                  bool elevated, const std::wstring& setup_log, DWORD* exit_code,
+                  const std::wstring& setup_log, DWORD* exit_code,
                   std::wstring* error) {
   const std::wstring parameters =
       L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- "
@@ -578,7 +596,7 @@ bool RunInstaller(const Options& options, const std::wstring& install_dir,
   SHELLEXECUTEINFOW info{};
   info.cbSize = sizeof(info);
   info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-  info.lpVerb = elevated ? L"runas" : L"open";
+  info.lpVerb = L"open";
   info.lpFile = options.setup.c_str();
   info.lpParameters = parameters.c_str();
   info.lpDirectory = install_dir.c_str();
@@ -643,6 +661,10 @@ int FinishFailure(const Options& options, const std::wstring& install_dir,
   Log(L"failed", reason);
   WriteSession(L"failed", reason);
   WriteResult(false, reason, L"failed", options);
+  // 安装包缺失/摘要错误等早期失败发生在等待主进程之前。此时若直接拉起
+  // 旧版，单实例互斥会把新进程转发给仍在运行的主窗口，随后主进程按
+  // 更新流程退出，用户面前就什么都不剩。先确保本次主进程已经退出。
+  WaitForMainProcess(options.main_pid);
   StartApp(options, install_dir);
 #ifdef SW_UPDATE_RELAY_TEST
   if (options.skip_restart) return 1;
@@ -729,35 +751,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   }
 
   if (!dir_writable || !exe_replaceable) {
-    if (options.sha256.empty() || !VerifySha256(options.setup, options.sha256)) {
-      return FinishFailure(options, install_dir,
-                           L"安装目录不可写或主程序仍被占用，且没有可信安装包摘要用于管理员安装");
-    }
-    WriteSession(L"elevated-install");
-    Log(L"elevated", L"当前权限不足，请求管理员权限");
-    const std::wstring setup_log = JoinPath(g_work_dir, L"setup-elevated.log");
-    DWORD exit_code = 0;
-    std::wstring error;
-    if (!RunInstaller(options, install_dir, true, setup_log, &exit_code, &error)) {
-      return FinishFailure(options, install_dir,
-                           L"无法启动管理员安装器：" + error);
-    }
-    Log(L"elevated", L"安装器退出码=" + std::to_wstring(exit_code));
-    if (exit_code != 0) {
-      return FinishFailure(options, install_dir,
-                           L"管理员安装返回码 " + std::to_wstring(exit_code));
-    }
-    const int new_build = GetExeBuild(options.exe);
-    const SnapshotState snapshot_after = GetSnapshotState(install_dir, expected_number_utf8);
-    const bool snapshot_ok = SnapshotAccepted(snapshot_before, snapshot_after);
-    if (new_build < options.expected_code ||
-        (options.expected_code <= 0 && old_build >= 0 && new_build <= old_build) ||
-        !snapshot_ok) {
-      return FinishFailure(options, install_dir,
-                           L"安装已结束但版本校验未通过：exe 构建号 " +
-                               std::to_wstring(new_build) + L"，Flutter 快照校验=" +
-                               (snapshot_ok ? L"通过" : L"失败"));
-    }
+    // 安装包位于当前用户可写的 %TEMP%。即使刚做过 SHA256，校验后到 runas
+    // 执行前仍可能被同权限进程替换；不能把这种文件自动以管理员身份运行。
+    // 默认的 %LOCALAPPDATA% 安装不会走到这里，受限目录由用户显式右键提权。
+    return FinishFailure(
+        options, install_dir,
+        L"安装目录不可写或主程序仍被占用。请关闭其它实例，或在安装包上右键选择"
+        L"“以管理员身份运行”完成手动升级；本次未自动请求管理员权限");
   } else {
     std::wstring last_reason = L"未知错误";
     for (int attempt = 1; attempt <= 2; ++attempt) {
@@ -774,7 +774,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
       DWORD exit_code = 0;
       std::wstring error;
       Log(L"install", L"开始第 " + std::to_wstring(attempt) + L" 次静默安装");
-      if (!RunInstaller(options, install_dir, false, setup_log, &exit_code, &error)) {
+      if (!RunInstaller(options, install_dir, setup_log, &exit_code, &error)) {
         last_reason = L"启动安装器失败：" + error;
         Log(L"install", last_reason);
         continue;
@@ -810,12 +810,4 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
     return FinishFailure(options, install_dir, last_reason);
   }
-
-  // 提权安装成功路径。
-  WriteSession(L"install-verified");
-  WriteResult(true, L"", L"done", options);
-  Log(L"success", L"提权安装校验通过，准备重启");
-  StartApp(options, install_dir);
-  DeleteFileW(options.setup.c_str());
-  return 0;
 }

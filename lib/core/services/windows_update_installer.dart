@@ -472,6 +472,9 @@ function Fail-Update([string]$Reason) {
   Log "更新失败：$Reason；安装日志：$SetupLog"
   Write-Session 'failed' $Reason
   Write-Result $false $Reason
+  # 摘要错误等早期失败可能发生在等待主进程之前。先等本次主进程退出，
+  # 否则单实例互斥会让恢复进程只唤醒即将退出的旧窗口。
+  Wait-MainProcess
   Restart-App
   Show-Failure $Reason
   exit 1
@@ -587,19 +590,33 @@ function Test-ExeReplaceable {
 
 function Verify-SetupHash {
   if ([string]::IsNullOrWhiteSpace($ExpectedSha256)) {
-    Log '缺少安装包摘要，跳过提权前二次校验'
-    return $false
+    Log '缺少安装包摘要，跳过执行前二次校验'
+    return $true
   }
   try {
     $actual = (Get-FileHash -LiteralPath $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
-      Log "提权前摘要不一致：期望 $ExpectedSha256，实际 $actual"
+      Log "安装包摘要不一致：期望 $ExpectedSha256，实际 $actual"
       return $false
     }
     return $true
   } catch {
-    Log "提权前摘要校验异常：$_"
+    Log "安装包摘要校验异常：$_"
     return $false
+  }
+}
+
+# Fail-Update 也可能在主流程等待之前被调用，因此这个等待必须可重复进入。
+function Wait-MainProcess {
+  $deadline = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $deadline) {
+    if (-not (Get-Process -Id $Pid_ -ErrorAction SilentlyContinue)) { return }
+    Start-Sleep -Milliseconds 500
+  }
+  if (Get-Process -Id $Pid_ -ErrorAction SilentlyContinue) {
+    Log "主进程超时未退出，Stop-Process 强制结束"
+    Stop-Process -Id $Pid_ -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
   }
 }
 
@@ -615,6 +632,10 @@ function Test-InstallDirWritable([string]$Dir) {
   }
 }
 
+if (-not (Verify-SetupHash)) {
+  Fail-Update '安装包 SHA256 校验失败，已停止安装，请重新下载'
+}
+
 $OldBuild = Get-ExeBuild $Exe
 Log "当前构建号：$OldBuild，目标构建号：$ExpectedBuild，安装目录：$InstallDir"
 if (Test-Path -LiteralPath $ResultFile) {
@@ -622,23 +643,13 @@ if (Test-Path -LiteralPath $ResultFile) {
 }
 
 Log "等待主进程 $Pid_ 退出…"
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline) {
-  if (-not (Get-Process -Id $Pid_ -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 500
-}
-if (Get-Process -Id $Pid_ -ErrorAction SilentlyContinue) {
-  Log "主进程超时未退出，Stop-Process 强制结束"
-  Stop-Process -Id $Pid_ -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 2
-}
+Wait-MainProcess
 
 Stop-InstallDirProcesses $InstallDir
 Start-Sleep -Seconds 1
 Stop-InstallDirProcesses $InstallDir
 Clear-ReadOnlyAttributes $InstallDir
 
-$usedElevation = $false
 $dirWritable = Test-InstallDirWritable $InstallDir
 $exeReplaceable = $false
 for ($i = 0; $i -lt 10; $i++) {
@@ -647,34 +658,13 @@ for ($i = 0; $i -lt 10; $i++) {
   Start-Sleep -Milliseconds 1000
 }
 if (-not $dirWritable -or -not $exeReplaceable) {
-  if (Verify-SetupHash) {
-    $usedElevation = $true
-    Log "当前权限不足，请求管理员权限运行已校验的安装器"
-    $SetupLog = Join-Path $WorkDir 'setup-elevated.log'
-    $elevatedArgs = @(
-      '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
-      '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS',
-      "/LOG=`"$SetupLog`"", "/DIR=`"$InstallDir`""
-    )
-    try {
-      $elevated = Start-Process -FilePath $Setup -ArgumentList $elevatedArgs `
-        -Verb RunAs -Wait -PassThru
-      Log "提权安装器退出码 $($elevated.ExitCode)"
-      if ($elevated.ExitCode -ne 0) {
-        Fail-Update "管理员安装返回码 $($elevated.ExitCode)，安装失败"
-      }
-      $elevatedReason = Complete-Install
-      Fail-Update $elevatedReason
-    } catch {
-      Fail-Update "安装目录需要管理员权限，或 UAC 被取消（$_）"
-    }
-  } else {
-    Fail-Update '安装目录不可写，且没有可信安装包摘要用于管理员安装'
-  }
+  # 安装包位于当前用户可写的 TEMP，校验后再 RunAs 存在被替换的提权风险。
+  # 默认用户目录不需要管理员权限；受限目录改为让用户显式手动运行安装包。
+  Fail-Update '安装目录不可写或主程序仍被占用。请关闭其它实例，或手动右键以管理员身份运行安装包完成升级'
 }
 
 $lastReason = '未知错误'
-for ($attempt = 1; (-not $usedElevation) -and $attempt -le 2; $attempt++) {
+for ($attempt = 1; $attempt -le 2; $attempt++) {
   $SetupLog = Join-Path $WorkDir "setup-$attempt.log"
   if (-not (Test-ExeReplaceable)) {
     $lastReason = '主程序仍被占用或不可写，请关闭其它实例后重试'
