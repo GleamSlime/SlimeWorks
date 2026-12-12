@@ -60,7 +60,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 concurrency:
@@ -69,6 +69,10 @@ concurrency:
 
 jobs:
   publish:
+    # 发布 OTA 审计提交并推送 main；artifact 备用下载需要 actions: read。
+    permissions:
+      contents: write
+      actions: read
     runs-on: macos-15
     timeout-minutes: 120
     env:
