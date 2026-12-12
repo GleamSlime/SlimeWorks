@@ -295,11 +295,11 @@
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
+				95541768B8D31C1D780B9C73 /* Embed App Extensions */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				5509CECDBF62CA6DD85FD3A4 /* [CP] Embed Pods Frameworks */,
 				30008CED9E937F44A9437E7A /* [CP] Copy Pods Resources */,
-				95541768B8D31C1D780B9C73 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
