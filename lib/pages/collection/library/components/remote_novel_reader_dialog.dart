@@ -2405,6 +2405,7 @@ class _AnnotatedHtmlBodyState extends State<_AnnotatedHtmlBody> {
             return readerHtmlBlockStyles(
               element,
               lineHeight: widget.lineHeight,
+              fontSize: widget.textStyle.fontSize ?? 16,
             );
           },
           renderMode: RenderMode.column,
@@ -2530,7 +2531,11 @@ Widget _buildChapterBody(
               );
             },
             customStylesBuilder: (element) {
-              return readerHtmlBlockStyles(element, lineHeight: lineHeight);
+              return readerHtmlBlockStyles(
+                element,
+                lineHeight: lineHeight,
+                fontSize: textStyle.fontSize ?? 16,
+              );
             },
             renderMode: RenderMode.column,
             enableCaching: true,

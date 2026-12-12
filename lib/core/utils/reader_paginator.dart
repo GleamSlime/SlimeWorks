@@ -15,12 +15,20 @@ const String kReaderPageAncestorAttribute = 'data-reader-page-ancestor';
 /// 阅读器 HTML 块的唯一样式来源；本机、远程和分页测量测试共用。
 ///
 /// 祖先容器只是跨页样式外壳，不能每个内容块都再产生一份 16px 下边距。
+double readerHtmlBlockBottomMargin(String? tag, double fontSize) {
+  if (tag == 'p') return math.max(fontSize, 16);
+  if (tag == 'div') return 16;
+  return 0;
+}
+
 Map<String, String>? readerHtmlBlockStyles(
   dom.Element element, {
   required double lineHeight,
+  required double fontSize,
 }) {
   final tag = element.localName;
-  if (tag != 'p' && tag != 'div') return null;
+  final bottomMargin = readerHtmlBlockBottomMargin(tag, fontSize);
+  if (bottomMargin <= 0) return null;
   if (element.attributes.containsKey(kReaderPageAncestorAttribute)) {
     return {
       'display': 'block',
@@ -32,7 +40,10 @@ Map<String, String>? readerHtmlBlockStyles(
   return {
     'display': 'block',
     'line-height': lineHeight.toStringAsFixed(2),
-    'margin-bottom': '16px',
+    // 原先 p 的默认 1em 上边距与 16px 下边距在相邻段落间折叠为较大者。
+    // 这里只保留一个等价的段后间距，分页估算才能与实际高度一致。
+    'margin-top': '0',
+    'margin-bottom': '${bottomMargin.toStringAsFixed(1)}px',
   };
 }
 
@@ -373,14 +384,16 @@ class ReaderPaginator {
         if (current.localName == 'img') {
           height += _estimatedImageHeight(current, viewport: size);
         }
-        // p 保留 HtmlWidget 默认的 1em 上边距，另有 16px 下边距；
-        // div 只有阅读器统一设置的 16px 下边距。跨页祖先外壳不在这里测量。
-        if (current.localName == 'p' && visibleText.isNotEmpty) {
-          blockMargins += style.fontSize ?? 16;
-        }
-        if ((current.localName == 'p' || current.localName == 'div') &&
-            visibleText.isNotEmpty) {
-          blockMargins += 16;
+        // 分页时每个块会连同祖先外壳单独序列化，段后间距不会与下一块折叠；
+        // 因此每块只计一次 margin-bottom，页末那块也不能漏掉。
+        final bottomMargin = readerHtmlBlockBottomMargin(
+          current.localName,
+          style.fontSize ?? 16,
+        );
+        if (visibleText.isNotEmpty && bottomMargin > 0) {
+          // Ruby 注音和中文字体的实际行高可能比 TextPainter 高 1–2px；
+          // 每个块留少量舍入余量，避免页底最后一行落入页内滚动区。
+          blockMargins += bottomMargin + 2;
         }
       }
       for (final child in current.nodes) {
@@ -756,7 +769,7 @@ class _HtmlPaginationJob {
       final block = _blocks[_index];
       final chunk = ReaderPaginator._serializeNode(block.node);
       final analyzed = analyzeReaderHtml(chunk);
-      var height = ReaderPaginator._measureHtmlNodes(
+      final contentHeight = ReaderPaginator._measureHtmlNodes(
         [block.node],
         visibleText: analyzed.map.text,
         size: size,
@@ -771,16 +784,18 @@ class _HtmlPaginationJob {
           block.node is dom.Text ||
           (block.node is dom.Element &&
               (block.node as dom.Element).children.isEmpty);
-      if (_current.isEmpty && height > size.height + 0.5 && canSplitText) {
+      if (contentHeight > size.height + 0.5 && canSplitText) {
+        if (_current.isNotEmpty) _flushPage();
         _splitOversizedText(block, analyzed.map.text);
         continue;
       }
 
-      if (_current.isNotEmpty && _currentHeight + height > size.height + 0.5) {
+      if (_current.isNotEmpty &&
+          _currentHeight + contentHeight > size.height + 0.5) {
         _flushPage();
       }
       _current.add(block);
-      _currentHeight += height;
+      _currentHeight += contentHeight;
     }
     return _index < _blocks.length;
   }
