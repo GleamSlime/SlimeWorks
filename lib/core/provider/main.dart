@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
@@ -75,6 +76,9 @@ void getItInit() {
 
   // 节点设置服务
   getIt.registerLazySingleton<NodeSettingsService>(() => NodeSettingsService());
+  getIt.registerLazySingleton<PageStateRestoration>(
+    () => PageStateRestoration(),
+  );
   // iOS 主屏长按快捷菜单（设备唤醒列表 + 媒体库 / 书库 / 电力统计）
   getIt.registerLazySingleton<IosQuickActionsService>(
     () => IosQuickActionsService(getIt<NodeSettingsService>()),

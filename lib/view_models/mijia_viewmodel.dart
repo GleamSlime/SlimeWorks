@@ -188,17 +188,22 @@ class MijiaViewModel extends GetxController {
     _service.ensureInitialized().then((_) {
       // 深链页面可能在异步初始化完成前就退出；已销毁实例不能再订阅或起定时器。
       if (_closed) return;
-      _bindService();
-      _loadFromService();
-      currentNodeId.value = _service.selectedNodeId.value;
+      _onServiceInitialized();
       refreshAll();
-      // 唯一的 30 秒调度源：状态 + 设备概览。页面侧不要再建定时器。
-      _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-        if (!isFetching.value) {
-          refreshStatus();
-          refreshOverviews();
-        }
-      });
+    });
+  }
+
+  void _onServiceInitialized() {
+    if (isLoaded.value || _autoRefreshTimer != null) return;
+    _bindService();
+    _loadFromService();
+    currentNodeId.value = _service.selectedNodeId.value;
+    // 唯一的 30 秒调度源：状态 + 设备概览。页面侧不要再建定时器。
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!isFetching.value) {
+        refreshStatus();
+        refreshOverviews();
+      }
     });
   }
 
@@ -242,28 +247,52 @@ class MijiaViewModel extends GetxController {
     cards.value = list;
   }
 
-  Future<void> refreshAll() async {
+  Future<void> refreshAll({bool throwOnError = false}) async {
     await _service.ensureInitialized();
-    await Future.wait([refreshStatus(), refreshOverviews(), refreshLogs()]);
+    if (!_closed) _onServiceInitialized();
+    if (!throwOnError) {
+      await Future.wait([refreshStatus(), refreshOverviews(), refreshLogs()]);
+      isLoaded.value = true;
+      return;
+    }
+
+    Object? firstError;
+    await Future.wait([
+      for (final future in <Future<void>>[
+        refreshStatus(throwOnError: true),
+        refreshOverviews(throwOnError: true),
+      ])
+        future.catchError((Object error) {
+          firstError ??= error;
+        }),
+      refreshLogs(),
+    ]);
     isLoaded.value = true;
+    if (firstError != null) {
+      errorMessage.value = '刷新米家设备失败: $firstError';
+      throw firstError!;
+    }
+    errorMessage.value = '';
   }
 
-  Future<void> refreshStatus() async {
+  Future<void> refreshStatus({bool throwOnError = false}) async {
     try {
-      await _service.refreshStatus();
+      await _service.refreshStatus(throwOnError: throwOnError);
       errorMessage.value = '';
     } catch (e) {
       errorMessage.value = '读取米家状态失败: $e';
+      if (throwOnError) rethrow;
     }
   }
 
-  Future<void> refreshOverviews() async {
+  Future<void> refreshOverviews({bool throwOnError = false}) async {
     try {
-      await _service.refreshOverviews();
+      await _service.refreshOverviews(throwOnError: throwOnError);
       _rebuildCards();
       errorMessage.value = '';
     } catch (e) {
       errorMessage.value = '读取米家设备失败: $e';
+      if (throwOnError) rethrow;
     }
   }
 

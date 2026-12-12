@@ -22,6 +22,11 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/core/utils/app_error.dart';
+import 'package:slime_works/core/services/network_monitor.dart';
 
 /// 书籍库页面
 ///
@@ -40,10 +45,13 @@ class NovelLibraryPage extends StatefulWidget {
 
 class _NovelLibraryPageState extends State<NovelLibraryPage> {
   late final NovelLibraryViewModel _controller;
+  int _lastRecoveryGeneration = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastRecoveryGeneration = NetworkMonitor.shared.recoveryGeneration;
+    NetworkMonitor.shared.addListener(_onNetworkChanged);
     // Get.put 在 build 里也行，但放这里能保证 initState 与 controller 同一实例
     _controller = Get.put(NovelLibraryViewModel());
     // 触发异步初始化（本机读 FFI、远程拉节点）。失败不该白屏，
@@ -66,6 +74,20 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
         debugPrint('书籍库远程刷新失败: $e');
       }),
     );
+  }
+
+  void _onNetworkChanged() {
+    final monitor = NetworkMonitor.shared;
+    if (!mounted || monitor.recoveryGeneration == _lastRecoveryGeneration) return;
+    _lastRecoveryGeneration = monitor.recoveryGeneration;
+    // 只重试读取；删除、移动、扫描等写操作绝不随网络恢复自动重放。
+    unawaited(_controller.refreshLibrary());
+  }
+
+  @override
+  void dispose() {
+    NetworkMonitor.shared.removeListener(_onNetworkChanged);
+    super.dispose();
   }
 
   /// 显示书籍右键菜单
@@ -396,6 +418,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                   child: AppTextField(
                                     onChanged: (value) {
                                       controller.searchQuery.value = value;
+                                      controller.resetPagination();
                                       // 按名字搜索时实时更新
                                       if (!controller.searchByContent.value) {
                                         // 无需额外操作，filteredNovels 会自动更新
@@ -495,16 +518,26 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
               // 远程取书失败提示：节点离线 / 地址错 / 授权码错
               // 以前只打日志，用户只看到「空书库」，分不清是没书还是没连上。
               Obx(
-                () => ErrorBanner(
-                  message: controller.remoteErrorMessage.value,
-                  onRetry: () => controller.refreshRemoteNovels(),
-                ),
+                () {
+                  final remoteError = controller.remoteErrorMessage.value;
+                  final localError = controller.libraryLoadError;
+                  if (!controller.hasLibraryData ||
+                      (remoteError.isEmpty && localError == null)) {
+                    return const SizedBox.shrink();
+                  }
+                  return ErrorBanner(
+                    message: remoteError.isNotEmpty
+                        ? AppError.from(StateError(remoteError)).message
+                        : AppError.from(localError).message,
+                    onRetry: () => unawaited(controller.refreshLibrary()),
+                  );
+                },
               ),
 
               // 书籍列表
               Expanded(
                 child: Obx(() {
-                  final displayNovels = controller.filteredNovels;
+                  final displayNovels = controller.displayedNovels;
 
                   // ★ 不能判 `controller.novels.isEmpty`：那是**本机书**，
                   // 远程模式下恒为空（loadNovels 在远程模式直接 clear）。
@@ -512,7 +545,40 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                   // 用户看到的就是"远程书库读不到"。
                   // 空状态应看合并后的渲染源 filteredItems。
                   if (controller.filteredItems.isEmpty) {
-                    return _buildEmptyView(context, isNarrow);
+                    final error = controller.libraryLoadError;
+                    final remoteError = controller.remoteErrorMessage.value;
+                    if (controller.isLoadingRemoteNovels.value &&
+                        !controller.hasLibraryData) {
+                      return GridSkeleton(
+                        crossAxisCount: (MediaQuery.sizeOf(context).width /
+                                (isNarrow ? scaleW(150) : scaleW(200)))
+                            .floor()
+                            .clamp(2, 8),
+                        childAspectRatio: 0.65,
+                      );
+                    }
+                    if (!controller.hasLibraryData &&
+                        (error != null || remoteError.isNotEmpty)) {
+                      return RefreshableEmptyView(
+                        onRefresh: controller.refreshLibrary,
+                        child: AsyncErrorView(
+                          error: error ?? StateError(remoteError),
+                          onRetry: () => unawaited(controller.refreshLibrary()),
+                        ),
+                      );
+                    }
+                    return AppPullRefresh(
+                      onRefresh: controller.refreshLibrary,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                            child: _buildEmptyView(context, isNarrow),
+                          ),
+                        ),
+                      ),
+                    );
                   }
 
                   if (displayNovels.isEmpty) {
@@ -538,11 +604,17 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                     );
                   }
 
-                  return GridView.builder(
+                  return AppPullRefresh(
+                    onRefresh: controller.refreshLibrary,
+                    child: AppLoadMore(
+                      enabled: controller.canLoadMoreNovels,
+                      onLoadMore: () async => controller.loadMoreNovels(),
+                      child: GridView.builder(
                     // ★ 记住滚动位置：进书阅读后返回列表，应停留在原来的位置，
                     // 而不是弹回顶部重新滚。PageStorage 随路由栈保存，
                     // 页面重建（返回）时会自动还原。
                     key: const PageStorageKey<String>('novel-library-grid'),
+                    physics: const AlwaysScrollableScrollPhysics(),
                     gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: isNarrow ? scaleW(150) : scaleW(200),
                       childAspectRatio: 0.65,
@@ -647,6 +719,8 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                         ),
                       );
                     },
+                      ),
+                    ),
                   );
                 }),
               ),

@@ -6,6 +6,9 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_folder_card.dart';
@@ -95,6 +98,8 @@ class MediaBrowseGridView extends StatefulWidget {
 
 class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
   MediaLibraryViewModel get vm => widget.viewModel;
+
+  Future<void> _refresh() => vm.refreshCurrentBrowse();
 
   // ── 逐行展开（入场动画会话） ────────────────────────────────────────────────
 
@@ -483,7 +488,28 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
       vm.visibleVersion.value;
       final items = vm.visibleItems;
       if (items.isEmpty) {
-        return _buildEmptyPlaceholder(context);
+        final error = vm.browseLibraryError;
+        if (vm.isLoadingRemote.value && !vm.hasBrowseData) {
+          return const GridSkeleton(crossAxisCount: 4, childAspectRatio: 0.82);
+        }
+        if (!vm.hasBrowseData && error != null) {
+          return RefreshableEmptyView(
+            onRefresh: _refresh,
+            child: AsyncErrorView(error: error, onRetry: () => unawaited(_refresh())),
+          );
+        }
+        return AppPullRefresh(
+          onRefresh: _refresh,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: _buildEmptyPlaceholder(context),
+              ),
+            ),
+          ),
+        );
       }
 
       // 数据变更同步 reveal 进度（build 期间只改字段不 setState，本次 build 直接生效）：
@@ -519,6 +545,7 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
           _lastColumns = columns;
           return GridView.builder(
             controller: widget.scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: mobileContentPadding(
               context,
               EdgeInsets.all(appMetrics.kSpace12),
@@ -575,7 +602,12 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
       );
 
       // 框选（桌面端）由外层 SelectionMarquee 包裹处理，这里只负责网格本体。
-      return Stack(children: [grid, loadingIndicator]);
+      return Stack(
+        children: [
+          Positioned.fill(child: AppPullRefresh(onRefresh: _refresh, child: grid)),
+          loadingIndicator,
+        ],
+      );
     });
   }
 

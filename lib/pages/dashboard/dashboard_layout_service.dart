@@ -195,9 +195,19 @@ class DashboardLayoutService extends GetxService {
     return pending.document;
   }
 
-  Future<DashboardLayoutService> ensureInitialized() {
-    if (isReady.value) return Future<DashboardLayoutService>.value(this);
-    return _initializing ??= _load();
+  Future<DashboardLayoutService> ensureInitialized() async {
+    if (isReady.value) return this;
+    final pending = _initializing;
+    if (pending != null) return pending;
+    final future = _load();
+    _initializing = future;
+    try {
+      return await future;
+    } catch (_) {
+      // 初始化失败后允许用户重试，不能一直复用同一个失败 Future。
+      if (identical(_initializing, future)) _initializing = null;
+      rethrow;
+    }
   }
 
   Future<DashboardLayoutService> _load() async {

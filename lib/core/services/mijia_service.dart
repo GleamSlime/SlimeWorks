@@ -416,7 +416,7 @@ class MijiaService extends GetxService {
   }
 
   /// 设备概览（列表卡片数据源：设备 + 最新采样）
-  Future<void> refreshOverviews() async {
+  Future<void> refreshOverviews({bool throwOnError = false}) async {
     try {
       final List<dynamic> list;
       if (isLocal) {
@@ -429,6 +429,7 @@ class MijiaService extends GetxService {
       deviceCount.value = overviews.length;
     } catch (e) {
       _logger.error('获取米家设备概览失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 
@@ -489,7 +490,7 @@ class MijiaService extends GetxService {
     await refreshOverviews();
   }
 
-  Future<void> refreshStatus() async {
+  Future<void> refreshStatus({bool throwOnError = false}) async {
     try {
       final Map<String, dynamic> status;
       if (isLocal) {
@@ -515,6 +516,7 @@ class MijiaService extends GetxService {
       }
     } catch (e) {
       _logger.error('获取米家状态失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 
@@ -552,7 +554,7 @@ class MijiaService extends GetxService {
     });
   }
 
-  Future<void> refreshLogs() async {
+  Future<void> refreshLogs({bool throwOnError = false}) async {
     try {
       final List<dynamic> list;
       if (isLocal) {
@@ -563,6 +565,7 @@ class MijiaService extends GetxService {
       logs.value = list.map((e) => e as Map<String, dynamic>).toList();
     } catch (e) {
       _logger.error('获取米家抓取日志失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 

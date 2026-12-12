@@ -153,20 +153,25 @@ class PowerStatsViewModel extends GetxController {
   void onInit() {
     super.onInit();
     _service.ensureInitialized().then((_) {
-      _bindService();
-      _loadFromService();
-      currentNodeId.value = _service.selectedNodeId.value;
-      isConfigLoaded.value = true;
+      _onServiceInitialized();
       // 首次加载聚合数据
       refreshAggregated();
-      // 唯一的 30 秒调度源：同时刷新状态与聚合图表。
-      // 页面侧不要再建第二个定时器，否则同一窗口会重复请求。
-      _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-        if (!isFetching.value) {
-          refreshStatus();
-          refreshAggregated();
-        }
-      });
+    });
+  }
+
+  void _onServiceInitialized() {
+    if (isConfigLoaded.value) return;
+    _bindService();
+    _loadFromService();
+    currentNodeId.value = _service.selectedNodeId.value;
+    isConfigLoaded.value = true;
+    // 唯一的 30 秒调度源：同时刷新状态与聚合图表。
+    // 页面侧不要再建第二个定时器，否则同一窗口会重复请求。
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!isFetching.value) {
+        refreshStatus();
+        refreshAggregated();
+      }
     });
   }
 
@@ -237,40 +242,69 @@ class PowerStatsViewModel extends GetxController {
   }
 
   /// 刷新全部数据
-  Future<void> refreshAll() async {
+  Future<void> refreshAll({bool throwOnError = false}) async {
     await _service.ensureInitialized();
+    _onServiceInitialized();
     await _service.refreshRemoteConfig();
-    await Future.wait([refreshStatus(), refreshSummary(), refreshLogs(), refreshAggregated()]);
+    if (!throwOnError) {
+      await Future.wait([
+        refreshStatus(),
+        refreshSummary(),
+        refreshLogs(),
+        refreshAggregated(),
+      ]);
+      return;
+    }
+
+    Object? firstError;
+    await Future.wait([
+      for (final future in <Future<void>>[
+        refreshStatus(throwOnError: true),
+        refreshSummary(throwOnError: true),
+        refreshLogs(throwOnError: true),
+        refreshAggregated(throwOnError: true),
+      ])
+        future.catchError((Object error) {
+          firstError ??= error;
+        }),
+    ]);
+    if (firstError != null) {
+      errorMessage.value = '刷新电力统计失败: $firstError';
+      throw firstError!;
+    }
+    errorMessage.value = '';
   }
 
-  Future<void> refreshStatus() async {
+  Future<void> refreshStatus({bool throwOnError = false}) async {
     if (!_service.isInitialized) return;
     try {
-      await _service.refreshStatus();
+      await _service.refreshStatus(throwOnError: throwOnError);
       errorMessage.value = '';
     } catch (e) {
       errorMessage.value = '读取电力统计状态失败: $e';
+      if (throwOnError) rethrow;
     }
   }
 
-  Future<void> refreshSummary() async {
+  Future<void> refreshSummary({bool throwOnError = false}) async {
     if (!_service.isInitialized) return;
     try {
-      await _service.refreshSummary();
+      await _service.refreshSummary(throwOnError: throwOnError);
       summary.value = Map<String, dynamic>.from(_service.summary);
       errorMessage.value = '';
     } catch (e) {
       errorMessage.value = '读取电力统计汇总失败: $e';
+      if (throwOnError) rethrow;
     }
   }
 
-  Future<void> refreshAggregated() async {
+  Future<void> refreshAggregated({bool throwOnError = false}) async {
     if (!_service.isInitialized) return;
     final generation = ++_aggregatedGeneration;
     // 以发起时的范围为准：await 期间用户可能已切到别的范围
     final range = selectedRange.value;
     try {
-      await _service.refreshAggregated(range);
+      await _service.refreshAggregated(range, throwOnError: throwOnError);
       // 期间又发起了新请求（切范围/切节点）：本次结果已过时，不再写共享图表状态
       if (generation != _aggregatedGeneration) return;
       final data = _service.aggregated;
@@ -283,17 +317,19 @@ class PowerStatsViewModel extends GetxController {
       errorMessage.value = '';
     } catch (e) {
       errorMessage.value = '读取电力统计图表失败: $e';
+      if (throwOnError) rethrow;
     }
   }
 
-  Future<void> refreshLogs() async {
+  Future<void> refreshLogs({bool throwOnError = false}) async {
     if (!_service.isInitialized) return;
     try {
-      await _service.refreshLogs();
+      await _service.refreshLogs(throwOnError: throwOnError);
       logs.value = List<Map<String, dynamic>>.from(_service.logs);
       errorMessage.value = '';
     } catch (e) {
       errorMessage.value = '读取电力统计日志失败: $e';
+      if (throwOnError) rethrow;
     }
   }
 

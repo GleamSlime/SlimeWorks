@@ -394,7 +394,7 @@ class PowerStatsService extends GetxService {
     }
   }
 
-  Future<void> refreshStatus() async {
+  Future<void> refreshStatus({bool throwOnError = false}) async {
     try {
       if (isLocal) {
         final statusJson = rust_api.powerStatsGetStatus();
@@ -421,11 +421,12 @@ class PowerStatsService extends GetxService {
       }
     } catch (e) {
       _logger.error('获取状态失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 
   /// 刷新统计卡片汇总
-  Future<void> refreshSummary() async {
+  Future<void> refreshSummary({bool throwOnError = false}) async {
     try {
       if (isLocal) {
         final json = rust_api.powerStatsGetSummary();
@@ -436,11 +437,12 @@ class PowerStatsService extends GetxService {
       }
     } catch (e) {
       _logger.error('获取汇总失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 
   /// 刷新图表聚合数据
-  Future<void> refreshAggregated(String range) async {
+  Future<void> refreshAggregated(String range, {bool throwOnError = false}) async {
     try {
       if (isLocal) {
         final json = rust_api.powerStatsGetAggregated(range: range);
@@ -451,11 +453,12 @@ class PowerStatsService extends GetxService {
       }
     } catch (e) {
       _logger.error('获取聚合数据失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 
   /// 刷新日志
-  Future<void> refreshLogs() async {
+  Future<void> refreshLogs({bool throwOnError = false}) async {
     try {
       if (isLocal) {
         final json = rust_api.powerStatsGetLogs();
@@ -468,6 +471,7 @@ class PowerStatsService extends GetxService {
       }
     } catch (e) {
       _logger.error('获取日志失败: $e');
+      if (throwOnError) rethrow;
     }
   }
 

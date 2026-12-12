@@ -14,7 +14,10 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
-import 'package:slime_works/core/widgets/empty_state.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/escape_back_boundary.dart';
 import 'package:slime_works/pages/manga/components/manga_block_words_dialog.dart';
@@ -64,6 +67,16 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
 
   @override
   bool get showAppBar => false;
+
+  @override
+  Future<void> fetchData() => viewModel.loadHomeData();
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) => GridSkeleton(
+    crossAxisCount: 3,
+    childAspectRatio: 0.68,
+    padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+  );
 
   ScreenChromeData _buildScreenChromeData(BuildContext context, MangaHomeViewModel vm) {
     final avatarImage = vm.currentUser.value?.avatar;
@@ -198,35 +211,39 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
 
     return Stack(
       children: [
-        NotificationListener<ScrollEndNotification>(
-          onNotification: (notification) {
-            if (notification.metrics.pixels >= notification.metrics.maxScrollExtent - scaleW(400)) {
-              vm.loadMoreRandom();
-            }
-            return false;
-          },
+        AppPullRefresh(
+          onRefresh: vm.loadHomeData,
+          child: AppLoadMore(
+          onLoadMore: vm.loadMoreRandom,
           child: CustomScrollView(
             controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              /// 加载中
-              if (vm.isLoading)
-                const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
               /// 错误提示
-              else if (vm.errorMessage != null)
+              if (vm.errorMessage != null && vm.randomComics.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: EmptyState(
-                    icon: StrokeIcons.cloudOff,
-                    title: '内容加载失败',
-                    description: vm.errorMessage,
-                    action: FilledButton.icon(
-                      icon: DrawIcon(StrokeIcons.refresh),
-                      label: const Text('重新加载'),
-                      onPressed: vm.loadHomeData,
-                    ),
+                  child: AsyncErrorView(
+                    error: vm.errorMessage!,
+                    onRetry: vm.loadHomeData,
                   ),
                 )
               else ...[
+                if (vm.errorMessage != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        metrics.kSpace16,
+                        metrics.kSpace12,
+                        metrics.kSpace16,
+                        0,
+                      ),
+                      child: ErrorBanner(
+                        message: vm.errorMessage!,
+                        onRetry: vm.loadHomeData,
+                      ),
+                    ),
+                  ),
                 /// 精选推荐
                 if (vm.collections.isNotEmpty) ...[
                   _buildSectionHeader(context, '精选推荐', null),
@@ -257,6 +274,7 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
                 ),
               ],
             ],
+          ),
           ),
         ),
         // 返回顶部按钮

@@ -6,17 +6,28 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
+import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
+
+const double _gameGridMinItemWidth = 180;
+const double _gameGridAspectRatio = 0.62;
+
+int _gameGridCrossAxisCount(double width) =>
+    (width / _gameGridMinItemWidth).floor().clamp(2, 8);
 
 class GameLibraryScreen extends BasePage<GameLibraryViewModel> {
   const GameLibraryScreen({super.key});
@@ -46,6 +57,47 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
 
   @override
   GameLibraryViewModel createViewModel() => GameLibraryViewModel();
+
+  @override
+  Future<void> fetchData() => viewModel.refresh();
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final int crossAxisCount = _gameGridCrossAxisCount(constraints.maxWidth);
+        return GridSkeleton(
+          crossAxisCount: crossAxisCount,
+          childAspectRatio: _gameGridAspectRatio,
+          padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+          spacing: AppTheme.metrics.kSpace12,
+        );
+      },
+    );
+  }
+
+  Future<void> _retryLoad() async {
+    try {
+      await viewModel.refresh();
+    } catch (_) {
+      // 失败原因已写入 loadError，由当前页面继续展示重试入口。
+    }
+  }
+
+  Widget _buildLoadErrorBanner(Object error) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppTheme.metrics.kSpace16,
+        AppTheme.metrics.kSpace12,
+        AppTheme.metrics.kSpace16,
+        0,
+      ),
+      child: ErrorBanner(
+        message: AppError.from(error).message,
+        onRetry: _retryLoad,
+      ),
+    );
+  }
 
   ScreenChromeData _buildChromeData() {
     return ScreenChromeData(
@@ -122,22 +174,41 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
     final s = AppSemantic.of(context);
     final Widget body = Obx(() {
       final List<GameItem> items = viewModel.filteredGames;
+      final Object? loadError = viewModel.loadError.value;
       if (items.isEmpty) {
-        return Center(
-          child: Text(
-            '暂无游戏，点击右上角「添加游戏」开始迁移。',
-            style: AppTextStyles.role(
-              context,
-              fontSize: AppTheme.metrics.fontSize14,
-              color: s.textPrimary,
-              height: 1.7,
+        final bool hasFilter = viewModel.searchQuery.value.trim().isNotEmpty ||
+            viewModel.selectedStatus.value != null ||
+            viewModel.selectedTag.value.trim().isNotEmpty;
+        final String emptyTitle = hasFilter ? '没有匹配的游戏' : '游戏库还是空的';
+        final String emptyDescription = hasFilter
+            ? '试试调整搜索关键词或筛选条件。'
+            : '点击右上角「添加游戏」开始迁移。';
+        final bool showErrorPage = loadError != null && viewModel.games.isEmpty;
+        return Column(
+          children: <Widget>[
+            // 库里仍有数据、只是当前筛选结果为空时，读取失败用非遮挡错误条提示。
+            if (loadError != null && viewModel.games.isNotEmpty)
+              _buildLoadErrorBanner(loadError),
+            Expanded(
+              child: AppPullRefresh(
+                onRefresh: _retryLoad,
+                child: RefreshableEmptyView(
+                  onRefresh: _retryLoad,
+                  child: AsyncErrorView(
+                    error: showErrorPage ? loadError : emptyDescription,
+                    title: showErrorPage ? null : emptyTitle,
+                    onRetry: _retryLoad,
+                  ),
+                ),
+              ),
             ),
-          ),
+          ],
         );
       }
 
       return Column(
         children: <Widget>[
+          if (loadError != null) _buildLoadErrorBanner(loadError),
           // 多选工具栏（选中时才显示）
           Obx(() {
             final int count = viewModel.selectedIds.length;
@@ -202,54 +273,57 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
           Expanded(
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                final int crossAxisCount = (constraints.maxWidth / 180).floor().clamp(2, 8);
+                final int crossAxisCount = _gameGridCrossAxisCount(constraints.maxWidth);
 
-                final Widget grid = GridView.builder(
-                  controller: _gridScrollController,
-                  // 框选模式下禁止滚动，避免和拖拽手势冲突
-                  physics: viewModel.isSelecting
-                      ? const NeverScrollableScrollPhysics()
-                      : const ClampingScrollPhysics(),
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    childAspectRatio: 0.62,
-                    crossAxisSpacing: AppTheme.metrics.kSpace12,
-                    mainAxisSpacing: AppTheme.metrics.kSpace12,
-                  ),
-                  itemCount: items.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final GameItem game = items[index];
-                    return Obx(() {
-                      final bool running = getIt<GameProcessTracker>().isRunning(game.id);
-                      final bool isSelected = viewModel.selectedIds.contains(game.id);
-                      return _GameCard(
-                        game: game,
-                        isFavorite: viewModel.isFavorite(game.id),
-                        isRunning: running,
-                        isSelected: isSelected,
-                        formatDuration: viewModel.formatDuration,
-                        onTap: () {
-                          if (viewModel.isSelecting) {
-                            viewModel.toggleSelect(game.id);
-                          } else {
-                            // 导航前预设封面背景，确保过渡动画期间背景已就绪
-                            final String cover = game.coverPath.trim();
-                            if (cover.isNotEmpty) {
-                              getIt<DesktopScreenProvider>().globalBackgroundPath.value = cover;
+                final Widget grid = AppPullRefresh(
+                  onRefresh: _retryLoad,
+                  child: GridView.builder(
+                    controller: _gridScrollController,
+                    // 框选模式下禁止滚动，避免和拖拽手势冲突；普通模式保持原有夹取效果并允许下拉。
+                    physics: viewModel.isSelecting
+                        ? const NeverScrollableScrollPhysics()
+                        : const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+                    padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      childAspectRatio: _gameGridAspectRatio,
+                      crossAxisSpacing: AppTheme.metrics.kSpace12,
+                      mainAxisSpacing: AppTheme.metrics.kSpace12,
+                    ),
+                    itemCount: items.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final GameItem game = items[index];
+                      return Obx(() {
+                        final bool running = getIt<GameProcessTracker>().isRunning(game.id);
+                        final bool isSelected = viewModel.selectedIds.contains(game.id);
+                        return _GameCard(
+                          game: game,
+                          isFavorite: viewModel.isFavorite(game.id),
+                          isRunning: running,
+                          isSelected: isSelected,
+                          formatDuration: viewModel.formatDuration,
+                          onTap: () {
+                            if (viewModel.isSelecting) {
+                              viewModel.toggleSelect(game.id);
+                            } else {
+                              // 导航前预设封面背景，确保过渡动画期间背景已就绪
+                              final String cover = game.coverPath.trim();
+                              if (cover.isNotEmpty) {
+                                getIt<DesktopScreenProvider>().globalBackgroundPath.value = cover;
+                              }
+                              GameDetailRoute(gameId: game.id).push<void>(context);
                             }
-                            GameDetailRoute(gameId: game.id).push<void>(context);
-                          }
-                        },
-                        onLongPress: () => viewModel.toggleSelect(game.id),
-                        onToggleFavorite: () => viewModel.toggleFavorite(game),
-                        onLaunch: () => _launchGameFromCard(game),
-                        onDelete: () => _confirmDelete(game),
-                        onSelect: () => viewModel.toggleSelect(game.id),
-                        onRefreshMeta: () => _refreshSingleMeta(game),
-                      );
-                    });
-                  },
+                          },
+                          onLongPress: () => viewModel.toggleSelect(game.id),
+                          onToggleFavorite: () => viewModel.toggleFavorite(game),
+                          onLaunch: () => _launchGameFromCard(game),
+                          onDelete: () => _confirmDelete(game),
+                          onSelect: () => viewModel.toggleSelect(game.id),
+                          onRefreshMeta: () => _refreshSingleMeta(game),
+                        );
+                      });
+                    },
+                  ),
                 );
 
                 if (!viewModel.isSelecting) {
@@ -717,7 +791,7 @@ List<int> _computeBoxSelectedIndices({
   final double spacing = AppTheme.metrics.kSpace12;
   final double totalSpacing = spacing * (crossAxisCount - 1);
   final double itemWidth = (gridWidth - 2 * pad - totalSpacing) / crossAxisCount;
-  final double itemHeight = itemWidth / 0.62;
+  final double itemHeight = itemWidth / _gameGridAspectRatio;
 
   final Rect selRect = Rect.fromPoints(start, end);
   final List<int> result = <int>[];

@@ -31,6 +31,10 @@ import 'package:slime_works/core/services/widget/widget_bridge.dart';
 import 'package:slime_works/core/services/widget/widget_deep_link_navigation.dart';
 import 'package:slime_works/core/services/widget/widget_snapshot_coordinator.dart';
 import 'package:slime_works/core/services/widget/widget_state_adapters.dart';
+import 'package:slime_works/core/services/network_monitor.dart';
+import 'package:slime_works/core/widgets/network_status_banner.dart';
+import 'package:slime_works/core/services/page_state_lifecycle.dart';
+import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
@@ -222,6 +226,7 @@ Future<void> main() async {
   });
 
   unawaited(_startWidgetDeepLinks());
+  unawaited(NetworkMonitor.shared.start());
 
   // 首帧后检查更新；整包优先，iOS 无整包时再询问 OTA。
   unawaited(_checkUpdatesAfterStartup());
@@ -630,6 +635,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
 
             builder: (context, child) {
               if (child == null) return const SizedBox.shrink();
+              child = PageStateLifecycle(
+                router: goRouter,
+                restoration: getIt<PageStateRestoration>(),
+                enabled: Platform.isIOS,
+                child: NetworkStatusBanner(child: child),
+              );
               // 全局用户活动信号：桌面端生命周期恒为 resumed，自动更新的
               // 「闲置」判定只能靠真实输入事件推动，否则用户正在操作时也会
               // 被判成闲置、静默装更新并重启（见 AppUpdateService.markUserActive）。

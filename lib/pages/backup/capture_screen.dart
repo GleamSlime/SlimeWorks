@@ -7,6 +7,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:slime_rust/rust/api/capture.dart';
 import 'package:slime_rust/rust/api/ffmpeg.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 
 import 'package:slime_works/pages/backup/capture_screen/models/recording_task.dart';
 import 'package:slime_works/pages/backup/capture_screen/widgets/dialogs.dart';
@@ -39,6 +42,12 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
   List<String> _javascript = [];
   final List<RecordingTask> _recordingTasks = [];
   List<RecordingTask> _availableVideos = [];
+  bool _loadingAvailableVideos = true;
+  bool _availableVideosLoaded = false;
+  Object? _availableVideosError;
+  bool _loadingCapturedData = true;
+  bool _capturedDataLoaded = false;
+  Object? _capturedDataError;
 
   // CaptureStats? _stats;
 
@@ -56,7 +65,7 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
   void initState() {
     super.initState();
     _tabController = TabController(length: 5, vsync: this);
-    _loadCapturedData().catchError((e) => _logger.error('Load data error: $e'));
+    _loadCapturedData();
     _checkProxyStatus();
     _checkCertificateStatus();
     _loadAvailableVideos();
@@ -64,68 +73,92 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
 
   /// 从捕获的数据加载视频列表（使用 Rust FFmpeg）
   Future<void> _loadAvailableVideos() async {
-    // 获取应用目录
-    final appDir = await getApplicationSupportDirectory();
-    final capturedVideos = getCapturedVideos(installDir: appDir.path);
-    if (capturedVideos.isEmpty) {
+    if (mounted &&
+        (_availableVideosError != null ||
+            (!_availableVideosLoaded && !_loadingAvailableVideos))) {
       setState(() {
-        _availableVideos = [];
+        _availableVideosError = null;
+        if (!_availableVideosLoaded) _loadingAvailableVideos = true;
       });
-      return;
     }
+    try {
+      // 获取应用目录
+      final appDir = await getApplicationSupportDirectory();
+      final capturedVideos = getCapturedVideos(installDir: appDir.path);
+      if (capturedVideos.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _availableVideos = [];
+          _loadingAvailableVideos = false;
+          _availableVideosLoaded = true;
+          _availableVideosError = null;
+        });
+        return;
+      }
 
-    // 获取缓存目录
-    final cacheDir = await getTemporaryDirectory();
+      // 获取缓存目录
+      final cacheDir = await getTemporaryDirectory();
 
-    List<RecordingTask> tasks = [];
+      List<RecordingTask> tasks = [];
 
-    // 并发处理所有视频
-    await Future.wait(
-      capturedVideos.map((url) async {
-        try {
-          // 获取视频元数据
-          final metadata = await getVideoMetadata(videoPath: url);
-
-          // 生成缩略图
-          String thumbnailPath = '';
+      // 并发处理所有视频
+      await Future.wait(
+        capturedVideos.map((url) async {
           try {
-            thumbnailPath = await generateVideoThumbnail(videoUrl: url, cacheDir: cacheDir.path);
+            // 获取视频元数据
+            final metadata = await getVideoMetadata(videoPath: url);
+
+            // 生成缩略图
+            String thumbnailPath = '';
+            try {
+              thumbnailPath = await generateVideoThumbnail(videoUrl: url, cacheDir: cacheDir.path);
+            } catch (e) {
+              _logger.error('生成缩略图失败 $url: $e');
+            }
+
+            tasks.add(
+              RecordingTask(
+                id: DateTime.now().millisecondsSinceEpoch.toString(),
+                name: _extractVideoName(url),
+                url: url,
+                thumbnail: thumbnailPath,
+                resolution: '${metadata.width}x${metadata.height}',
+                frameRate: '${metadata.frameRate.toStringAsFixed(0)} fps',
+                bitrate: '${(metadata.bitRate.toInt() / 1000).toStringAsFixed(0)} kbps',
+              ),
+            );
           } catch (e) {
-            _logger.error('生成缩略图失败 $url: $e');
+            _logger.error('处理视频失败 $url: $e');
+            // 如果获取元数据失败，使用默认值
+            tasks.add(
+              RecordingTask(
+                id: DateTime.now().millisecondsSinceEpoch.toString(),
+                name: _extractVideoName(url),
+                url: url,
+                thumbnail: '',
+                resolution: '未知',
+                frameRate: '未知',
+                bitrate: '未知',
+              ),
+            );
           }
+        }),
+      );
 
-          tasks.add(
-            RecordingTask(
-              id: DateTime.now().millisecondsSinceEpoch.toString(),
-              name: _extractVideoName(url),
-              url: url,
-              thumbnail: thumbnailPath,
-              resolution: '${metadata.width}x${metadata.height}',
-              frameRate: '${metadata.frameRate.toStringAsFixed(0)} fps',
-              bitrate: '${(metadata.bitRate.toInt() / 1000).toStringAsFixed(0)} kbps',
-            ),
-          );
-        } catch (e) {
-          _logger.error('处理视频失败 $url: $e');
-          // 如果获取元数据失败，使用默认值
-          tasks.add(
-            RecordingTask(
-              id: DateTime.now().millisecondsSinceEpoch.toString(),
-              name: _extractVideoName(url),
-              url: url,
-              thumbnail: '',
-              resolution: '未知',
-              frameRate: '未知',
-              bitrate: '未知',
-            ),
-          );
-        }
-      }),
-    );
-
-    if (mounted) {
+      if (mounted) {
+        setState(() {
+          _availableVideos = tasks;
+          _loadingAvailableVideos = false;
+          _availableVideosLoaded = true;
+          _availableVideosError = null;
+        });
+      }
+    } catch (error) {
+      _logger.error('Load available videos error: $error');
+      if (!mounted) return;
       setState(() {
-        _availableVideos = tasks;
+        _loadingAvailableVideos = false;
+        _availableVideosError = error;
       });
     }
   }
@@ -167,15 +200,35 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
 
   /// 加载捕获的数据
   Future<void> _loadCapturedData() async {
-    // 获取应用目录
-    final appDir = await getApplicationSupportDirectory();
-    setState(() {
-      _videos = getCapturedVideos(installDir: appDir.path);
-      _images = getCapturedImages(installDir: appDir.path);
-      _jsonData = getCapturedJson(installDir: appDir.path);
-      _javascript = getCapturedJavascript(installDir: appDir.path);
-      // _stats = getCaptureStats(installDir: appDir.path);
-    });
+    if (mounted && !_capturedDataLoaded && !_loadingCapturedData) {
+      setState(() => _loadingCapturedData = true);
+    }
+    try {
+      // 获取应用目录
+      final appDir = await getApplicationSupportDirectory();
+      final videos = getCapturedVideos(installDir: appDir.path);
+      final images = getCapturedImages(installDir: appDir.path);
+      final jsonData = getCapturedJson(installDir: appDir.path);
+      final javascript = getCapturedJavascript(installDir: appDir.path);
+      if (!mounted) return;
+      setState(() {
+        _videos = videos;
+        _images = images;
+        _jsonData = jsonData;
+        _javascript = javascript;
+        _loadingCapturedData = false;
+        _capturedDataLoaded = true;
+        _capturedDataError = null;
+        // _stats = getCaptureStats(installDir: appDir.path);
+      });
+    } catch (error) {
+      _logger.error('Load data error: $error');
+      if (!mounted) return;
+      setState(() {
+        _loadingCapturedData = false;
+        _capturedDataError = error;
+      });
+    }
   }
 
   /// 安装CA证书
@@ -411,18 +464,43 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
         // Tabs
         _buildTabBar(),
 
+        if (_capturedDataError != null && _capturedDataLoaded)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppTheme.metrics.kSpace16,
+              AppTheme.metrics.kSpace8,
+              AppTheme.metrics.kSpace16,
+              0,
+            ),
+            child: AsyncInlineError(
+              error: _capturedDataError!,
+              onRetry: _loadCapturedData,
+              margin: EdgeInsets.zero,
+            ),
+          ),
+
         // Tab内容
         Expanded(
-          child: TabBarView(
-            controller: _tabController,
-            children: [
-              _buildCaptureTab(),
-              _buildRecordingTab(),
-              _buildVideoList(),
-              _buildImageList(),
-              _buildScriptList(),
-            ],
-          ),
+          child: _loadingCapturedData && !_capturedDataLoaded
+              ? const ListSkeleton(compact: true)
+              : _capturedDataError != null && !_capturedDataLoaded
+              ? RefreshableEmptyView(
+                  onRefresh: _loadCapturedData,
+                  child: AsyncErrorView(
+                    error: _capturedDataError!,
+                    onRetry: _loadCapturedData,
+                  ),
+                )
+              : TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildCaptureTab(),
+                    _buildRecordingTab(),
+                    _buildVideoList(),
+                    _buildImageList(),
+                    _buildScriptList(),
+                  ],
+                ),
         ),
       ],
     );
@@ -736,20 +814,55 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
           ),
         ),
 
+        if (_availableVideosError != null && _availableVideosLoaded)
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppTheme.metrics.kSpace16,
+              vertical: AppTheme.metrics.kSpace8,
+            ),
+            child: AsyncInlineError(
+              error: _availableVideosError!,
+              onRetry: _loadAvailableVideos,
+              margin: EdgeInsets.zero,
+            ),
+          ),
+
         // 视频列表
-        Expanded(
-          child: _availableVideos.isEmpty
-              ? _buildEmptyState('暂无捕获到的视频流', StrokeIcons.videocamOff)
-              : ListView.builder(
-                  padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-                  itemCount: _availableVideos.length,
-                  itemBuilder: (context, index) {
-                    final video = _availableVideos[index];
-                    return _buildAvailableVideoCard(video);
-                  },
-                ),
-        ),
+        Expanded(child: _buildAvailableVideoList()),
       ],
+    );
+  }
+
+  Widget _buildAvailableVideoList() {
+    if (_loadingAvailableVideos && !_availableVideosLoaded) {
+      return const ListSkeleton(compact: true);
+    }
+    if (_availableVideosError != null && !_availableVideosLoaded) {
+      return RefreshableEmptyView(
+        onRefresh: _loadAvailableVideos,
+        child: AsyncErrorView(
+          error: _availableVideosError!,
+          onRetry: _loadAvailableVideos,
+        ),
+      );
+    }
+    if (_availableVideos.isEmpty) {
+      return RefreshableEmptyView(
+        onRefresh: _loadAvailableVideos,
+        child: _buildEmptyState('暂无捕获到的视频流', StrokeIcons.videocamOff),
+      );
+    }
+    return AppPullRefresh(
+      onRefresh: _loadAvailableVideos,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+        itemCount: _availableVideos.length,
+        itemBuilder: (context, index) {
+          final video = _availableVideos[index];
+          return _buildAvailableVideoCard(video);
+        },
+      ),
     );
   }
 
@@ -1357,24 +1470,31 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
     ];
 
     return allScripts.isEmpty
-        ? _buildEmptyState('暂无捕获的脚本文件', StrokeIcons.codeOff)
-        : ListView.builder(
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-            itemCount: allScripts.length,
-            itemBuilder: (context, index) {
-              final script = allScripts[index];
-              if (script['type'] == 'json') {
-                return _buildJsonCard(script['data'] as String);
-              } else {
-                return _buildUrlCard(
-                  url: script['data'] as String,
-                  icon: StrokeIcons.javascript,
-                  color: (Theme.of(context).brightness == Brightness.dark)
-                      ? DarkColors.success
-                      : LightColors.success,
-                );
-              }
-            },
+        ? RefreshableEmptyView(
+            onRefresh: _loadCapturedData,
+            child: _buildEmptyState('暂无捕获的脚本文件', StrokeIcons.codeOff),
+          )
+        : AppPullRefresh(
+            onRefresh: _loadCapturedData,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+              itemCount: allScripts.length,
+              itemBuilder: (context, index) {
+                final script = allScripts[index];
+                if (script['type'] == 'json') {
+                  return _buildJsonCard(script['data'] as String);
+                } else {
+                  return _buildUrlCard(
+                    url: script['data'] as String,
+                    icon: StrokeIcons.javascript,
+                    color: (Theme.of(context).brightness == Brightness.dark)
+                        ? DarkColors.success
+                        : LightColors.success,
+                  );
+                }
+              },
+            ),
           );
   }
 
@@ -1386,13 +1506,20 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
     required Widget Function(String) itemBuilder,
   }) {
     if (items.isEmpty) {
-      return _buildEmptyState(emptyMessage, emptyIcon);
+      return RefreshableEmptyView(
+        onRefresh: _loadCapturedData,
+        child: _buildEmptyState(emptyMessage, emptyIcon),
+      );
     }
 
-    return ListView.builder(
-      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-      itemCount: items.length,
-      itemBuilder: (context, index) => itemBuilder(items[index]),
+    return AppPullRefresh(
+      onRefresh: _loadCapturedData,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+        itemCount: items.length,
+        itemBuilder: (context, index) => itemBuilder(items[index]),
+      ),
     );
   }
 

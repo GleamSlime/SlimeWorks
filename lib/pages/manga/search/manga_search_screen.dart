@@ -18,7 +18,11 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
+import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
@@ -38,7 +42,8 @@ class MangaSearchScreen extends BasePage<MangaSearchViewModel> {
   State<MangaSearchScreen> createState() => _MangaSearchScreenState();
 }
 
-class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaSearchScreen> {
+class _MangaSearchScreenState
+    extends BasePageState<MangaSearchViewModel, MangaSearchScreen> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
   final _focusNode = FocusNode();
@@ -53,14 +58,42 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
   Future<void> onPageInit() async {
     _searchController.text = widget.keyword;
     if (widget.keyword.isNotEmpty || widget.category.isNotEmpty) {
-      final initCategories = widget.category.isNotEmpty ? [widget.category] : <String>[];
-      await viewModel.search(keyword: widget.keyword, categories: initCategories);
+      final initCategories = widget.category.isNotEmpty
+          ? [widget.category]
+          : <String>[];
+      await viewModel.search(
+        keyword: widget.keyword,
+        categories: initCategories,
+      );
     } else {
       _showHistory.value = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _focusNode.requestFocus());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focusNode.requestFocus(),
+      );
     }
-    _scrollController.addListener(_onScroll);
   }
+
+  @override
+  Future<void> fetchData() async {
+    if (viewModel.hasSearched.value) {
+      await viewModel.search(keyword: viewModel.keyword);
+    }
+  }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => GridSkeleton(
+      crossAxisCount: gridColumnsFor(
+        constraints.maxWidth - appMetrics.kSpace16 * 2,
+        phone: 3,
+        tablet: 5,
+        desktop: 6,
+      ),
+      childAspectRatio: 0.6,
+      padding: EdgeInsets.all(appMetrics.kSpace16),
+      spacing: appMetrics.kSpace8,
+    ),
+  );
 
   @override
   void dispose() {
@@ -68,12 +101,6 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
     _scrollController.dispose();
     _focusNode.dispose();
     super.dispose();
-  }
-
-  void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - scaleW(200)) {
-      viewModel.loadMore();
-    }
   }
 
   Future<void> _doSearch({String? kw}) async {
@@ -87,9 +114,13 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
 
   void _clearSearch() {
     _searchController.clear();
-    viewModel.results.clear();
+    viewModel.clearSearch();
     _showHistory.value = true;
     _focusNode.requestFocus();
+  }
+
+  Future<void> _retrySearch() async {
+    await viewModel.search(keyword: viewModel.keyword);
   }
 
   ScreenChromeData _buildChromeData(BuildContext context) {
@@ -129,7 +160,8 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
           () => _SortButton(
             current: viewModel.sort.value,
             onChanged: (sort) {
-              if (viewModel.keyword.isNotEmpty || viewModel.selectedCategories.isNotEmpty) {
+              if (viewModel.keyword.isNotEmpty ||
+                  viewModel.selectedCategories.isNotEmpty) {
                 viewModel.search(keyword: viewModel.keyword, newSort: sort);
               } else {
                 viewModel.sort.value = sort;
@@ -148,7 +180,9 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
       context: context,
       isScrollControlled: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: AppTheme.metrics.radius16.topLeft),
+        borderRadius: BorderRadius.vertical(
+          top: AppTheme.metrics.radius16.topLeft,
+        ),
       ),
       builder: (_) => _CategoryFilterSheet(
         selected: List<String>.from(viewModel.selectedCategories),
@@ -190,72 +224,104 @@ class _MangaSearchScreenState extends BasePageState<MangaSearchViewModel, MangaS
     );
   }
 
-  /// 搜索结果区域（使用 Obx 监听 RxList 变化，修复 loadMore 后列表不更新的问题）
+  /// 搜索结果区域（Obx 同时监听列表、错误和分页状态）
   Widget _buildResults(BuildContext context) {
     final metrics = appMetrics;
 
-    /// isLoading / errorMessage 由基类 GetBuilder 触发重建，此处直接读取
-    if (viewModel.isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (viewModel.errorMessage != null) {
-      return EmptyState(
-        icon: StrokeIcons.cloudOff,
-        title: '搜索失败',
-        description: viewModel.errorMessage,
-        action: FilledButton.icon(
-          icon: DrawIcon(StrokeIcons.refresh),
-          label: const Text('重试'),
-          onPressed: () => viewModel.search(keyword: viewModel.keyword),
-        ),
-      );
-    }
-
-    /// 列表数据由 Obx 监听，确保 loadMore 时新条目即时显示
     return Obx(() {
-      if (viewModel.results.isEmpty && viewModel.keyword.isNotEmpty) {
-        return Center(
-          child: Text(
-            '没有找到相关漫画',
-            style: AppTextStyles.body(context),
+      if (!viewModel.hasSearched.value) return const SizedBox.shrink();
+      final error = viewModel.refreshError.value;
+      if (viewModel.isLoading && viewModel.results.isEmpty) {
+        return buildLoadingSkeleton(context);
+      }
+      if (viewModel.results.isEmpty) {
+        if (error != null) {
+          return AppPullRefresh(
+            onRefresh: _retrySearch,
+            child: RefreshableEmptyView(
+              onRefresh: _retrySearch,
+              child: AsyncErrorView(error: error, onRetry: _retrySearch),
+            ),
+          );
+        }
+        return AppPullRefresh(
+          onRefresh: _retrySearch,
+          child: RefreshableEmptyView(
+            onRefresh: _retrySearch,
+            child: EmptyState(
+              icon: StrokeIcons.search,
+              title: '没有找到相关漫画',
+              description: '换个关键词或分类试试，也可以下拉重新搜索',
+            ),
           ),
         );
       }
-      if (viewModel.results.isEmpty) {
-        return const SizedBox.shrink();
-      }
-      return LayoutBuilder(
-        builder: (context, constraints) => GridView.builder(
-          controller: _scrollController,
-          padding: EdgeInsets.all(metrics.kSpace16),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: gridColumnsFor(
-              constraints.maxWidth,
-              phone: 3,
-              tablet: 5,
-              desktop: 6,
+
+      return Column(
+        children: [
+          if (error != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                metrics.kSpace16,
+                metrics.kSpace12,
+                metrics.kSpace16,
+                0,
+              ),
+              child: ErrorBanner(message: error, onRetry: _retrySearch),
             ),
-            mainAxisSpacing: metrics.kSpace8,
-            crossAxisSpacing: metrics.kSpace8,
-            childAspectRatio: 0.6,
-          ),
-          itemCount: viewModel.results.length + (viewModel.hasMore ? 1 : 0),
-          itemBuilder: (ctx, i) {
-            if (i >= viewModel.results.length) {
-              return Center(
-                child: Padding(
-                  padding: EdgeInsets.all(metrics.kSpace16),
-                  child: const CircularProgressIndicator(),
+          Expanded(
+            child: Column(
+              children: [
+                Expanded(
+                  child: AppPullRefresh(
+                    onRefresh: _retrySearch,
+                    child: AppLoadMore(
+                      enabled:
+                          viewModel.hasMore &&
+                          viewModel.loadMoreError.value == null,
+                      onLoadMore: viewModel.loadMore,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => GridView.builder(
+                          controller: _scrollController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.all(metrics.kSpace16),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: gridColumnsFor(
+                                  constraints.maxWidth,
+                                  phone: 3,
+                                  tablet: 5,
+                                  desktop: 6,
+                                ),
+                                mainAxisSpacing: metrics.kSpace8,
+                                crossAxisSpacing: metrics.kSpace8,
+                                childAspectRatio: 0.6,
+                              ),
+                          itemCount: viewModel.results.length,
+                          itemBuilder: (ctx, i) {
+                            final comic = viewModel.results[i];
+                            return MangaComicCard(
+                              comic: comic,
+                              onTap: () => MangaComicDetailRoute(
+                                comicId: comic.id,
+                              ).push(context),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              );
-            }
-            final comic = viewModel.results[i];
-            return MangaComicCard(
-              comic: comic,
-              onTap: () => MangaComicDetailRoute(comicId: comic.id).push(context),
-            );
-          },
-        ),
+                ListLoadMoreFooter(
+                  hasMore: viewModel.hasMore,
+                  loading: viewModel.isLoadingMore.value,
+                  error: viewModel.loadMoreError.value,
+                  onRetry: viewModel.loadMore,
+                ),
+              ],
+            ),
+          ),
+        ],
       );
     });
   }
@@ -290,7 +356,8 @@ class _SearchInputField extends StatelessWidget {
           listenable: controller,
           builder: (_, _) => controller.text.isNotEmpty
               ? IconButton(
-                  icon: DrawIcon(StrokeIcons.close,
+                  icon: DrawIcon(
+                    StrokeIcons.close,
                     size: AppTheme.metrics.iconSize18,
                     color: s.textTertiary,
                   ),
@@ -299,7 +366,9 @@ class _SearchInputField extends StatelessWidget {
               : const SizedBox.shrink(),
         ),
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace8),
+        contentPadding: EdgeInsets.symmetric(
+          vertical: AppTheme.metrics.kSpace8,
+        ),
       ),
       onSubmitted: onSubmitted,
       onChanged: onChanged,
@@ -330,14 +399,18 @@ class _SearchHistorySection extends StatelessWidget {
     return Obx(() {
       if (history.isEmpty) return const SizedBox.shrink();
       return Container(
-        padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16, vertical: metrics.kSpace12),
+        padding: EdgeInsets.symmetric(
+          horizontal: metrics.kSpace16,
+          vertical: metrics.kSpace12,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                DrawIcon(StrokeIcons.history,
+                DrawIcon(
+                  StrokeIcons.history,
                   size: metrics.iconSize16,
                   color: s.textTertiary,
                 ),
@@ -357,14 +430,17 @@ class _SearchHistorySection extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      DrawIcon(StrokeIcons.deleteSweep,
+                      DrawIcon(
+                        StrokeIcons.deleteSweep,
                         size: metrics.iconSize14,
                         color: s.textDisabled,
                       ),
                       SizedBox(width: metrics.kSpace3),
                       Text(
                         '清空',
-                        style: AppTextStyles.caption(context).copyWith(color: s.textDisabled),
+                        style: AppTextStyles.caption(
+                          context,
+                        ).copyWith(color: s.textDisabled),
                       ),
                     ],
                   ),
@@ -395,7 +471,11 @@ class _SearchHistorySection extends StatelessWidget {
 
 /// 单个历史 Tag 组件
 class _HistoryTag extends StatelessWidget {
-  const _HistoryTag({required this.label, required this.onTap, required this.onDelete});
+  const _HistoryTag({
+    required this.label,
+    required this.onTap,
+    required this.onDelete,
+  });
 
   final String label;
   final VoidCallback onTap;
@@ -408,7 +488,10 @@ class _HistoryTag extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: metrics.kSpace10, vertical: metrics.kSpace6),
+        padding: EdgeInsets.symmetric(
+          horizontal: metrics.kSpace10,
+          vertical: metrics.kSpace6,
+        ),
         decoration: BoxDecoration(
           color: s.surfaceSunken,
           borderRadius: metrics.radius12,
@@ -433,7 +516,8 @@ class _HistoryTag extends StatelessWidget {
             SizedBox(width: metrics.kSpace4),
             GestureDetector(
               onTap: onDelete,
-              child: DrawIcon(StrokeIcons.close,
+              child: DrawIcon(
+                StrokeIcons.close,
                 size: metrics.iconSize12,
                 color: s.textDisabled,
               ),
@@ -460,15 +544,31 @@ class _SortButton extends StatelessWidget {
       initialValue: current,
       onSelected: onChanged,
       itemBuilder: (_) => [
-        _buildItem(MangaSortOrder.dateDescending, '最新发布', StrokeIcons.newReleases),
+        _buildItem(
+          MangaSortOrder.dateDescending,
+          '最新发布',
+          StrokeIcons.newReleases,
+        ),
         _buildItem(MangaSortOrder.dateAscending, '最旧发布', StrokeIcons.history),
-        _buildItem(MangaSortOrder.likeDescending, '最多点赞', StrokeIcons.favoriteBorder),
-        _buildItem(MangaSortOrder.viewDescending, '最多浏览', StrokeIcons.visibility),
+        _buildItem(
+          MangaSortOrder.likeDescending,
+          '最多点赞',
+          StrokeIcons.favoriteBorder,
+        ),
+        _buildItem(
+          MangaSortOrder.viewDescending,
+          '最多浏览',
+          StrokeIcons.visibility,
+        ),
       ],
     );
   }
 
-  PopupMenuItem<MangaSortOrder> _buildItem(MangaSortOrder value, String label, StrokeIcon icon) {
+  PopupMenuItem<MangaSortOrder> _buildItem(
+    MangaSortOrder value,
+    String label,
+    StrokeIcon icon,
+  ) {
     return GlassMenuItem<MangaSortOrder>(
       value: value,
       label: label,
@@ -549,7 +649,10 @@ class _CategoryFilterSheetState extends State<_CategoryFilterSheet> {
       builder: (_, controller) => Column(
         children: [
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16, vertical: metrics.kSpace12),
+            padding: EdgeInsets.symmetric(
+              horizontal: metrics.kSpace16,
+              vertical: metrics.kSpace12,
+            ),
             child: Row(
               children: [
                 Text('分类过滤', style: AppTextStyles.sectionTitle(context)),

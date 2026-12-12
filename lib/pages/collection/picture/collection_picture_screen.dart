@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -31,6 +32,8 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/pages/collection/picture/components/picture_action_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/navigation_back_button.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 
@@ -99,6 +102,33 @@ class _CollectionPictureScreenState
 
   @override
   MediaLibraryViewModel createViewModel() => _persistentViewModel;
+
+  @override
+  bool get keepContentOnInitError => true;
+
+  @override
+  bool get hasDisplayableContent =>
+      viewModel.isInDetail ? viewModel.currentItems.isNotEmpty : viewModel.hasBrowseData;
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) {
+    return const GridSkeleton(crossAxisCount: 4, childAspectRatio: 0.82);
+  }
+
+  @override
+  Future<void> fetchData() async {
+    if (viewModel.isInDetail) {
+      await viewModel.loadCurrentCollectionItems();
+    } else {
+      await viewModel.refreshCurrentBrowse();
+    }
+  }
+
+  @override
+  Future<void> retryInitialization() async {
+    await fetchData();
+    if (mounted) await super.retryInitialization();
+  }
 
   Worker? _scrollRestoreWorker;
 
@@ -543,6 +573,20 @@ class _CollectionPictureScreenState
                   : _buildCollectionDetailWidget(context);
               final body = Column(
                 children: [
+                  if (!viewModel.isInDetail &&
+                      viewModel.hasBrowseData &&
+                      (viewModel.browseLibraryError != null ||
+                          initializationError != null))
+                    AsyncInlineError(
+                      error: viewModel.browseLibraryError ?? initializationError!,
+                      onRetry: () => unawaited(fetchData()),
+                      margin: EdgeInsets.fromLTRB(
+                        AppTheme.metrics.kSpace12,
+                        0,
+                        AppTheme.metrics.kSpace12,
+                        AppTheme.metrics.kSpace8,
+                      ),
+                    ),
                   Expanded(
                     child: AnimatedSwitcher(
                       duration: AppMotion.base,

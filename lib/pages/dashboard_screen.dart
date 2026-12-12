@@ -21,6 +21,9 @@ import 'package:slime_rust/rust/api/system_metrics.dart' as rust_sys;
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/pages/dashboard/dashboard_card_shell.dart';
 import 'package:slime_works/pages/dashboard/dashboard_context_menu.dart';
@@ -44,7 +47,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final SystemMetricsService _metricsService = getIt<SystemMetricsService>();
   final DashboardLayoutService _layout = getIt<DashboardLayoutService>();
+  final DashboardRefreshController _refreshController =
+      DashboardRefreshController();
   final ScrollController _scrollController = ScrollController();
+  Object? _layoutInitError;
 
   /// 拖拽到视口边缘时自动滚动；指针离开边缘或松手即取消。
   Timer? _edgeScrollTimer;
@@ -105,10 +111,26 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _initializeLayoutAndSync() async {
-    await _layout.ensureInitialized();
-    if (!mounted) return;
-    _activeNodeId = getIt<NodeSettingsService>().activeNodeId.value;
-    _syncLayoutVisibility();
+    try {
+      await _layout.ensureInitialized();
+      if (!mounted) return;
+      setState(() => _layoutInitError = null);
+      _activeNodeId = getIt<NodeSettingsService>().activeNodeId.value;
+      _syncLayoutVisibility();
+    } catch (error) {
+      if (mounted) setState(() => _layoutInitError = error);
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (!_layout.isReady.value) {
+      await _initializeLayoutAndSync();
+      return;
+    }
+    await Future.wait([
+      _layout.refreshFromRemote(),
+      _refreshController.refreshAll(),
+    ]);
   }
 
   void _scheduleRouteVisibilityCheck() {
@@ -197,11 +219,35 @@ class _DashboardScreenState extends State<DashboardScreen>
           nodeService.localNodeEnabled.value;
           _syncActiveNodeIfNeeded();
           if (!_layout.isReady.value) {
-            return const Center(child: CircularProgressIndicator());
+            if (_layoutInitError case final error?) {
+              return AppPullRefresh(
+                onRefresh: _initializeLayoutAndSync,
+                child: RefreshableEmptyView(
+                  onRefresh: _initializeLayoutAndSync,
+                  child: AsyncErrorView(
+                    error: error,
+                    onRetry: _initializeLayoutAndSync,
+                  ),
+                ),
+              );
+            }
+            return const DashboardSkeleton();
           }
           final document = _layout.document;
           if (document == null) {
-            return const Center(child: CircularProgressIndicator());
+            if (_layoutInitError case final error?) {
+              return AppPullRefresh(
+                onRefresh: _initializeLayoutAndSync,
+                child: RefreshableEmptyView(
+                  onRefresh: _initializeLayoutAndSync,
+                  child: AsyncErrorView(
+                    error: error,
+                    onRetry: _initializeLayoutAndSync,
+                  ),
+                ),
+              );
+            }
+            return const DashboardSkeleton();
           }
           final remoteMode = nodeService.isRemoteMode;
           final localNodeEnabled = nodeService.localNodeEnabled.value;
@@ -224,9 +270,12 @@ class _DashboardScreenState extends State<DashboardScreen>
           }
           final configured = document.widgetCount > 0;
 
-          return CustomScrollView(
-            controller: _scrollController,
-            slivers: [
+          return AppPullRefresh(
+            onRefresh: _refresh,
+            child: CustomScrollView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
               SliverPadding(
                 padding: EdgeInsets.symmetric(
                   horizontal: AppTheme.metrics.kSpace20,
@@ -292,7 +341,8 @@ class _DashboardScreenState extends State<DashboardScreen>
               SliverToBoxAdapter(
                 child: SizedBox(height: AppTheme.metrics.kSpace40),
               ),
-            ],
+              ],
+            ),
           );
         }),
       ),
@@ -965,6 +1015,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       child = DashboardWeatherCard(
         config: item.config,
         compact: placement.minimal,
+        refreshController: _refreshController,
         onLocationChanged: (location) =>
             _persistWeatherLocation(item, location, source: source),
       );
@@ -972,6 +1023,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       child = DashboardTemperatureCard(
         config: item.config,
         compact: placement.minimal,
+        refreshController: _refreshController,
         onLocationChanged: (location) =>
             _persistWeatherLocation(item, location, source: source),
       );
@@ -992,6 +1044,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         DashboardWidgetKind.insight => DashboardInsightCard(
           widgetId: definition.id,
           viz: _insightViz(context, definition.id),
+          refreshController: _refreshController,
           onTap: _editing ? () {} : () => _openWidget(context, definition),
         ),
       };
