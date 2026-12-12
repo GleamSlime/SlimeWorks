@@ -333,6 +333,9 @@ class ReaderPaginator {
     required TextScaler scaler,
   }) {
     var height = 0.0;
+    // 文本映射会丢弃普通空格与全角空格，但 HtmlWidget 仍会渲染只含这些
+    // 空白的 <p>。不能用 map.text.isEmpty 判断整个段落是否有高度。
+    final hasRenderedBlock = nodes.any(_hasRenderedHtmlContent);
     // HtmlWidget 不渲染块尾最后一个 <br> 产生的空行：`a<br>` 实际只有一行，
     // 而 TextPainter 会把 `a\n` 算成两行。只扣一个末尾换行；`a<br><br>`
     // 仍保留一个换行，段中 <br> 也不受影响。
@@ -348,8 +351,8 @@ class ReaderPaginator {
       )..layout(maxWidth: size.width);
       height = painter.height;
       painter.dispose();
-    } else if (visibleText.isNotEmpty) {
-      // 单独的 <p><br></p> 是一个空行，html 渲染高度约为字号而不是两行。
+    } else if (hasRenderedBlock) {
+      // 单独的空白段落或 <p><br></p> 约为一个字号高，而不是两行。
       height = style.fontSize ?? 16;
     }
 
@@ -357,7 +360,7 @@ class ReaderPaginator {
     void addImagesAndMargins(dom.Node current) {
       if (current is dom.Element) {
         if (current.localName == 'img') {
-          height += _estimatedImageHeight(current, viewport: size);
+          height += readerHtmlImageHeight(current, viewportWidth: size.width);
         }
         // 分页时每个块会连同祖先外壳单独序列化，段后间距不会与下一块折叠；
         // 因此每块只计一次 margin-bottom，页末那块也不能漏掉。
@@ -365,7 +368,7 @@ class ReaderPaginator {
           current.localName,
           style.fontSize ?? 16,
         );
-        if (visibleText.isNotEmpty && bottomMargin > 0) {
+        if (hasRenderedBlock && bottomMargin > 0) {
           // Ruby 注音和中文字体的实际行高可能比 TextPainter 高 1–2px；
           // 每个块留少量舍入余量，避免页底最后一行落入页内滚动区。
           blockMargins += bottomMargin + 2;
@@ -382,42 +385,30 @@ class ReaderPaginator {
     return height + blockMargins;
   }
 
-  static double _estimatedImageHeight(
-    dom.Element image, {
-    required Size viewport,
-  }) {
-    double? parseLength(String? value, {bool percentWidth = false}) {
-      if (value == null) return null;
-      final match = RegExp(
-        r'([0-9]+(?:\.[0-9]+)?)\s*(px|%)?',
-      ).firstMatch(value);
-      if (match == null) return null;
-      final number = double.tryParse(match.group(1)!);
-      if (number == null) return null;
-      if (match.group(2) == '%') {
-        return percentWidth ? viewport.width * number / 100 : null;
-      }
-      return number;
-    }
-
-    final inline = image.attributes['style'] ?? '';
-    final width = parseLength(
-      image.attributes['width'] ??
-          RegExp(
-            r'(?:^|;)\s*width\s*:\s*([^;]+)',
-            caseSensitive: false,
-          ).firstMatch(inline)?.group(1),
-      percentWidth: true,
-    );
-    final height = parseLength(
-      image.attributes['height'] ??
-          RegExp(
-            r'(?:^|;)\s*height\s*:\s*([^;]+)',
-            caseSensitive: false,
-          ).firstMatch(inline)?.group(1),
-    );
-    final estimated = height ?? width ?? viewport.width;
-    return estimated.clamp(1.0, double.infinity);
+  static bool _hasRenderedHtmlContent(dom.Node node) {
+    if (node is dom.Text) return node.data.trim().isNotEmpty;
+    if (node is! dom.Element) return false;
+    const nonRendered = {'script', 'style', 'noscript', 'template', 'head'};
+    if (nonRendered.contains(node.localName)) return false;
+    if (node.localName == 'br' || node.localName == 'img') return true;
+    // 空 <p></p>、<p> </p> 也会形成一个段落行盒，不能因没有文字而漏掉。
+    const blocks = {
+      'p',
+      'div',
+      'section',
+      'article',
+      'blockquote',
+      'li',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'tr',
+    };
+    if (blocks.contains(node.localName)) return true;
+    return node.nodes.any(_hasRenderedHtmlContent);
   }
 
   /// 估算一页能放多少行（仅用于日志/调试，切页以 [paginate] 为准）
