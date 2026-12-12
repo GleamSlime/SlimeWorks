@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_session.dart';
 import 'package:slime_works/pages/collection/picture/components/video_playback_ui.dart';
@@ -479,26 +480,21 @@ void main() {
   });
 
   test('常亮控制器合并重复状态，并在暂停/退出时恢复', () async {
-    const channel = MethodChannel('test/keep_screen_on');
-    final calls = <MethodCall>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return null;
-    });
+    final states = <bool>[];
+    debugSharedScreenWakeLock = ScreenWakeLock(
+      setEnabled: (enabled) async => states.add(enabled),
+    );
     addTearDown(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, null);
+      debugSharedScreenWakeLock = ScreenWakeLock();
     });
 
-    final controller = VideoKeepScreenOnController(channel: channel);
+    final controller = VideoKeepScreenOnController();
     await controller.setEnabled(true);
     await controller.setEnabled(true);
     await controller.setEnabled(false);
+    await Future<void>.delayed(Duration.zero);
 
-    expect(calls.map((c) => c.method).toList(), ['setKeepScreenOn', 'setKeepScreenOn']);
-    expect(calls[0].arguments, {'enabled': true});
-    expect(calls[1].arguments, {'enabled': false});
+    expect(states, [true, false]);
   });
 
   test('横屏全屏波形高度收紧，竖屏保持 28', () {

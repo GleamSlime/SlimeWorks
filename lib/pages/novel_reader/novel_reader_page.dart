@@ -21,6 +21,7 @@ import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/services/reader_preferences.dart';
+import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
@@ -436,7 +437,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ScreenWakeLockScope(child: _buildReader(context));
+
+  Widget _buildReader(BuildContext context) {
     // 注入 context 供 ViewModel 显示对话框（MaterialApp.router 不支持 Get.dialog）
     controller.setContext(context);
     final isNarrow = ReaderMobileLayout.usesMobileLayout(

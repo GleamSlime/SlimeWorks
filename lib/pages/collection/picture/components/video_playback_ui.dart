@@ -1,5 +1,7 @@
-import 'package:flutter/services.dart';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 
@@ -288,30 +290,17 @@ double videoStatsBadgeTopBelowTitleBar({
   return viewPaddingTop + titleBarTop + titleBarHeight + gap;
 }
 
-/// 视频播放期间保持屏幕常亮，暂停/退出时恢复系统自动锁屏。
+/// 视频播放期间保持屏幕常亮，暂停/退出时释放共享持有。
 ///
-/// 同状态重复调用会被合并；桌面端或旧宿主没有该方法时静默忽略，
-/// 不能因为系统通道缺失而影响播放。
+/// 与阅读器共同持有屏幕常亮，系统不支持时不影响播放。
 class VideoKeepScreenOnController {
-  VideoKeepScreenOnController({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('slime_works/media_session');
+  VideoKeepScreenOnController()
+    : _token = ScreenWakeLockToken(sharedScreenWakeLock);
 
-  final MethodChannel _channel;
-  bool? _enabled;
+  final ScreenWakeLockToken _token;
 
-  Future<void> setEnabled(bool enabled) async {
-    if (_enabled == enabled) return;
-    _enabled = enabled;
-    try {
-      await _channel.invokeMethod<void>('setKeepScreenOn', {
-        'enabled': enabled,
-      });
-    } on MissingPluginException {
-      // 非移动端没有这个通道。
-    } on PlatformException {
-      // 系统不支持时不影响播放。
-    }
-  }
+  Future<void> setEnabled(bool enabled) =>
+      enabled ? _token.acquire() : _token.release();
 }
 
 /// 视频波形条高度：竖屏保留 28，横屏沉浸全屏时压低，避免遮住画面。
