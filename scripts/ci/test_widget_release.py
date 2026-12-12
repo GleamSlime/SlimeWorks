@@ -10,6 +10,7 @@ import pathlib
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -218,6 +219,11 @@ class MacosWidgetDisabledTest(unittest.TestCase):
         self.assertNotIn(wr.KEYCHAIN_GROUP_KEY, entitlements)
         self.assertTrue(entitlements["com.apple.security.network.client"])
 
+    @unittest.skipUnless(sys.platform == "darwin", "plutil 仅 macOS 提供")
+    def test_disable_command_keeps_xcode_project_syntax_valid(self) -> None:
+        _, project = self._project_copy()
+        args = argparse.Namespace(project=str(project))
+        wr.disable_macos_widget(args)
         lint = subprocess.run(
             ["plutil", "-lint", str(project)], capture_output=True, text=True
         )
