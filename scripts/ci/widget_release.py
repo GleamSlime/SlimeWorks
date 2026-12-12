@@ -44,19 +44,32 @@ IOS_RUNNER_TARGET_ID = "97C146ED1CF9000F007C117D"
 IOS_WIDGET_DEPENDENCY_ID = "B6F00082D8B824FD7942B034"
 IOS_EMBED_EXTENSIONS_PHASE_ID = "95541768B8D31C1D780B9C73"
 IOS_WIDGET_DISABLED_ENTITLEMENTS = "Runner/CIWithoutWidget.entitlements"
+MACOS_RUNNER_TARGET_ID = "33CC10EC2044A3C60003C045"
+MACOS_WIDGET_DEPENDENCY_ID = "70A168DAAB51636F24A1682F"
+MACOS_EMBED_EXTENSIONS_PHASE_ID = "8CE0F54D631E559402229AAE"
 WIDGET_POINT_ID = "com.apple.widgetkit-extension"
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def ios_widget_enabled() -> bool:
-    """iOS Widget 发布开关；关闭只影响 CI 临时工程，不删除仓库源码。"""
-    value = os.environ.get("IOS_WIDGET_ENABLED", "true").strip().lower()
+def _widget_enabled(env_name: str, default: bool) -> bool:
+    raw = os.environ.get(env_name)
+    value = (raw if raw is not None else str(default)).strip().lower()
     if value in {"1", "true", "yes", "on"}:
         return True
     if value in {"0", "false", "no", "off"}:
         return False
-    fail(f"IOS_WIDGET_ENABLED 只能是 true/false，实际为 {value!r}")
+    fail(f"{env_name} 只能是 true/false，实际为 {value!r}")
+
+
+def ios_widget_enabled() -> bool:
+    """iOS Widget 发布开关；关闭只影响 CI 临时工程，不删除仓库源码。"""
+    return _widget_enabled("IOS_WIDGET_ENABLED", True)
+
+
+def macos_widget_enabled() -> bool:
+    """macOS 自签发布暂不携带需要 provisioning profile 的 Widget。"""
+    return _widget_enabled("MACOS_WIDGET_ENABLED", False)
 
 
 class ValidationError(RuntimeError):
@@ -290,28 +303,71 @@ def _remove_line_containing(block: str, object_id: str) -> str:
     return updated
 
 
-def _disable_ios_widget_target(text: str, project: pathlib.Path) -> str:
+def _remove_runner_widget_links(
+    text: str, target_id: str, dependency_id: str, phase_id: str
+) -> str:
     """解除主 App 对 Widget 的构建/嵌入；Widget target 本体保留以便恢复。"""
-    marker = f"\t\t{IOS_RUNNER_TARGET_ID} /* Runner */ = {{"
+    marker = f"\t\t{target_id} /* Runner */ = {{"
     start = text.find(marker)
     if start < 0:
-        fail(f"pbxproj 缺少 Runner native target：{IOS_RUNNER_TARGET_ID}")
+        fail(f"pbxproj 缺少 Runner native target：{target_id}")
     end = text.find("\n\t\t};", start)
     if end < 0:
         fail("Runner native target 块未正确结束")
     block = text[start:end]
-    updated = _remove_line_containing(block, IOS_WIDGET_DEPENDENCY_ID)
-    updated = _remove_line_containing(updated, IOS_EMBED_EXTENSIONS_PHASE_ID)
-    text = text[:start] + updated + text[end:]
+    updated = _remove_line_containing(block, dependency_id)
+    updated = _remove_line_containing(updated, phase_id)
+    return text[:start] + updated + text[end:]
 
-    ios_dir = project.parent.parent
-    source = ios_dir / "Runner/Runner.entitlements"
-    destination = ios_dir / IOS_WIDGET_DISABLED_ENTITLEMENTS
+
+def _write_without_shared_groups(
+    source: pathlib.Path, destination: pathlib.Path
+) -> None:
     entitlements = load_plist(source)
     entitlements.pop(APP_GROUP_KEY, None)
     entitlements.pop(KEYCHAIN_GROUP_KEY, None)
     destination.write_bytes(plistlib.dumps(entitlements, fmt=plistlib.FMT_XML))
+
+
+def _disable_ios_widget_target(text: str, project: pathlib.Path) -> str:
+    text = _remove_runner_widget_links(
+        text,
+        IOS_RUNNER_TARGET_ID,
+        IOS_WIDGET_DEPENDENCY_ID,
+        IOS_EMBED_EXTENSIONS_PHASE_ID,
+    )
+    ios_dir = project.parent.parent
+    _write_without_shared_groups(
+        ios_dir / "Runner/Runner.entitlements",
+        ios_dir / IOS_WIDGET_DISABLED_ENTITLEMENTS,
+    )
     return text
+
+
+def disable_macos_widget(args: argparse.Namespace) -> None:
+    """只改 CI 检出副本：不构建/嵌入 appex，主 App 沿用原 entitlements 路径。"""
+    path = pathlib.Path(args.project)
+    text = path.read_text(encoding="utf-8")
+    updated = _remove_runner_widget_links(
+        text,
+        MACOS_RUNNER_TARGET_ID,
+        MACOS_WIDGET_DEPENDENCY_ID,
+        MACOS_EMBED_EXTENSIONS_PHASE_ID,
+    )
+    path.write_text(updated, encoding="utf-8")
+    entitlements = path.parent.parent / "Runner/Release.entitlements"
+    _write_without_shared_groups(entitlements, entitlements)
+    print("✅ macOS Widget 已从 CI 主 App 解除：不构建/嵌入 appex，共享组已移除")
+
+
+def prepare_macos_release(args: argparse.Namespace) -> None:
+    enabled = macos_widget_enabled()
+    # 将布尔值规范化后写入 GITHUB_ENV，打包、重签和验收均消费同一结果。
+    github_env(args.github_env, {"MACOS_WIDGET_ENABLED": "true" if enabled else "false"})
+    if enabled:
+        print("ℹ️ MACOS_WIDGET_ENABLED=true：保留 macOS Widget 构建与嵌入")
+        return
+    disable_macos_widget(args)
 
 
 def configure_ios_project(args: argparse.Namespace) -> None:
@@ -449,7 +505,9 @@ def patch_ota_exporter(args: argparse.Namespace) -> None:
 
 
 def check_source(args: argparse.Namespace) -> None:
-    widget_enabled = args.platform != "ios" or ios_widget_enabled()
+    widget_enabled = (
+        ios_widget_enabled() if args.platform == "ios" else macos_widget_enabled()
+    )
     if args.platform == "ios":
         files = {
             "main": ROOT / "ios/Runner/Runner.entitlements",
@@ -461,8 +519,11 @@ def check_source(args: argparse.Namespace) -> None:
     else:
         files = {
             "main": ROOT / "macos/Runner/Release.entitlements",
-            "widget": ROOT / "macos/WidgetExtension/WidgetExtension.entitlements",
         }
+        if widget_enabled:
+            files["widget"] = ROOT / "macos/WidgetExtension/WidgetExtension.entitlements"
+        else:
+            print("ℹ️ MACOS_WIDGET_ENABLED=false：跳过共享 App Group/Keychain 源校验")
     expected_group = EXPECTED_GROUPS[args.platform]
     for role, path in files.items():
         entitlements = load_plist(path)
@@ -697,14 +758,40 @@ def _verify_embedded_ios_profile(bundle: Bundle, expected_group: str) -> None:
     )
 
 
+def _verify_embedded_macos_profiles(main: Bundle, widget: Bundle) -> None:
+    """自签 Mac App 使用受限共享组时，必须携带匹配的 macOS profile。"""
+    expected_group = EXPECTED_GROUPS["macos"]
+    for bundle in (main, widget):
+        path = bundle.path / "Contents/embedded.provisionprofile"
+        if not path.is_file():
+            fail(
+                f"{bundle.role} 缺少 {path}；App Group/Keychain 受限权限"
+                "无法在无 profile 的自签包上通过 AMFI 校验"
+            )
+        profile = decode_profile(path)
+        validate_profile(
+            profile,
+            role=bundle.role,
+            team_id=DEFAULT_TEAM_ID,
+            bundle_id=bundle.bundle_id,
+            expected_group=expected_group,
+        )
+
+
 def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
-    widget_enabled = args.platform != "ios" or ios_widget_enabled()
+    if args.platform == "ios":
+        widget_enabled = ios_widget_enabled()
+        plugins = main_app.path / "PlugIns"
+        switch_name = "IOS_WIDGET_ENABLED"
+    else:
+        widget_enabled = macos_widget_enabled()
+        plugins = main_app.path / "Contents/PlugIns"
+        switch_name = "MACOS_WIDGET_ENABLED"
     widget = _find_widget(main_app, args.platform) if widget_enabled else None
     if widget is None and not widget_enabled:
-        plugins = main_app.path / "PlugIns"
         unexpected = list(plugins.glob("*.appex")) if plugins.is_dir() else []
         if unexpected:
-            fail(f"IOS_WIDGET_ENABLED=false，但包内仍有 appex：{unexpected}")
+            fail(f"{switch_name}=false，但包内仍有 appex：{unexpected}")
     _check_info(
         main_app,
         widget,
@@ -732,6 +819,8 @@ def verify_bundle(main_app: Bundle, args: argparse.Namespace) -> None:
             _verify_embedded_ios_profile(
                 bundle, expected_group if widget is not None else ""
             )
+    elif widget is not None:
+        _verify_embedded_macos_profiles(main_app, widget)
     print("SIGNED PASS：签名、实际 entitlement、App Group/Keychain 均通过。")
 
 
@@ -805,6 +894,11 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--github-env", default="")
     install.add_argument("--work-dir", default="")
     install.set_defaults(func=install_profiles)
+
+    prepare_macos = sub.add_parser("prepare-macos-release")
+    prepare_macos.add_argument("--project", required=True)
+    prepare_macos.add_argument("--github-env", default="")
+    prepare_macos.set_defaults(func=prepare_macos_release)
 
     configure = sub.add_parser("configure-ios-project")
     configure.add_argument("--project", required=True)
