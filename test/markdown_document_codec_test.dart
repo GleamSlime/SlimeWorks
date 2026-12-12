@@ -66,6 +66,25 @@ void main() => print('hi');
     expect(encoded, contains('前言'));
   });
 
+  test('用户正文恰好包含 raw 占位文本时不会被误替换', () {
+    const source = '''SLIMERAWBLOCK0TOKEN
+
+<!-- 保留注释 -->
+
+SLIMERAWPROTECT0TOKEN''';
+
+    final document = codec.decode(source);
+    final encoded = codec.encode(document);
+
+    expect(encoded, contains('SLIMERAWBLOCK0TOKEN'));
+    expect(encoded, contains('<!-- 保留注释 -->'));
+    expect(encoded, contains('SLIMERAWPROTECT0TOKEN'));
+    expect(
+      document.whereType<MarkdownRawBlockNode>().map((node) => node.markdown),
+      ['<!-- 保留注释 -->'],
+    );
+  });
+
   test('无语言代码块不会被改写成其他语言或丢失正文', () {
     const source = '```\nplain text\n```';
     final encoded = codec.encode(codec.decode(source));

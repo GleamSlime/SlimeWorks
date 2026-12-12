@@ -163,7 +163,7 @@ class _MarkdownDocumentScreenState
                           ),
                           FilledButton.icon(
                             key: const ValueKey('markdown-retry-load'),
-                            onPressed: vm.loadDocument,
+                            onPressed: vm.discardLocalDraftAndReload,
                             icon: const Icon(Icons.refresh),
                             label: const Text('重试'),
                           ),

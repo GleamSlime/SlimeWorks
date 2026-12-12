@@ -14,17 +14,25 @@ import 'markdown_image.dart';
 class MarkdownRichEditorController {
   MarkdownRichEditorController({MarkdownDocumentCodec? codec})
     : _codec = codec ?? const MarkdownDocumentCodec() {
-    editor = createDefaultDocumentEditor(
-      document: MutableDocument.empty(),
+    editor = _createEditor(MutableDocument.empty());
+    editorSession = ValueNotifier<Editor>(editor);
+  }
+
+  final MarkdownDocumentCodec _codec;
+  late Editor editor;
+  late final ValueNotifier<Editor> editorSession;
+
+  Editor _createEditor(MutableDocument document) {
+    final created = createDefaultDocumentEditor(
+      document: document,
       composer: MutableDocumentComposer(),
       isHistoryEnabled: true,
       historyGroupingPolicy: defaultMergePolicy,
     );
-    editor.addListener(_editListener);
+    created.addListener(_editListener);
+    return created;
   }
 
-  final MarkdownDocumentCodec _codec;
-  late final Editor editor;
   final StreamController<String> _changes = StreamController.broadcast(
     sync: true,
   );
@@ -45,18 +53,16 @@ class MarkdownRichEditorController {
 
   void replaceDocument(String markdown, {bool preserveSelection = false}) {
     _applyingDocument = true;
-    final selection = composer.selection;
+    final oldEditor = editor;
+    final selection = oldEditor.composer.selection;
     final next = _codec.decode(markdown);
-    final nodes = next.toList(growable: false);
-    final current = editor.document;
-    current.clear();
-    for (final node in nodes) {
-      current.add(node);
-    }
-    editor.composer.clearSelection();
+    // 整篇替换必须同时替换历史快照。复用 MutableDocument 会让首次 undo
+    // 回到控制器构造时的空节点，可能把整篇正文清空并自动保存。
+    editor = _createEditor(next);
+    editorSession.value = editor;
     _markdown = markdown;
     if (preserveSelection && selection != null) {
-      final node = current.firstOrNull;
+      final node = editor.document.firstOrNull;
       if (node is TextNode) {
         final offset = selection.extent.nodePosition is TextNodePosition
             ? (selection.extent.nodePosition as TextNodePosition).offset.clamp(
@@ -66,12 +72,16 @@ class MarkdownRichEditorController {
             : node.text.length;
         _setCaret(node.id, offset);
       }
-    } else if (nodes.isNotEmpty) {
-      final first = nodes.first;
+    } else if (next.isNotEmpty) {
+      final first = next.first;
       if (first is TextNode) {
         _setCaret(first.id, first.text.length);
       }
     }
+    oldEditor.removeListener(_editListener);
+    oldEditor.dispose();
+    oldEditor.document.dispose();
+    oldEditor.composer.dispose();
     _applyingDocument = false;
     _notifyHistory();
   }
@@ -362,6 +372,7 @@ class MarkdownRichEditorController {
     editor.dispose();
     editor.document.dispose();
     editor.composer.dispose();
+    editorSession.dispose();
     _changes.close();
     _historyRevision.dispose();
   }
@@ -385,10 +396,18 @@ class MarkdownRichEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<Editor>(
+      valueListenable: controller.editorSession,
+      builder: (context, activeEditor, _) =>
+          _buildEditor(context, activeEditor),
+    );
+  }
+
+  Widget _buildEditor(BuildContext context, Editor activeEditor) {
     final semantic = AppSemanticAccess.of(context);
     final base = TextStyle(color: semantic.primary, fontSize: 14, height: 1.75);
     return SuperEditor(
-      editor: controller.editor,
+      editor: activeEditor,
       focusNode: focusNode,
       inputSource: TextInputSource.ime,
       imeConfiguration: const SuperEditorImeConfiguration(
@@ -453,7 +472,7 @@ class MarkdownRichEditor extends StatelessWidget {
         ),
         _RawBlockComponentBuilder(),
         ...defaultComponentBuilders,
-        TaskComponentBuilder(controller.editor),
+        TaskComponentBuilder(activeEditor),
       ],
     );
   }

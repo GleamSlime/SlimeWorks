@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
@@ -65,6 +66,92 @@ void main() {
     expect(requested['action'], NodeActionsForTest.getTree);
     expect((requested['params'] as Map), isEmpty);
     expect(tree.revision, 2);
+  });
+
+  test('图片分块写入临时文件供引擎读取，回调结束后删除明文副本', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.add(_endpoint('node-a'));
+    nodes.activeNodeId.value = 'node-a';
+    final requestedOffsets = <int>[];
+    final imageBytes = List<int>.generate(1500, (i) => i % 251);
+    final service = MarkdownLibraryService(
+      nodeSettings: nodes,
+      nodeCall: ({required nodeId, required action, params = const {}}) async {
+        expect(action, NodeActionsForTest.downloadChunk);
+        final offset = params['offset'] as int;
+        final length = params['length'] as int;
+        requestedOffsets.add(offset);
+        final end = (offset + (length < 768 ? length : 768)).clamp(
+          0,
+          imageBytes.length,
+        );
+        final bytes = offset >= imageBytes.length
+            ? <int>[]
+            : imageBytes.sublist(offset, end);
+        return _success({
+          'content_base64': base64Encode(bytes),
+          'offset': offset,
+          'next_offset': offset + bytes.length,
+          'eof': end >= imageBytes.length,
+        });
+      },
+    );
+    String? temporaryPath;
+
+    await service.withImageFile(
+      documentId: 'd1',
+      ref: 'a.png',
+      read: (file) async {
+        temporaryPath = file.path;
+        expect(await file.readAsBytes(), imageBytes);
+      },
+    );
+
+    expect(requestedOffsets, [0, 768]);
+    expect(temporaryPath, isNotNull);
+    expect(File(temporaryPath!).existsSync(), isFalse);
+  });
+
+  test('图片下载失败时也删除已写入的临时明文分片', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.add(_endpoint('node-a'));
+    nodes.activeNodeId.value = 'node-a';
+    final service = MarkdownLibraryService(
+      nodeSettings: nodes,
+      nodeCall: ({required nodeId, required action, params = const {}}) async {
+        if (params['offset'] == 0) {
+          return _success({
+            'content_base64': base64Encode(List<int>.filled(128, 7)),
+            'offset': 0,
+            'next_offset': 128,
+            'eof': false,
+          });
+        }
+        throw const MarkdownException('markdown_network_error');
+      },
+    );
+    final temporaryRoot = Directory.systemTemp;
+    Future<int> leftoverDirectories() async {
+      final entries = await temporaryRoot
+          .list()
+          .where(
+            (entry) =>
+                p.basename(entry.path).startsWith('slime-markdown-image'),
+          )
+          .toList();
+      return entries.length;
+    }
+
+    final before = await leftoverDirectories();
+    await expectLater(
+      service.withImageFile(
+        documentId: 'd1',
+        ref: 'a.png',
+        read: (file) async {},
+      ),
+      throwsA(isA<MarkdownException>()),
+    );
+    expect(await leftoverDirectories(), before);
   });
 
   test('切节点后旧节点迟到响应必须丢弃', () async {
