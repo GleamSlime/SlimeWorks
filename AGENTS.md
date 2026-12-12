@@ -32,7 +32,8 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 
 ## 目录速览
 
-- `lib/`：`pages/`（页面模块）、`view_models/`、`core/`（routes/services/theme/utils/viewmodels/widgets）、`components/`、`src/rust/`（FRB 自动生成，**勿改**）
+- `lib/`：`pages/`（页面模块）、`view_models/`、`core/`（routes/services/theme/utils/viewmodels/widgets）、`components/`
+- `packages/slime_rust/lib/rust/` 与 `rust/src/frb_generated.rs`：FRB 自动生成，**勿改**；配置见 `flutter_rust_bridge.yaml`
 - `rust/`：`src/`（主库 api/ + node_server/）+ 各业务子模块 crate
 - 完整目录树、Rust 模块依赖图、服务层/ViewModel 速查、Node Server 路由：见 [docs/README.md](docs/README.md)
 
@@ -50,6 +51,12 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 | 安全底线 | **别为了解决目前的问题埋下安全隐患**，尤其是「临时方案 + 注释说这么做是合理的」——临时实现可以存在，但不许留下可被利用的洞（路径穿越、越界读写、明文口令、命令注入、放宽校验、关闭鉴权等） |
 | 弹窗 | `showDialog` 而非 `Get.dialog` |
 | 新模块 | 静态链接参考 `ws_module/`，动态载入参考 `capture_proxy/` |
+
+### Rust 异步与高频日志
+
+- 禁止在 Tokio/async 调用链中创建嵌套 runtime、调用 `block_on` 或使用 `std::thread::sleep`；阻塞 IO/CPU 操作放入 `spawn_blocking`，不要持锁跨越 `.await`。
+- 同步 FFI、原生回调确需等待异步结果时，只在最外层运行时边界 `block_on`，不得向 async 内部蔓延。
+- 扫描、媒体分片、下载/播放进度、设备轮询等高频事件不得逐条记录 `debug` 及以上日志；正常高频事件不逐条记录，确需保留的故障日志按时间窗口聚合并附重复次数。限流能力优先收敛到 `slime_logger`，不要逐模块复制计时器。
 
 ### Windows 更新与托盘
 
@@ -84,6 +91,7 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 - **替代即删除**：新实现接管旧路径时，同一次改动删除不再使用的依赖、注册、入口和资源；确需保留的兼容、降级或开关，注释写明适用对象、退出条件和清理时机，禁止永久双写或静默回退。
 - **一个提交一个目的**：功能、根因修复、重构、格式化和依赖清理尽量分开；不顺手重写无关文件，不提交构建产物、本地报告及用户已有的无关改动。生成文件交给生成工具，不手改。
 - **按影响面验证矩阵**：数据与业务改动同时考虑本机 FFI、远程节点、桌面和移动入口；平台差异收敛在能力层，远程不支持的入口按既有规则隐藏。修缺陷优先在共享边界补可复现测试，不以放宽断言、吞异常或假成功换取通过。
+- **回归面与测试有效性**：完成前列出被改变的既有文件、运行路径及原因，只保留必要改动；缺陷回归测试针对所报告行为，能在修复前失败、修复后通过，断言用户可见结果或对外 API，不绑定私有状态和调用顺序。新增测试须确认被实际 CI 命令覆盖，仅特定 feature/平台运行的要在对应 workflow 显式启用。
 - **提交前做熵检**：是否让同一规则多出第二份副本？是否新增没有清理计划的 fallback/开关？是否有被替代的旧代码可删？是否把业务规则写进了 UI 或脚本？任一项为“是”，先收敛再提交。
 
 ---
