@@ -30,8 +30,8 @@ class ReaderMobileLayout {
   }
 
   /// 手机无论横竖屏都使用移动布局；桌面窄窗口也沿用同一套规则。
-  static bool usesMobileLayout(double width) =>
-      PlatformUtil.isMobile || isPhoneWidth(width);
+  static bool usesMobileLayout(double width, {bool? platformIsMobile}) =>
+      (platformIsMobile ?? PlatformUtil.isMobile) || isPhoneWidth(width);
 
   static int resolveColumns({
     required bool isDesktop,

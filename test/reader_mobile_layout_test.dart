@@ -23,6 +23,21 @@ void main() {
       );
     });
 
+    test('手机横屏即使超过 600 宽也使用移动布局', () {
+      expect(
+        ReaderMobileLayout.usesMobileLayout(844, platformIsMobile: true),
+        isTrue,
+      );
+      expect(
+        ReaderMobileLayout.usesMobileLayout(600, platformIsMobile: false),
+        isTrue,
+      );
+      expect(
+        ReaderMobileLayout.usesMobileLayout(844, platformIsMobile: false),
+        isFalse,
+      );
+    });
+
     test('左右正文安全距离取刘海安全区和基础间距的较大值', () {
       const media = MediaQueryData(
         padding: EdgeInsets.only(left: 47, right: 34, top: 20, bottom: 21),
