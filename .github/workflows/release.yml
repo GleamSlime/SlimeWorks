@@ -899,11 +899,10 @@ jobs:
       # 常规 Release 的 run_number 同时作为 iOS CFBundleVersion 与 OTA 宿主
       # versionCode；CiBuildInfo.buildNumber 仍保留日期.commit 展示格式。
       OTA_VERSION_CODE: ${{ github.run_number }}
-      # 暂时关闭 iOS Widget 发布：现有主 profile 未授权 App Group，且缺少
-      # IOS_WIDGET_PROVISIONING_PROFILE。关闭后仅在 CI 副本解除 appex 依赖并
-      # 使用不含共享组的主 App entitlements；补齐双 profile 后改为 true 即恢复。
-      # 源码和 macOS Widget 不受此开关影响。
-      IOS_WIDGET_ENABLED: "false"
+      # 主 App 与 Widget 的 Ad Hoc profile 均已授权同一个 iOS App Group，
+      # 并由 install-profiles 校验；Keychain 使用 Apple 自动发放的 Team 通配组。
+      # 若证书或 profile 再次失效，可显式改回 false 临时发布无 Widget 宿主。
+      IOS_WIDGET_ENABLED: "true"
     outputs:
       # 标记本次新宿主/baseline 是否完整归档，供通知说明；旧宿主补丁计划
       # 不读取此输出，避免 build-ios 排队或失败阻塞既有宿主的热修复。
