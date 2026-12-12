@@ -333,14 +333,24 @@ class ReaderPaginator {
     required TextScaler scaler,
   }) {
     var height = 0.0;
-    if (visibleText.isNotEmpty) {
+    // HtmlWidget 不渲染块尾最后一个 <br> 产生的空行：`a<br>` 实际只有一行，
+    // 而 TextPainter 会把 `a\n` 算成两行。只扣一个末尾换行；`a<br><br>`
+    // 仍保留一个换行，段中 <br> 也不受影响。
+    var measuredText = visibleText;
+    if (measuredText.endsWith('\n')) {
+      measuredText = measuredText.substring(0, measuredText.length - 1);
+    }
+    if (measuredText.isNotEmpty) {
       final painter = TextPainter(
-        text: TextSpan(text: visibleText, style: style),
+        text: TextSpan(text: measuredText, style: style),
         textDirection: TextDirection.ltr,
         textScaler: scaler,
       )..layout(maxWidth: size.width);
       height = painter.height;
       painter.dispose();
+    } else if (visibleText.isNotEmpty) {
+      // 单独的 <p><br></p> 是一个空行，html 渲染高度约为字号而不是两行。
+      height = style.fontSize ?? 16;
     }
 
     var blockMargins = 0.0;
