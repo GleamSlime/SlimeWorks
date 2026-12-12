@@ -62,7 +62,7 @@ class WidgetSnapshotCoordinator {
     DateTime Function()? clock,
     bool? isIOS,
     this.pollInterval = const Duration(seconds: 30),
-    this.reloadThrottle = const Duration(minutes: 10),
+    this.reloadThrottle = const Duration(minutes: 1),
   }) : _nodes = nodes,
        _power = power,
        _mijia = mijia,

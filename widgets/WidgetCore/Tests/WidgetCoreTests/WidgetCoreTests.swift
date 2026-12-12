@@ -93,8 +93,9 @@ final class WidgetCoreTests: XCTestCase {
         let privateDevice = WidgetTimelineEntry(kind: .mijiaDevice, bundle: privateBundle, selectedDID: "plug/42 中")
         XCTAssertFalse(privateDevice.deepLink.absoluteString.contains("did="))
         XCTAssertFalse(WidgetRefreshPolicy.shouldRefresh(privacyHidden: true, hasNode: true, lastAttempt: nil, now: now))
-        XCTAssertFalse(WidgetRefreshPolicy.shouldRefresh(privacyHidden: false, hasNode: true, lastAttempt: now.addingTimeInterval(-300), now: now))
-        XCTAssertTrue(WidgetRefreshPolicy.shouldRefresh(privacyHidden: false, hasNode: true, lastAttempt: now.addingTimeInterval(-901), now: now))
+        XCTAssertFalse(WidgetRefreshPolicy.shouldRefresh(privacyHidden: false, hasNode: true, lastAttempt: now.addingTimeInterval(-120), now: now))
+        XCTAssertTrue(WidgetRefreshPolicy.shouldRefresh(privacyHidden: false, hasNode: true, lastAttempt: now.addingTimeInterval(-301), now: now))
+        XCTAssertEqual(WidgetRefreshPolicy.minimumInterval, 5 * 60)
     }
 
     func testDeviceSelectionAndMissingDID() throws {
@@ -382,6 +383,85 @@ final class WidgetCoreTests: XCTestCase {
         let urls = node.callURLs
         XCTAssertEqual(urls.count, 2, "HTTPS 默认地址与显式 17888 端口是同一节点的两个候选")
         XCTAssertTrue(urls.allSatisfy { $0.scheme == "https" })
+    }
+
+    func testCurrentPowerRejectsStaleDeviceSample() throws {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let fresh = WidgetMijiaDevice(
+            did: "fresh", name: "新鲜", model: nil, supported: true,
+            currentPowerW: 60, todayKWH: 1, todayOnSeconds: 60,
+            lastSampleAt: now.addingTimeInterval(-60)
+        )
+        let stale = WidgetMijiaDevice(
+            did: "stale", name: "过期", model: nil, supported: true,
+            currentPowerW: 440, todayKWH: 2, todayOnSeconds: 60,
+            lastSampleAt: now.addingTimeInterval(-10 * 3_600)
+        )
+        let data = WidgetSnapshotData(
+            currentPowerW: 500,
+            lastSampleAt: now.addingTimeInterval(-60),
+            devices: [fresh, stale]
+        )
+        let snapshot = WidgetSnapshot(kind: .mijia, generatedAt: now, data: data)
+        let bundle = WidgetSnapshotBundle(schemaVersion: 1, snapshots: [.mijia: snapshot])
+        let entry = WidgetTimelineEntry(kind: .mijiaOverview, bundle: bundle, generatedAt: now)
+
+        XCTAssertEqual(entry.currentPowerW(at: now), 60)
+        XCTAssertTrue(entry.hasStalePowerDevices(at: now))
+        XCTAssertEqual(entry.devicePowerLabel(fresh, at: now), "60 W")
+        XCTAssertEqual(entry.devicePowerLabel(stale, at: now), "采样已过期")
+    }
+
+    func testLegacyNodeWithoutPowerFlagsStillRejectsOldPower() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        let device = WidgetMijiaDevice(
+            did: "legacy", name: "旧节点", model: nil, supported: true,
+            currentPowerW: 500, todayKWH: 1, todayOnSeconds: 60,
+            hasSample: true, lastSampleAt: now.addingTimeInterval(-10 * 3_600)
+        )
+        let data = WidgetSnapshotData(currentPowerW: 500, devices: [device])
+        let snapshot = WidgetSnapshot(kind: .mijia, generatedAt: now, data: data)
+        let bundle = WidgetSnapshotBundle(schemaVersion: 1, snapshots: [.mijia: snapshot])
+        let entry = WidgetTimelineEntry(kind: .mijiaOverview, bundle: bundle, generatedAt: now)
+
+        XCTAssertNil(entry.currentPowerW(at: now))
+        XCTAssertFalse(entry.isCurrentPowerComplete(at: now))
+    }
+
+    func testSelectedDevicePrefersCompleteRowOverSummary() throws {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let json = """
+        {
+          "schema_version": 1,
+          "kind": "mijia",
+          "state": "ok",
+          "data": {
+            "scope": "device",
+            "current_power_w": null,
+            "today_kwh": 1.2,
+            "last_sample_at": 1000,
+            "devices": [{
+              "did": "plug-1", "name": "插座", "supported": true,
+              "current_power_w": null, "last_power_w": 500,
+              "power_stale": true, "today_kwh": 1.2,
+              "has_sample": true, "last_sample_at": 1000
+            }],
+            "selected_device": {"did": "plug-1", "name": "插座"}
+          }
+        }
+        """
+        let snapshot = try JSONDecoder.widgetSnapshots.decode(WidgetSnapshot.self, from: Data(json.utf8))
+        let bundle = WidgetSnapshotBundle(schemaVersion: 1, snapshots: [.mijia: snapshot])
+        let entry = WidgetTimelineEntry(
+            kind: .mijiaDevice,
+            bundle: bundle,
+            selectedDID: "plug-1",
+            generatedAt: now
+        )
+
+        XCTAssertEqual(entry.device?.lastPowerW, 500)
+        XCTAssertEqual(entry.devicePowerLabel(entry.device!, at: now), "采样已过期")
+        XCTAssertNil(entry.currentPowerW(at: now))
     }
 
     func testStaleDataUsesExplicitThreshold() {

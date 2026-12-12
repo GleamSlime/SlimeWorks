@@ -320,7 +320,7 @@ void main() {
       await coordinator.dispose();
     });
 
-    test('30 秒轮询不重复触发原生 reload，10 分钟后才再次请求', () async {
+    test('30 秒轮询不重复触发原生 reload，1 分钟后再次请求', () async {
       fetcher.enqueue(_snapshot('power'));
       final coordinator = create();
       await coordinator.refresh('power');
@@ -331,7 +331,7 @@ void main() {
       await coordinator.refresh('power');
       expect(bridge.reloads.length, 1);
 
-      now = now.add(const Duration(minutes: 10));
+      now = now.add(const Duration(seconds: 60));
       fetcher.enqueue(_snapshot('power'));
       await coordinator.refresh('power');
       expect(bridge.reloads.length, 2);

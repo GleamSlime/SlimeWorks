@@ -111,7 +111,8 @@ public enum WidgetDeepLink {
 }
 
 public enum WidgetRefreshPolicy {
-    public static let minimumInterval: TimeInterval = 15 * 60
+    /// WidgetKit 只按预算决定实际刷新频率；5 分钟是目标下限，不保证严格定时。
+    public static let minimumInterval: TimeInterval = 5 * 60
 
     public static func shouldRefresh(
         privacyHidden: Bool,
@@ -159,6 +160,58 @@ public struct WidgetTimelineEntry: Equatable, Sendable {
         return device?.lastSampleAt ?? snapshot.data.lastSampleAt
     }
 
+    /// 与 Rust CURRENT_POWER_MAX_AGE_SECS 保持一致；旧节点缺少 power_stale 时兜底。
+    public static let currentPowerMaxAge: TimeInterval = 30 * 60
+
+    public func isPowerStale(_ device: WidgetMijiaDevice, at now: Date = Date()) -> Bool {
+        if let explicit = device.powerStale { return explicit }
+        guard device.lastPowerW ?? device.currentPowerW != nil else { return false }
+        guard let sampleAt = device.lastSampleAt else { return true }
+        return now.timeIntervalSince(sampleAt) > Self.currentPowerMaxAge
+    }
+
+    public func currentPowerW(at now: Date = Date()) -> Double? {
+        if kind == .mijiaDevice, let device {
+            return isPowerStale(device, at: now) ? nil : device.currentPowerW
+        }
+        let devices = snapshot.data.devices.filter(\.supported)
+        guard !devices.isEmpty else {
+            // 旧节点可能不返回 devices；此时只能展示它给出的总览值。
+            return snapshot.data.currentPowerW
+        }
+        let fresh = devices.filter { !isPowerStale($0, at: now) }
+        let powers = fresh.compactMap(\.currentPowerW)
+        if powers.isEmpty { return nil }
+        // 新节点的 current_power_w 是唯一聚合口径，直接使用可避免与 Top/筛选集合不一致。
+        if snapshot.data.currentPowerComplete != nil {
+            return snapshot.data.currentPowerW
+        }
+        return powers.reduce(0, +)
+    }
+
+    public var hasStalePowerDevices: Bool {
+        hasStalePowerDevices(at: Date())
+    }
+
+    public func hasStalePowerDevices(at now: Date = Date()) -> Bool {
+        if let count = snapshot.data.stalePowerDeviceCount { return count > 0 }
+        let devices = snapshot.data.devices.filter(\.supported)
+        if kind == .mijiaDevice, let device { return isPowerStale(device, at: now) }
+        return devices.contains { isPowerStale($0, at: now) }
+    }
+
+    public func isCurrentPowerComplete(at now: Date = Date()) -> Bool {
+        if let complete = snapshot.data.currentPowerComplete { return complete }
+        let devices = snapshot.data.devices.filter(\.supported)
+        guard !devices.isEmpty else { return true }
+        return devices.allSatisfy { !isPowerStale($0, at: now) && $0.currentPowerW != nil }
+    }
+
+    public func devicePowerLabel(_ device: WidgetMijiaDevice, at now: Date = Date()) -> String {
+        if isPowerStale(device, at: now) { return "采样已过期" }
+        return WidgetFormat.power(device.currentPowerW)
+    }
+
     public var isPrivacyHidden: Bool { bundle.privacyHidden(for: kind.snapshotKind) }
 
     private var rawSnapshot: WidgetSnapshot? { bundle.snapshot(for: kind, did: selectedDID) }
@@ -183,19 +236,25 @@ public struct WidgetTimelineEntry: Equatable, Sendable {
 
     public var device: WidgetMijiaDevice? {
         guard kind == .mijiaDevice, let selectedDID, !selectedDID.isEmpty else { return nil }
-        if let selected = rawSnapshot?.data.selectedDevice, selected.did == selectedDID {
-            return WidgetMijiaDevice(
-                did: selected.did,
-                name: selected.name,
-                model: selected.model,
-                supported: true,
-                currentPowerW: rawSnapshot?.data.currentPowerW,
-                todayKWH: rawSnapshot?.data.todayKWH,
-                todayOnSeconds: rawSnapshot?.data.todayOnSeconds,
-                lastSampleAt: rawSnapshot?.data.lastSampleAt
-            )
+        if let complete = rawSnapshot?.data.devices.first(where: {
+            $0.did == selectedDID && $0.supported
+        }) {
+            return complete
         }
-        return rawSnapshot?.data.devices.first { $0.did == selectedDID && $0.supported }
+        guard let selected = rawSnapshot?.data.selectedDevice, selected.did == selectedDID else {
+            return nil
+        }
+        // 兼容只给 selected_device 摘要和顶层指标的旧节点。
+        return WidgetMijiaDevice(
+            did: selected.did,
+            name: selected.name,
+            model: selected.model,
+            supported: true,
+            currentPowerW: rawSnapshot?.data.currentPowerW,
+            todayKWH: rawSnapshot?.data.todayKWH,
+            todayOnSeconds: rawSnapshot?.data.todayOnSeconds,
+            lastSampleAt: rawSnapshot?.data.lastSampleAt
+        )
     }
 
     public var trend: [WidgetMijiaTrendPoint] {
