@@ -25,6 +25,7 @@ import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
@@ -630,43 +631,22 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                   ),
 
                   if (_pageCount > 0)
-                    Positioned(
-                      right: scaleW(16),
-                      bottom: _mobileReaderBottomBarHeight() + scaleW(8),
-                      child: Obx(
-                        () => IgnorePointer(
-                          ignoring:
-                              _isImmersive.value &&
-                              controller.errorMessage.value.isEmpty,
-                          child: Material(
-                            color: _readerBgColor.withAlpha(220),
-                            borderRadius: BorderRadius.circular(scaleW(12)),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  tooltip: '上一页',
-                                  onPressed: () => _mobileReaderKey.currentState
-                                      ?.turnPage(-1),
-                                  icon: DrawIcon(StrokeIcons.chevronLeft),
-                                ),
-                                Text(
-                                  '${_pageIndex + 1}/$_pageCount',
-                                  key: const ValueKey<String>(
-                                    'reader-page-indicator',
-                                  ),
-                                  style: AppTextStyles.caption(context),
-                                ),
-                                IconButton(
-                                  tooltip: '下一页',
-                                  onPressed: () => _mobileReaderKey.currentState
-                                      ?.turnPage(1),
-                                  icon: DrawIcon(StrokeIcons.chevronRight),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                    Obx(
+                      () => ReaderPageIndicator(
+                        page: _pageIndex + 1,
+                        pageCount: _pageCount,
+                        immersive:
+                            _isImmersive.value &&
+                            controller.errorMessage.value.isEmpty,
+                        safeBottom: MediaQuery.paddingOf(context).bottom,
+                        bottom: _mobileReaderBottomBarHeight() + scaleW(8),
+                        fontSize: AppTheme.metrics.fontSize12,
+                        color: AppReaderPaper.foregroundFor(_readerBgColor),
+                        background: _readerBgColor.withAlpha(220),
+                        onPrevious: () =>
+                            _mobileReaderKey.currentState?.turnPage(-1),
+                        onNext: () =>
+                            _mobileReaderKey.currentState?.turnPage(1),
                       ),
                     ),
 

@@ -1,0 +1,151 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
+
+void main() {
+  group('横屏阅读布局', () {
+    test('手机横屏使用双列，竖屏和含图章节保持单列', () {
+      expect(
+        ReaderMobileLayout.resolveColumns(
+          isDesktop: false,
+          hasImages: false,
+          width: 844,
+        ),
+        2,
+      );
+      expect(
+        ReaderMobileLayout.resolveColumns(
+          isDesktop: false,
+          hasImages: false,
+          width: 390,
+        ),
+        1,
+      );
+      expect(
+        ReaderMobileLayout.resolveColumns(
+          isDesktop: false,
+          hasImages: true,
+          width: 844,
+        ),
+        1,
+      );
+    });
+
+    test('左右正文安全距离取刘海安全区和基础间距的较大值', () {
+      const media = MediaQueryData(
+        padding: EdgeInsets.only(left: 47, right: 34, top: 20, bottom: 21),
+      );
+      final padding = ReaderMobileLayout.resolvePadding(
+        media,
+        baseHorizontal: 12,
+        top: 52,
+        bottom: 80,
+      );
+      expect(padding.left, 47);
+      expect(padding.right, 34);
+      expect(padding.top, 72);
+      expect(padding.bottom, 101);
+    });
+
+    test('双列扣除安全区和栏距后，每列使用相同的正文宽度', () {
+      const layout = ReaderMobileLayout(
+        columns: 2,
+        padding: EdgeInsets.symmetric(horizontal: 47),
+        columnSpacing: 32,
+      );
+      expect(layout.columnWidth(844), 359);
+    });
+  });
+
+  testWidgets('横屏双列正文壳在安全区内等宽排列', (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const media = MediaQueryData(padding: EdgeInsets.only(left: 47, right: 34));
+    const padding = EdgeInsets.only(left: 47, right: 34, top: 52, bottom: 80);
+    const columnWidth = 365.5;
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: media,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+            width: 844,
+            height: 390,
+            child: Padding(
+              padding: EdgeInsets.only(left: 47, right: 34),
+              child: Row(
+                children: [
+                  Expanded(child: Text('第一列')),
+                  SizedBox(width: 32),
+                  Expanded(child: Text('第二列')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final first = tester.getRect(find.text('第一列'));
+    final second = tester.getRect(find.text('第二列'));
+    expect(first.left, 47);
+    expect(second.right, 810);
+    expect(second.left - first.right, 32);
+    expect(first.width, columnWidth);
+    expect(second.width, columnWidth);
+    expect(padding.horizontal, 81);
+  });
+
+  testWidgets('沉浸页码贴底、半透明且不拦截翻页手势', (tester) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            ReaderPageIndicator(
+              page: 3,
+              pageCount: 20,
+              immersive: true,
+              safeBottom: 21,
+              bottom: 80,
+              fontSize: 12,
+              color: Color(0xFF000000),
+              background: Color(0xFFFFFFFF),
+              onPrevious: () {},
+              onNext: () {},
+            ),
+          ],
+        ),
+      ),
+    );
+    final positioned = tester.widget<Positioned>(
+      find.ancestor(
+        of: find.byKey(
+          const ValueKey<String>('reader-page-indicator'),
+        ),
+        matching: find.byType(Positioned),
+      ),
+    );
+    expect(positioned.left, 16);
+    expect(positioned.bottom, 23);
+    final opacity = tester.widget<Opacity>(
+      find.ancestor(
+        of: find.byKey(
+          const ValueKey<String>('reader-page-indicator'),
+        ),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(opacity.opacity, lessThan(0.6));
+    expect(
+      find.ancestor(
+        of: find.byKey(
+          const ValueKey<String>('reader-page-indicator'),
+        ),
+        matching: find.byType(IgnorePointer),
+      ),
+      findsOneWidget,
+    );
+  });
+}

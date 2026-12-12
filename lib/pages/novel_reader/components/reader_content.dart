@@ -22,6 +22,8 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_translated_paragraph.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
 final _logger = Loggers(name: '阅读器');
@@ -87,6 +89,8 @@ class ReaderContentState extends State<ReaderContent> {
   final ReaderPageDragTracker _pageDrag = ReaderPageDragTracker();
   final Set<int> _annotationPointers = <int>{};
   double _pageDragStartPixels = 0;
+  bool _pageDragStartedWithSelection = false;
+  PointerDeviceKind? _pagePointerKind;
 
   /// 桌面滚轮翻页：PageView 是横向的，纵向滚轮不会被它消费，必须自己接管。
   late final ReaderWheelPageTurner _wheelPager = ReaderWheelPageTurner(
@@ -96,13 +100,13 @@ class ReaderContentState extends State<ReaderContent> {
   void _handlePagePointerDown(PointerDownEvent event) {
     if (_annotationPointers.contains(event.pointer)) return;
     _pagePointerDown = event.localPosition;
+    _pagePointerKind = event.kind;
     _pageDragStartPixels = _pageController.hasClients
         ? _pageController.position.pixels
         : 0;
-    _pageDrag.onPointerDown(
-      event,
-      hasSelection: widget.annotationController?.pendingSelection != null,
-    );
+    _pageDragStartedWithSelection =
+        widget.annotationController?.pendingSelection != null;
+    _pageDrag.onPointerDown(event, hasSelection: _pageDragStartedWithSelection);
   }
 
   void _handlePagePointerMove(PointerMoveEvent event) {
@@ -135,21 +139,23 @@ class ReaderContentState extends State<ReaderContent> {
     final pageDragDelta = _pageDrag.delta;
     _pagePointerDown = null;
     _pageDrag.reset();
+    if ((pageDragged ||
+            (_pagePointerKind == PointerDeviceKind.touch &&
+                !_pageDragStartedWithSelection)) &&
+        pageDragDelta != null &&
+        pageDragDelta.dx.abs() > MediaQuery.sizeOf(context).width * 0.15 &&
+        pageDragDelta.dx.abs() > pageDragDelta.dy.abs()) {
+      if (pageDragDelta.dx < 0 && _pageIndex >= _screenCount - 1) {
+        widget.onSwipeToNextChapter?.call();
+        return;
+      }
+      if (pageDragDelta.dx > 0 && _pageIndex == 0) {
+        widget.onSwipeToPreviousChapter?.call();
+        return;
+      }
+    }
     if (pageDragged) {
       if (_pageController.hasClients) {
-        final threshold = MediaQuery.sizeOf(context).width * 0.15;
-        if (pageDragDelta != null &&
-            pageDragDelta.dx < -threshold &&
-            _pageIndex >= _screenCount - 1) {
-          widget.onSwipeToNextChapter?.call();
-          return;
-        }
-        if (pageDragDelta != null &&
-            pageDragDelta.dx > threshold &&
-            _pageIndex == 0) {
-          widget.onSwipeToPreviousChapter?.call();
-          return;
-        }
         final target =
             (_pageController.position.pixels /
                     _pageController.position.viewportDimension)
@@ -743,7 +749,14 @@ class ReaderContentState extends State<ReaderContent> {
   /// 桌面宽屏双栏：每栏至少要有 ~440px 的阅读宽度，留出栏距后低于 1000px
   /// 就退回单栏；窗口再窄到手机比例时由外层切移动布局（isNarrow）。
   int _resolveColumnCount(bool isNarrow, double availableWidth) {
-    if (isNarrow || !availableWidth.isFinite) return 1;
+    if (!availableWidth.isFinite) return 1;
+    if (isNarrow) {
+      return ReaderMobileLayout.resolveColumns(
+        isDesktop: false,
+        hasImages: false,
+        width: availableWidth,
+      );
+    }
     return availableWidth >= 1000 ? 2 : 1;
   }
 
@@ -754,7 +767,16 @@ class ReaderContentState extends State<ReaderContent> {
   }) {
     final m = AppTheme.metrics;
     final provided = widget.contentPadding;
-    if (isNarrow) return provided ?? EdgeInsets.all(m.kSpace16);
+    if (isNarrow) {
+      final base = provided ?? EdgeInsets.all(m.kSpace16);
+      final media = MediaQuery.paddingOf(context);
+      return ReaderMobileLayout.resolvePadding(
+        MediaQuery.of(context),
+        baseHorizontal: math.max(base.left, base.right),
+        top: base.top - media.top,
+        bottom: base.bottom - media.bottom,
+      );
+    }
     final horizontal = desktopReaderHorizontalPadding(
       availableWidth,
       twoColumns: columns > 1,
@@ -1577,7 +1599,11 @@ class ReaderContentState extends State<ReaderContent> {
                                   resolvedLineHeight,
                                 ),
                                 customStylesBuilder: (element) {
-                                  final blockStyle = readerHtmlBlockStyles(element, lineHeight: resolvedLineHeight, fontSize: controller.fontSize.value);
+                                  final blockStyle = readerHtmlBlockStyles(
+                                    element,
+                                    lineHeight: resolvedLineHeight,
+                                    fontSize: controller.fontSize.value,
+                                  );
                                   if (blockStyle != null) return blockStyle;
                                   switch (element.localName) {
                                     case 'mark':
@@ -1620,7 +1646,7 @@ class ReaderContentState extends State<ReaderContent> {
                                     final originalText = element
                                         .attributes['data-original-text'];
                                     if (originalText != null) {
-                                      return _TranslatedParagraphWidget(
+                                      return ReaderTranslatedParagraph(
                                         element: element,
                                         originalText: originalText,
                                         fontSize: controller.fontSize.value,
@@ -2130,7 +2156,11 @@ class ReaderContentState extends State<ReaderContent> {
                 return true;
               },
               customStylesBuilder: (element) {
-                final blockStyle = readerHtmlBlockStyles(element, lineHeight: lineHeight, fontSize: controller.fontSize.value);
+                final blockStyle = readerHtmlBlockStyles(
+                  element,
+                  lineHeight: lineHeight,
+                  fontSize: controller.fontSize.value,
+                );
                 if (blockStyle != null) return blockStyle;
                 switch (element.localName) {
                   case 'mark':
@@ -2563,7 +2593,11 @@ class ReaderContentState extends State<ReaderContent> {
       textStyle: _bodyStyle(context, controller.fontSize.value, lineHeight),
       customStylesBuilder: (element) {
         final s = AppSemantic.of(context);
-        final blockStyle = readerHtmlBlockStyles(element, lineHeight: lineHeight, fontSize: controller.fontSize.value);
+        final blockStyle = readerHtmlBlockStyles(
+          element,
+          lineHeight: lineHeight,
+          fontSize: controller.fontSize.value,
+        );
         if (blockStyle != null) return blockStyle;
         switch (element.localName) {
           case 'mark':
@@ -3375,76 +3409,5 @@ class ReaderContentState extends State<ReaderContent> {
       _logger.error('[Reader] Failed to embed image src="$src": $e');
       return null;
     }
-  }
-}
-
-/// 翻译后的段落widget，带有hover显示的重试图标
-class _TranslatedParagraphWidget extends StatefulWidget {
-  final dynamic element;
-  final String originalText;
-  final double fontSize;
-  final double lineHeight;
-  final VoidCallback onRetry;
-
-  const _TranslatedParagraphWidget({
-    required this.element,
-    required this.originalText,
-    required this.fontSize,
-    required this.lineHeight,
-    required this.onRetry,
-  });
-
-  @override
-  State<_TranslatedParagraphWidget> createState() =>
-      _TranslatedParagraphWidgetState();
-}
-
-class _TranslatedParagraphWidgetState
-    extends State<_TranslatedParagraphWidget> {
-  bool _isHovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovering = true),
-      onExit: (_) => setState(() => _isHovering = false),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 重试图标（hover时显示）
-          AnimatedOpacity(
-            opacity: _isHovering ? 1.0 : 0.0,
-            duration: AppMotion.fast,
-            child: GestureDetector(
-              onTap: widget.onRetry,
-              child: Padding(
-                padding: EdgeInsets.only(
-                  right: AppTheme.metrics.kSpace4,
-                  top: AppTheme.metrics.kSpace2,
-                ),
-                child: DrawIcon(
-                  StrokeIcons.refresh,
-                  size: widget.fontSize * 0.9,
-                  color: _isHovering ? s.accent : s.textTertiary,
-                ),
-              ),
-            ),
-          ),
-          // 段落文本内容
-          Expanded(
-            child: SelectableText(
-              widget.element.text,
-              style: AppTextStyles.role(
-                context,
-                fontSize: widget.fontSize,
-                color: s.textPrimary,
-                height: widget.lineHeight,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

@@ -2,10 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
@@ -21,11 +19,12 @@ import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
-import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
+import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
@@ -67,6 +66,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
   bool _chapterLoading = false;
   String? _chapterError;
   String _chapterText = '';
+
   /// 最近一次「加载成功」的章节；进度只按它保存。
   /// 直接按 _selected 存会把「点开但加载失败」的那一章也记成已读。
   int _lastSuccessfulIndex = 0;
@@ -400,6 +400,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   List<int> _pageOffsets = <int>[0];
   bool _pagesContainHtml = false;
   int _pageIndex = 0;
+  int _columns = 1;
+  int get _screenCount => (_pages.length + _columns - 1) ~/ _columns;
+  int get _firstColumn =>
+      (_pageIndex * _columns).clamp(0, math.max(0, _pages.length - 1));
   int? _pendingPageTarget;
   double? _pendingPageFraction;
   Timer? _progressSaveTimer;
@@ -430,6 +434,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       <int, ScrollController>{};
   final Map<int, double> _imagePageFractions = <int, double>{};
   int? _pointerId;
+  PointerDeviceKind? _pointerKind;
   Offset? _pointerDown;
   Offset? _pointerLast;
   bool _pointerStartedWithSelection = false;
@@ -520,10 +525,11 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   /// 重新分页、页码跳变，阅读位置也跟着漂。
   EdgeInsets _mobileReaderContentPadding(BuildContext context) {
     final insets = MediaQuery.paddingOf(context);
+    final horizontal = math.max(appMetrics.kSpace12, 0.0);
     return EdgeInsets.fromLTRB(
-      appMetrics.kSpace12, // 左右呼吸
+      math.max(horizontal, insets.left),
       insets.top + scaleW(44) + AppTheme.metrics.kSpace8,
-      appMetrics.kSpace12,
+      math.max(horizontal, insets.right),
       insets.bottom + _mobileReaderBottomBarHeight(),
     );
   }
@@ -600,7 +606,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       if (previous != null && (previous - fraction).abs() < 0.001) return;
       _imagePageFractions[pageIndex] = fraction;
       // 单页含图章没有页码可存，只能把章内滚动比例编码进现有远程进度。
-      if (_pages.length == 1 && pageIndex == _pageIndex && !_chapterLoading) {
+      if (_pages.length == 1 && pageIndex == _firstColumn && !_chapterLoading) {
         _scheduleProgressSave();
       }
     });
@@ -673,22 +679,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   double _mobilePageFraction() {
     if (_pages.length <= 1) {
-      return _imagePageFractions[_pageIndex] ?? 0;
+      return _imagePageFractions[_firstColumn] ?? 0;
     }
     if (_pagesContainHtml) {
-      final localFraction = _imagePageFractions[_pageIndex] ?? 0;
-      return ((_pageIndex + localFraction) / (_pages.length - 1)).clamp(
+      final localFraction = _imagePageFractions[_firstColumn] ?? 0;
+      return ((_firstColumn + localFraction) / (_pages.length - 1)).clamp(
         0.0,
         1.0,
       );
     }
-    return _pageIndex / (_pages.length - 1);
+    if (_screenCount <= 1 || _pageIndex >= _screenCount - 1) return 1;
+    return _firstColumn / (_pages.length - 1);
   }
 
   void _schedulePageJump(int page) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_pageController.hasClients) return;
-      if (page < 0 || page >= _pages.length) return;
+      if (page < 0 || page >= _screenCount) return;
       _pageController.jumpToPage(page);
     });
   }
@@ -701,9 +708,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final hasImages =
         _looksLikeReaderHtml(trimmed) &&
         RegExp(r'<img\b', caseSensitive: false).hasMatch(trimmed);
-    final source = hasImages
-        ? trimmed
-        : _readerMobileSource(trimmed);
+    final source = hasImages ? trimmed : _readerMobileSource(trimmed);
     _mobileSourceChapter = chapterText;
     _mobileSourceContent = source;
     _mobileSourceHasImages = hasImages;
@@ -725,6 +730,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     Object key, {
     required String source,
     required bool hasImages,
+    required int columns,
     required Size viewport,
     required TextStyle style,
     required TextScaler scaler,
@@ -741,29 +747,35 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     }
 
     report(0);
-    final future = (hasImages
-            ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
-                html: source,
-                size: viewport,
-                style: style,
-                scaler: scaler,
-                isCancelled: cancelled,
-                onProgress: report,
-              )
-            : ReaderPaginator.paginateWithOffsetsAsync(
-                text: source,
-                size: viewport,
-                style: style,
-                scaler: scaler,
-                isCancelled: cancelled,
-                onProgress: report,
-              ))
-        .then((pages) {
-          if (cancelled() || pages.isEmpty) return;
-          setState(() {
-            _syncPagination(key, pages, htmlPages: hasImages);
-          });
-        });
+    final future =
+        (hasImages
+                ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                    html: source,
+                    size: viewport,
+                    style: style,
+                    scaler: scaler,
+                    isCancelled: cancelled,
+                    onProgress: report,
+                  )
+                : ReaderPaginator.paginateWithOffsetsAsync(
+                    text: source,
+                    size: viewport,
+                    style: style,
+                    scaler: scaler,
+                    isCancelled: cancelled,
+                    onProgress: report,
+                  ))
+            .then((pages) {
+              if (cancelled() || pages.isEmpty) return;
+              setState(() {
+                _syncPagination(
+                  key,
+                  pages,
+                  htmlPages: hasImages,
+                  columns: columns,
+                );
+              });
+            });
     unawaited(future);
   }
 
@@ -806,6 +818,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     Object key,
     List<({String text, int startOffset})> nextPages, {
     required bool htmlPages,
+    required int columns,
   }) {
     if (_paginationKey == key) return;
     _paginationGeneration++;
@@ -824,27 +837,30 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final previousImageFractions = reflowingHtml
         ? Map<int, double>.from(_imagePageFractions)
         : <int, double>{};
-    final previousActiveImageFraction =
-        previousImageFractions[_pageIndex.clamp(0, _pages.length - 1)];
-    var target = _pageIndex;
+    final previousActiveImageFraction = previousImageFractions[_firstColumn];
+    final previousColumns = _columns;
+    final nextScreenCount = (nextTexts.length + columns - 1) ~/ columns;
+    var targetColumn = _firstColumn;
     double? restoredImageFraction;
     if (_pendingPageTarget != null) {
       final pending = _pendingPageTarget!;
-      target = pending < 0 ? nextTexts.length - 1 : pending;
+      targetColumn = pending < 0 ? nextTexts.length - 1 : pending;
       _pendingPageTarget = null;
     } else if (_pendingPageFraction != null) {
       final fraction = _pendingPageFraction!.clamp(0.0, 1.0);
       if (htmlPages) {
         if (nextTexts.length <= 1) {
-          target = 0;
+          targetColumn = 0;
           restoredImageFraction = fraction;
         } else {
           final pagePosition = fraction * (nextTexts.length - 1);
-          target = pagePosition.floor();
-          restoredImageFraction = fraction >= 1.0 ? 1.0 : pagePosition - target;
+          targetColumn = pagePosition.floor();
+          restoredImageFraction = fraction >= 1.0
+              ? 1.0
+              : pagePosition - targetColumn;
         }
       } else {
-        target = nextTexts.length <= 1
+        targetColumn = nextTexts.length <= 1
             ? 0
             : (fraction * (nextTexts.length - 1)).round();
       }
@@ -856,19 +872,27 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         0,
         (sum, page) => sum + visibleLength(page),
       );
+      final consumedColumns = (_pageIndex * previousColumns).clamp(
+        0,
+        _pages.length,
+      );
       final consumed = _pages
-          .take(_pageIndex.clamp(0, _pages.length - 1))
+          .take(consumedColumns)
           .fold<int>(0, (sum, page) => sum + visibleLength(page));
       final fraction = previousLength == 0 ? 0.0 : consumed / previousLength;
-      target = (fraction * nextTexts.length).floor();
+      targetColumn = (fraction * nextTexts.length).floor();
       if (reflowingHtml && previousActiveImageFraction != null) {
         restoredImageFraction = previousActiveImageFraction;
       }
     }
-    target = target.clamp(0, nextTexts.length - 1);
+    targetColumn = targetColumn.clamp(0, nextTexts.length - 1);
+    final targetScreen = columns <= 1
+        ? targetColumn
+        : (targetColumn ~/ columns).clamp(0, nextScreenCount - 1);
 
     _paginationKey = key;
     _pages = nextTexts;
+    _columns = columns;
     _pageOffsets = nextPages.map((page) => page.startOffset).toList();
     _pagesContainHtml = htmlPages;
     if (htmlPages) {
@@ -878,13 +902,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
           ..addAll(previousImageFractions);
       }
       if (restoredImageFraction != null) {
-        _imagePageFractions[target] = restoredImageFraction.clamp(0.0, 1.0);
+        _imagePageFractions[targetColumn] = restoredImageFraction.clamp(
+          0.0,
+          1.0,
+        );
       }
       _pruneImagePagination(nextTexts.length);
     }
-    if (target != _pageIndex) {
-      _pageIndex = target;
-      _schedulePageJump(target);
+    if (targetScreen != _pageIndex || previousColumns != columns) {
+      _pageIndex = targetScreen;
+      _schedulePageJump(targetScreen);
     }
     if (pageCountChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -908,7 +935,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _goToPage(int index, {bool immediate = false}) {
-    if (index < 0 || index >= _pages.length || index == _pageIndex) return;
+    if (index < 0 || index >= _screenCount || index == _pageIndex) return;
     if (_pageController.hasClients) {
       if (immediate) {
         _pageController.jumpToPage(index);
@@ -939,7 +966,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       HapticFeedback.selectionClick();
     }
     if (direction > 0) {
-      if (_pageIndex < _pages.length - 1) {
+      if (_pageIndex < _screenCount - 1) {
         _goToPage(_pageIndex + 1, immediate: immediate);
       } else if (_selected < _chapters.length - 1) {
         _persistProgress();
@@ -958,6 +985,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   void _handleReaderPointerDown(PointerDownEvent event) {
     if (_pointerId != null || event.buttons != kPrimaryButton) return;
     _pointerId = event.pointer;
+    _pointerKind = event.kind;
     _pointerDown = event.localPosition;
     _pointerLast = event.localPosition;
     _pointerStartedWithSelection = _selectionActive;
@@ -1000,27 +1028,36 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     _pointerDown = null;
     _pointerLast = null;
     final startedWithSelection = _pointerStartedWithSelection;
+    final selectionPointer = _annotationPointers.contains(event.pointer);
     final pageDragged = _pageDrag.isActive;
     final pageDragDelta = _pageDrag.delta;
     _pageDrag.reset();
     _pointerStartedWithSelection = false;
+    // iOS 的普通横滑由 PageView 接管，tracker 不会进入 active；但末页/首页
+    // 没有下一页可滑，必须在抬手时根据同一段水平位移补跨章判断。
+    if (!selectionPointer &&
+        !_selectionActive &&
+        (pageDragged ||
+            (_pointerKind == PointerDeviceKind.touch &&
+                !startedWithSelection)) &&
+        pageDragDelta != null &&
+        pageDragDelta.dx.abs() > scaleW(60) &&
+        pageDragDelta.dx.abs() > (pageDragDelta.dy).abs()) {
+      if (pageDragDelta.dx < 0 && _pageIndex >= _screenCount - 1) {
+        _turnPage(1);
+        return;
+      }
+      if (pageDragDelta.dx > 0 && _pageIndex == 0) {
+        _turnPage(-1);
+        return;
+      }
+    }
     if (pageDragged) {
       if (_pageController.hasClients) {
         final position = _pageController.position;
-        if (pageDragDelta != null && pageDragDelta.dx < -scaleW(60)) {
-          if (_pageIndex >= _pages.length - 1) {
-            _turnPage(1);
-            return;
-          }
-        } else if (pageDragDelta != null &&
-            pageDragDelta.dx > scaleW(60) &&
-            _pageIndex == 0) {
-          _turnPage(-1);
-          return;
-        }
         final target = (position.pixels / position.viewportDimension)
             .round()
-            .clamp(0, _pages.length - 1);
+            .clamp(0, _screenCount - 1);
         _pageController.animateToPage(
           target,
           duration: AppMotion.base,
@@ -1260,7 +1297,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _chapterText,
     ).clamp(0.0, 1.0);
     if (_pages.length <= 1) {
-      final controller = _imageScrollControllers[_pageIndex];
+      final controller = _imageScrollControllers[_firstColumn];
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || controller == null || !controller.hasClients) return;
         final position = controller.position;
@@ -1277,7 +1314,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     for (var index = 0; index < _pageOffsets.length; index++) {
       if (_pageOffsets[index] <= annotation.start) target = index;
     }
-    _goToPage(target, immediate: true);
+    _goToPage(target ~/ _columns, immediate: true);
   }
 
   Widget _buildAnnotationButton() {
@@ -1324,7 +1361,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
           List.generate(_chapters.length, (index) => _chapterTitleAt(index)),
       currentChapterIndex: () => _selected,
       currentPage: () => _pageIndex + 1,
-      pageCount: () => _pages.length,
+      pageCount: () => _screenCount,
       onChapterTap: (index) {
         if (index == _selected) return;
         _persistProgress();
@@ -1625,21 +1662,34 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       // 点按分区要以手势层实际宽度为准（对话框居中时窄于整窗）
       _readerGestureWidth = constraints.maxWidth;
     }
+    final mobileSource = _mobileSourceFor(_chapterText);
+    final hasImages = mobileSource.hasImages;
+    final columns = ReaderMobileLayout.resolveColumns(
+      isDesktop: _desktopLayout,
+      hasImages: hasImages,
+      width: constraints.maxWidth,
+    );
+    const columnSpacing = 32.0;
     final width = constraints.maxWidth - contentPadding.horizontal;
     final height = constraints.maxHeight - contentPadding.vertical;
-    final viewport = Size(width > 0 ? width : 0, height > 0 ? height : 0);
+    final columnWidth = columns > 1
+        ? (width - columnSpacing * (columns - 1)) / columns
+        : width;
+    final viewport = Size(
+      columnWidth > 0 ? columnWidth : 0,
+      height > 0 ? height : 0,
+    );
     final textScaler = MediaQuery.textScalerOf(context);
     final textStyle = AppTextStyles.body(context).copyWith(
       fontSize: _readerFontSize,
       height: _readerLineHeight,
       color: AppReaderPaper.foregroundFor(_readerBgColor),
     );
-    final mobileSource = _mobileSourceFor(_chapterText);
-    final hasImages = mobileSource.hasImages;
     final source = mobileSource.source;
     final paginationKey = (
       chapter: _selected,
       text: _chapterText,
+      columns: columns,
       width: viewport.width,
       height: viewport.height,
       fontSize: _readerFontSize,
@@ -1656,6 +1706,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
             paginationKey,
             source: source,
             hasImages: hasImages,
+            columns: columns,
             viewport: viewport,
             style: textStyle,
             scaler: textScaler,
@@ -1676,7 +1727,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
               style: textStyle,
               scaler: textScaler,
             );
-      _syncPagination(paginationKey, pages, htmlPages: hasImages);
+      _syncPagination(
+        paginationKey,
+        pages,
+        htmlPages: hasImages,
+        columns: columns,
+      );
     } else if (_paginationInProgress) {
       return _buildPaginationLoading(context);
     }
@@ -1699,65 +1755,101 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                 controller: _pageController,
                 physics: const ClampingScrollPhysics(),
                 allowImplicitScrolling: false,
-                itemCount: _pages.length,
+                itemCount: _screenCount,
                 onPageChanged: _onPageChanged,
-                itemBuilder: (context, index) {
-                  final page = _pages[index];
-                  final baseOffset = _pageOffsets[index];
-                  if (hasImages) {
-                    final imageScrollController = _imageScrollControllerFor(
-                      index,
-                    );
-                    _scheduleImagePageRestore(index, imageScrollController);
-                    return KeyedSubtree(
-                      key: ValueKey<String>('remote-reader-image-page-$index'),
-                      child: _buildChapterContent(
-                        context,
-                        page,
-                        contentPadding: contentPadding,
-                        fontSize: _readerFontSize,
-                        lineHeight: _readerLineHeight,
-                        textColor: AppReaderPaper.foregroundFor(_readerBgColor),
-                        scrollController: imageScrollController,
-                        preserveWhitespace: true,
-                        annotations: _annotationController.forChapter(
-                          _selected,
+                itemBuilder: (context, screen) {
+                  Widget buildColumn(int index) {
+                    if (index < 0 || index >= _pages.length) {
+                      return const SizedBox.shrink();
+                    }
+                    final page = _pages[index];
+                    final baseOffset = _pageOffsets[index];
+                    if (hasImages) {
+                      final imageScrollController = _imageScrollControllerFor(
+                        index,
+                      );
+                      _scheduleImagePageRestore(index, imageScrollController);
+                      return KeyedSubtree(
+                        key: ValueKey<String>(
+                          'remote-reader-image-page-$index',
                         ),
-                        annotationController: _annotationController,
-                        chapterIndex: _selected,
-                        chapterId: _chapterIdAt(_selected),
-                        baseOffset: baseOffset,
-                        selectionNotifier: _mobileSelectionNotifiers
-                            .putIfAbsent(index, SelectionListenerNotifier.new),
-                        onSelectionChanged: _handleReaderSelectionChanged,
-                        onSelectionActiveChanged:
-                            _handleReaderSelectionActiveChanged,
-                      ),
+                        child: _buildChapterContent(
+                          context,
+                          page,
+                          contentPadding: contentPadding,
+                          fontSize: _readerFontSize,
+                          lineHeight: _readerLineHeight,
+                          textColor: AppReaderPaper.foregroundFor(
+                            _readerBgColor,
+                          ),
+                          scrollController: imageScrollController,
+                          preserveWhitespace: true,
+                          annotations: _annotationController.forChapter(
+                            _selected,
+                          ),
+                          annotationController: _annotationController,
+                          chapterIndex: _selected,
+                          chapterId: _chapterIdAt(_selected),
+                          baseOffset: baseOffset,
+                          selectionNotifier: _mobileSelectionNotifiers
+                              .putIfAbsent(
+                                index,
+                                SelectionListenerNotifier.new,
+                              ),
+                          onSelectionChanged: _handleReaderSelectionChanged,
+                          onSelectionActiveChanged:
+                              _handleReaderSelectionActiveChanged,
+                        ),
+                      );
+                    }
+                    if (page.trim().isEmpty) {
+                      return const Center(child: Text('正文为空'));
+                    }
+                    final columnPadding = columns > 1
+                        ? EdgeInsets.only(
+                            top: contentPadding.top,
+                            bottom: contentPadding.bottom,
+                          )
+                        : contentPadding;
+                    return buildRemoteChapterBody(
+                      context,
+                      page,
+                      fontSize: _readerFontSize,
+                      lineHeight: _readerLineHeight,
+                      textColor: AppReaderPaper.foregroundFor(_readerBgColor),
+                      textScaler: textScaler,
+                      contentPadding: columnPadding,
+                      alignTopLeft: true,
+                      preserveWhitespace: true,
+                      fullContent: _chapterText,
+                      fullContentMap: () => _chapterMapFor(_chapterText),
+                      annotations: _annotationController.forChapter(_selected),
+                      annotationController: _annotationController,
+                      chapterIndex: _selected,
+                      chapterId: _chapterIdAt(_selected),
+                      baseOffset: baseOffset,
+                      onSelectionChanged: _handleReaderSelectionChanged,
+                      onSelectionActiveChanged:
+                          _handleReaderSelectionActiveChanged,
                     );
                   }
-                  if (page.trim().isEmpty) {
-                    return const Center(child: Text('正文为空'));
-                  }
-                  return _buildChapterBody(
-                    context,
-                    page,
-                    fontSize: _readerFontSize,
-                    lineHeight: _readerLineHeight,
-                    textColor: AppReaderPaper.foregroundFor(_readerBgColor),
-                    textScaler: textScaler,
-                    contentPadding: contentPadding,
-                    alignTopLeft: true,
-                    preserveWhitespace: true,
-                    fullContent: _chapterText,
-                    fullContentMap: () => _chapterMapFor(_chapterText),
-                    annotations: _annotationController.forChapter(_selected),
-                    annotationController: _annotationController,
-                    chapterIndex: _selected,
-                    chapterId: _chapterIdAt(_selected),
-                    baseOffset: baseOffset,
-                    onSelectionChanged: _handleReaderSelectionChanged,
-                    onSelectionActiveChanged:
-                        _handleReaderSelectionActiveChanged,
+
+                  if (columns <= 1) return buildColumn(screen);
+                  final first = screen * columns;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      left: contentPadding.left,
+                      right: contentPadding.right,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var column = 0; column < columns; column++) ...[
+                          if (column > 0) const SizedBox(width: columnSpacing),
+                          Expanded(child: buildColumn(first + column)),
+                        ],
+                      ],
+                    ),
                   );
                 },
               ),
@@ -1903,7 +1995,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           ),
                           SizedBox(width: AppTheme.metrics.kSpace12),
                           Text(
-                            '${_pageIndex + 1}/${_pages.length}',
+                            '${_pageIndex + 1}/$_screenCount',
                             key: const ValueKey<String>(
                               'reader-page-indicator',
                             ),
@@ -2042,39 +2134,22 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                               child: _buildSearchNavigator(s2),
                             ),
 
-                          Positioned(
-                            right: AppTheme.metrics.kSpace16,
-                            bottom: _mobileReaderBottomBarHeight() + scaleW(8),
-                            child: IgnorePointer(
-                              ignoring: isImmersive,
-                              child: Material(
-                                color: _readerBgColor.withAlpha(220),
-                                borderRadius: BorderRadius.circular(scaleW(12)),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: '上一页',
-                                      onPressed: () => _turnPage(-1),
-                                      icon: DrawIcon(StrokeIcons.chevronLeft),
-                                    ),
-                                    Text(
-                                      '${_pageIndex + 1}/${_pages.length}',
-                                      key: const ValueKey<String>(
-                                        'reader-page-indicator',
-                                      ),
-                                      style: AppTextStyles.caption(context),
-                                    ),
-                                    IconButton(
-                                      tooltip: '下一页',
-                                      onPressed: () => _turnPage(1),
-                                      icon: DrawIcon(StrokeIcons.chevronRight),
-                                    ),
-                                  ],
-                                ),
+                          if (_pages.isNotEmpty)
+                            ReaderPageIndicator(
+                              page: _pageIndex + 1,
+                              pageCount: _screenCount,
+                              immersive: isImmersive,
+                              safeBottom: MediaQuery.paddingOf(context).bottom,
+                              bottom:
+                                  _mobileReaderBottomBarHeight() + scaleW(8),
+                              fontSize: appMetrics.fontSize12,
+                              color: AppReaderPaper.foregroundFor(
+                                _readerBgColor,
                               ),
+                              background: _readerBgColor.withAlpha(220),
+                              onPrevious: () => _turnPage(-1),
+                              onNext: () => _turnPage(1),
                             ),
-                          ),
 
                           // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────
                           Positioned(
@@ -2176,442 +2251,6 @@ String _readerDecodeCodePoint(int? code) {
   return String.fromCharCodes(<int>[code]);
 }
 
-List<ContextMenuButtonItem> _readerMenuItems(
-  List<ContextMenuButtonItem> items,
-) {
-  return items
-      .where(
-        (item) =>
-            item.type == ContextMenuButtonType.copy ||
-            item.type == ContextMenuButtonType.selectAll,
-      )
-      .toList(growable: false);
-}
-
-Widget _readerTextContextMenu(BuildContext context, EditableTextState state) {
-  return AdaptiveTextSelectionToolbar.buttonItems(
-    buttonItems: _readerMenuItems(state.contextMenuButtonItems),
-    anchors: state.contextMenuAnchors,
-  );
-}
-
-Widget _readerRegionContextMenu(
-  BuildContext context,
-  SelectableRegionState state,
-) {
-  return AdaptiveTextSelectionToolbar.buttonItems(
-    buttonItems: _readerMenuItems(state.contextMenuButtonItems),
-    anchors: state.contextMenuAnchors,
-  );
-}
-
-void _updateReaderTextSelection(
-  NovelAnnotationController controller,
-  TextSelection selection, {
-  required String source,
-  required int chapterIndex,
-  required String chapterId,
-  required int baseOffset,
-}) {
-  if (!selection.isValid || selection.isCollapsed || chapterIndex < 0) {
-    controller.clearSelection();
-    return;
-  }
-  final start = selection.start.clamp(0, source.length);
-  final end = selection.end.clamp(0, source.length);
-  if (end <= start) {
-    controller.clearSelection();
-    return;
-  }
-  final selected = source.substring(start, end);
-  final quote = selected.trim();
-  if (quote.isEmpty) {
-    controller.clearSelection();
-    return;
-  }
-  final leading = selected.length - selected.trimLeft().length;
-  final trailing = selected.length - selected.trimRight().length;
-  controller.setSelection(
-    ReaderAnnotationSelection(
-      chapterIndex: chapterIndex,
-      chapterId: chapterId,
-      start: baseOffset + start + leading,
-      end: baseOffset + end - trailing,
-      quote: quote,
-    ),
-  );
-}
-
-void _updateReaderRegionSelection(
-  NovelAnnotationController controller,
-  SelectedContentRange? range, {
-  required String source,
-  required int chapterIndex,
-  required String chapterId,
-  required int baseOffset,
-  String? html,
-}) {
-  if (range == null ||
-      range.endOffset <= range.startOffset ||
-      chapterIndex < 0) {
-    controller.clearSelection();
-    return;
-  }
-  if (html != null) {
-    final mapped = readerHtmlRangeOffsets(range, html);
-    if (mapped == null) {
-      controller.clearSelection();
-      return;
-    }
-    controller.setSelection(
-      ReaderAnnotationSelection(
-        chapterIndex: chapterIndex,
-        chapterId: chapterId,
-        start: baseOffset + mapped.start,
-        end: baseOffset + mapped.end,
-        quote: mapped.quote,
-      ),
-    );
-    return;
-  }
-  final start = range.startOffset.clamp(0, source.length);
-  final end = range.endOffset.clamp(0, source.length);
-  if (end <= start) {
-    controller.clearSelection();
-    return;
-  }
-  controller.setSelection(
-    ReaderAnnotationSelection(
-      chapterIndex: chapterIndex,
-      chapterId: chapterId,
-      start: baseOffset + start,
-      end: baseOffset + end,
-      quote: source.substring(start, end),
-    ).trimmed(),
-  );
-}
-
-class _AnnotatedHtmlBody extends StatefulWidget {
-  final String html;
-  final TextStyle textStyle;
-  final double lineHeight;
-  final NovelAnnotationController controller;
-  final SelectionListenerNotifier notifier;
-  final String visibleText;
-  final int chapterIndex;
-  final String chapterId;
-  final int baseOffset;
-  final ValueChanged<bool>? onSelectionActiveChanged;
-  final GlobalKey selectionKey;
-  final VoidCallback onSelectionActivity;
-
-  const _AnnotatedHtmlBody({
-    required this.html,
-    required this.textStyle,
-    required this.lineHeight,
-    required this.controller,
-    required this.notifier,
-    required this.visibleText,
-    required this.chapterIndex,
-    required this.chapterId,
-    required this.baseOffset,
-    required this.onSelectionActiveChanged,
-    required this.selectionKey,
-    required this.onSelectionActivity,
-  });
-
-  @override
-  State<_AnnotatedHtmlBody> createState() => _AnnotatedHtmlBodyState();
-}
-
-class _AnnotatedHtmlBodyState extends State<_AnnotatedHtmlBody> {
-  String _selectedQuote = '';
-
-  @override
-  void initState() {
-    super.initState();
-    widget.notifier.addListener(_syncSelection);
-  }
-
-  @override
-  void didUpdateWidget(covariant _AnnotatedHtmlBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.notifier != widget.notifier) {
-      oldWidget.notifier.removeListener(_syncSelection);
-      widget.notifier.addListener(_syncSelection);
-      _selectedQuote = '';
-    }
-    if (oldWidget.visibleText != widget.visibleText ||
-        oldWidget.chapterIndex != widget.chapterIndex ||
-        oldWidget.baseOffset != widget.baseOffset) {
-      _selectedQuote = '';
-      widget.controller.clearSelection();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.notifier.removeListener(_syncSelection);
-    super.dispose();
-  }
-
-  void _syncSelection() {
-    if (!mounted || !widget.notifier.registered) return;
-    _updateReaderRegionSelection(
-      widget.controller,
-      widget.notifier.selection.range,
-      source: widget.visibleText,
-      chapterIndex: widget.chapterIndex,
-      chapterId: widget.chapterId,
-      baseOffset: widget.baseOffset,
-      html: widget.html,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SelectionArea(
-      key: widget.selectionKey,
-      contextMenuBuilder: (context, state) =>
-          readerRegionContextMenu(context, state, widget.controller),
-      onSelectionChanged: (selected) {
-        _selectedQuote = selected?.plainText ?? '';
-        widget.onSelectionActiveChanged?.call(_selectedQuote.isNotEmpty);
-        _syncSelection();
-        widget.onSelectionActivity();
-      },
-      child: SelectionListener(
-        selectionNotifier: widget.notifier,
-        child: HtmlWidget(
-          widget.html,
-          textStyle: widget.textStyle,
-          customWidgetBuilder: (element) {
-            final id = element.attributes['data-reader-annotation'];
-            if (id == null) return null;
-            final annotation = widget.controller
-                .forChapter(widget.chapterIndex)
-                .where((item) => item.id == id)
-                .firstOrNull;
-            if (annotation == null) return null;
-            return InlineCustomWidget(
-              child: ReaderAnnotationMark(
-                annotation: annotation,
-                text: element.text,
-                onTap: () => widget.controller.activateAnnotation(annotation),
-              ),
-            );
-          },
-          customStylesBuilder: (element) {
-            return readerHtmlBlockStyles(element, lineHeight: widget.lineHeight, fontSize: widget.textStyle.fontSize ?? 16);
-          },
-          renderMode: RenderMode.column,
-          enableCaching: true,
-        ),
-      ),
-    );
-  }
-}
-
-Widget _buildChapterBody(
-  BuildContext context,
-  String content, {
-  double fontSize = 16,
-  double lineHeight = 1.8,
-  Color? textColor,
-  TextScaler? textScaler,
-  EdgeInsets contentPadding = EdgeInsets.zero,
-  bool alignTopLeft = false,
-  bool preserveWhitespace = false,
-  String? fullContent,
-  ReaderHtmlTextMap Function()? fullContentMap,
-  List<NovelAnnotation> annotations = const <NovelAnnotation>[],
-  NovelAnnotationController? annotationController,
-  int? chapterIndex,
-  String chapterId = '',
-  int baseOffset = 0,
-  SelectionListenerNotifier? selectionNotifier,
-  void Function(TextSelection, SelectionChangedCause?)? onSelectionChanged,
-  ValueChanged<bool>? onSelectionActiveChanged,
-}) {
-  final source = preserveWhitespace ? content : content.trim();
-  if (source.trim().isEmpty) {
-    return const Center(child: Text('正文为空'));
-  }
-  final textStyle = AppTextStyles.body(
-    context,
-  ).copyWith(fontSize: fontSize, height: lineHeight, color: textColor);
-
-  Widget buildBody(GlobalKey selectionKey, VoidCallback onActivity) {
-    final Widget body;
-    if (_looksLikeReaderHtml(source)) {
-      final pageText = analyzeReaderHtml(source);
-      final visibleText = pageText.visibleText;
-      final visibleLength = pageText.map.text.length;
-      final localAnnotations = annotations
-          .where(
-            (annotation) =>
-                annotation.end > baseOffset &&
-                annotation.start < baseOffset + visibleLength,
-          )
-          .map(
-            (annotation) => annotation.copyWith(
-              start: (annotation.start - baseOffset).clamp(0, visibleLength),
-              end: (annotation.end - baseOffset).clamp(0, visibleLength),
-            ),
-          )
-          .toList();
-      // 没有批注时别解析整章：readerHtmlSourceAnnotations 会为换算坐标
-      // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源
-      final annotatedHtml = localAnnotations.isEmpty
-          ? source
-          : applyReaderAnnotationsToHtml(
-              source,
-              readerHtmlSourceAnnotations(
-                html: fullContent ?? source,
-                textMap: fullContentMap?.call(),
-                annotations: localAnnotations,
-                visibleBaseOffset: baseOffset,
-              ),
-            );
-      if (annotationController != null && selectionNotifier != null) {
-        body = _AnnotatedHtmlBody(
-          html: annotatedHtml,
-          textStyle: textStyle,
-          lineHeight: lineHeight,
-          controller: annotationController,
-          notifier: selectionNotifier,
-          visibleText: visibleText,
-          chapterIndex: chapterIndex ?? -1,
-          chapterId: chapterId,
-          baseOffset: baseOffset,
-          onSelectionActiveChanged: onSelectionActiveChanged,
-          selectionKey: selectionKey,
-          onSelectionActivity: onActivity,
-        );
-      } else {
-        body = SelectionArea(
-          key: selectionKey,
-          contextMenuBuilder: annotationController == null
-              ? _readerRegionContextMenu
-              : (context, state) => readerRegionContextMenu(
-                  context,
-                  state,
-                  annotationController,
-                ),
-          onSelectionChanged: onSelectionActiveChanged == null
-              ? null
-              : (selected) {
-                  onSelectionActiveChanged.call(
-                    selected?.plainText.isNotEmpty ?? false,
-                  );
-                  onActivity();
-                },
-          child: HtmlWidget(
-            annotatedHtml,
-            // 字号/行距由阅读设置面板的用户取值覆盖，字族仍要从角色层拿
-            textStyle: textStyle,
-            customWidgetBuilder: (element) {
-              final id = element.attributes['data-reader-annotation'];
-              if (id == null || annotationController == null) return null;
-              final annotation = annotations
-                  .where((item) => item.id == id)
-                  .firstOrNull;
-              if (annotation == null) return null;
-              return InlineCustomWidget(
-                child: ReaderAnnotationMark(
-                  annotation: annotation,
-                  text: element.text,
-                  onTap: () =>
-                      annotationController.activateAnnotation(annotation),
-                ),
-              );
-            },
-            customStylesBuilder: (element) {
-              return readerHtmlBlockStyles(element, lineHeight: lineHeight, fontSize: textStyle.fontSize ?? 16);
-            },
-            renderMode: RenderMode.column,
-            enableCaching: true,
-          ),
-        );
-      }
-    } else if (annotationController == null) {
-      // 旧远程对话框不传批注参数，保持原来的 SelectableText 与复制/全选菜单。
-      body = SelectableText(
-        source,
-        style: textStyle,
-        textScaler: textScaler,
-        contextMenuBuilder: _readerTextContextMenu,
-        onSelectionChanged: onSelectionChanged,
-      );
-    } else {
-      final localAnnotations = annotations
-          .where(
-            (annotation) =>
-                annotation.end > baseOffset &&
-                annotation.start < baseOffset + source.length,
-          )
-          .toList();
-      body = ReaderAnnotatedSelectableText(
-        key: selectionKey,
-        spans: <TextSpan>[TextSpan(text: source)],
-        annotations: localAnnotations
-            .map(
-              (annotation) => annotation.copyWith(
-                start: (annotation.start - baseOffset).clamp(0, source.length),
-                end: (annotation.end - baseOffset).clamp(0, source.length),
-              ),
-            )
-            .toList(),
-        onAnnotationTap: (local) => annotationController.activateAnnotation(
-          localAnnotations.firstWhere((item) => item.id == local.id),
-        ),
-        style: textStyle,
-        textScaler: textScaler,
-        contextMenuBuilder: (context, state) =>
-            readerTextContextMenu(context, state, annotationController),
-        onSelectionChanged: (selection, cause) {
-          onSelectionChanged?.call(selection, cause);
-          _updateReaderTextSelection(
-            annotationController,
-            selection,
-            source: source,
-            chapterIndex: chapterIndex ?? -1,
-            chapterId: chapterId,
-            baseOffset: baseOffset,
-          );
-          onActivity();
-        },
-      );
-    }
-
-    return body;
-  }
-
-  Widget paddedBody(GlobalKey selectionKey, VoidCallback onActivity) {
-    return Padding(
-      padding: contentPadding,
-      child: alignTopLeft
-          ? Align(
-              alignment: Alignment.topLeft,
-              child: buildBody(selectionKey, onActivity),
-            )
-          : buildBody(selectionKey, onActivity),
-    );
-  }
-
-  if (annotationController == null) {
-    return paddedBody(GlobalKey(), () {});
-  }
-  return ReaderAnnotationSelectionBubble(
-    controller: annotationController,
-    childBuilder: paddedBody,
-    ownsAnnotation: (annotation) =>
-        annotation.chapterIndex == chapterIndex &&
-        annotation.start < baseOffset + readerHtmlVisibleText(source).length &&
-        annotation.end > baseOffset,
-  );
-}
-
 Widget _buildChapterContent(
   BuildContext context,
   String content, {
@@ -2639,7 +2278,7 @@ Widget _buildChapterContent(
   final scrollView = SingleChildScrollView(
     controller: scrollController,
     padding: contentPadding,
-    child: _buildChapterBody(
+    child: buildRemoteChapterBody(
       context,
       source,
       fontSize: fontSize,
