@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -6,6 +8,10 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/markdown/markdown_document_screen.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
+import 'package:slime_works/pages/markdown/widgets/markdown_toolbar.dart';
+import 'package:super_editor/super_editor.dart';
+import 'package:super_editor/super_editor_test.dart';
+import 'package:slime_works/view_models/markdown/markdown_document_viewmodel.dart';
 
 import 'markdown_document_viewmodel_test.dart';
 
@@ -39,7 +45,139 @@ void main() {
     await pumpPage(tester, 'd1');
 
     expect(find.byKey(const ValueKey('markdown-editor')), findsOneWidget);
-    expect(find.text('初始正文'), findsOneWidget);
+    expect(
+      (SuperEditorInspector.findDocument()!.firstOrNull! as TextNode).text
+          .toPlainText(),
+      '初始正文',
+    );
+  });
+
+  testWidgets('底部模式按钮按 编辑→渲染→源码→编辑 循环，顶部切换器不存在', (tester) async {
+    getIt.registerSingleton<MarkdownLibraryService>(FakeDocumentService());
+    await pumpPage(tester, 'd1');
+
+    expect(find.byType(SegmentedButton<MarkdownEditorMode>), findsNothing);
+    final mode = find.byKey(const ValueKey('markdown-mode-button'));
+    final encoding = find.text('Markdown · UTF-8');
+    expect(mode, findsOneWidget);
+    expect(encoding, findsOneWidget);
+    expect(
+      tester.getTopLeft(mode).dx < tester.getTopLeft(encoding).dx,
+      isTrue,
+      reason: '模式按钮必须位于编码文字左侧',
+    );
+    expect(find.byType(MarkdownToolbar), findsOneWidget);
+
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('markdown-render-view')), findsOneWidget);
+    expect(find.byType(MarkdownToolbar), findsNothing);
+    expect(find.text('渲染模式 · 点击切换到源码'), findsOneWidget);
+
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('markdown-source-view')), findsOneWidget);
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(find.byType(MarkdownToolbar), findsOneWidget);
+
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('markdown-editor')), findsOneWidget);
+    expect(find.byType(MarkdownToolbar), findsOneWidget);
+  });
+
+  testWidgets('富文本可继续输入中文，连续切换模式不丢最新正文', (tester) async {
+    getIt.registerSingleton<MarkdownLibraryService>(FakeDocumentService());
+    await pumpPage(tester, 'd1');
+
+    await tester.placeCaretInParagraph(
+      SuperEditorInspector.findDocument()!.first.id,
+      4,
+    );
+    await tester.typeImeText('，中文输入');
+    await tester.pump();
+
+    final state = tester.state<State>(find.byType(MarkdownDocumentScreen));
+    final vm = (state as dynamic).viewModel as MarkdownDocumentViewModel;
+    expect(vm.controller.text, contains('初始正文，中文输入'));
+    final before = vm.controller.text;
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const ValueKey('markdown-mode-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('markdown-mode-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('markdown-mode-button')));
+      await tester.pumpAndSettle();
+    }
+
+    expect(vm.controller.text, before);
+    expect(find.byKey(const ValueKey('markdown-editor')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('390px 与桌面宽度工具栏换行且无横向滚动/溢出', (tester) async {
+    getIt.registerSingleton<MarkdownLibraryService>(FakeDocumentService());
+    for (final width in [390.0, 1440.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await pumpPage(tester, 'd1');
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('markdown-toolbar')),
+          matching: find.byType(SingleChildScrollView),
+        ),
+        findsNothing,
+      );
+      final wrap = tester.widget<Wrap>(
+        find.descendant(
+          of: find.byKey(const ValueKey('markdown-toolbar')),
+          matching: find.byType(Wrap),
+        ),
+      );
+      expect(wrap.spacing, greaterThanOrEqualTo(0));
+      expect(
+        tester
+                .getBottomRight(
+                  find.byKey(const ValueKey('markdown-pick-image')),
+                )
+                .dy <=
+            844,
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets('图片附件保留且图片后的段落可继续输入', (tester) async {
+    final service = FakeDocumentService()
+      ..imageBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      );
+    service.current = MarkdownDocumentContent(
+      document: service.current.document,
+      content:
+          '前文\n\n![图](assets/01234567-89ab-cdef-0123-456789abcdef.png)\n\n图后段落',
+    );
+    getIt.registerSingleton<MarkdownLibraryService>(service);
+    await pumpPage(tester, 'd1');
+    await tester.pump();
+
+    final document = SuperEditorInspector.findDocument()!;
+    final paragraph = document.whereType<TextNode>().last;
+    await tester.placeCaretInParagraph(paragraph.id, 4);
+    await tester.typeImeText('继续写');
+    await tester.pump();
+
+    final state = tester.state<State>(find.byType(MarkdownDocumentScreen));
+    final vm = (state as dynamic).viewModel as MarkdownDocumentViewModel;
+    expect(
+      vm.controller.text,
+      contains('01234567-89ab-cdef-0123-456789abcdef.png'),
+    );
+    expect(vm.controller.text, contains('图后段落继续写'));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('文档加载失败显示错误，并可通过重试恢复', (tester) async {
@@ -60,6 +198,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(find.byKey(const ValueKey('markdown-editor')), findsOneWidget);
-    expect(find.text('初始正文'), findsOneWidget);
+    expect(
+      (SuperEditorInspector.findDocument()!.firstOrNull! as TextNode).text
+          .toPlainText(),
+      '初始正文',
+    );
   });
 }

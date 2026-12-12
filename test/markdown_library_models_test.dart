@@ -26,6 +26,48 @@ void main() {
       expect(document.version, 7);
       expect(document.size, 1024);
       expect(document.createdAt, 0);
+      expect(document.encrypted, isFalse);
+      expect(folder.locked, isFalse);
+    });
+
+    test('vault 状态与远程包装错误码可解析', () {
+      final folder = MarkdownFolder.fromJson(<String, dynamic>{
+        'id': 'f1',
+        'name': '加密资料',
+        'vault_id': 'v1',
+        'locked': true,
+      });
+      expect(folder.encrypted, isTrue);
+      expect(folder.locked, isTrue);
+      final error = MarkdownException.from(
+        Exception('节点返回失败(HTTP 500): markdown_wrong_password: 密码错误'),
+      );
+      expect(error.code, 'markdown_wrong_password');
+      final locked = MarkdownException.from(
+        'NodeBusinessException: markdown_vault_locked',
+      );
+      expect(locked.code, 'markdown_vault_locked');
+    });
+
+    test('任意附件引用可下载，只有支持的图片扩展名内联', () {
+      expect(isMarkdownAssetRef('01234567-abc.zip'), isTrue);
+      expect(isMarkdownAssetRef('report.final.pdf'), isTrue);
+      expect(isMarkdownImageRef('01234567-abc.png'), isTrue);
+      expect(isMarkdownImageRef('01234567-abc.pdf'), isFalse);
+      expect(isMarkdownAssetRef('../library.json'), isFalse);
+      expect(isMarkdownAssetRef('a/b.zip'), isFalse);
+      final upload = MarkdownImageUpload.fromJson(<String, dynamic>{
+        'ref': 'a.png',
+        'markdown': '![](assets/a.png)',
+        'kind': 'image',
+      });
+      expect(upload.isImage, isTrue);
+      final file = MarkdownImageUpload.fromJson(<String, dynamic>{
+        'ref': 'a.zip',
+        'markdown': '[a.zip](assets/a.zip)',
+        'kind': 'file',
+      });
+      expect(file.isImage, isFalse);
     });
 
     test('树响应丢弃非法条目但保留合法数据', () {

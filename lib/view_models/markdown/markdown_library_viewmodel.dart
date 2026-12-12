@@ -151,6 +151,18 @@ class MarkdownLibraryViewModel extends BaseViewModel {
     }
   });
 
+  Future<bool> encryptFolder(MarkdownFolder folder, String password) =>
+      _mutate(() => _service.encryptFolder(id: folder.id, password: password));
+
+  Future<bool> decryptFolder(MarkdownFolder folder, String password) =>
+      _mutate(() => _service.decryptFolder(id: folder.id, password: password));
+
+  Future<bool> unlockFolder(MarkdownFolder folder, String password) =>
+      _mutate(() => _service.unlockFolder(id: folder.id, password: password));
+
+  Future<bool> lockFolder(MarkdownFolder folder) =>
+      _mutate(() => _service.lockFolder(folder.id));
+
   Future<bool> renameDocument(MarkdownDocument document, String title) =>
       _mutate(() => _service.renameDocument(id: document.id, title: title));
 
@@ -200,8 +212,16 @@ class MarkdownLibraryViewModel extends BaseViewModel {
       'markdown_not_found' => '文件或文件夹不存在，可能已被其他客户端删除',
       'markdown_invalid_parent' => '不能移动到自身或自己的子文件夹',
       'markdown_path_escape' => '路径不合法',
-      'markdown_payload_too_large' => '内容或图片超过大小限制',
-      'markdown_unsupported_media' => '仅支持 PNG、JPEG、GIF、WebP 图片',
+      'markdown_payload_too_large' => '正文超过 5 MiB 或附件超过节点允许的大小',
+      'markdown_unsupported_media' => '仅 PNG、JPEG、GIF、WebP 可作为图片内嵌，其他格式可作为附件上传',
+      'markdown_vault_locked' => '文件夹已锁定，请先输入密码解锁',
+      'markdown_wrong_password' => '密码错误，未改动任何文件',
+      'markdown_vault_not_encrypted' => '该文件夹尚未加密',
+      'markdown_vault_already_encrypted' => '该文件夹已加密，请先解锁或解密',
+      'markdown_vault_key_required' => '请先解锁相关加密文件夹',
+      'markdown_vault_cross_move_denied' => '不同加密文件夹之间的移动需要先解锁两个文件夹',
+      'markdown_upload_expired' => '上传会话已过期，请重新选择文件',
+      'markdown_invalid_upload_chunk' => '附件分块无效或顺序不连续，请重新上传',
       'markdown_corrupt_metadata' => '文档库索引损坏，为避免覆盖已停止写入，请检查数据目录',
       'markdown_node_changed' => '节点已切换，请重试',
       _ => exception.message,

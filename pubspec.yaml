@@ -113,7 +113,8 @@ dependencies:
   smart_context_menu: 1.1.0
   cupertino_native_better: ^2.20.0
   flutter_markdown_plus: ^1.0.12
-
+  super_editor: 0.3.0-dev.52
+  path: ^1.9.1
 dependency_overrides:
   objective_c: ^9.5.0
   path_provider_foundation: 2.4.0
@@ -146,7 +147,6 @@ dev_dependencies:
   # 测试直接 import 这些平台接口包注册 mock，须显式声明为直接依赖
   path_provider_platform_interface: any
   fake_async: any
-  path: ^1.9.1
   connectivity_plus_platform_interface: any
 
 # For information on the generic Dart part of this file, see the

@@ -57,8 +57,8 @@ class MarkdownToolbar extends StatelessWidget {
       const _ToolbarDivider(),
       _ToolButton(
         key: const ValueKey('markdown-pick-image'),
-        tooltip: '上传图片',
-        icon: Icons.image_outlined,
+        tooltip: '上传图片或任意附件',
+        icon: Icons.attach_file,
         onPressed: uploading ? null : onPickImages,
       ),
       _ToolButton(
@@ -79,15 +79,24 @@ class MarkdownToolbar extends StatelessWidget {
     ];
 
     return Container(
-      height: scaleW(46),
+      key: const ValueKey('markdown-toolbar'),
+      width: double.infinity,
       decoration: BoxDecoration(
         color: s.surfaceSunken.withValues(alpha: 0.55),
         border: Border(bottom: BorderSide(color: s.hairline)),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
-        child: Row(children: items),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppTheme.metrics.kSpace12,
+          vertical: AppTheme.metrics.kSpace4,
+        ),
+        child: Wrap(
+          alignment: WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppTheme.metrics.kSpace2,
+          runSpacing: AppTheme.metrics.kSpace2,
+          children: items,
+        ),
       ),
     );
   }
@@ -159,12 +168,12 @@ class _ToolbarDivider extends StatelessWidget {
 
 Future<Uint8List?> readClipboardImage() => Pasteboard.image;
 
-Future<List<PlatformFile>> pickMarkdownImages() async {
+Future<List<PlatformFile>> pickMarkdownAttachments() async {
   final result = await FilePicker.platform.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+    type: FileType.any,
     allowMultiple: true,
-    withData: true,
+    // 大图片/视频/压缩包不能整文件读入内存，上传按 path 分块读取。
+    withData: false,
   );
   return result?.files ?? const [];
 }

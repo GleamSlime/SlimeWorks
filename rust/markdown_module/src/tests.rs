@@ -43,6 +43,12 @@ fn code(error: &str) -> &str {
     error.split(':').next().unwrap_or(error)
 }
 
+#[cfg(test)]
+pub(crate) fn clear_store_for_test(root: &Path) {
+    let mut map = super::locks().lock().unwrap_or_else(|e| e.into_inner());
+    map.remove(root);
+}
+
 #[test]
 fn three_level_tree_document_crud_and_restart() {
     let temp = TempDir::new().unwrap();

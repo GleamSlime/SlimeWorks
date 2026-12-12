@@ -189,7 +189,7 @@ class MarkdownDocumentImage extends StatelessWidget {
   }
 }
 
-String? resolveMarkdownImageRef(String? src) {
+String? resolveMarkdownAssetRef(String? src) {
   if (src == null) return null;
   final trimmed = src.trim();
   final uri = Uri.tryParse(trimmed);
@@ -204,9 +204,16 @@ String? resolveMarkdownImageRef(String? src) {
   if (segments.length == 1 && segments.first == 'assets') return null;
   if (segments.length == 1) {
     // 兼容只写附件名的旧草稿，但生成的标准引用始终带 assets/。
-    return isMarkdownAssetRef(segments.first) ? segments.first : null;
+    return isMarkdownAssetRef(segments.first)
+        ? Uri.decodeComponent(segments.first)
+        : null;
   }
   if (segments.length != 2 || segments.first != 'assets') return null;
   final ref = Uri.decodeComponent(segments.last);
   return isMarkdownAssetRef(ref) ? ref : null;
+}
+
+String? resolveMarkdownImageRef(String? src) {
+  final ref = resolveMarkdownAssetRef(src);
+  return ref != null && isMarkdownImageRef(ref) ? ref : null;
 }

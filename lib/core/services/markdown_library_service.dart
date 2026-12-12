@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:slime_rust/rust/api/markdown.dart' as rust;
@@ -37,6 +39,13 @@ class FfiMarkdownBackend implements MarkdownBackend {
     if (decoded is Map) return decoded.map((k, v) => MapEntry('$k', v));
     throw const MarkdownException('文档库返回格式错误');
   }
+}
+
+Map<String, dynamic> _folderData(Map<String, dynamic> data) {
+  final nested = data['folder'];
+  if (nested is Map) return markdownMap(nested);
+  // v2 加解密 action 直接返回 vault 状态，并以 id/folder_id 标识根文件夹。
+  return data;
 }
 
 class MarkdownLibraryService {
@@ -88,11 +97,16 @@ class MarkdownLibraryService {
   Future<T> _run<T>(
     String action,
     Map<String, dynamic> params,
-    T Function(Map<String, dynamic> data) parse,
-  ) async {
-    final generation = _generation;
-    final requestedNode = nodeId;
+    T Function(Map<String, dynamic> data) parse, {
+    int? sessionGeneration,
+    String? sessionNode,
+    bool allowStaleSession = false,
+  }) async {
+    final generation = sessionGeneration ?? _generation;
+    final requestedNode = sessionNode ?? nodeId;
     try {
+      // 分块会话在发送下一块前也要检查，不能只在响应后发现节点已切换。
+      if (!allowStaleSession) checkGeneration(generation, requestedNode);
       final Map<String, dynamic> data;
       if (requestedNode.isNotEmpty) {
         final caller =
@@ -122,7 +136,7 @@ class MarkdownLibraryService {
         await _ensureLocalReady();
         data = await _backend.call(action, params);
       }
-      checkGeneration(generation, requestedNode);
+      if (!allowStaleSession) checkGeneration(generation, requestedNode);
       return parse(data);
     } catch (error) {
       if (error is MarkdownException) rethrow;
@@ -139,51 +153,43 @@ class MarkdownLibraryService {
     _localInitialized = true;
   }
 
-  Future<MarkdownTree> getTree() => _run(
-    NodeActions.markdownGetTree,
-    const {},
-    MarkdownTree.fromJson,
-  );
+  Future<MarkdownTree> getTree() =>
+      _run(NodeActions.markdownGetTree, const {}, MarkdownTree.fromJson);
 
   Future<MarkdownFolder> createFolder({
     required String parentId,
     required String name,
-  }) => _run(
-    NodeActions.markdownCreateFolder,
-    {'parent_id': parentId, 'name': name},
-    (data) => MarkdownFolder.fromJson(markdownMap(data['folder'])),
-  );
+  }) => _run(NodeActions.markdownCreateFolder, {
+    'parent_id': parentId,
+    'name': name,
+  }, (data) => MarkdownFolder.fromJson(markdownMap(data['folder'])));
 
-  Future<MarkdownFolder> renameFolder({required String id, required String name}) =>
-      _run(
-        NodeActions.markdownRenameFolder,
-        {'id': id, 'name': name},
-        (data) => MarkdownFolder.fromJson(markdownMap(data['folder'])),
-      );
+  Future<MarkdownFolder> renameFolder({
+    required String id,
+    required String name,
+  }) => _run(NodeActions.markdownRenameFolder, {
+    'id': id,
+    'name': name,
+  }, (data) => MarkdownFolder.fromJson(markdownMap(data['folder'])));
 
   Future<MarkdownFolder> moveFolder({
     required String id,
     required String parentId,
-  }) => _run(
-    NodeActions.markdownMoveFolder,
-    {'id': id, 'parent_id': parentId},
-    (data) => MarkdownFolder.fromJson(markdownMap(data['folder'])),
-  );
+  }) => _run(NodeActions.markdownMoveFolder, {
+    'id': id,
+    'parent_id': parentId,
+  }, (data) => MarkdownFolder.fromJson(markdownMap(data['folder'])));
 
-  Future<void> deleteFolder(String id) => _run(
-    NodeActions.markdownDeleteFolder,
-    {'id': id},
-    (_) {},
-  );
+  Future<void> deleteFolder(String id) =>
+      _run(NodeActions.markdownDeleteFolder, {'id': id}, (_) {});
 
   Future<MarkdownDocumentContent> createDocument({
     required String folderId,
     required String title,
-  }) => _run(
-    NodeActions.markdownCreateDocument,
-    {'folder_id': folderId, 'title': title},
-    MarkdownDocumentContent.fromJson,
-  );
+  }) => _run(NodeActions.markdownCreateDocument, {
+    'folder_id': folderId,
+    'title': title,
+  }, MarkdownDocumentContent.fromJson);
 
   Future<MarkdownDocumentContent> getDocument(String id) => _run(
     NodeActions.markdownGetDocument,
@@ -195,70 +201,233 @@ class MarkdownLibraryService {
     required String id,
     required String content,
     required int baseVersion,
-  }) => _run(
-    NodeActions.markdownSaveDocument,
-    {'id': id, 'content': content, 'base_version': baseVersion},
-    MarkdownSaveResult.fromJson,
-  );
+  }) => _run(NodeActions.markdownSaveDocument, {
+    'id': id,
+    'content': content,
+    'base_version': baseVersion,
+  }, MarkdownSaveResult.fromJson);
 
   Future<MarkdownDocument> renameDocument({
     required String id,
     required String title,
-  }) => _run(
-    NodeActions.markdownRenameDocument,
-    {'id': id, 'title': title},
-    (data) => MarkdownDocument.fromJson(markdownMap(data['document'])),
-  );
+  }) => _run(NodeActions.markdownRenameDocument, {
+    'id': id,
+    'title': title,
+  }, (data) => MarkdownDocument.fromJson(markdownMap(data['document'])));
 
   Future<MarkdownDocument> moveDocument({
     required String id,
     required String folderId,
-  }) => _run(
-    NodeActions.markdownMoveDocument,
-    {'id': id, 'folder_id': folderId},
-    (data) => MarkdownDocument.fromJson(markdownMap(data['document'])),
-  );
+  }) => _run(NodeActions.markdownMoveDocument, {
+    'id': id,
+    'folder_id': folderId,
+  }, (data) => MarkdownDocument.fromJson(markdownMap(data['document'])));
 
-  Future<void> deleteDocument(String id) => _run(
-    NodeActions.markdownDeleteDocument,
-    {'id': id},
-    (_) {},
-  );
+  Future<void> deleteDocument(String id) =>
+      _run(NodeActions.markdownDeleteDocument, {'id': id}, (_) {});
 
   Future<MarkdownImageUpload> uploadImage({
     required String documentId,
     required List<int> bytes,
     required String fileName,
-  }) => _run(
-    NodeActions.markdownUploadImage,
-    {
+  }) => _run(NodeActions.markdownUploadImage, {
+    'document_id': documentId,
+    'file_name': fileName,
+    'content_base64': base64Encode(bytes),
+  }, MarkdownImageUpload.fromJson);
+
+  Future<Uint8List> getImage({
+    required String documentId,
+    required String ref,
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    var offset = 0;
+    while (true) {
+      final chunk = await _run(NodeActions.markdownDownloadChunk, {
+        'document_id': documentId,
+        'ref': ref,
+        'offset': offset,
+        'length': 768 * 1024,
+      }, MarkdownAssetChunk.fromJson);
+      if (chunk.offset != offset ||
+          chunk.nextOffset != offset + chunk.bytes.length ||
+          (chunk.bytes.isEmpty && !chunk.eof)) {
+        throw const MarkdownException('图片分块偏移不连续');
+      }
+      builder.add(chunk.bytes);
+      offset = chunk.nextOffset;
+      if (chunk.eof) break;
+    }
+    return builder.takeBytes();
+  }
+
+  Future<MarkdownFolder> encryptFolder({
+    required String id,
+    required String password,
+  }) => _run(NodeActions.markdownEncryptFolder, {
+    'id': id,
+    'password': password,
+  }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+
+  Future<MarkdownFolder> decryptFolder({
+    required String id,
+    required String password,
+  }) => _run(NodeActions.markdownDecryptFolder, {
+    'id': id,
+    'password': password,
+  }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+
+  Future<MarkdownFolder> unlockFolder({
+    required String id,
+    required String password,
+  }) => _run(NodeActions.markdownUnlockFolder, {
+    'id': id,
+    'password': password,
+  }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+
+  Future<void> lockFolder(String id) =>
+      _run(NodeActions.markdownLockFolder, {'id': id}, (_) {});
+
+  Future<MarkdownImageUpload> uploadAttachmentFile({
+    required String documentId,
+    required String filePath,
+    required String fileName,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final file = File(filePath);
+    final length = await file.length();
+    final sessionGeneration = _generation;
+    final sessionNode = nodeId;
+    final started = await _run(NodeActions.markdownUploadStart, {
       'document_id': documentId,
       'file_name': fileName,
-      'content_base64': base64Encode(bytes),
-    },
-    MarkdownImageUpload.fromJson,
-  );
-
-  Future<Uint8List> getImage({required String documentId, required String ref}) =>
-      _run(
-        NodeActions.markdownGetImage,
-        {'document_id': documentId, 'ref': ref},
-        (data) => base64Decode(data['content_base64']?.toString() ?? ''),
+      'size': length,
+    }, (data) => data);
+    final uploadId = started['upload_id']?.toString() ?? '';
+    if (uploadId.isEmpty) {
+      throw const MarkdownException('节点未返回上传会话');
+    }
+    final chunkSize = markdownInt(started['chunk_size']) > 0
+        ? markdownInt(started['chunk_size'])
+        : 768 * 1024;
+    final safeChunkSize = chunkSize > 768 * 1024 ? 768 * 1024 : chunkSize;
+    var offset = 0;
+    var index = 0;
+    try {
+      final reader = file.openRead();
+      await for (final block in reader) {
+        for (var start = 0; start < block.length; start += safeChunkSize) {
+          final end = start + safeChunkSize > block.length
+              ? block.length
+              : start + safeChunkSize;
+          final bytes = Uint8List.fromList(block.sublist(start, end));
+          await _run(
+            NodeActions.markdownUploadChunk,
+            {
+              'upload_id': uploadId,
+              'index': index,
+              'offset': offset,
+              'content_base64': base64Encode(bytes),
+            },
+            (data) => data,
+            sessionGeneration: sessionGeneration,
+            sessionNode: sessionNode,
+          );
+          offset += bytes.length;
+          index++;
+          onProgress?.call(offset, length);
+        }
+      }
+      return await _run(
+        NodeActions.markdownUploadComplete,
+        {'upload_id': uploadId},
+        MarkdownImageUpload.fromJson,
+        sessionGeneration: sessionGeneration,
+        sessionNode: sessionNode,
       );
+    } catch (_) {
+      try {
+        // abort 明确发回会话所属节点，不能因当前选中了新节点而误中止新会话。
+        await _run(
+          NodeActions.markdownUploadAbort,
+          {'upload_id': uploadId},
+          (_) {},
+          sessionGeneration: sessionGeneration,
+          sessionNode: sessionNode,
+          allowStaleSession: true,
+        );
+      } catch (_) {
+        // 会话有过期清理；保留原始上传错误。
+      }
+      rethrow;
+    }
+  }
+
+  Future<File> downloadAttachmentFile({
+    required String documentId,
+    required String ref,
+    required String destinationPath,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final file = File(destinationPath);
+    await file.parent.create(recursive: true);
+    final sink = file.openWrite();
+    final sessionGeneration = _generation;
+    final sessionNode = nodeId;
+    var offset = 0;
+    var total = 0;
+    try {
+      while (true) {
+        final chunk = await _run(
+          NodeActions.markdownDownloadChunk,
+          {
+            'document_id': documentId,
+            'ref': ref,
+            'offset': offset,
+            'length': 768 * 1024,
+          },
+          MarkdownAssetChunk.fromJson,
+          sessionGeneration: sessionGeneration,
+          sessionNode: sessionNode,
+        );
+        if (chunk.offset != offset ||
+            chunk.nextOffset != offset + chunk.bytes.length ||
+            (chunk.bytes.isEmpty && !chunk.eof)) {
+          throw const MarkdownException('附件分块偏移不连续，已中止下载');
+        }
+        sink.add(chunk.bytes);
+        offset = chunk.nextOffset;
+        total = chunk.size;
+        onProgress?.call(offset, total);
+        if (chunk.eof) break;
+      }
+      await sink.flush();
+      await sink.close();
+      if (total > 0 && offset != total) {
+        throw const MarkdownException('附件下载长度不完整');
+      }
+      return file;
+    } catch (_) {
+      await sink.close();
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
+  }
+
+  Future<String> attachmentSha256(String filePath) async {
+    final digest = await sha256.bind(File(filePath).openRead()).first;
+    return digest.toString();
+  }
 
   Future<MarkdownDocumentContent> copyDocument({
     required String sourceId,
     required String title,
     required String folderId,
     required String content,
-  }) => _run(
-    NodeActions.markdownCopyDocument,
-    {
-      'source_id': sourceId,
-      'title': title,
-      'folder_id': folderId,
-      'content': content,
-    },
-    MarkdownDocumentContent.fromJson,
-  );
+  }) => _run(NodeActions.markdownCopyDocument, {
+    'source_id': sourceId,
+    'title': title,
+    'folder_id': folderId,
+    'content': content,
+  }, MarkdownDocumentContent.fromJson);
 }

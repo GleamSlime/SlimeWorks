@@ -92,6 +92,13 @@ class _MarkdownLibraryScreenState
                                             onMove: () => _moveFolder(folder),
                                             onDelete: () =>
                                                 _deleteFolder(folder),
+                                            onEncrypt: () =>
+                                                _encryptFolder(folder),
+                                            onDecrypt: () =>
+                                                _decryptFolder(folder),
+                                            onUnlock: () =>
+                                                _unlockFolder(folder),
+                                            onLock: () => vm.lockFolder(folder),
                                           ),
                                         for (final document in documents)
                                           _DocumentTile(
@@ -459,6 +466,42 @@ class _MarkdownLibraryScreenState
     if (parentId != null) await viewModel.moveFolder(folder, parentId);
   }
 
+  Future<void> _encryptFolder(MarkdownFolder folder) async {
+    final result = await showMarkdownPasswordDialog(
+      context,
+      title: '加密文件夹',
+      confirmLabel: '加密',
+      requireConfirmation: true,
+      description:
+          '将递归加密“${folder.name}”及其子文件夹中的正文、图片和附件。'
+          '标题和目录名仍可见；密码无法找回，请妥善保管。',
+    );
+    if (result == null || !mounted) return;
+    await viewModel.encryptFolder(folder, result.password);
+  }
+
+  Future<void> _decryptFolder(MarkdownFolder folder) async {
+    final result = await showMarkdownPasswordDialog(
+      context,
+      title: '解密文件夹',
+      confirmLabel: '解密',
+      description: '将递归解密“${folder.name}”及其子文件夹中的正文、图片和附件。',
+    );
+    if (result == null || !mounted) return;
+    await viewModel.decryptFolder(folder, result.password);
+  }
+
+  Future<void> _unlockFolder(MarkdownFolder folder) async {
+    final result = await showMarkdownPasswordDialog(
+      context,
+      title: '解锁文件夹',
+      confirmLabel: '解锁',
+      description: '解锁后可读取和编辑“${folder.name}”中的内容；节点重启后需重新解锁。',
+    );
+    if (result == null || !mounted) return;
+    await viewModel.unlockFolder(folder, result.password);
+  }
+
   Future<void> _deleteFolder(MarkdownFolder folder) async {
     final confirmed = await showMarkdownConfirmDialog(
       context,
@@ -658,6 +701,10 @@ class _FolderTile extends StatelessWidget {
     required this.onRename,
     required this.onMove,
     required this.onDelete,
+    required this.onEncrypt,
+    required this.onDecrypt,
+    required this.onUnlock,
+    required this.onLock,
   });
 
   final MarkdownFolder folder;
@@ -665,18 +712,36 @@ class _FolderTile extends StatelessWidget {
   final VoidCallback onRename;
   final VoidCallback onMove;
   final VoidCallback onDelete;
+  final VoidCallback onEncrypt;
+  final VoidCallback onDecrypt;
+  final VoidCallback onUnlock;
+  final VoidCallback onLock;
 
   @override
   Widget build(BuildContext context) {
+    final vaultAction = !folder.encrypted
+        ? 'encrypt'
+        : folder.locked
+        ? 'unlock'
+        : 'decrypt';
     return _LibraryTile(
       key: ValueKey('markdown-folder-${folder.id}'),
       title: folder.name,
-      subtitle: '文件夹',
+      subtitle: folder.encrypted
+          ? (folder.locked ? '已加密 · 已锁定' : '已加密 · 已解锁')
+          : '文件夹',
       icon: StrokeIcons.folder,
+      encrypted: folder.encrypted,
+      locked: folder.locked,
       onOpen: onOpen,
       onRename: onRename,
       onMove: onMove,
       onDelete: onDelete,
+      vaultAction: vaultAction,
+      onEncrypt: onEncrypt,
+      onDecrypt: onDecrypt,
+      onUnlock: onUnlock,
+      onLock: onLock,
     );
   }
 }
@@ -701,8 +766,12 @@ class _DocumentTile extends StatelessWidget {
     return _LibraryTile(
       key: ValueKey('markdown-document-${document.id}'),
       title: document.displayTitle,
-      subtitle: 'Markdown · ${_formatSize(document.size)}',
+      subtitle:
+          'Markdown · ${_formatSize(document.size)}'
+          '${document.encrypted ? (document.locked ? ' · 已锁定' : ' · 已加密') : ''}',
       icon: StrokeIcons.description,
+      encrypted: document.encrypted,
+      locked: document.locked,
       onOpen: onOpen,
       onRename: onRename,
       onMove: onMove,
@@ -727,15 +796,29 @@ class _LibraryTile extends StatelessWidget {
     required this.onRename,
     required this.onMove,
     required this.onDelete,
+    this.encrypted = false,
+    this.locked = false,
+    this.vaultAction = '',
+    this.onEncrypt,
+    this.onDecrypt,
+    this.onUnlock,
+    this.onLock,
   });
 
   final String title;
   final String subtitle;
   final StrokeIcon icon;
+  final bool encrypted;
+  final bool locked;
   final VoidCallback onOpen;
   final VoidCallback onRename;
   final VoidCallback onMove;
   final VoidCallback onDelete;
+  final String vaultAction;
+  final VoidCallback? onEncrypt;
+  final VoidCallback? onDecrypt;
+  final VoidCallback? onUnlock;
+  final VoidCallback? onLock;
 
   @override
   Widget build(BuildContext context) {
@@ -757,7 +840,22 @@ class _LibraryTile extends StatelessWidget {
                 color: s.surfaceSunken,
                 borderRadius: m.radiusControl,
               ),
-              child: DrawIcon(icon, color: s.accentText),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  DrawIcon(icon, color: s.accentText),
+                  if (encrypted)
+                    Positioned(
+                      right: 1,
+                      bottom: 1,
+                      child: Icon(
+                        locked ? Icons.lock_outline : Icons.lock_open_outlined,
+                        size: scaleW(12),
+                        color: s.accentText,
+                      ),
+                    ),
+                ],
+              ),
             ),
             SizedBox(width: m.kSpace12),
             Expanded(
@@ -786,12 +884,26 @@ class _LibraryTile extends StatelessWidget {
                 'rename' => onRename(),
                 'move' => onMove(),
                 'delete' => onDelete(),
+                'encrypt' => onEncrypt?.call(),
+                'decrypt' => onDecrypt?.call(),
+                'unlock' => onUnlock?.call(),
+                'lock' => onLock?.call(),
                 _ => null,
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(value: 'rename', child: Text('重命名')),
-                PopupMenuItem(value: 'move', child: Text('移动到')),
-                PopupMenuItem(value: 'delete', child: Text('删除')),
+              itemBuilder: (context) => [
+                const PopupMenuItem(value: 'rename', child: Text('重命名')),
+                const PopupMenuItem(value: 'move', child: Text('移动到')),
+                const PopupMenuItem(value: 'delete', child: Text('删除')),
+                if (vaultAction == 'encrypt')
+                  const PopupMenuItem(value: 'encrypt', child: Text('加密')),
+                if (vaultAction == 'unlock') ...[
+                  const PopupMenuItem(value: 'unlock', child: Text('解锁')),
+                  const PopupMenuItem(value: 'decrypt', child: Text('解密')),
+                ],
+                if (vaultAction == 'decrypt') ...[
+                  const PopupMenuItem(value: 'decrypt', child: Text('解密')),
+                  const PopupMenuItem(value: 'lock', child: Text('立即锁定')),
+                ],
               ],
             ),
           ],

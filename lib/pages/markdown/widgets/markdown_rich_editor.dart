@@ -1,0 +1,600 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:super_editor/super_editor.dart';
+
+import '../../../core/services/markdown_library_service.dart';
+import 'markdown_document_codec.dart';
+import 'markdown_image.dart';
+
+/// 富文本编辑器的命令适配层。
+///
+/// VM 仍以 Markdown 为唯一正文；本类只持有当前编辑会话的 Document。
+/// 外部正文替换必须显式调用 [replaceDocument]，普通编辑不会反向重建。
+class MarkdownRichEditorController {
+  MarkdownRichEditorController({MarkdownDocumentCodec? codec})
+    : _codec = codec ?? const MarkdownDocumentCodec() {
+    editor = createDefaultDocumentEditor(
+      document: MutableDocument.empty(),
+      composer: MutableDocumentComposer(),
+      isHistoryEnabled: true,
+      historyGroupingPolicy: defaultMergePolicy,
+    );
+    editor.addListener(_editListener);
+  }
+
+  final MarkdownDocumentCodec _codec;
+  late final Editor editor;
+  final StreamController<String> _changes = StreamController.broadcast(
+    sync: true,
+  );
+  final ValueNotifier<int> _historyRevision = ValueNotifier(0);
+  late final FunctionalEditListener _editListener = FunctionalEditListener(
+    _onEdit,
+  );
+  bool _applyingDocument = false;
+  bool _disposed = false;
+  String _markdown = '';
+
+  Document get document => editor.document;
+  DocumentComposer get composer => editor.composer;
+  Stream<String> get markdownChanges => _changes.stream;
+  Listenable get historyChanges => _historyRevision;
+  bool get canUndo => editor.history.isNotEmpty;
+  bool get canRedo => editor.future.isNotEmpty;
+
+  void replaceDocument(String markdown, {bool preserveSelection = false}) {
+    _applyingDocument = true;
+    final selection = composer.selection;
+    final next = _codec.decode(markdown);
+    final nodes = next.toList(growable: false);
+    final current = editor.document;
+    current.clear();
+    for (final node in nodes) {
+      current.add(node);
+    }
+    editor.composer.clearSelection();
+    _markdown = markdown;
+    if (preserveSelection && selection != null) {
+      final node = current.firstOrNull;
+      if (node is TextNode) {
+        final offset = selection.extent.nodePosition is TextNodePosition
+            ? (selection.extent.nodePosition as TextNodePosition).offset.clamp(
+                0,
+                node.text.length,
+              )
+            : node.text.length;
+        _setCaret(node.id, offset);
+      }
+    } else if (nodes.isNotEmpty) {
+      final first = nodes.first;
+      if (first is TextNode) {
+        _setCaret(first.id, first.text.length);
+      }
+    }
+    _applyingDocument = false;
+    _notifyHistory();
+  }
+
+  void setMarkdownFromSource(String markdown) {
+    if (markdown == _markdown) return;
+    replaceDocument(markdown);
+  }
+
+  String serialize() => _codec.encode(document);
+
+  void _onEdit(List<EditEvent> events) {
+    if (_applyingDocument || _disposed) return;
+    final hasDocumentEdit = events.any((event) => event is DocumentEdit);
+    if (!hasDocumentEdit && events.isNotEmpty) return;
+    final encoded = serialize();
+    if (encoded == _markdown) {
+      _notifyHistory();
+      return;
+    }
+    _markdown = encoded;
+    _changes.add(encoded);
+    _notifyHistory();
+  }
+
+  void _notifyHistory() {
+    if (!_disposed) _historyRevision.value++;
+  }
+
+  void undo() {
+    editor.undo();
+    _notifyHistory();
+  }
+
+  void redo() {
+    editor.redo();
+    _notifyHistory();
+  }
+
+  void focus() {
+    // SuperEditor 自己持有焦点；工具栏命令执行时不主动抢焦。
+  }
+
+  bool _hasTextSelection() {
+    final selection = composer.selection;
+    if (selection == null) return false;
+    final base = document.getNodeById(selection.base.nodeId);
+    final extent = document.getNodeById(selection.extent.nodeId);
+    return base is TextNode && extent is TextNode;
+  }
+
+  TextNode? get _selectedTextNode {
+    final selection = composer.selection;
+    if (selection == null || selection.base.nodeId != selection.extent.nodeId) {
+      return null;
+    }
+    final node = document.getNodeById(selection.extent.nodeId);
+    return node is TextNode ? node : null;
+  }
+
+  void _toggleInline(Attribution attribution) {
+    final selection = composer.selection;
+    if (selection == null) return;
+    if (selection.isCollapsed) {
+      composer.preferences.toggleStyles({attribution});
+      return;
+    }
+    if (_hasTextSelection()) {
+      editor.execute([
+        ToggleTextAttributionsRequest(
+          documentRange: selection,
+          attributions: {attribution},
+        ),
+      ]);
+    }
+  }
+
+  void bold() => _toggleInline(boldAttribution);
+  void italic() => _toggleInline(italicsAttribution);
+  void strikethrough() => _toggleInline(strikethroughAttribution);
+  void code() => _toggleInline(codeAttribution);
+
+  void toggleInlineAttributionForToolbar(Attribution attribution) =>
+      _toggleInline(attribution);
+
+  void heading() => _convertBlock(header2Attribution);
+  void quote() => _convertBlock(blockquoteAttribution);
+  void paragraph() => _convertBlock(paragraphAttribution);
+
+  void _convertBlock(Attribution blockType) {
+    final node = _selectedTextNode;
+    if (node == null) return;
+    final currentType = node.getMetadataValue(NodeMetadata.blockType);
+    final nextType = currentType == blockType
+        ? paragraphAttribution
+        : blockType;
+    if (node is ParagraphNode) {
+      editor.execute([
+        ChangeParagraphBlockTypeRequest(nodeId: node.id, blockType: nextType),
+      ]);
+      return;
+    }
+    final newNode = ParagraphNode(
+      id: node.id,
+      text: node.text,
+      metadata: {...node.metadata, NodeMetadata.blockType: nextType},
+    );
+    editor.execute([
+      ReplaceNodeRequest(existingNodeId: node.id, newNode: newNode),
+    ]);
+  }
+
+  void bulletList() => _convertList(ListItemType.unordered);
+  void numberedList() => _convertList(ListItemType.ordered);
+
+  void _convertList(ListItemType type) {
+    final node = _selectedTextNode;
+    if (node == null) return;
+    if (node is ListItemNode && node.type == type) {
+      _convertBlock(paragraphAttribution);
+      return;
+    }
+    editor.execute([
+      ReplaceNodeRequest(
+        existingNodeId: node.id,
+        newNode: ListItemNode(itemType: type, text: node.text, id: node.id),
+      ),
+    ]);
+  }
+
+  void task() {
+    final node = _selectedTextNode;
+    if (node == null) return;
+    if (node is TaskNode) {
+      editor.execute([
+        ReplaceNodeRequest(
+          existingNodeId: node.id,
+          newNode: ParagraphNode(id: node.id, text: node.text),
+        ),
+      ]);
+      return;
+    }
+    editor.execute([
+      ReplaceNodeRequest(
+        existingNodeId: node.id,
+        newNode: TaskNode(id: node.id, text: node.text, isComplete: false),
+      ),
+    ]);
+  }
+
+  void codeBlock() {
+    final node = _selectedTextNode;
+    if (node == null) {
+      insertPlainText('\n```dart\n// 代码\n```\n');
+      return;
+    }
+    final isCode =
+        node.getMetadataValue(NodeMetadata.blockType) == codeAttribution;
+    editor.execute([
+      ReplaceNodeRequest(
+        existingNodeId: node.id,
+        newNode: ParagraphNode(
+          id: node.id,
+          text: node.text,
+          metadata: {
+            ...node.metadata,
+            NodeMetadata.blockType: isCode
+                ? paragraphAttribution
+                : codeAttribution,
+            if (!isCode) MarkdownCodeLanguageMetadata.key: 'dart',
+          },
+        ),
+      ),
+    ]);
+  }
+
+  void link() {
+    final selection = composer.selection;
+    if (selection == null) return;
+    if (selection.isCollapsed) {
+      insertPlainText('[链接文字](https://)');
+      return;
+    }
+    if (!_hasTextSelection()) return;
+    editor.execute([
+      AddTextAttributionsRequest(
+        documentRange: selection,
+        attributions: {const LinkAttribution('https://')},
+      ),
+    ]);
+  }
+
+  void table() =>
+      insertMarkdownBlock('| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |');
+
+  void insertPlainText(String text) {
+    final selection = composer.selection;
+    if (selection == null) {
+      final node = document.lastOrNull;
+      if (node is! TextNode) return;
+      _setCaret(node.id, node.text.length);
+    }
+    final current = composer.selection;
+    if (current == null) return;
+    if (!current.isCollapsed) {
+      final nodes = document.getNodesInside(current.start, current.end);
+      if (nodes.length == 1 && nodes.single is TextNode) {
+        final node = nodes.single as TextNode;
+        final base = current.base.nodePosition as TextNodePosition;
+        final extent = current.extent.nodePosition as TextNodePosition;
+        final start = base.offset < extent.offset ? base.offset : extent.offset;
+        final end = base.offset < extent.offset ? extent.offset : base.offset;
+        final next = node.text.removeRegion(startOffset: start, endOffset: end);
+        editor.execute([
+          ReplaceNodeRequest(
+            existingNodeId: node.id,
+            newNode: node.copyTextNodeWith(text: next),
+          ),
+        ]);
+        _setCaret(node.id, start);
+      }
+    }
+    final caret = composer.selection?.extent;
+    if (caret == null || caret.nodePosition is! TextNodePosition) return;
+    editor.execute([
+      InsertTextRequest(
+        documentPosition: caret,
+        textToInsert: text,
+        attributions: composer.preferences.currentAttributions,
+      ),
+    ]);
+  }
+
+  void insertMarkdownBlock(String markdown) {
+    final parsed = _codec.decode(markdown);
+    final nodes = parsed.toList(growable: false);
+    if (nodes.isEmpty) return;
+    final selection = composer.selection;
+    final currentNode = selection == null
+        ? document.lastOrNull
+        : document.getNodeById(selection.extent.nodeId);
+    var index = currentNode == null
+        ? document.nodeCount
+        : document.getNodeIndexById(currentNode.id) + 1;
+    if (currentNode is TextNode && currentNode.text.toPlainText().isEmpty) {
+      index = document.getNodeIndexById(currentNode.id);
+    }
+    for (final node in nodes) {
+      editor.execute([
+        InsertNodeAtIndexRequest(nodeIndex: index, newNode: node),
+      ]);
+      index++;
+    }
+    final last = nodes.last;
+    if (last is TextNode) _setCaret(last.id, last.text.length);
+  }
+
+  void currentClearWithEmptyParagraph() {
+    final node = ParagraphNode(
+      id: Editor.createNodeId(),
+      text: AttributedText(),
+    );
+    editor.execute([InsertNodeAtIndexRequest(nodeIndex: 0, newNode: node)]);
+    _setCaret(node.id, 0);
+  }
+
+  void _setCaret(String nodeId, int offset) {
+    final node = document.getNodeById(nodeId);
+    if (node is! TextNode) return;
+    editor.execute([
+      ChangeSelectionRequest(
+        DocumentSelection.collapsed(
+          position: DocumentPosition(
+            nodeId: nodeId,
+            nodePosition: TextNodePosition(offset: offset),
+          ),
+        ),
+        SelectionChangeType.placeCaret,
+        SelectionReason.userInteraction,
+      ),
+    ]);
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    editor.removeListener(_editListener);
+    editor.dispose();
+    editor.document.dispose();
+    editor.composer.dispose();
+    _changes.close();
+    _historyRevision.dispose();
+  }
+}
+
+class MarkdownRichEditor extends StatelessWidget {
+  const MarkdownRichEditor({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.documentId,
+    required this.service,
+    required this.padding,
+  });
+
+  final MarkdownRichEditorController controller;
+  final FocusNode focusNode;
+  final String documentId;
+  final MarkdownLibraryService service;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = AppSemanticAccess.of(context);
+    final base = TextStyle(color: semantic.primary, fontSize: 14, height: 1.75);
+    return SuperEditor(
+      editor: controller.editor,
+      focusNode: focusNode,
+      inputSource: TextInputSource.ime,
+      imeConfiguration: const SuperEditorImeConfiguration(
+        keyboardActionButton: TextInputAction.newline,
+      ),
+      stylesheet: defaultStylesheet.copyWith(
+        documentPadding: padding,
+        inlineTextStyler: (attributions, existing) =>
+            defaultInlineTextStyler(attributions, existing),
+        rules: [
+          StyleRule(BlockSelector.all, (doc, node) {
+            return {
+              Styles.maxWidth: 860.0,
+              Styles.padding: const CascadingPadding.all(0),
+              Styles.textStyle: base,
+            };
+          }),
+          for (final entry in {
+            'header1': base.copyWith(
+              fontSize: 26,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
+            ),
+            'header2': base.copyWith(
+              fontSize: 22,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
+            ),
+            'header3': base.copyWith(
+              fontSize: 19,
+              height: 1.4,
+              fontWeight: FontWeight.w700,
+            ),
+            'blockquote': base.copyWith(color: semantic.secondary),
+            'code': AppMonoStyle.resolve(context, base),
+          }.entries)
+            StyleRule(BlockSelector(entry.key), (doc, node) {
+              return {
+                Styles.textStyle: entry.value,
+                Styles.padding: const CascadingPadding.only(top: 12, bottom: 4),
+              };
+            }),
+          StyleRule(const BlockSelector('blockquote'), (doc, node) {
+            return {
+              Styles.padding: const CascadingPadding.only(
+                left: 14,
+                top: 10,
+                bottom: 10,
+              ),
+            };
+          }),
+          StyleRule(BlockSelector.all.last(), (doc, node) {
+            return {Styles.padding: const CascadingPadding.only(bottom: 48)};
+          }),
+        ],
+      ),
+      componentBuilders: [
+        // 必须先于默认 ImageComponentBuilder，否则会绕过节点鉴权并请求 assets/ 相对 URL。
+        _MarkdownImageComponentBuilder(
+          documentId: documentId,
+          service: service,
+        ),
+        _RawBlockComponentBuilder(),
+        ...defaultComponentBuilders,
+        TaskComponentBuilder(controller.editor),
+      ],
+    );
+  }
+}
+
+/// 仅暴露富文本组件需要的颜色，避免让编辑器依赖页面私有状态。
+class AppSemanticAccess {
+  const AppSemanticAccess._();
+
+  static ({Color primary, Color secondary}) of(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return (primary: scheme.onSurface, secondary: scheme.onSurfaceVariant);
+  }
+}
+
+class AppMonoStyle {
+  const AppMonoStyle._();
+
+  static TextStyle resolve(BuildContext context, TextStyle base) {
+    return base.copyWith(
+      fontFamily: 'monospace',
+      fontSize: 13,
+      color: Theme.of(context).colorScheme.primary,
+    );
+  }
+}
+
+class _MarkdownImageComponentBuilder implements ComponentBuilder {
+  const _MarkdownImageComponentBuilder({
+    required this.documentId,
+    required this.service,
+  });
+
+  final String documentId;
+  final MarkdownLibraryService service;
+
+  @override
+  SingleColumnLayoutComponentViewModel? createViewModel(
+    Document document,
+    DocumentNode node,
+  ) {
+    if (node is! ImageNode) return null;
+    return ImageComponentViewModel(
+      nodeId: node.id,
+      createdAt: node.metadata[NodeMetadata.createdAt],
+      imageUrl: node.imageUrl,
+      expectedSize: node.expectedBitmapSize,
+      selectionColor: Colors.transparent,
+    );
+  }
+
+  @override
+  Widget? createComponent(
+    SingleColumnDocumentComponentContext componentContext,
+    SingleColumnLayoutComponentViewModel componentViewModel,
+  ) {
+    if (componentViewModel is! ImageComponentViewModel) return null;
+    final ref = resolveMarkdownImageRef(componentViewModel.imageUrl);
+    return ImageComponent(
+      componentKey: componentContext.componentKey,
+      imageUrl: componentViewModel.imageUrl,
+      expectedSize: componentViewModel.expectedSize,
+      selection:
+          componentViewModel.selection?.nodeSelection
+              as UpstreamDownstreamNodeSelection?,
+      selectionColor: componentViewModel.selectionColor,
+      imageBuilder: (context, url) {
+        if (ref == null) {
+          return Text(url, style: const TextStyle(fontSize: 12));
+        }
+        return MarkdownDocumentImage(
+          documentId: documentId,
+          ref: ref,
+          service: service,
+        );
+      },
+    );
+  }
+}
+
+class _RawBlockComponentBuilder implements ComponentBuilder {
+  @override
+  SingleColumnLayoutComponentViewModel? createViewModel(
+    Document document,
+    DocumentNode node,
+  ) {
+    if (node is! MarkdownRawBlockNode) return null;
+    return _RawBlockViewModel(
+      nodeId: node.id,
+      createdAt: node.metadata[NodeMetadata.createdAt],
+      markdown: node.markdown,
+      padding: EdgeInsets.zero,
+    );
+  }
+
+  @override
+  Widget? createComponent(
+    SingleColumnDocumentComponentContext componentContext,
+    SingleColumnLayoutComponentViewModel componentViewModel,
+  ) {
+    if (componentViewModel is! _RawBlockViewModel) return null;
+    return BoxComponent(
+      key: componentContext.componentKey,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Theme.of(
+            componentContext.context,
+          ).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          componentViewModel.markdown,
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 12,
+            height: 1.5,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RawBlockViewModel extends SingleColumnLayoutComponentViewModel {
+  _RawBlockViewModel({
+    required super.nodeId,
+    super.createdAt,
+    required this.markdown,
+    required super.padding,
+  });
+
+  final String markdown;
+
+  @override
+  SingleColumnLayoutComponentViewModel copy() => _RawBlockViewModel(
+    nodeId: nodeId,
+    createdAt: createdAt,
+    markdown: markdown,
+    padding: padding,
+  );
+}
