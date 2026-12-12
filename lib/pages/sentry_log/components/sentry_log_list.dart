@@ -7,6 +7,9 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_event_detail.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -27,24 +30,24 @@ class SentryLogList extends StatelessWidget {
 
     return Obx(() {
       if (viewModel.isLoading.value && viewModel.events.isEmpty) {
-        return Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: m.iconSize32,
-                height: m.iconSize32,
-                child: CircularProgressIndicator(strokeWidth: m.kSpace2, color: s.accent),
-              ),
-              SizedBox(height: m.kSpace12),
-              Text('加载中...', style: theme.textTheme.bodySmall?.copyWith(color: s.textTertiary)),
-            ],
-          ),
+        return const ListSkeleton(itemCount: 7, hasTrailing: true);
+      }
+
+      if (viewModel.events.isEmpty && viewModel.errorMessage.value.isNotEmpty) {
+        return AsyncErrorView(
+          error: viewModel.errorMessage.value,
+          onRetry: viewModel.reloadData,
         );
       }
 
       if (viewModel.events.isEmpty) {
-        return _buildEmptyState(context, theme, m, s);
+        return AppPullRefresh(
+          onRefresh: viewModel.reloadData,
+          child: RefreshableEmptyView(
+            onRefresh: viewModel.reloadData,
+            child: _buildEmptyState(context, theme, m, s),
+          ),
+        );
       }
 
       return Column(
@@ -80,16 +83,37 @@ class SentryLogList extends StatelessWidget {
           ),
           SizedBox(height: m.kSpace4),
           Expanded(
-            child: ListView.builder(
-              padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
-              itemCount: viewModel.events.length,
-              itemBuilder: (context, index) {
-                final event = viewModel.events[index];
-                return _EventCardAnimation(
-                  index: index,
-                  child: _buildEventCard(context, theme, m, event, s),
-                );
-              },
+            child: AppPullRefresh(
+              onRefresh: viewModel.reloadData,
+              child: AppLoadMore(
+                enabled: viewModel.events.length < viewModel.totalEvents.value,
+                onLoadMore: viewModel.loadMore,
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
+                  itemCount: viewModel.events.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == viewModel.events.length) {
+                      return Obx(
+                        () => ListLoadMoreFooter(
+                          hasMore: viewModel.events.length <
+                              viewModel.totalEvents.value,
+                          loading: viewModel.isLoadingMore.value,
+                          error: viewModel.loadMoreError.value.isEmpty
+                              ? null
+                              : viewModel.loadMoreError.value,
+                          onRetry: viewModel.loadMore,
+                        ),
+                      );
+                    }
+                    final event = viewModel.events[index];
+                    return _EventCardAnimation(
+                      index: index,
+                      child: _buildEventCard(context, theme, m, event, s),
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ],

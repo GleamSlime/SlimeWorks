@@ -17,8 +17,11 @@ import 'package:slime_works/view_models/power_stats_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_chart.dart';
@@ -56,6 +59,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
   StreamSubscription? _currentNodeSub;
   StreamSubscription? _lastFetchSub;
 
+  Object? _initError;
 
   /// 抓取事件：只有真的拿到一条新读数才推一个自增 id，动画跟着数据走。
   /// 组件按 id 变化起钟，同 id 的重复 rebuild 不会重播。
@@ -96,13 +100,29 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       // 首帧回调可能在页面销毁后才执行：先确认仍然 mounted，
       // 否则会去碰已 dispose 的 Controller / 启动无人取消的定时器。
       if (!mounted) return;
-      _viewModel.refreshAll().then((_) {
+      _refresh().then((_) {
         if (mounted) _meterIdController.text = _viewModel.meterId.value;
       });
       _entranceController.forward();
       _meterIdController.text = _viewModel.meterId.value;
     });
   }
+
+  Future<void> _refresh() async {
+    try {
+      await _viewModel.refreshAll(throwOnError: true);
+      if (mounted) setState(() => _initError = null);
+    } catch (error) {
+      // 初始化失败只影响首屏；已有数据时继续保留，错误条提供手动重试。
+      if (mounted) setState(() => _initError = error);
+    }
+  }
+
+  bool get _hasData =>
+      _viewModel.summary.isNotEmpty ||
+      _viewModel.buckets.isNotEmpty ||
+      _viewModel.logs.isNotEmpty ||
+      _viewModel.sampleCount.value > 0;
 
   @override
   void dispose() {
@@ -138,20 +158,38 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       child: FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
-          if (!_viewModel.isConfigLoaded.value) {
-            return const Center(child: CircularProgressIndicator());
+          if (!_hasData) {
+            final error = _initError ??
+                (_viewModel.errorMessage.value.isNotEmpty
+                    ? _viewModel.errorMessage.value
+                    : null);
+            if (error != null) {
+              return AppPullRefresh(
+                onRefresh: _refresh,
+                child: RefreshableEmptyView(
+                  onRefresh: _refresh,
+                  child: AsyncErrorView(error: error, onRetry: _refresh),
+                ),
+              );
+            }
+            if (!_viewModel.isConfigLoaded.value) {
+              return const DashboardSkeleton();
+            }
           }
-          return SingleChildScrollView(
-            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          return AppPullRefresh(
+            onRefresh: _refresh,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 // 读取失败要说出来：节点连不上 / 模块未初始化此前都被
                 // `catch (_) {}` 吞掉，页面只剩全 0 的空图表，
                 // 用户会误以为「还没有数据」。
                 ErrorBanner(
                   message: _viewModel.errorMessage.value,
-                  onRetry: () => _viewModel.refreshAll(),
+                  onRetry: _refresh,
                 ),
                 PsStagger(
                   index: 0,
@@ -175,7 +213,8 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
                 SizedBox(height: m.kSpace12),
                 PsStagger(index: 7, child: _buildLogCard(context, m)),
                 SizedBox(height: m.kSpace8),
-              ],
+                ],
+              ),
             ),
           );
         }),

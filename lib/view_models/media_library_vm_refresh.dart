@@ -205,15 +205,34 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
         });
   }
 
+  /// 下拉刷新与网络恢复只刷新当前浏览层，不把用户踢回根目录。
+  Future<void> refreshCurrentBrowse() async {
+    if (nodeSettingsService.isRemoteMode) {
+      localFoldersError.value = null;
+      localCollectionsError.value = null;
+    } else {
+      remoteLibraryError.value = null;
+      final folderId = currentFolderId.value;
+      if (folderId == null || isSmartFolder(folderId)) {
+        await _loadSmartFolders();
+      }
+      await loadFolders();
+      await loadCollections();
+    }
+    await refreshRemoteLibrary();
+  }
+
   Future<void> loadFolders() async {
     if (nodeSettingsService.isRemoteMode) {
       folders.clear();
+      localFoldersError.value = null;
       return;
     }
     try {
       final raw = await media_api.getAllMediaFolders();
       _logger.info('[媒体库] loadFolders: 加载到 ${raw.length} 个文件夹');
       folders.assignAll(raw);
+      localFoldersError.value = null;
       // 仅当不在智能文件夹中时才自动退出：智能文件夹不在 mergedFolders 里，不应被误清除
       if (currentFolderId.value != null &&
           currentFolder == null &&
@@ -222,19 +241,21 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
       }
     } catch (error) {
       _logger.error('[媒体库] loadFolders 异常: $error');
-      showSnack('错误', '加载媒体文件夹失败: $error');
+      localFoldersError.value = error;
     }
   }
 
   Future<void> loadCollections() async {
     if (nodeSettingsService.isRemoteMode) {
       collections.clear();
+      localCollectionsError.value = null;
       return;
     }
     try {
       final rawCollections = await media_api.getAllMediaCollections();
       _logger.info('[媒体库] loadCollections: 加载到 ${rawCollections.length} 个集合');
       collections.assignAll(rawCollections);
+      localCollectionsError.value = null;
       _hoverSourcesCache.clear();
       clearCoverCheckCache();
       // 派生缓存里的集合路径按 id 生效：集合被删/重扫后旧快照可能过期。
@@ -252,7 +273,7 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
       }
     } catch (error) {
       _logger.error('[媒体库] loadCollections 异常: $error');
-      showSnack('错误', '加载媒体集合失败: $error');
+      localCollectionsError.value = error;
     }
   }
 

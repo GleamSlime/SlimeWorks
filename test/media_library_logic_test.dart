@@ -1547,6 +1547,30 @@ void main() {
       expect(third.modifiedAt, 0);
     });
 
+    test('刷新失败保留已显示条目并暴露错误，成功后清除错误', () async {
+      await mountNodeAndRefresh(
+        collections: [
+          {'id': 'rc1', 'title': 'R', 'folder_path': '/node/rc1'},
+        ],
+      );
+      nodeService.collectionItemsPayload = [
+        {'id': 'i1', 'file_path': '/node/rc1/1.png', 'kind': 'image'},
+      ];
+      vm.currentCollectionId.value = 'remote-media:node-a:rc1';
+      await vm.loadCurrentCollectionItems();
+      expect(vm.currentItems, hasLength(1));
+
+      nodeService.itemPathFailingIds.add('rc1');
+      await vm.loadCurrentCollectionItems();
+      expect(vm.currentItems, hasLength(1), reason: '后台刷新失败不能清空旧内容');
+      expect(vm.collectionItemsError.value, isNotNull);
+
+      nodeService.itemPathFailingIds.remove('rc1');
+      await vm.loadCurrentCollectionItems();
+      expect(vm.collectionItemsError.value, isNull);
+      expect(vm.currentItems, hasLength(1));
+    });
+
     test('远程条目：节点确认丢失后显示丢失态，未确认/查询失败不误报', () async {
       await mountNodeAndRefresh(
         collections: [

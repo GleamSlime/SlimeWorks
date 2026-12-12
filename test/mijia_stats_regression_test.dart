@@ -487,13 +487,13 @@ class _FakeMijiaService extends MijiaService {
   Future<void> ensureInitialized() async {}
 
   @override
-  Future<void> refreshStatus() async {}
+  Future<void> refreshStatus({bool throwOnError = false}) async {}
 
   @override
-  Future<void> refreshOverviews() async {}
+  Future<void> refreshOverviews({bool throwOnError = false}) async {}
 
   @override
-  Future<void> refreshLogs() async {}
+  Future<void> refreshLogs({bool throwOnError = false}) async {}
 
   @override
   Future<Map<String, dynamic>> summary(String did) async => {

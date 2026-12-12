@@ -8,6 +8,11 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/services/page_state_lifecycle.dart';
+import 'package:slime_works/core/utils/app_error.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
@@ -26,36 +31,64 @@ class LedgerRecordsScreen extends BasePage<LedgerRecordsViewModel> {
   State<LedgerRecordsScreen> createState() => _LedgerRecordsScreenState();
 }
 
-class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, LedgerRecordsScreen> {
+class _LedgerRecordsScreenState
+    extends BasePageState<LedgerRecordsViewModel, LedgerRecordsScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+  PageStateLifecycleState? _lifecycle;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final lifecycle = PageStateLifecycle.maybeOf(context);
+    if (!identical(lifecycle, _lifecycle)) {
+      _lifecycle?.unregisterFilters('ledger_records');
+      _lifecycle = lifecycle;
+      lifecycle?.registerFilters(
+        'ledger_records',
+        viewModel.exportPageState,
+      );
+    }
+  }
+
+  @override
+  Future<void> onPageInit() async {
+    viewModel.restorePageState(_lifecycle?.coldStartSnapshot);
+    await super.onPageInit();
+    final error = viewModel.refreshError.value;
+    if (error != null && viewModel.items.isEmpty) throw error;
+  }
+
+  @override
+  Future<void> fetchData() => viewModel.reload();
 
   @override
   bool get showAppBar => false;
 
   @override
+  Widget buildLoadingSkeleton(BuildContext context) {
+    final m = AppTheme.metrics;
+    return ListSkeleton(
+      leadingSize: m.iconSize40,
+      hasTrailing: true,
+      padding: EdgeInsets.fromLTRB(
+        m.kSpace16,
+        m.kSpace8,
+        m.kSpace16,
+        m.kSpace32,
+      ),
+    );
+  }
+
+  @override
   LedgerRecordsViewModel createViewModel() => LedgerRecordsViewModel();
 
   @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_onScroll);
-  }
-
-  @override
   void dispose() {
-    _scroll.removeListener(_onScroll);
+    _lifecycle?.unregisterFilters('ledger_records');
     _scroll.dispose();
     _search.dispose();
     super.dispose();
-  }
-
-  /// 触底前 600 逻辑像素就开始下一页，滚到底才取会看到空白等一下
-  void _onScroll() {
-    if (!_scroll.hasClients) return;
-    if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 600) {
-      viewModel.loadMore();
-    }
   }
 
   Future<void> _openEditor([LedgerTx? tx]) async {
@@ -117,7 +150,8 @@ class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, Le
     final ok = await showConfirmDialog(
       context,
       title: '删除这笔？',
-      message: '${tx.merchant.isEmpty ? tx.note : tx.merchant}  ¥${formatLedgerAmount(tx.amount)}',
+      message:
+          '${tx.merchant.isEmpty ? tx.note : tx.merchant}  ¥${formatLedgerAmount(tx.amount)}',
       confirmLabel: '删除',
     );
     if (ok) await viewModel.deleteTx(tx.id);
@@ -144,7 +178,11 @@ class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, Le
           SizedBox(width: m.kSpace8),
           Padding(
             padding: EdgeInsets.only(right: m.kSpace12),
-            child: ToolIconButton(icon: StrokeIcons.add, tooltip: '记一笔', onPressed: _openEditor),
+            child: ToolIconButton(
+              icon: StrokeIcons.add,
+              tooltip: '记一笔',
+              onPressed: _openEditor,
+            ),
           ),
         ],
       ),
@@ -156,12 +194,29 @@ class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, Le
             onSearch: viewModel.setKeyword,
           ),
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: viewModel.reload,
-              child: Obx(() => viewModel.calendarMode.value
-                  ? _buildCalendar(context)
-                  : _buildList(context)),
-            ),
+            child: Obx(() {
+              final refreshError = viewModel.refreshError.value;
+              return Column(
+                children: <Widget>[
+                  if (refreshError != null && viewModel.items.isNotEmpty)
+                    ListLoadMoreFooter(
+                      hasMore: true,
+                      error: AppError.from(refreshError).message,
+                      onRetry: viewModel.reload,
+                    ),
+                  Expanded(
+                    child: refreshError != null && viewModel.items.isEmpty
+                        ? _buildList(context)
+                        : viewModel.calendarMode.value
+                        ? AppPullRefresh(
+                            onRefresh: viewModel.reload,
+                            child: _buildCalendar(context),
+                          )
+                        : _buildList(context),
+                  ),
+                ],
+              );
+            }),
           ),
         ],
       ),
@@ -171,7 +226,13 @@ class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, Le
   Widget _buildCalendar(BuildContext context) {
     final m = AppTheme.metrics;
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(m.kSpace12, m.kSpace8, m.kSpace12, m.kSpace32),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        m.kSpace12,
+        m.kSpace8,
+        m.kSpace12,
+        m.kSpace32,
+      ),
       child: ConstrainedBox(
         // 宽屏不铺满：日历拉成 1400 宽的一格一天就没法看了
         constraints: BoxConstraints(maxWidth: scaleW(560)),
@@ -191,56 +252,89 @@ class _LedgerRecordsScreenState extends BasePageState<LedgerRecordsViewModel, Le
   Widget _buildList(BuildContext context) {
     final m = AppTheme.metrics;
     final months = viewModel.monthGroups;
-    return LedgerStateView(
-      error: viewModel.errorMessage,
-      empty: months.isEmpty,
-      emptyTitle: viewModel.isFiltered ? '没有符合条件的流水' : '还没有流水',
-      emptyIcon: StrokeIcons.list,
-      onRetry: viewModel.reload,
-      child: ListView.builder(
-        controller: _scroll,
-        padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
-        // 尾部一格：续读提示 + 只在本地筛时的说明
-        itemCount: months.length + 1,
-        itemBuilder: (context, index) {
-          if (index == months.length) return _Tail(vm: viewModel);
-          final month = months[index];
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              // 单月区间不用重复报月份，日组头已经够密了
-              if (months.length > 1)
-                LedgerMonthHeader(
-                  title: month.title,
-                  income: month.income,
-                  expense: month.expense,
-                  count: month.count,
-                ),
-              for (final day in month.days) ...<Widget>[
-                LedgerDayHeader(
-                  date: day.date,
-                  income: day.income,
-                  expense: day.expense,
-                  count: day.txs.length,
-                ),
-                AppCard(
-                  padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace6),
-                  child: Column(
-                    children: <Widget>[
-                      for (final tx in day.txs)
-                        LedgerTxTile(
-                          tx: tx,
-                          onTap: () => _openEditor(tx),
-                          onLongPress: () => _rowActions(tx),
-                        ),
-                    ],
+    final refreshError = viewModel.refreshError.value;
+    if (viewModel.items.isEmpty && refreshError != null) {
+      return AppPullRefresh(
+        onRefresh: viewModel.reload,
+        child: RefreshableEmptyView(
+          onRefresh: viewModel.reload,
+          child: AsyncErrorView(error: refreshError, onRetry: viewModel.reload),
+        ),
+      );
+    }
+
+    if (months.isEmpty) {
+      return AppPullRefresh(
+        onRefresh: viewModel.reload,
+        child: RefreshableEmptyView(
+          onRefresh: viewModel.reload,
+          child: EmptyState(
+            title: viewModel.isFiltered ? '没有符合条件的流水' : '还没有流水',
+            icon: StrokeIcons.list,
+          ),
+        ),
+      );
+    }
+
+    return AppPullRefresh(
+      onRefresh: viewModel.reload,
+      child: AppLoadMore(
+        enabled: viewModel.hasMore,
+        onLoadMore: viewModel.loadMore,
+        child: ListView.builder(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            m.kSpace16,
+            m.kSpace8,
+            m.kSpace16,
+            m.kSpace32,
+          ),
+          // 尾部一格：续读提示 + 只在本地筛时的说明
+          itemCount: months.length + 1,
+          itemBuilder: (context, index) {
+            if (index == months.length) return _Tail(vm: viewModel);
+            final month = months[index];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                // 单月区间不用重复报月份，日组头已经够密了
+                if (months.length > 1)
+                  LedgerMonthHeader(
+                    title: month.title,
+                    income: month.income,
+                    expense: month.expense,
+                    count: month.count,
                   ),
-                ),
-                SizedBox(height: m.kSpace12),
+                for (final day in month.days) ...<Widget>[
+                  LedgerDayHeader(
+                    date: day.date,
+                    income: day.income,
+                    expense: day.expense,
+                    count: day.txs.length,
+                  ),
+                  AppCard(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: m.kSpace16,
+                      vertical: m.kSpace6,
+                    ),
+                    child: Column(
+                      children: <Widget>[
+                        for (final tx in day.txs)
+                          LedgerTxTile(
+                            tx: tx,
+                            onTap: () => _openEditor(tx),
+                            onLongPress: () => _rowActions(tx),
+                          ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: m.kSpace12),
+                ],
               ],
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -263,20 +357,23 @@ class _Tail extends StatelessWidget {
           if (vm.hasClientFilters)
             Text(
               '类型/标签/金额这几项后端还没建列，是在已读到的 ${vm.items.length} 笔里筛的',
-              style: AppTextStyles.caption(context).copyWith(color: s.textTertiary),
+              style: AppTextStyles.caption(
+                context,
+              ).copyWith(color: s.textTertiary),
               textAlign: TextAlign.center,
             ),
           SizedBox(height: m.kSpace6),
-          if (vm.hasMore)
-            AppLoading(
-              message: vm.loadingMore.value ? '继续读取…' : '上拉加载更多',
-              size: m.iconSize18,
-            )
-          else
-            Text(
-              '共 ${vm.totalCount.value} 笔',
-              style: AppTextStyles.caption(context).copyWith(color: s.textTertiary),
+          Obx(
+            () => ListLoadMoreFooter(
+              hasMore: vm.hasMore,
+              loading: vm.loadingMore.value,
+              error: vm.loadMoreError.value == null
+                  ? null
+                  : AppError.from(vm.loadMoreError.value).message,
+              onRetry: vm.loadMore,
+              endLabel: '共 ${vm.totalCount.value} 笔',
             ),
+          ),
         ],
       ),
     );
@@ -285,7 +382,11 @@ class _Tail extends StatelessWidget {
 
 /// 一行筛选器：区间 / 收支 / 类型 / 账户 / 类别 / 标签 / 金额 + 页型 + 搜索
 class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.vm, required this.search, required this.onSearch});
+  const _FilterBar({
+    required this.vm,
+    required this.search,
+    required this.onSearch,
+  });
 
   final LedgerRecordsViewModel vm;
   final TextEditingController search;
@@ -294,7 +395,8 @@ class _FilterBar extends StatelessWidget {
   // 读值必须发生在 Obx 自己的 builder 里：父层包 Obx 只构造本组件不算订阅，
   // GetX 会直接报 improper use，整条工具栏被 ErrorWidget 顶掉。
   @override
-  Widget build(BuildContext context) => Obx(() => _content(context, vm.filter.value));
+  Widget build(BuildContext context) =>
+      Obx(() => _content(context, vm.filter.value));
 
   Widget _content(BuildContext context, LedgerFilter filter) {
     final s = AppSemantic.of(context);
@@ -311,7 +413,10 @@ class _FilterBar extends StatelessWidget {
             active: !vm.period.value.isAll,
             items: <PopupMenuEntry<String>>[
               for (final p in LedgerRangePreset.values)
-                PopupMenuItem(value: p.name, child: Text(kLedgerRangeLabels[p] ?? p.name)),
+                PopupMenuItem(
+                  value: p.name,
+                  child: Text(kLedgerRangeLabels[p] ?? p.name),
+                ),
             ],
             onSelected: (value) => _pickRange(context, value),
           ),
@@ -413,7 +518,11 @@ class _FilterBar extends StatelessWidget {
                 search.clear();
                 vm.clearFilters();
               },
-              icon: DrawIcon(StrokeIcons.close, size: m.iconSize14, color: s.textTertiary),
+              icon: DrawIcon(
+                StrokeIcons.close,
+                size: m.iconSize14,
+                color: s.textTertiary,
+              ),
               label: Text('清空', style: AppTextStyles.caption(context)),
             ),
           ],
@@ -432,13 +541,22 @@ class _FilterBar extends StatelessWidget {
       decoration: InputDecoration(
         isDense: true,
         hintText: '搜商户/备注',
-        prefixIcon: DrawIcon(StrokeIcons.search, size: m.iconSize16, color: s.textTertiary),
+        prefixIcon: DrawIcon(
+          StrokeIcons.search,
+          size: m.iconSize16,
+          color: s.textTertiary,
+        ),
         prefixIconConstraints: BoxConstraints(minWidth: m.kSpace32),
         contentPadding: EdgeInsets.zero,
       ),
     );
     return Padding(
-      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace4),
+      padding: EdgeInsets.fromLTRB(
+        m.kSpace16,
+        m.kSpace8,
+        m.kSpace16,
+        m.kSpace4,
+      ),
       // 窄屏搜索框单独占一行：挤在胶囊旁边只剩 80 宽，输入什么都看不见
       child: narrow
           ? Column(
@@ -529,16 +647,34 @@ class _FilterBar extends StatelessWidget {
         title: const Text('金额区间'),
         content: Row(
           children: <Widget>[
-            Expanded(child: LedgerInput(min, hint: '最低', keyboardType: TextInputType.number)),
+            Expanded(
+              child: LedgerInput(
+                min,
+                hint: '最低',
+                keyboardType: TextInputType.number,
+              ),
+            ),
             SizedBox(width: m.kSpace12),
             const Text('~'),
             SizedBox(width: m.kSpace12),
-            Expanded(child: LedgerInput(max, hint: '最高', keyboardType: TextInputType.number)),
+            Expanded(
+              child: LedgerInput(
+                max,
+                hint: '最高',
+                keyboardType: TextInputType.number,
+              ),
+            ),
           ],
         ),
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.pop(dialogCtx, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(dialogCtx, true), child: const Text('就这么筛')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('就这么筛'),
+          ),
         ],
       ),
     );
@@ -612,7 +748,10 @@ class _Segment extends StatelessWidget {
         onTap: onTap,
         borderRadius: m.radiusPill,
         child: Container(
-          padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace8,
+            vertical: m.kSpace4,
+          ),
           decoration: BoxDecoration(
             color: selected ? s.accentContainer : Colors.transparent,
             borderRadius: m.radiusPill,
@@ -659,18 +798,24 @@ class _FilterPill extends StatelessWidget {
         decoration: BoxDecoration(
           color: active ? s.accentContainer : s.surfaceSunken,
           borderRadius: m.radiusPill,
-          border: Border.all(color: active ? s.accentContainerBorder : s.hairline),
+          border: Border.all(
+            color: active ? s.accentContainerBorder : s.hairline,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            DrawIcon(icon, size: m.iconSize14, color: active ? s.accentText : s.textSecondary),
+            DrawIcon(
+              icon,
+              size: m.iconSize14,
+              color: active ? s.accentText : s.textSecondary,
+            ),
             SizedBox(width: m.kSpace4),
             Text(
               label,
-              style: AppTextStyles.caption(context).copyWith(
-                color: active ? s.accentText : s.textSecondary,
-              ),
+              style: AppTextStyles.caption(
+                context,
+              ).copyWith(color: active ? s.accentText : s.textSecondary),
             ),
           ],
         ),

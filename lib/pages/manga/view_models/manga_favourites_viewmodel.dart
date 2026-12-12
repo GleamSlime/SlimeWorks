@@ -22,9 +22,14 @@ class MangaFavouritesViewModel extends BaseViewModel {
   /// 是否正在加载更多
   final RxBool isLoadingMore = false.obs;
 
+  /// 首屏/刷新与分页失败分开保存，避免基类展示 SnackBar 后错误条消失。
+  final RxnString refreshError = RxnString();
+  final RxnString loadMoreError = RxnString();
+
   int _currentPage = 1;
   final Rx<MangaSortOrder> _sort = MangaSortOrder.dateDescending.obs;
   bool _isRefreshing = false;
+  int _generation = 0;
 
   MangaSortOrder get sort => _sort.value;
 
@@ -40,41 +45,71 @@ class MangaFavouritesViewModel extends BaseViewModel {
   /// 覆写同名方法会让 update() 走成"重新联网拉一遍"，界面永远收不到错误态/加载态。
   Future<void> reload({MangaSortOrder? sort}) async {
     if (_isRefreshing) return;
+    final nextSort = sort ?? _sort.value;
+    final sortChanged = nextSort != _sort.value;
     _isRefreshing = true;
-    _sort.value = sort ?? _sort.value;
-    _currentPage = 1;
-    comics.clear();
+    final generation = ++_generation;
+    _sort.value = nextSort;
+    if (sortChanged) _currentPage = 1;
+    refreshError.value = null;
+    loadMoreError.value = null;
+    if (sortChanged) {
+      // 排序变了，旧顺序的数据不能在新请求期间继续冒充当前结果。
+      comics.clear();
+      pagination.value = null;
+    }
+    isLoadingMore.value = false;
+    clearError();
     setLoading(true);
     try {
       final result = await _service.getFavourites(page: 1, sort: _sort.value);
+      if (generation != _generation) return;
       comics.assignAll(result.comics);
       pagination.value = result.pagination;
+      _currentPage = 1;
       clearError();
     } catch (e) {
-      setError(MangaErrorText.describe(e));
+      if (generation != _generation) return;
+      final message = MangaErrorText.describe(e);
+      refreshError.value = message;
+      setError(message);
     } finally {
-      setLoading(false);
-      _isRefreshing = false;
+      if (generation == _generation) {
+        setLoading(false);
+        _isRefreshing = false;
+      }
     }
   }
 
-  /// 加载下一页收藏
+  /// 加载下一页收藏；失败后页码不前进，可由底部按钮直接重试。
   Future<void> loadMore() async {
     final p = pagination.value;
-    if (p == null || _currentPage >= p.pages || isLoadingMore.value) {
+    if (p == null ||
+        _currentPage >= p.pages ||
+        isLoadingMore.value ||
+        _isRefreshing) {
       return;
     }
 
+    final generation = _generation;
+    final pageToLoad = _currentPage + 1;
     isLoadingMore.value = true;
+    loadMoreError.value = null;
     try {
-      _currentPage++;
-      final result = await _service.getFavourites(page: _currentPage, sort: _sort.value);
+      final result = await _service.getFavourites(
+        page: pageToLoad,
+        sort: _sort.value,
+      );
+      if (generation != _generation) return;
       comics.addAll(result.comics);
       pagination.value = result.pagination;
-    } catch (_) {
-      _currentPage--;
+      _currentPage = pageToLoad;
+    } catch (e) {
+      if (generation == _generation) {
+        loadMoreError.value = MangaErrorText.describe(e);
+      }
     } finally {
-      isLoadingMore.value = false;
+      if (generation == _generation) isLoadingMore.value = false;
     }
   }
 

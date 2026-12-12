@@ -12,6 +12,7 @@ import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/mock/seams/manga_api_seam.dart' as rust;
+
 const Loggers _logger = Loggers(name: '观看记录');
 
 /// 单条观看记录数据
@@ -32,14 +33,15 @@ class MangaHistoryItem {
     required this.tick,
   });
 
-  factory MangaHistoryItem.fromJson(Map<String, dynamic> json) => MangaHistoryItem(
-    comicId: json['comicId'] as String? ?? '',
-    comicTitle: json['comicTitle'] as String? ?? '',
-    thumbUrl: json['thumbUrl'] as String? ?? '',
-    epsOrder: json['epsOrder'] as int? ?? 1,
-    epsTitle: json['epsTitle'] as String? ?? '',
-    tick: json['tick'] as int? ?? 0,
-  );
+  factory MangaHistoryItem.fromJson(Map<String, dynamic> json) =>
+      MangaHistoryItem(
+        comicId: json['comicId'] as String? ?? '',
+        comicTitle: json['comicTitle'] as String? ?? '',
+        thumbUrl: json['thumbUrl'] as String? ?? '',
+        epsOrder: json['epsOrder'] as int? ?? 1,
+        epsTitle: json['epsTitle'] as String? ?? '',
+        tick: json['tick'] as int? ?? 0,
+      );
 
   Map<String, dynamic> toJson() => {
     'comicId': comicId,
@@ -59,30 +61,43 @@ class MangaHistoryViewModel extends BaseViewModel {
   /// 当前所有观看记录（按时间倒序）
   final RxList<MangaHistoryItem> items = <MangaHistoryItem>[].obs;
 
+  /// 刷新失败独立保存，已有记录不会被清空，也不会随 SnackBar 消失。
+  final RxnString refreshError = RxnString();
+
+  bool _isLoadingHistory = false;
+
   @override
-  Future<void> onInit() async {
-    super.onInit();
+  Future<void> onInitAsync() async {
+    await super.onInitAsync();
     await loadHistory();
   }
 
   /// 从 Rust 本地数据库加载历史记录
   Future<void> loadHistory() async {
+    if (_isLoadingHistory) return;
+    _isLoadingHistory = true;
+    refreshError.value = null;
+    clearError();
     setLoading(true);
     try {
       final raw = rust.mangaLoadHistory();
-      if (raw.isEmpty) {
-        items.clear();
-        clearError();
-        return;
-      }
-      final list = jsonDecode(raw) as List<dynamic>;
-      items.assignAll(list.map((e) => MangaHistoryItem.fromJson(e as Map<String, dynamic>)));
+      final list = raw.isEmpty
+          ? <MangaHistoryItem>[]
+          : (jsonDecode(raw) as List<dynamic>)
+                .map(
+                  (e) => MangaHistoryItem.fromJson(e as Map<String, dynamic>),
+                )
+                .toList();
+      // 全部解析成功后再替换，失败时保留当前记录。
+      items.assignAll(list);
       clearError();
     } catch (e) {
       _logger.error('加载观看记录失败: $e');
+      refreshError.value = '加载失败';
       setError('加载失败');
     } finally {
       setLoading(false);
+      _isLoadingHistory = false;
     }
   }
 
@@ -128,7 +143,9 @@ class MangaHistoryViewModel extends BaseViewModel {
       List<MangaHistoryItem> list = [];
       if (raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as List<dynamic>;
-        list = decoded.map((e) => MangaHistoryItem.fromJson(e as Map<String, dynamic>)).toList();
+        list = decoded
+            .map((e) => MangaHistoryItem.fromJson(e as Map<String, dynamic>))
+            .toList();
       }
 
       /// 去重（同 comicId 的记录移除旧的）

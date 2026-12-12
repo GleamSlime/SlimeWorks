@@ -6,6 +6,7 @@ import 'package:get_it/get_it.dart';
 
 import '../../core/services/markdown_library_service.dart';
 import '../../core/services/node/node_settings_service.dart';
+import '../../core/utils/app_error.dart';
 import '../../core/viewmodels/base_viewmodel.dart';
 import '../../pages/markdown/models/markdown_models.dart';
 
@@ -18,11 +19,18 @@ class MarkdownLibraryViewModel extends BaseViewModel {
   final RxString currentFolderId = ''.obs;
   final RxString query = ''.obs;
   final RxBool busy = false.obs;
+
+  /// 读错误与写错误共用非遮挡提示；首屏是否整页失败由 hasData 决定。
+  final Rxn<Object> loadError = Rxn<Object>();
   final RxString inlineError = ''.obs;
   Timer? _pollTimer;
   Worker? _nodeWorker;
   AppLifecycleListener? _appLifecycle;
   bool _loading = false;
+
+  /// 只要曾成功拿到目录树，刷新失败就保留它，而不是把整个库替换成错误页。
+  bool get hasTreeData =>
+      tree.value.folders.isNotEmpty || tree.value.documents.isNotEmpty;
 
   List<MarkdownFolder> get childFolders =>
       tree.value.folders
@@ -97,7 +105,10 @@ class MarkdownLibraryViewModel extends BaseViewModel {
   Future<void> reload({bool silent = false}) async {
     if (_loading) return;
     _loading = true;
-    if (!silent) busy.value = true;
+    if (!silent) {
+      busy.value = true;
+      setLoading(true);
+    }
     try {
       final next = await _service.getTree();
       tree.value = next;
@@ -105,18 +116,20 @@ class MarkdownLibraryViewModel extends BaseViewModel {
           !next.folders.any((folder) => folder.id == currentFolderId.value)) {
         currentFolderId.value = '';
       }
+      loadError.value = null;
       inlineError.value = '';
       clearError();
     } catch (error) {
       if (error is MarkdownException && error.code == 'markdown_node_changed') {
         return;
       }
-      final message = _message(error);
+      final message = _message(error, fallback: '文档库加载失败，请稍后重试');
+      loadError.value = message;
       inlineError.value = message;
-      if (!silent) setError(message);
     } finally {
       _loading = false;
       busy.value = false;
+      if (!silent) setLoading(false);
     }
   }
 
@@ -199,10 +212,11 @@ class MarkdownLibraryViewModel extends BaseViewModel {
   void _showError(Object error) {
     final message = _message(error);
     inlineError.value = message;
+    // 写操作只在用户主动触发的 _write 中执行，这里绝不自动重试。
     setError(message);
   }
 
-  String _message(Object error) {
+  String _message(Object error, {String? fallback}) {
     final exception = error is MarkdownException
         ? error
         : MarkdownException.from(error);
@@ -224,7 +238,7 @@ class MarkdownLibraryViewModel extends BaseViewModel {
       'markdown_invalid_upload_chunk' => '附件分块无效或顺序不连续，请重新上传',
       'markdown_corrupt_metadata' => '文档库索引损坏，为避免覆盖已停止写入，请检查数据目录',
       'markdown_node_changed' => '节点已切换，请重试',
-      _ => exception.message,
+      _ => AppError.from(error, fallback: fallback ?? '操作未完成，请稍后重试').message,
     };
   }
 

@@ -4,6 +4,13 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:slime_works/core/services/network_monitor.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/utils/app_error.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'base_viewmodel.dart';
@@ -11,9 +18,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/widgets/app_toast.dart';
-import 'package:slime_works/core/widgets/empty_state.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
+
 const Loggers _logger = Loggers(name: '网络监听');
 
 
@@ -43,7 +48,12 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   final Connectivity _connectivity = Connectivity();
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  final NetworkTransitionTracker _networkTracker = NetworkTransitionTracker();
   bool _wasConnected = true;
+  bool _autoRetrying = false;
+  Timer? _slowLoadTimer;
+  bool _slowLoad = false;
+  int _initGeneration = 0;
 
   /// 当前页面标题（支持动态更新）
   String? _currentTitle;
@@ -53,6 +63,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   /// 初始化错误信息
   String? _initErrorMessage;
+  Object? _initError;
 
   /// 页面标题（可选，可被 setTitle 覆盖）
   String? get title => null;
@@ -64,7 +75,22 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
   bool get showErrorPageOnInitFailed => true;
 
   /// 是否启用网络状态监听和自动重连
-  bool get enableNetworkMonitoring => false;
+  bool get enableNetworkMonitoring => true;
+
+  /// 首屏骨架类型；仪表盘等特殊页面可覆盖。
+  Widget buildLoadingSkeleton(BuildContext context) => const ListSkeleton();
+
+  /// 初始化失败后，已有内容是否仍可展示。默认失败页保留重试入口。
+  bool get keepContentOnInitError => false;
+
+  /// 当前是否已有可保留的列表/内容；与 [keepContentOnInitError] 共同决定错误形态。
+  bool get hasDisplayableContent => false;
+
+  /// 供页面把初始化错误并入已有内容上方的非遮挡提示。
+  Object? get initializationError => _initError;
+
+  /// 首屏失败页的重试动作；默认重新执行初始化，有幂等缓存的页面可覆盖。
+  Future<void> retryInitialization() => _initializePage();
 
   /// 创建 ViewModel（子类必须实现）
   VM createViewModel();
@@ -121,32 +147,11 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   /// 构建错误页面（可选覆盖）
   Widget buildErrorPage(BuildContext context, String errorMessage) {
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            DrawIcon(StrokeIcons.errorOutline,
-              size: AppTheme.metrics.iconSize64,
-              color: AppSemantic.of(context).danger.color,
-            ),
-            SizedBox(height: AppTheme.metrics.kSpace16),
-            Text('页面加载失败', style: Theme.of(context).textTheme.titleLarge),
-            SizedBox(height: AppTheme.metrics.kSpace8),
-            Text(
-              errorMessage,
-              style: Theme.of(context).textTheme.bodyMedium,
-              textAlign: TextAlign.center,
-            ),
-            SizedBox(height: AppTheme.metrics.kSpace24),
-            ElevatedButton.icon(
-              onPressed: _retryInitialization,
-              icon: DrawIcon(StrokeIcons.refresh),
-              label: const Text('重试'),
-            ),
-          ],
-        ),
+    return RefreshableEmptyView(
+      onRefresh: retryInitialization,
+      child: AsyncErrorView(
+        error: _initError ?? errorMessage,
+        onRetry: retryInitialization,
       ),
     );
   }
@@ -154,32 +159,41 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
   /// 初始化页面
   Future<void> _initializePage() async {
     if (!mounted) return;
+    final generation = ++_initGeneration;
 
     setState(() {
       _pageInitState = PageInitState.loading;
       _initErrorMessage = null;
+      _initError = null;
+      _slowLoad = false;
+    });
+    _slowLoadTimer?.cancel();
+    _slowLoadTimer = Timer(const Duration(seconds: 12), () {
+      if (mounted && _pageInitState == PageInitState.loading) {
+        setState(() => _slowLoad = true);
+      }
     });
 
     try {
       await onPageInit();
-      if (mounted) {
+      if (mounted && generation == _initGeneration) {
         setState(() {
           _pageInitState = PageInitState.success;
+          _slowLoad = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && generation == _initGeneration) {
+        final error = AppError.from(e);
         setState(() {
           _pageInitState = PageInitState.error;
-          _initErrorMessage = e.toString();
+          _initError = e;
+          _initErrorMessage = error.message;
         });
       }
+    } finally {
+      if (generation == _initGeneration) _slowLoadTimer?.cancel();
     }
-  }
-
-  /// 重试初始化
-  Future<void> _retryInitialization() async {
-    await _initializePage();
   }
 
   @override
@@ -202,6 +216,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
   void _startNetworkMonitoring() async {
     try {
       final initial = await _connectivity.checkConnectivity();
+      _networkTracker.update(initial);
       _wasConnected = _isConnected(initial);
       if (kDebugMode) {
         _logger.info('[网络监听] 初始网络状态: ${initial.map((e) => e.name).join(", ")} | 已连接: $_wasConnected');
@@ -223,13 +238,32 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
         );
       }
 
-      if (!_wasConnected && isConnected) {
-        _wasConnected = true;
+      final recovered = _networkTracker.update(results);
+      _wasConnected = isConnected;
+      if (recovered) {
         if (kDebugMode) {
           _logger.info('[网络监听] 检测到网络恢复，触发 onNetworkReconnected()');
         }
-        if (mounted) {
-          onNetworkReconnected();
+        if (mounted && !_autoRetrying && TickerMode.valuesOf(context).enabled) {
+          _autoRetrying = true;
+          Future<void>(() async {
+            try {
+              if (GetIt.instance.isRegistered<NodeSettingsService>()) {
+                await GetIt.instance<NodeSettingsService>()
+                    .recheckOfflineNodes();
+              }
+              if (!mounted) return;
+              if (_pageInitState == PageInitState.error) {
+                await retryInitialization();
+              } else {
+                await onNetworkReconnected();
+              }
+            } catch (_) {
+              // 页面自身的加载状态负责展示失败，监听异常不能进入 Zone。
+            } finally {
+              _autoRetrying = false;
+            }
+          });
         }
       } else if (_wasConnected && !isConnected) {
         _wasConnected = false;
@@ -250,6 +284,8 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   @override
   void dispose() {
+    _initGeneration++;
+    _slowLoadTimer?.cancel();
     _connectivitySub?.cancel();
     _connectivitySub = null;
 
@@ -292,14 +328,32 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   /// 构建页面主体
   Widget _buildBody(BuildContext context) {
-    // 显示初始化错误页面
-    if (_pageInitState == PageInitState.error && showErrorPageOnInitFailed) {
+    // 显示初始化错误页面；已有旧数据时由页面内联提示承接，保留可操作性。
+    if (_pageInitState == PageInitState.error &&
+        showErrorPageOnInitFailed &&
+        !(keepContentOnInitError && hasDisplayableContent)) {
       return buildErrorPage(context, _initErrorMessage ?? '未知错误');
     }
 
-    // 显示初始化加载状态
-    if (_pageInitState == PageInitState.loading) {
-      return const AppLoading();
+    // 首屏按真实内容结构展示骨架；慢请求只补充说明，不换成整页转圈。
+    if (_pageInitState == PageInitState.loading &&
+        !(keepContentOnInitError && hasDisplayableContent)) {
+      return Column(
+        children: [
+          Expanded(child: buildLoadingSkeleton(context)),
+          if (_slowLoad)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: AppTheme.metrics.kSpace12),
+                child: Text(
+                  '网络响应较慢，正在等待数据…',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+        ],
+      );
     }
 
     // 初始化成功，显示正常内容
@@ -324,18 +378,23 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
           });
         }
 
-        // 显示 ViewModel 的加载状态（遮罩层）
+        // 刷新时保留已有内容，顶部细进度条表示请求仍在进行，避免整页闪烁。
+        final content = buildContent(context);
         if (viewModel.isLoading) {
           return Stack(
             children: [
-              buildContent(context),
-              // 走语义遮罩：原先硬编码 Colors.black30，暗色下几乎看不出层级
-              const Scrim(child: AppLoading()),
+              Positioned.fill(child: content),
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
             ],
           );
         }
 
-        return buildContent(context);
+        return content;
       },
     );
   }

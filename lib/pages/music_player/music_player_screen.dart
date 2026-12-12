@@ -21,7 +21,10 @@ import 'package:slime_works/pages/music_player/components/immersive_player_scree
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 
 /// 侧边栏宽度
 ///
@@ -278,47 +281,110 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
         ),
         // 列表
         Expanded(
-          child: items.isEmpty
-              ? _buildEmptySongs(context)
-              : ListView.builder(
-                  padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
-                  itemCount: items.length,
-                  itemBuilder: (context, index) {
-                    final item = items[index];
-                    // 每行自带订阅窗口：ObxState.build 只是在 builder 调用前后
-                    // 临时设/还原 RxInterface.proxy，而 itemBuilder 是布局阶段
-                    // 被 sliver 回调的，那时 proxy 早就还原了 —— 在这里直接读 Rx
-                    // 不会注册依赖，切歌后行的样式就永远停在上一次构建的结果。
-                    return Obx(() {
-                      // 「当前曲目」按 **id** 比，不按 indexOf 的下标比：
-                      // 列表渲染的是 filteredItems（搜索过滤后的子集），
-                      // 播放队列是 currentItems，两者长度/顺序都不同。
-                      // 旧写法 `currentIndex == currentItems.indexOf(item)` 在
-                      // 找不到条目（列表刚被替换、条目已删）时左边也是 -1，
-                      // -1 == -1 就把整屏每一行都点亮了。
-                      final currentId = _currentItemId(viewModel);
-                      final isCurrent = currentId != null && currentId == item.id;
-                      return MusicListItem(
-                        item: item,
-                        isCurrent: isCurrent,
-                        isPlaying: isCurrent && viewModel.isPlaying.value,
-                        // 播放要拿 currentItems 里的下标（playItem 按队列下标取歌），
-                        // 不能用列表行号：搜索态下行号与队列下标对不上。
-                        // 放在闭包里跑，只在真点时查一次，不进每帧路径。
-                        onTap: () {
-                          final idx = viewModel.currentItems.indexWhere(
-                            (i) => i.id == item.id,
-                          );
-                          if (idx >= 0) viewModel.playItem(idx);
-                        },
-                        onFavoriteTap: () => viewModel.toggleFavorite(item.id),
-                        onDeleteTap: () => viewModel.deleteMusicItem(item.id),
-                        onTranscribeTap: () => viewModel.transcribeItem(item),
-                        onRevealTap: () => viewModel.revealInFileManager(item.filePath),
-                      );
-                    });
-                  },
+          child: Obx(() {
+            final error = viewModel.playlistError.value ??
+                viewModel.playlistsError.value;
+            final isDifferentPlaylist =
+                viewModel.loadedPlaylistId.value !=
+                viewModel.currentPlaylistId.value;
+            if (viewModel.isInitialPlaylistLoading ||
+                (items.isEmpty &&
+                    viewModel.currentPlaylistId.value == null &&
+                    viewModel.isPlaylistsLoading.value)) {
+              return const ListSkeleton(
+                hasLeading: true,
+                leadingSize: 44,
+                hasTrailing: true,
+              );
+            }
+            if (error != null && (items.isEmpty || isDifferentPlaylist)) {
+              return AppPullRefresh(
+                onRefresh: viewModel.refreshPlaylistView,
+                child: RefreshableEmptyView(
+                  onRefresh: viewModel.refreshPlaylistView,
+                  child: AsyncErrorView(
+                    error: error,
+                    onRetry: viewModel.refreshPlaylistView,
+                  ),
                 ),
+              );
+            }
+            return Column(
+              children: [
+                if (error != null)
+                  Material(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(left: m.kSpace12),
+                            child: Text(
+                              '刷新失败，当前保留上次歌曲列表',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: viewModel.refreshPlaylistView,
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                  ),
+                Expanded(
+                  child: AppPullRefresh(
+                    onRefresh: viewModel.refreshPlaylistView,
+                    child: items.isEmpty
+                        ? RefreshableEmptyView(
+                            onRefresh: viewModel.refreshPlaylistView,
+                            child: _buildEmptySongs(context),
+                          )
+                        : ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
+                            itemCount: items.length,
+                            itemBuilder: (context, index) {
+                              final item = items[index];
+                              // 每行自带订阅窗口：ObxState.build 只是在 builder 调用前后
+                              // 临时设/还原 RxInterface.proxy，而 itemBuilder 是布局阶段
+                              // 被 sliver 回调的，那时 proxy 早就还原了 —— 在这里直接读 Rx
+                              // 不会注册依赖，切歌后行的样式就永远停在上一次构建的结果。
+                              return Obx(() {
+                                // 「当前曲目」按 **id** 比，不按 indexOf 的下标比：
+                                // 列表渲染的是 filteredItems（搜索过滤后的子集），
+                                // 播放队列是 currentItems，两者长度/顺序都不同。
+                                // 旧写法 `currentIndex == currentItems.indexOf(item)` 在
+                                // 找不到条目（列表刚被替换、条目已删）时左边也是 -1，
+                                // -1 == -1 就把整屏每一行都点亮了。
+                                final currentId = _currentItemId(viewModel);
+                                final isCurrent = currentId != null && currentId == item.id;
+                                return MusicListItem(
+                                  item: item,
+                                  isCurrent: isCurrent,
+                                  isPlaying: isCurrent && viewModel.isPlaying.value,
+                                  // 播放要拿 currentItems 里的下标（playItem 按队列下标取歌），
+                                  // 不能用列表行号：搜索态下行号与队列下标对不上。
+                                  // 放在闭包里跑，只在真点时查一次，不进每帧路径。
+                                  onTap: () {
+                                    final idx = viewModel.currentItems.indexWhere(
+                                      (i) => i.id == item.id,
+                                    );
+                                    if (idx >= 0) viewModel.playItem(idx);
+                                  },
+                                  onFavoriteTap: () => viewModel.toggleFavorite(item.id),
+                                  onDeleteTap: () => viewModel.deleteMusicItem(item.id),
+                                  onTranscribeTap: () => viewModel.transcribeItem(item),
+                                  onRevealTap: () => viewModel.revealInFileManager(item.filePath),
+                                );
+                              });
+                            },
+                          ),
+                  ),
+                ),
+              ],
+            );
+          }),
         ),
       ],
     );

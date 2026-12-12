@@ -289,7 +289,15 @@ class NodeSettingsService extends GetxService {
   /// 只在真正要用远程数据时调用（媒体库进页面 / 点刷新），没有后台定时轮询：
   /// 节点长时间不可达时，定时复探会变成每 20 秒一串无意义的超时日志。
   /// 节点回来了就补预热并通知已打开的媒体库重取远程数据。
-  Future<void> recheckOfflineNodes() async {
+  Future<void>? _offlineRecheckInFlight;
+
+  Future<void> recheckOfflineNodes() {
+    return _offlineRecheckInFlight ??= _recheckOfflineNodes().whenComplete(
+      () => _offlineRecheckInFlight = null,
+    );
+  }
+
+  Future<void> _recheckOfflineNodes() async {
     final stale = dataRemoteNodes
         .where(
           (n) =>

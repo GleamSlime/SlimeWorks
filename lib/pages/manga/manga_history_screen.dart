@@ -15,8 +15,11 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
-import 'package:slime_works/core/widgets/empty_state.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_history_viewmodel.dart';
@@ -30,12 +33,23 @@ class MangaHistoryScreen extends BasePage<MangaHistoryViewModel> {
   State<MangaHistoryScreen> createState() => _MangaHistoryScreenState();
 }
 
-class _MangaHistoryScreenState extends BasePageState<MangaHistoryViewModel, MangaHistoryScreen> {
+class _MangaHistoryScreenState
+    extends BasePageState<MangaHistoryViewModel, MangaHistoryScreen> {
   @override
   MangaHistoryViewModel createViewModel() => MangaHistoryViewModel();
 
   @override
   bool get showAppBar => false;
+
+  @override
+  Future<void> fetchData() => viewModel.loadHistory();
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) => ListSkeleton(
+    hasLeading: true,
+    leadingSize: scaleW(52),
+    hasTrailing: true,
+  );
 
   @override
   Widget buildContent(BuildContext context) {
@@ -66,75 +80,102 @@ class _MangaHistoryScreenState extends BasePageState<MangaHistoryViewModel, Mang
     final s = AppSemantic.of(context);
     final metrics = appMetrics;
 
-    if (viewModel.isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (viewModel.errorMessage != null) {
-      return EmptyState(
-        icon: StrokeIcons.cloudOff,
-        title: '阅读记录读不到',
-        description: viewModel.errorMessage,
-        action: FilledButton.icon(
-          icon: DrawIcon(StrokeIcons.refresh),
-          label: const Text('重试'),
-          onPressed: viewModel.loadHistory,
-        ),
-      );
-    }
-
     return Obx(() {
+      final error = viewModel.refreshError.value;
+      if (viewModel.isLoading && viewModel.items.isEmpty) {
+        return buildLoadingSkeleton(context);
+      }
       if (viewModel.items.isEmpty) {
-        return Center(
-          child: Container(
-            padding: EdgeInsets.all(metrics.kSpace32),
-            margin: EdgeInsets.symmetric(horizontal: metrics.kSpace24),
-            decoration: AppCard.glassDecoration(
-              context,
-              borderRadius: metrics.radius16,
-              lifted: true,
+        if (error != null) {
+          return AppPullRefresh(
+            onRefresh: viewModel.loadHistory,
+            child: RefreshableEmptyView(
+              onRefresh: viewModel.loadHistory,
+              child: AsyncErrorView(
+                error: error,
+                onRetry: viewModel.loadHistory,
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: scaleW(72),
-                  height: scaleW(72),
-                  decoration: BoxDecoration(
-                    color: s.accentContainer,
-                    borderRadius: metrics.radius16,
-                  ),
-                  child: DrawIcon(StrokeIcons.history,
-                    size: scaleW(36),
-                    color: s.accent,
-                  ),
+          );
+        }
+        return AppPullRefresh(
+          onRefresh: viewModel.loadHistory,
+          child: RefreshableEmptyView(
+            onRefresh: viewModel.loadHistory,
+            child: Center(
+              child: Container(
+                padding: EdgeInsets.all(metrics.kSpace32),
+                margin: EdgeInsets.symmetric(horizontal: metrics.kSpace24),
+                decoration: AppCard.glassDecoration(
+                  context,
+                  borderRadius: metrics.radius16,
+                  lifted: true,
                 ),
-                SizedBox(height: metrics.kSpace20),
-                Text(
-                  '暂无观看记录',
-                  style: AppTextStyles.sectionTitle(context),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: scaleW(72),
+                      height: scaleW(72),
+                      decoration: BoxDecoration(
+                        color: s.accentContainer,
+                        borderRadius: metrics.radius16,
+                      ),
+                      child: DrawIcon(
+                        StrokeIcons.history,
+                        size: scaleW(36),
+                        color: s.accent,
+                      ),
+                    ),
+                    SizedBox(height: metrics.kSpace20),
+                    Text('暂无观看记录', style: AppTextStyles.sectionTitle(context)),
+                    SizedBox(height: metrics.kSpace8),
+                    Text(
+                      '阅读漫画后会自动记录在这里',
+                      style: AppTextStyles.caption(context),
+                    ),
+                  ],
                 ),
-                SizedBox(height: metrics.kSpace8),
-                Text(
-                  '阅读漫画后会自动记录在这里',
-                  style: AppTextStyles.caption(context),
-                ),
-              ],
+              ),
             ),
           ),
         );
       }
 
-      return ListView.builder(
-        padding: EdgeInsets.symmetric(vertical: metrics.kSpace8),
-        itemCount: viewModel.items.length,
-        itemBuilder: (ctx, i) {
-          final item = viewModel.items[i];
-          return _HistoryListItem(
-            item: item,
-            onTap: () => _openDetail(context, item),
-            onDelete: () => viewModel.removeItem(item.comicId),
-          );
-        },
+      return Column(
+        children: [
+          if (error != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                metrics.kSpace16,
+                metrics.kSpace12,
+                metrics.kSpace16,
+                0,
+              ),
+              child: ErrorBanner(
+                message: error,
+                onRetry: viewModel.loadHistory,
+              ),
+            ),
+          Expanded(
+            child: AppPullRefresh(
+              onRefresh: viewModel.loadHistory,
+              child: ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.symmetric(vertical: metrics.kSpace8),
+                itemCount: viewModel.items.length,
+                itemBuilder: (ctx, i) {
+                  final item = viewModel.items[i];
+                  return _HistoryListItem(
+                    item: item,
+                    onTap: () => _openDetail(context, item),
+                    onDelete: () => viewModel.removeItem(item.comicId),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
       );
     });
   }
@@ -151,7 +192,10 @@ class _MangaHistoryScreenState extends BasePageState<MangaHistoryViewModel, Mang
         title: const Text('清空记录'),
         content: const Text('确定要清空所有观看记录吗？'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: TextButton.styleFrom(
@@ -170,7 +214,11 @@ class _MangaHistoryScreenState extends BasePageState<MangaHistoryViewModel, Mang
 
 /// 单条观看记录列表项
 class _HistoryListItem extends StatelessWidget {
-  const _HistoryListItem({required this.item, required this.onTap, required this.onDelete});
+  const _HistoryListItem({
+    required this.item,
+    required this.onTap,
+    required this.onDelete,
+  });
 
   final MangaHistoryItem item;
   final VoidCallback onTap;
@@ -194,7 +242,10 @@ class _HistoryListItem extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16, vertical: metrics.kSpace8),
+          padding: EdgeInsets.symmetric(
+            horizontal: metrics.kSpace16,
+            vertical: metrics.kSpace8,
+          ),
           child: Row(
             children: [
               /// 封面缩略图
@@ -206,7 +257,8 @@ class _HistoryListItem extends StatelessWidget {
                         width: scaleW(52),
                         height: scaleW(72),
                         color: s.surfaceSunken,
-                        child: DrawIcon(StrokeIcons.imageNotSupported,
+                        child: DrawIcon(
+                          StrokeIcons.imageNotSupported,
                           size: scaleW(24),
                           color: s.textDisabled,
                         ),
@@ -220,14 +272,18 @@ class _HistoryListItem extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.comicTitle.isNotEmpty ? item.comicTitle : item.comicId,
+                      item.comicTitle.isNotEmpty
+                          ? item.comicTitle
+                          : item.comicId,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.rowTitle(context),
                     ),
                     SizedBox(height: metrics.kSpace4),
                     Text(
-                      item.epsTitle.isNotEmpty ? item.epsTitle : '第${item.epsOrder}话',
+                      item.epsTitle.isNotEmpty
+                          ? item.epsTitle
+                          : '第${item.epsOrder}话',
                       style: AppTextStyles.role(
                         context,
                         fontSize: metrics.fontSize12,
@@ -245,7 +301,8 @@ class _HistoryListItem extends StatelessWidget {
 
               /// 删除按钮
               IconButton(
-                icon: DrawIcon(StrokeIcons.close,
+                icon: DrawIcon(
+                  StrokeIcons.close,
                   size: metrics.iconSize16,
                   color: s.textDisabled,
                 ),
@@ -302,7 +359,8 @@ class _ThumbImage extends StatelessWidget {
         width: scaleW(52),
         height: scaleW(72),
         color: s.surfaceSunken,
-        child: DrawIcon(StrokeIcons.imageNotSupported,
+        child: DrawIcon(
+          StrokeIcons.imageNotSupported,
           size: scaleW(20),
           color: s.textDisabled,
         ),
@@ -317,7 +375,8 @@ class _ThumbImage extends StatelessWidget {
         width: scaleW(52),
         height: scaleW(72),
         color: s.surfaceSunken,
-        child: DrawIcon(StrokeIcons.imageNotSupported,
+        child: DrawIcon(
+          StrokeIcons.imageNotSupported,
           size: scaleW(20),
           color: s.textDisabled,
         ),

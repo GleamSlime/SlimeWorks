@@ -22,24 +22,45 @@ import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 
 const Loggers _logger = Loggers(name: '概览组件');
 
+/// 概览页统一刷新信号：只触发只读加载，不参与布局保存或任何写操作。
+abstract interface class DashboardRefreshable {
+  Future<void> refresh();
+}
+
+class DashboardRefreshController {
+  final Set<DashboardRefreshable> _clients = <DashboardRefreshable>{};
+
+  void add(DashboardRefreshable client) => _clients.add(client);
+
+  void remove(DashboardRefreshable client) => _clients.remove(client);
+
+  Future<void> refreshAll() async {
+    final clients = _clients.toList(growable: false);
+    await Future.wait(clients.map((client) => client.refresh()));
+  }
+}
+
 /// 业务概览卡片。数据读取集中在对应 Service，本层只负责加载状态与展示。
 class DashboardInsightCard extends StatefulWidget {
   final String widgetId;
   final AppViz viz;
   final VoidCallback onTap;
+  final DashboardRefreshController? refreshController;
 
   const DashboardInsightCard({
     super.key,
     required this.widgetId,
     required this.viz,
     required this.onTap,
+    this.refreshController,
   });
 
   @override
   State<DashboardInsightCard> createState() => _DashboardInsightCardState();
 }
 
-class _DashboardInsightCardState extends State<DashboardInsightCard> {
+class _DashboardInsightCardState extends State<DashboardInsightCard>
+    implements DashboardRefreshable {
   LedgerSummary? _ledgerSummary;
   PowerStatsService? _powerService;
   MijiaService? _mijiaService;
@@ -51,13 +72,15 @@ class _DashboardInsightCardState extends State<DashboardInsightCard> {
   @override
   void initState() {
     super.initState();
-    _load();
+    widget.refreshController?.add(this);
+    _load(clear: true);
     final nodeService = GetIt.instance.get<NodeSettingsService>();
-    _nodeWorker = ever<String>(nodeService.activeNodeId, (_) => _load());
+    _nodeWorker = ever<String>(nodeService.activeNodeId, (_) => _load(clear: true));
   }
 
   @override
   void dispose() {
+    widget.refreshController?.remove(this);
     _nodeWorker?.dispose();
     super.dispose();
   }
@@ -65,15 +88,27 @@ class _DashboardInsightCardState extends State<DashboardInsightCard> {
   @override
   void didUpdateWidget(covariant DashboardInsightCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.widgetId != widget.widgetId) _load();
+    if (oldWidget.refreshController != widget.refreshController) {
+      oldWidget.refreshController?.remove(this);
+      widget.refreshController?.add(this);
+    }
+    if (oldWidget.widgetId != widget.widgetId) _load(clear: true);
   }
 
-  Future<void> _load() async {
+  @override
+  Future<void> refresh() => _load();
+
+  Future<void> _load({bool clear = false}) async {
     final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _loadFailed = false;
-      _ledgerSummary = null;
+      if (clear) {
+        _ledgerSummary = null;
+        _powerService?.summary.clear();
+        _mijiaService?.overviews.clear();
+      }
+      // 普通刷新失败时保留上一次成功数据；切节点/组件才清空旧节点内容。
     });
     try {
       switch (widget.widgetId) {
@@ -93,14 +128,14 @@ class _DashboardInsightCardState extends State<DashboardInsightCard> {
           final service = GetIt.instance.get<PowerStatsService>();
           _powerService = service;
           await service.ensureInitialized();
-          await service.refreshSummary();
+          await service.refreshSummary(throwOnError: true);
         case DashboardWidgets.mijiaInsight:
           final service = GetIt.instance.get<MijiaService>();
           _mijiaService = service;
           await service.ensureInitialized();
           await Future.wait([
-            service.refreshStatus(),
-            service.refreshOverviews(),
+            service.refreshStatus(throwOnError: true),
+            service.refreshOverviews(throwOnError: true),
           ]);
       }
     } catch (e, st) {
@@ -154,6 +189,21 @@ class _DashboardInsightCardState extends State<DashboardInsightCard> {
                   color: s.textTertiary,
                 ),
               )
+            else if (_loadFailed && _hasCachedContent)
+              Tooltip(
+                message: '刷新失败，点击重试',
+                child: InkWell(
+                  onTap: _load,
+                  child: Padding(
+                    padding: EdgeInsets.all(m.kSpace2),
+                    child: DrawIcon(
+                      StrokeIcons.refresh,
+                      size: m.iconSize16,
+                      color: s.danger.color,
+                    ),
+                  ),
+                ),
+              )
             else
               DrawIcon(
                 StrokeIcons.arrowForward,
@@ -168,8 +218,15 @@ class _DashboardInsightCardState extends State<DashboardInsightCard> {
     );
   }
 
+  bool get _hasCachedContent => switch (widget.widgetId) {
+    DashboardWidgets.ledgerInsight => _ledgerSummary != null,
+    DashboardWidgets.powerInsight => _powerService?.summary.isNotEmpty ?? false,
+    DashboardWidgets.mijiaInsight => _mijiaService?.overviews.isNotEmpty ?? false,
+    _ => false,
+  };
+
   Widget _buildValue(BuildContext context) {
-    if (_loadFailed) {
+    if (_loadFailed && !_hasCachedContent) {
       return Align(
         alignment: Alignment.bottomLeft,
         child: TextButton.icon(

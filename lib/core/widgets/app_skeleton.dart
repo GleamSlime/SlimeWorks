@@ -1,0 +1,370 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+
+/// 列表首屏骨架。所有块按真实卡片结构排布，避免用几个大灰块代替内容。
+class AppSkeleton extends StatefulWidget {
+  const AppSkeleton({
+    super.key,
+    required this.child,
+    this.enabled = true,
+  });
+
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<AppSkeleton> createState() => _AppSkeletonState();
+}
+
+class _AppSkeletonState extends State<AppSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1350),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final s = AppSemantic.of(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduceMotion && _controller.isAnimating) _controller.stop();
+    if (!reduceMotion && !_controller.isAnimating) _controller.repeat();
+    final base = s.surfaceSunken;
+    final highlight = Color.lerp(base, s.textTertiary, 0.16)!;
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) {
+            final travel = bounds.width * 1.8;
+            final dx = -bounds.width + travel * _controller.value;
+            return LinearGradient(
+              colors: [base, highlight, base],
+              stops: const [0.32, 0.5, 0.68],
+              transform: _SkeletonSlide(dx),
+            ).createShader(Offset.zero & bounds.size);
+          },
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+class _SkeletonSlide extends GradientTransform {
+  const _SkeletonSlide(this.dx);
+  final double dx;
+
+  @override
+  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
+      Matrix4.translationValues(dx, 0, 0);
+}
+
+class SkeletonLine extends StatelessWidget {
+  const SkeletonLine({
+    super.key,
+    this.width,
+    this.height = 12,
+    this.radius,
+  });
+
+  final double? width;
+  final double height;
+  final BorderRadius? radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: s.surfaceSunken,
+        borderRadius: radius ?? BorderRadius.circular(height * 0.32),
+      ),
+    );
+  }
+}
+
+class SkeletonCircle extends StatelessWidget {
+  const SkeletonCircle({super.key, this.size = 40});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppSemantic.of(context).surfaceSunken,
+        shape: BoxShape.circle,
+      ),
+    );
+  }
+}
+
+class SkeletonCard extends StatelessWidget {
+  const SkeletonCard({super.key, this.height = 112, this.child});
+  final double height;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
+    return Container(
+      height: height,
+      padding: EdgeInsets.all(m.kSpace12),
+      decoration: BoxDecoration(
+        color: s.surface.withValues(alpha: 0.55),
+        borderRadius: m.radiusCard,
+        border: Border.all(color: s.hairline),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// 通用列表：图标/封面 + 标题行 + 两行元信息 + 可选尾部队列。
+class ListSkeleton extends StatelessWidget {
+  const ListSkeleton({
+    super.key,
+    this.itemCount = 8,
+    this.hasLeading = true,
+    this.leadingSize = 48,
+    this.hasTrailing = false,
+    this.compact = false,
+    this.padding,
+  });
+
+  final int itemCount;
+  final bool hasLeading;
+  final double leadingSize;
+  final bool hasTrailing;
+  final bool compact;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return AppSkeleton(
+      child: ListView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: padding ?? EdgeInsets.all(m.kSpace16),
+        itemCount: itemCount,
+        itemBuilder: (context, index) {
+          return Padding(
+            padding: EdgeInsets.only(bottom: m.kSpace10),
+            child: SkeletonCard(
+              height: compact ? 76 : 96,
+              child: Row(
+                children: [
+                  if (hasLeading) ...[
+                    SkeletonLine(
+                      width: leadingSize,
+                      height: leadingSize,
+                      radius: m.radiusControl,
+                    ),
+                    SizedBox(width: m.kSpace12),
+                  ],
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonLine(width: 120 + (index % 3) * 24, height: 13),
+                        SizedBox(height: m.kSpace10),
+                        SkeletonLine(width: double.infinity, height: 9),
+                        SizedBox(height: m.kSpace8),
+                        SkeletonLine(width: 72 + (index % 4) * 18, height: 9),
+                      ],
+                    ),
+                  ),
+                  if (hasTrailing) ...[
+                    SizedBox(width: m.kSpace12),
+                    const SkeletonCircle(size: 24),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 封面网格：保持真实宽高比与列间距，首屏不会在数据回来后跳动。
+class GridSkeleton extends StatelessWidget {
+  const GridSkeleton({
+    super.key,
+    this.itemCount = 12,
+    this.crossAxisCount = 4,
+    this.childAspectRatio = 0.72,
+    this.padding,
+    this.spacing,
+    this.showSubtitle = true,
+  });
+
+  final int itemCount;
+  final int crossAxisCount;
+  final double childAspectRatio;
+  final EdgeInsetsGeometry? padding;
+  final double? spacing;
+  final bool showSubtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final gap = spacing ?? m.kSpace12;
+    return AppSkeleton(
+      child: GridView.builder(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: padding ?? EdgeInsets.all(m.kSpace16),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: crossAxisCount,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: gap,
+          childAspectRatio: childAspectRatio,
+        ),
+        itemCount: itemCount,
+        itemBuilder: (context, index) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: SkeletonLine(
+                  width: double.infinity,
+                  height: double.infinity,
+                  radius: m.radiusCard,
+                ),
+              ),
+              if (showSubtitle) ...[
+                SizedBox(height: m.kSpace8),
+                SkeletonLine(width: 96 + (index % 3) * 16, height: 11),
+                SizedBox(height: m.kSpace6),
+                SkeletonLine(width: 56 + (index % 2) * 20, height: 8),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 仪表盘/统计页：概览卡、图表和列表分段，而非单一居中 spinner。
+class DashboardSkeleton extends StatelessWidget {
+  const DashboardSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return AppSkeleton(
+      child: SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.all(m.kSpace20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SkeletonLine(width: 156, height: 20),
+            SizedBox(height: m.kSpace20),
+            Row(
+              children: List.generate(3, (index) {
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      right: index == 2 ? 0 : m.kSpace12,
+                    ),
+                    child: const SkeletonCard(
+                      height: 104,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          SkeletonLine(width: 64, height: 10),
+                          SkeletonLine(width: 88, height: 22),
+                          SkeletonLine(width: 104, height: 9),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ),
+            SizedBox(height: m.kSpace20),
+            SkeletonCard(
+              height: 230,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SkeletonLine(width: 112, height: 13),
+                  SizedBox(height: m.kSpace20),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: List.generate(12, (index) {
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: m.kSpace4,
+                            ),
+                            child: FractionallySizedBox(
+                              heightFactor: 0.25 + (index % 5) * 0.13,
+                              child: SkeletonLine(
+                                width: double.infinity,
+                                height: double.infinity,
+                                radius: m.radius6,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: m.kSpace20),
+            ...List.generate(
+              3,
+              (index) => Padding(
+                padding: EdgeInsets.only(bottom: m.kSpace10),
+                child: const SkeletonCard(
+                  height: 76,
+                  child: Row(
+                    children: [
+                      SkeletonCircle(size: 40),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SkeletonLine(width: 140, height: 12),
+                            SizedBox(height: 10),
+                            SkeletonLine(width: 220, height: 9),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -106,6 +106,7 @@ class DashboardWeatherCard extends _WeatherCardWidget {
     super.onConfigure,
     super.onLocationChanged,
     super.service,
+    super.refreshController,
   }) : super(temperatureOnly: false);
 
   @override
@@ -121,6 +122,7 @@ class DashboardTemperatureCard extends _WeatherCardWidget {
     super.onConfigure,
     super.onLocationChanged,
     super.service,
+    super.refreshController,
   }) : super(temperatureOnly: true);
 
   @override
@@ -135,6 +137,7 @@ abstract class _WeatherCardWidget extends StatefulWidget {
   final VoidCallback? onConfigure;
   final ValueChanged<WeatherLocation>? onLocationChanged;
   final WeatherService? service;
+  final DashboardRefreshController? refreshController;
 
   const _WeatherCardWidget({
     super.key,
@@ -144,6 +147,7 @@ abstract class _WeatherCardWidget extends StatefulWidget {
     this.onConfigure,
     this.onLocationChanged,
     this.service,
+    this.refreshController,
   });
 }
 
@@ -153,7 +157,8 @@ class _DashboardWeatherCardState
 class _DashboardTemperatureCardState
     extends _WeatherCardState<DashboardTemperatureCard> {}
 
-class _WeatherCardState<T extends _WeatherCardWidget> extends State<T> {
+class _WeatherCardState<T extends _WeatherCardWidget> extends State<T>
+    implements DashboardRefreshable {
   WeatherLocation? _configured;
   WeatherLocation? _resolved;
   WeatherSnapshot? _snapshot;
@@ -169,19 +174,33 @@ class _WeatherCardState<T extends _WeatherCardWidget> extends State<T> {
   @override
   void initState() {
     super.initState();
+    widget.refreshController?.add(this);
     _configured = _parseConfig();
     _load();
   }
 
   @override
+  void dispose() {
+    widget.refreshController?.remove(this);
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant T oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshController != widget.refreshController) {
+      oldWidget.refreshController?.remove(this);
+      widget.refreshController?.add(this);
+    }
     if (oldWidget.service != widget.service ||
         !_sameLocationConfig(oldWidget.config, widget.config)) {
       _configured = _parseConfig();
-      _load();
+      _load(clear: true);
     }
   }
+
+  @override
+  Future<void> refresh() => _load(forceRefresh: true);
 
   WeatherLocation? _parseConfig() {
     try {
@@ -209,7 +228,7 @@ class _WeatherCardState<T extends _WeatherCardWidget> extends State<T> {
     return true;
   }
 
-  Future<void> _load({bool forceRefresh = false}) async {
+  Future<void> _load({bool forceRefresh = false, bool clear = false}) async {
     final generation = ++_generation;
     final configured = _configured;
     if (configured == null) {
@@ -224,7 +243,8 @@ class _WeatherCardState<T extends _WeatherCardWidget> extends State<T> {
     setState(() {
       _loading = true;
       _error = null;
-      _snapshot = null;
+      // 普通刷新保留旧天气；位置或服务变化时才清除，避免展示异地数据。
+      if (clear) _snapshot = null;
       if (!configured.automatic) _resolved = configured;
     });
 
@@ -248,7 +268,6 @@ class _WeatherCardState<T extends _WeatherCardWidget> extends State<T> {
             ? error.message
             : '$_title加载失败，请稍后重试';
         _loading = false;
-        _snapshot = null;
       });
     }
   }
@@ -281,14 +300,43 @@ class _WeatherCardState<T extends _WeatherCardWidget> extends State<T> {
     return _AmbientFrame(
       title: _title,
       icon: widget.temperatureOnly ? StrokeIcons.waterDrop : StrokeIcons.cloud,
-      action: _SettingsButton(onPressed: _configure),
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_loading && _snapshot != null)
+            SizedBox(
+              width: AppTheme.metrics.iconSize14,
+              height: AppTheme.metrics.iconSize14,
+              child: CircularProgressIndicator(
+                strokeWidth: AppTheme.metrics.strokeRegular,
+              ),
+            )
+          else if (_error != null && _snapshot != null)
+            IconButton(
+              tooltip: '刷新失败，点击重试',
+              onPressed: () => _load(forceRefresh: true),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              constraints: BoxConstraints(
+                minWidth: AppTheme.metrics.kSpace32,
+                minHeight: AppTheme.metrics.kSpace32,
+              ),
+              icon: DrawIcon(
+                StrokeIcons.refresh,
+                size: AppTheme.metrics.iconSize16,
+                color: AppSemantic.of(context).danger.color,
+              ),
+            ),
+          _SettingsButton(onPressed: _configure),
+        ],
+      ),
       child: _buildContent(context),
     );
   }
 
   Widget _buildContent(BuildContext context) {
     final snapshot = _snapshot;
-    if (_error != null) {
+    if (_error != null && snapshot == null) {
       return _AmbientContent(
         children: [
           Text(

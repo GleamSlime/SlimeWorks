@@ -12,6 +12,7 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/pages/manga/components/manga_block_words_dialog.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
+
 const Loggers _logger = Loggers(name: '搜索历史');
 
 /// 搜索历史存储 Key（SharedPreferences）
@@ -36,6 +37,10 @@ class MangaSearchViewModel extends BaseViewModel {
   /// 是否正在加载更多
   final RxBool isLoadingMore = false.obs;
 
+  /// 首屏/刷新与分页失败分开保存，已有结果时只显示错误条。
+  final RxnString refreshError = RxnString();
+  final RxnString loadMoreError = RxnString();
+
   /// 已选分类过滤
   final RxList<String> selectedCategories = <String>[].obs;
 
@@ -44,6 +49,8 @@ class MangaSearchViewModel extends BaseViewModel {
 
   String _keyword = '';
   int _currentPage = 1;
+  bool _isRefreshing = false;
+  final RxBool hasSearched = false.obs;
 
   String get keyword => _keyword;
 
@@ -87,7 +94,10 @@ class MangaSearchViewModel extends BaseViewModel {
     try {
       searchHistory.remove(keyword);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_kSearchHistoryKey, List<String>.from(searchHistory));
+      await prefs.setStringList(
+        _kSearchHistoryKey,
+        List<String>.from(searchHistory),
+      );
     } catch (e) {
       _logger.error('删除搜索历史失败: $e');
     }
@@ -109,19 +119,33 @@ class MangaSearchViewModel extends BaseViewModel {
   /// 每次新搜索自增；旧请求回来时对不上就丢弃。
   int _searchGeneration = 0;
 
-  /// 执行搜索（重置到第一页）
+  /// 执行搜索或下拉刷新（重置到第一页）。
+  /// 新查询清空旧结果；同一查询刷新失败时保留已有结果。
   Future<void> search({
     required String keyword,
     List<String>? categories,
     MangaSortOrder? newSort,
   }) async {
     final generation = ++_searchGeneration;
+    final isNewQuery =
+        keyword != _keyword ||
+        categories != null ||
+        (newSort != null && newSort != sort.value) ||
+        !hasSearched.value;
     _keyword = keyword;
+    hasSearched.value = true;
     if (categories != null) selectedCategories.assignAll(categories);
     if (newSort != null) sort.value = newSort;
-    _currentPage = 1;
+    if (isNewQuery) _currentPage = 1;
+    _isRefreshing = true;
     isLoadingMore.value = false;
-    results.clear();
+    refreshError.value = null;
+    loadMoreError.value = null;
+    if (isNewQuery) {
+      results.clear();
+      pagination.value = null;
+    }
+    clearError();
     setLoading(true);
     try {
       if (keyword.isNotEmpty) {
@@ -139,45 +163,73 @@ class MangaSearchViewModel extends BaseViewModel {
       /// 加载屏蔽词配置并过滤结果
       final blockConfig = await MangaBlockWordsService.load();
       if (generation != _searchGeneration) return;
-      final filtered = list.comics
-          .where(
-            (c) => !MangaBlockWordsService.shouldBlock(
-              title: c.title,
-              categories: c.categories,
-              tags: c.tags,
-              config: blockConfig,
-            ),
-          )
-          .toList();
+      final filtered = _filterBlocked(list.comics, blockConfig);
       results.assignAll(filtered);
       pagination.value = list.pagination;
+      _currentPage = 1;
       clearError();
     } catch (e) {
       if (generation == _searchGeneration) {
-        setError(MangaErrorText.describe(e));
+        final message = MangaErrorText.describe(e);
+        refreshError.value = message;
+        setError(message);
       }
     } finally {
       if (generation == _searchGeneration) {
+        _isRefreshing = false;
         setLoading(false);
       }
     }
   }
 
-  /// 加载下一页搜索结果
+  /// 清空搜索框时同时作废在飞请求和旧查询状态，避免结果回填到历史页。
+  void clearSearch() {
+    _searchGeneration++;
+    _keyword = '';
+    hasSearched.value = false;
+    _currentPage = 1;
+    _isRefreshing = false;
+    results.clear();
+    pagination.value = null;
+    refreshError.value = null;
+    loadMoreError.value = null;
+    isLoadingMore.value = false;
+    clearError();
+    setLoading(false);
+  }
+
+  List<MangaComic> _filterBlocked(
+    List<MangaComic> comics,
+    MangaBlockWordsConfig blockConfig,
+  ) {
+    return comics
+        .where(
+          (c) => !MangaBlockWordsService.shouldBlock(
+            title: c.title,
+            categories: c.categories,
+            tags: c.tags,
+            config: blockConfig,
+          ),
+        )
+        .toList();
+  }
+
+  /// 加载下一页搜索结果；失败页码不前进，底部可单独重试。
   Future<void> loadMore() async {
     final p = pagination.value;
     if (p == null || _currentPage >= p.pages) return;
     // 滚动监听在一帧里会连着打好几次：没有在飞保护就会并发 _currentPage++
     // 连发多页请求，返回顺序不定时结果集重复且乱序。
-    if (isLoadingMore.value) return;
+    if (isLoadingMore.value || _isRefreshing) return;
     final generation = _searchGeneration;
+    final pageToLoad = _currentPage + 1;
     isLoadingMore.value = true;
+    loadMoreError.value = null;
     try {
-      _currentPage++;
       final list = await _service.searchComics(
         keyword: _keyword,
         categories: List<String>.from(selectedCategories),
-        page: _currentPage,
+        page: pageToLoad,
         sort: sort.value,
       );
       // 翻页期间用户又发起了新搜索：这一页属于旧查询，丢弃。
@@ -186,24 +238,15 @@ class MangaSearchViewModel extends BaseViewModel {
       /// 增量追加时同样应用屏蔽词过滤
       final blockConfig = await MangaBlockWordsService.load();
       if (generation != _searchGeneration) return;
-      final filtered = list.comics
-          .where(
-            (c) => !MangaBlockWordsService.shouldBlock(
-              title: c.title,
-              categories: c.categories,
-              tags: c.tags,
-              config: blockConfig,
-            ),
-          )
-          .toList();
-      results.addAll(filtered);
+      results.addAll(_filterBlocked(list.comics, blockConfig));
       pagination.value = list.pagination;
+      _currentPage = pageToLoad;
     } catch (e) {
       if (generation == _searchGeneration) {
-        _currentPage--;
+        loadMoreError.value = MangaErrorText.describe(e);
       }
     } finally {
-      isLoadingMore.value = false;
+      if (generation == _searchGeneration) isLoadingMore.value = false;
     }
   }
 

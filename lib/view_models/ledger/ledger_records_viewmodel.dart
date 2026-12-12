@@ -2,6 +2,7 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/services/ledger_service.dart';
+import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -27,6 +28,10 @@ class LedgerRecordsViewModel extends BaseViewModel {
   final Rx<LedgerSummary> rangeSummary = const LedgerSummary().obs;
   final RxBool loadingMore = false.obs;
 
+  /// 刷新与续读分开保存错误：有旧流水时只显示非遮挡提示，不能整页替换列表。
+  final Rxn<Object> refreshError = Rxn<Object>();
+  final Rxn<Object> loadMoreError = Rxn<Object>();
+
   final RxList<LedgerAccount> accounts = <LedgerAccount>[].obs;
   final RxList<LedgerCategory> categories = <LedgerCategory>[].obs;
   final RxList<LedgerTag> tags = <LedgerTag>[].obs;
@@ -50,6 +55,9 @@ class LedgerRecordsViewModel extends BaseViewModel {
 
   int _loaded = 0;
 
+  /// 当前 items 对应的后端筛选；筛选条件变了就不能把旧条件的结果留在页面上。
+  String? _loadedFilterJson;
+
   bool get hasMore => _loaded < totalCount.value;
 
   /// 后端还不认识这几项，筛的是已经读进内存的那部分
@@ -68,7 +76,8 @@ class LedgerRecordsViewModel extends BaseViewModel {
         .where((tx) {
           if (day.isNotEmpty && tx.billDate != day) return false;
           if (f.txType.isNotEmpty && tx.effectiveType != f.txType) return false;
-          if (f.tagIds.isNotEmpty && !tx.tagIds.any((id) => f.tagIds.contains(id))) {
+          if (f.tagIds.isNotEmpty &&
+              !tx.tagIds.any((id) => f.tagIds.contains(id))) {
             return false;
           }
           if (f.minAmount > 0 && tx.amount < f.minAmount) return false;
@@ -90,8 +99,12 @@ class LedgerRecordsViewModel extends BaseViewModel {
           (date) => LedgerDayGroup(
             date: date,
             txs: map[date]!,
-            income: map[date]!.where((t) => t.isIncome).fold(0.0, (a, b) => a + b.amount),
-            expense: map[date]!.where((t) => !t.isIncome).fold(0.0, (a, b) => a + b.amount),
+            income: map[date]!
+                .where((t) => t.isIncome)
+                .fold(0.0, (a, b) => a + b.amount),
+            expense: map[date]!
+                .where((t) => !t.isIncome)
+                .fold(0.0, (a, b) => a + b.amount),
           ),
         )
         .toList(growable: false);
@@ -105,19 +118,107 @@ class LedgerRecordsViewModel extends BaseViewModel {
       map.putIfAbsent(month, () => <LedgerDayGroup>[]).add(day);
     }
     final keys = map.keys.toList()..sort((a, b) => b.compareTo(a));
-    return keys.map((month) {
-      final days = map[month]!;
-      return LedgerMonthGroup(
-        month: month,
-        days: days,
-        income: days.fold(0.0, (a, d) => a + d.income),
-        expense: days.fold(0.0, (a, d) => a + d.expense),
-        count: days.fold(0, (a, d) => a + d.txs.length),
-      );
-    }).toList(growable: false);
+    return keys
+        .map((month) {
+          final days = map[month]!;
+          return LedgerMonthGroup(
+            month: month,
+            days: days,
+            income: days.fold(0.0, (a, d) => a + d.income),
+            expense: days.fold(0.0, (a, d) => a + d.expense),
+            count: days.fold(0, (a, d) => a + d.txs.length),
+          );
+        })
+        .toList(growable: false);
   }
 
   String get filterLabel => period.value.shortLabel;
+
+  bool _stateRestored = false;
+
+  /// 只恢复筛选与视图类型；搜索词和备注属于敏感自由文本，不写入快照。
+  void restorePageState(PageStateSnapshot? snapshot) {
+    if (_stateRestored || snapshot == null) return;
+    _stateRestored = true;
+    final f = snapshot.filters;
+    final restored = LedgerFilter(
+      startDate: _date(f['start_date']),
+      endDate: _date(f['end_date']),
+      direction: _enumText(f['direction']),
+      txType: _enumText(f['tx_type']),
+      accountId: _id(f['account_id']),
+      categoryId: _id(f['category_id']),
+      tagIds: _idList(f['tag_ids']),
+      minAmount: _amount(f['min_amount']),
+      maxAmount: _amount(f['max_amount']),
+      source: _enumText(f['source']),
+      status: _enumText(f['status']).isEmpty
+          ? kLedgerStatusPosted
+          : _enumText(f['status']),
+    );
+    filter.value = restored;
+    final start = restored.startDate;
+    final end = restored.endDate;
+    if (start.isNotEmpty || end.isNotEmpty) {
+      final presetName = _enumText(f['preset']);
+      final preset = LedgerRangePreset.values
+          .where((value) => value.name == presetName)
+          .firstOrNull;
+      period.value = LedgerPeriod(
+        startDate: start,
+        endDate: end,
+        title: start == end && start.isNotEmpty
+            ? start
+            : '${start.isEmpty ? '不限' : start} ~ ${end.isEmpty ? '不限' : end}',
+        preset: preset ?? LedgerRangePreset.custom,
+      );
+      this.preset.value = preset ?? LedgerRangePreset.custom;
+    }
+    calendarMode.value = f['calendar_mode'] == true;
+    final month = _date(f['calendar_month']);
+    if (month.length == 7) calendarMonth.value = month;
+    final day = _date(f['day_focus']);
+    if (day.length == 10) dayFocus.value = day;
+  }
+
+  static String _date(Object? value) {
+    final text = value is String ? value : '';
+    final pattern = RegExp(r'^\d{4}-\d{2}(-\d{2})?$');
+    return pattern.hasMatch(text) ? text : '';
+  }
+
+  static String _enumText(Object? value) {
+    final text = value is String ? value : '';
+    return RegExp(r'^[a-z_]{1,32}$').hasMatch(text) ? text : '';
+  }
+
+  static int _id(Object? value) =>
+      value is num && value.isFinite && value >= 0 && value < 1 << 31
+      ? value.toInt()
+      : 0;
+
+  static double _amount(Object? value) =>
+      value is num && value.isFinite && value >= 0 && value <= 100000000
+      ? value.toDouble()
+      : 0;
+
+  static List<int> _idList(Object? value) => value is List
+      ? value
+            .whereType<num>()
+            .take(50)
+            .where((id) => id >= 0 && id < 1 << 31)
+            .map((id) => id.toInt())
+            .toSet()
+            .toList()
+      : const [];
+
+  Map<String, Object?> exportPageState() => {
+    ...filter.value.toJson()..remove('keyword'),
+    'preset': preset.value.name,
+    'calendar_mode': calendarMode.value,
+    'calendar_month': calendarMonth.value,
+    'day_focus': dayFocus.value,
+  };
 
   @override
   Future<void> onInitAsync() async {
@@ -135,29 +236,47 @@ class LedgerRecordsViewModel extends BaseViewModel {
 
   Future<void> reload() async {
     final generation = ++_reloadGeneration;
+    final filterJson = filter.value.copyWith(limit: 0, offset: 0).json;
+    final canPreserveItems =
+        items.isNotEmpty && _loadedFilterJson == filterJson;
+    final previousTotal = totalCount.value;
+    final previousSummary = rangeSummary.value;
     loadingMore.value = false;
-    setLoading(true);
-    try {
+    loadMoreError.value = null;
+    refreshError.value = null;
+    if (!canPreserveItems) {
       items.clear();
       _loaded = 0;
-      await Future.wait([
-        _loadPage(reset: true, generation: generation),
-        _loadMeta(generation: generation),
-      ]);
+      _loadedFilterJson = null;
+    }
+    setLoading(true);
+    try {
+      // 同一筛选的刷新保留旧列表，失败时仍可查看；换筛选后失败则显示重试页。
+      final pageFuture = _fetchPage(0);
+      await Future.wait([pageFuture, _loadMeta(generation: generation)]);
       if (generation != _reloadGeneration) return;
       if (calendarMode.value) {
         await _loadCalendar(generation: generation);
       }
       if (generation != _reloadGeneration) return;
+      // 统计、日历和首页都成功后再提交，避免部分失败却替换掉可查看的旧数据。
+      final page = await pageFuture;
+      items.assignAll(page);
+      _loaded = page.length;
+      _loadedFilterJson = filterJson;
       clearError();
-    } catch (e) {
+    } catch (error) {
       if (generation == _reloadGeneration) {
-        setError('读取流水失败: $e');
+        // 统计可能先于首页成功；整次刷新失败时恢复旧快照，避免总数和列表错位。
+        if (canPreserveItems) {
+          totalCount.value = previousTotal;
+          rangeSummary.value = previousSummary;
+        }
+        // 首屏失败交给 AsyncErrorView；已有数据只显示列表上方的可重试提示。
+        refreshError.value = error;
       }
     } finally {
-      if (generation == _reloadGeneration) {
-        setLoading(false);
-      }
+      if (generation == _reloadGeneration) setLoading(false);
     }
   }
 
@@ -173,32 +292,28 @@ class LedgerRecordsViewModel extends BaseViewModel {
     rangeSummary.value = summary;
   }
 
-  Future<void> _loadPage({bool reset = false, int? generation}) async {
-    final page = await _service.listTransactions(
-      filter.value.copyWith(limit: _pageSize, offset: reset ? 0 : _loaded),
-    );
-    if (generation != null && generation != _reloadGeneration) return;
-    if (reset) {
-      items.assignAll(page);
-      _loaded = page.length;
-    } else {
-      items.addAll(page);
-      _loaded += page.length;
-    }
+  Future<List<LedgerTx>> _fetchPage(int offset) => _service.listTransactions(
+    filter.value.copyWith(limit: _pageSize, offset: offset),
+  );
+
+  Future<void> _appendPage(int generation) async {
+    final page = await _fetchPage(_loaded);
+    if (generation != _reloadGeneration) return;
+    items.addAll(page);
+    _loaded += page.length;
   }
 
   Future<void> loadMore() async {
     if (loadingMore.value || !hasMore) return;
     final generation = _reloadGeneration;
     loadingMore.value = true;
+    loadMoreError.value = null;
     try {
-      await _loadPage(generation: generation);
-    } catch (e) {
-      if (generation == _reloadGeneration) {
-        setError('加载更多失败: $e');
-      }
+      await _appendPage(generation);
+    } catch (error) {
+      if (generation == _reloadGeneration) loadMoreError.value = error;
     } finally {
-      loadingMore.value = false;
+      if (generation == _reloadGeneration) loadingMore.value = false;
     }
   }
 
@@ -240,7 +355,9 @@ class LedgerRecordsViewModel extends BaseViewModel {
     );
     period.value = p;
     preset.value = LedgerRangePreset.custom;
-    await applyFilter(filter.value.copyWith(startDate: p.startDate, endDate: p.endDate));
+    await applyFilter(
+      filter.value.copyWith(startDate: p.startDate, endDate: p.endDate),
+    );
   }
 
   Future<void> setDirection(String direction) =>
@@ -302,17 +419,26 @@ class LedgerRecordsViewModel extends BaseViewModel {
     await _loadCalendar();
   }
 
+  int _calendarGeneration = 0;
+
   Future<void> _loadCalendar({int? generation}) async {
     final month = calendarMonth.value;
+    final request = ++_calendarGeneration;
+    final filterAtRequest = filter.value;
     final rows = await _service.statsByDay(
-      filter.value.copyWith(
+      filterAtRequest.copyWith(
         startDate: ledgerMonthStart(month),
         endDate: ledgerMonthEnd(month),
         limit: 0,
         offset: 0,
       ),
     );
-    if (generation != null && generation != _reloadGeneration) return;
+    if (request != _calendarGeneration ||
+        month != calendarMonth.value ||
+        filterAtRequest.json != filter.value.json ||
+        (generation != null && generation != _reloadGeneration)) {
+      return;
+    }
     dayRows.assignAll(rows);
   }
 
@@ -322,8 +448,10 @@ class LedgerRecordsViewModel extends BaseViewModel {
     calendarMode.value = false;
   }
 
-  LedgerDayRow dayRowOf(String date) =>
-      dayRows.firstWhere((r) => r.billDate == date, orElse: () => const LedgerDayRow());
+  LedgerDayRow dayRowOf(String date) => dayRows.firstWhere(
+    (r) => r.billDate == date,
+    orElse: () => const LedgerDayRow(),
+  );
 
   // ── 增删改 ────────────────────────────────────────────────────────────────
 
@@ -344,7 +472,10 @@ class LedgerRecordsViewModel extends BaseViewModel {
     }
   }
 
-  Future<LedgerSaveResult> save(LedgerTx tx, {bool ignoreDuplicate = false}) async {
+  Future<LedgerSaveResult> save(
+    LedgerTx tx, {
+    bool ignoreDuplicate = false,
+  }) async {
     try {
       if (!ignoreDuplicate) {
         final dup = await _service.checkDuplicate(

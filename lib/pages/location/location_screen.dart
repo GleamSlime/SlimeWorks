@@ -14,7 +14,10 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 
@@ -59,6 +62,7 @@ class _LocationScreenState extends State<LocationScreen> {
   bool _busy = false;
   bool _searching = false;
   String? _error;
+  Object? _loadError;
   String? _statusMessage;
   String _activeNodeId = '';
   int _loadGeneration = 0;
@@ -118,6 +122,7 @@ class _LocationScreenState extends State<LocationScreen> {
     _tileEpoch += 1;
     _loading = true;
     _error = null;
+    _loadError = null;
     _statusMessage = null;
     if (mounted) setState(() {});
     _loadAll();
@@ -130,6 +135,7 @@ class _LocationScreenState extends State<LocationScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _loadError = null;
     });
     try {
       final capabilities = await service.capabilities();
@@ -149,13 +155,14 @@ class _LocationScreenState extends State<LocationScreen> {
           );
         }
         _loading = false;
+        _loadError = null;
       });
       await _refreshSession();
     } catch (error) {
       if (!_isCurrentService(service) || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
-        _error = _readableError(error);
+        _loadError = error;
       });
     }
   }
@@ -558,53 +565,84 @@ class _LocationScreenState extends State<LocationScreen> {
           ),
         ],
       ),
-      child: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 1080;
-                final map = _buildMap(context);
-                final controls = _buildControlPanel(context);
-                final history = _buildHistoryPanel(context);
-                if (wide) {
-                  return Padding(
-                    padding: EdgeInsets.all(m.kSpace16),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: scaleW(310),
-                          child: SingleChildScrollView(child: controls),
-                        ),
-                        SizedBox(width: m.kSpace16),
-                        Expanded(flex: 3, child: map),
-                        SizedBox(width: m.kSpace16),
-                        SizedBox(
-                          width: scaleW(280),
-                          child: SingleChildScrollView(child: history),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                return RefreshIndicator(
-                  onRefresh: _loadAll,
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.all(m.kSpace12),
-                    child: Column(
-                      children: [
-                        SizedBox(height: 360, child: map),
-                        SizedBox(height: m.kSpace12),
-                        controls,
-                        SizedBox(height: m.kSpace12),
-                        history,
-                      ],
-                    ),
-                  ),
-                );
-              },
+      child: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final m = AppTheme.metrics;
+    final hasContent = _capabilities != null;
+    if (_loading && !hasContent) {
+      return const ListSkeleton(compact: true);
+    }
+    if (_loadError != null && !hasContent) {
+      return RefreshableEmptyView(
+        onRefresh: _loadAll,
+        child: AsyncErrorView(
+          error: _readableError(_loadError!),
+          onRetry: _loadAll,
+        ),
+      );
+    }
+
+    final layout = LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 1080;
+        final map = _buildMap(context);
+        final controls = _buildControlPanel(context);
+        final history = _buildHistoryPanel(context);
+        if (wide) {
+          return Padding(
+            padding: EdgeInsets.all(m.kSpace16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: scaleW(310),
+                  child: SingleChildScrollView(child: controls),
+                ),
+                SizedBox(width: m.kSpace16),
+                Expanded(flex: 3, child: map),
+                SizedBox(width: m.kSpace16),
+                SizedBox(
+                  width: scaleW(280),
+                  child: SingleChildScrollView(child: history),
+                ),
+              ],
             ),
+          );
+        }
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.all(m.kSpace12),
+          child: Column(
+            children: [
+              SizedBox(height: 360, child: map),
+              SizedBox(height: m.kSpace12),
+              controls,
+              SizedBox(height: m.kSpace12),
+              history,
+            ],
+          ),
+        );
+      },
+    );
+
+    return Column(
+      children: [
+        if (_loadError != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace12, m.kSpace16, 0),
+            child: AsyncInlineError(
+              error: _readableError(_loadError!),
+              onRetry: _loading ? null : _loadAll,
+              margin: EdgeInsets.zero,
+            ),
+          ),
+        Expanded(
+          child: AppPullRefresh(onRefresh: _loadAll, child: layout),
+        ),
+      ],
     );
   }
 

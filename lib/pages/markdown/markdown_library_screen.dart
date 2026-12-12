@@ -10,7 +10,10 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_refresh.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/async_state_view.dart';
 import '../../view_models/markdown/markdown_library_viewmodel.dart';
 import 'models/markdown_models.dart';
 import 'widgets/markdown_dialogs.dart';
@@ -26,6 +29,24 @@ class _MarkdownLibraryScreenState
     extends BasePageState<MarkdownLibraryViewModel, MarkdownLibraryScreen> {
   @override
   MarkdownLibraryViewModel createViewModel() => MarkdownLibraryViewModel();
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        compact ? AppTheme.metrics.kSpace12 : AppTheme.metrics.kSpace24,
+        AppTheme.metrics.kSpace12 + MediaQuery.paddingOf(context).top,
+        compact ? AppTheme.metrics.kSpace12 : AppTheme.metrics.kSpace24,
+        AppTheme.metrics.kSpace16 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: ListSkeleton(
+        itemCount: 9,
+        leadingSize: AppTheme.metrics.iconSize40,
+        padding: EdgeInsets.zero,
+      ),
+    );
+  }
 
   @override
   Widget buildContent(BuildContext context) {
@@ -51,10 +72,11 @@ class _MarkdownLibraryScreenState
           children: [
             _buildHeader(context, compact),
             SizedBox(height: m.kSpace16),
-            if (vm.inlineError.value.isNotEmpty)
+            if (vm.inlineError.value.isNotEmpty &&
+                (vm.hasTreeData || vm.loadError.value == null))
               _InlineError(
                 message: vm.inlineError.value,
-                onRetry: () => vm.reload(),
+                onRetry: vm.loadError.value == null ? null : () => vm.reload(),
               ),
             Expanded(
               child: AppCard(
@@ -71,9 +93,18 @@ class _MarkdownLibraryScreenState
                           _buildListToolbar(context, breadcrumbs),
                           Divider(height: scaleW(1)),
                           Expanded(
-                            child: RefreshIndicator(
+                            child: AppPullRefresh(
                               onRefresh: () => vm.reload(),
-                              child: folders.isEmpty && documents.isEmpty
+                              child:
+                                  !vm.hasTreeData && vm.loadError.value != null
+                                  ? RefreshableEmptyView(
+                                      onRefresh: () => vm.reload(),
+                                      child: AsyncErrorView(
+                                        error: vm.loadError.value!,
+                                        onRetry: () => vm.reload(),
+                                      ),
+                                    )
+                                  : folders.isEmpty && documents.isEmpty
                                   ? _buildEmpty(context)
                                   : ListView(
                                       physics:
@@ -389,6 +420,7 @@ class _MarkdownLibraryScreenState
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       children: [
         SizedBox(height: scaleW(90)),
         Icon(
@@ -914,10 +946,10 @@ class _LibraryTile extends StatelessWidget {
 }
 
 class _InlineError extends StatelessWidget {
-  const _InlineError({required this.message, required this.onRetry});
+  const _InlineError({required this.message, this.onRetry});
 
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -935,7 +967,8 @@ class _InlineError extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(message)),
-          TextButton(onPressed: onRetry, child: const Text('重试')),
+          if (onRetry != null)
+            TextButton(onPressed: onRetry, child: const Text('重试')),
         ],
       ),
     );

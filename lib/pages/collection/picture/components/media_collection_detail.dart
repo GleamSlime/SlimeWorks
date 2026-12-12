@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/pages/collection/picture/components/masonry_media_grid.dart';
@@ -54,6 +57,8 @@ class MediaCollectionDetailView extends StatelessWidget {
       final sortedItems = viewModel.sortedCurrentItems;
       final collectionId = viewModel.currentCollectionId.value ?? '';
       final isRemote = viewModel.isRemoteCollection(collectionId);
+      final loadError = viewModel.collectionItemsError.value;
+      Future<void> refresh() => viewModel.loadCurrentCollectionItems();
 
       // ── 加载中且无数据 ────────────────────────────────────────────────────
       if (sortedItems.isEmpty && isLoading) {
@@ -91,12 +96,18 @@ class MediaCollectionDetailView extends StatelessWidget {
             ),
           );
         }
-        return const Center(child: CircularProgressIndicator());
+        return const GridSkeleton(crossAxisCount: 4, childAspectRatio: 0.78);
       }
 
       // ── 空集合 ────────────────────────────────────────────────────────────
       if (sortedItems.isEmpty) {
-        return Center(
+        if (loadError != null) {
+          return RefreshableEmptyView(
+            onRefresh: refresh,
+            child: AsyncErrorView(error: loadError, onRetry: refresh),
+          );
+        }
+        final empty = Center(
           child: Container(
             padding: EdgeInsets.all(AppTheme.metrics.kSpace32),
             margin: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace24),
@@ -140,6 +151,18 @@ class MediaCollectionDetailView extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+        );
+        return AppPullRefresh(
+          onRefresh: refresh,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: empty,
+              ),
             ),
           ),
         );
@@ -337,17 +360,35 @@ class MediaCollectionDetailView extends StatelessWidget {
           );
 
       // ── 瀑布流 + 进度条 ───────────────────────────────────────────────────
-      return Stack(
+      return Column(
         children: [
-          gridWidget,
-          // 有数据但仍在加载更多时，顶部细进度条
-          if (isLoading)
-            const Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: LinearProgressIndicator(minHeight: 2),
+          if (loadError != null)
+            AsyncInlineError(
+              error: loadError,
+              onRetry: refresh,
+              margin: EdgeInsets.symmetric(
+                horizontal: AppTheme.metrics.kSpace12,
+                vertical: AppTheme.metrics.kSpace8,
+              ),
             ),
+          Expanded(
+            child: AppPullRefresh(
+              onRefresh: refresh,
+              child: Stack(
+                children: [
+                  gridWidget,
+                  // 后台刷新保留旧内容，顶部细进度条表示请求仍在进行。
+                  if (isLoading)
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ],
       );
     });

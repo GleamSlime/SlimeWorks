@@ -94,6 +94,12 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 地址填错 / 授权码不对，用户看到的都只是「书库是空的」，
   /// 完全分不清是「节点上真没书」还是「根本没连上」。
   final RxString remoteErrorMessage = ''.obs;
+  final isLoadingRemoteNovels = false.obs;
+  final novelsLoadError = Rxn<Object>();
+  final foldersLoadError = Rxn<Object>();
+  Object? get libraryLoadError => novelsLoadError.value ?? foldersLoadError.value;
+  bool get hasLibraryData =>
+      novels.isNotEmpty || remoteNovels.isNotEmpty || folders.isNotEmpty;
   final isScanning = false.obs;
   final isDetecting = false.obs;
 
@@ -944,16 +950,27 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 是否可以加载更多
   bool get canLoadMore => filteredItems.length > displayedItemCount.value;
 
-  /// 加载更多项目
-  void loadMoreItems() {
-    if (!canLoadMore) return;
-    final allCount = filteredItems.length;
-    final newCount = (displayedItemCount.value + itemsPerPage).clamp(
-      0,
-      allCount,
-    );
+  List<NovelMetadata> get displayedNovels {
+    final allNovels = filteredNovels;
+    if (allNovels.length <= displayedItemCount.value) return allNovels;
+    return allNovels.sublist(0, displayedItemCount.value);
+  }
+
+  bool get canLoadMoreNovels => filteredNovels.length > displayedItemCount.value;
+
+  void loadMoreNovels() {
+    if (canLoadMoreNovels) _increaseDisplayedCount(filteredNovels.length);
+  }
+
+  void _increaseDisplayedCount(int allCount) {
+    final newCount = (displayedItemCount.value + itemsPerPage).clamp(0, allCount);
     displayedItemCount.value = newCount;
     _logger.info('加载更多：当前显示 $newCount / $allCount');
+  }
+
+  /// 加载更多项目
+  void loadMoreItems() {
+    if (canLoadMore) _increaseDisplayedCount(filteredItems.length);
   }
 
   /// 重置分页（切换文件夹或筛选时调用）
@@ -1171,6 +1188,7 @@ class NovelLibraryViewModel extends BaseViewModel {
     // 代际号防过期覆盖：mutation 防抖刷新与用户操作后的显式刷新可能交叠，
     // 只有最新一轮的结果才允许写入 Rx
     final generation = ++_remoteRefreshGeneration;
+    isLoadingRemoteNovels.value = true;
     final allRemote = <NovelMetadata>[];
     final nodeIdMap = <String, String>{};
     final nodeNameMap = <String, String>{};
@@ -1268,6 +1286,7 @@ class NovelLibraryViewModel extends BaseViewModel {
       // 已有更新一轮在跑/完成，本轮结果作废
       return;
     }
+    isLoadingRemoteNovels.value = false;
 
     // 节点文件夹列表里的名字是权威值（书籍 payload 的 folder_name 可能过期，
     // 重命名后仍带旧名）；先以书籍反推名为底，再用文件夹列表覆盖。
@@ -1490,33 +1509,45 @@ class NovelLibraryViewModel extends BaseViewModel {
     await Future.wait([loadNovels(), loadFolders()]);
   }
 
+  /// 下拉刷新、首屏失败重试与网络恢复的统一读取入口。
+  Future<void> refreshLibrary() async {
+    await loadData();
+    await refreshRemoteNovels();
+  }
+
   Future<void> loadNovels() async {
     // 远程模式只展示当前节点的书，本机书库不读
     if (nodeSettingsService.isRemoteMode) {
       novels.clear();
+      novelsLoadError.value = null;
       return;
     }
     final t = TimeConsumptionTest()..start(log: false);
     try {
       novels.value = getAllNovels();
+      novelsLoadError.value = null;
       _logger.log(
         '加载书籍 ${novels.length} 本(+${t.end(log: false)}ms)',
         name: '书库',
       );
     } catch (e) {
-      showSnack('错误', '加载书籍列表失败: $e');
+      novelsLoadError.value = e;
+      _logger.log('加载书籍列表失败: $e', name: '书库');
     }
   }
 
   Future<void> loadFolders() async {
     if (nodeSettingsService.isRemoteMode) {
       folders.clear();
+      foldersLoadError.value = null;
       return;
     }
     try {
       folders.value = getAllFolders();
+      foldersLoadError.value = null;
     } catch (e) {
-      showSnack('错误', '加载文件夹失败: $e');
+      foldersLoadError.value = e;
+      _logger.log('加载文件夹失败: $e', name: '书库');
     }
   }
 

@@ -17,7 +17,10 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 
@@ -31,6 +34,7 @@ class NodeSettingsTab extends StatefulWidget {
 class _NodeSettingsTabState extends State<NodeSettingsTab> {
   NodeSettingsService? _service;
   bool _loading = true;
+  Object? _initError;
 
   final TextEditingController _localNameCtrl = TextEditingController();
   final TextEditingController _localPortCtrl = TextEditingController();
@@ -51,21 +55,43 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
   }
 
   Future<void> _init() async {
-    final service = getIt.get<NodeSettingsService>();
-    await service.init();
-    await service.refreshNodeConnectivity();
-    if (!mounted) {
+    setState(() {
+      _loading = true;
+      _initError = null;
+    });
+    late final NodeSettingsService service;
+    try {
+      service = getIt.get<NodeSettingsService>();
+      await service.init();
+      await service.refreshNodeConnectivity();
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _service = service;
+        _loading = false;
+      });
+
+      _localNameCtrl.text = service.localNodeName.value;
+      _localPortCtrl.text = service.localNodePort.value.toString();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _initError = error;
+        _loading = false;
+      });
       return;
     }
-
-    setState(() {
-      _service = service;
-      _loading = false;
-    });
-
-    _localNameCtrl.text = service.localNodeName.value;
-    _localPortCtrl.text = service.localNodePort.value.toString();
-    await _initHeadless(service);
+    try {
+      await _initHeadless(service);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _headlessWarning = true;
+        _headlessHint = '无头节点探测失败，可手动指定 slime_node 路径';
+      });
+    }
   }
 
   /// 初始化无头模式区块：优先用上次保存的路径，其次自动探测。
@@ -325,14 +351,30 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
   @override
   Widget build(BuildContext context) {
     final service = _service;
-    if (_loading || service == null) {
-      return const Center(child: CircularProgressIndicator());
+    if (_loading && service == null) {
+      return const ListSkeleton(compact: true);
+    }
+    if (_initError != null && service == null) {
+      return RefreshableEmptyView(
+        onRefresh: _init,
+        child: AsyncErrorView(error: _initError!, onRetry: _init),
+      );
+    }
+    if (service == null) {
+      return RefreshableEmptyView(
+        onRefresh: _init,
+        child: AsyncErrorView(
+          error: StateError('节点服务尚未就绪'),
+          onRetry: _init,
+        ),
+      );
     }
 
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
 
-    return SingleChildScrollView(
+    final content = SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
       child: Obx(
         () => Column(
@@ -734,6 +776,10 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
           ],
         ),
       ),
+    );
+    return AppPullRefresh(
+      onRefresh: service.refreshNodeConnectivity,
+      child: content,
     );
   }
 }

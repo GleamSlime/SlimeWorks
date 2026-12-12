@@ -2,6 +2,9 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_rust/rust/api/module_manager.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -30,6 +33,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   List<InstalledModule> _modules = [];
   bool _isLoading = false;
   String? _error;
+  Object? _loadError;
   String? _installDir;
 
   void _showSnack(String message, {Color? backgroundColor, Duration? duration}) {
@@ -56,6 +60,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
     setState(() {
       _isLoading = true;
       _error = null;
+      _loadError = null;
     });
 
     try {
@@ -73,27 +78,35 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
       // 加载模块列表
       await _refreshModules();
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = '初始化失败: $e';
+        _loadError = e;
         _isLoading = false;
       });
     }
   }
 
   Future<void> _refreshModules() async {
-    if (_manager == null) return;
+    final manager = _manager;
+    if (manager == null) {
+      await _initialize();
+      return;
+    }
 
+    if (mounted) setState(() => _isLoading = true);
     try {
-      final modules = await moduleListAll(manager: _manager!);
+      final modules = await moduleListAll(manager: manager);
       _logger.info("Loaded modules: ${modules.length}");
+      if (!mounted) return;
       setState(() {
         _modules = modules;
         _isLoading = false;
-        _error = null;
+        _loadError = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = '加载模块列表失败: $e';
+        _loadError = e;
         _isLoading = false;
       });
     }
@@ -205,7 +218,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
             ),
           ),
 
-        // 错误提示
+        // 安装/卸载等操作错误保留原有提示；列表刷新错误不遮挡已有模块。
         if (_error != null)
           Container(
             padding: EdgeInsets.all(m.kSpace16),
@@ -228,38 +241,66 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
               ],
             ),
           ),
+        if (_loadError != null && _modules.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace12, m.kSpace16, 0),
+            child: AsyncInlineError(
+              error: _loadError!,
+              onRetry: _isLoading ? null : _refreshModules,
+              margin: EdgeInsets.zero,
+            ),
+          ),
 
         // 模块列表
-        Expanded(
-          child: _isLoading && _modules.isEmpty
-              ? const Center(child: CircularProgressIndicator())
-              : _modules.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      DrawIcon(StrokeIcons.inbox, size: m.iconSize64, color: s.textDisabled),
-                      SizedBox(height: m.kSpace16),
-                      Text('暂无已安装的模块', style: AppTextStyles.body(context)),
-                      SizedBox(height: m.kSpace8),
-                      ElevatedButton.icon(
-                        onPressed: () => _showInstallDialog(),
-                        icon: DrawIcon(StrokeIcons.add),
-                        label: const Text('安装模块'),
-                      ),
-                    ],
-                  ),
-                )
-              : ListView.builder(
-                  padding: EdgeInsets.all(m.kSpace16),
-                  itemCount: _modules.length,
-                  itemBuilder: (context, index) {
-                    final module = _modules[index];
-                    return _buildModuleCard(module);
-                  },
-                ),
-        ),
+        Expanded(child: _buildModuleBody(context)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildModuleBody(BuildContext context) {
+    final m = AppTheme.metrics;
+    if (_isLoading && _modules.isEmpty) {
+      return const ListSkeleton();
+    }
+    if (_loadError != null && _modules.isEmpty) {
+      return RefreshableEmptyView(
+        onRefresh: _initialize,
+        child: AsyncErrorView(error: _loadError!, onRetry: _initialize),
+      );
+    }
+    if (_modules.isEmpty) {
+      return RefreshableEmptyView(
+        onRefresh: _refreshModules,
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              DrawIcon(
+                StrokeIcons.inbox,
+                size: m.iconSize64,
+                color: AppSemantic.of(context).textDisabled,
+              ),
+              SizedBox(height: m.kSpace16),
+              Text('暂无已安装的模块', style: AppTextStyles.body(context)),
+              SizedBox(height: m.kSpace8),
+              ElevatedButton.icon(
+                onPressed: () => _showInstallDialog(),
+                icon: DrawIcon(StrokeIcons.add),
+                label: const Text('安装模块'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return AppPullRefresh(
+      onRefresh: _refreshModules,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.all(m.kSpace16),
+        itemCount: _modules.length,
+        itemBuilder: (context, index) => _buildModuleCard(_modules[index]),
       ),
     );
   }

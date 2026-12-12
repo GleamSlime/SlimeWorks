@@ -16,6 +16,9 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
@@ -52,6 +55,8 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   final RxList<MjEnergyPoint> _energyBuckets = <MjEnergyPoint>[].obs;
   final RxList<MjTrendPoint> _trend = <MjTrendPoint>[].obs;
   final RxBool _loading = false.obs;
+  final RxMap<String, Object> _statsErrors = <String, Object>{}.obs;
+  Object? _initError;
 
   /// 对比区各设备今日电量（did -> kWh）
   final RxMap<String, double> _compareToday = <String, double>{}.obs;
@@ -90,7 +95,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _viewModel.refreshAll().then((_) => _pickInitialDevice());
+      _refreshOverview().then((_) => _pickInitialDevice());
       _entranceController.forward();
     });
   }
@@ -163,6 +168,20 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     _loadEnergy();
   }
 
+  Future<void> _refreshOverview() async {
+    try {
+      await _viewModel.refreshAll(throwOnError: true);
+      if (mounted) setState(() => _initError = null);
+    } catch (error) {
+      if (mounted) setState(() => _initError = error);
+    }
+  }
+
+  Future<void> _refreshPage() async {
+    await _refreshOverview();
+    if (_selectedDid.isNotEmpty) await _loadAll();
+  }
+
   Future<void> _loadAll() async {
     if (_selectedDid.isEmpty) return;
     _loading.value = true;
@@ -173,6 +192,12 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
       _loading.value = false;
     }
   }
+
+  bool get _hasStatsData =>
+      _summary.isNotEmpty ||
+      _energy.isNotEmpty ||
+      _energyBuckets.isNotEmpty ||
+      _trend.isNotEmpty;
 
   Future<void> _publishCurrentDeviceWidget() async {
     if (_selectedDid.isEmpty || !getIt.isRegistered<WidgetSnapshotCoordinator>()) return;
@@ -192,10 +217,15 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   }
 
   Future<void> _loadSummary() async {
+    final did = _selectedDid;
+    if (did.isEmpty) return;
     try {
-      _summary.value = await _viewModel.summary(_selectedDid);
-    } catch (e) {
-      _summary.value = {};
+      final data = await _viewModel.summary(did);
+      if (!mounted || did != _selectedDid) return;
+      _summary.value = data;
+      _statsErrors.remove('summary');
+    } catch (error) {
+      if (mounted && did == _selectedDid) _statsErrors['summary'] = error;
     }
   }
 
@@ -209,10 +239,10 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
       final list = data['buckets'] as List<dynamic>? ?? [];
       _energyBuckets.value =
           list.map((e) => MjEnergyPoint.fromMap(e as Map<String, dynamic>)).toList();
-    } catch (e) {
+      _statsErrors.remove('energy');
+    } catch (error) {
       if (mounted && gen == _energyGen) {
-        _energy.value = {};
-        _energyBuckets.clear();
+        _statsErrors['energy'] = error;
       }
     }
   }
@@ -224,8 +254,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
       final list = await _viewModel.trend(_selectedDid, _trendRange);
       if (!mounted || gen != _trendGen) return;
       _trend.value = list.map((e) => MjTrendPoint.fromMap(e)).toList();
-    } catch (e) {
-      if (mounted && gen == _trendGen) _trend.clear();
+      _statsErrors.remove('trend');
+    } catch (error) {
+      if (mounted && gen == _trendGen) _statsErrors['trend'] = error;
     }
   }
 
@@ -277,15 +308,54 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
               if (mounted) _pickInitialDevice();
             });
           }
-          return SingleChildScrollView(
-            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          if (supported.isEmpty &&
+              (_initError != null ||
+                  (_viewModel.loggedIn.value &&
+                      _viewModel.errorMessage.value.isNotEmpty))) {
+            final error = _initError ?? _viewModel.errorMessage.value;
+            return AppPullRefresh(
+              onRefresh: _refreshPage,
+              child: RefreshableEmptyView(
+                onRefresh: _refreshPage,
+                child: AsyncErrorView(error: error, onRetry: _refreshPage),
+              ),
+            );
+          }
+          if (!_viewModel.isLoaded.value && supported.isEmpty) {
+            return const DashboardSkeleton();
+          }
+          if (_selectedDid.isNotEmpty && !_hasStatsData && _loading.value) {
+            return const DashboardSkeleton();
+          }
+          if (_selectedDid.isNotEmpty &&
+              !_hasStatsData &&
+              _statsErrors.isNotEmpty) {
+            final error = _statsErrors.values.first;
+            return AppPullRefresh(
+              onRefresh: _loadAll,
+              child: RefreshableEmptyView(
+                onRefresh: _loadAll,
+                child: AsyncErrorView(error: error, onRetry: _loadAll),
+              ),
+            );
+          }
+          return AppPullRefresh(
+            onRefresh: _refreshPage,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 ErrorBanner(
                   message: _viewModel.errorMessage.value,
-                  onRetry: _loadAll,
+                  onRetry: _refreshPage,
                 ),
+                if (_statsErrors.isNotEmpty && _hasStatsData)
+                  ErrorBanner(
+                    message: '部分统计数据刷新失败，当前保留上次成功结果',
+                    onRetry: _loadAll,
+                  ),
                 if (!_viewModel.loggedIn.value)
                   PsGlassCard(
                     child: Center(
@@ -346,7 +416,8 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                   ],
                 ],
                 SizedBox(height: m.kSpace8),
-              ],
+                ],
+              ),
             ),
           );
         }),
@@ -370,7 +441,15 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
               borderRadius: m.radius20,
               onTap: () {
                 if (_selectedDid == c.did) return;
-                setState(() => _selectedDid = c.did);
+                setState(() {
+                  _selectedDid = c.did;
+                  // 切换设备不能把上一台设备的数字留作当前结果。
+                  _summary.clear();
+                  _energy.clear();
+                  _energyBuckets.clear();
+                  _trend.clear();
+                  _statsErrors.clear();
+                });
                 _loadAll();
               },
               child: Padding(

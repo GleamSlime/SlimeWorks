@@ -30,6 +30,11 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/core/utils/app_error.dart';
+import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 
@@ -92,8 +97,7 @@ class _CollectionLibraryScreenState
       initialScrollOffset: viewModel.savedScrollOffset.value,
     );
 
-    // 添加滚动监听，接近底部时加载更多
-    _scrollController.addListener(_onScroll);
+    // 触底加载统一由 AppLoadMore 监听滚动通知。
 
     // currentFolderId 是 Rx，进入/退出文件夹不一定触发整页 GetBuilder。
     // 只在层级变化时重建顶栏配置，避免返回键停留在旧状态。
@@ -106,18 +110,6 @@ class _CollectionLibraryScreenState
         setState(() {});
       },
     );
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-
-    final maxScroll = _scrollController.position.maxScrollExtent;
-    final currentScroll = _scrollController.offset;
-    const threshold = 500.0; // 距离底部500像素时触发加载
-
-    if (maxScroll - currentScroll <= threshold && viewModel.canLoadMore) {
-      viewModel.loadMoreItems();
-    }
   }
 
   Widget _buildLibrarySearchToolbar() {
@@ -953,6 +945,31 @@ class _CollectionLibraryScreenState
   NovelLibraryViewModel createViewModel() => _persistentViewModel;
 
   @override
+  bool get keepContentOnInitError => true;
+
+  @override
+  bool get hasDisplayableContent => viewModel.hasLibraryData;
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) {
+    return GridSkeleton(
+      crossAxisCount: (MediaQuery.sizeOf(context).width / scaleW(200)).floor().clamp(2, 8),
+      childAspectRatio: 0.65,
+      padding: mobileContentPadding(context, EdgeInsets.all(AppTheme.metrics.kSpace12)),
+    );
+  }
+
+  @override
+  Future<void> fetchData() => viewModel.refreshLibrary();
+
+  @override
+  Future<void> retryInitialization() async {
+    // permanent VM 的初始化有幂等标记，失败页重试必须真正重拉数据。
+    await viewModel.refreshLibrary();
+    if (mounted) await super.retryInitialization();
+  }
+
+  @override
   Widget buildContent(BuildContext context) {
     final s = AppSemantic.of(context);
     final inFolder = viewModel.currentFolderId.value != null;
@@ -1017,6 +1034,23 @@ class _CollectionLibraryScreenState
                 return Column(
                   children: [
                     LibraryImportProgressBanner(viewModel: viewModel),
+                    Obx(() {
+                      final message = viewModel.remoteErrorMessage.value;
+                      final localError = viewModel.libraryLoadError;
+                      final initError = initializationError;
+                      if (!viewModel.hasLibraryData ||
+                          (message.isEmpty && localError == null && initError == null)) {
+                        return const SizedBox.shrink();
+                      }
+                      return ErrorBanner(
+                        message: initError != null
+                            ? AppError.from(initError).message
+                            : message.isNotEmpty
+                                ? AppError.from(StateError(message)).message
+                                : AppError.from(localError).message,
+                        onRetry: () => unawaited(viewModel.refreshLibrary()),
+                      );
+                    }),
                     // 书籍数量与阅读历史入口都搬去了顶栏，这里只留一条呼吸间距
                     SizedBox(height: appMetrics.kSpace8),
                     Expanded(child: _buildGrid(isSelecting, inFolder)),
@@ -1109,7 +1143,37 @@ class _CollectionLibraryScreenState
       };
 
       if (items.isEmpty) {
-        return _buildEmptyState(inFolder);
+        final error = viewModel.libraryLoadError;
+        final remoteError = viewModel.remoteErrorMessage.value;
+        if (viewModel.isLoadingRemoteNovels.value && !viewModel.hasLibraryData) {
+          return buildLoadingSkeleton(context);
+        }
+        if (!viewModel.hasLibraryData &&
+            (error != null || remoteError.isNotEmpty)) {
+          return RefreshableEmptyView(
+            onRefresh: viewModel.refreshLibrary,
+            child: AsyncErrorView(
+              error: error ?? StateError(remoteError),
+              onRetry: () => unawaited(viewModel.refreshLibrary()),
+            ),
+          );
+        }
+        final empty = _buildEmptyState(inFolder);
+        if (!viewModel.hasLibraryData) {
+          return AppPullRefresh(
+            onRefresh: viewModel.refreshLibrary,
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: empty,
+                ),
+              ),
+            ),
+          );
+        }
+        return empty;
       }
 
       // 使用 GridView.custom 恢复之前的实现以改善滚动流畅度
@@ -1145,8 +1209,17 @@ class _CollectionLibraryScreenState
         }, childCount: items.length),
       );
 
+      final refreshableGrid = AppPullRefresh(
+        onRefresh: viewModel.refreshLibrary,
+        child: AppLoadMore(
+          enabled: viewModel.canLoadMore,
+          onLoadMore: () async => viewModel.loadMoreItems(),
+          child: gridView,
+        ),
+      );
+
       if (!_isDesktop) {
-        return gridView;
+        return refreshableGrid;
       }
 
       // 框选功能包装
@@ -1171,7 +1244,7 @@ class _CollectionLibraryScreenState
         },
         child: Stack(
           children: [
-            gridView,
+            refreshableGrid,
             if (_selectionBoxStart != null && _selectionBoxEnd != null)
               Positioned.fill(
                 child: CustomPaint(

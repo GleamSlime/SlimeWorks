@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:get/get.dart';
+import 'package:slime_works/core/utils/app_error.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
@@ -42,7 +43,9 @@ class SentryLogViewModel extends GetxController {
   final RxList<Map<String, dynamic>> projects = <Map<String, dynamic>>[].obs;
   final RxMap<String, dynamic> stats = <String, dynamic>{}.obs;
   final RxBool isLoading = false.obs;
+  final RxBool isLoadingMore = false.obs;
   final RxString errorMessage = ''.obs;
+  final RxString loadMoreError = ''.obs;
 
   final RxString selectedProjectId = ''.obs;
   final RxString selectedLevel = ''.obs;
@@ -92,6 +95,7 @@ class SentryLogViewModel extends GetxController {
   }
 
   Future<void> loadEvents() async {
+    errorMessage.value = '';
     try {
       if (isLocal) {
         final result = await sentryLogQuery(
@@ -126,8 +130,9 @@ class SentryLogViewModel extends GetxController {
         events.value = eventList;
       }
     } catch (e) {
-      errorMessage.value = '加载事件失败: $e';
+      errorMessage.value = AppError.from(e).message;
       _logger.error('加载Sentry事件失败: $e');
+      rethrow;
     }
   }
 
@@ -177,8 +182,14 @@ class SentryLogViewModel extends GetxController {
   }
 
   Future<void> loadMore() async {
-    if ((currentOffset.value + pageSize) >= totalEvents.value) return;
-    currentOffset.value += pageSize;
+    if (isLoadingMore.value ||
+        (events.length >= totalEvents.value)) {
+      return;
+    }
+    isLoadingMore.value = true;
+    loadMoreError.value = '';
+    final previousOffset = currentOffset.value;
+    currentOffset.value = events.length;
     try {
       if (isLocal) {
         final result = await sentryLogQuery(
@@ -211,7 +222,11 @@ class SentryLogViewModel extends GetxController {
         events.addAll(eventList);
       }
     } catch (e) {
+      currentOffset.value = previousOffset;
+      loadMoreError.value = AppError.from(e).message;
       _logger.error('加载更多Sentry事件失败: $e');
+    } finally {
+      isLoadingMore.value = false;
     }
   }
 

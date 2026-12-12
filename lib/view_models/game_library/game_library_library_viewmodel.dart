@@ -21,6 +21,10 @@ class GameLibraryViewModel extends BaseViewModel {
   final GameProcessTracker _processTracker = getIt<GameProcessTracker>();
 
   final RxList<GameItem> games = <GameItem>[].obs;
+
+  /// 最近一次列表读取错误；为空不代表列表为空，UI 据此区分空库与加载失败。
+  final Rxn<Object> loadError = Rxn<Object>();
+
   final RxString searchQuery = ''.obs;
   final Rxn<GameStatus> selectedStatus = Rxn<GameStatus>();
   final RxString selectedSort = 'updatedAt_desc'.obs;
@@ -44,10 +48,17 @@ class GameLibraryViewModel extends BaseViewModel {
     await _service.init();
     final GameLibrarySettings settings = await _service.getSettings();
     selectedSort.value = settings.defaultSort;
-    await refresh();
+    try {
+      await refresh();
+    } catch (_) {
+      // 列表错误已写入 loadError，由游戏库页面展示重试；不能让 BasePage 用整页错误覆盖已有数据。
+    }
     // 监听游玩会话保存事件，自动刷新列表（游戏进程退出后触发）
     _sessionWorker ??= ever(_processTracker.sessionSavedCount, (_) {
-      if (!isClosed) refresh();
+      if (!isClosed) {
+        // 后台刷新失败已写入 loadError，不能形成无人等待的异常；用户可在页面手动重试。
+        unawaited(refresh().catchError((Object _) {}));
+      }
     });
   }
 
@@ -58,14 +69,47 @@ class GameLibraryViewModel extends BaseViewModel {
     super.onClose();
   }
 
+  Future<void>? _refreshFuture;
+
   @override
-  Future<void> refresh() async {
-    final List<GameItem> all = await _service.getGames();
-    games.assignAll(all);
-    _invalidateFilteredCache();
-    // 批量加载收藏状态（审计 #7：一次 FFI 取集合，替代逐游戏 N+1 串行查询）
-    final Set<String> favs = await _service.getFavoriteIds();
-    favoriteIds.assignAll(favs);
+  Future<void> refresh() {
+    final Future<void>? ongoing = _refreshFuture;
+    if (ongoing != null) return ongoing;
+    late final Future<void> future;
+    future = _refreshGames().whenComplete(() {
+      if (identical(_refreshFuture, future)) _refreshFuture = null;
+    });
+    _refreshFuture = future;
+    return future;
+  }
+
+  /// 增删改后不能复用写入前发出的旧请求：先等它结束，再读取一次最新全量数据。
+  Future<void> refreshAfterWrite() async {
+    final Future<void>? ongoing = _refreshFuture;
+    if (ongoing != null) {
+      try {
+        await ongoing;
+      } catch (_) {
+        // 旧请求的错误已由它自己记录，写入后的最新读取仍应继续。
+      }
+    }
+    await refresh();
+  }
+
+  Future<void> _refreshGames() async {
+    try {
+      final List<GameItem> all = await _service.getGames();
+      games.assignAll(all);
+      _invalidateFilteredCache();
+      // 批量加载收藏状态（审计 #7：一次 FFI 取集合，替代逐游戏 N+1 串行查询）
+      final Set<String> favs = await _service.getFavoriteIds();
+      favoriteIds.assignAll(favs);
+      loadError.value = null;
+    } catch (error) {
+      // 刷新失败不能清空旧列表，也不能伪装成“暂无游戏”；错误交给页面显式重试。
+      loadError.value = error;
+      rethrow;
+    }
   }
 
   // ── filteredGames 缓存 ────────────────────────────────────────────────
@@ -220,7 +264,7 @@ class GameLibraryViewModel extends BaseViewModel {
       status: status,
       coverPath: coverPath,
     );
-    await refresh();
+    await refreshAfterWrite();
     // 异步拉取元数据并回填（不阻塞返回）
     unawaited(_fetchAndApplyMetadata(game));
     return game;
@@ -240,7 +284,7 @@ class GameLibraryViewModel extends BaseViewModel {
       coverPath: meta.coverUrl.trim().isNotEmpty ? meta.coverUrl.trim() : game.coverPath,
     );
     await _service.updateGame(updated);
-    await refresh();
+    await refreshAfterWrite();
   }
 
   Future<int> batchImportFromDirectory() async {
@@ -347,7 +391,7 @@ class GameLibraryViewModel extends BaseViewModel {
       _logger.info('批量导入成功: $finalName ($folderPath)');
     }
 
-    await refresh();
+    await refreshAfterWrite();
     return imported;
   }
 
@@ -358,12 +402,12 @@ class GameLibraryViewModel extends BaseViewModel {
 
   Future<void> deleteGame(String gameId) async {
     await _service.deleteGame(gameId);
-    await refresh();
+    await refreshAfterWrite();
   }
 
   Future<void> updateStatus(GameItem game, GameStatus nextStatus) async {
     await _service.updateGame(game.copyWith(status: nextStatus));
-    await refresh();
+    await refreshAfterWrite();
   }
 
   Future<void> toggleFavorite(GameItem game) async {
@@ -466,7 +510,7 @@ class GameLibraryViewModel extends BaseViewModel {
   /// 设置游戏默认启动 exe，并持久化到 Service
   Future<void> setDefaultExe(GameItem game, String exePath) async {
     await _service.updateGame(game.copyWith(path: exePath));
-    await refresh();
+    await refreshAfterWrite();
   }
 
   /// 切换单个游戏的选中状态
@@ -522,7 +566,7 @@ class GameLibraryViewModel extends BaseViewModel {
       await _service.deleteGame(id);
     }
     selectedIds.clear();
-    await refresh();
+    await refreshAfterWrite();
     _logger.info('批量删除完成，共删除 ${ids.length} 个游戏');
   }
 
@@ -549,7 +593,7 @@ class GameLibraryViewModel extends BaseViewModel {
       _logger.info('批量刷新元数据完成: ${game.name}');
     }
     selectedIds.clear();
-    await refresh();
+    await refreshAfterWrite();
   }
 
   String formatDuration(int seconds) {

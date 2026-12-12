@@ -236,6 +236,9 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
       trace.end(note: '节点已切换，丢弃本轮结果');
       return;
     }
+    remoteLibraryError.value = staleNodes.isEmpty
+        ? null
+        : StateError('部分节点内容暂未更新，已保留上次可用数据');
     remoteFolders.assignAll(remote);
     remoteFolderNodeId.assignAll(nodeIdMap);
     remoteFolderNodeName.assignAll(nodeNameMap);

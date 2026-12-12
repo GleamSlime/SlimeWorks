@@ -20,6 +20,9 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
     // isLoadingItems may already be true if coming from enterCollection; only set if not already
     if (!isLoadingItems.value) isLoadingItems.value = true;
     itemLoadProgress.value = null;
+    if (currentCollectionId.value == collectionId) {
+      collectionItemsError.value = null;
+    }
     try {
       if (isRemoteCollection(collectionId)) {
         final nodeId = getRemoteNodeId(collectionId);
@@ -70,10 +73,9 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
       // 标签整表取回与条目加载并行，卡片先出图、标签随后补上
       unawaited(ensureItemTagsLoaded());
     } catch (error) {
-      // 旧集合的失败不能清空当前集合的列表
+      // 旧集合的失败不能清空当前集合；刷新失败同样保留已有条目。
       if (!_isCurrentLoad(generation, collectionId)) return;
-      currentItems.clear();
-      showSnack('错误', '加载集合内容失败: $error');
+      collectionItemsError.value = error;
     } finally {
       // 只有当前加载自己拥有加载态时才复位，避免提前掐掉新集合的进度
       if (_isCurrentLoad(generation, collectionId)) {
@@ -152,6 +154,7 @@ extension MediaLibraryNavigationExt on MediaLibraryViewModel {
     // 退出即作废在途加载，并复位它留下的加载态，避免浏览层一直显示“加载中”
     _collectionLoadGeneration++;
     currentItems.clear();
+    collectionItemsError.value = null;
     // 标签现在同时用于浏览层集合/文件夹筛选，返回浏览层时必须保留条件。
     isLoadingItems.value = false;
     itemLoadProgress.value = null;
