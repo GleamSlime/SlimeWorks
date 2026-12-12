@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -275,6 +276,24 @@ final _readerGestures = find.byKey(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('远程阅读期间保持唤醒，退出后释放', (tester) async {
+    final states = <bool>[];
+    debugSharedScreenWakeLock = ScreenWakeLock(
+      setEnabled: (enabled) async => states.add(enabled),
+    );
+    addTearDown(() {
+      debugSharedScreenWakeLock = ScreenWakeLock();
+    });
+
+    await _mountReader(tester);
+    await tester.pump();
+    expect(states, [true]);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(states, [true, false]);
+  });
 
   testWidgets('正文按真实排版分页，中央点击与左右手势都能翻页', (tester) async {
     await _mountReader(tester);

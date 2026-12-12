@@ -31,6 +31,7 @@ import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -613,6 +614,50 @@ void main() {
     expect(drawer().left, lessThan(0));
 
     await unmountPage(tester);
+  });
+
+  testWidgets('本机阅读期间保持唤醒，退出后释放', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final states = <bool>[];
+    debugSharedScreenWakeLock = ScreenWakeLock(
+      setEnabled: (enabled) async => states.add(enabled),
+    );
+    addTearDown(() async {
+      debugSharedScreenWakeLock = ScreenWakeLock();
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/wake-lock-reader.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第一章',
+          index: BigInt.zero,
+          content: '屏幕常亮测试正文。',
+        ),
+      ],
+    );
+    Get.put<NovelLibraryViewModel>(
+      _StubNovelLibraryViewModel()..novels.assignAll([metadata]),
+    );
+
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(novel: metadata),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    expect(states, [true]);
+
+    await unmountPage(tester);
+    expect(states, [true, false]);
   });
 
   testWidgets('本机阅读路由打开与返回都有淡入缩放过渡', (tester) async {

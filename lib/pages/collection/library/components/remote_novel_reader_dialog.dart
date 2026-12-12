@@ -14,6 +14,7 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/core/services/reader_search_history.dart';
+import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
@@ -2038,7 +2039,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ScreenWakeLockScope(child: _buildReader(context));
+
+  Widget _buildReader(BuildContext context) {
     // ★ 本页自己画顶栏/底栏覆盖层，不走 ScreenChrome 的 appBar/bottomNavigationBar：
     // 沉浸模式需要"滑动隐藏 + 动画"，而 Scaffold 的 appBar/bottomNav 一旦换 widget
     // 高度就会跳变，做不出平滑滑动。本地阅读器 nl_reader_page 也是这么做的，

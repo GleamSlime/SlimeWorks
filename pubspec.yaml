@@ -85,6 +85,7 @@ dependencies:
   path_drawing: ^1.0.1 # 描边图标：SVG path d 字符串 -> ui.Path
   desktop_drop: ^0.5.0 # 桌面端拖拽文件支持
   video_player: ^2.10.1 # 图片/视频预览（Android/iOS/macOS/Web）
+  wakelock_plus: ^1.3.3 # 阅读器/视频期间保持屏幕唤醒
   # iOS 使用 better_player 同系列 AVPlayer 原生引擎；只引入平台实现，
   # 不引入整套自带 UI/锁屏依赖，避免与现有 file_picker/share_plus 的 win32 冲突。
   better_player_ios: ^1.16.0
