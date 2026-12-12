@@ -757,7 +757,6 @@ class ReaderContentState extends State<ReaderContent> {
     if (isNarrow) {
       return ReaderMobileLayout.resolveColumns(
         isDesktop: false,
-        hasImages: false,
         width: availableWidth,
       );
     }
