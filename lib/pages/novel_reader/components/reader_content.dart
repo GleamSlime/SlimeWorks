@@ -139,7 +139,11 @@ class ReaderContentState extends State<ReaderContent> {
     final pageDragDelta = _pageDrag.delta;
     _pagePointerDown = null;
     _pageDrag.reset();
-    if ((pageDragged ||
+    final hasActiveSelection =
+        widget.annotationController?.pendingSelection != null ||
+        _hasExpandedTextSelection();
+    if (!hasActiveSelection &&
+        (pageDragged ||
             (_pagePointerKind == PointerDeviceKind.touch &&
                 !_pageDragStartedWithSelection)) &&
         pageDragDelta != null &&
@@ -770,11 +774,11 @@ class ReaderContentState extends State<ReaderContent> {
     if (isNarrow) {
       final base = provided ?? EdgeInsets.all(m.kSpace16);
       final media = MediaQuery.paddingOf(context);
-      return ReaderMobileLayout.resolvePadding(
-        MediaQuery.of(context),
-        baseHorizontal: math.max(base.left, base.right),
-        top: base.top - media.top,
-        bottom: base.bottom - media.bottom,
+      return EdgeInsets.fromLTRB(
+        math.max(base.left, media.left),
+        base.top,
+        math.max(base.right, media.right),
+        base.bottom,
       );
     }
     final horizontal = desktopReaderHorizontalPadding(
