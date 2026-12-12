@@ -1884,17 +1884,17 @@ jobs:
           upload_pgyer iOS "$IPA_PATH"
           exit "$failed"
 
-  release:
-    needs: [detect-version, test, test-rust, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
+  verify-release:
+    needs: [detect-version, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
-      - name: 下载所有产物
+      - name: 下载所有待发布产物
         uses: actions/download-artifact@v4
         with:
           path: dist/
@@ -1922,25 +1922,24 @@ jobs:
             --expected "headless-linux=$HEADLESS_LINUX_DIGEST" \
             --expected "headless-windows=$HEADLESS_WINDOWS_DIGEST"
 
-      - name: 校验发布资产齐全
-        run: |
-          missing=0
-          require_file() {
-            if [ -z "$(find dist -type f -name "$1" -print -quit)" ]; then
-              echo "::error::缺少发布资产：$2（匹配 name=$1）"
-              missing=1
-            fi
-          }
-          require_file '*.dmg' 'macOS DMG'
-          require_file '*windows*.exe' 'Windows 安装包'
-          require_file 'slime_node-*-macos-arm64.tar.gz' '无头节点 macOS 包'
-          require_file 'slime_node-*-linux-x86_64.tar.gz' '无头节点 Linux 包'
-          require_file 'slime_node-*-windows-x86_64.zip' '无头节点 Windows 包'
-          if [ ! -s dist/sparkle_ed_signature.txt ]; then
-            echo "::error::缺少发布资产：Sparkle EdDSA 签名（dist/sparkle_ed_signature.txt 为空或不存在）"
-            missing=1
-          fi
-          exit "$missing"
+      - name: 校验发布资产结构
+        run: python3 scripts/ci/verify_release_assets.py --root dist --require-sparkle-signature
+
+  release:
+    needs: [detect-version, test, test-rust, verify-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 下载已验证的发布产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist/
+          merge-multiple: true
 
       - name: 获取 DMG 文件信息
         id: dmg-info
@@ -2163,6 +2162,7 @@ jobs:
       - build-headless-macos
       - build-headless-linux
       - build-headless-windows
+      - verify-release
       - release
       - publish-pgyer
       - ota-auto-plan
