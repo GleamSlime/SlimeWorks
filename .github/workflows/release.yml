@@ -23,6 +23,8 @@ env:
   # GitHub 托管 runner 在境外，统一走官方源；lock 的 url 已指向 pub.dev，
   # 配合 pub get --enforce-lockfile 严格按 lock 版本与 hash 取包，不符直接失败。
   PUB_HOSTED_URL: "https://pub.dev"
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # CargoKit 默认把 Rust 产物放进 Xcode/CMake 的临时目录，Actions 无法稳定复用。
   # 固定到 rust/target/cargokit，与 headless 的 rust/target/release 隔离；

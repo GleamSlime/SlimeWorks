@@ -13,6 +13,10 @@ import sys
 
 SCHEMA_VERSION = 1
 
+# Windows runner 的 Git Bash 可能使用 cp1252，无法输出中文日志。
+for stream in (sys.stdout, sys.stderr):
+    stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def file_digest(path: Path) -> str:
     digest = hashlib.sha256()

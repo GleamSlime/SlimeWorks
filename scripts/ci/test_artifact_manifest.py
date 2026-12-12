@@ -7,7 +7,10 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -68,6 +71,30 @@ class ArtifactManifestTest(unittest.TestCase):
             self.addCleanup(outside.unlink)
             with self.assertRaisesRegex(ValueError, "非法文件名"):
                 manifest.safe_entry(root, "../outside")
+
+    def test_cli_supports_cp1252_console_encoding(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "node.zip").write_bytes(b"zip")
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "cp1252"
+            process = subprocess.run(
+                [
+                    sys.executable,
+                    str(MODULE_PATH),
+                    "create",
+                    "--root", str(root),
+                    "--name", "node",
+                    "--include", "*.zip",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertIn("SHA-256", process.stdout)
 
 
 if __name__ == "__main__":
