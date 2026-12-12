@@ -1856,41 +1856,21 @@ jobs:
           PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
         run: |
           if [ -z "$PGYER_USER_KEY" ]; then
-            echo "❌ 未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
+            echo "::error::未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
             exit 1
           fi
-          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值
+          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值。
           printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
           printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
           trap 'rm -f .pgyer_ukey .pgyer_apikey' EXIT
-          failed=0
-          upload_pgyer() {
-            local platform="$1"
-            local package_path="$2"
-            local response code short msg
-            echo "📦 上传 $platform 到蒲公英: $package_path"
-            if ! response=$(curl -sS -F "file=@${package_path}" \
-              -F "uKey=<.pgyer_ukey" \
-              -F "_api_key=<.pgyer_apikey" \
-              -F "updateDescription=<pgyer_desc.txt" \
-              https://upload.pgyer.com/apiv1/app/upload); then
-              echo "❌ $platform 蒲公英上传请求失败"
-              failed=1
-              return
-            fi
-            echo "📋 $platform 蒲公英响应: $response"
-            code=$(echo "$response" | python3 -c "import sys,json; print(json.load(sys.stdin).get('code', -1))" 2>/dev/null || echo "-1")
-            if [ "$code" = "0" ]; then
-              short=$(echo "$response" | python3 -c "import sys,json; print(json.load(sys.stdin).get('data',{}).get('appShortcutUrl',''))" 2>/dev/null || echo "")
-              echo "✅ $platform 蒲公英上传成功: https://www.pgyer.com/${short}"
-            else
-              msg=$(echo "$response" | python3 -c "import sys,json; print(json.load(sys.stdin).get('message','未知错误'))" 2>/dev/null || echo "响应不是合法 JSON")
-              echo "❌ $platform 蒲公英上传失败: $msg"
-              failed=1
-            fi
-          }
-          upload_pgyer iOS "$IPA_PATH"
-          exit "$failed"
+          python3 scripts/ci/pgyer_upload.py \
+            --platform iOS \
+            --package "$IPA_PATH" \
+            --description pgyer_desc.txt \
+            --ukey-file .pgyer_ukey \
+            --apikey-file .pgyer_apikey \
+            --connect-timeout 30 \
+            --max-time 7200
 
   verify-release:
     needs: [detect-version, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]

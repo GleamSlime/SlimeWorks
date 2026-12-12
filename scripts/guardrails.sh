@@ -25,6 +25,7 @@ run_static() {
   python3 scripts/ci/test_artifact_manifest.py
   python3 scripts/ci/test_verify_release_assets.py
   python3 scripts/ci/test_private_strings.py
+  python3 scripts/ci/test_pgyer_upload.py
   python3 scripts/ci/test_file_sizes.py
   (cd scripts/ci && python3 test_widget_release.py)
 
