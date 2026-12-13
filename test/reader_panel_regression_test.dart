@@ -261,6 +261,45 @@ void main() {
     expect(annotations.count, 0);
   });
 
+  testWidgets('搜索面板拖拽柄与正文共用纸张色外壳并由外壳裁剪', (tester) async {
+    const paper = Color(0xFFF7F2E8);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => showReaderSearchPanel(
+                  context: context,
+                  onSearch: (_) async => const [],
+                  history: const [],
+                  paperColor: paper,
+                  onSelected: (_) {},
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final material = tester.widget<Material>(
+      find.descendant(of: find.byType(BottomSheet), matching: find.byType(Material)).first,
+    );
+    expect(material.color, paper);
+    expect(material.clipBehavior, Clip.antiAlias);
+    expect(
+      find.descendant(
+        of: find.byType(ReaderSearchPanel),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('远程更多面板支持 Base64 封面', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
