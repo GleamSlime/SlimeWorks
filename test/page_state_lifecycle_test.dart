@@ -47,6 +47,11 @@ void main() {
       find.byType(Scrollable).first,
     );
     expect(scrollable.position.pixels, closeTo(260, 1));
+    final lifecycle = tester.state<PageStateLifecycleState>(
+      find.byType(PageStateLifecycle),
+    );
+    expect(lifecycle.consumeFiltersForPage('b'), isTrue);
+    expect(lifecycle.consumeFiltersForPage('b'), isFalse);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pumpAndSettle();

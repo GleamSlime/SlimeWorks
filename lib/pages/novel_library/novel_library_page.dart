@@ -67,15 +67,17 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     final lifecycle = _pageStateLifecycle;
     if (lifecycle != null) {
       await lifecycle.ready;
-      if (!mounted || !lifecycle.hasSnapshotForCurrentRoute) return;
-      final snapshot = lifecycle.coldStartSnapshot;
-      if (snapshot != null) {
-        _controller.restoreBrowsePageState(
-          PageStateSnapshot.filtersForPage(
-            snapshot.filters,
-            'novel_library',
-          ),
-        );
+      if (!mounted) return;
+      if (lifecycle.consumeFiltersForPage('novel_library')) {
+        final snapshot = lifecycle.coldStartSnapshot;
+        if (snapshot != null) {
+          _controller.restoreBrowsePageState(
+            PageStateSnapshot.filtersForPage(
+              snapshot.filters,
+              'novel_library',
+            ),
+          );
+        }
       }
     }
     await _controller.onInitAsync();
