@@ -9,6 +9,7 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/utils/single_flight.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_document.dart';
 import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
 
@@ -122,7 +123,7 @@ class DashboardLayoutService extends GetxService {
   final Rx<DashboardSyncStatus> syncStatus = DashboardSyncStatus.local.obs;
   final RxString syncError = ''.obs;
 
-  Future<DashboardLayoutService>? _initializing;
+  final _initializing = SingleFlight<DashboardLayoutService>();
   SharedPreferences? _prefs;
   NodeSettingsService? _nodeSettings;
   DashboardLayoutRemoteDataSource? _remote;
@@ -195,20 +196,8 @@ class DashboardLayoutService extends GetxService {
     return pending.document;
   }
 
-  Future<DashboardLayoutService> ensureInitialized() async {
-    if (isReady.value) return this;
-    final pending = _initializing;
-    if (pending != null) return pending;
-    final future = _load();
-    _initializing = future;
-    try {
-      return await future;
-    } catch (_) {
-      // 初始化失败后允许用户重试，不能一直复用同一个失败 Future。
-      if (identical(_initializing, future)) _initializing = null;
-      rethrow;
-    }
-  }
+  Future<DashboardLayoutService> ensureInitialized() =>
+      isReady.value ? Future.value(this) : _initializing.run(_load);
 
   Future<DashboardLayoutService> _load() async {
     _prefs = _injectedPrefs ?? await SharedPreferences.getInstance();
@@ -718,13 +707,7 @@ class DashboardLayoutService extends GetxService {
 
   /// 手动刷新或重试；nodeId 在 await 前后不一致时响应整体丢弃。
   Future<void> refreshFromRemote() async {
-    if (!isReady.value) {
-      if (_initializing != null) {
-        await _initializing;
-      } else {
-        await ensureInitialized();
-      }
-    }
+    if (!isReady.value) await ensureInitialized();
     await _prepareActiveNode();
     final nodeId = _currentNodeId;
     if (nodeId == null || nodeId.isEmpty) {

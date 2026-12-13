@@ -21,8 +21,10 @@ import 'package:slime_works/pages/collection/library/components/library_clear_co
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
+import 'package:slime_works/pages/collection/library/components/library_async_states.dart';
 import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
 import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
+import 'package:slime_works/pages/collection/library/components/library_selection_painter.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -31,10 +33,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
-import 'package:slime_works/core/widgets/async_state_view.dart';
-import 'package:slime_works/core/utils/app_error.dart';
-import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 
@@ -952,11 +950,7 @@ class _CollectionLibraryScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
-    return GridSkeleton(
-      crossAxisCount: (MediaQuery.sizeOf(context).width / scaleW(200)).floor().clamp(2, 8),
-      childAspectRatio: 0.65,
-      padding: mobileContentPadding(context, EdgeInsets.all(AppTheme.metrics.kSpace12)),
-    );
+    return const LibraryGridSkeleton();
   }
 
   @override
@@ -1034,23 +1028,11 @@ class _CollectionLibraryScreenState
                 return Column(
                   children: [
                     LibraryImportProgressBanner(viewModel: viewModel),
-                    Obx(() {
-                      final message = viewModel.remoteErrorMessage.value;
-                      final localError = viewModel.libraryLoadError;
-                      final initError = initializationError;
-                      if (!viewModel.hasLibraryData ||
-                          (message.isEmpty && localError == null && initError == null)) {
-                        return const SizedBox.shrink();
-                      }
-                      return ErrorBanner(
-                        message: initError != null
-                            ? AppError.from(initError).message
-                            : message.isNotEmpty
-                                ? AppError.from(StateError(message)).message
-                                : AppError.from(localError).message,
-                        onRetry: () => unawaited(viewModel.refreshLibrary()),
-                      );
-                    }),
+                    LibraryLoadErrorBanner(
+                      viewModel: viewModel,
+                      initializationError: initializationError,
+                      onRetry: () => unawaited(viewModel.refreshLibrary()),
+                    ),
                     // 书籍数量与阅读历史入口都搬去了顶栏，这里只留一条呼吸间距
                     SizedBox(height: appMetrics.kSpace8),
                     Expanded(child: _buildGrid(isSelecting, inFolder)),
@@ -1150,30 +1132,16 @@ class _CollectionLibraryScreenState
         }
         if (!viewModel.hasLibraryData &&
             (error != null || remoteError.isNotEmpty)) {
-          return RefreshableEmptyView(
+          return LibraryInitialErrorView(
+            error: error ?? StateError(remoteError),
             onRefresh: viewModel.refreshLibrary,
-            child: AsyncErrorView(
-              error: error ?? StateError(remoteError),
-              onRetry: () => unawaited(viewModel.refreshLibrary()),
-            ),
           );
         }
-        final empty = _buildEmptyState(inFolder);
-        if (!viewModel.hasLibraryData) {
-          return AppPullRefresh(
-            onRefresh: viewModel.refreshLibrary,
-            child: LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: empty,
-                ),
-              ),
-            ),
-          );
-        }
-        return empty;
+        return LibraryEmptyView(
+          inFolder: inFolder,
+          refreshable: !viewModel.hasLibraryData,
+          onRefresh: viewModel.refreshLibrary,
+        );
       }
 
       // 使用 GridView.custom 恢复之前的实现以改善滚动流畅度
@@ -1248,7 +1216,7 @@ class _CollectionLibraryScreenState
             if (_selectionBoxStart != null && _selectionBoxEnd != null)
               Positioned.fill(
                 child: CustomPaint(
-                  painter: _SelectionBoxPainter(
+                  painter: LibrarySelectionBoxPainter(
                     start: _selectionBoxStart!,
                     end: _selectionBoxEnd!,
                     color: s.accent.withAlpha(50),
@@ -1635,27 +1603,6 @@ class _CollectionLibraryScreenState
     return const SizedBox.shrink();
   }
 
-  Widget _buildEmptyState(bool inFolder) {
-    final s = AppSemantic.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DrawIcon(
-            inFolder ? StrokeIcons.folderOpen : StrokeIcons.libraryBooks,
-            size: AppTheme.metrics.iconSize64,
-            color: s.textDisabled,
-          ),
-          SizedBox(height: AppTheme.metrics.kSpace16),
-          Text(
-            inFolder ? '此文件夹暂无书籍' : '书籍库为空，点击右上角添加书籍',
-            style: AppTextStyles.body(context).copyWith(color: s.textTertiary),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// 根据框选框更新选中的items
   void _updateSelectionByBox() {
     if (_selectionBoxStart == null || _selectionBoxEnd == null) return;
@@ -1720,43 +1667,5 @@ class _CollectionLibraryScreenState
     } else {
       viewModel.exitSelection();
     }
-  }
-}
-
-/// 绘制框选矩形的Painter
-class _SelectionBoxPainter extends CustomPainter {
-  final Offset start;
-  final Offset end;
-  final Color color;
-  final Color borderColor;
-
-  _SelectionBoxPainter({
-    required this.start,
-    required this.end,
-    required this.color,
-    required this.borderColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromPoints(start, end);
-
-    // 填充
-    final fillPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    canvas.drawRect(rect, fillPaint);
-
-    // 边框
-    final borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = AppTheme.metrics.strokeRegular;
-    canvas.drawRect(rect, borderPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SelectionBoxPainter oldDelegate) {
-    return oldDelegate.start != start || oldDelegate.end != end;
   }
 }

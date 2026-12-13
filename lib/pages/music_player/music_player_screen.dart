@@ -13,6 +13,7 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
+import 'package:slime_works/pages/music_player/components/music_library_states.dart';
 import 'package:slime_works/pages/music_player/components/music_list_item.dart';
 import 'package:slime_works/pages/music_player/components/playlist_sidebar.dart';
 import 'package:slime_works/pages/music_player/components/bottom_player_bar.dart';
@@ -103,7 +104,9 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                   ],
                 ),
                 if (_isDraggingFiles)
-                  Positioned.fill(child: IgnorePointer(child: _buildDragOverlay(context))),
+                  Positioned.fill(
+                    child: IgnorePointer(child: const MusicDragOverlay()),
+                  ),
               ],
             ),
           );
@@ -142,47 +145,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
         // 文件夹/播放列表信息卡片
         _buildFolderInfoCard(context),
         // 导入状态提示
-        Obx(() {
-          if (!viewModel.isImporting.value && viewModel.importingStatus.value.isEmpty) {
-            return const SizedBox.shrink();
-          }
-          final s = AppSemantic.of(context);
-          final m = AppTheme.metrics;
-          return Container(
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(
-              horizontal: m.kSpace16,
-              vertical: m.kSpace8,
-            ),
-            // 强调色容器：原来用 colorScheme.primaryContainer 是 fromSeed 派生出来的，
-            // 不跟着 accent 主题色走，换主题色时这块会单独变色。
-            color: s.accentContainer,
-            child: Row(
-              children: [
-                // 有确定进度时显示确定进度条，否则转圈
-                SizedBox(
-                  width: m.iconSize16,
-                  child: viewModel.importingProgress.value < 0
-                      ? CircularProgressIndicator(
-                          strokeWidth: AppTheme.metrics.strokeRegular,
-                          color: s.accent,
-                        )
-                      : LinearProgressIndicator(
-                          value: viewModel.importingProgress.value.clamp(0.0, 1.0),
-                          backgroundColor: s.accent.withValues(alpha: 0.2),
-                        ),
-                ),
-                SizedBox(width: m.kSpace12),
-                Expanded(
-                  child: Text(
-                    viewModel.importingStatus.value,
-                    style: AppTextStyles.body(context).copyWith(color: s.accentText),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }),
+        MusicImportStatus(viewModel: viewModel),
         // 歌曲列表
         Expanded(child: _buildSongList(context)),
       ],
@@ -312,25 +275,8 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
             return Column(
               children: [
                 if (error != null)
-                  Material(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(left: m.kSpace12),
-                            child: Text(
-                              '刷新失败，当前保留上次歌曲列表',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: viewModel.refreshPlaylistView,
-                          child: const Text('重试'),
-                        ),
-                      ],
-                    ),
+                  MusicRefreshErrorBanner(
+                    onRetry: viewModel.refreshPlaylistView,
                   ),
                 Expanded(
                   child: AppPullRefresh(
@@ -338,7 +284,15 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                     child: items.isEmpty
                         ? RefreshableEmptyView(
                             onRefresh: viewModel.refreshPlaylistView,
-                            child: _buildEmptySongs(context),
+                            child: MusicSongsEmpty(
+                              searching: viewModel.searchQuery.value
+                                  .trim()
+                                  .isNotEmpty,
+                              onPickFiles: viewModel.pickAndImportFiles,
+                              onPickFolder: viewModel.pickAndImportFolder,
+                              onImportAsmr: () =>
+                                  _showAsmrImportDialog(context),
+                            ),
                           )
                         : ListView.builder(
                             physics: const AlwaysScrollableScrollPhysics(),
@@ -394,75 +348,6 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
   /// 读 currentIndex/currentItems 会登记 Obx 依赖，所以调用方必须处在订阅窗口内。
   String? _currentItemId(MusicPlayerViewModel vm) =>
       currentMusicItemId(vm.currentIndex.value, vm.currentItems);
-
-  Widget _buildEmptySongs(BuildContext context) {
-    final m = AppTheme.metrics;
-    // 搜索无结果和真的没导入过是两回事，共用一句"点击导入按钮添加"会让人以为列表被清空了。
-    if (viewModel.searchQuery.value.trim().isNotEmpty) {
-      return const EmptyState(
-        icon: StrokeIcons.search,
-        title: '未找到匹配的歌曲',
-        description: '换个关键词试试',
-      );
-    }
-    return EmptyState(
-      icon: StrokeIcons.musicNote,
-      title: '暂无音乐',
-      description: '把音频文件直接拖进窗口，或用下面的按钮导入',
-      action: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: m.kSpace8,
-        runSpacing: m.kSpace8,
-        children: [
-          ElevatedButton.icon(
-            onPressed: viewModel.pickAndImportFiles,
-            icon: DrawIcon(StrokeIcons.fileOpen),
-            label: const Text('选择文件'),
-          ),
-          ElevatedButton.icon(
-            onPressed: viewModel.pickAndImportFolder,
-            icon: DrawIcon(StrokeIcons.folderOpen),
-            label: const Text('选择文件夹'),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => _showAsmrImportDialog(context),
-            icon: DrawIcon(StrokeIcons.link),
-            label: const Text('ASMR链接'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 拖拽导入覆盖层
-  Widget _buildDragOverlay(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Padding(
-      // 内缩一圈再画描边：贴窗口边的描边会被 macOS 的圆角切掉，看着像渲染坏了。
-      padding: EdgeInsets.all(m.kSpace10),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: s.accent.withValues(alpha: 0.08),
-          borderRadius: m.radiusPanel,
-          border: Border.all(color: s.accent, width: AppTheme.metrics.strokeRegular),
-        ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DrawIcon(StrokeIcons.musicNote, size: m.iconSize64, color: s.accent),
-              SizedBox(height: m.kSpace12),
-              Text(
-                '松开以导入音乐',
-                style: AppTextStyles.sectionTitle(context).copyWith(color: s.accentText),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   /// 播放列表/文件夹设置
   void _showPlaylistSettings(BuildContext context) {

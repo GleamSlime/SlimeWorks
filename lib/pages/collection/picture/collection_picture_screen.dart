@@ -13,7 +13,6 @@ import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
-import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -23,7 +22,9 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/mock/seams/media_api_seam.dart' as media_api;
 import 'package:slime_works/pages/collection/picture/components/media_browse_grid.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_detail.dart';
+import 'package:slime_works/pages/collection/picture/components/media_load_states.dart';
 import 'package:slime_works/pages/collection/picture/components/media_selection_bar.dart';
+import 'package:slime_works/pages/collection/picture/components/media_switcher.dart';
 import 'package:slime_works/pages/collection/picture/components/picture_library_toolbar.dart';
 import 'package:slime_works/pages/collection/picture/components/selection_marquee.dart';
 import 'package:slime_works/pages/collection/picture/components/smart_folder.dart';
@@ -32,8 +33,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/pages/collection/picture/components/picture_action_bar.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
-import 'package:slime_works/core/widgets/async_state_view.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/navigation_back_button.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 
@@ -112,7 +111,7 @@ class _CollectionPictureScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
-    return const GridSkeleton(crossAxisCount: 4, childAspectRatio: 0.82);
+    return const MediaGridLoadingSkeleton();
   }
 
   @override
@@ -577,15 +576,9 @@ class _CollectionPictureScreenState
                       viewModel.hasBrowseData &&
                       (viewModel.browseLibraryError != null ||
                           initializationError != null))
-                    AsyncInlineError(
+                    MediaBrowseInlineError(
                       error: viewModel.browseLibraryError ?? initializationError!,
                       onRetry: () => unawaited(fetchData()),
-                      margin: EdgeInsets.fromLTRB(
-                        AppTheme.metrics.kSpace12,
-                        0,
-                        AppTheme.metrics.kSpace12,
-                        AppTheme.metrics.kSpace8,
-                      ),
                     ),
                   Expanded(
                     child: AnimatedSwitcher(
@@ -595,7 +588,7 @@ class _CollectionPictureScreenState
                         children: [...previousChildren, ?currentChild],
                       ),
                       transitionBuilder: (child, animation) {
-                        return _AnimatedSwitcherWrapper(
+                        return MediaAnimatedSwitcherWrapper(
                           animation: animation,
                           navForward: _navForward,
                           pageContentKey: _pageContentKey,
@@ -767,40 +760,6 @@ class _CollectionPictureScreenState
         // 只记录状态，不 setState：见 _viewerActiveFlag 的说明。
         if (mounted) _viewerActiveFlag.value = active;
       },
-    );
-  }
-}
-
-class _AnimatedSwitcherWrapper extends StatelessWidget {
-  const _AnimatedSwitcherWrapper({
-    required this.animation,
-    required this.navForward,
-    required this.pageContentKey,
-    required this.child,
-  });
-
-  final Animation<double> animation;
-  final bool navForward;
-  final String pageContentKey;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final isIncoming = (child.key as ValueKey<String>?)?.value == pageContentKey;
-    final dir = navForward ? 1.0 : -1.0;
-    final tween = isIncoming
-        ? Tween<Offset>(begin: Offset(dir, 0), end: Offset.zero)
-        : Tween<Offset>(begin: Offset.zero, end: Offset(-dir, 0));
-    return ClipRect(
-      child: ColoredBox(
-        // 转场时得有一层底，否则新旧两页互相透出来。用和内容区同一档玻璃透明度，
-        // 而不是 scaffoldBackgroundColor 的实心画布——后者会把整页的磨砂彻底盖掉。
-        color: AppSemantic.of(context).canvas.withAlpha(WindowGlass.contentAlpha),
-        child: SlideTransition(
-          position: tween.animate(CurvedAnimation(parent: animation, curve: AppMotion.decelerate)),
-          child: child,
-        ),
-      ),
     );
   }
 }

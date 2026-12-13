@@ -8,10 +8,10 @@ import 'package:slime_rust/rust/api/capture.dart';
 import 'package:slime_rust/rust/api/ffmpeg.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
-import 'package:slime_works/core/widgets/async_state_view.dart';
 
 import 'package:slime_works/pages/backup/capture_screen/models/recording_task.dart';
+import 'package:slime_works/pages/backup/capture_screen/widgets/capture_async_states.dart';
+import 'package:slime_works/pages/backup/capture_screen/widgets/captured_video_card.dart';
 import 'package:slime_works/pages/backup/capture_screen/widgets/dialogs.dart';
 import 'package:slime_works/pages/backup/capture_screen/widgets/list_builders.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
@@ -465,31 +465,19 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
         _buildTabBar(),
 
         if (_capturedDataError != null && _capturedDataLoaded)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppTheme.metrics.kSpace16,
-              AppTheme.metrics.kSpace8,
-              AppTheme.metrics.kSpace16,
-              0,
-            ),
-            child: AsyncInlineError(
-              error: _capturedDataError!,
-              onRetry: _loadCapturedData,
-              margin: EdgeInsets.zero,
-            ),
+          CaptureInlineError(
+            error: _capturedDataError!,
+            onRetry: _loadCapturedData,
           ),
 
         // Tab内容
         Expanded(
           child: _loadingCapturedData && !_capturedDataLoaded
-              ? const ListSkeleton(compact: true)
+              ? const CaptureLoadingView()
               : _capturedDataError != null && !_capturedDataLoaded
-              ? RefreshableEmptyView(
-                  onRefresh: _loadCapturedData,
-                  child: AsyncErrorView(
-                    error: _capturedDataError!,
-                    onRetry: _loadCapturedData,
-                  ),
+              ? CaptureInitialErrorView(
+                  error: _capturedDataError!,
+                  onRetry: _loadCapturedData,
                 )
               : TabBarView(
                   controller: _tabController,
@@ -815,16 +803,10 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
         ),
 
         if (_availableVideosError != null && _availableVideosLoaded)
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace16,
-              vertical: AppTheme.metrics.kSpace8,
-            ),
-            child: AsyncInlineError(
-              error: _availableVideosError!,
-              onRetry: _loadAvailableVideos,
-              margin: EdgeInsets.zero,
-            ),
+          CaptureInlineError(
+            error: _availableVideosError!,
+            onRetry: _loadAvailableVideos,
+            compact: true,
           ),
 
         // 视频列表
@@ -835,15 +817,12 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
 
   Widget _buildAvailableVideoList() {
     if (_loadingAvailableVideos && !_availableVideosLoaded) {
-      return const ListSkeleton(compact: true);
+      return const CaptureLoadingView();
     }
     if (_availableVideosError != null && !_availableVideosLoaded) {
-      return RefreshableEmptyView(
-        onRefresh: _loadAvailableVideos,
-        child: AsyncErrorView(
-          error: _availableVideosError!,
-          onRetry: _loadAvailableVideos,
-        ),
+      return CaptureInitialErrorView(
+        error: _availableVideosError!,
+        onRetry: _loadAvailableVideos,
       );
     }
     if (_availableVideos.isEmpty) {
@@ -860,122 +839,14 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
         itemCount: _availableVideos.length,
         itemBuilder: (context, index) {
           final video = _availableVideos[index];
-          return _buildAvailableVideoCard(video);
+          return CapturedVideoCard(
+            video: video,
+            onTap: () => setState(() => video.isSelected = !video.isSelected),
+            onSelectChanged: (value) =>
+                setState(() => video.isSelected = value ?? false),
+            onCopy: () => _copyToClipboard(video.url),
+          );
         },
-      ),
-    );
-  }
-
-  /// 构建可录制视频卡片
-  Widget _buildAvailableVideoCard(RecordingTask video) {
-    return Card(
-      margin: EdgeInsets.only(bottom: AppTheme.metrics.kSpace12),
-      elevation: 2,
-      child: InkWell(
-        onTap: () {
-          setState(() {
-            video.isSelected = !video.isSelected;
-          });
-        },
-        borderRadius: AppTheme.metrics.radius12,
-        child: Padding(
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace12),
-          child: Row(
-            children: [
-              // 选择框
-              Checkbox(
-                value: video.isSelected,
-                onChanged: (value) {
-                  setState(() {
-                    video.isSelected = value ?? false;
-                  });
-                },
-              ),
-
-              SizedBox(width: AppTheme.metrics.kSpace12),
-
-              // 缩略图
-              ClipRRect(
-                borderRadius: AppTheme.metrics.radius8,
-                child: Container(
-                  width: 120,
-                  height: 68,
-                  color: Theme.of(context).colorScheme.outline,
-                  child: video.thumbnail.isNotEmpty
-                      ? Image.file(
-                          File(video.thumbnail),
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) {
-                            return DrawIcon(StrokeIcons.videocam, size: AppTheme.metrics.iconSize32);
-                          },
-                        )
-                      : DrawIcon(StrokeIcons.videocam, size: AppTheme.metrics.iconSize32),
-                ),
-              ),
-
-              SizedBox(width: AppTheme.metrics.kSpace16),
-
-              // 视频信息
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      video.name,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    SizedBox(height: AppTheme.metrics.kSpace8),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      children: [
-                        InfoChip(
-                          icon: StrokeIcons.aspectRatio,
-                          label: video.resolution,
-                          color: Colors.blue,
-                        ),
-                        InfoChip(
-                          icon: StrokeIcons.speed,
-                          label: video.frameRate,
-                          color: (Theme.of(context).brightness == Brightness.dark)
-                              ? DarkColors.success
-                              : LightColors.success,
-                        ),
-                        InfoChip(
-                          icon: StrokeIcons.signalCellularAlt,
-                          label: video.bitrate,
-                          color: Colors.orange,
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: AppTheme.metrics.kSpace8),
-                    Text(
-                      video.url,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.outline),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-
-              SizedBox(width: AppTheme.metrics.kSpace12),
-
-              // 操作按钮
-              IconButton(
-                icon: DrawIcon(StrokeIcons.copy, size: AppTheme.metrics.iconSize20),
-                onPressed: () => _copyToClipboard(video.url),
-                tooltip: '复制链接',
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

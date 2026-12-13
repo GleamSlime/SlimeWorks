@@ -11,12 +11,11 @@ import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_refresh.dart';
-import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/app_text_field.dart';
-import '../../core/widgets/async_state_view.dart';
 import '../../view_models/markdown/markdown_library_viewmodel.dart';
 import 'models/markdown_models.dart';
 import 'widgets/markdown_dialogs.dart';
+import 'widgets/markdown_load_states.dart';
 
 class MarkdownLibraryScreen extends BasePage<MarkdownLibraryViewModel> {
   const MarkdownLibraryScreen({super.key});
@@ -32,20 +31,7 @@ class _MarkdownLibraryScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 600;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        compact ? AppTheme.metrics.kSpace12 : AppTheme.metrics.kSpace24,
-        AppTheme.metrics.kSpace12 + MediaQuery.paddingOf(context).top,
-        compact ? AppTheme.metrics.kSpace12 : AppTheme.metrics.kSpace24,
-        AppTheme.metrics.kSpace16 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: ListSkeleton(
-        itemCount: 9,
-        leadingSize: AppTheme.metrics.iconSize40,
-        padding: EdgeInsets.zero,
-      ),
-    );
+    return const MarkdownLoadingSkeleton();
   }
 
   @override
@@ -74,7 +60,7 @@ class _MarkdownLibraryScreenState
             SizedBox(height: m.kSpace16),
             if (vm.inlineError.value.isNotEmpty &&
                 (vm.hasTreeData || vm.loadError.value == null))
-              _InlineError(
+              MarkdownInlineError(
                 message: vm.inlineError.value,
                 onRetry: vm.loadError.value == null ? null : () => vm.reload(),
               ),
@@ -97,12 +83,9 @@ class _MarkdownLibraryScreenState
                               onRefresh: () => vm.reload(),
                               child:
                                   !vm.hasTreeData && vm.loadError.value != null
-                                  ? RefreshableEmptyView(
+                                  ? MarkdownInitialErrorView(
+                                      error: vm.loadError.value!,
                                       onRefresh: () => vm.reload(),
-                                      child: AsyncErrorView(
-                                        error: vm.loadError.value!,
-                                        onRetry: () => vm.reload(),
-                                      ),
                                     )
                                   : folders.isEmpty && documents.isEmpty
                                   ? _buildEmpty(context)
@@ -940,36 +923,6 @@ class _LibraryTile extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _InlineError extends StatelessWidget {
-  const _InlineError({required this.message, this.onRetry});
-
-  final String message;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return Container(
-      margin: EdgeInsets.only(bottom: AppTheme.metrics.kSpace12),
-      padding: EdgeInsets.symmetric(
-        horizontal: AppTheme.metrics.kSpace12,
-        vertical: AppTheme.metrics.kSpace8,
-      ),
-      decoration: BoxDecoration(
-        color: s.danger.onContainer,
-        borderRadius: AppTheme.metrics.radiusControl,
-      ),
-      child: Row(
-        children: [
-          Expanded(child: Text(message)),
-          if (onRetry != null)
-            TextButton(onPressed: onRetry, child: const Text('重试')),
-        ],
       ),
     );
   }

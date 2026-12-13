@@ -9,11 +9,9 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/page_state_lifecycle.dart';
-import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
-import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
+import 'package:slime_works/pages/ledger/components/ledger_records_states.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -67,17 +65,7 @@ class _LedgerRecordsScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
-    final m = AppTheme.metrics;
-    return ListSkeleton(
-      leadingSize: m.iconSize40,
-      hasTrailing: true,
-      padding: EdgeInsets.fromLTRB(
-        m.kSpace16,
-        m.kSpace8,
-        m.kSpace16,
-        m.kSpace32,
-      ),
-    );
+    return const LedgerRecordsSkeleton();
   }
 
   @override
@@ -199,9 +187,8 @@ class _LedgerRecordsScreenState
               return Column(
                 children: <Widget>[
                   if (refreshError != null && viewModel.items.isNotEmpty)
-                    ListLoadMoreFooter(
-                      hasMore: true,
-                      error: AppError.from(refreshError).message,
+                    LedgerRefreshError(
+                      error: refreshError,
                       onRetry: viewModel.reload,
                     ),
                   Expanded(
@@ -254,25 +241,16 @@ class _LedgerRecordsScreenState
     final months = viewModel.monthGroups;
     final refreshError = viewModel.refreshError.value;
     if (viewModel.items.isEmpty && refreshError != null) {
-      return AppPullRefresh(
-        onRefresh: viewModel.reload,
-        child: RefreshableEmptyView(
-          onRefresh: viewModel.reload,
-          child: AsyncErrorView(error: refreshError, onRetry: viewModel.reload),
-        ),
+      return LedgerRecordsError(
+        error: refreshError,
+        onRetry: viewModel.reload,
       );
     }
 
     if (months.isEmpty) {
-      return AppPullRefresh(
+      return LedgerRecordsEmpty(
+        isFiltered: viewModel.isFiltered,
         onRefresh: viewModel.reload,
-        child: RefreshableEmptyView(
-          onRefresh: viewModel.reload,
-          child: EmptyState(
-            title: viewModel.isFiltered ? '没有符合条件的流水' : '还没有流水',
-            icon: StrokeIcons.list,
-          ),
-        ),
       );
     }
 
@@ -293,7 +271,7 @@ class _LedgerRecordsScreenState
           // 尾部一格：续读提示 + 只在本地筛时的说明
           itemCount: months.length + 1,
           itemBuilder: (context, index) {
-            if (index == months.length) return _Tail(vm: viewModel);
+            if (index == months.length) return LedgerListTail(vm: viewModel);
             final month = months[index];
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,46 +313,6 @@ class _LedgerRecordsScreenState
             );
           },
         ),
-      ),
-    );
-  }
-}
-
-/// 列表尾巴：还有多少笔、以及"这几项是本地筛的"那句实话
-class _Tail extends StatelessWidget {
-  const _Tail({required this.vm});
-
-  final LedgerRecordsViewModel vm;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Padding(
-      padding: EdgeInsets.only(top: m.kSpace12),
-      child: Column(
-        children: <Widget>[
-          if (vm.hasClientFilters)
-            Text(
-              '类型/标签/金额这几项后端还没建列，是在已读到的 ${vm.items.length} 笔里筛的',
-              style: AppTextStyles.caption(
-                context,
-              ).copyWith(color: s.textTertiary),
-              textAlign: TextAlign.center,
-            ),
-          SizedBox(height: m.kSpace6),
-          Obx(
-            () => ListLoadMoreFooter(
-              hasMore: vm.hasMore,
-              loading: vm.loadingMore.value,
-              error: vm.loadMoreError.value == null
-                  ? null
-                  : AppError.from(vm.loadMoreError.value).message,
-              onRetry: vm.loadMore,
-              endLabel: '共 ${vm.totalCount.value} 笔',
-            ),
-          ),
-        ],
       ),
     );
   }

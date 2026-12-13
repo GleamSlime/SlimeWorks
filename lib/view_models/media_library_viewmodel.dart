@@ -38,6 +38,7 @@ part 'media_library_vm_navigation.dart';
 part 'media_library_vm_favorites.dart';
 part 'media_library_vm_actions.dart';
 part 'media_library_vm_symlink.dart';
+part 'media_library_vm_errors.dart';
 
 enum MediaItemSortOrder {
   nameAsc,
@@ -82,7 +83,7 @@ enum CollectionSortOrder {
   };
 }
 
-class MediaLibraryViewModel extends BaseViewModel {
+class MediaLibraryViewModel extends BaseViewModel with _MediaLibraryLoadErrors {
   static const String _remoteCollectionPrefix = 'remote-media:';
   static const String _remoteFolderPrefix = 'remote-media-folder:';
   static const String _smartFolderPrefix = 'smart-folder:';
@@ -137,19 +138,6 @@ class MediaLibraryViewModel extends BaseViewModel {
   final isScanning = false.obs;
   final scanStatusText = ''.obs;
   final isLoadingItems = false.obs;
-  final collectionItemsError = Rxn<Object>();
-  final localFoldersError = Rxn<Object>();
-  final localCollectionsError = Rxn<Object>();
-  final remoteLibraryError = Rxn<Object>();
-  Object? get localLibraryError => localFoldersError.value ?? localCollectionsError.value;
-  Object? get browseLibraryError => localLibraryError ?? remoteLibraryError.value;
-  bool get hasBrowseData =>
-      folders.isNotEmpty ||
-      remoteFolders.isNotEmpty ||
-      collections.isNotEmpty ||
-      remoteCollections.isNotEmpty ||
-      smartFolders.isNotEmpty;
-
   /// 远程集合加载进度（0.0~1.0），null 表示未开始或无进度信息可用。
   final itemLoadProgress = Rxn<double>();
 
