@@ -40,8 +40,14 @@ class LocationDevice {
   final bool isValidationProfile;
   final bool supported;
 
-  String get displayVersion =>
-      'iOS $productVersion · ${connectionType.isEmpty ? 'USB' : connectionType}';
+  bool get usesWirelessBackend => connectionType.toUpperCase() == 'NETWORK';
+
+  String get displayVersion {
+    final connection = usesWirelessBackend
+        ? 'Wi-Fi（外部组件）'
+        : (connectionType.isEmpty ? 'USB' : connectionType);
+    return 'iOS $productVersion · $connection';
+  }
 
   factory LocationDevice.fromJson(Map<String, dynamic> json) {
     return LocationDevice(
@@ -203,6 +209,9 @@ class LocationCapabilities {
     required this.tileUrl,
     required this.attribution,
     required this.notes,
+    this.wirelessToolInstalled = false,
+    this.wirelessToolVersion = '',
+    this.wirelessMinVersion = '',
   });
 
   final bool toolInstalled;
@@ -210,6 +219,9 @@ class LocationCapabilities {
   final String tileUrl;
   final String attribution;
   final List<String> notes;
+  final bool wirelessToolInstalled;
+  final String wirelessToolVersion;
+  final String wirelessMinVersion;
 
   factory LocationCapabilities.fromJson(Map<String, dynamic> json) {
     final map = json['map'] is Map
@@ -225,6 +237,10 @@ class LocationCapabilities {
       notes:
           (json['notes'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
+      wirelessToolInstalled: json['wireless_tool_installed'] == true,
+      wirelessToolVersion:
+          json['wireless_tool_version']?.toString().trim() ?? '',
+      wirelessMinVersion: json['wireless_min_version']?.toString().trim() ?? '',
     );
   }
 }

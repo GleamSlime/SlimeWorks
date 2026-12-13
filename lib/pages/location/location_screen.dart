@@ -129,13 +129,14 @@ class _LocationScreenState extends State<LocationScreen> {
     final service = _service;
     if (service == null) return;
     final generation = ++_loadGeneration;
+    LocationCapabilities? capabilities;
     setState(() {
       _loading = true;
       _error = null;
       _loadError = null;
     });
     try {
-      final capabilities = await service.capabilities();
+      capabilities = await service.capabilities();
       final results = await Future.wait([
         service.listDevices(),
         service.history(favoritesOnly: _favoritesOnly),
@@ -158,6 +159,8 @@ class _LocationScreenState extends State<LocationScreen> {
     } catch (error) {
       if (!_isCurrentService(service) || generation != _loadGeneration) return;
       setState(() {
+        // 设备枚举失败时仍保留能力数据，让安装按钮和无线自装说明保持可见。
+        if (capabilities != null) _capabilities = capabilities;
         _loading = false;
         _loadError = error;
       });
@@ -240,11 +243,11 @@ class _LocationScreenState extends State<LocationScreen> {
     final device = _selectedDevice;
     if (device == null) return;
     await _runBusy((service) async {
-      await service.prepareDevice(device.id);
+      final message = await service.prepareDevice(device.id);
       if (!_isCurrentService(service) || _selectedDevice?.id != device.id) {
         return;
       }
-      _statusMessage = '设备准备命令已完成，请回到地图页应用定位';
+      _statusMessage = message.isNotEmpty ? message : '设备准备命令已完成，请回到地图页应用定位';
     });
   }
 
@@ -506,19 +509,33 @@ class _LocationScreenState extends State<LocationScreen> {
 
   String _readableError(Object error) {
     final raw = error.toString().replaceFirst('LocationException: ', '');
-    if (raw.contains('IOS_TOOL_NOT_INSTALLED')) {
+    final code = error is LocationException ? error.code : '';
+    bool hasCode(String value) => code == value || raw.contains(value);
+    if (hasCode('WIRELESS_TOOL_NOT_INSTALLED')) {
+      return '节点尚未安装无线定位组件。请由管理员自行安装 pymobiledevice3（>= 11.76.0），确认其在节点 PATH 中，或设置 SLIME_PYMOBILEDEVICE3 为 CLI 绝对路径后重启节点。应用不会自动安装该组件。';
+    }
+    if (hasCode('WIRELESS_TOOL_VERSION_UNSUPPORTED')) {
+      return '节点的 pymobiledevice3 版本过旧，请由管理员升级到 11.76.0 或更新版本后重试。';
+    }
+    if (hasCode('WIRELESS_CLEAR_FAILED')) {
+      return '无线还原失败。请确认手机已解锁、与节点处于同一 Wi-Fi，然后重试；也可以重启 iPhone 清除模拟位置。';
+    }
+    if (hasCode('DEVICE_TOOLS_NOT_INSTALLED')) {
+      return '节点尚未安装设备工具：USB 可安装 go-ios 组件；Wi-Fi 需由节点管理员自行安装 pymobiledevice3（>= 11.76.0），并配置 PATH 或 SLIME_PYMOBILEDEVICE3。应用不会自动下载无线组件。';
+    }
+    if (hasCode('IOS_TOOL_NOT_INSTALLED')) {
       return '节点尚未安装 iOS 设备组件，请先点击“安装组件”。';
     }
-    if (raw.contains('DEVICE_NOT_FOUND')) {
+    if (hasCode('DEVICE_NOT_FOUND')) {
       return '没有检测到已连接的 iPhone。请确认 USB 连接、解锁并信任节点电脑，然后重新检测。';
     }
-    if (raw.contains('DEVELOPER_MODE_REQUIRED')) {
+    if (hasCode('DEVELOPER_MODE_REQUIRED')) {
       return '请在 iPhone 的“隐私与安全性”中开启开发者模式，并按提示重启。';
     }
-    if (raw.contains('DEVICE_NOT_PAIRED')) {
+    if (hasCode('DEVICE_NOT_PAIRED')) {
       return '设备尚未配对或未信任。请在设备 1 上解锁 iPhone 并完成“信任此电脑”。';
     }
-    if (raw.contains('TUNNEL_FAILED')) {
+    if (hasCode('TUNNEL_FAILED')) {
       return 'iOS 17+ 开发者隧道启动失败。请先在设备 1 上检查驱动、权限和配对状态，再重试准备。';
     }
     return raw;
@@ -782,7 +799,8 @@ class _LocationScreenState extends State<LocationScreen> {
                   icon: const Icon(Icons.usb, size: 18),
                   label: const Text('检测设备'),
                 ),
-                if (_capabilities?.toolInstalled != true)
+                if (device?.usesWirelessBackend != true &&
+                    _capabilities?.toolInstalled != true)
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _installTool,
                     icon: const Icon(Icons.download, size: 18),
@@ -796,6 +814,23 @@ class _LocationScreenState extends State<LocationScreen> {
                   ),
               ],
             ),
+            // 设备列表为空时也展示无线安装条件，否则首次缺少枚举工具会形成死路。
+            if (device == null || device.usesWirelessBackend) ...[
+              SizedBox(height: m.kSpace8),
+              Text(
+                _capabilities?.wirelessToolInstalled == true
+                    ? '无线后端已就绪：pymobiledevice3 ${_capabilities!.wirelessToolVersion}（由节点管理员自行安装，应用不分发该组件）。请保持手机解锁并与节点处于同一 Wi-Fi。'
+                    : '无线模式需要节点管理员自行安装 pymobiledevice3 ${_capabilities?.wirelessMinVersion.isNotEmpty == true ? '>= ${_capabilities!.wirelessMinVersion}' : '>= 11.76.0'}。安装后重新检测；若仍无法识别，可在节点设置 SLIME_PYMOBILEDEVICE3 为 CLI 的绝对路径。应用不会自动下载或安装该组件。',
+                style: AppTextStyles.caption(context).copyWith(
+                  color:
+                      device != null &&
+                          device.usesWirelessBackend &&
+                          _capabilities?.wirelessToolInstalled != true
+                      ? s.warning.color
+                      : null,
+                ),
+              ),
+            ],
             if (device != null) ...[
               SizedBox(height: m.kSpace8),
               Text(
