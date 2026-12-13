@@ -6,6 +6,25 @@ import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_row_layout.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 
+/// 一天流水的白色分组卡片；真实列表与首屏骨架共用内边距和材质。
+class LedgerDayGroupCard extends StatelessWidget {
+  const LedgerDayGroupCard({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return AppCard(
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace16,
+        vertical: m.kSpace6,
+      ),
+      child: Column(children: children),
+    );
+  }
+}
+
 /// 一笔流水的行。点进去改，长按删——和主流记账 App 的手势一致。
 class LedgerTxTile extends StatelessWidget {
   const LedgerTxTile({

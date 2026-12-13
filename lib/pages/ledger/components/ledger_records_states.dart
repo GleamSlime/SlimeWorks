@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -9,8 +10,10 @@ import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
+import 'package:slime_works/pages/ledger/components/ledger_filter_controls.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_row_layout.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/view_models/ledger/ledger_records_viewmodel.dart';
 
 /// 首屏加载时的筛选条占位，断点、内边距和控件高度与真实筛选条一致。
@@ -32,18 +35,18 @@ class LedgerFilterBarSkeleton extends StatelessWidget {
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _pills(m),
+                  _pills(),
                   SizedBox(height: m.kSpace6),
-                  SkeletonLine(height: m.kSpace40),
+                  const LedgerRecordSearchField(placeholder: true),
                 ],
               )
             : Row(
                 children: <Widget>[
-                  Expanded(child: _pills(m)),
+                  Expanded(child: _pills()),
                   SizedBox(width: m.kSpace8),
                   SizedBox(
                     width: scaleW(200),
-                    child: SkeletonLine(height: m.kSpace40),
+                    child: const LedgerRecordSearchField(placeholder: true),
                   ),
                 ],
               ),
@@ -51,15 +54,24 @@ class LedgerFilterBarSkeleton extends StatelessWidget {
     );
   }
 
-  Widget _pills(ThemeMetrics m) {
+  Widget _pills() {
+    const labels = <String>['全部时间', '收支', '类型', '账户', '类别', '标签'];
+    const icons = <StrokeIcon>[
+      StrokeIcons.calendarMonth,
+      StrokeIcons.exchange,
+      StrokeIcons.filterList,
+      StrokeIcons.accountBalanceWallet,
+      StrokeIcons.category,
+      StrokeIcons.label,
+    ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const NeverScrollableScrollPhysics(),
       child: Row(
         children: <Widget>[
-          for (var i = 0; i < 6; i++) ...<Widget>[
-            SkeletonLine(width: scaleW(i == 0 ? 88 : 64), height: m.kSpace32),
-            SizedBox(width: m.kSpace6),
+          for (var i = 0; i < labels.length; i++) ...<Widget>[
+            LedgerFilterPillPlaceholder(label: labels[i], icon: icons[i]),
+            SizedBox(width: AppTheme.metrics.kSpace6),
           ],
         ],
       ),
@@ -87,39 +99,53 @@ class LedgerRecordsSkeleton extends StatelessWidget {
           m.kSpace16,
           m.kSpace32,
         ),
-        itemCount: 7,
-        itemBuilder: (context, index) {
-          final hasSubtitle = index.isEven;
+        itemCount: 1,
+        itemBuilder: (context, groupIndex) {
+          // 只描述首屏可见的第一个分组。虚构第二个日期组会在真实数据返回后
+          // 与实际分组位置冲突，反而造成可见跳动；超出首屏的行高不影响首屏。
+          const rowCount = 6;
           return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              if (index == 0)
-                const _LedgerSkeletonDayHeader(
-                  key: ValueKey('skeleton-ledger-day-header'),
-                ),
-              LedgerTxRowLayout(
-                key: index < rowKeys.length ? rowKeys[index] : null,
-                leading: const LedgerIconBadge(iconKey: '', income: false),
-                title: SkeletonMask(
-                  widthFactor: 0.58,
-                  placeholder: LedgerRowText(
-                    '流水名称占位',
-                    style: AppTextStyles.rowTitle(context),
-                  ),
-                ),
-                subtitle: hasSubtitle
-                    ? SkeletonMask(
+              const _LedgerSkeletonDayHeader(
+                key: ValueKey('skeleton-ledger-day-header'),
+                title: '今天',
+                count: '8 笔',
+              ),
+              LedgerDayGroupCard(
+                children: <Widget>[
+                  for (var index = 0; index < rowCount; index++)
+                    LedgerTxRowLayout(
+                      key: index < rowKeys.length ? rowKeys[index] : null,
+                      leading: const LedgerIconBadge(
+                        iconKey: '',
+                        income: false,
+                      ),
+                      title: SkeletonMask(
+                        widthFactor: 0.58,
+                        placeholder: LedgerRowText(
+                          '流水名称占位',
+                          style: AppTextStyles.rowTitle(context),
+                        ),
+                      ),
+                      subtitle: SkeletonMask(
                         widthFactor: 0.78,
                         placeholder: LedgerRowText(
                           '类别 · 时间 · 账户',
                           style: AppTextStyles.caption(context),
                         ),
-                      )
-                    : const SizedBox.shrink(),
-                trailing: SkeletonMask(
-                  widthFactor: 1,
-                  placeholder: LedgerAmountText(amount: 128.0, income: false),
-                ),
+                      ),
+                      trailing: SkeletonMask(
+                        widthFactor: 1,
+                        placeholder: LedgerAmountText(
+                          amount: 128.0,
+                          income: false,
+                        ),
+                      ),
+                    ),
+                ],
               ),
+              SizedBox(height: m.kSpace12),
             ],
           );
         },
@@ -129,7 +155,14 @@ class LedgerRecordsSkeleton extends StatelessWidget {
 }
 
 class _LedgerSkeletonDayHeader extends StatelessWidget {
-  const _LedgerSkeletonDayHeader({super.key});
+  const _LedgerSkeletonDayHeader({
+    super.key,
+    required this.title,
+    required this.count,
+  });
+
+  final String title;
+  final String count;
 
   @override
   Widget build(BuildContext context) {
@@ -143,12 +176,12 @@ class _LedgerSkeletonDayHeader extends StatelessWidget {
         children: <Widget>[
           SkeletonMask(
             widthFactor: 1,
-            placeholder: LedgerRowText('12月13日 周六', style: titleStyle),
+            placeholder: LedgerRowText(title, style: titleStyle),
           ),
           SizedBox(width: m.kSpace8),
           SkeletonMask(
             widthFactor: 1,
-            placeholder: LedgerRowText('3 笔', style: captionStyle),
+            placeholder: LedgerRowText(count, style: captionStyle),
           ),
           const Spacer(),
           SkeletonMask(

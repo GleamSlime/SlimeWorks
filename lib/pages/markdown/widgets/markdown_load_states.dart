@@ -27,7 +27,10 @@ class MarkdownLibrarySkeleton extends StatelessWidget {
       child: ListView.builder(
         physics: const NeverScrollableScrollPhysics(),
         shrinkWrap: true,
-        padding: padding,
+        // 与真实列表一致；留空时 ListView 会自动吃掉顶部状态栏安全区，
+        // 在 iOS 上把首行额外下推约一个状态栏高度。
+        padding:
+            padding ?? EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace8),
         itemCount: itemCount,
         itemBuilder: (context, index) {
           return MarkdownLibraryTile(
