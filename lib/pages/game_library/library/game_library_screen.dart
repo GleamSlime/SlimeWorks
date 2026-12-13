@@ -6,28 +6,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
-import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
-import 'package:slime_works/core/utils/app_error.dart';
+import 'package:slime_works/pages/game_library/library/game_library_states.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
-import 'package:slime_works/core/widgets/async_state_view.dart';
-
-const double _gameGridMinItemWidth = 180;
-const double _gameGridAspectRatio = 0.62;
-
-int _gameGridCrossAxisCount(double width) =>
-    (width / _gameGridMinItemWidth).floor().clamp(2, 8);
 
 class GameLibraryScreen extends BasePage<GameLibraryViewModel> {
   const GameLibraryScreen({super.key});
@@ -63,17 +54,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final int crossAxisCount = _gameGridCrossAxisCount(constraints.maxWidth);
-        return GridSkeleton(
-          crossAxisCount: crossAxisCount,
-          childAspectRatio: _gameGridAspectRatio,
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-          spacing: AppTheme.metrics.kSpace12,
-        );
-      },
-    );
+    return const GameLibraryGridSkeleton();
   }
 
   Future<void> _retryLoad() async {
@@ -82,21 +63,6 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
     } catch (_) {
       // 失败原因已写入 loadError，由当前页面继续展示重试入口。
     }
-  }
-
-  Widget _buildLoadErrorBanner(Object error) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppTheme.metrics.kSpace16,
-        AppTheme.metrics.kSpace12,
-        AppTheme.metrics.kSpace16,
-        0,
-      ),
-      child: ErrorBanner(
-        message: AppError.from(error).message,
-        onRetry: _retryLoad,
-      ),
-    );
   }
 
   ScreenChromeData _buildChromeData() {
@@ -179,101 +145,29 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
         final bool hasFilter = viewModel.searchQuery.value.trim().isNotEmpty ||
             viewModel.selectedStatus.value != null ||
             viewModel.selectedTag.value.trim().isNotEmpty;
-        final String emptyTitle = hasFilter ? '没有匹配的游戏' : '游戏库还是空的';
-        final String emptyDescription = hasFilter
-            ? '试试调整搜索关键词或筛选条件。'
-            : '点击右上角「添加游戏」开始迁移。';
-        final bool showErrorPage = loadError != null && viewModel.games.isEmpty;
-        return Column(
-          children: <Widget>[
-            // 库里仍有数据、只是当前筛选结果为空时，读取失败用非遮挡错误条提示。
-            if (loadError != null && viewModel.games.isNotEmpty)
-              _buildLoadErrorBanner(loadError),
-            Expanded(
-              child: AppPullRefresh(
-                onRefresh: _retryLoad,
-                child: RefreshableEmptyView(
-                  onRefresh: _retryLoad,
-                  child: AsyncErrorView(
-                    error: showErrorPage ? loadError : emptyDescription,
-                    title: showErrorPage ? null : emptyTitle,
-                    onRetry: _retryLoad,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        return GameLibraryEmptyState(
+          hasFilter: hasFilter,
+          loadError: loadError,
+          hasGames: viewModel.games.isNotEmpty,
+          onRetry: _retryLoad,
         );
       }
 
       return Column(
         children: <Widget>[
-          if (loadError != null) _buildLoadErrorBanner(loadError),
+          if (loadError != null)
+            GameLoadErrorBanner(error: loadError, onRetry: _retryLoad),
           // 多选工具栏（选中时才显示）
-          Obx(() {
-            final int count = viewModel.selectedIds.length;
-            if (count == 0) {
-              return const SizedBox.shrink();
-            }
-            return Material(
-              color: s.accentContainer,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppTheme.metrics.kSpace16,
-                  vertical: AppTheme.metrics.kSpace8,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Text(
-                      '已选 $count 个游戏',
-                      style: AppTextStyles.role(
-                        context,
-                        fontSize: AppTheme.metrics.fontSize13,
-                        weight: FontWeight.w600,
-                        color: s.textSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: viewModel.selectAll,
-                      icon: DrawIcon(StrokeIcons.selectAll, size: AppTheme.metrics.iconSize18),
-                      label: Text(
-                        viewModel.selectedIds.length == viewModel.filteredGames.length
-                            ? '取消全选'
-                            : '全选',
-                      ),
-                    ),
-                    SizedBox(width: AppTheme.metrics.kSpace8),
-                    OutlinedButton.icon(
-                      onPressed: () => _batchRefreshMetadata(),
-                      icon: DrawIcon(StrokeIcons.cloudDownload, size: AppTheme.metrics.iconSize18),
-                      label: const Text('刷新元数据'),
-                    ),
-                    SizedBox(width: AppTheme.metrics.kSpace8),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: s.danger.color,
-                      ),
-                      onPressed: () => _confirmBatchDelete(),
-                      icon: DrawIcon(StrokeIcons.deleteOutline, size: AppTheme.metrics.iconSize18),
-                      label: const Text('批量删除'),
-                    ),
-                    SizedBox(width: AppTheme.metrics.kSpace8),
-                    IconButton(
-                      onPressed: viewModel.clearSelection,
-                      icon: DrawIcon(StrokeIcons.close),
-                      tooltip: '取消选择',
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
+          GameSelectionBar(
+            viewModel: viewModel,
+            onRefreshMetadata: _batchRefreshMetadata,
+            onDelete: _confirmBatchDelete,
+          ),
           // 游戏网格
           Expanded(
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                final int crossAxisCount = _gameGridCrossAxisCount(constraints.maxWidth);
+                final int crossAxisCount = gameGridCrossAxisCount(constraints.maxWidth);
 
                 final Widget grid = AppPullRefresh(
                   onRefresh: _retryLoad,
@@ -286,7 +180,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
                     padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: crossAxisCount,
-                      childAspectRatio: _gameGridAspectRatio,
+                      childAspectRatio: kGameGridAspectRatio,
                       crossAxisSpacing: AppTheme.metrics.kSpace12,
                       mainAxisSpacing: AppTheme.metrics.kSpace12,
                     ),
@@ -791,7 +685,7 @@ List<int> _computeBoxSelectedIndices({
   final double spacing = AppTheme.metrics.kSpace12;
   final double totalSpacing = spacing * (crossAxisCount - 1);
   final double itemWidth = (gridWidth - 2 * pad - totalSpacing) / crossAxisCount;
-  final double itemHeight = itemWidth / _gameGridAspectRatio;
+  final double itemHeight = itemWidth / kGameGridAspectRatio;
 
   final Rect selRect = Rect.fromPoints(start, end);
   final List<int> result = <int>[];

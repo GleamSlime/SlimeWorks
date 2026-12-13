@@ -24,6 +24,7 @@ import 'package:slime_works/mock/seams/novel_api_seam.dart' as rust_api;
 
 part 'novel_library_viewmodel_novel.dart';
 part 'novel_library_viewmodel_actions.dart';
+part 'novel_library_vm_load_state.dart';
 
 const Loggers _logger = Loggers(name: '书库');
 
@@ -69,7 +70,7 @@ class _FolderCoverCandidates {
 }
 
 /// 书库 ViewModel
-class NovelLibraryViewModel extends BaseViewModel {
+class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
   Worker? _nodeMutationWorker;
 
@@ -94,12 +95,6 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 地址填错 / 授权码不对，用户看到的都只是「书库是空的」，
   /// 完全分不清是「节点上真没书」还是「根本没连上」。
   final RxString remoteErrorMessage = ''.obs;
-  final isLoadingRemoteNovels = false.obs;
-  final novelsLoadError = Rxn<Object>();
-  final foldersLoadError = Rxn<Object>();
-  Object? get libraryLoadError => novelsLoadError.value ?? foldersLoadError.value;
-  bool get hasLibraryData =>
-      novels.isNotEmpty || remoteNovels.isNotEmpty || folders.isNotEmpty;
   final isScanning = false.obs;
   final isDetecting = false.obs;
 
@@ -950,24 +945,6 @@ class NovelLibraryViewModel extends BaseViewModel {
   /// 是否可以加载更多
   bool get canLoadMore => filteredItems.length > displayedItemCount.value;
 
-  List<NovelMetadata> get displayedNovels {
-    final allNovels = filteredNovels;
-    if (allNovels.length <= displayedItemCount.value) return allNovels;
-    return allNovels.sublist(0, displayedItemCount.value);
-  }
-
-  bool get canLoadMoreNovels => filteredNovels.length > displayedItemCount.value;
-
-  void loadMoreNovels() {
-    if (canLoadMoreNovels) _increaseDisplayedCount(filteredNovels.length);
-  }
-
-  void _increaseDisplayedCount(int allCount) {
-    final newCount = (displayedItemCount.value + itemsPerPage).clamp(0, allCount);
-    displayedItemCount.value = newCount;
-    _logger.info('加载更多：当前显示 $newCount / $allCount');
-  }
-
   /// 加载更多项目
   void loadMoreItems() {
     if (canLoadMore) _increaseDisplayedCount(filteredItems.length);
@@ -1509,12 +1486,6 @@ class NovelLibraryViewModel extends BaseViewModel {
     await Future.wait([loadNovels(), loadFolders()]);
   }
 
-  /// 下拉刷新、首屏失败重试与网络恢复的统一读取入口。
-  Future<void> refreshLibrary() async {
-    await loadData();
-    await refreshRemoteNovels();
-  }
-
   Future<void> loadNovels() async {
     // 远程模式只展示当前节点的书，本机书库不读
     if (nodeSettingsService.isRemoteMode) {
@@ -1531,8 +1502,7 @@ class NovelLibraryViewModel extends BaseViewModel {
         name: '书库',
       );
     } catch (e) {
-      novelsLoadError.value = e;
-      _logger.log('加载书籍列表失败: $e', name: '书库');
+      _recordLibraryLoadError(novelsLoadError, '加载书籍列表失败', e);
     }
   }
 
@@ -1546,8 +1516,7 @@ class NovelLibraryViewModel extends BaseViewModel {
       folders.value = getAllFolders();
       foldersLoadError.value = null;
     } catch (e) {
-      foldersLoadError.value = e;
-      _logger.log('加载文件夹失败: $e', name: '书库');
+      _recordLibraryLoadError(foldersLoadError, '加载文件夹失败', e);
     }
   }
 

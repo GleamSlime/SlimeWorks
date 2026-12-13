@@ -23,6 +23,8 @@ import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 
+part 'music_player_vm_playlist_state.dart';
+
 /// 播放模式
 enum PlayerPlayMode {
   sequential('顺序播放', StrokeIcons.repeat),
@@ -36,7 +38,7 @@ enum PlayerPlayMode {
 }
 
 /// 音乐播放器 ViewModel
-class MusicPlayerViewModel extends BaseViewModel {
+class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
   final Loggers _logger = Loggers(name: '播放器');
 
   // ── 播放列表 ─────────────────────────────────────────────────────────────
@@ -54,19 +56,6 @@ class MusicPlayerViewModel extends BaseViewModel {
 
   // ── 音乐列表 ─────────────────────────────────────────────────────────────
   final currentItems = <music_api.MusicItem>[].obs;
-
-  /// 读取当前播放列表；刷新失败不清空已有歌曲。
-  final RxBool isPlaylistLoading = false.obs;
-  final Rxn<Object> playlistError = Rxn<Object>();
-  final Rxn<String> loadedPlaylistId = Rxn<String>();
-  final RxBool isPlaylistsLoading = false.obs;
-  final Rxn<Object> playlistsError = Rxn<Object>();
-  int _playlistLoadGeneration = 0;
-
-  /// 切换播放列表后的首次读取显示骨架；同一列表刷新则保留旧歌曲。
-  bool get isInitialPlaylistLoading =>
-      isPlaylistLoading.value &&
-      loadedPlaylistId.value != currentPlaylistId.value;
 
   // ── 播放状态 ─────────────────────────────────────────────────────────────
   final isPlaying = false.obs;
@@ -524,10 +513,7 @@ class MusicPlayerViewModel extends BaseViewModel {
 
   // ── 播放列表操作 ─────────────────────────────────────────────────────────
 
-  Future<void> _loadPlaylists() async {
-    isPlaylistsLoading.value = true;
-    playlistsError.value = null;
-    try {
+  Future<void> _loadPlaylists() => _guardPlaylistsLoad(() async {
       // 初始化数据库
       music_api.musicInitializeDb();
       // 确保默认播放列表存在
@@ -540,59 +526,37 @@ class MusicPlayerViewModel extends BaseViewModel {
       if (currentPlaylistId.value == null && playlists.isNotEmpty) {
         await selectPlaylist(playlists.first.id);
       }
-    } catch (error) {
-      _logger.info('[播放器] 加载播放列表失败: $error');
-      playlistsError.value = error;
-    } finally {
-      isPlaylistsLoading.value = false;
-    }
-  }
+    },
+  );
 
   Future<void> selectPlaylist(String playlistId) async {
     currentPlaylistId.value = playlistId;
     await _loadPlaylistItems(playlistId);
   }
 
-  Future<void> _loadPlaylistItems(String playlistId) async {
-    final generation = ++_playlistLoadGeneration;
-    isPlaylistLoading.value = true;
-    playlistError.value = null;
-    try {
-      // 记住正在播的曲目 id，换新列表后按 id 重新定位索引：
-      // 直接沿用旧 index 会越界（短列表）或指向错曲
-      final String? playingId =
-          (currentIndex.value >= 0 && currentIndex.value < currentItems.length)
-              ? currentItems[currentIndex.value].id
-              : null;
-      final items = await music_api.getPlaylistItems(playlistId: playlistId);
-      // async FFI 到货时用户可能已切到别的列表，写回前校验，避免旧列表覆盖新列表
-      if (currentPlaylistId.value != playlistId ||
-          generation != _playlistLoadGeneration) {
-        return;
-      }
-      currentItems.value = items;
-      loadedPlaylistId.value = playlistId;
-      playlistError.value = null;
-      if (playingId != null) {
-        final newIndex = items.indexWhere((i) => i.id == playingId);
-        currentIndex.value = newIndex; // 不在新列表则 -1（无选中）
-      } else {
-        currentIndex.value = -1;
-      }
-      // 后台修复缺失的元数据（时长等）
-      _repairMetadataInBackground(playlistId);
-    } catch (error) {
-      _logger.info('[播放器] 加载音乐列表失败: $error');
-      if (currentPlaylistId.value == playlistId &&
-          generation == _playlistLoadGeneration) {
-        playlistError.value = error;
-      }
-    } finally {
-      if (generation == _playlistLoadGeneration) {
-        isPlaylistLoading.value = false;
-      }
-    }
-  }
+  Future<void> _loadPlaylistItems(String playlistId) =>
+      _guardPlaylistItemsLoad(playlistId, (generation) async {
+        // 记住正在播的曲目 id，换新列表后按 id 重新定位索引：
+        // 直接沿用旧 index 会越界（短列表）或指向错曲
+        final String? playingId =
+            (currentIndex.value >= 0 && currentIndex.value < currentItems.length)
+                ? currentItems[currentIndex.value].id
+                : null;
+        final items = await music_api.getPlaylistItems(playlistId: playlistId);
+        // async FFI 到货时用户可能已切到别的列表，写回前校验，避免旧列表覆盖新列表
+        if (!_isCurrentPlaylistLoad(playlistId, generation)) return;
+        currentItems.value = items;
+        loadedPlaylistId.value = playlistId;
+        playlistError.value = null;
+        if (playingId != null) {
+          final newIndex = items.indexWhere((i) => i.id == playingId);
+          currentIndex.value = newIndex; // 不在新列表则 -1（无选中）
+        } else {
+          currentIndex.value = -1;
+        }
+        // 后台修复缺失的元数据（时长等）
+        _repairMetadataInBackground(playlistId);
+      });
 
   /// 后台修复缺失的元数据
   void _repairMetadataInBackground(String playlistId) {
@@ -1547,25 +1511,6 @@ class MusicPlayerViewModel extends BaseViewModel {
   }
 
   // ── 刷新 ─────────────────────────────────────────────────────────────────
-
-  /// 下拉刷新只重读当前歌曲列表，不触发扫描、导入、播放或写操作。
-  Future<void> refreshCurrentPlaylist() async {
-    final playlistId = currentPlaylistId.value;
-    if (playlistId == null) {
-      await _loadPlaylists();
-      return;
-    }
-    await _loadPlaylistItems(playlistId);
-  }
-
-  /// 首次进入时目录和默认歌单可能尚未就绪；已有歌曲时只重读当前歌单。
-  Future<void> refreshPlaylistView() async {
-    if (currentPlaylistId.value == null) {
-      await _loadPlaylists();
-      return;
-    }
-    await refreshCurrentPlaylist();
-  }
 
   Future<void> refreshAll() async {
     await _loadFolders();

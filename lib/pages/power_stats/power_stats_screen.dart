@@ -30,6 +30,8 @@ import 'package:slime_works/pages/power_stats/components/power_stats_live_card.d
 import 'package:slime_works/pages/power_stats/components/power_stats_tape.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 
+part 'components/power_stats_summary.dart';
+
 /// 电力统计页
 ///
 /// 版式是"柔彩渐变底 + 玻璃卡"这一套：页面底负责颜色，卡片只负责承载数据，
@@ -396,59 +398,6 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
               ),
       );
     });
-  }
-
-  Widget _buildDescText(PowerStatsPalette p, String desc) {
-    final m = AppTheme.metrics;
-    return Text(
-      desc,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(150)),
-    );
-  }
-
-  Widget _buildMiniStat(ThemeMetrics m, _SummaryCardData data) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        DrawIcon(data.icon, size: m.iconSize12, color: data.color),
-        SizedBox(width: m.kSpace6),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            PsSectionLabel(data.label, color: data.color.withAlpha(200)),
-            SizedBox(height: m.kSpace2),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                PsRollingNumber(
-                  value: data.value,
-                  majorStyle: TextStyle(
-                    fontSize: m.fontSize16,
-                    fontWeight: FontWeight.w700,
-                    color: data.color,
-                    height: 1.1,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                  formatMajor: data.format,
-                ),
-                SizedBox(width: m.kSpace4),
-                Text(
-                  data.unit,
-                  style: TextStyle(
-                    fontSize: m.fontSize10,
-                    color: data.color.withAlpha(160),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ],
-    );
   }
 
   // ── 实时电表卡：主曲线 + 已用进度 + 抓取事件横幅 ───────────────────────
@@ -1198,27 +1147,6 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
 }
 
 // ── 数据模型 ────────────────────────────────────────────────────────────────
-class _SummaryCardData {
-  final StrokeIcon icon;
-  final String label;
-
-  /// 原始值：电量一律存 kWh，展示换算交给 [format]
-  final double value;
-  final String unit;
-  final Color color;
-
-  /// 滚动数字的取值→文本换算：单位切换后同一个数要换个写法，所以格式必须是纯函数
-  final String Function(double) format;
-  const _SummaryCardData({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.unit,
-    required this.color,
-    required this.format,
-  });
-}
-
 class _DimensionData {
   final String title;
   final double consumption;

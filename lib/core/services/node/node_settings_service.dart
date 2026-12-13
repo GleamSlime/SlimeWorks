@@ -13,6 +13,7 @@ import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
+import 'package:slime_works/core/utils/single_flight.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 
@@ -22,7 +23,10 @@ import 'node_models.dart';
 import 'node_protocol.dart';
 import 'node_transport.dart';
 
-class NodeSettingsService extends GetxService {
+part 'node_offline_recheck.dart';
+
+class NodeSettingsService extends GetxService
+    with _OfflineNodeRecheck {
   static const String _keyRemoteNodes = 'node_remote_nodes';
   static const String _keyActiveNodeId = 'node_active_node_id';
   static const String _keyWakeDevices = 'node_wake_devices';
@@ -284,19 +288,7 @@ class NodeSettingsService extends GetxService {
     trace.end();
   }
 
-  /// 复探「当前判为离线或已熔断」的启用节点，全在线时这一轮零流量。
-  ///
-  /// 只在真正要用远程数据时调用（媒体库进页面 / 点刷新），没有后台定时轮询：
-  /// 节点长时间不可达时，定时复探会变成每 20 秒一串无意义的超时日志。
-  /// 节点回来了就补预热并通知已打开的媒体库重取远程数据。
-  Future<void>? _offlineRecheckInFlight;
-
-  Future<void> recheckOfflineNodes() {
-    return _offlineRecheckInFlight ??= _recheckOfflineNodes().whenComplete(
-      () => _offlineRecheckInFlight = null,
-    );
-  }
-
+  @override
   Future<void> _recheckOfflineNodes() async {
     final stale = dataRemoteNodes
         .where(

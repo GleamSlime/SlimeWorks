@@ -23,14 +23,13 @@ import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
-import 'package:slime_works/core/widgets/async_state_view.dart';
-import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/pages/dashboard/dashboard_card_shell.dart';
 import 'package:slime_works/pages/dashboard/dashboard_context_menu.dart';
 import 'package:slime_works/pages/dashboard/dashboard_customization.dart';
 import 'package:slime_works/pages/dashboard/dashboard_grid_view.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_document.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
+import 'package:slime_works/pages/dashboard/dashboard_states.dart';
 import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_ambient_cards.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_insight_cards.dart';
@@ -220,15 +219,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           _syncActiveNodeIfNeeded();
           if (!_layout.isReady.value) {
             if (_layoutInitError case final error?) {
-              return AppPullRefresh(
-                onRefresh: _initializeLayoutAndSync,
-                child: RefreshableEmptyView(
-                  onRefresh: _initializeLayoutAndSync,
-                  child: AsyncErrorView(
-                    error: error,
-                    onRetry: _initializeLayoutAndSync,
-                  ),
-                ),
+              return DashboardInitError(
+                error: error,
+                onRetry: _initializeLayoutAndSync,
               );
             }
             return const DashboardSkeleton();
@@ -236,15 +229,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           final document = _layout.document;
           if (document == null) {
             if (_layoutInitError case final error?) {
-              return AppPullRefresh(
-                onRefresh: _initializeLayoutAndSync,
-                child: RefreshableEmptyView(
-                  onRefresh: _initializeLayoutAndSync,
-                  child: AsyncErrorView(
-                    error: error,
-                    onRetry: _initializeLayoutAndSync,
-                  ),
-                ),
+              return DashboardInitError(
+                error: error,
+                onRetry: _initializeLayoutAndSync,
               );
             }
             return const DashboardSkeleton();
@@ -287,7 +274,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                 padding: EdgeInsets.symmetric(
                   horizontal: AppTheme.metrics.kSpace20,
                 ),
-                sliver: SliverToBoxAdapter(child: _buildSyncStatus(context)),
+                sliver: SliverToBoxAdapter(
+                  child: DashboardSyncStatusView(layout: _layout),
+                ),
               ),
               if (_editing)
                 SliverPadding(
@@ -305,7 +294,11 @@ class _DashboardScreenState extends State<DashboardScreen>
                     horizontal: AppTheme.metrics.kSpace20,
                   ),
                   sliver: SliverToBoxAdapter(
-                    child: _buildEmptyLayout(context, configured: configured),
+                    child: DashboardEmptyLayout(
+                      configured: configured,
+                      onOpenCatalog: _openCatalog,
+                      onEnableEditing: () => setState(() => _editing = true),
+                    ),
                   ),
                 ),
               for (final section in document.sections) ...[
@@ -459,29 +452,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildEmptyLayout(BuildContext context, {required bool configured}) {
-    return GestureDetector(
-      onLongPress: () => setState(() => _editing = true),
-      child: AppCard(
-        fullWidth: true,
-        onTap: _openCatalog,
-        child: EmptyState(
-          compact: true,
-          icon: StrokeIcons.gridView,
-          title: configured ? '当前没有可显示的组件' : '还没有添加组件',
-          description: configured
-              ? '布局已保留；切换回本机、开启节点服务或恢复访问权限后会自动显示。'
-              : '从组件库选择系统状态、业务概览或常用功能入口。',
-          action: FilledButton.icon(
-            onPressed: _openCatalog,
-            icon: const Icon(Icons.add),
-            label: Text(configured ? '打开组件库' : '添加第一个组件'),
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _openCatalog({String? sectionId}) async {
     await _layout.ensureInitialized();
     if (!mounted) return;
@@ -504,52 +474,6 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   void _removeWidget(String id) {
     unawaited(_layout.remove(id));
-  }
-
-  Widget _buildSyncStatus(BuildContext context) {
-    return Obx(() {
-      final status = _layout.syncStatus.value;
-      if (status == DashboardSyncStatus.local) {
-        return const SizedBox.shrink();
-      }
-      final label = switch (status) {
-        DashboardSyncStatus.loading => '正在读取节点布局',
-        DashboardSyncStatus.synced => '布局已同步',
-        DashboardSyncStatus.saving => '正在保存布局',
-        DashboardSyncStatus.dirty => '有未同步的修改',
-        DashboardSyncStatus.error => '同步失败，修改已保留',
-        DashboardSyncStatus.unsupported => '当前节点不支持布局同步',
-        DashboardSyncStatus.local => '',
-      };
-      final issue =
-          status == DashboardSyncStatus.error ||
-          status == DashboardSyncStatus.unsupported;
-      final s = AppSemantic.of(context);
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: Tooltip(
-          message: _layout.syncError.value,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                key: const ValueKey('dashboard-sync-status'),
-                style: AppTextStyles.caption(
-                  context,
-                ).copyWith(color: issue ? s.danger.color : s.textTertiary),
-              ),
-              if (issue)
-                TextButton(
-                  key: const ValueKey('dashboard-sync-retry'),
-                  onPressed: () => unawaited(_layout.retrySync()),
-                  child: const Text('重试'),
-                ),
-            ],
-          ),
-        ),
-      );
-    });
   }
 
   Widget _buildSectionHeader(
