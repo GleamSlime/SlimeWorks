@@ -9,6 +9,7 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
+import 'package:slime_works/pages/ledger/components/ledger_filter_controls.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_records_states.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
@@ -16,7 +17,6 @@ import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_records_viewmodel.dart';
-import 'package:slime_works/core/widgets/app_text_field.dart';
 
 /// 全部流水：多维筛选 + 月/日两级分组 + 列表与日历双页型 + 触底续读。
 ///
@@ -288,21 +288,15 @@ class _LedgerRecordsScreenState
                     expense: day.expense,
                     count: day.txs.length,
                   ),
-                  AppCard(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: m.kSpace16,
-                      vertical: m.kSpace6,
-                    ),
-                    child: Column(
-                      children: <Widget>[
-                        for (final tx in day.txs)
-                          LedgerTxTile(
-                            tx: tx,
-                            onTap: () => _openEditor(tx),
-                            onLongPress: () => _rowActions(tx),
-                          ),
-                      ],
-                    ),
+                  LedgerDayGroupCard(
+                    children: <Widget>[
+                      for (final tx in day.txs)
+                        LedgerTxTile(
+                          tx: tx,
+                          onTap: () => _openEditor(tx),
+                          onLongPress: () => _rowActions(tx),
+                        ),
+                    ],
                   ),
                   SizedBox(height: m.kSpace12),
                 ],
@@ -345,7 +339,7 @@ class _FilterBar extends StatelessWidget {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: <Widget>[
-          _FilterPill(
+          LedgerFilterPill(
             label: _rangeLabel(),
             icon: StrokeIcons.calendarMonth,
             active: !vm.period.value.isAll,
@@ -359,7 +353,7 @@ class _FilterBar extends StatelessWidget {
             onSelected: (value) => _pickRange(context, value),
           ),
           SizedBox(width: m.kSpace6),
-          _FilterPill(
+          LedgerFilterPill(
             label: switch (filter.direction) {
               'expense' => '只看支出',
               'income' => '只看收入',
@@ -375,7 +369,7 @@ class _FilterBar extends StatelessWidget {
             onSelected: vm.setDirection,
           ),
           SizedBox(width: m.kSpace6),
-          _FilterPill(
+          LedgerFilterPill(
             label: filter.txType.isEmpty
                 ? '类型'
                 : ledgerTxTypeLabel(filter.txType),
@@ -389,7 +383,7 @@ class _FilterBar extends StatelessWidget {
             onSelected: vm.setTxType,
           ),
           SizedBox(width: m.kSpace6),
-          _FilterPill(
+          LedgerFilterPill(
             label: _accountName(vm.accounts, filter.accountId),
             icon: StrokeIcons.accountBalanceWallet,
             active: filter.accountId > 0,
@@ -401,7 +395,7 @@ class _FilterBar extends StatelessWidget {
             onSelected: (value) => vm.setAccount(int.tryParse(value) ?? 0),
           ),
           SizedBox(width: m.kSpace6),
-          _FilterPill(
+          LedgerFilterPill(
             label: _categoryName(vm.categories, filter.categoryId),
             icon: StrokeIcons.category,
             active: filter.categoryId > 0,
@@ -413,7 +407,7 @@ class _FilterBar extends StatelessWidget {
             onSelected: (value) => vm.setCategory(int.tryParse(value) ?? 0),
           ),
           SizedBox(width: m.kSpace6),
-          _FilterPill(
+          LedgerFilterPill(
             label: tags.isEmpty ? '标签' : '标签 ${tags.length}',
             icon: ledgerUiIconOf('tag'),
             active: tags.isNotEmpty,
@@ -423,7 +417,7 @@ class _FilterBar extends StatelessWidget {
             onSelected: (_) => _pickTags(context),
           ),
           SizedBox(width: m.kSpace6),
-          _FilterPill(
+          LedgerFilterPill(
             label: filter.minAmount > 0 || filter.maxAmount > 0
                 ? '${filter.minAmount > 0 ? _y(filter.minAmount) : '不限'} ~ '
                       '${filter.maxAmount > 0 ? _y(filter.maxAmount) : '不限'}'
@@ -473,20 +467,9 @@ class _FilterBar extends StatelessWidget {
         ],
       ),
     );
-    final searchField = AppTextField(
+    final searchField = LedgerRecordSearchField(
       controller: search,
       onSubmitted: onSearch,
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: '搜商户/备注',
-        prefixIcon: DrawIcon(
-          StrokeIcons.search,
-          size: m.iconSize16,
-          color: s.textTertiary,
-        ),
-        prefixIconConstraints: BoxConstraints(minWidth: m.kSpace32),
-        contentPadding: EdgeInsets.zero,
-      ),
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -699,63 +682,6 @@ class _Segment extends StatelessWidget {
             size: m.iconSize14,
             color: selected ? s.accentText : s.textTertiary,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 一个筛选胶囊：点开是菜单，选中态靠描边和底色区分
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.items,
-    required this.onSelected,
-  });
-
-  final String label;
-  final StrokeIcon icon;
-  final bool active;
-  final List<PopupMenuEntry<String>> items;
-  final ValueChanged<String> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return PopupMenuButton<String>(
-      tooltip: label,
-      color: s.surfaceRaised,
-      onSelected: onSelected,
-      itemBuilder: (context) => items,
-      child: Container(
-        height: m.kSpace32,
-        padding: EdgeInsets.symmetric(horizontal: m.kSpace10),
-        decoration: BoxDecoration(
-          color: active ? s.accentContainer : s.surfaceSunken,
-          borderRadius: m.radiusPill,
-          border: Border.all(
-            color: active ? s.accentContainerBorder : s.hairline,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            DrawIcon(
-              icon,
-              size: m.iconSize14,
-              color: active ? s.accentText : s.textSecondary,
-            ),
-            SizedBox(width: m.kSpace4),
-            Text(
-              label,
-              style: AppTextStyles.caption(
-                context,
-              ).copyWith(color: active ? s.accentText : s.textSecondary),
-            ),
-          ],
         ),
       ),
     );

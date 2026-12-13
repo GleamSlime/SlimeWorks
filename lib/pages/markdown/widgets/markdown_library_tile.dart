@@ -141,17 +141,30 @@ class MarkdownLibrarySearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final field = AppTextField(
-      onChanged: placeholder ? null : onChanged,
-      enabled: !placeholder,
-      decoration: InputDecoration(
-        hintText: '搜索当前目录',
-        prefixIcon: const DrawIcon(StrokeIcons.search),
-        isDense: true,
+    final s = AppSemantic.of(context);
+    final hintStyle = AppTheme.fieldTextStyle.apply(color: s.textTertiary);
+    return IgnorePointer(
+      ignoring: placeholder,
+      child: AppTextField(
+        onChanged: onChanged,
+        readOnly: placeholder,
+        canRequestFocus: !placeholder,
+        showCursor: !placeholder,
+        enableInteractiveSelection: !placeholder,
+        decoration: InputDecoration(
+          hintText: placeholder ? null : '搜索当前目录',
+          hint: placeholder
+              ? SkeletonMask(
+                  widthFactor: 0.68,
+                  radius: AppTheme.metrics.radius2,
+                  placeholder: Text('搜索当前目录', style: hintStyle),
+                )
+              : null,
+          prefixIcon: const DrawIcon(StrokeIcons.search),
+          isDense: true,
+        ),
       ),
     );
-    if (!placeholder) return field;
-    return SkeletonMask(widthFactor: 1, placeholder: field);
   }
 }
 
@@ -269,9 +282,7 @@ class MarkdownTreeTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
-                                color: selected
-                                    ? s.accentText
-                                    : s.textPrimary,
+                                color: selected ? s.accentText : s.textPrimary,
                                 fontWeight: selected ? FontWeight.w600 : null,
                               ),
                         ),

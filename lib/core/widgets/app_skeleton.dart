@@ -9,6 +9,12 @@ class AppSkeleton extends StatefulWidget {
   final Widget child;
   final bool enabled;
 
+  static Animation<double>? animationOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<_AppSkeletonScope>()
+        ?.animation;
+  }
+
   @override
   State<AppSkeleton> createState() => _AppSkeletonState();
 }
@@ -28,22 +34,63 @@ class _AppSkeletonState extends State<AppSkeleton>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-    final s = AppSemantic.of(context);
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (reduceMotion && _controller.isAnimating) _controller.stop();
     if (!reduceMotion && !_controller.isAnimating) _controller.repeat();
+    if (!widget.enabled) return widget.child;
+    return _AppSkeletonScope(animation: _controller, child: widget.child);
+  }
+}
+
+class _AppSkeletonScope extends InheritedWidget {
+  const _AppSkeletonScope({required this.animation, required super.child});
+
+  final Animation<double> animation;
+
+  @override
+  bool updateShouldNotify(_AppSkeletonScope oldWidget) =>
+      animation != oldWidget.animation;
+}
+
+/// 只绘制骨架色块本身，避免 Shader 盖住同组真实图标、输入框和卡片。
+class _SkeletonBlock extends StatelessWidget {
+  const _SkeletonBlock({
+    this.width,
+    this.height,
+    this.radius,
+    this.shape = BoxShape.rectangle,
+  });
+
+  final double? width;
+  final double? height;
+  final BorderRadius? radius;
+  final BoxShape shape;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
     final base = s.surfaceSunken;
     final highlight = Color.lerp(base, s.textTertiary, 0.16)!;
+    final animation = AppSkeleton.animationOf(context);
+    final block = Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: base,
+        borderRadius: shape == BoxShape.circle ? null : radius,
+        shape: shape,
+      ),
+    );
+    if (animation == null) return block;
     return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
+      animation: animation,
+      child: block,
       builder: (context, child) {
         return ShaderMask(
-          blendMode: BlendMode.srcATop,
+          blendMode: BlendMode.srcIn,
           shaderCallback: (bounds) {
             final travel = bounds.width * 1.8;
-            final dx = -bounds.width + travel * _controller.value;
+            final dx = -bounds.width + travel * animation.value;
             return LinearGradient(
               colors: [base, highlight, base],
               stops: const [0.32, 0.5, 0.68],
@@ -84,7 +131,6 @@ class SkeletonMask extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
     return Stack(
       alignment: Alignment.centerLeft,
       children: <Widget>[
@@ -95,12 +141,7 @@ class SkeletonMask extends StatelessWidget {
             child: FractionallySizedBox(
               widthFactor: widthFactor,
               heightFactor: 1,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: s.surfaceSunken,
-                  borderRadius: radius ?? BorderRadius.circular(4),
-                ),
-              ),
+              child: _SkeletonBlock(radius: radius ?? BorderRadius.circular(4)),
             ),
           ),
         ),
@@ -118,14 +159,10 @@ class SkeletonLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return Container(
+    return _SkeletonBlock(
       width: width,
       height: height,
-      decoration: BoxDecoration(
-        color: s.surfaceSunken,
-        borderRadius: radius ?? BorderRadius.circular(height * 0.32),
-      ),
+      radius: radius ?? BorderRadius.circular(height * 0.32),
     );
   }
 }
@@ -136,14 +173,7 @@ class SkeletonCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: AppSemantic.of(context).surfaceSunken,
-        shape: BoxShape.circle,
-      ),
-    );
+    return _SkeletonBlock(width: size, height: size, shape: BoxShape.circle);
   }
 }
 

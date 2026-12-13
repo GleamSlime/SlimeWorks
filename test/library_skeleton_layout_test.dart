@@ -5,8 +5,10 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/pages/ledger/components/ledger_filter_controls.dart';
 import 'package:slime_works/pages/ledger/components/ledger_records_states.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tx_row_layout.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/pages/markdown/widgets/markdown_library_tile.dart';
@@ -64,6 +66,81 @@ void main() {
     expect(skeleton.height, closeTo(real.height, 0.5));
   });
 
+  testWidgets('账本骨架每一行都保留副标题，不出现交替行高', (tester) async {
+    await pumpMetrics(
+      tester,
+      const SizedBox(height: 900, child: LedgerRecordsSkeleton()),
+    );
+
+    final rows = tester.widgetList<LedgerTxRowLayout>(
+      find.byType(LedgerTxRowLayout),
+    );
+    expect(rows, hasLength(6));
+    for (final row in rows) {
+      final subtitle = row.subtitle as SkeletonMask;
+      final placeholder = subtitle.placeholder as LedgerRowText;
+      expect(placeholder.data, '类别 · 时间 · 账户');
+    }
+  });
+
+  testWidgets('账本筛选胶囊与搜索框骨架复用真实尺寸', (tester) async {
+    await pumpMetrics(
+      tester,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LedgerFilterPillContent(
+            key: const ValueKey('real-filter-pill'),
+            label: '全部时间',
+            icon: StrokeIcons.calendarMonth,
+            active: false,
+          ),
+          LedgerFilterPillPlaceholder(
+            key: const ValueKey('skeleton-filter-pill'),
+            label: '全部时间',
+            icon: StrokeIcons.calendarMonth,
+          ),
+          SizedBox(
+            width: scaleW(200),
+            child: const LedgerRecordSearchField(
+              key: ValueKey('real-ledger-search'),
+            ),
+          ),
+          SizedBox(
+            width: scaleW(200),
+            child: const LedgerRecordSearchField(
+              key: ValueKey('skeleton-ledger-search'),
+              placeholder: true,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final realPill = tester.getSize(
+      find.byKey(const ValueKey('real-filter-pill')),
+    );
+    final skeletonPill = tester.getSize(
+      find.byKey(const ValueKey('skeleton-filter-pill')),
+    );
+    expect(skeletonPill, equals(realPill));
+
+    final realSearch = tester.getSize(
+      find.byKey(const ValueKey('real-ledger-search')),
+    );
+    final skeletonSearch = tester.getSize(
+      find.byKey(const ValueKey('skeleton-ledger-search')),
+    );
+    expect(skeletonSearch.height, closeTo(realSearch.height, 0.5));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('skeleton-ledger-search')),
+        matching: find.byType(SkeletonMask),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Markdown 首屏骨架行与真实文档行等高', (tester) async {
     await pumpMetrics(
       tester,
@@ -101,10 +178,7 @@ void main() {
             expense: 64,
             count: 3,
           ),
-          SizedBox(
-            height: 400,
-            child: const LedgerRecordsSkeleton(),
-          ),
+          SizedBox(height: 400, child: const LedgerRecordsSkeleton()),
         ],
       ),
     );
@@ -131,10 +205,7 @@ void main() {
             ),
             child: Row(
               children: [
-                const MarkdownBreadcrumbButton(
-                  label: '当前目录',
-                  current: true,
-                ),
+                const MarkdownBreadcrumbButton(label: '当前目录', current: true),
                 const Spacer(),
                 SizedBox(
                   width: scaleW(190),
@@ -155,6 +226,51 @@ void main() {
       find.byKey(const ValueKey('skeleton-markdown-toolbar')),
     );
     expect(skeleton.height, closeTo(real.height, 0.5));
+
+    final searchMask = tester.widget<SkeletonMask>(
+      find.descendant(
+        of: find.byType(MarkdownLibrarySearchField).last,
+        matching: find.byType(SkeletonMask),
+      ),
+    );
+    expect(searchMask.placeholder, isA<Text>());
+    final maskedText = searchMask.placeholder as Text;
+    expect(maskedText.data, '搜索当前目录');
+  });
+
+  testWidgets('Markdown 骨架列表不额外吞掉 iOS 顶部安全区', (tester) async {
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(393, 852),
+        builder: (context, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              padding: EdgeInsets.only(top: 59, bottom: 34),
+            ),
+            child: Scaffold(
+              body: Column(
+                children: const [
+                  SizedBox(height: 100),
+                  Expanded(child: MarkdownLibrarySkeleton(itemCount: 1)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final list = tester.widget<ListView>(find.byType(ListView));
+    expect(
+      list.padding,
+      EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace8),
+    );
+    final firstTileTop = tester
+        .getTopLeft(find.byType(MarkdownLibraryTile).first)
+        .dy;
+    expect(firstTileTop, closeTo(100 + AppTheme.metrics.kSpace8, 0.5));
   });
 
   testWidgets('Markdown 文件夹树骨架与真实节点等高', (tester) async {
@@ -163,9 +279,7 @@ void main() {
       Column(
         children: [
           Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace8,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace8),
             child: const MarkdownTreeTile(
               key: ValueKey('real-tree-tile'),
               label: '文件夹',
@@ -173,9 +287,7 @@ void main() {
             ),
           ),
           Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppTheme.metrics.kSpace8,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace8),
             child: const MarkdownTreeTile(
               key: ValueKey('skeleton-tree-tile'),
               label: '文件夹',
@@ -204,10 +316,7 @@ void main() {
           child: Builder(
             builder: (context) => SkeletonMask(
               widthFactor: 0.5,
-              placeholder: Text(
-                '标题',
-                style: AppTextStyles.rowTitle(context),
-              ),
+              placeholder: Text('标题', style: AppTextStyles.rowTitle(context)),
             ),
           ),
         ),
