@@ -168,15 +168,16 @@ git push origin main
 git fetch origin main
 git log origin/main..HEAD --oneline  # 必须为空
 
-# 后台脚本每分钟轮询；Agent 等待完成通知，不要定时醒来查状态
+# 后台脚本每分钟轮询并持续跟随 main；Agent 等待完成通知，不要定时醒来查状态
 bash scripts/watch_actions.sh --sha "$(git rev-parse HEAD)"
 # 已知 run id 时：bash scripts/watch_actions.sh --run-id <run-id>
+# 只需等待当前 run 终态时显式加 --once；成功后继续跟踪新提交是默认行为
 ```
 
 判定口径：
 
 - 必须查看**最新 `main` 提交对应 run** 的 `test`、`test-rust` 和各 `build-*` / `build-headless-*` 结果；需要发布时继续跟踪 `release`、`publish-pgyer` 等后续 job。
-- **轮询交给 `scripts/watch_actions.sh`，不要让 Agent 每 1/2/5 分钟唤醒查询**：用后台命令启动，默认每 60 秒查一次，等待期间不反复调用 `gh`、不轮询后台任务、不读取进度。脚本只在 run 结束、失败、取消、超时或连续查询失败时退出并通知 Agent；最终输出全部 job 结论及过滤后的失败摘要，完整日志落在 `$TMPDIR/slime_works_actions/`。
+- **轮询交给 `scripts/watch_actions.sh`，不要让 Agent 每 1/2/5 分钟唤醒查询**：用后台命令启动，默认每 60 秒查一次，等待期间不反复调用 `gh`、不轮询后台任务、不读取进度。默认持续跟随 `main`：当前 run 成功也不退出，后续新 run 的失败/取消或连续查询异常会退出并通知 Agent；最终输出全部 job 结论及过滤后的失败摘要，完整日志落在 `$TMPDIR/slime_works_actions/`。`--once` 仅用于明确只需要单次结论的场景，不能在持续开发时用它代替跟随；不要因为切换监控 SHA 或人工整理后台任务而停止仍在跟随 `main` 的进程。
 - 脚本发现更新的 `main` run 会自动切换。旧 run 被 `cancelled` 且已有新提交时，**不要重跑旧 run，也不要把它算成失败**；没有更新提交但最新 run 被取消时，再重跑或重新触发 workflow。
 - 只有最新 `main` 对应 run 的实际 `failure` 才是门禁失败。Agent 优先读脚本输出的摘要；需要更多上下文时，只按输出中的 job id / 日志目录读取对应片段，不要拉取整份日志。
 - 失败后：立即告知失败 job 和关键错误，修问题 → 新 commit（不 amend/force push）→ 推送 → 再由脚本跟踪新的 Actions run，直到相关检查通过。
