@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 
 /// 跨页时为保留原始 class/样式而克隆的祖先容器标记。
 const String kReaderPageAncestorAttribute = 'data-reader-page-ancestor';
@@ -80,28 +81,106 @@ double readerHtmlImageHeight(
 
   final inline = image.attributes['style'] ?? '';
   final width = parseLength(
-    image.attributes['width'] ??
-        RegExp(
-          r'(?:^|;)\s*width\s*:\s*([^;]+)',
-          caseSensitive: false,
-        ).firstMatch(inline)?.group(1),
+    _cssValue(inline, 'width') ?? image.attributes['width'],
     percentWidth: true,
   );
   final height = parseLength(
-    image.attributes['height'] ??
-        RegExp(
-          r'(?:^|;)\s*height\s*:\s*([^;]+)',
-          caseSensitive: false,
-        ).firstMatch(inline)?.group(1),
+    _cssValue(inline, 'height') ?? image.attributes['height'],
   );
-  if (height != null) return height.clamp(1.0, double.infinity);
+  if (height != null) {
+    if (width != null && width > viewportWidth && width > 0) {
+      return (height * viewportWidth / width).clamp(1.0, double.infinity);
+    }
+    return height.clamp(1.0, double.infinity);
+  }
   if (width != null) {
+    final constrainedWidth = width.clamp(1.0, viewportWidth);
     final ratio = _embeddedImageAspectRatio(image.attributes['src']);
-    if (ratio != null) return (width / ratio).clamp(1.0, double.infinity);
-    return width.clamp(1.0, double.infinity);
+    if (ratio != null) {
+      return (constrainedWidth / ratio).clamp(1.0, double.infinity);
+    }
+    return constrainedWidth.clamp(1.0, double.infinity);
   }
   final ratio = _embeddedImageAspectRatio(image.attributes['src']);
   return (viewportWidth / (ratio ?? 1)).clamp(1.0, double.infinity);
+}
+
+/// 在 HTML 组件解析前把固定宽图片收敛到当前栏宽。
+///
+/// customStylesBuilder 的优先级低于元素内联 style，无法可靠覆盖宽高；
+/// 因此同时修改 HTML 属性和内联样式，保证显示与分页估算使用同一尺寸。
+/// 只设置 height 的长图保持原高度，由页内滚动查看。
+String prepareReaderHtmlForWidth(String html, {required double maxWidth}) {
+  if (!maxWidth.isFinite || maxWidth <= 0 || !html.contains('<img')) {
+    return html;
+  }
+  final fragment = html_parser.parseFragment(html);
+  var changed = false;
+  for (final element in fragment.querySelectorAll('img')) {
+    final inline = element.attributes['style'] ?? '';
+    final widthText = _cssValue(inline, 'width') ?? element.attributes['width'];
+    final heightText =
+        _cssValue(inline, 'height') ?? element.attributes['height'];
+    final width = _readerCssPixels(widthText, percentBase: maxWidth);
+    if (width == null || width <= maxWidth) continue;
+
+    final height = _readerCssPixels(heightText);
+    final nextWidth = maxWidth;
+    final nextHeight = height != null && width > 0
+        ? height * maxWidth / width
+        : null;
+    element.attributes['width'] = _formatImageDimension(nextWidth);
+    if (nextHeight != null) {
+      element.attributes['height'] = _formatImageDimension(nextHeight);
+    }
+    if (inline.isNotEmpty) {
+      var nextInline = _replaceCssPixels(inline, 'width', nextWidth);
+      if (nextHeight != null) {
+        nextInline = _replaceCssPixels(nextInline, 'height', nextHeight);
+      }
+      element.attributes['style'] = nextInline;
+    }
+    changed = true;
+  }
+  return changed ? fragment.outerHtml : html;
+}
+
+String? _cssValue(String inline, String property) {
+  return RegExp(
+    '(?:^|;)\\s*$property\\s*:\\s*([^;]+)',
+    caseSensitive: false,
+  ).firstMatch(inline)?.group(1);
+}
+
+double? _readerCssPixels(String? value, {double? percentBase}) {
+  if (value == null) return null;
+  final match = RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*(px|%)?').firstMatch(value);
+  if (match == null) return null;
+  final number = double.tryParse(match.group(1)!);
+  if (number == null) return null;
+  if (match.group(2) == '%') {
+    return percentBase == null ? null : number * percentBase / 100;
+  }
+  return number;
+}
+
+String _replaceCssPixels(String inline, String property, double value) {
+  final pattern = RegExp(
+    '((?:^|;)\\s*$property\\s*:\\s*)([^;]+)',
+    caseSensitive: false,
+  );
+  if (!pattern.hasMatch(inline)) return inline;
+  return inline.replaceAllMapped(
+    pattern,
+    (match) => '${match.group(1)}${_formatImageDimension(value)}px',
+  );
+}
+
+String _formatImageDimension(double value) {
+  if ((value - value.roundToDouble()).abs() < 0.01) {
+    return value.round().toString();
+  }
+  return value.toStringAsFixed(2);
 }
 
 double? _embeddedImageAspectRatio(String? src) {
@@ -186,10 +265,25 @@ Map<String, String>? readerHtmlBlockStyles(
   required double fontSize,
 }) {
   final tag = element.localName;
+  final hasWidth =
+      element.attributes['width'] != null ||
+      RegExp(
+        r'(?:^|;)\s*width\s*:',
+        caseSensitive: false,
+      ).hasMatch(element.attributes['style'] ?? '');
+  final imageStyles = <String, String>{
+    if (tag == 'img') ...{
+      'max-width': '100%',
+      // 同时写了宽高时，覆盖 HTML height 属性的固定值，按宽度等比缩放；
+      // 只有 height 的超高图保留原高度，由图片所在页内部滚动。
+      if (hasWidth && element.attributes['height'] != null) 'height': 'auto',
+    },
+  };
   final bottomMargin = readerHtmlBlockBottomMargin(tag, fontSize);
-  if (bottomMargin <= 0) return null;
+  if (bottomMargin <= 0) return imageStyles.isEmpty ? null : imageStyles;
   if (element.attributes.containsKey(kReaderPageAncestorAttribute)) {
     return {
+      ...imageStyles,
       'display': 'block',
       'line-height': lineHeight.toStringAsFixed(2),
       'margin': '0',
@@ -198,6 +292,7 @@ Map<String, String>? readerHtmlBlockStyles(
   }
   final headingSize = readerHtmlBlockFontSize(tag, fontSize);
   return {
+    ...imageStyles,
     'display': 'block',
     'line-height': lineHeight.toStringAsFixed(2),
     if (headingSize != fontSize)

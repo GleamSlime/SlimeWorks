@@ -1263,10 +1263,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    double pageFraction(WidgetTester tester) {
-      final total = _totalPages(tester);
-      if (total <= 1) return 0;
-      return (_currentPage(tester) - 1) / (total - 1);
+    double visibleTextFraction(WidgetTester tester) {
+      final visible = tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .first
+          .textSpan!
+          .toPlainText();
+      final marker = RegExp(r'甲(\d+)').firstMatch(visible);
+      expect(marker, isNotNull, reason: '当前页应包含可定位的测试段落');
+      return (int.parse(marker!.group(1)!) - 1) / 80;
     }
 
     testWidgets('桌面端与移动端共用分页，按钮/左右点击/键盘都能翻页', (tester) async {
@@ -1308,6 +1313,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.end);
       await tester.pumpAndSettle();
       expect(_currentPage(tester), firstChapterPages);
+      expect(firstChapterPages, _totalPages(tester));
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
       await tester.pumpAndSettle();
       expect(_currentPage(tester), 1);
@@ -1388,17 +1394,42 @@ void main() {
       await unmountPage(tester);
     });
 
+    testWidgets('Windows 宽屏使用双栏，固定宽图片也不超出单栏', (tester) async {
+      await _mountReader(
+        tester,
+        size: const Size(1600, 900),
+        firstChapter:
+            '<p><img src="$_testPixel" style="width:1200px;height:300px"/></p>',
+      );
+
+      final pages = find.byKey(const ValueKey<String>('remote-reader-pages'));
+      final columns = find.descendant(of: pages, matching: find.byType(Row));
+      expect(columns, findsOneWidget);
+
+      final image = find.byType(Image);
+      expect(image, findsOneWidget);
+      final imageRect = tester.getRect(image);
+      final columnRect = tester.getRect(
+        find.ancestor(of: image, matching: find.byType(Expanded)).first,
+      );
+      expect(imageRect.width, lessThanOrEqualTo(columnRect.width));
+      expect(imageRect.height, closeTo(imageRect.width / 4, 1));
+    });
+
     testWidgets('桌面正文行宽随窗口铺开，顶部预留工具栏高度', (tester) async {
       await _mountReader(tester, size: _desktopSize);
       final text = find.byType(SelectableText).first;
-      // 左右留白按 1440×0.72≈1037 的行宽居中，不再是 820 死卡出的 310
-      expect(tester.getTopLeft(text).dx, closeTo(201.6, 2));
+      final area = tester.getRect(find.byType(RemoteNovelReaderPage));
+      final rect = tester.getRect(text);
+      // 双栏正文整体居中，首栏不再被 820 的单栏上限挤到一侧。
+      expect(rect.left, greaterThan(32));
+      expect(rect.right, lessThan(area.width / 2));
       // 首行不能贴着阅读区上沿（原先只有 32 的固定留白）
-      expect(tester.getTopLeft(text).dy, greaterThan(60));
+      expect(rect.top, greaterThan(60));
     });
 
     testWidgets('桌面滚轮翻页：一次滚动只翻一页，Ctrl+滚轮调字号', (tester) async {
-      await _mountReader(tester, size: _desktopSize);
+      await _mountReader(tester, size: const Size(900, 900));
       expect(_totalPages(tester), greaterThan(3));
       double fontSize() => tester
           .widget<SelectableText>(find.byType(SelectableText).first)
@@ -1440,7 +1471,7 @@ void main() {
     });
 
     testWidgets('桌面划词后点两侧空白仍可翻页，选区随之收起', (tester) async {
-      await _mountReader(tester, size: _desktopSize);
+      await _mountReader(tester, size: const Size(900, 900));
       expect(_totalPages(tester), greaterThan(3));
       final area = tester.getRect(
         find.byKey(const ValueKey<String>('remote-reader-pages')),
@@ -1471,7 +1502,7 @@ void main() {
       final service = await _mountReader(
         tester,
         firstChapter: _overflowingImageChapter(),
-        size: _desktopSize,
+        size: const Size(900, 900),
       );
       expect(
         find.byKey(const ValueKey<String>('remote-reader-pages')),
@@ -1497,7 +1528,7 @@ void main() {
       for (var i = 0; i < steps; i++) {
         await tapNextPage(tester);
       }
-      final fractionBefore = pageFraction(tester);
+      final fractionBefore = visibleTextFraction(tester);
       expect(fractionBefore, greaterThan(0));
 
       tester.view.physicalSize = const Size(1200, 900);
@@ -1506,7 +1537,7 @@ void main() {
         find.byKey(const ValueKey<String>('remote-reader-pages')),
         findsOneWidget,
       );
-      expect(pageFraction(tester), closeTo(fractionBefore, 0.12));
+      expect(visibleTextFraction(tester), closeTo(fractionBefore, 0.08));
 
       tester.view.physicalSize = _phoneSize;
       await tester.pumpAndSettle();
@@ -1514,11 +1545,11 @@ void main() {
         find.byKey(const ValueKey<String>('remote-reader-pages')),
         findsOneWidget,
       );
-      expect(pageFraction(tester), closeTo(fractionBefore, 0.12));
+      expect(visibleTextFraction(tester), closeTo(fractionBefore, 0.08));
 
       tester.view.physicalSize = _desktopSize;
       await tester.pumpAndSettle();
-      expect(pageFraction(tester), closeTo(fractionBefore, 0.12));
+      expect(visibleTextFraction(tester), closeTo(fractionBefore, 0.08));
       expect(service.chapterRequests, <int>[0]);
       await unmountPage(tester);
     });

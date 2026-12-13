@@ -279,12 +279,17 @@ Widget buildRemoteChapterBody(
     context,
   ).copyWith(fontSize: fontSize, height: lineHeight, color: textColor);
 
-  Widget buildBody(GlobalKey selectionKey, VoidCallback onActivity) {
+  Widget buildBody(
+    GlobalKey selectionKey,
+    VoidCallback onActivity, [
+    String? htmlOverride,
+  ]) {
+    final bodySource = htmlOverride ?? source;
     final Widget body;
     if (source.contains(
       RegExp(r'<(?:p|div|img|br|h[1-6]|section)\b', caseSensitive: false),
     )) {
-      final pageText = analyzeReaderHtml(source);
+      final pageText = analyzeReaderHtml(bodySource);
       final visibleText = pageText.visibleText;
       final visibleLength = pageText.map.text.length;
       final localAnnotations = annotations
@@ -303,9 +308,9 @@ Widget buildRemoteChapterBody(
       // 没有批注时别解析整章：readerHtmlSourceAnnotations 会为换算坐标
       // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源
       final annotatedHtml = localAnnotations.isEmpty
-          ? source
+          ? bodySource
           : applyReaderAnnotationsToHtml(
-              source,
+              bodySource,
               readerHtmlSourceAnnotations(
                 html: fullContent ?? source,
                 textMap: fullContentMap?.call(),
@@ -432,14 +437,25 @@ Widget buildRemoteChapterBody(
   }
 
   Widget paddedBody(GlobalKey selectionKey, VoidCallback onActivity) {
-    return Padding(
-      padding: contentPadding,
-      child: alignTopLeft
-          ? Align(
-              alignment: Alignment.topLeft,
-              child: buildBody(selectionKey, onActivity),
-            )
-          : buildBody(selectionKey, onActivity),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final contentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth - contentPadding.horizontal
+            : 0.0;
+        final preparedSource = prepareReaderHtmlForWidth(
+          source,
+          maxWidth: contentWidth,
+        );
+        return Padding(
+          padding: contentPadding,
+          child: alignTopLeft
+              ? Align(
+                  alignment: Alignment.topLeft,
+                  child: buildBody(selectionKey, onActivity, preparedSource),
+                )
+              : buildBody(selectionKey, onActivity, preparedSource),
+        );
+      },
     );
   }
 

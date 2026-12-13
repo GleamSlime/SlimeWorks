@@ -23,6 +23,18 @@ void main() {
       );
     });
 
+    test('Windows 桌面宽屏使用双栏，窄窗口保留单栏', () {
+      expect(
+        ReaderMobileLayout.resolveColumns(isDesktop: true, width: 1600),
+        2,
+      );
+      expect(
+        ReaderMobileLayout.resolveColumns(isDesktop: true, width: 1440),
+        2,
+      );
+      expect(ReaderMobileLayout.resolveColumns(isDesktop: true, width: 900), 1);
+    });
+
     test('手机横屏即使超过 600 宽也使用移动布局', () {
       expect(
         ReaderMobileLayout.usesMobileLayout(844, platformIsMobile: true),

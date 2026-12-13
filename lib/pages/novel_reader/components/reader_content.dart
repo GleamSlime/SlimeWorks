@@ -755,14 +755,10 @@ class ReaderContentState extends State<ReaderContent> {
   /// 桌面宽屏双栏：每栏至少要有 ~440px 的阅读宽度，留出栏距后低于 1000px
   /// 就退回单栏；窗口再窄到手机比例时由外层切移动布局（isNarrow）。
   int _resolveColumnCount(bool isNarrow, double availableWidth) {
-    if (!availableWidth.isFinite) return 1;
-    if (isNarrow) {
-      return ReaderMobileLayout.resolveColumns(
-        isDesktop: false,
-        width: availableWidth,
-      );
-    }
-    return availableWidth >= 1000 ? 2 : 1;
+    return ReaderMobileLayout.resolveColumns(
+      isDesktop: !isNarrow,
+      width: availableWidth,
+    );
   }
 
   EdgeInsets _resolvedContentPadding(
@@ -1886,6 +1882,7 @@ class ReaderContentState extends State<ReaderContent> {
                     page.text,
                     baseOffset: page.startOffset,
                     lineHeight: lineHeight,
+                    columnWidth: columnWidth,
                     pageIndex: pageIndex,
                     scrollController: _htmlPageScrollControllers.putIfAbsent(
                       pageIndex,
@@ -2074,12 +2071,14 @@ class ReaderContentState extends State<ReaderContent> {
     String html, {
     required int baseOffset,
     required double lineHeight,
+    required double columnWidth,
     required int pageIndex,
     required ScrollController scrollController,
   }) {
     final controller = widget.controller;
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
+    html = prepareReaderHtmlForWidth(html, maxWidth: columnWidth);
     // 一次解析拿到「原始可见文本」与「折叠空白映射」，翻页时不重复解析同一页
     final pageText = _pageHtmlAnalysisFor(html);
     final visible = pageText.visibleText;
