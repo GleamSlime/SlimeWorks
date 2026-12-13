@@ -5,6 +5,7 @@
 // 否则出图内容跟着系统日期走，基线每个月红一次。
 //
 // 数据全是编的（仓库公开，真实账单不许进仓库），金额商户名都只对"排版长得对不对"负责。
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -28,6 +29,7 @@ import 'package:slime_works/pages/ledger/ledger_pending_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_records_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_settings_screen.dart';
+import 'package:slime_works/pages/ledger/components/ledger_records_states.dart';
 import 'package:slime_works/pages/ledger/ledger_stats_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_templates_screen.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -52,6 +54,17 @@ const String _month = '2026-03';
 
 String fn(String apiName) =>
     'crateApiLedger${apiName[0].toUpperCase()}${apiName.substring(1)}';
+
+/// 只卡住账户列表，制造真实的首屏初始化等待；放行后其余链路仍走 FFI mock。
+class _DelayedAccountsLedgerService extends LedgerService {
+  final Completer<void> accountsGate = Completer<void>();
+
+  @override
+  Future<List<LedgerAccount>> listAccounts() async {
+    await accountsGate.future;
+    return super.listAccounts();
+  }
+}
 
 String _symbolName(Symbol symbol) {
   final text = symbol.toString();
@@ -862,6 +875,61 @@ void main() {
       );
       await _pinMonth(tester, find.byType(LedgerRecordsScreen), 'records');
     }
+
+    testWidgets('首屏保留筛选骨架，基础数据未就绪时禁止记账', (tester) async {
+      if (getIt.isRegistered<LedgerService>()) {
+        await getIt.unregister<LedgerService>();
+      }
+      final ledger = _DelayedAccountsLedgerService();
+      getIt.registerSingleton<LedgerService>(ledger);
+      addTearDown(() async {
+        if (getIt.isRegistered<LedgerService>()) {
+          await getIt.unregister<LedgerService>();
+        }
+        getIt.registerSingleton<LedgerService>(LedgerService());
+      });
+      if (!Get.isRegistered<SidebarController>()) {
+        Get.put<SidebarController>(
+          SidebarController()
+            ..isExpanded.value = true
+            ..selectedRoute.value = '/ledger',
+          permanent: true,
+        );
+      }
+      registerPageServices();
+      getIt<DesktopScreenProvider>()
+        ..isMobile.value = false
+        ..isDesktop.value = true;
+      await pumpAppPage(
+        tester,
+        const LedgerRecordsScreen(),
+        size: _desktopWindow,
+        withTopBar: true,
+        designSize: _desktopDesign,
+      );
+      await tester.pump();
+
+      expect(find.byType(LedgerFilterBarSkeleton), findsOneWidget);
+      final addButton = tester.widget<IconButton>(
+        find.descendant(
+          of: find.byTooltip('记一笔'),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(addButton.onPressed, isNull);
+
+      ledger.accountsGate.complete();
+      await advance(tester);
+      final readyAddButton = tester.widget<IconButton>(
+        find.descendant(
+          of: find.byTooltip('记一笔'),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(readyAddButton.onPressed, isNotNull);
+      expect(find.byType(LedgerRecordsSkeleton), findsNothing);
+      await unmountPage(tester);
+    });
 
     testWidgets('切日历停在列表筛中的那个月，格子按周一开头排', (tester) async {
       await openRecords(tester);

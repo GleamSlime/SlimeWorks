@@ -369,6 +369,49 @@ void main() {
     expect(key.currentState!.isOpen, isFalse);
   });
 
+  testWidgets('面板轻拖后弹性复位，回弹途中可再次抓住', (tester) async {
+    final key = GlobalKey<ReaderPanelHostState>();
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderPanelHost(
+              panelKey: key,
+              paperColor: AppReaderPaper.parchment,
+              builders: {ReaderPanelKind.catalog: (_) => const Text('目录面板')},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    key.currentState!.show(ReaderPanelKind.catalog);
+    await tester.pumpAndSettle();
+
+    final handle = find.byKey(
+      const ValueKey<String>('reader-panel-drag-handle'),
+    );
+    final origin = tester.getTopLeft(handle);
+    await tester.drag(handle, const Offset(0, 36));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final rebounding = tester.getTopLeft(handle);
+    expect(rebounding.dy, greaterThan(origin.dy));
+    expect(rebounding.dy, lessThan(origin.dy + 36));
+
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 8));
+    await tester.pump();
+    final caught = tester.getTopLeft(handle);
+    expect(caught.dy, greaterThan(rebounding.dy));
+    await tester.pump(const Duration(milliseconds: 80));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(key.currentState!.isOpen, isTrue);
+  });
+
   testWidgets('左右边缘滑动都能触发返回', (tester) async {
     var backs = 0;
     await tester.pumpWidget(

@@ -10,6 +10,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/pages/ledger/components/ledger_charts.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_viewmodel.dart';

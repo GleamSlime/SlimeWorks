@@ -25,11 +25,13 @@ class _TestPage extends BasePage<_TestViewModel> {
     this.initFuture,
     this.stateKey,
     this.exportedFilters = const {},
+    this.keepChromeDuringLoading = false,
   });
   final bool failFirst;
   final Future<void>? initFuture;
   final String? stateKey;
   final Map<String, Object?> exportedFilters;
+  final bool keepChromeDuringLoading;
 
   @override
   State<_TestPage> createState() => _TestPageState();
@@ -60,6 +62,19 @@ class _TestPageState extends BasePageState<_TestViewModel, _TestPage> {
   Widget buildContent(BuildContext context) => const Text('页面内容');
 
   @override
+  Widget buildLoadingContent(BuildContext context) {
+    if (!widget.keepChromeDuringLoading) {
+      return super.buildLoadingContent(context);
+    }
+    return const Column(
+      children: [
+        Text('稳定筛选栏'),
+        Expanded(child: ListSkeleton()),
+      ],
+    );
+  }
+
+  @override
   Future<void> onPageInit() async {
     loads++;
     if (widget.initFuture != null) await widget.initFuture;
@@ -87,6 +102,32 @@ void main() {
     completer.complete();
     await tester.pumpAndSettle();
     expect(find.text('页面内容'), findsOneWidget);
+  });
+
+  testWidgets('页面可在首屏骨架期间保留稳定筛选区域', (tester) async {
+    final completer = Completer<void>();
+    await tester.pumpWidget(
+      GetMaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: _TestPage(
+          failFirst: false,
+          initFuture: completer.future,
+          keepChromeDuringLoading: true,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('稳定筛选栏'), findsOneWidget);
+    expect(find.byType(ListSkeleton), findsOneWidget);
+    expect(find.text('页面内容'), findsNothing);
+    completer.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('页面内容'), findsOneWidget);
+    expect(find.text('稳定筛选栏'), findsNothing);
   });
 
   testWidgets('冷启动筛选等待快照就绪并按页面隔离恢复', (tester) async {
@@ -136,7 +177,10 @@ void main() {
     await tester.pump();
     await tester.pump();
     final raw = await SharedPreferences.getInstance();
-    expect(raw.getString(pageStateSnapshotStorageKey), contains('test_page.sort'));
+    expect(
+      raw.getString(pageStateSnapshotStorageKey),
+      contains('test_page.sort'),
+    );
   });
 
   testWidgets('断网错误不泄露原始异常，重试后恢复内容', (tester) async {

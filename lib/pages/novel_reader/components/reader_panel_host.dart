@@ -1,6 +1,8 @@
+import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/utils/panel_snap_physics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 
@@ -23,13 +25,30 @@ class ReaderPanelHost extends StatefulWidget {
   State<ReaderPanelHost> createState() => ReaderPanelHostState();
 }
 
-class ReaderPanelHostState extends State<ReaderPanelHost> {
+class ReaderPanelHostState extends State<ReaderPanelHost>
+    with SingleTickerProviderStateMixin {
   ReaderPanelKind? _panel;
   // 用 notifier 而不是 setState：下拉时只平移面板，避免整块目录列表逐帧重建。
   final ValueNotifier<double> _dragOffset = ValueNotifier<double>(0);
+  late final AnimationController _springController;
+  int _springGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _springController = AnimationController.unbounded(vsync: this)
+      ..addListener(() => _dragOffset.value = _springController.value);
+  }
+
+  void _stopSpring() {
+    _springGeneration++;
+    _springController.stop();
+  }
 
   @override
   void dispose() {
+    _springGeneration++;
+    _springController.dispose();
     _dragOffset.dispose();
     super.dispose();
   }
@@ -44,6 +63,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
 
   void show(ReaderPanelKind panel) {
     if (!mounted) return;
+    _stopSpring();
     setState(() {
       _panel = panel;
       _dragOffset.value = 0;
@@ -53,6 +73,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
 
   void close() {
     if (mounted && _panel != null) {
+      _stopSpring();
       setState(() {
         _panel = null;
         _dragOffset.value = 0;
@@ -61,7 +82,13 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
     }
   }
 
+  void _onDragStart(DragStartDetails details) {
+    // 弹簧/抛掷动画尚未结束时允许直接抓住，从当前位移继续跟手。
+    _stopSpring();
+  }
+
   void _onDragUpdate(DragUpdateDetails details) {
+    _stopSpring();
     // 只累计向下拖动；向上拖动不做处理，避免和面板内部滚动冲突。
     final next = _dragOffset.value + details.delta.dy;
     final clamped = next < 0 ? 0.0 : next;
@@ -71,15 +98,32 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
 
   void _onDragEnd(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
-    if (_dragOffset.value > scaleW(48) || velocity > 600) {
+    if (_dragOffset.value > scaleW(48) || velocity > 900) {
       close();
       return;
     }
-    _dragOffset.value = 0;
+    _springToZero(velocity);
   }
 
-  void _onDragCancel() {
-    _dragOffset.value = 0;
+  void _onDragCancel() => _springToZero(0);
+
+  void _springToZero(double velocity) {
+    final start = _dragOffset.value;
+    if (start == 0) return;
+    final simulation = SpringSimulation(
+      panelSpringDescription(),
+      start,
+      0,
+      velocity,
+    );
+    final generation = ++_springGeneration;
+    _springController.value = start;
+    _springController.animateWith(simulation).whenCompleteOrCancel(() {
+      // 被新手势取消的旧动画不得把当前跟手位移清零。
+      if (generation == _springGeneration && mounted) {
+        _dragOffset.value = 0;
+      }
+    });
   }
 
   void _select(ReaderPanelKind panel) {
@@ -204,6 +248,7 @@ class ReaderPanelHostState extends State<ReaderPanelHost> {
   Widget _buildDragHandle(AppSemantic semantic) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      onVerticalDragStart: _onDragStart,
       onVerticalDragUpdate: _onDragUpdate,
       onVerticalDragEnd: _onDragEnd,
       onVerticalDragCancel: _onDragCancel,

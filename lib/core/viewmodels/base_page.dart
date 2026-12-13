@@ -23,7 +23,6 @@ import 'package:slime_works/core/widgets/app_toast.dart';
 
 const Loggers _logger = Loggers(name: '网络监听');
 
-
 /// 基础页面（StatefulWidget）
 abstract class BasePage<VM extends BaseViewModel> extends StatefulWidget {
   const BasePage({super.key});
@@ -42,7 +41,8 @@ enum PageInitState {
 }
 
 /// 基础页面状态
-abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> extends State<T> {
+abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
+    extends State<T> {
   late VM viewModel;
 
   /// ViewModel 的唯一标识（可选，用于避免同类型实例冲突）
@@ -113,14 +113,19 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
     if (!mounted || !lifecycle.consumeFiltersForPage(key)) return;
     final snapshot = lifecycle.coldStartSnapshot;
     if (snapshot != null) {
-      restorePageState(
-        PageStateSnapshot.filtersForPage(snapshot.filters, key),
-      );
+      restorePageState(PageStateSnapshot.filtersForPage(snapshot.filters, key));
     }
   }
 
   /// 首屏骨架类型；仪表盘等特殊页面可覆盖。
   Widget buildLoadingSkeleton(BuildContext context) => const ListSkeleton();
+
+  /// 首屏 loading 的完整内容。
+  ///
+  /// 默认只显示骨架；有稳定筛选/工具栏的页面可覆盖此方法保留外壳，
+  /// 只把数据区域换成 [buildLoadingSkeleton]，避免加载完成后整页下移。
+  Widget buildLoadingContent(BuildContext context) =>
+      buildLoadingSkeleton(context);
 
   /// 初始化失败后，已有内容是否仍可展示。默认失败页保留重试入口。
   bool get keepContentOnInitError => false;
@@ -264,7 +269,9 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
       _networkTracker.update(initial);
       _wasConnected = _isConnected(initial);
       if (kDebugMode) {
-        _logger.info('[网络监听] 初始网络状态: ${initial.map((e) => e.name).join(", ")} | 已连接: $_wasConnected');
+        _logger.info(
+          '[网络监听] 初始网络状态: ${initial.map((e) => e.name).join(", ")} | 已连接: $_wasConnected',
+        );
       }
     } catch (e) {
       _wasConnected = true;
@@ -355,8 +362,9 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
             // permanent 注册的 ViewModel 要跨页面存活（如媒体库封面队列、播放进度），
             // 而 Get.delete 的 force 会绕过 permanent 标记把它连同定时器一起销毁；
             // 不拦这一下，切页后任务队列与进度状态会全部重建归零。
-            final isPermanent =
-                GetInstance().getInstanceInfo<VM>(tag: viewModelTag).isPermanent;
+            final isPermanent = GetInstance()
+                .getInstanceInfo<VM>(tag: viewModelTag)
+                .isPermanent;
             if (isPermanent != true) {
               Get.delete<VM>(force: true);
             }
@@ -394,7 +402,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
         !(keepContentOnInitError && hasDisplayableContent)) {
       return Column(
         children: [
-          Expanded(child: buildLoadingSkeleton(context)),
+          Expanded(child: buildLoadingContent(context)),
           if (_slowLoad)
             SafeArea(
               top: false,
@@ -421,7 +429,10 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
           final bar = AppToast.errorBar(
             AppSemantic.of(context),
             viewModel.errorMessage!,
-            action: SnackBarAction(label: '关闭', onPressed: viewModel.clearError),
+            action: SnackBarAction(
+              label: '关闭',
+              onPressed: viewModel.clearError,
+            ),
           );
           final messenger = ScaffoldMessenger.of(context);
           WidgetsBinding.instance.addPostFrameCallback((_) {
