@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/services/location/location_models.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
@@ -100,6 +102,37 @@ class LocationBody extends StatelessWidget {
           child: AppPullRefresh(onRefresh: onRefresh, child: layout),
         ),
       ],
+    );
+  }
+}
+
+/// 无线定位依赖节点管理员自行安装的外部 CLI；空设备列表时也展示安装条件。
+class LocationWirelessGuidance extends StatelessWidget {
+  const LocationWirelessGuidance({
+    super.key,
+    required this.capabilities,
+    required this.highlightMissing,
+  });
+
+  final LocationCapabilities? capabilities;
+  final bool highlightMissing;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
+    final installed = capabilities?.wirelessToolInstalled == true;
+    final minVersion = capabilities?.wirelessMinVersion ?? '';
+    return Padding(
+      padding: EdgeInsets.only(top: m.kSpace8),
+      child: Text(
+        installed
+            ? '无线后端已就绪：pymobiledevice3 ${capabilities!.wirelessToolVersion}（由节点管理员自行安装，应用不分发该组件）。请保持手机解锁并与节点处于同一 Wi-Fi。'
+            : '无线模式需要节点管理员自行安装 pymobiledevice3 ${minVersion.isNotEmpty ? '>= $minVersion' : '>= 11.76.0'}。安装后重新检测；若仍无法识别，可在节点设置 SLIME_PYMOBILEDEVICE3 为 CLI 的绝对路径。应用不会自动下载或安装该组件。',
+        style: AppTextStyles.caption(context).copyWith(
+          color: highlightMissing && !installed ? s.warning.color : null,
+        ),
+      ),
     );
   }
 }
