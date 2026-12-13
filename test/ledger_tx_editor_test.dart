@@ -122,6 +122,21 @@ void main() {
   });
 
   group('四类型切换', () {
+    testWidgets('金额输入不重复绘制焦点和错误边框，也不叠加全局填充', (tester) async {
+      await _open(tester);
+      final textField = tester.widget<TextField>(
+        find.byKey(const ValueKey('ledger-amount-field')),
+      );
+      final decoration = textField.decoration!;
+      expect(decoration.filled, isFalse);
+      expect(decoration.border, InputBorder.none);
+      expect(decoration.enabledBorder, InputBorder.none);
+      expect(decoration.focusedBorder, InputBorder.none);
+      expect(decoration.errorBorder, InputBorder.none);
+      expect(decoration.focusedErrorBorder, InputBorder.none);
+      await unmountPage(tester);
+    });
+
     testWidgets('默认是支出：有类别行、只有一个账户字段', (tester) async {
       await _open(tester);
       expect(find.text('类别'), findsOneWidget);

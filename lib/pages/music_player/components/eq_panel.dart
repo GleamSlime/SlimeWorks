@@ -43,7 +43,6 @@ class _EqPanelState extends State<EqPanel> {
   @override
   Widget build(BuildContext context) {
     final viewModel = Get.find<MusicPlayerViewModel>();
-    const freqLabels = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 
     return Obx(() {
       final presets = viewModel.eqPresets;
@@ -97,40 +96,13 @@ class _EqPanelState extends State<EqPanel> {
               ),
             SizedBox(height: AppTheme.metrics.kSpace16),
             // 均衡器滑块
-            SizedBox(
-              height: scaleW(200),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: List.generate(10, (i) {
-                  return Column(
-                    children: [
-                      Text(
-                        '${_bands[i] > 0 ? "+" : ""}${_bands[i].toStringAsFixed(1)}',
-                        style: AppTextStyles.caption(context),
-                      ),
-                      Expanded(
-                        child: RotatedBox(
-                          quarterTurns: 3,
-                          child: Slider(
-                            value: _bands[i].clamp(-12.0, 12.0),
-                            min: -12,
-                            max: 12,
-                            divisions: 24,
-                            onChanged: (v) {
-                              setState(() {
-                                _bands[i] = v;
-                              });
-                              // 实时应用均衡器
-                              viewModel.applyEqBands(List.from(_bands));
-                            },
-                          ),
-                        ),
-                      ),
-                      Text(freqLabels[i], style: AppTextStyles.caption(context)),
-                    ],
-                  );
-                }),
-              ),
+            EqBandsEditor(
+              bands: _bands,
+              onChanged: (values) {
+                setState(() => _bands = values);
+                // 实时应用均衡器
+                viewModel.applyEqBands(List.from(_bands));
+              },
             ),
             SizedBox(height: AppTheme.metrics.kSpace12),
             // 保存预设按钮
@@ -174,6 +146,76 @@ class _EqPanelState extends State<EqPanel> {
             child: const Text('保存'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 十个频段的增益编辑区。独立出来便于在不初始化 mpv/播放器的情况下验证窄屏布局。
+class EqBandsEditor extends StatelessWidget {
+  const EqBandsEditor({
+    super.key,
+    required this.bands,
+    required this.onChanged,
+  });
+
+  final List<double> bands;
+  final ValueChanged<List<double>> onChanged;
+
+  static const List<String> frequencies = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+
+  @override
+  Widget build(BuildContext context) {
+    final bandWidth = AppTheme.metrics.kSpace44;
+    final children = <Widget>[
+      for (var i = 0; i < frequencies.length; i++)
+        SizedBox(
+          width: bandWidth,
+          child: Column(
+            children: [
+              Text(
+                '${bands[i] > 0 ? "+" : ""}${bands[i].toStringAsFixed(1)}',
+                style: AppTextStyles.caption(context),
+              ),
+              Expanded(
+                child: RotatedBox(
+                  quarterTurns: 3,
+                  child: Slider(
+                    value: bands[i].clamp(-12.0, 12.0),
+                    min: -12,
+                    max: 12,
+                    divisions: 24,
+                    onChanged: (value) {
+                      final next = List<double>.from(bands);
+                      next[i] = value;
+                      onChanged(next);
+                    },
+                  ),
+                ),
+              ),
+              Text(frequencies[i], style: AppTextStyles.caption(context)),
+            ],
+          ),
+        ),
+    ];
+    return SizedBox(
+      height: scaleW(200),
+      width: double.infinity,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= bandWidth * children.length) {
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: children,
+            );
+          }
+          // 手机宽度放不下十个滑块；横向滚动保留拖动热区，不能继续压缩导致溢出。
+          return SingleChildScrollView(
+            key: const ValueKey('eq-bands-scroll'),
+            scrollDirection: Axis.horizontal,
+            child: Row(children: children),
+          );
+        },
       ),
     );
   }

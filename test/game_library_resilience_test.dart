@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/game_library_service.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
+import 'package:slime_works/pages/game_library/library/game_library_filter_bar.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_library_viewmodel.dart';
+
+import 'helpers/page_golden.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -81,6 +85,25 @@ void main() {
     fresh.restorePageState(const {});
     fresh.restorePageState(const {'sort': 'name_asc'});
     expect(fresh.selectedSort.value, 'name_asc');
+  });
+
+  testWidgets('手机宽度下筛选栏不溢出，排序入口可横向滚动到达', (tester) async {
+    await pumpAppPage(
+      tester,
+      GameLibraryFilterBar(viewModel: viewModel),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final filterScroll = find.byKey(const ValueKey('game-library-filter-scroll'));
+    final scrollable = find
+        .descendant(of: filterScroll, matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(find.text('最近更新'), 120, scrollable: scrollable);
+    await tester.pumpAndSettle();
+    expect(find.text('最近更新').hitTestable(), findsOneWidget);
   });
 
   test('写入后刷新等待旧请求结束并重新读取，避免复用旧结果', () async {
