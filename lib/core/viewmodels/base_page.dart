@@ -89,6 +89,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
   void restorePageState(Map<String, Object?> filters) {}
 
   PageStateLifecycleState? _pageStateLifecycle;
+  String? _filterRegistrationKey;
   bool _pageStateRestored = false;
 
   void _registerPageState() {
@@ -96,9 +97,9 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
     if (key == null) return;
     final lifecycle = PageStateLifecycle.maybeOf(context);
     if (!identical(lifecycle, _pageStateLifecycle)) {
-      _pageStateLifecycle?.unregisterFilters(key);
+      _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
       _pageStateLifecycle = lifecycle;
-      lifecycle?.registerFilters(key, exportPageState);
+      _filterRegistrationKey = lifecycle?.registerFilters(key, exportPageState);
     }
   }
 
@@ -334,8 +335,8 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   @override
   void dispose() {
-    if (pageStateKey case final key?) {
-      _pageStateLifecycle?.unregisterFilters(key);
+    if (pageStateKey != null) {
+      _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
     }
     _initGeneration++;
     _slowLoadTimer?.cancel();

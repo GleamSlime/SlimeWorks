@@ -166,7 +166,13 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
   void updateScroll(String location, double pixels) {
     if (!widget.enabled || pixels < 0) return;
     final path = Uri.parse(widget.router.state.uri.toString()).path;
-    _scrollOffsets['$path#$location'] = pixels;
+    final key = '$path#$location';
+    // 更新已有项时也移到队尾，按最近访问保留最多 40 个路由滚动位置。
+    _scrollOffsets.remove(key);
+    _scrollOffsets[key] = pixels;
+    while (_scrollOffsets.length > 40) {
+      _scrollOffsets.remove(_scrollOffsets.keys.first);
+    }
   }
 
   Map<String, double> consumeOffsetsFor(String location) {
@@ -195,17 +201,19 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
 
   final Map<String, Map<String, Object?> Function()> _filterProviders = {};
 
-  void registerFilters(
+  String registerFilters(
     String pageKey,
     Map<String, Object?> Function() provider,
   ) {
     final path = Uri.parse(widget.router.state.uri.toString()).path;
-    _filterProviders['$path#$pageKey'] = provider;
+    final registrationKey = '$path#$pageKey';
+    _filterProviders[registrationKey] = provider;
+    return registrationKey;
   }
 
-  void unregisterFilters(String pageKey) {
-    final path = Uri.parse(widget.router.state.uri.toString()).path;
-    _filterProviders.remove('$path#$pageKey');
+  void unregisterFilters(String? registrationKey) {
+    if (registrationKey == null) return;
+    _filterProviders.remove(registrationKey);
   }
 
   Future<void> _enqueueSnapshotWrite(Future<void> Function() operation) {
@@ -251,6 +259,7 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
       unawaited(saveSnapshot());
     } else if (state == AppLifecycleState.resumed && _enteredBackground) {
       _enteredBackground = false;
+      _scrollOffsets.clear();
       // 排在后台保存之后，避免慢保存晚于清理落盘。
       final restoration = widget.restoration;
       unawaited(_enqueueSnapshotWrite(restoration.clear));
@@ -335,49 +344,5 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
     if (max + 1 >= target || _restoreAttempts >= 8) {
       markOffsetApplied();
     }
-  }
-}
-
-/// 挂在每个路由内容外层，采集主滚动位置并在冷启动后通过 PageStorage 恢复。
-class RestorablePageScroll extends StatefulWidget {
-  const RestorablePageScroll({
-    super.key,
-    required this.pageKey,
-    required this.child,
-    this.restoration,
-  });
-
-  final String pageKey;
-  final Widget child;
-
-  /// 由测试注入；正式环境从最近的 PageStateLifecycle 获取。
-  final PageStateSnapshot? restoration;
-
-  @override
-  State<RestorablePageScroll> createState() => _RestorablePageScrollState();
-}
-
-class _RestorablePageScrollState extends State<RestorablePageScroll> {
-  PageStateLifecycleState? _lifecycle;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _lifecycle = PageStateLifecycle.maybeOf(context);
-  }
-
-  bool _handle(ScrollNotification notification) {
-    if (notification.depth != 0) return false;
-    final pixels = notification.metrics.pixels;
-    _lifecycle?.updateScroll(widget.pageKey, pixels);
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return NotificationListener<ScrollNotification>(
-      onNotification: _handle,
-      child: widget.child,
-    );
   }
 }

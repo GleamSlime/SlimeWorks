@@ -62,6 +62,88 @@ void main() {
     expect(await restoration.read(), isNull);
   });
 
+  testWidgets('旧路由实例销毁不会误删当前路由的筛选 provider', (tester) async {
+    final restoration = PageStateRestoration();
+    final router = GoRouter(
+      initialLocation: '/a',
+      routes: [
+        GoRoute(path: '/a', builder: (_, _) => const SizedBox()),
+        GoRoute(path: '/b', builder: (_, _) => const SizedBox()),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PageStateLifecycle(
+          router: router,
+          restoration: restoration,
+          isRouteSupported: (_) => true,
+          child: Router.withConfig(config: router),
+        ),
+      ),
+    );
+    final lifecycle = tester.state<PageStateLifecycleState>(
+      find.byType(PageStateLifecycle),
+    );
+    final oldRegistration = lifecycle.registerFilters(
+      'ledger_records',
+      () => {'sort': 'a'},
+    );
+
+    router.go('/b');
+    await tester.pumpAndSettle();
+    final currentRegistration = lifecycle.registerFilters(
+      'ledger_records',
+      () => {'sort': 'b'},
+    );
+    lifecycle.unregisterFilters(oldRegistration);
+    await lifecycle.saveSnapshot();
+    expect(
+      (await restoration.read())?.filters,
+      {'ledger_records.sort': 'b'},
+    );
+
+    lifecycle.unregisterFilters(currentRegistration);
+    await lifecycle.saveSnapshot();
+    expect((await restoration.read())?.filters, isEmpty);
+  });
+
+  testWidgets('内存滚动位置最多保留四十项，回前台后清空', (tester) async {
+    final restoration = PageStateRestoration();
+    final router = GoRouter(
+      initialLocation: '/a',
+      routes: [GoRoute(path: '/a', builder: (_, _) => const SizedBox())],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PageStateLifecycle(
+          router: router,
+          restoration: restoration,
+          isRouteSupported: (_) => true,
+          child: Router.withConfig(config: router),
+        ),
+      ),
+    );
+    final lifecycle = tester.state<PageStateLifecycleState>(
+      find.byType(PageStateLifecycle),
+    );
+    for (var i = 0; i < 41; i++) {
+      lifecycle.updateScroll('scroll-$i', i.toDouble());
+    }
+    await lifecycle.saveSnapshot();
+    var snapshot = await restoration.read();
+    expect(snapshot?.scrollOffsets, hasLength(40));
+    expect(snapshot?.scrollOffsets.containsKey('scroll-0'), isFalse);
+    expect(snapshot?.scrollOffsets.containsKey('scroll-1'), isTrue);
+    expect(snapshot?.scrollOffsets.containsKey('scroll-40'), isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    await lifecycle.saveSnapshot();
+    snapshot = await restoration.read();
+    expect(snapshot?.scrollOffsets, isEmpty);
+  });
+
   testWidgets('inactive 短暂中断不清快照，只有真正 resumed 才清理', (tester) async {
     final restoration = PageStateRestoration();
     await restoration.save(

@@ -47,6 +47,8 @@ class NovelLibraryPage extends StatefulWidget {
 class _NovelLibraryPageState extends State<NovelLibraryPage> {
   late final NovelLibraryViewModel _controller;
   PageStateLifecycleState? _pageStateLifecycle;
+  String? _filterRegistrationKey;
+  bool _initializationStarted = false;
   int _lastRecoveryGeneration = 0;
 
   @override
@@ -54,11 +56,20 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     super.didChangeDependencies();
     final lifecycle = PageStateLifecycle.maybeOf(context);
     if (!identical(lifecycle, _pageStateLifecycle)) {
-      _pageStateLifecycle?.unregisterFilters('novel_library');
+      _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
       _pageStateLifecycle = lifecycle;
-      lifecycle?.registerFilters(
+      _filterRegistrationKey = lifecycle?.registerFilters(
         'novel_library',
         _controller.exportBrowsePageState,
+      );
+    }
+    if (!_initializationStarted) {
+      _initializationStarted = true;
+      // 必须等 lifecycle 注册完成后再恢复筛选，否则首帧前读取会拿到 null。
+      unawaited(
+        _initializeWithRestoredState().catchError((Object e) {
+          debugPrint('书籍库初始化失败: $e');
+        }),
       );
     }
   }
@@ -90,16 +101,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     NetworkMonitor.shared.addListener(_onNetworkChanged);
     // Get.put 在 build 里也行，但放这里能保证 initState 与 controller 同一实例
     _controller = Get.put(NovelLibraryViewModel());
-    // 触发异步初始化（本机读 FFI、远程拉节点）。失败不该白屏，
-    // 由 VM 内部的 showSnack 报出来。
-    // 必须 await（用 unawaited 显式表达"故意不等"，并且要把异常捞出来）——
-    // onInitAsync 里是真实 IO（本机 FFI / 远程 HTTP），直接丢弃 Future
-    // 会让失败静默消失，也会让初始化看起来"从没发生"。
-    unawaited(
-      _initializeWithRestoredState().catchError((Object e) {
-        debugPrint('书籍库初始化失败: $e');
-      }),
-    );
+    // 首次初始化在 didChangeDependencies 注册页面状态后启动。
     // 兜底：`onInitAsync` 内部有 `if (isInitialized) return;` 的提前返回，
     // 而 VM 是 permanent 单例、可能被别处先初始化过一次（那时节点还没选）。
     // 此时页面进来不会再走刷新，界面就停在上一次的空结果上。
@@ -122,7 +124,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
   @override
   void dispose() {
-    _pageStateLifecycle?.unregisterFilters('novel_library');
+    _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
     NetworkMonitor.shared.removeListener(_onNetworkChanged);
     super.dispose();
   }
