@@ -42,8 +42,9 @@ class LedgerAmountField extends StatelessWidget {
         border: Border.all(color: invalid ? s.danger.color : s.hairline),
       ),
       child: Row(
-        // 货币符号字号较小，居中与金额数字对齐，避免沉到输入框下缘。
-        crossAxisAlignment: CrossAxisAlignment.center,
+        // 货币符号与金额按字形基线对齐；内部输入框不再继承表单的垂直 padding。
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
         children: <Widget>[
           Text(
             plain ? '¥' : (income ? '+¥' : '-¥'),
@@ -66,7 +67,9 @@ class LedgerAmountField extends StatelessWidget {
               style: AppTextStyles.metric(context),
               onChanged: (_) => onChanged(),
               decoration: InputDecoration(
+                isCollapsed: true,
                 isDense: true,
+                contentPadding: EdgeInsets.zero,
                 filled: false,
                 // 外层灰色容器已承载边界；各状态都不能再画一层聚焦/错误描边。
                 border: InputBorder.none,

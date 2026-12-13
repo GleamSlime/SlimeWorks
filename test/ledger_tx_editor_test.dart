@@ -129,11 +129,19 @@ void main() {
       );
       final decoration = textField.decoration!;
       expect(decoration.filled, isFalse);
+      expect(decoration.isCollapsed, isTrue);
+      expect(decoration.contentPadding, EdgeInsets.zero);
       expect(decoration.border, InputBorder.none);
       expect(decoration.enabledBorder, InputBorder.none);
       expect(decoration.focusedBorder, InputBorder.none);
       expect(decoration.errorBorder, InputBorder.none);
       expect(decoration.focusedErrorBorder, InputBorder.none);
+
+      final amountRow = tester.widget<Row>(
+        find.ancestor(of: find.text('-¥'), matching: find.byType(Row)).first,
+      );
+      expect(amountRow.crossAxisAlignment, CrossAxisAlignment.baseline);
+      expect(amountRow.textBaseline, TextBaseline.alphabetic);
       await unmountPage(tester);
     });
 
