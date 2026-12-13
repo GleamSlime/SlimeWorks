@@ -58,6 +58,30 @@ class MangaSearchViewModel extends BaseViewModel {
     _loadHistory();
   }
 
+  bool _pageStateRestored = false;
+
+  void restorePageState(Map<String, Object?> filters) {
+    if (_pageStateRestored) return;
+    _pageStateRestored = true;
+    final categories = filters['categories'];
+    if (categories is List) {
+      selectedCategories.assignAll(
+        categories.whereType<String>().where((e) => e.length <= 64),
+      );
+    }
+    final order = filters['sort'];
+    if (order is String) {
+      sort.value = MangaSortOrder.values
+          .where((value) => value.name == order || value.value == order)
+          .firstOrNull ?? sort.value;
+    }
+  }
+
+  Map<String, Object?> exportPageState() => {
+    'sort': sort.value.name,
+    'categories': selectedCategories.toList(growable: false),
+  };
+
   // ==================== 历史记录 ====================
 
   /// 从本地加载搜索历史

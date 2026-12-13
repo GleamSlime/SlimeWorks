@@ -74,6 +74,21 @@ class PageStateSnapshot {
     return parameters.isEmpty ? result.replaceFirst('?', '') : result;
   }
 
+  /// 筛选按页面隔离；旧版账本的扁平字段只在账本页面读取。
+  static Map<String, Object?> filtersForPage(
+    Map<String, Object?> filters,
+    String pageKey,
+  ) {
+    final prefix = '$pageKey.';
+    final result = <String, Object?>{};
+    filters.forEach((key, value) {
+      if (key.startsWith(prefix)) result[key.substring(prefix.length)] = value;
+    });
+    final hasNamespacedFields = filters.keys.any((key) => key.contains('.'));
+    if (pageKey == 'ledger_records' && !hasNamespacedFields) return filters;
+    return result;
+  }
+
   static PageStateSnapshot? fromJson(
     Map<String, Object?> json, {
     DateTime? now,
@@ -114,21 +129,32 @@ class PageStateSnapshot {
       for (final entry in rawFilters.entries.take(60)) {
         if (entry.key is! String) continue;
         final key = entry.key as String;
-        if (_sensitiveKeys.contains(key.toLowerCase()) &&
-            !allowedFilterKeys.contains(key)) {
+        final localKey = key.contains('.') ? key.split('.').last : key;
+        if (_sensitiveKeys.contains(localKey.toLowerCase()) &&
+            !allowedFilterKeys.contains(key) &&
+            !allowedFilterKeys.contains(localKey)) {
           continue;
         }
         final value = entry.value;
         if (value is List) {
-          if (key != 'tag_ids') continue;
-          final ids = value
-              .whereType<num>()
-              .take(50)
-              .where((id) => id.isFinite && id >= 0 && id < 1 << 31)
-              .map((id) => id.toInt())
-              .toSet()
-              .toList();
-          filters[key] = ids;
+          if (localKey == 'categories') {
+            filters[key] = value
+                .whereType<String>()
+                .where((item) => item.isNotEmpty && item.length <= 64)
+                .take(20)
+                .toSet()
+                .toList();
+          } else if (localKey == 'tag_ids') {
+            filters[key] = value
+                .whereType<num>()
+                .take(50)
+                .where((id) => id.isFinite && id >= 0 && id < 1 << 31)
+                .map((id) => id.toInt())
+                .toSet()
+                .toList();
+          } else {
+            continue;
+          }
         } else if (value == null ||
             value is bool ||
             value is num ||
@@ -163,9 +189,10 @@ class PageStateRestoration {
   }) async {
     final safeFilters = Map<String, Object?>.from(snapshot.filters)
       ..removeWhere((key, value) {
-        final normalized = key.toLowerCase();
-        return _sensitiveKeys.contains(normalized) &&
-            !allowedFilterKeys.contains(key);
+        final localKey = key.contains('.') ? key.split('.').last : key;
+        return _sensitiveKeys.contains(localKey.toLowerCase()) &&
+            !allowedFilterKeys.contains(key) &&
+            !allowedFilterKeys.contains(localKey);
       });
     final rawUri = Uri.tryParse(snapshot.location);
     if (rawUri == null ||

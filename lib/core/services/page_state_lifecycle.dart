@@ -45,6 +45,17 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
   Future<void> _snapshotQueue = Future<void>.value();
   PageStateSnapshot? _coldStartSnapshot;
   PageStateSnapshot? get coldStartSnapshot => _coldStartSnapshot;
+  late final Future<void> _ready;
+  Future<void> get ready => _ready;
+  bool _offsetApplied = false;
+
+  bool get hasSnapshotForCurrentRoute {
+    final snapshot = _coldStartSnapshot;
+    if (snapshot == null) return false;
+    return Uri.parse(snapshot.location).path ==
+        Uri.parse(widget.router.state.uri.toString()).path;
+  }
+
   String? _lastLocation;
   int _restoreAttempts = 0;
 
@@ -64,6 +75,12 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
     'calendar_mode',
     'calendar_month',
     'day_focus',
+    // 主要列表的非敏感筛选；存储时带页面 key 前缀。
+    'sort',
+    'categories',
+    'tag',
+    'folder_id',
+    'filter_tag',
   };
 
   bool get _shouldRestore => widget.enabled && !_restoredColdStart;
@@ -86,7 +103,7 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
   /// 冷启动只恢复快照所在路由的主滚动位置。
   double? get restoredMainOffset {
     final snapshot = _coldStartSnapshot;
-    if (snapshot == null) return null;
+    if (snapshot == null || _offsetApplied) return null;
     final path = Uri.parse(snapshot.location).path;
     for (final entry in snapshot.scrollOffsets.entries) {
       if (entry.key.startsWith('$path#') || !entry.key.contains('#')) {
@@ -97,14 +114,14 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
   }
 
   void markOffsetApplied() {
-    _coldStartSnapshot = null;
+    _offsetApplied = true;
   }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _restoreIfNeeded();
+    _ready = _restoreIfNeeded();
   }
 
   Future<void> _restoreIfNeeded() async {
@@ -162,7 +179,11 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
     final filters = <String, Object?>{};
     for (final entry in _filterProviders.entries) {
       if (entry.key.startsWith('$path#')) {
-        filters.addAll(entry.value());
+        final pageKey = entry.key.substring(path.length + 1);
+        final values = entry.value();
+        values.forEach((field, value) {
+          filters['$pageKey.$field'] = value;
+        });
       }
     }
     return filters;

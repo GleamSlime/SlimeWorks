@@ -47,6 +47,16 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
   bool get showAppBar => false;
 
   @override
+  String get pageStateKey => 'game_library';
+
+  @override
+  Map<String, Object?> exportPageState() => viewModel.exportPageState();
+
+  @override
+  void restorePageState(Map<String, Object?> filters) =>
+      viewModel.restorePageState(filters);
+
+  @override
   GameLibraryViewModel createViewModel() => GameLibraryViewModel();
 
   @override

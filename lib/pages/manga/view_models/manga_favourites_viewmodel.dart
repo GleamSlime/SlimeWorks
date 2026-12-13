@@ -33,6 +33,21 @@ class MangaFavouritesViewModel extends BaseViewModel {
 
   MangaSortOrder get sort => _sort.value;
 
+  bool _pageStateRestored = false;
+
+  void restorePageState(Map<String, Object?> filters) {
+    if (_pageStateRestored) return;
+    _pageStateRestored = true;
+    final order = filters['sort'];
+    if (order is String) {
+      _sort.value = MangaSortOrder.values
+          .where((value) => value.name == order || value.value == order)
+          .firstOrNull ?? _sort.value;
+    }
+  }
+
+  Map<String, Object?> exportPageState() => {'sort': _sort.value.name};
+
   @override
   Future<void> onInitAsync() async {
     await super.onInitAsync();

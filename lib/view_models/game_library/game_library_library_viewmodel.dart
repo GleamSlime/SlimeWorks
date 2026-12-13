@@ -42,12 +42,41 @@ class GameLibraryViewModel extends BaseViewModel {
   /// 游玩会话保存事件订阅（onClose 时必须销毁，否则页面销毁后仍持续刷新）
   Worker? _sessionWorker;
 
+  bool _pageStateRestored = false;
+
+  /// 仅恢复非敏感筛选；设置里的默认排序不能覆盖冷启动快照。
+  void restorePageState(Map<String, Object?> filters) {
+    if (_pageStateRestored || filters.isEmpty) return;
+    _pageStateRestored = true;
+    final status = filters['status'];
+    if (status is String) {
+      selectedStatus.value = GameStatus.values
+          .where((value) => value.name == status)
+          .firstOrNull;
+    }
+    final sort = filters['sort'];
+    const sorts = {
+      'name_asc', 'name_desc', 'rating_desc', 'rating_asc',
+      'release_desc', 'release_asc', 'last_played_desc',
+      'last_played_asc', 'updatedAt_asc', 'updatedAt_desc',
+    };
+    if (sort is String && sorts.contains(sort)) selectedSort.value = sort;
+    final tag = filters['tag'];
+    if (tag is String && tag.length <= 64) selectedTag.value = tag;
+  }
+
+  Map<String, Object?> exportPageState() => {
+    'status': selectedStatus.value?.name ?? '',
+    'sort': selectedSort.value,
+    'tag': selectedTag.value,
+  };
+
   @override
   Future<void> onInitAsync() async {
     await super.onInitAsync();
     await _service.init();
     final GameLibrarySettings settings = await _service.getSettings();
-    selectedSort.value = settings.defaultSort;
+    if (!_pageStateRestored) selectedSort.value = settings.defaultSort;
     try {
       await refresh();
     } catch (_) {

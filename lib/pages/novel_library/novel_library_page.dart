@@ -26,6 +26,8 @@ import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
+import 'package:slime_works/core/services/page_state_lifecycle.dart';
+import 'package:slime_works/core/services/page_state_restoration.dart';
 
 /// 书籍库页面
 ///
@@ -44,7 +46,40 @@ class NovelLibraryPage extends StatefulWidget {
 
 class _NovelLibraryPageState extends State<NovelLibraryPage> {
   late final NovelLibraryViewModel _controller;
+  PageStateLifecycleState? _pageStateLifecycle;
   int _lastRecoveryGeneration = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final lifecycle = PageStateLifecycle.maybeOf(context);
+    if (!identical(lifecycle, _pageStateLifecycle)) {
+      _pageStateLifecycle?.unregisterFilters('novel_library');
+      _pageStateLifecycle = lifecycle;
+      lifecycle?.registerFilters(
+        'novel_library',
+        _controller.exportBrowsePageState,
+      );
+    }
+  }
+
+  Future<void> _initializeWithRestoredState() async {
+    final lifecycle = _pageStateLifecycle;
+    if (lifecycle != null) {
+      await lifecycle.ready;
+      if (!mounted || !lifecycle.hasSnapshotForCurrentRoute) return;
+      final snapshot = lifecycle.coldStartSnapshot;
+      if (snapshot != null) {
+        _controller.restoreBrowsePageState(
+          PageStateSnapshot.filtersForPage(
+            snapshot.filters,
+            'novel_library',
+          ),
+        );
+      }
+    }
+    await _controller.onInitAsync();
+  }
 
   @override
   void initState() {
@@ -59,7 +94,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     // onInitAsync 里是真实 IO（本机 FFI / 远程 HTTP），直接丢弃 Future
     // 会让失败静默消失，也会让初始化看起来"从没发生"。
     unawaited(
-      _controller.onInitAsync().catchError((Object e) {
+      _initializeWithRestoredState().catchError((Object e) {
         debugPrint('书籍库初始化失败: $e');
       }),
     );
@@ -85,6 +120,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
   @override
   void dispose() {
+    _pageStateLifecycle?.unregisterFilters('novel_library');
     NetworkMonitor.shared.removeListener(_onNetworkChanged);
     super.dispose();
   }

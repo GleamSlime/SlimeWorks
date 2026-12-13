@@ -2,7 +2,6 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -137,10 +136,9 @@ class LedgerRecordsViewModel extends BaseViewModel {
   bool _stateRestored = false;
 
   /// 只恢复筛选与视图类型；搜索词和备注属于敏感自由文本，不写入快照。
-  void restorePageState(PageStateSnapshot? snapshot) {
-    if (_stateRestored || snapshot == null) return;
+  void restorePageState(Map<String, Object?> f) {
+    if (_stateRestored) return;
     _stateRestored = true;
-    final f = snapshot.filters;
     final restored = LedgerFilter(
       startDate: _date(f['start_date']),
       endDate: _date(f['end_date']),

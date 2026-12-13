@@ -1,5 +1,29 @@
 part of 'novel_library_viewmodel.dart';
 
+/// 冷启动只恢复当前文件夹和标签，不恢复搜索词、多选或内容定位结果。
+extension NovelLibraryPageState on NovelLibraryViewModel {
+  void restoreBrowsePageState(Map<String, Object?> filters) {
+    final folder = filters['folder_id'];
+    if (folder is String &&
+        folder.length <= 128 &&
+        !folder.contains('..')) {
+      currentFolderId.value = folder.isEmpty ? null : folder;
+    }
+    final tags = filters['filter_tag'];
+    if (tags is String && tags.length <= 64 && tags.isNotEmpty) {
+      selectedFilterTags.assignAll([tags]);
+    }
+    resetPagination();
+  }
+
+  Map<String, Object?> exportBrowsePageState() => {
+    'folder_id': currentFolderId.value ?? '',
+    'filter_tag': selectedFilterTags.isEmpty
+        ? ''
+        : selectedFilterTags.join(','),
+  };
+}
+
 /// 本地书籍/文件夹读取错误；远程错误仍由 [NovelLibraryViewModel.remoteErrorMessage] 表达。
 mixin _NovelLibraryLoadErrors {
   final isLoadingRemoteNovels = false.obs;

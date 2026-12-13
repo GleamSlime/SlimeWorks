@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 
 void main() {
@@ -69,6 +70,42 @@ void main() {
         .getString(pageStateSnapshotStorageKey)!;
     expect(raw, isNot(contains('secret')));
     expect(raw, isNot(contains('abc')));
+  });
+
+  test('筛选按页面隔离，分类列表可恢复，带前缀的搜索词仍剔除', () async {
+    final restoration = PageStateRestoration();
+    await restoration.save(
+      PageStateSnapshot(
+        location: '/manga/search',
+        filters: const {
+          'manga_search.sort': 'dateAscending',
+          'manga_search.categories': ['玄幻', '热血', 7],
+          'manga_search.keyword': 'secret',
+          'game_library.sort': 'name_asc',
+        },
+        savedAt: DateTime.now(),
+      ),
+      allowedFilterKeys: PageStateLifecycleState.restorableFilterKeys,
+    );
+    final snapshot = await restoration.read(
+      allowedFilterKeys: PageStateLifecycleState.restorableFilterKeys,
+    );
+    expect(snapshot, isNotNull);
+    final manga = PageStateSnapshot.filtersForPage(
+      snapshot!.filters,
+      'manga_search',
+    );
+    expect(manga['sort'], 'dateAscending');
+    expect(manga['categories'], ['玄幻', '热血']);
+    expect(manga.containsKey('keyword'), isFalse);
+    expect(
+      PageStateSnapshot.filtersForPage(snapshot.filters, 'game_library')['sort'],
+      'name_asc',
+    );
+    expect(
+      PageStateSnapshot.filtersForPage(snapshot.filters, 'ledger_records'),
+      isEmpty,
+    );
   });
 
   test('快照限制大小并剔除敏感字段', () async {
