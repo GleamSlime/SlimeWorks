@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
+import 'package:slime_works/core/services/page_state_lifecycle.dart';
+import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/utils/app_error.dart';
@@ -76,6 +78,45 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
   /// 是否启用网络状态监听和自动重连
   bool get enableNetworkMonitoring => true;
+
+  /// 非空时启用页面筛选状态恢复；字段名应使用稳定的 snake_case。
+  String? get pageStateKey => null;
+
+  /// 只导出排序、分类等非敏感字段；搜索词、草稿和令牌禁止返回。
+  Map<String, Object?> exportPageState() => const {};
+
+  /// 冷启动初始化前调用；只执行一次，非法值由页面自行校验。
+  void restorePageState(Map<String, Object?> filters) {}
+
+  PageStateLifecycleState? _pageStateLifecycle;
+  bool _pageStateRestored = false;
+
+  void _registerPageState() {
+    final key = pageStateKey;
+    if (key == null) return;
+    final lifecycle = PageStateLifecycle.maybeOf(context);
+    if (!identical(lifecycle, _pageStateLifecycle)) {
+      _pageStateLifecycle?.unregisterFilters(key);
+      _pageStateLifecycle = lifecycle;
+      lifecycle?.registerFilters(key, exportPageState);
+    }
+  }
+
+  Future<void> _restorePageStateIfNeeded() async {
+    final key = pageStateKey;
+    if (key == null || _pageStateRestored) return;
+    _pageStateRestored = true;
+    final lifecycle = _pageStateLifecycle;
+    if (lifecycle == null) return;
+    await lifecycle.ready;
+    if (!mounted || !lifecycle.hasSnapshotForCurrentRoute) return;
+    final snapshot = lifecycle.coldStartSnapshot;
+    if (snapshot != null) {
+      restorePageState(
+        PageStateSnapshot.filtersForPage(snapshot.filters, key),
+      );
+    }
+  }
 
   /// 首屏骨架类型；仪表盘等特殊页面可覆盖。
   Widget buildLoadingSkeleton(BuildContext context) => const ListSkeleton();
@@ -160,6 +201,9 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
   Future<void> _initializePage() async {
     if (!mounted) return;
     final generation = ++_initGeneration;
+    _registerPageState();
+    await _restorePageStateIfNeeded();
+    if (!mounted || generation != _initGeneration) return;
 
     setState(() {
       _pageInitState = PageInitState.loading;
@@ -283,7 +327,16 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (pageStateKey != null) _registerPageState();
+  }
+
+  @override
   void dispose() {
+    if (pageStateKey case final key?) {
+      _pageStateLifecycle?.unregisterFilters(key);
+    }
     _initGeneration++;
     _slowLoadTimer?.cancel();
     _connectivitySub?.cancel();

@@ -58,6 +58,31 @@ void main() {
     expect(viewModel.loadError.value, isNull);
   });
 
+  test('筛选恢复校验枚举且只生效一次，空快照不阻止默认排序', () {
+    viewModel.restorePageState(const {
+      'status': 'playing',
+      'sort': 'rating_desc',
+      'tag': '休闲',
+    });
+    expect(viewModel.selectedStatus.value, GameStatus.playing);
+    expect(viewModel.selectedSort.value, 'rating_desc');
+    expect(viewModel.selectedTag.value, '休闲');
+    expect(viewModel.exportPageState(), {
+      'status': 'playing',
+      'sort': 'rating_desc',
+      'tag': '休闲',
+    });
+
+    viewModel.restorePageState(const {'sort': 'name_asc'});
+    expect(viewModel.selectedSort.value, 'rating_desc');
+
+    final fresh = GameLibraryViewModel();
+    addTearDown(fresh.onClose);
+    fresh.restorePageState(const {});
+    fresh.restorePageState(const {'sort': 'name_asc'});
+    expect(fresh.selectedSort.value, 'name_asc');
+  });
+
   test('写入后刷新等待旧请求结束并重新读取，避免复用旧结果', () async {
     final Completer<List<GameItem>> stale = Completer<List<GameItem>>();
     service.pendingGames = stale;

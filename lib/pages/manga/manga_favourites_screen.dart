@@ -36,6 +36,16 @@ class _MangaFavouritesScreenState
   final ScrollController _scrollController = ScrollController();
 
   @override
+  String get pageStateKey => 'manga_favourites';
+
+  @override
+  Map<String, Object?> exportPageState() => viewModel.exportPageState();
+
+  @override
+  void restorePageState(Map<String, Object?> filters) =>
+      viewModel.restorePageState(filters);
+
+  @override
   MangaFavouritesViewModel createViewModel() => MangaFavouritesViewModel();
 
   @override

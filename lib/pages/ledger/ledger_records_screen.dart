@@ -8,7 +8,6 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_records_states.dart';
@@ -33,25 +32,18 @@ class _LedgerRecordsScreenState
     extends BasePageState<LedgerRecordsViewModel, LedgerRecordsScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
-  PageStateLifecycleState? _lifecycle;
+  @override
+  String get pageStateKey => 'ledger_records';
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final lifecycle = PageStateLifecycle.maybeOf(context);
-    if (!identical(lifecycle, _lifecycle)) {
-      _lifecycle?.unregisterFilters('ledger_records');
-      _lifecycle = lifecycle;
-      lifecycle?.registerFilters(
-        'ledger_records',
-        viewModel.exportPageState,
-      );
-    }
-  }
+  Map<String, Object?> exportPageState() => viewModel.exportPageState();
+
+  @override
+  void restorePageState(Map<String, Object?> filters) =>
+      viewModel.restorePageState(filters);
 
   @override
   Future<void> onPageInit() async {
-    viewModel.restorePageState(_lifecycle?.coldStartSnapshot);
     await super.onPageInit();
     final error = viewModel.refreshError.value;
     if (error != null && viewModel.items.isEmpty) throw error;
@@ -73,7 +65,6 @@ class _LedgerRecordsScreenState
 
   @override
   void dispose() {
-    _lifecycle?.unregisterFilters('ledger_records');
     _scroll.dispose();
     _search.dispose();
     super.dispose();

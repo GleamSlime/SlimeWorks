@@ -52,6 +52,16 @@ class _MangaSearchScreenState
   final RxBool _showHistory = false.obs;
 
   @override
+  String get pageStateKey => 'manga_search';
+
+  @override
+  Map<String, Object?> exportPageState() => viewModel.exportPageState();
+
+  @override
+  void restorePageState(Map<String, Object?> filters) =>
+      viewModel.restorePageState(filters);
+
+  @override
   MangaSearchViewModel createViewModel() => MangaSearchViewModel();
 
   @override
@@ -60,7 +70,7 @@ class _MangaSearchScreenState
     if (widget.keyword.isNotEmpty || widget.category.isNotEmpty) {
       final initCategories = widget.category.isNotEmpty
           ? [widget.category]
-          : <String>[];
+          : null;
       await viewModel.search(
         keyword: widget.keyword,
         categories: initCategories,
