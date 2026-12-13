@@ -49,11 +49,15 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
   Future<void> get ready => _ready;
   bool _offsetApplied = false;
 
-  bool get hasSnapshotForCurrentRoute {
+  final Set<String> _consumedFilterPages = {};
+
+  /// 每个页面只消费一次冷启动筛选，进程内再次进入不得覆盖新状态。
+  bool consumeFiltersForPage(String pageKey) {
     final snapshot = _coldStartSnapshot;
     if (snapshot == null) return false;
-    return Uri.parse(snapshot.location).path ==
-        Uri.parse(widget.router.state.uri.toString()).path;
+    final currentPath = Uri.parse(widget.router.state.uri.toString()).path;
+    if (Uri.parse(snapshot.location).path != currentPath) return false;
+    return _consumedFilterPages.add(pageKey);
   }
 
   String? _lastLocation;

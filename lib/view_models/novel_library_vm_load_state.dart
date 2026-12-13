@@ -4,9 +4,7 @@ part of 'novel_library_viewmodel.dart';
 extension NovelLibraryPageState on NovelLibraryViewModel {
   void restoreBrowsePageState(Map<String, Object?> filters) {
     final folder = filters['folder_id'];
-    if (folder is String &&
-        folder.length <= 128 &&
-        !folder.contains('..')) {
+    if (folder is String && folder.length <= 128) {
       currentFolderId.value = folder.isEmpty ? null : folder;
     }
     final tags = filters['filter_tag'];

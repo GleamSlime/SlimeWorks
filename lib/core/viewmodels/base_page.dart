@@ -109,7 +109,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
     final lifecycle = _pageStateLifecycle;
     if (lifecycle == null) return;
     await lifecycle.ready;
-    if (!mounted || !lifecycle.hasSnapshotForCurrentRoute) return;
+    if (!mounted || !lifecycle.consumeFiltersForPage(key)) return;
     final snapshot = lifecycle.coldStartSnapshot;
     if (snapshot != null) {
       restorePageState(
