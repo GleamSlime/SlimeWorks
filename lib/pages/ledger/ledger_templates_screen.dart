@@ -34,6 +34,9 @@ class _LedgerTemplatesScreenState
   @override
   LedgerTemplatesViewModel createViewModel() => LedgerTemplatesViewModel();
 
+  @override
+  Future<void> fetchData() => viewModel.reload();
+
   /// 用一次：拿模板开一单，日期已经是今天，改个金额就能记
   Future<void> _useTemplate(LedgerTxTemplate template) async {
     final tx = await showLedgerTxEditor(

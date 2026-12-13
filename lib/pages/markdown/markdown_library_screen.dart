@@ -30,6 +30,9 @@ class _MarkdownLibraryScreenState
   MarkdownLibraryViewModel createViewModel() => MarkdownLibraryViewModel();
 
   @override
+  Future<void> fetchData() => viewModel.reload(silent: true);
+
+  @override
   Widget buildLoadingSkeleton(BuildContext context) {
     return const MarkdownLoadingSkeleton();
   }

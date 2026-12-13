@@ -62,10 +62,10 @@ class _GameDetailScreenState
 
   @override
   bool get showAppBar => false;
-
   @override
   GameLibraryDetailViewModel createViewModel() => GameLibraryDetailViewModel();
-
+  @override
+  Future<void> fetchData() => viewModel.load(widget.gameId);
   @override
   Future<void> onPageInit() async {
     await super.onPageInit();

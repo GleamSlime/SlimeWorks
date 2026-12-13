@@ -45,12 +45,12 @@ class _MangaComicDetailScreenState
     extends BasePageState<MangaComicDetailViewModel, MangaComicDetailScreen> {
   @override
   MangaComicDetailViewModel createViewModel() => MangaComicDetailViewModel();
-
+  @override
+  Future<void> fetchData() => viewModel.loadDetail(widget.comicId);
   @override
   Future<void> onPageInit() async {
     await viewModel.loadDetail(widget.comicId);
   }
-
   @override
   bool get showAppBar => false;
 
