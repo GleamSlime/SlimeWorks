@@ -66,6 +66,16 @@ class MarkdownFolder {
 
   bool get encrypted => vaultId.isNotEmpty;
 
+  MarkdownFolder copyWith({bool? locked}) => MarkdownFolder(
+    id: id,
+    parentId: parentId,
+    name: name,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    vaultId: vaultId,
+    locked: locked ?? this.locked,
+  );
+
   factory MarkdownFolder.fromJson(Map<String, dynamic> json) => MarkdownFolder(
     id: json['id']?.toString() ?? '',
     parentId: json['parent_id']?.toString() ?? '',
