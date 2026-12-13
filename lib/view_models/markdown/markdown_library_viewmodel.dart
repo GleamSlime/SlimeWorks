@@ -23,6 +23,9 @@ class MarkdownLibraryViewModel extends BaseViewModel {
   /// 读错误与写错误共用非遮挡提示；首屏是否整页失败由 hasData 决定。
   final Rxn<Object> loadError = Rxn<Object>();
   final RxString inlineError = ''.obs;
+
+  /// 需要密码的目录；由页面弹出密码框，不在 VM 中保存密码。
+  final Rx<MarkdownFolder?> pendingUnlockFolder = Rx<MarkdownFolder?>(null);
   Timer? _pollTimer;
   Worker? _nodeWorker;
   AppLifecycleListener? _appLifecycle;
@@ -112,9 +115,23 @@ class MarkdownLibraryViewModel extends BaseViewModel {
     try {
       final next = await _service.getTree();
       tree.value = next;
-      if (currentFolderId.value.isNotEmpty &&
-          !next.folders.any((folder) => folder.id == currentFolderId.value)) {
-        currentFolderId.value = '';
+      for (final folder in next.folders) {
+        if (folder.locked && folder.vaultId.isNotEmpty) {
+          _service.lockVaultSession(folder.vaultId);
+        }
+      }
+      if (currentFolderId.value.isNotEmpty) {
+        final current = next.folders
+            .where((folder) => folder.id == currentFolderId.value)
+            .firstOrNull;
+        if (current == null) {
+          currentFolderId.value = '';
+        } else {
+          final vaultId = vaultIdForFolder(current);
+          if (vaultId.isNotEmpty && !_service.isVaultUnlocked(vaultId)) {
+            currentFolderId.value = current.parentId;
+          }
+        }
       }
       loadError.value = null;
       inlineError.value = '';
@@ -133,14 +150,76 @@ class MarkdownLibraryViewModel extends BaseViewModel {
     }
   }
 
-  void openFolder(String id) {
+  /// 仅在密码验证成功或目标属于明文目录后调用。
+  void _openAuthorizedFolder(String id) {
     currentFolderId.value = id;
     query.value = '';
   }
 
-  void goRoot() => openFolder('');
+  String vaultIdForFolder(MarkdownFolder folder) {
+    if (folder.vaultId.isNotEmpty) return folder.vaultId;
+    final byId = {for (final item in tree.value.folders) item.id: item};
+    var current = folder;
+    final visited = <String>{};
+    while (current.parentId.isNotEmpty && visited.add(current.id)) {
+      final parent = byId[current.parentId];
+      if (parent == null) break;
+      if (parent.vaultId.isNotEmpty) return parent.vaultId;
+      current = parent;
+    }
+    return '';
+  }
 
-  void goToFolder(String id) => openFolder(id);
+  bool isVaultUnlocked(String vaultId) => _service.isVaultUnlocked(vaultId);
+
+  /// 返回 true 表示可以立即打开；false 表示需要弹窗，目标已暂存。
+  Future<bool> requestOpenFolder(String id) async {
+    if (id.isEmpty) {
+      pendingUnlockFolder.value = null;
+      _openAuthorizedFolder('');
+      return true;
+    }
+    final folder = tree.value.folders
+        .where((item) => item.id == id)
+        .firstOrNull;
+    if (folder == null) return false;
+    final vaultId = vaultIdForFolder(folder);
+    if (vaultId.isEmpty || _service.isVaultUnlocked(vaultId)) {
+      pendingUnlockFolder.value = null;
+      _openAuthorizedFolder(id);
+      return true;
+    }
+    pendingUnlockFolder.value = folder;
+    return false;
+  }
+
+  Future<bool> unlockAndOpen(
+    String folderId,
+    String password, {
+    ValueChanged<String>? onError,
+  }) async {
+    final folder = tree.value.folders
+        .where((item) => item.id == folderId)
+        .firstOrNull;
+    if (folder == null) return false;
+    try {
+      await _service.unlockFolder(id: folder.id, password: password);
+      pendingUnlockFolder.value = null;
+      _openAuthorizedFolder(folder.id);
+      await reload(silent: true);
+      return true;
+    } catch (error) {
+      pendingUnlockFolder.value = folder;
+      onError?.call(_message(error));
+      return false;
+    }
+  }
+
+  void cancelPendingUnlock() => pendingUnlockFolder.value = null;
+
+  Future<bool> goRoot() => requestOpenFolder('');
+
+  Future<void> goToFolder(String id) => requestOpenFolder(id);
 
   Future<MarkdownFolder?> createFolder(String name) => _write(
     () => _service.createFolder(parentId: currentFolderId.value, name: name),
@@ -170,11 +249,45 @@ class MarkdownLibraryViewModel extends BaseViewModel {
   Future<bool> decryptFolder(MarkdownFolder folder, String password) =>
       _mutate(() => _service.decryptFolder(id: folder.id, password: password));
 
-  Future<bool> unlockFolder(MarkdownFolder folder, String password) =>
-      _mutate(() => _service.unlockFolder(id: folder.id, password: password));
+  Future<bool> unlockFolder(
+    MarkdownFolder folder,
+    String password, {
+    ValueChanged<String>? onError,
+  }) async {
+    try {
+      await _service.unlockFolder(id: folder.id, password: password);
+      await reload(silent: true);
+      return true;
+    } catch (error) {
+      onError?.call(_message(error));
+      return false;
+    }
+  }
 
-  Future<bool> lockFolder(MarkdownFolder folder) =>
-      _mutate(() => _service.lockFolder(folder.id));
+  Future<bool> lockFolder(MarkdownFolder folder) async {
+    final vaultId = vaultIdForFolder(folder);
+    final success = await _mutate(() => _service.lockFolder(folder.id));
+    if (success && vaultId.isNotEmpty) {
+      _service.lockVaultSession(vaultId);
+      if (_isInsideFolder(currentFolderId.value, folder.id)) {
+        _openAuthorizedFolder(folder.parentId);
+      }
+    }
+    return success;
+  }
+
+  bool _isInsideFolder(String folderId, String ancestorId) {
+    if (folderId.isEmpty) return false;
+    if (folderId == ancestorId) return true;
+    final byId = {for (final item in tree.value.folders) item.id: item};
+    var current = byId[folderId];
+    final visited = <String>{};
+    while (current != null && visited.add(current.id)) {
+      if (current.parentId == ancestorId) return true;
+      current = byId[current.parentId];
+    }
+    return false;
+  }
 
   Future<bool> renameDocument(MarkdownDocument document, String title) =>
       _mutate(() => _service.renameDocument(id: document.id, title: title));

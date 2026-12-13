@@ -78,12 +78,28 @@ class MarkdownLibraryService {
   bool _localInitialized = false;
   int _generation = 0;
 
+  /// 仅记录“本次客户端进程已经为该 vault 验证过密码”。
+  /// 节点可能仍持有 DEK，但 App 重启后集合为空，必须重新验证；绝不持久化。
+  final Set<String> _sessionUnlockedVaults = <String>{};
+
   int get generation => _generation;
   String get nodeId => _nodes.isRemoteMode ? _nodes.activeNodeId.value : '';
   bool get isRemote => nodeId.isNotEmpty;
 
+  bool isVaultUnlocked(String vaultId) =>
+      vaultId.isEmpty || _sessionUnlockedVaults.contains(vaultId);
+
+  void markVaultUnlocked(String vaultId) {
+    if (vaultId.isNotEmpty) _sessionUnlockedVaults.add(vaultId);
+  }
+
+  void lockVaultSession(String vaultId) {
+    if (vaultId.isNotEmpty) _sessionUnlockedVaults.remove(vaultId);
+  }
+
   void resetGeneration() {
     _generation++;
+    _sessionUnlockedVaults.clear();
   }
 
   void checkGeneration(int generation, String requestedNode) {
@@ -303,29 +319,43 @@ class MarkdownLibraryService {
   Future<MarkdownFolder> encryptFolder({
     required String id,
     required String password,
-  }) => _run(NodeActions.markdownEncryptFolder, {
-    'id': id,
-    'password': password,
-  }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+  }) async {
+    final folder = await _run(NodeActions.markdownEncryptFolder, {
+      'id': id,
+      'password': password,
+    }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+    markVaultUnlocked(folder.vaultId);
+    return folder;
+  }
 
   Future<MarkdownFolder> decryptFolder({
     required String id,
     required String password,
-  }) => _run(NodeActions.markdownDecryptFolder, {
-    'id': id,
-    'password': password,
-  }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+  }) async {
+    final folder = await _run(NodeActions.markdownDecryptFolder, {
+      'id': id,
+      'password': password,
+    }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+    lockVaultSession(folder.vaultId);
+    return folder;
+  }
 
   Future<MarkdownFolder> unlockFolder({
     required String id,
     required String password,
-  }) => _run(NodeActions.markdownUnlockFolder, {
-    'id': id,
-    'password': password,
-  }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+  }) async {
+    final folder = await _run(NodeActions.markdownUnlockFolder, {
+      'id': id,
+      'password': password,
+    }, (data) => MarkdownFolder.fromJson(_folderData(data)));
+    markVaultUnlocked(folder.vaultId);
+    return folder;
+  }
 
-  Future<void> lockFolder(String id) =>
-      _run(NodeActions.markdownLockFolder, {'id': id}, (_) {});
+  Future<void> lockFolder(String id) async {
+    await _run(NodeActions.markdownLockFolder, {'id': id}, (_) {});
+    // 调用方 VM 同时知道文件夹的 vaultId；这里不依赖返回值清理共享会话。
+  }
 
   Future<MarkdownImageUpload> uploadAttachmentFile({
     required String documentId,

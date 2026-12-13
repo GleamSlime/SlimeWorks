@@ -91,6 +91,7 @@ Future<MarkdownPasswordResult?> showMarkdownPasswordDialog(
   required String confirmLabel,
   bool requireConfirmation = false,
   String description = '',
+  Future<String?> Function(String password)? onValidate,
 }) {
   return showDialog<MarkdownPasswordResult>(
     context: context,
@@ -100,6 +101,7 @@ Future<MarkdownPasswordResult?> showMarkdownPasswordDialog(
       confirmLabel: confirmLabel,
       requireConfirmation: requireConfirmation,
       description: description,
+      onValidate: onValidate,
     ),
   );
 }
@@ -110,12 +112,14 @@ class _MarkdownPasswordDialog extends StatefulWidget {
     required this.confirmLabel,
     required this.requireConfirmation,
     required this.description,
+    this.onValidate,
   });
 
   final String title;
   final String confirmLabel;
   final bool requireConfirmation;
   final String description;
+  final Future<String?> Function(String password)? onValidate;
 
   @override
   State<_MarkdownPasswordDialog> createState() =>
@@ -127,6 +131,7 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
   final _confirmController = TextEditingController();
   String? _error;
   bool _obscure = true;
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -135,7 +140,8 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_submitting) return;
     final password = _passwordController.text;
     if (password.isEmpty) {
       setState(() => _error = '请输入密码');
@@ -149,7 +155,23 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
       setState(() => _error = '两次输入的密码不一致');
       return;
     }
-    Navigator.of(context).pop(MarkdownPasswordResult(password));
+    final validator = widget.onValidate;
+    if (validator != null) {
+      setState(() {
+        _submitting = true;
+        _error = null;
+      });
+      final error = await validator(password);
+      if (!mounted) return;
+      setState(() => _submitting = false);
+      if (error != null) {
+        setState(() => _error = error);
+        return;
+      }
+    }
+    if (mounted) {
+      Navigator.of(context).pop(MarkdownPasswordResult(password));
+    }
   }
 
   @override
@@ -220,8 +242,14 @@ class _MarkdownPasswordDialogState extends State<_MarkdownPasswordDialog> {
         ),
         FilledButton(
           key: const ValueKey('markdown-vault-password-submit'),
-          onPressed: _submit,
-          child: Text(widget.confirmLabel),
+          onPressed: _submitting ? null : _submit,
+          child: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(widget.confirmLabel),
         ),
       ],
     );

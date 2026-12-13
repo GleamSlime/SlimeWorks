@@ -84,8 +84,12 @@ class FakeDocumentService extends MarkdownLibraryService {
     unlockFolderIds.add(id);
     final error = unlockError;
     if (error != null) throw error;
+    markVaultUnlocked('v1');
     return MarkdownFolder.fromJson({'id': id, 'vault_id': 'v1'});
   }
+
+  @override
+  Future<void> lockFolder(String id) async {}
 
   @override
   Future<MarkdownDocumentContent> getDocument(String id) async {
@@ -184,6 +188,43 @@ void main() {
     expect(service.unlockFolderIds.last, 'root');
     expect(vm.vaultLocked.value, isFalse);
     expect(vm.controller.text, '初始正文');
+    vm.onClose();
+  });
+
+  test('新 App 会话即使节点仍解锁，也必须先验证加密文档所属会话', () async {
+    final service = FakeDocumentService();
+    service.tree = MarkdownTree.fromJson({
+      'revision': 1,
+      'folders': [
+        {'id': 'root', 'name': '加密域', 'vault_id': 'v1', 'locked': false},
+      ],
+      'documents': [
+        {
+          'id': 'd1',
+          'folder_id': 'root',
+          'title': '测试',
+          'vault_id': 'v1',
+          'locked': false,
+        },
+      ],
+    });
+    service.current = MarkdownDocumentContent(
+      document: service.current.document.copyWith(vaultId: 'v1'),
+      content: 'SECRET',
+    );
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+
+    await vm.loadDocument();
+
+    expect(vm.vaultLocked.value, isTrue);
+    expect(vm.document.value, isNull);
+    expect(vm.controller.text, isEmpty);
+    expect(service.getDocumentCalls, 0);
+
+    service.unlockError = null;
+    expect(await vm.unlockForEditing('good'), isTrue);
+    expect(service.getDocumentCalls, 1);
+    expect(vm.controller.text, 'SECRET');
     vm.onClose();
   });
 

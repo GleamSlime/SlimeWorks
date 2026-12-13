@@ -115,9 +115,19 @@ class _MarkdownLibraryScreenState
                                             children: [
                                               for (final folder in folders)
                                                 _FolderTile(
-                                                  folder: folder,
+                                                  folder: folder.copyWith(
+                                                    locked: !viewModel
+                                                        .isVaultUnlocked(
+                                                          viewModel
+                                                              .vaultIdForFolder(
+                                                                folder,
+                                                              ),
+                                                        ),
+                                                  ),
                                                   onOpen: () =>
-                                                      vm.openFolder(folder.id),
+                                                      _requestOpenFolder(
+                                                        folder,
+                                                      ),
                                                   onRename: () =>
                                                       _renameFolder(folder),
                                                   onMove: () =>
@@ -345,7 +355,7 @@ class _MarkdownLibraryScreenState
               final parent = breadcrumbs.length > 1
                   ? breadcrumbs[breadcrumbs.length - 2].id
                   : '';
-              viewModel.goToFolder(parent);
+              viewModel.requestOpenFolder(parent);
             },
             icon: const DrawIcon(StrokeIcons.arrowBack),
           ),
@@ -371,7 +381,7 @@ class _MarkdownLibraryScreenState
                   MarkdownBreadcrumbButton(
                     label: breadcrumbs[i].name,
                     current: i == breadcrumbs.length - 1,
-                    onTap: () => viewModel.openFolder(breadcrumbs[i].id),
+                    onTap: () => _requestOpenFolder(breadcrumbs[i]),
                   ),
                 ],
               ],
@@ -462,6 +472,33 @@ class _MarkdownLibraryScreenState
     if (document != null && mounted) await _openDocument(document.document);
   }
 
+  Future<void> _requestOpenFolder(MarkdownFolder folder) async {
+    if (await viewModel.requestOpenFolder(folder.id) || !mounted) return;
+    await _showUnlockAndOpen(folder);
+  }
+
+  Future<void> _showUnlockAndOpen(MarkdownFolder folder) async {
+    await showMarkdownPasswordDialog(
+      context,
+      title: '解锁并打开文件夹',
+      confirmLabel: '解锁并打开',
+      description: '请输入“${folder.name}”的密码；验证成功后才会显示内部文档。',
+      onValidate: (password) async {
+        String? error;
+        final success = await viewModel.unlockAndOpen(
+          folder.id,
+          password,
+          onError: (message) => error = message,
+        );
+        return success ? null : error ?? '解锁失败，请重试';
+      },
+    );
+    if (!mounted) return;
+    if (viewModel.currentFolderId.value != folder.id) {
+      viewModel.cancelPendingUnlock();
+    }
+  }
+
   Future<void> _openDocument(MarkdownDocument document) async {
     await context.push(
       '/markdown/document/${Uri.encodeComponent(document.id)}',
@@ -516,14 +553,21 @@ class _MarkdownLibraryScreenState
   }
 
   Future<void> _unlockFolder(MarkdownFolder folder) async {
-    final result = await showMarkdownPasswordDialog(
+    await showMarkdownPasswordDialog(
       context,
       title: '解锁文件夹',
       confirmLabel: '解锁',
-      description: '解锁后可读取和编辑“${folder.name}”中的内容；节点重启后需重新解锁。',
+      description: '解锁后可读取和编辑“${folder.name}”中的内容；每次重启 App 或节点后都需重新验证。',
+      onValidate: (password) async {
+        String? error;
+        final success = await viewModel.unlockFolder(
+          folder,
+          password,
+          onError: (message) => error = message,
+        );
+        return success ? null : error ?? '解锁失败，请重试';
+      },
     );
-    if (result == null || !mounted) return;
-    await viewModel.unlockFolder(folder, result.password);
   }
 
   Future<void> _deleteFolder(MarkdownFolder folder) async {
@@ -613,7 +657,7 @@ class _FolderBranch extends StatelessWidget {
           icon: StrokeIcons.folder,
           depth: depth,
           selected: selectedId == folder.id,
-          onTap: () => vm.openFolder(folder.id),
+          onTap: () => vm.requestOpenFolder(folder.id),
         ),
         for (final child in children)
           _FolderBranch(
@@ -626,8 +670,6 @@ class _FolderBranch extends StatelessWidget {
     );
   }
 }
-
-
 
 class _FolderTile extends StatelessWidget {
   const _FolderTile({

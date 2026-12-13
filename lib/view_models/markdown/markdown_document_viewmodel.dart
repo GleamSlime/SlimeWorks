@@ -118,6 +118,21 @@ class MarkdownDocumentViewModel extends BaseViewModel {
         _reloadRequested = false;
         final generation = ++_editGeneration;
         try {
+          final session = await _ensureDocumentSessionUnlocked();
+          if (session != null) {
+            if (generation == _editGeneration) {
+              vaultLocked.value = true;
+              loadError.value = session;
+              _applyingRemote = true;
+              controller.clear();
+              _loadedContent = '';
+              richEditor.replaceDocument('');
+              _applyingRemote = false;
+              document.value = null;
+              _baseVersion = 0;
+            }
+            break;
+          }
           final result = await _service.getDocument(documentId);
           if (_disposed) return;
           if (generation == _editGeneration) {
@@ -150,15 +165,54 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     }
   }
 
+  Future<String?> _ensureDocumentSessionUnlocked() async {
+    final tree = await _service.getTree();
+    _documentTree = tree;
+    final doc = tree.documents
+        .where((item) => item.id == documentId)
+        .firstOrNull;
+    if (doc == null) return null;
+    final vaultId = _documentVaultId(tree, doc);
+    if (vaultId.isEmpty || _service.isVaultUnlocked(vaultId)) return null;
+    _documentTree = tree;
+    return '文件夹已锁定，请输入密码解锁';
+  }
+
+  MarkdownTree? _documentTree;
+
+  String _documentVaultId(MarkdownTree tree, MarkdownDocument doc) {
+    if (doc.vaultId.isNotEmpty) return doc.vaultId;
+    final folder = tree.folders
+        .where((item) => item.id == doc.folderId)
+        .firstOrNull;
+    return folder == null ? '' : _folderVaultId(tree, folder);
+  }
+
+  String _folderVaultId(MarkdownTree tree, MarkdownFolder start) {
+    final byId = {for (final folder in tree.folders) folder.id: folder};
+    var folder = start;
+    final visited = <String>{};
+    while (visited.add(folder.id)) {
+      if (folder.vaultId.isNotEmpty) return folder.vaultId;
+      final parent = byId[folder.parentId];
+      if (parent == null) break;
+      folder = parent;
+    }
+    return '';
+  }
+
   Future<bool> unlockForEditing(String password) async {
     if (unlocking.value) return false;
+    final preserveLocalDraft =
+        document.value != null && controller.text != _loadedContent;
     unlocking.value = true;
     try {
-      final tree = await _service.getTree();
+      final tree = _documentTree ?? await _service.getTree();
       final doc = tree.documents
           .where((item) => item.id == documentId)
           .firstOrNull;
-      if (doc == null || doc.vaultId.isEmpty) {
+      final vaultId = doc == null ? '' : _documentVaultId(tree, doc);
+      if (doc == null || vaultId.isEmpty) {
         throw const MarkdownException(
           '未找到文档所属的加密文件夹，请返回列表刷新后重试',
           code: 'markdown_vault_not_found',
@@ -166,7 +220,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       }
       // 优先找加密域根目录；旧节点只返回当前文件夹时也可直接使用其 ID。
       final sameVault = tree.folders
-          .where((item) => item.vaultId == doc.vaultId)
+          .where((item) => _folderVaultId(tree, item) == vaultId)
           .toList();
       final root = sameVault
           .where(
@@ -178,7 +232,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       final ids = <String>{
         if (root != null) root.id,
         if (doc.folderId.isNotEmpty) doc.folderId,
-        doc.vaultId,
+        vaultId,
       };
       Object? lastError;
       var unlocked = false;
@@ -197,6 +251,14 @@ class MarkdownDocumentViewModel extends BaseViewModel {
         }
       }
       if (!unlocked) throw lastError ?? const MarkdownException('未找到加密文件夹');
+      if (preserveLocalDraft) {
+        _nodeChanging = false;
+        vaultLocked.value = false;
+        loadError.value = '';
+        saveError.value = '';
+        saveStatus.value = MarkdownSaveStatus.dirty;
+        return true;
+      }
       await loadDocument();
       return !vaultLocked.value && loadError.value.isEmpty;
     } catch (error) {
@@ -377,6 +439,13 @@ class MarkdownDocumentViewModel extends BaseViewModel {
     if (_loading || _saving || _disposed || document.value == null) return;
     final generation = _editGeneration;
     try {
+      final session = await _ensureDocumentSessionUnlocked();
+      if (session != null) {
+        vaultLocked.value = true;
+        document.value = null;
+        _invalidateDocumentSession();
+        return;
+      }
       final latest = await _service.getDocument(documentId);
       if (_disposed || generation != _editGeneration) return;
       if (latest.document.version <= _baseVersion) return;
@@ -388,8 +457,24 @@ class MarkdownDocumentViewModel extends BaseViewModel {
         return;
       }
       _applyDocument(latest);
-    } catch (_) {
-      // 后台轮询不打断编辑，下一次可见性刷新会重试。
+    } catch (error) {
+      if (error is MarkdownException && error.code == 'markdown_vault_locked') {
+        final tree = _documentTree;
+        final doc = tree?.documents
+            .where((item) => item.id == documentId)
+            .firstOrNull;
+        if (tree != null && doc != null) {
+          final vaultId = _documentVaultId(tree, doc);
+          _service.lockVaultSession(vaultId);
+        }
+        vaultLocked.value = true;
+        _nodeChanging = true;
+        _debounce?.cancel();
+        saveStatus.value = MarkdownSaveStatus.failed;
+        saveError.value = '节点已重新锁定；当前内容仍保留在编辑器中，请返回并解锁后重试';
+        return;
+      }
+      // 其他后台轮询错误不打断编辑，下一次可见性刷新会重试。
     }
   }
 
