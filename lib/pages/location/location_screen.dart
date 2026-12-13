@@ -815,22 +815,11 @@ class _LocationScreenState extends State<LocationScreen> {
               ],
             ),
             // 设备列表为空时也展示无线安装条件，否则首次缺少枚举工具会形成死路。
-            if (device == null || device.usesWirelessBackend) ...[
-              SizedBox(height: m.kSpace8),
-              Text(
-                _capabilities?.wirelessToolInstalled == true
-                    ? '无线后端已就绪：pymobiledevice3 ${_capabilities!.wirelessToolVersion}（由节点管理员自行安装，应用不分发该组件）。请保持手机解锁并与节点处于同一 Wi-Fi。'
-                    : '无线模式需要节点管理员自行安装 pymobiledevice3 ${_capabilities?.wirelessMinVersion.isNotEmpty == true ? '>= ${_capabilities!.wirelessMinVersion}' : '>= 11.76.0'}。安装后重新检测；若仍无法识别，可在节点设置 SLIME_PYMOBILEDEVICE3 为 CLI 的绝对路径。应用不会自动下载或安装该组件。',
-                style: AppTextStyles.caption(context).copyWith(
-                  color:
-                      device != null &&
-                          device.usesWirelessBackend &&
-                          _capabilities?.wirelessToolInstalled != true
-                      ? s.warning.color
-                      : null,
-                ),
+            if (device == null || device.usesWirelessBackend)
+              LocationWirelessGuidance(
+                capabilities: _capabilities,
+                highlightMissing: device?.usesWirelessBackend == true,
               ),
-            ],
             if (device != null) ...[
               SizedBox(height: m.kSpace8),
               Text(
