@@ -140,8 +140,15 @@ void main() {
       final amountRow = tester.widget<Row>(
         find.ancestor(of: find.text('-¥'), matching: find.byType(Row)).first,
       );
-      expect(amountRow.crossAxisAlignment, CrossAxisAlignment.baseline);
-      expect(amountRow.textBaseline, TextBaseline.alphabetic);
+      expect(amountRow.crossAxisAlignment, CrossAxisAlignment.center);
+      final editable = find.descendant(
+        of: find.byKey(const ValueKey('ledger-amount-field')),
+        matching: find.byType(EditableText),
+      );
+      expect(
+        tester.getCenter(find.text('-¥')).dy,
+        closeTo(tester.getCenter(editable).dy, 0.5),
+      );
       await unmountPage(tester);
     });
 
