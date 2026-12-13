@@ -12,6 +12,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/game_process_tracker.dart';
+import 'package:slime_works/pages/game_library/library/game_library_filter_bar.dart';
 import 'package:slime_works/pages/game_library/library/game_library_states.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_library_viewmodel.dart';
@@ -97,51 +98,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
         ),
       ],
       toolbarHeight: AppTheme.metrics.kSpace48,
-      toolbar: Obx(() {
-        return Row(
-          children: <Widget>[
-            SizedBox(
-              width: scaleW(220),
-              child: AppTextField(
-                decoration: const InputDecoration(
-                  hintText: '搜索游戏 / 公司 / 标签',
-                  prefixIcon: DrawIcon(StrokeIcons.search),
-                  isDense: true,
-                ),
-                onChanged: (String value) => viewModel.searchQuery.value = value,
-              ),
-            ),
-            SizedBox(width: AppTheme.metrics.kSpace8),
-            DropdownButton<GameStatus?>(
-              value: viewModel.selectedStatus.value,
-              items: <DropdownMenuItem<GameStatus?>>[
-                const DropdownMenuItem<GameStatus?>(value: null, child: Text('全部状态')),
-                ...GameStatus.values.map(
-                  (GameStatus e) => DropdownMenuItem<GameStatus?>(value: e, child: Text(e.label)),
-                ),
-              ],
-              onChanged: (GameStatus? value) => viewModel.selectedStatus.value = value,
-            ),
-            SizedBox(width: AppTheme.metrics.kSpace8),
-            DropdownButton<String>(
-              value: viewModel.selectedSort.value,
-              items: const <DropdownMenuItem<String>>[
-                DropdownMenuItem<String>(value: 'updatedAt_desc', child: Text('最近更新')),
-                DropdownMenuItem<String>(value: 'name_asc', child: Text('名称 A-Z')),
-                DropdownMenuItem<String>(value: 'name_desc', child: Text('名称 Z-A')),
-                DropdownMenuItem<String>(value: 'rating_desc', child: Text('评分高到低')),
-                DropdownMenuItem<String>(value: 'release_desc', child: Text('发售新到旧')),
-                DropdownMenuItem<String>(value: 'last_played_desc', child: Text('最近游玩')),
-              ],
-              onChanged: (String? value) {
-                if (value != null) {
-                  viewModel.selectedSort.value = value;
-                }
-              },
-            ),
-          ],
-        );
-      }),
+      toolbar: GameLibraryFilterBar(viewModel: viewModel),
     );
   }
 
