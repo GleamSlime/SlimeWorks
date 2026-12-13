@@ -6,7 +6,8 @@
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/widgets.dart' show MediaQuery, MediaQueryData;
+import 'package:flutter/widgets.dart'
+    show Align, Image, MediaQuery, MediaQueryData;
 import 'package:material_ui/material_ui.dart'
     show
         Center,
@@ -20,6 +21,8 @@ import 'package:material_ui/material_ui.dart'
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
@@ -119,6 +122,31 @@ void main() {
     expect(pages.first.trim(), '只有一句话。');
   });
 
+  test('固定宽图片在窄栏中等比缩小，只有高度的长图保留原尺寸语义', () {
+    final wide = html_parser
+        .parseFragment('<img width="1200" height="300"/>')
+        .firstChild!;
+    final wideStyles = readerHtmlBlockStyles(
+      wide as dom.Element,
+      lineHeight: 1.4,
+      fontSize: 16,
+    );
+    expect(wideStyles?['max-width'], '100%');
+    expect(wideStyles?['height'], 'auto');
+
+    final tall = html_parser.parseFragment('<img height="1600"/>').firstChild!;
+    final tallStyles = readerHtmlBlockStyles(
+      tall as dom.Element,
+      lineHeight: 1.4,
+      fontSize: 16,
+    );
+    expect(tallStyles?['max-width'], '100%');
+    expect(tallStyles?.containsKey('height'), isFalse);
+
+    expect(readerHtmlImageHeight(wide, viewportWidth: 300), 75);
+    expect(readerHtmlImageHeight(tall, viewportWidth: 300), 1600);
+  });
+
   test('超高图片不会被截成页内假高度，后续段落仍单独成页', () {
     const html = '<p>前文</p><img width="100" height="1000"/><p>后文</p>';
     final pages = ReaderPaginator.paginateHtmlWithOffsets(
@@ -158,6 +186,97 @@ void main() {
       final analyzed = analyzeReaderHtml(page.text);
       expect(analyzed.visibleText.length, lessThan(expected.length));
     }
+  });
+
+  testWidgets('固定宽图片在窄栏中实际渲染不超出栏宽', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: HtmlWidget(
+                '<img src="data:image/png;base64,'
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+                '" width="1200" height="300"/>',
+                textStyle: style,
+                customStylesBuilder: (element) => readerHtmlBlockStyles(
+                  element,
+                  lineHeight: 1.4,
+                  fontSize: 16,
+                ),
+                renderMode: RenderMode.column,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final image = tester.getRect(find.byType(Image));
+    expect(image.width, lessThanOrEqualTo(300));
+    expect(image.height, closeTo(75, 1));
+  });
+
+  test('HTML 预处理统一缩放属性和内联样式中的宽高', () {
+    final prepared = prepareReaderHtmlForWidth(
+      '<img width="1200" height="300" '
+      'style="width:1200px;height:300px"/>',
+      maxWidth: 300,
+    );
+    expect(prepared, contains('width="300"'));
+    expect(prepared, contains('height="75"'));
+    final image =
+        html_parser.parseFragment(prepared).firstChild! as dom.Element;
+    expect(image.attributes['width'], '300');
+    expect(image.attributes['height'], '75');
+    expect(image.attributes['style'], contains('width:300px'));
+    expect(image.attributes['style'], contains('height:75px'));
+
+    final tall = prepareReaderHtmlForWidth(
+      '<img height="1600"/>',
+      maxWidth: 300,
+    );
+    final tallImage =
+        html_parser.parseFragment(tall).firstChild! as dom.Element;
+    expect(tallImage.attributes['height'], '1600');
+  });
+
+  testWidgets('内联固定宽高的图片在窄栏中仍按比例缩放', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: HtmlWidget(
+                prepareReaderHtmlForWidth(
+                  '<img src="data:image/png;base64,'
+                  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+                  '" style="width:1200px;height:300px"/>',
+                  maxWidth: 300,
+                ),
+                textStyle: style,
+                customStylesBuilder: (element) => readerHtmlBlockStyles(
+                  element,
+                  lineHeight: 1.4,
+                  fontSize: 16,
+                ),
+                renderMode: RenderMode.column,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final image = tester.getRect(find.byType(Image));
+    expect(image.width, lessThanOrEqualTo(300));
+    expect(image.height, closeTo(75, 1));
   });
 
   testWidgets('相邻段落不重复计入 margin 导致页底大片空白', (tester) async {

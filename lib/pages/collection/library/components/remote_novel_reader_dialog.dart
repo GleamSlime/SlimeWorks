@@ -348,9 +348,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         !layoutChanged &&
         (width != _readerLayoutWidth || textScale != _readerTextScale);
     if (layoutChanged) {
-      _layoutChapterFraction = _pages.length <= 1
-          ? 0
-          : _pageIndex / (_pages.length - 1);
+      _layoutChapterFraction = _mobilePageFraction();
       _reloadChapterAfterLayoutChange = _chapterLoading;
       if (_chapterLoading) {
         ++_chapterRequestId;
@@ -536,15 +534,19 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   EdgeInsets _readerContentPadding(
     BuildContext context,
-    BoxConstraints constraints,
-  ) {
+    BoxConstraints constraints, {
+    bool twoColumns = false,
+  }) {
     if (!_desktopLayout) {
       return _mobileReaderContentPadding(context);
     }
     final insets = MediaQuery.paddingOf(context);
     // 左右按可读区真实宽度居中，行宽随窗口铺开；上下预留顶栏/底栏与安全区，
     // 但绝不跟随沉浸状态变化，否则每次切沉浸都会重排、页码跳变。
-    final horizontal = desktopReaderHorizontalPadding(constraints.maxWidth);
+    final horizontal = desktopReaderHorizontalPadding(
+      constraints.maxWidth,
+      twoColumns: twoColumns,
+    );
     return EdgeInsets.fromLTRB(
       horizontal,
       insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
@@ -688,7 +690,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         1.0,
       );
     }
-    if (_screenCount <= 1 || _pageIndex >= _screenCount - 1) return 1;
     return _firstColumn / (_pages.length - 1);
   }
 
@@ -1161,7 +1162,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         _goToPage(0, immediate: true);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.chapterEnd:
-        _goToPage(_pages.length - 1, immediate: true);
+        _goToPage(_screenCount - 1, immediate: true);
         return KeyEventResult.handled;
       case ReaderKeyboardAction.search:
         _showInBookSearch();
@@ -1657,17 +1658,21 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   Widget _buildPagedReader(BuildContext context, BoxConstraints constraints) {
-    final contentPadding = _readerContentPadding(context, constraints);
+    final columns = ReaderMobileLayout.resolveColumns(
+      isDesktop: _desktopLayout,
+      width: constraints.maxWidth,
+    );
+    final contentPadding = _readerContentPadding(
+      context,
+      constraints,
+      twoColumns: columns > 1,
+    );
     if (constraints.hasBoundedWidth) {
       // 点按分区要以手势层实际宽度为准（对话框居中时窄于整窗）
       _readerGestureWidth = constraints.maxWidth;
     }
     final mobileSource = _mobileSourceFor(_chapterText);
     final hasImages = mobileSource.hasImages;
-    final columns = ReaderMobileLayout.resolveColumns(
-      isDesktop: _desktopLayout,
-      width: constraints.maxWidth,
-    );
     const columnSpacing = 32.0;
     final width = constraints.maxWidth - contentPadding.horizontal;
     final height = constraints.maxHeight - contentPadding.vertical;

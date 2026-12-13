@@ -38,8 +38,9 @@ class ReaderMobileLayout {
     bool hasImages = false,
     required double width,
   }) {
-    if (isDesktop || !width.isFinite) return 1;
-    return width >= 700 ? 2 : 1;
+    if (!width.isFinite) return 1;
+    // 桌面宽屏从 1000 起双栏，与本机阅读器原阈值一致；手机横屏 700 起双栏。
+    return width >= (isDesktop ? 1000 : 700) ? 2 : 1;
   }
 
   static EdgeInsets resolvePadding(
