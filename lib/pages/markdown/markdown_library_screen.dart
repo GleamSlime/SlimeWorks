@@ -11,10 +11,10 @@ import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_refresh.dart';
-import '../../core/widgets/app_text_field.dart';
 import '../../view_models/markdown/markdown_library_viewmodel.dart';
 import 'models/markdown_models.dart';
 import 'widgets/markdown_dialogs.dart';
+import 'widgets/markdown_library_tile.dart';
 import 'widgets/markdown_load_states.dart';
 
 class MarkdownLibraryScreen extends BasePage<MarkdownLibraryViewModel> {
@@ -34,11 +34,17 @@ class _MarkdownLibraryScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
-    return const MarkdownLoadingSkeleton();
+    return const MarkdownLibrarySkeleton();
   }
 
   @override
-  Widget buildContent(BuildContext context) {
+  Widget buildLoadingContent(BuildContext context) =>
+      _buildPage(context, initialLoading: true);
+
+  @override
+  Widget buildContent(BuildContext context) => _buildPage(context);
+
+  Widget _buildPage(BuildContext context, {bool initialLoading = false}) {
     return Obx(() {
       final vm = viewModel;
       final folders = vm.childFolders;
@@ -74,64 +80,74 @@ class _MarkdownLibraryScreenState
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (wide) _buildFolderTree(context),
+                    if (wide)
+                      initialLoading
+                          ? const MarkdownFolderTreeSkeleton()
+                          : _buildFolderTree(context),
                     if (wide) VerticalDivider(width: scaleW(1)),
                     Expanded(
                       child: Column(
                         children: [
-                          _buildListToolbar(context, breadcrumbs),
+                          initialLoading
+                              ? const MarkdownListToolbarSkeleton()
+                              : _buildListToolbar(context, breadcrumbs),
                           Divider(height: scaleW(1)),
                           Expanded(
-                            child: AppPullRefresh(
-                              onRefresh: () => vm.reload(),
-                              child:
-                                  !vm.hasTreeData && vm.loadError.value != null
-                                  ? MarkdownInitialErrorView(
-                                      error: vm.loadError.value!,
-                                      onRefresh: () => vm.reload(),
-                                    )
-                                  : folders.isEmpty && documents.isEmpty
-                                  ? _buildEmpty(context)
-                                  : ListView(
-                                      physics:
-                                          const AlwaysScrollableScrollPhysics(),
-                                      padding: EdgeInsets.symmetric(
-                                        vertical: m.kSpace8,
-                                      ),
-                                      children: [
-                                        for (final folder in folders)
-                                          _FolderTile(
-                                            folder: folder,
-                                            onOpen: () =>
-                                                vm.openFolder(folder.id),
-                                            onRename: () =>
-                                                _renameFolder(folder),
-                                            onMove: () => _moveFolder(folder),
-                                            onDelete: () =>
-                                                _deleteFolder(folder),
-                                            onEncrypt: () =>
-                                                _encryptFolder(folder),
-                                            onDecrypt: () =>
-                                                _decryptFolder(folder),
-                                            onUnlock: () =>
-                                                _unlockFolder(folder),
-                                            onLock: () => vm.lockFolder(folder),
+                            child: initialLoading
+                                ? const MarkdownLibrarySkeleton()
+                                : AppPullRefresh(
+                                    onRefresh: () => vm.reload(),
+                                    child:
+                                        !vm.hasTreeData &&
+                                            vm.loadError.value != null
+                                        ? MarkdownInitialErrorView(
+                                            error: vm.loadError.value!,
+                                            onRefresh: () => vm.reload(),
+                                          )
+                                        : folders.isEmpty && documents.isEmpty
+                                        ? _buildEmpty(context)
+                                        : ListView(
+                                            physics:
+                                                const AlwaysScrollableScrollPhysics(),
+                                            padding: EdgeInsets.symmetric(
+                                              vertical: m.kSpace8,
+                                            ),
+                                            children: [
+                                              for (final folder in folders)
+                                                _FolderTile(
+                                                  folder: folder,
+                                                  onOpen: () =>
+                                                      vm.openFolder(folder.id),
+                                                  onRename: () =>
+                                                      _renameFolder(folder),
+                                                  onMove: () =>
+                                                      _moveFolder(folder),
+                                                  onDelete: () =>
+                                                      _deleteFolder(folder),
+                                                  onEncrypt: () =>
+                                                      _encryptFolder(folder),
+                                                  onDecrypt: () =>
+                                                      _decryptFolder(folder),
+                                                  onUnlock: () =>
+                                                      _unlockFolder(folder),
+                                                  onLock: () =>
+                                                      vm.lockFolder(folder),
+                                                ),
+                                              for (final document in documents)
+                                                _DocumentTile(
+                                                  document: document,
+                                                  onOpen: () =>
+                                                      _openDocument(document),
+                                                  onRename: () =>
+                                                      _renameDocument(document),
+                                                  onMove: () =>
+                                                      _moveDocument(document),
+                                                  onDelete: () =>
+                                                      _deleteDocument(document),
+                                                ),
+                                            ],
                                           ),
-                                        for (final document in documents)
-                                          _DocumentTile(
-                                            document: document,
-                                            onOpen: () =>
-                                                _openDocument(document),
-                                            onRename: () =>
-                                                _renameDocument(document),
-                                            onMove: () =>
-                                                _moveDocument(document),
-                                            onDelete: () =>
-                                                _deleteDocument(document),
-                                          ),
-                                      ],
-                                    ),
-                            ),
+                                  ),
                           ),
                         ],
                       ),
@@ -292,7 +308,7 @@ class _MarkdownLibraryScreenState
             child: ListView(
               padding: EdgeInsets.symmetric(horizontal: m.kSpace8),
               children: [
-                _TreeTile(
+                MarkdownTreeTile(
                   label: '全部文档',
                   icon: StrokeIcons.folder,
                   selected: vm.currentFolderId.value.isEmpty,
@@ -338,7 +354,7 @@ class _MarkdownLibraryScreenState
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _BreadcrumbButton(
+                MarkdownBreadcrumbButton(
                   label: '根目录',
                   onTap: viewModel.goRoot,
                   current: breadcrumbs.isEmpty,
@@ -352,7 +368,7 @@ class _MarkdownLibraryScreenState
                       color: s.textTertiary,
                     ),
                   ),
-                  _BreadcrumbButton(
+                  MarkdownBreadcrumbButton(
                     label: breadcrumbs[i].name,
                     current: i == breadcrumbs.length - 1,
                     onTap: () => viewModel.openFolder(breadcrumbs[i].id),
@@ -365,13 +381,8 @@ class _MarkdownLibraryScreenState
         if (!compact)
           SizedBox(
             width: scaleW(190),
-            child: AppTextField(
+            child: MarkdownLibrarySearchField(
               onChanged: (value) => viewModel.query.value = value,
-              decoration: InputDecoration(
-                hintText: '搜索当前目录',
-                prefixIcon: const DrawIcon(StrokeIcons.search),
-                isDense: true,
-              ),
             ),
           ),
       ],
@@ -388,13 +399,8 @@ class _MarkdownLibraryScreenState
           breadcrumbRow,
           if (compact) ...[
             SizedBox(height: m.kSpace8),
-            AppTextField(
+            MarkdownLibrarySearchField(
               onChanged: (value) => viewModel.query.value = value,
-              decoration: InputDecoration(
-                hintText: '搜索当前目录',
-                prefixIcon: const DrawIcon(StrokeIcons.search),
-                isDense: true,
-              ),
             ),
           ],
         ],
@@ -602,7 +608,7 @@ class _FolderBranch extends StatelessWidget {
           ..sort((a, b) => a.name.compareTo(b.name));
     return Column(
       children: [
-        _TreeTile(
+        MarkdownTreeTile(
           label: folder.name,
           icon: StrokeIcons.folder,
           depth: depth,
@@ -621,96 +627,7 @@ class _FolderBranch extends StatelessWidget {
   }
 }
 
-class _TreeTile extends StatelessWidget {
-  const _TreeTile({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-    this.depth = 0,
-  });
 
-  final String label;
-  final StrokeIcon icon;
-  final bool selected;
-  final VoidCallback onTap;
-  final int depth;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Padding(
-      padding: EdgeInsets.only(left: scaleW(depth * 12), bottom: scaleW(2)),
-      child: Material(
-        color: selected ? s.accentContainer : Colors.transparent,
-        borderRadius: m.radiusControl,
-        child: InkWell(
-          borderRadius: m.radiusControl,
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: m.kSpace10,
-              vertical: m.kSpace8,
-            ),
-            child: Row(
-              children: [
-                DrawIcon(
-                  icon,
-                  size: AppTheme.metrics.iconSize18,
-                  color: selected ? s.accentText : s.textSecondary,
-                ),
-                SizedBox(width: m.kSpace8),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: selected ? s.accentText : s.textPrimary,
-                      fontWeight: selected ? FontWeight.w600 : null,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BreadcrumbButton extends StatelessWidget {
-  const _BreadcrumbButton({
-    required this.label,
-    required this.onTap,
-    required this.current,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final bool current;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return TextButton(
-      onPressed: current ? null : onTap,
-      style: TextButton.styleFrom(
-        minimumSize: Size(scaleW(32), scaleW(32)),
-        padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: current ? s.textPrimary : s.textSecondary,
-          fontWeight: current ? FontWeight.w600 : FontWeight.w400,
-        ),
-      ),
-    );
-  }
-}
 
 class _FolderTile extends StatelessWidget {
   const _FolderTile({
@@ -840,92 +757,40 @@ class _LibraryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return InkWell(
-      onTap: onOpen,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: m.kSpace16,
-          vertical: m.kSpace10,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: scaleW(36),
-              height: scaleW(36),
-              decoration: BoxDecoration(
-                color: s.surfaceSunken,
-                borderRadius: m.radiusControl,
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  DrawIcon(icon, color: s.accentText),
-                  if (encrypted)
-                    Positioned(
-                      right: 1,
-                      bottom: 1,
-                      child: Icon(
-                        locked ? Icons.lock_outline : Icons.lock_open_outlined,
-                        size: scaleW(12),
-                        color: s.accentText,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            SizedBox(width: m.kSpace12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  SizedBox(height: scaleW(2)),
-                  Text(
-                    subtitle,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: s.textTertiary),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuButton<String>(
-              tooltip: '更多操作',
-              onSelected: (value) => switch (value) {
-                'rename' => onRename(),
-                'move' => onMove(),
-                'delete' => onDelete(),
-                'encrypt' => onEncrypt?.call(),
-                'decrypt' => onDecrypt?.call(),
-                'unlock' => onUnlock?.call(),
-                'lock' => onLock?.call(),
-                _ => null,
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(value: 'rename', child: Text('重命名')),
-                const PopupMenuItem(value: 'move', child: Text('移动到')),
-                const PopupMenuItem(value: 'delete', child: Text('删除')),
-                if (vaultAction == 'encrypt')
-                  const PopupMenuItem(value: 'encrypt', child: Text('加密')),
-                if (vaultAction == 'unlock') ...[
-                  const PopupMenuItem(value: 'unlock', child: Text('解锁')),
-                  const PopupMenuItem(value: 'decrypt', child: Text('解密')),
-                ],
-                if (vaultAction == 'decrypt') ...[
-                  const PopupMenuItem(value: 'decrypt', child: Text('解密')),
-                  const PopupMenuItem(value: 'lock', child: Text('立即锁定')),
-                ],
-              ],
-            ),
+    return MarkdownLibraryTile(
+      title: title,
+      subtitle: subtitle,
+      icon: icon,
+      onOpen: onOpen,
+      encrypted: encrypted,
+      locked: locked,
+      trailing: PopupMenuButton<String>(
+        tooltip: '更多操作',
+        onSelected: (value) => switch (value) {
+          'rename' => onRename(),
+          'move' => onMove(),
+          'delete' => onDelete(),
+          'encrypt' => onEncrypt?.call(),
+          'decrypt' => onDecrypt?.call(),
+          'unlock' => onUnlock?.call(),
+          'lock' => onLock?.call(),
+          _ => null,
+        },
+        itemBuilder: (context) => [
+          const PopupMenuItem(value: 'rename', child: Text('重命名')),
+          const PopupMenuItem(value: 'move', child: Text('移动到')),
+          const PopupMenuItem(value: 'delete', child: Text('删除')),
+          if (vaultAction == 'encrypt')
+            const PopupMenuItem(value: 'encrypt', child: Text('加密')),
+          if (vaultAction == 'unlock') ...[
+            const PopupMenuItem(value: 'unlock', child: Text('解锁')),
+            const PopupMenuItem(value: 'decrypt', child: Text('解密')),
           ],
-        ),
+          if (vaultAction == 'decrypt') ...[
+            const PopupMenuItem(value: 'decrypt', child: Text('解密')),
+            const PopupMenuItem(value: 'lock', child: Text('立即锁定')),
+          ],
+        ],
       ),
     );
   }

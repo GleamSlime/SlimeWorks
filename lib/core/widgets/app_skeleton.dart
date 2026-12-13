@@ -4,11 +4,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 
 /// 列表首屏骨架。所有块按真实卡片结构排布，避免用几个大灰块代替内容。
 class AppSkeleton extends StatefulWidget {
-  const AppSkeleton({
-    super.key,
-    required this.child,
-    this.enabled = true,
-  });
+  const AppSkeleton({super.key, required this.child, this.enabled = true});
 
   final Widget child;
   final bool enabled;
@@ -70,13 +66,51 @@ class _SkeletonSlide extends GradientTransform {
       Matrix4.translationValues(dx, 0, 0);
 }
 
-class SkeletonLine extends StatelessWidget {
-  const SkeletonLine({
+/// 用真实文本/控件撑起布局，再覆盖骨架色块。
+///
+/// [placeholder] 必须与加载完成后的组件具有相同排版约束；通常直接放同样
+/// TextStyle 的 Text，避免骨架行高靠魔法数字估算。
+class SkeletonMask extends StatelessWidget {
+  const SkeletonMask({
     super.key,
-    this.width,
-    this.height = 12,
+    required this.placeholder,
+    this.widthFactor = 0.72,
     this.radius,
   });
+
+  final Widget placeholder;
+  final double widthFactor;
+  final BorderRadius? radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    return Stack(
+      alignment: Alignment.centerLeft,
+      children: <Widget>[
+        IgnorePointer(child: Opacity(opacity: 0, child: placeholder)),
+        Positioned.fill(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: widthFactor,
+              heightFactor: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: s.surfaceSunken,
+                  borderRadius: radius ?? BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class SkeletonLine extends StatelessWidget {
+  const SkeletonLine({super.key, this.width, this.height = 12, this.radius});
 
   final double? width;
   final double height;

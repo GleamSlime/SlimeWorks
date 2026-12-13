@@ -12,6 +12,7 @@ import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_records_states.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_records_viewmodel.dart';
@@ -59,6 +60,10 @@ class _LedgerRecordsScreenState
   Widget buildLoadingSkeleton(BuildContext context) {
     return const LedgerRecordsSkeleton();
   }
+
+  @override
+  Widget buildLoadingContent(BuildContext context) =>
+      buildContent(context, initialLoading: true);
 
   @override
   LedgerRecordsViewModel createViewModel() => LedgerRecordsViewModel();
@@ -137,7 +142,7 @@ class _LedgerRecordsScreenState
   }
 
   @override
-  Widget buildContent(BuildContext context) {
+  Widget buildContent(BuildContext context, {bool initialLoading = false}) {
     final m = AppTheme.metrics;
     return ScreenChrome(
       data: ScreenChromeData(
@@ -160,7 +165,8 @@ class _LedgerRecordsScreenState
             child: ToolIconButton(
               icon: StrokeIcons.add,
               tooltip: '记一笔',
-              onPressed: _openEditor,
+              // 账户/类别尚未加载时打开编辑器，可能保存缺少账户或类别的流水。
+              onPressed: initialLoading ? null : _openEditor,
             ),
           ),
         ],
@@ -171,30 +177,33 @@ class _LedgerRecordsScreenState
             vm: viewModel,
             search: _search,
             onSearch: viewModel.setKeyword,
+            placeholder: initialLoading,
           ),
           Expanded(
-            child: Obx(() {
-              final refreshError = viewModel.refreshError.value;
-              return Column(
-                children: <Widget>[
-                  if (refreshError != null && viewModel.items.isNotEmpty)
-                    LedgerRefreshError(
-                      error: refreshError,
-                      onRetry: viewModel.reload,
-                    ),
-                  Expanded(
-                    child: refreshError != null && viewModel.items.isEmpty
-                        ? _buildList(context)
-                        : viewModel.calendarMode.value
-                        ? AppPullRefresh(
-                            onRefresh: viewModel.reload,
-                            child: _buildCalendar(context),
-                          )
-                        : _buildList(context),
-                  ),
-                ],
-              );
-            }),
+            child: initialLoading
+                ? const LedgerRecordsSkeleton()
+                : Obx(() {
+                    final refreshError = viewModel.refreshError.value;
+                    return Column(
+                      children: <Widget>[
+                        if (refreshError != null && viewModel.items.isNotEmpty)
+                          LedgerRefreshError(
+                            error: refreshError,
+                            onRetry: viewModel.reload,
+                          ),
+                        Expanded(
+                          child: refreshError != null && viewModel.items.isEmpty
+                              ? _buildList(context)
+                              : viewModel.calendarMode.value
+                              ? AppPullRefresh(
+                                  onRefresh: viewModel.reload,
+                                  child: _buildCalendar(context),
+                                )
+                              : _buildList(context),
+                        ),
+                      ],
+                    );
+                  }),
           ),
         ],
       ),
@@ -232,10 +241,7 @@ class _LedgerRecordsScreenState
     final months = viewModel.monthGroups;
     final refreshError = viewModel.refreshError.value;
     if (viewModel.items.isEmpty && refreshError != null) {
-      return LedgerRecordsError(
-        error: refreshError,
-        onRetry: viewModel.reload,
-      );
+      return LedgerRecordsError(error: refreshError, onRetry: viewModel.reload);
     }
 
     if (months.isEmpty) {
@@ -315,17 +321,20 @@ class _FilterBar extends StatelessWidget {
     required this.vm,
     required this.search,
     required this.onSearch,
+    this.placeholder = false,
   });
 
   final LedgerRecordsViewModel vm;
   final TextEditingController search;
   final Future<void> Function(String) onSearch;
+  final bool placeholder;
 
   // 读值必须发生在 Obx 自己的 builder 里：父层包 Obx 只构造本组件不算订阅，
   // GetX 会直接报 improper use，整条工具栏被 ErrorWidget 顶掉。
   @override
-  Widget build(BuildContext context) =>
-      Obx(() => _content(context, vm.filter.value));
+  Widget build(BuildContext context) => placeholder
+      ? const LedgerFilterBarSkeleton()
+      : Obx(() => _content(context, vm.filter.value));
 
   Widget _content(BuildContext context, LedgerFilter filter) {
     final s = AppSemantic.of(context);
