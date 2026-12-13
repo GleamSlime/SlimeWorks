@@ -126,8 +126,12 @@ class LocationService {
 
   Future<void> installTool() => _invoke('location_install_tool');
 
-  Future<void> prepareDevice(String deviceId) =>
-      _invoke('location_prepare_device', {'device_id': deviceId});
+  Future<String> prepareDevice(String deviceId) async {
+    final data = await _invoke('location_prepare_device', {
+      'device_id': deviceId,
+    });
+    return data['message']?.toString().trim() ?? '';
+  }
 
   Future<LocationSession?> apply({
     required String deviceId,

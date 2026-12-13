@@ -2,6 +2,7 @@ use crate::bridge::{
     build_command, tool_paths, CommandKind, ToolAsset, GO_IOS_VERSION, TUNNEL_INFO_PORT,
 };
 use crate::device::{device_alias, parse_device_list, public_device, ConnectedDevice};
+use crate::external_backend::{self, ExternalLocationCommand, MIN_PYMOBILEDEVICE3_VERSION};
 use crate::history::{HistoryStore, SavePlaceInput};
 use crate::map_search::{
     missing_amap_key_message, normalize_amap_key, parse_amap_pois, parse_amap_reverse,
@@ -18,6 +19,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+mod devices;
+mod wireless;
 
 const AMAP_WEB_ROOT: &str = "https://restapi.amap.com";
 /// CI Release 通过 AMAP_WEB_KEY 注入默认值；本地开发通常不设置。
@@ -51,6 +55,13 @@ pub fn resolve_amap_web_key(
 struct ChildSession {
     snapshot: SessionSnapshot,
     child: Option<Child>,
+    backend: DeviceBackend,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceBackend {
+    GoIos,
+    ExternalWireless,
 }
 
 struct Inner {
@@ -100,14 +111,23 @@ impl LocationRuntime {
             };
             let sessions = std::mem::take(&mut inner.sessions)
                 .into_values()
-                .filter_map(|session| session.child)
+                .filter_map(|session| {
+                    session
+                        .child
+                        .map(|child| (session.backend, session.snapshot.udid, child))
+                })
                 .collect::<Vec<_>>();
             let agent = inner.tunnel_agent.take();
             inner.tunnel_agent_udid = None;
             (sessions, agent)
         };
-        for mut child in sessions {
+        for (backend, udid, mut child) in sessions {
             stop_child(&mut child);
+            if backend == DeviceBackend::ExternalWireless {
+                if let Some(program) = external_backend::resolve_program() {
+                    let _ = external_backend::clear_location(&program, &udid);
+                }
+            }
         }
         if let Some(mut agent) = agent {
             let shutdown = format!("http://127.0.0.1:{TUNNEL_INFO_PORT}/shutdown");
@@ -177,10 +197,18 @@ impl LocationRuntime {
         let pairing_note = "配对记录仅保存在节点应用数据目录";
         let (_, binary, _) = tool_paths(&inner.data_dir);
         let installed = binary.is_file();
+        drop(inner);
+        let wireless_program = external_backend::resolve_program();
+        let wireless_version = wireless_program
+            .as_deref()
+            .and_then(|path| external_backend::check_version(path).ok());
         Ok(json!({
             "platform": std::env::consts::OS,
             "tool_version": GO_IOS_VERSION,
             "tool_installed": installed,
+            "wireless_tool_installed": wireless_version.is_some(),
+            "wireless_tool_version": wireless_version,
+            "wireless_min_version": MIN_PYMOBILEDEVICE3_VERSION,
             "map": {
                 "provider": "amap",
                 "tile_url": "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
@@ -193,46 +221,13 @@ impl LocationRuntime {
             },
             "supported_target": "iPhone14,3 / iOS 27.2.1（其它机型与版本需真机验证）",
             "notes": [
-                "目标 iPhone 必须通过 USB 连接并信任本节点电脑",
-                "首次准备需要在设备1上完成配对、开发者模式与开发者镜像安装",
+                "USB 设备使用内置 go-ios；纯 Wi-Fi 设备需要节点管理员自行安装 pymobiledevice3，应用不分发或自动安装该组件",
+                "首次准备需要通过 USB 完成配对、开发者模式与开发者镜像安装",
                 "定位会话由节点保持；远程控制端退出不会自动还原",
                 "重启 iPhone 或执行还原可清除模拟位置",
                 pairing_note
             ]
         }))
-    }
-
-    fn list_devices(&self) -> Result<Value, String> {
-        let (program, _pairing) = self.program_and_pairing()?;
-        let command = build_command(
-            program,
-            "00000000-0000-0000-0000-000000000000",
-            CommandKind::ListDetails,
-            None,
-        )
-        .map_err(|e| format!("构造设备枚举命令失败: {e}"))?;
-        let output = run_command(
-            &command.program,
-            &command.args,
-            None,
-            Duration::from_secs(20),
-        )
-        .map_err(sanitize_error)?;
-        if !output.status.success() {
-            return Err(classify_tool_error(&output.stderr, "枚举设备失败", None));
-        }
-        let devices = parse_device_list(&output.stdout).map_err(sanitize_error)?;
-        let mut inner = self.lock()?;
-        inner.devices.clear();
-        inner.aliases.clear();
-        let mut result = Vec::new();
-        for device in devices {
-            let alias = device_alias(&device.udid);
-            inner.aliases.insert(alias.clone(), device.udid.clone());
-            result.push(public_device(&device, &alias));
-            inner.devices.insert(device.udid.clone(), device);
-        }
-        Ok(json!({"devices": result, "count": result.len()}))
     }
 
     fn install_tool(&self) -> Result<Value, String> {
@@ -252,6 +247,14 @@ impl LocationRuntime {
 
     fn prepare_device(&self, params: &Value) -> Result<Value, String> {
         let udid = self.resolve_udid(params)?;
+        if self.device_backend(&udid)? == DeviceBackend::ExternalWireless {
+            self.ensure_wireless_tool()?;
+            return Ok(json!({
+                "prepared": true,
+                "wireless_backend": "pymobiledevice3",
+                "message": "外部无线定位组件可用；连接会在应用定位时建立。首次配对和开发者镜像准备仍需先通过 USB 完成"
+            }));
+        }
         let program = self.ensure_tool()?;
         let pairing = self.pairing_dir()?;
         // 镜像挂载是短任务；成功后启动 SlimeWorks 独立端口的常驻隧道 agent。
@@ -353,6 +356,10 @@ impl LocationRuntime {
     fn apply(&self, params: &Value) -> Result<Value, String> {
         let coordinate = coordinate_from_params(params)?;
         let udid = self.resolve_udid(params)?;
+        let backend = self.device_backend(&udid)?;
+        if backend == DeviceBackend::ExternalWireless {
+            return self.apply_wireless(params, &udid, coordinate);
+        }
         let program = self.ensure_tool()?;
         let pairing = self.pairing_dir()?;
         let alias = self.alias_for_udid(&udid)?;
@@ -401,6 +408,7 @@ impl LocationRuntime {
         let session = ChildSession {
             snapshot: snapshot.clone(),
             child: Some(child),
+            backend: DeviceBackend::GoIos,
         };
         {
             let mut inner = self.lock()?;
@@ -454,18 +462,35 @@ impl LocationRuntime {
     }
 
     fn reset(&self, params: &Value) -> Result<Value, String> {
-        let udid = self.resolve_udid(params)?;
+        let device_id = string_param(params, "device_id")?;
+        let existing = self
+            .lock()?
+            .sessions
+            .iter()
+            .find(|(_, session)| session.snapshot.device_id == device_id)
+            .map(|(udid, session)| (udid.clone(), session.backend));
+        let (udid, backend) = if let Some((udid, backend)) = existing {
+            (udid, backend)
+        } else {
+            let udid = self.resolve_udid(params)?;
+            let backend = self.device_backend(&udid)?;
+            (udid, backend)
+        };
+        let mut previous_session = self.lock()?.sessions.remove(&udid);
+        if let Some(child) = previous_session
+            .as_mut()
+            .and_then(|session| session.child.as_mut())
+        {
+            stop_child(child);
+        }
+        if backend == DeviceBackend::ExternalWireless {
+            let program = self.ensure_wireless_tool()?;
+            external_backend::clear_location(&program, &udid)?;
+            return Ok(json!({"reset": true, "message": "已停止无线会话并发送还原指令"}));
+        }
         let program = self.ensure_tool()?;
         let pairing = self.pairing_dir()?;
         self.ensure_tunnel_agent(&program, &udid, &pairing)?;
-        let mut previous_child = self
-            .lock()?
-            .sessions
-            .remove(&udid)
-            .and_then(|session| session.child);
-        if let Some(child) = previous_child.as_mut() {
-            stop_child(child);
-        }
         run_managed(
             &program,
             &udid,
@@ -645,28 +670,6 @@ impl LocationRuntime {
         Ok(json!({"place": place}))
     }
 
-    fn resolve_udid(&self, params: &Value) -> Result<String, String> {
-        let device_id = string_param(params, "device_id")?;
-        let inner = self.lock()?;
-        if let Some(udid) = inner.aliases.get(&device_id) {
-            return Ok(udid.clone());
-        }
-        // 仅允许本次枚举得到的完整 UDID，不接受任意路径或自由文本。
-        if inner.devices.contains_key(&device_id) {
-            return Ok(device_id);
-        }
-        Err("目标设备已失效，请重新检测设备".to_string())
-    }
-
-    fn alias_for_udid(&self, udid: &str) -> Result<String, String> {
-        let inner = self.lock()?;
-        inner
-            .aliases
-            .iter()
-            .find_map(|(alias, candidate)| (candidate == udid).then(|| alias.clone()))
-            .ok_or_else(|| "设备别名不存在，请重新检测".to_string())
-    }
-
     fn program_and_pairing(&self) -> Result<(String, PathBuf), String> {
         let inner = self.lock()?;
         let (_, binary, pairing) = tool_paths(&inner.data_dir);
@@ -709,7 +712,7 @@ fn tunnel_url(udid: &str) -> String {
     format!("http://127.0.0.1:{TUNNEL_INFO_PORT}/tunnel/{udid}")
 }
 
-fn public_snapshot(snapshot: &SessionSnapshot) -> Value {
+pub(super) fn public_snapshot(snapshot: &SessionSnapshot) -> Value {
     serde_json::to_value(snapshot).unwrap_or_else(|_| json!({"phase": "error", "effective": false}))
 }
 
@@ -754,7 +757,7 @@ fn spawn_command(command: &crate::bridge::BridgeCommand) -> Result<Child> {
     Ok(child)
 }
 
-fn stop_child(child: &mut Child) {
+pub(super) fn stop_child(child: &mut Child) {
     #[cfg(unix)]
     {
         // go-ios 在 SIGINT 时会主动调用 stopLocationSimulation；直接 SIGKILL
@@ -967,17 +970,11 @@ mod tests {
     #[test]
     fn amap_runtime_key_prefers_environment_node_config_then_build_default() {
         assert_eq!(
-            resolve_amap_web_key(
-                Some(" env-key "),
-                Some("file-key"),
-                Some("build-key")
-            )
-            .as_deref(),
+            resolve_amap_web_key(Some(" env-key "), Some("file-key"), Some("build-key")).as_deref(),
             Some("env-key")
         );
         assert_eq!(
-            resolve_amap_web_key(Some("  "), Some(" file-key "), Some("build-key"))
-                .as_deref(),
+            resolve_amap_web_key(Some("  "), Some(" file-key "), Some("build-key")).as_deref(),
             Some("file-key")
         );
         assert_eq!(

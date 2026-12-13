@@ -31,6 +31,7 @@ fn model_name(product_type: &str) -> Option<String> {
 fn parse_device(value: &Value) -> Option<ConnectedDevice> {
     let udid = value
         .get("Udid")
+        .or_else(|| value.get("UniqueDeviceID"))
         .or_else(|| value.get("udid"))
         .and_then(Value::as_str)
         .or_else(|| value.as_str())?
@@ -41,6 +42,7 @@ fn parse_device(value: &Value) -> Option<ConnectedDevice> {
     }
     let product_name = value
         .get("ProductName")
+        .or_else(|| value.get("DeviceName"))
         .and_then(Value::as_str)
         .unwrap_or("iPhone")
         .to_string();
@@ -73,13 +75,7 @@ fn parse_device(value: &Value) -> Option<ConnectedDevice> {
 
 /// go-ios 同一台手机可能同时出现 USB 和 Network 两条记录；
 /// 合并成一台设备并优先展示 USB，避免控制端重复选择。
-pub fn parse_device_list(stdout: &str) -> Result<Vec<ConnectedDevice>, String> {
-    let root: Value =
-        serde_json::from_str(stdout.trim()).map_err(|e| format!("解析设备列表失败: {e}"))?;
-    let list = root
-        .get("deviceList")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "设备列表缺少 deviceList 数组".to_string())?;
+pub fn merge_devices(list: &[Value]) -> Vec<ConnectedDevice> {
     let mut merged: BTreeMap<String, ConnectedDevice> = BTreeMap::new();
     for item in list {
         let Some(device) = parse_device(item) else {
@@ -103,7 +99,17 @@ pub fn parse_device_list(stdout: &str) -> Result<Vec<ConnectedDevice>, String> {
             }
         }
     }
-    Ok(merged.into_values().collect())
+    merged.into_values().collect()
+}
+
+pub fn parse_device_list(stdout: &str) -> Result<Vec<ConnectedDevice>, String> {
+    let root: Value =
+        serde_json::from_str(stdout.trim()).map_err(|e| format!("解析设备列表失败: {e}"))?;
+    let list = root
+        .get("deviceList")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "设备列表缺少 deviceList 数组".to_string())?;
+    Ok(merge_devices(list))
 }
 
 /// 稳定且不暴露完整 UDID 的节点内别名；节点维护 alias -> UDID 映射。

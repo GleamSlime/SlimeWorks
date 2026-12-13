@@ -63,6 +63,36 @@ void main() {
     },
   );
 
+  test('capabilities expose optional user-installed wireless CLI state', () {
+    final missing = LocationCapabilities.fromJson(const {});
+    expect(missing.wirelessToolInstalled, isFalse);
+    expect(missing.wirelessToolVersion, isEmpty);
+
+    final ready = LocationCapabilities.fromJson({
+      'wireless_tool_installed': true,
+      'wireless_tool_version': '11.76.0',
+      'wireless_min_version': '11.76.0',
+    });
+    expect(ready.wirelessToolInstalled, isTrue);
+    expect(ready.wirelessToolVersion, '11.76.0');
+    expect(ready.wirelessMinVersion, '11.76.0');
+  });
+
+  test('network device label explains external wireless backend', () {
+    final devices = LocationDevice.listFromJson({
+      'devices': [
+        {
+          'device_id': 'ios-wifi',
+          'name': 'iPhone',
+          'product_version': '27.2.1',
+          'connection_type': 'Network',
+        },
+      ],
+    });
+    expect(devices.single.usesWirelessBackend, isTrue);
+    expect(devices.single.displayVersion, contains('Wi-Fi'));
+  });
+
   test('parses devices and keeps unsupported preparation state explicit', () {
     final devices = LocationDevice.listFromJson({
       'devices': [

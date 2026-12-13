@@ -172,6 +172,87 @@ void main() {
     expect(latitude.controller.text, '30.21434834');
   });
 
+  testWidgets('missing enumeration tools distinguishes USB and Wi-Fi setup', (
+    tester,
+  ) async {
+    LocationService.debugServiceFactory = (_) => LocationService(
+      transport: _MissingToolsTransport(),
+      nodeId: 'remote-1',
+    );
+    LocationMapView.debugBuilder = (context, point, onTap, retry) =>
+        const SizedBox.shrink();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Material(child: LocationScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('USB 可安装 go-ios'), findsOneWidget);
+    expect(find.textContaining('Wi-Fi 需由节点管理员自行安装'), findsOneWidget);
+    expect(find.textContaining('无线模式需要节点管理员自行安装'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '安装组件'), findsOneWidget);
+  });
+
+  testWidgets('wireless install error shows self-install guidance', (
+    tester,
+  ) async {
+    final transport = _WirelessErrorTransport();
+    LocationService.debugServiceFactory = (_) =>
+        LocationService(transport: transport, nodeId: 'remote-1');
+    LocationMapView.debugBuilder = (context, point, onTap, retry) =>
+        const SizedBox.shrink();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: const Material(child: LocationScreen()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('无线模式需要节点管理员自行安装'), findsOneWidget);
+
+    final applyButton = find.text('应用到 iPhone');
+    await tester.ensureVisible(applyButton);
+    await tester.pumpAndSettle();
+    await tester.tap(applyButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('应用不会自动安装该组件'), findsWidgets);
+    expect(find.text('节点尚未安装 iOS 设备组件，请先点击“安装组件”。'), findsNothing);
+
+    transport.wirelessReady = true;
+    await tester.tap(find.byTooltip('重新检测'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('无线后端已就绪'), findsOneWidget);
+
+    final prepareButton = find.text('准备设备');
+    await tester.ensureVisible(prepareButton);
+    await tester.pumpAndSettle();
+    await tester.tap(prepareButton);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('连接会在应用定位时建立'), findsWidgets);
+  });
+
   testWidgets('manual coordinate favorite dialog saves name and WGS84 point', (
     tester,
   ) async {
@@ -208,7 +289,10 @@ void main() {
       ),
       '30.21434834',
     );
-    await tester.tap(find.text('新建收藏'));
+    final favoriteButton = find.text('新建收藏');
+    await tester.ensureVisible(favoriteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(favoriteButton);
     await tester.pumpAndSettle();
 
     expect(find.text('新建快捷收藏'), findsOneWidget);
@@ -300,6 +384,71 @@ class _FavoriteTransport extends _FakeTransport {
     }
     if (action == 'location_history_list') {
       return {'places': <dynamic>[]};
+    }
+    return super.invoke(action, params);
+  }
+}
+
+class _MissingToolsTransport extends _FakeTransport {
+  @override
+  Future<Map<String, dynamic>> invoke(
+    String action, [
+    Map<String, dynamic> params = const {},
+  ]) async {
+    if (action == 'location_get_capabilities') {
+      final data = await super.invoke(action, params);
+      return {...data, 'tool_installed': false};
+    }
+    if (action == 'location_list_devices') {
+      throw const LocationException(
+        'USB 请安装 go-ios；Wi-Fi 需由节点管理员自行安装 pymobiledevice3',
+        code: 'DEVICE_TOOLS_NOT_INSTALLED',
+      );
+    }
+    return super.invoke(action, params);
+  }
+}
+
+class _WirelessErrorTransport extends _FakeTransport {
+  bool wirelessReady = false;
+
+  @override
+  Future<Map<String, dynamic>> invoke(
+    String action, [
+    Map<String, dynamic> params = const {},
+  ]) async {
+    if (action == 'location_get_capabilities') {
+      final data = await super.invoke(action, params);
+      return {
+        ...data,
+        'wireless_tool_installed': wirelessReady,
+        'wireless_tool_version': wirelessReady ? '11.76.0' : '',
+        'wireless_min_version': '11.76.0',
+      };
+    }
+    if (action == 'location_prepare_device') {
+      return {
+        'prepared': true,
+        'message': '外部无线定位组件可用；连接会在应用定位时建立。首次配对和开发者镜像准备仍需先通过 USB 完成',
+      };
+    }
+    if (action == 'location_list_devices') {
+      return {
+        'devices': [
+          {
+            'device_id': 'ios-wifi-test',
+            'name': 'iPhone',
+            'product_version': '27.2.1',
+            'connection_type': 'Network',
+          },
+        ],
+      };
+    }
+    if (action == 'location_apply') {
+      throw const LocationException(
+        '请由节点管理员自行安装 pymobiledevice3',
+        code: 'WIRELESS_TOOL_NOT_INSTALLED',
+      );
     }
     return super.invoke(action, params);
   }
