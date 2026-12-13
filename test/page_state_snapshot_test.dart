@@ -33,6 +33,17 @@ void main() {
     expect(await restoration.read(), isNull);
   });
 
+  test('两天内的后台快照仍可恢复，超过三天才过期', () async {
+    final restoration = PageStateRestoration();
+    await restoration.save(
+      PageStateSnapshot(
+        location: '/dashboard',
+        savedAt: DateTime.now().subtract(const Duration(days: 2)),
+      ),
+    );
+    expect(await restoration.read(), isNotNull);
+  });
+
   test('损坏 JSON、过期快照和非法路由均安全忽略', () async {
     final prefs = await SharedPreferences.getInstance();
     final restoration = PageStateRestoration();
