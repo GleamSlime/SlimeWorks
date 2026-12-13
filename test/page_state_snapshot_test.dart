@@ -126,14 +126,22 @@ void main() {
         location: '/ledger/records',
         filters: const {
           'keyword': '餐饮',
+          'searchQuery': 'do-not-persist',
+          'draft_content': 'do-not-persist',
+          'accessToken': 'do-not-persist',
           'password': 'do-not-persist',
           'token': 'do-not-persist',
           'note': 'do-not-persist',
+          'ledger_records.remark_text': 'do-not-persist',
+          'sort': 'date_desc',
         },
         savedAt: DateTime.now(),
       ),
     );
     final restored = await restoration.read();
-    expect(restored?.filters, isEmpty);
+    expect(restored?.filters, {'sort': 'date_desc'});
+    final raw = (await SharedPreferences.getInstance())
+        .getString(pageStateSnapshotStorageKey)!;
+    expect(raw, isNot(contains('do-not-persist')));
   });
 }
