@@ -167,8 +167,8 @@ void main() {
     //
     // 这里不做 widget pump：本页依赖 ScreenChrome 的 provider，裸 pump 会因为
     // LateInitializationError('_data') 失败，那是测试夹具缺失、不是被测行为。
-    // 改为直接检查源码契约：页面必须是 StatefulWidget，且 initState 里调了
-    // onInitAsync。改动一旦退回 StatelessWidget / 删掉调用，这条立刻红。
+    // 改为直接检查源码契约：页面必须是 StatefulWidget，并在依赖注册完成后
+    // 调用 onInitAsync。改动一旦退回 StatelessWidget / 删掉调用，这条立刻红。
     final src = File('lib/pages/novel_library/novel_library_page.dart')
         .readAsStringSync();
     expect(
@@ -179,12 +179,12 @@ void main() {
     expect(
       src.contains('void initState()'),
       isTrue,
-      reason: '需要在 initState 里触发 VM 初始化',
+      reason: '需要由 State 管理生命周期并触发 VM 初始化',
     );
     expect(
       src.contains('onInitAsync()'),
       isTrue,
-      reason: '页面的 initState 必须调用 onInitAsync()（原 bug 就是漏了这一步）',
+      reason: '页面必须调用 onInitAsync()（原 bug 就是漏了这一步）',
     );
   });
 
