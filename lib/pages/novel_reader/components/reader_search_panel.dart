@@ -353,23 +353,23 @@ Future<void> showReaderSearchPanel({
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    // 拖拽柄由 BottomSheet 的同一个 Material 承载；外壳直接使用纸张色，
+    // 不能透明后再让正文另铺一层，否则柄区与正文会出现两层底色和圆角。
+    backgroundColor: paperColor,
+    clipBehavior: Clip.antiAlias,
     showDragHandle: true,
     builder: (sheetContext) => ReaderPaperTheme(
       paperColor: paperColor,
-      child: ColoredBox(
-        color: paperColor,
-        child: ReaderSearchPanel(
-          onSearch: onSearch,
-          history: history,
-          paperColor: paperColor,
-          onSelected: (result) {
-            Navigator.of(sheetContext).pop();
-            onSelected(result);
-          },
-          initialQuery: initialQuery,
-          onSearchCompleted: onSearchCompleted,
-        ),
+      child: ReaderSearchPanel(
+        onSearch: onSearch,
+        history: history,
+        paperColor: paperColor,
+        onSelected: (result) {
+          Navigator.of(sheetContext).pop();
+          onSelected(result);
+        },
+        initialQuery: initialQuery,
+        onSearchCompleted: onSearchCompleted,
       ),
     ),
   );
