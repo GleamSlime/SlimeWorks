@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""watch_actions.sh 的终态判定与失败摘要回归测试。"""
+"""watch_actions.sh 的持续跟随、终态判定与失败摘要回归测试。"""
 
 import json
 import os
@@ -21,13 +21,21 @@ args = sys.argv[1:]
 scenario = os.environ["FAKE_GH_SCENARIO"]
 run_id = "9001"
 sha = "abc123"
+if scenario == "follow-success-then-failure" and args[:2] == ["run", "view"]:
+    for arg in args[2:]:
+        if arg.isdigit():
+            run_id = arg
+            sha = "abc123" if run_id == "9001" else "def456"
+            break
 
 
 def emit_run(with_jobs):
     if scenario == "malformed-jobs" and with_jobs:
         print("{not-json")
         return
-    if scenario == "success":
+    if scenario == "success" or (
+        scenario == "follow-success-then-failure" and run_id == "9001"
+    ):
         conclusion = "success"
         jobs = [
             {"databaseId": 40, "name": "test", "status": "completed", "conclusion": "success", "steps": []},
@@ -60,7 +68,27 @@ def emit_run(with_jobs):
 
 
 if args[:2] == ["run", "list"]:
-    print(f"{run_id}\t{sha}")
+    if scenario == "follow-idle-query-error":
+        if "--commit" in args:
+            # 模拟指定 SHA 的 run 尚未创建；后续分支最新 run 查询持续失败。
+            sys.exit(0)
+        print("network unavailable", file=sys.stderr)
+        sys.exit(1)
+    if scenario == "follow-success-then-failure":
+        state_file = os.path.join(os.environ["TMPDIR"], "follow-list-count")
+        count = 0
+        if os.path.exists(state_file):
+            count = int(open(state_file, encoding="utf-8").read())
+        count += 1
+        with open(state_file, "w", encoding="utf-8") as f:
+            f.write(str(count))
+        # 首次终态核对仍只有当前 run；下一次轮询出现新失败 run。
+        if count <= 1:
+            print("9001\tabc123")
+        else:
+            print("9002\tdef456")
+    else:
+        print(f"{run_id}\t{sha}")
 elif args[:2] == ["run", "view"] and "--job" in args:
     print("log not found", file=sys.stderr)
     sys.exit(1)
@@ -83,7 +111,7 @@ else:
 
 
 class WatchActionsTest(unittest.TestCase):
-    def run_watch(self, scenario):
+    def run_watch(self, scenario, extra_args=("--once",)):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -92,6 +120,9 @@ class WatchActionsTest(unittest.TestCase):
         gh = bin_dir / "gh"
         gh.write_text(FAKE_GH, encoding="utf-8")
         gh.chmod(0o755)
+        sleep_bin = bin_dir / "sleep"
+        sleep_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        sleep_bin.chmod(0o755)
 
         env = os.environ.copy()
         env["PATH"] = f"{bin_dir}:{env['PATH']}"
@@ -100,7 +131,10 @@ class WatchActionsTest(unittest.TestCase):
         (root / "tmp").mkdir()
 
         result = subprocess.run(
-            ["bash", str(WATCH), "--run-id", "9001", "--interval", "10"],
+            [
+                "bash", str(WATCH), "--run-id", "9001",
+                "--interval", "10", *extra_args,
+            ],
             cwd=ROOT,
             env=env,
             text=True,
@@ -136,6 +170,28 @@ class WatchActionsTest(unittest.TestCase):
     def test_unreadable_job_details_are_query_error_not_success(self):
         result, _ = self.run_watch("malformed-jobs")
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("ACTIONS_RESULT=query_error", result.stdout)
+
+    def test_follow_reports_failure_from_new_run_after_success(self):
+        result, _ = self.run_watch(
+            "follow-success-then-failure",
+            extra_args=("--interval", "10"),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("ACTIONS_RUN_ID=9002", result.stdout)
+        self.assertIn("ACTIONS_SHA=def456", result.stdout)
+        self.assertIn("ACTIONS_CONCLUSION=failure", result.stdout)
+
+    def test_follow_idle_query_errors_exit_to_notify_agent(self):
+        result, _ = self.run_watch(
+            "follow-idle-query-error",
+            extra_args=(
+                "--follow", "--run-id", "", "--sha", "pending",
+                "--interval", "10",
+            ),
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("等待新 run 时查询失败 10/10", result.stdout)
         self.assertIn("ACTIONS_RESULT=query_error", result.stdout)
 
     def test_success_with_skipped_optional_job_still_passes(self):

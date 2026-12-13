@@ -2,15 +2,18 @@
 # 后台跟踪 GitHub Actions，轮询期间不打扰 Agent，结束时只输出结论与失败摘要。
 #
 # 用法：
-#   bash scripts/watch_actions.sh                         # 跟踪当前 HEAD 的 Release run
+#   bash scripts/watch_actions.sh --follow                # 默认：成功后继续跟踪新的 main run
+#   bash scripts/watch_actions.sh --once                   # 只等待当前 run 到终态并退出
 #   bash scripts/watch_actions.sh --run-id 47715287509    # 已知 run id 时直接跟踪
 #   bash scripts/watch_actions.sh --sha <commit>          # 等待指定 SHA 的 run 出现
 #   bash scripts/watch_actions.sh --interval 60           # 默认 60 秒查询一次
-#   bash scripts/watch_actions.sh --timeout 14400         # 默认最多等待 4 小时，0 为不限
+#   bash scripts/watch_actions.sh --timeout 14400         # --once 默认 4 小时；--follow 默认不限时
 #
 # 出现更新的 main run 时自动切换，旧 run 因并发取消不会唤醒 Agent。
+# --follow 下成功不退出，继续发现后续 run；失败/取消/查询异常会退出并
+# 触发后台任务完成通知，避免 Agent 因一次成功结束而漏掉之后的新失败。
 # 完整日志：$TMPDIR/slime_works_actions/<时间戳>-<run-id>/
-# 退出码：0 成功；1 有失败 job；2 查询/参数异常；3 最新 run 被取消；4 等待超时。
+# 退出码：0 --once 成功；1 有失败 job；2 查询/参数异常；3 最新 run 被取消；4 等待超时。
 
 set -uo pipefail
 
@@ -23,6 +26,9 @@ EXPECTED_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
 RUN_ID=""
 INTERVAL=60
 TIMEOUT=14400
+FOLLOW=1
+TIMEOUT_SET=0
+IGNORE_RUN_ID=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -38,12 +44,16 @@ while [ "$#" -gt 0 ]; do
     --workflow)
       [ "$#" -ge 2 ] || { echo "缺少 --workflow 参数"; exit 2; }
       WORKFLOW="$2"; shift 2 ;;
+    --follow)
+      FOLLOW=1; shift ;;
+    --once)
+      FOLLOW=0; shift ;;
     --interval)
       [ "$#" -ge 2 ] || { echo "缺少 --interval 参数"; exit 2; }
       INTERVAL="$2"; shift 2 ;;
     --timeout)
       [ "$#" -ge 2 ] || { echo "缺少 --timeout 参数"; exit 2; }
-      TIMEOUT="$2"; shift 2 ;;
+      TIMEOUT="$2"; TIMEOUT_SET=1; shift 2 ;;
     -h|--help)
       awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print} NR>1 && !/^#/ {exit}' "${BASH_SOURCE[0]}"
       exit 0 ;;
@@ -73,6 +83,12 @@ GH_ERR_LOG="$LOG_DIR/gh-errors.log"
 
 echo "[watch] 每 ${INTERVAL}s 查询一次，完整日志目录：$LOG_DIR"
 
+fetch_latest_run() {
+  gh run list --branch "$BRANCH" --workflow "$WORKFLOW" --limit 1 \
+    --json databaseId,headSha --jq '.[0] | [.databaseId,.headSha] | @tsv' \
+    2>>"$GH_ERR_LOG"
+}
+
 # 刚推送时 run 可能尚未创建；最多等 30 秒，避免把短暂延迟误判为没有触发。
 if [ -z "$RUN_ID" ]; then
   if [ -z "$EXPECTED_SHA" ]; then
@@ -85,23 +101,30 @@ if [ -z "$RUN_ID" ]; then
     [ -n "$RUN_ID" ] && break
     sleep 5
   done
-  if [ -z "$RUN_ID" ]; then
+  if [ -z "$RUN_ID" ] && [ "$FOLLOW" -eq 0 ]; then
     echo "ACTIONS_RESULT=no_run"
     echo "未找到 $EXPECTED_SHA 对应的 $WORKFLOW run；纯文档改动可能被 paths-ignore 跳过。"
     exit 2
   fi
 fi
 
-echo "[watch] 跟踪 run=$RUN_ID sha=${EXPECTED_SHA:-unknown}"
+if [ -n "$RUN_ID" ]; then
+  echo "[watch] 跟踪 run=$RUN_ID sha=${EXPECTED_SHA:-unknown}"
+else
+  echo "[watch] $EXPECTED_SHA 暂无对应 run；改为持续发现 $BRANCH 的最新 run"
+  if BASELINE_STATE="$(fetch_latest_run)"; then
+    BASELINE_ID="${BASELINE_STATE%%$'\t'*}"
+    BASELINE_SHA="${BASELINE_STATE#*$'\t'}"
+    if [ "$BASELINE_SHA" = "$EXPECTED_SHA" ]; then
+      RUN_ID="$BASELINE_ID"
+    else
+      IGNORE_RUN_ID="$BASELINE_ID"
+    fi
+  fi
+fi
 START_SECONDS=$SECONDS
 CONSECUTIVE_GH_ERRORS=0
 LAST_STATUS=""
-
-fetch_latest_run() {
-  gh run list --branch "$BRANCH" --workflow "$WORKFLOW" --limit 1 \
-    --json databaseId,headSha --jq '.[0] | [.databaseId,.headSha] | @tsv' \
-    2>>"$GH_ERR_LOG"
-}
 
 print_jobs_and_failures() {
   local run_json="$LOG_DIR/run-$RUN_ID.json"
@@ -255,6 +278,34 @@ PY
 }
 
 while :; do
+  if [ -z "$RUN_ID" ]; then
+    if ! LATEST_STATE="$(fetch_latest_run)"; then
+      CONSECUTIVE_GH_ERRORS=$((CONSECUTIVE_GH_ERRORS + 1))
+      echo "[watch] 等待新 run 时查询失败 ${CONSECUTIVE_GH_ERRORS}/10，详见 $GH_ERR_LOG"
+      if [ "$CONSECUTIVE_GH_ERRORS" -ge 10 ]; then
+        echo "ACTIONS_RESULT=query_error"
+        exit 2
+      fi
+      sleep "$INTERVAL"
+      continue
+    fi
+    CONSECUTIVE_GH_ERRORS=0
+    CANDIDATE_ID="${LATEST_STATE%%$'\t'*}"
+    if [ -z "$CANDIDATE_ID" ] || [ "$CANDIDATE_ID" = "$IGNORE_RUN_ID" ]; then
+      sleep "$INTERVAL"
+      continue
+    fi
+    RUN_ID="$CANDIDATE_ID"
+    IGNORE_RUN_ID=""
+    EXPECTED_SHA="${LATEST_STATE#*$'\t'}"
+    LOG_DIR="$LOG_ROOT/$START_STAMP-$RUN_ID"
+    mkdir -p "$LOG_DIR"
+    LAST_STATUS=""
+    START_SECONDS=$SECONDS
+    echo "[watch] 发现新 run=$RUN_ID sha=$EXPECTED_SHA"
+    continue
+  fi
+
   if ! RUN_STATE="$(gh run view "$RUN_ID" \
       --json status,conclusion,headSha,url \
       --jq '[.status,.conclusion,.headSha,.url] | @tsv' 2>>"$GH_ERR_LOG")"; then
@@ -282,9 +333,11 @@ while :; do
     if [ -n "$LATEST_ID" ] && [ "$LATEST_ID" != "$RUN_ID" ]; then
       echo "[watch] 发现更新的 run=${LATEST_ID}（旧 run=${RUN_ID} conclusion=${CONCLUSION}），自动切换"
       RUN_ID="$LATEST_ID"
+      EXPECTED_SHA="${LATEST_STATE#*$'\t'}"
       LAST_STATUS=""
       LOG_DIR="$LOG_ROOT/$START_STAMP-$RUN_ID"
       mkdir -p "$LOG_DIR"
+      START_SECONDS=$SECONDS
       continue
     fi
 
@@ -315,6 +368,18 @@ while :; do
 
     case "$CONCLUSION" in
       success)
+        if [ "$FOLLOW" -eq 1 ]; then
+          echo "ACTIONS_RESULT=success"
+          echo "[watch] run=$RUN_ID 已成功；继续跟踪 $BRANCH 后续 run（--once 可在终态退出）"
+          IGNORE_RUN_ID="$RUN_ID"
+          RUN_ID=""
+          RUN_SHA=""
+          RUN_URL=""
+          LAST_STATUS=""
+          START_SECONDS=$SECONDS
+          sleep "$INTERVAL"
+          continue
+        fi
         echo "ACTIONS_RESULT=success"
         exit 0 ;;
       cancelled)
@@ -327,7 +392,8 @@ while :; do
     esac
   fi
 
-  if [ "$TIMEOUT" -gt 0 ] && [ "$((SECONDS - START_SECONDS))" -ge "$TIMEOUT" ]; then
+  if { [ "$FOLLOW" -eq 0 ] || [ "$TIMEOUT_SET" -eq 1 ]; } \
+    && [ "$TIMEOUT" -gt 0 ] && [ "$((SECONDS - START_SECONDS))" -ge "$TIMEOUT" ]; then
     echo "ACTIONS_RESULT=timeout"
     echo "等待超过 ${TIMEOUT}s，当前 run=${RUN_ID} status=${STATUS}；请手动检查 ${RUN_URL}"
     exit 4

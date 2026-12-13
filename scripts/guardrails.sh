@@ -22,6 +22,7 @@ run_static() {
   python3 scripts/ci/check_workflow_outputs.py
 
   echo "== CI 辅助脚本测试 =="
+  python3 test/scripts/watch_actions_test.py
   python3 scripts/ci/test_artifact_manifest.py
   python3 scripts/ci/test_verify_release_assets.py
   python3 scripts/ci/test_private_strings.py
