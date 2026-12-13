@@ -27,6 +27,9 @@ class _GameCategoryDetailScreenState
   GameLibraryViewModel createViewModel() => GameLibraryViewModel();
 
   @override
+  Future<void> fetchData() => viewModel.refresh();
+
+  @override
   Future<void> onPageInit() async {
     await super.onPageInit();
     await viewModel.refresh();

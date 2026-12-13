@@ -36,6 +36,9 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
   @override
   LedgerDataViewModel createViewModel() => LedgerDataViewModel();
 
+  @override
+  Future<void> fetchData() => viewModel.reload();
+
   // ── 导出 ──
 
   Future<void> _export() async {

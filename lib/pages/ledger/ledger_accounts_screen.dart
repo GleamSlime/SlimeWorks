@@ -36,6 +36,9 @@ class _LedgerAccountsScreenState
   @override
   LedgerAccountsViewModel createViewModel() => LedgerAccountsViewModel();
 
+  @override
+  Future<void> fetchData() => viewModel.reload();
+
   Future<void> _editAccount([LedgerAccount? account]) async {
     final result = await showLedgerAccountEditor(context, initial: account);
     if (result != null) await viewModel.saveAccount(result);

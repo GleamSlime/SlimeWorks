@@ -32,6 +32,9 @@ class _LedgerOrganizeScreenState
   @override
   LedgerOrganizeViewModel createViewModel() => LedgerOrganizeViewModel();
 
+  @override
+  Future<void> fetchData() => viewModel.reload();
+
   Future<void> _editCategory([
     LedgerCategory? category,
     String direction = kLedgerDirectionExpense,

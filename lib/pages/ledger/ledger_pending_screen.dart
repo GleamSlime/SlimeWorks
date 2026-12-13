@@ -33,6 +33,9 @@ class _LedgerPendingScreenState
   LedgerPendingViewModel createViewModel() => LedgerPendingViewModel();
 
   @override
+  Future<void> fetchData() => viewModel.reload();
+
+  @override
   Widget buildContent(BuildContext context) {
     final m = AppTheme.metrics;
     return ScreenChrome(

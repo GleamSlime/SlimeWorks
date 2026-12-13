@@ -28,10 +28,10 @@ class _LedgerStatsScreenState
     extends BasePageState<LedgerStatsViewModel, LedgerStatsScreen> {
   @override
   bool get showAppBar => false;
-
   @override
   LedgerStatsViewModel createViewModel() => LedgerStatsViewModel();
-
+  @override
+  Future<void> fetchData() => viewModel.reload();
   @override
   Widget buildContent(BuildContext context) {
     final m = AppTheme.metrics;

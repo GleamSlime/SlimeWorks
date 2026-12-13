@@ -62,6 +62,9 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
   MusicPlayerViewModel createViewModel() => _persistentViewModel;
 
   @override
+  Future<void> fetchData() => viewModel.refreshPlaylistView();
+
+  @override
   Widget buildContent(BuildContext context) {
     final isMobile = PlatformUtil.isMobile || getIt<DesktopScreenProvider>().isMobile.value;
 
