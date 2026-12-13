@@ -20,7 +20,7 @@ const Set<String> _allowedLocationQueryKeys = {
   'peer-name',
   'eps-title',
 };
-const Set<String> _sensitiveKeys = {
+const Set<String> _sensitiveKeyParts = {
   'password',
   'passwd',
   'token',
@@ -30,11 +30,27 @@ const Set<String> _sensitiveKeys = {
   'secret',
   'cookie',
   'note',
+  'notes',
   'content',
   'text',
   'query',
   'keyword',
+  'keywords',
+  'draft',
+  'term',
 };
+
+bool _isSensitiveFilterKey(String key) {
+  final localKey = key.contains('.') ? key.split('.').last : key;
+  final snakeCase = localKey
+      .replaceAllMapped(
+        RegExp(r'([a-z0-9])([A-Z])'),
+        (match) => '${match.group(1)}_${match.group(2)}',
+      )
+      .toLowerCase();
+  final parts = snakeCase.split(RegExp(r'[^a-z0-9]+'));
+  return parts.any(_sensitiveKeyParts.contains) || parts.contains('search');
+}
 
 /// 只恢复导航与浏览位置；搜索词、编辑内容和鉴权信息默认不落盘。
 /// 如业务确需恢复筛选词，应通过 [allowedFilterKeys] 明确放开白名单。
@@ -130,7 +146,7 @@ class PageStateSnapshot {
         if (entry.key is! String) continue;
         final key = entry.key as String;
         final localKey = key.contains('.') ? key.split('.').last : key;
-        if (_sensitiveKeys.contains(localKey.toLowerCase()) &&
+        if (_isSensitiveFilterKey(key) &&
             !allowedFilterKeys.contains(key) &&
             !allowedFilterKeys.contains(localKey)) {
           continue;
@@ -190,7 +206,7 @@ class PageStateRestoration {
     final safeFilters = Map<String, Object?>.from(snapshot.filters)
       ..removeWhere((key, value) {
         final localKey = key.contains('.') ? key.split('.').last : key;
-        return _sensitiveKeys.contains(localKey.toLowerCase()) &&
+        return _isSensitiveFilterKey(key) &&
             !allowedFilterKeys.contains(key) &&
             !allowedFilterKeys.contains(localKey);
       });
