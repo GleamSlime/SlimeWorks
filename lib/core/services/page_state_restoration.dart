@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String pageStateSnapshotStorageKey = 'app.page_state_snapshot.v1';
-const Duration _snapshotTtl = Duration(hours: 12);
+const Duration _snapshotTtl = Duration(days: 3);
 const int _maxSnapshotBytes = 64 * 1024;
 const Set<String> _allowedLocationQueryKeys = {
   'category',
