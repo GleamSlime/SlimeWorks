@@ -30,6 +30,18 @@ Future<void> readerWindowMain(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final controller = await WindowController.fromCurrentEngine();
   final payload = ReaderWindowPayload.decode(jsonDecode(controller.arguments));
+  var closeRequested = false;
+  var initializationComplete = false;
+  ReaderWindowService? initializedWindows;
+  // 处理器必须先于 Rust/节点等慢初始化注册，否则快速 LRU 淘汰时 IPC 会丢失。
+  await controller.setWindowMethodHandler((call) async {
+    if (call.method != 'reader-window-close') return null;
+    closeRequested = true;
+    if (initializationComplete) {
+      await initializedWindows?.closeCurrentReader();
+    }
+    return null;
+  });
 
   await configureMacOSSecureStorage();
   await AppInfoService.init();
@@ -39,17 +51,21 @@ Future<void> readerWindowMain(List<String> args) async {
   await nodes.init(startLocalServer: false);
   GetIt.instance.registerSingleton<NodeSettingsService>(nodes);
   final windows = ReaderWindowService();
+  initializedWindows = windows;
   windows.attachCurrentWindow(_CurrentReaderWindow(controller));
   GetIt.instance.registerSingleton<ReaderWindowService>(windows);
   await windowManager.ensureInitialized();
-  await windows.configureCurrentReader();
   windowManager.addListener(_ReaderWindowCloseListener(windows));
-  await controller.setWindowMethodHandler((call) async {
-    if (call.method == 'reader-window-close') {
-      await windows.closeCurrentReader();
-    }
-    return null;
-  });
+  if (closeRequested) {
+    await windows.closeCurrentReader();
+    return;
+  }
+  await windows.configureCurrentReader();
+  if (closeRequested) {
+    await windows.closeCurrentReader();
+    return;
+  }
+  initializationComplete = true;
 
   runApp(_ReaderWindowApp(payload: payload, windows: windows));
 }
