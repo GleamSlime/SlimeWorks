@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -88,6 +89,13 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
     } finally {
       if (mounted) setState(() => _loadingAccess = false);
     }
+  }
+
+  void _openDeviceLogs() {
+    SentryLogRoute(
+      deviceOnly: true,
+      deviceId: _debugLog.deviceId,
+    ).push(context);
   }
 
   Future<void> _sendNow() async {
@@ -196,6 +204,15 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                       style: _hintStyle(context),
                     ),
                     SizedBox(height: m.kSpace12),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton.icon(
+                        onPressed: _openDeviceLogs,
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const Text('查看本设备日志'),
+                      ),
+                    ),
+                    SizedBox(height: m.kSpace8),
                     _infoRow(context, '上报目标', _debugLog.targetName.value),
                     _infoRow(context, '设备 ID', _debugLog.deviceId),
                     _infoRow(

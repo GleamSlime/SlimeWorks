@@ -1235,7 +1235,11 @@ if want Q; then
     [ "$(jget "$j" "d['data']['http_enabled']")" = "false" ] \
       && ok "节点日志 HTTP 访问默认关闭" || bad "默认访问开关异常: $j"
     j="$(call list_debug_log_devices '{}')"
-    must_fail_with "$j" "未开启" && ok "关闭时设备列表 action 拒绝读取" || bad "关闭时仍可读取设备"
+    [ "$(jget "$j" "len(d['data']['devices'])")" = "1" ] \
+      && ok "HTTP 读取关闭时 App action 仍可读取设备" || bad "App action 被 HTTP 开关误拦截: $(printf '%s' "$j" | head -c 240)"
+    j="$(call query_debug_log_events '{"device_id":"dev_regression","levels":["error"],"limit":20}')"
+    [ "$(jget "$j" "len(d['data']['events'])")" = "1" ] \
+      && ok "HTTP 读取关闭时 App action 仍可查询日志" || bad "App 查询被 HTTP 开关误拦截: $(printf '%s' "$j" | head -c 240)"
     j="$(call create_debug_log_read_token '{}')"
     must_fail_with "$j" "未开启" && ok "关闭时不能签发临时只读链接" || bad "关闭时仍可签发临时链接"
 

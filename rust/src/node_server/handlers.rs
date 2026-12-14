@@ -1376,17 +1376,13 @@ pub async fn dispatch_action(
             super::debug_logs::set_http_enabled(config, enabled)
         }
         "list_debug_log_devices" => {
-            if !super::debug_logs::http_enabled(config) {
-                return Err("节点日志访问未开启".to_string());
-            }
+            // /node/call 已通过节点授权；App 内查看不依赖浏览器 HTTP 公开开关。
             tokio::task::spawn_blocking(super::debug_logs::list_devices)
                 .await
                 .map_err(|e| format!("读取设备列表后台任务失败: {e}"))?
         }
         "query_debug_log_events" => {
-            if !super::debug_logs::http_enabled(config) {
-                return Err("节点日志访问未开启".to_string());
-            }
+            // 仅 GET /logs/api/* 受 http_enabled 限制；授权 action 不受影响。
             tokio::task::spawn_blocking(move || {
                 super::debug_logs::query_events(params)
             })
@@ -1394,9 +1390,7 @@ pub async fn dispatch_action(
             .map_err(|e| format!("查询设备日志后台任务失败: {e}"))?
         }
         "export_debug_log_events" => {
-            if !super::debug_logs::http_enabled(config) {
-                return Err("节点日志访问未开启".to_string());
-            }
+            // 导出同样只通过授权 action；网页下载另受 HTTP 开关控制。
             tokio::task::spawn_blocking(move || {
                 super::debug_logs::export_events_action(params)
             })
