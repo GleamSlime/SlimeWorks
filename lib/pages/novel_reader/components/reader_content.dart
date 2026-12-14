@@ -22,6 +22,7 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_translated_paragraph.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
@@ -60,6 +61,9 @@ class ReaderContent extends StatefulWidget {
   /// 当前章内的滚动比例，用于保存和恢复阅读位置
   final ValueChanged<double>? onProgressChanged;
   final bool paginated;
+
+  /// 手机单页使用纸张卷曲；桌面双栏仍保留横向滑动。
+  final bool curlPageTurn;
   final ValueChanged<int>? onPageChanged;
   final ValueChanged<int>? onPageCountChanged;
 
@@ -74,6 +78,7 @@ class ReaderContent extends StatefulWidget {
     this.annotationController,
     this.onProgressChanged,
     this.paginated = false,
+    this.curlPageTurn = true,
     this.onPageChanged,
     this.onPageCountChanged,
   });
@@ -109,8 +114,11 @@ class ReaderContentState extends State<ReaderContent> {
     _pageDrag.onPointerDown(event, hasSelection: _pageDragStartedWithSelection);
   }
 
+  bool get _curlEnabled => widget.curlPageTurn && _columns <= 1;
+
   void _handlePagePointerMove(PointerMoveEvent event) {
     if (_annotationPointers.contains(event.pointer)) return;
+    if (_curlEnabled) return;
     if (!_paginationActive ||
         !widget.paginated ||
         !_pageDrag.onPointerMove(event) ||
@@ -267,6 +275,8 @@ class ReaderContentState extends State<ReaderContent> {
       widget.onSwipeToPreviousChapter?.call();
     } else if (target >= _screenCount) {
       widget.onSwipeToNextChapter?.call();
+    } else if (_curlEnabled) {
+      _curlPageKey.currentState?.turnPage(direction);
     } else {
       _pageController.animateToPage(
         target,
@@ -311,6 +321,8 @@ class ReaderContentState extends State<ReaderContent> {
 
   late final ScrollController _scrollController;
   late final PageController _pageController;
+  final GlobalKey<ReaderCurlPageViewState> _curlPageKey =
+      GlobalKey<ReaderCurlPageViewState>();
   late final bool _ownsScrollController;
   List<({String text, int startOffset})> _pages = const [];
   Object? _paginationKey;
@@ -1853,10 +1865,20 @@ class ReaderContentState extends State<ReaderContent> {
         onPointerSignal: _handlePagePointerSignal,
         child: NotificationListener<ScrollNotification>(
           onNotification: _handlePagedChapterSwipeNotification,
-          child: PageView.builder(
-            key: const ValueKey<String>('local-reader-pages'),
+          child: ReaderCurlPageView(
+            key: _curlPageKey,
             controller: _pageController,
+            enabled: _curlEnabled,
+            pageViewKey: const ValueKey<String>('local-reader-pages'),
             itemCount: _screenCount,
+            onTurnStart: _dismissSelection,
+            canStartDrag: (pointer) =>
+                !_annotationPointers.contains(pointer) &&
+                !_pageDrag.selectionGesture &&
+                widget.annotationController?.pendingSelection == null &&
+                !_hasExpandedTextSelection(),
+            onPreviousChapter: widget.onSwipeToPreviousChapter,
+            onNextChapter: widget.onSwipeToNextChapter,
             onPageChanged: (index) {
               _pageIndex = index;
               widget.annotationController?.clearSelection();
