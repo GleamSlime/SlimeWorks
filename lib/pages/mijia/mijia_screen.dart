@@ -311,7 +311,9 @@ class _MijiaScreenState extends State<MijiaScreen>
                     label: Text(_submitting ? '登录中…' : '登录'),
                   ),
                 ),
-                if (_viewModel.username.value.isNotEmpty && !_viewModel.loggedIn.value) ...[
+                if (_viewModel.isLocal &&
+                    _viewModel.username.value.isNotEmpty &&
+                    !_viewModel.loggedIn.value) ...[
                   SizedBox(width: m.kSpace8),
                   OutlinedButton(
                     onPressed: _submitting ? null : () => _viewModel.reloginWithSavedPassword(),
