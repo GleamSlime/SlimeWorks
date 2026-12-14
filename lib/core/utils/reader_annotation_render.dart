@@ -18,6 +18,9 @@ void clearReaderTextSelections(BuildContext root) {
   void visit(Element element) {
     if (element is StatefulElement && element.state is EditableTextState) {
       final state = element.state as EditableTextState;
+      // 先解除滚动监听里的工具栏引用，再折叠 selection；否则紧接着
+      // jumpToPage 的 ScrollStartNotification 可能读取已失效的选区。
+      state.hideToolbar();
       final selection = state.textEditingValue.selection;
       if (selection.isValid && !selection.isCollapsed) {
         state.userUpdateTextEditingValue(

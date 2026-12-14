@@ -24,6 +24,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
@@ -446,6 +447,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   Color _readerBgColor = AppReaderPaper.snow;
   double _readerFontSize = 20;
   double _readerLineHeight = 1.4;
+  bool _curlPageTurn = true;
+  final GlobalKey<ReaderCurlPageViewState> _curlPageKey =
+      GlobalKey<ReaderCurlPageViewState>();
 
   /// 本地沉浸模式状态。
   ///
@@ -470,6 +474,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _readerBgColor = preferences.paperColor;
       _readerFontSize = preferences.fontSize;
       _readerLineHeight = preferences.lineHeight;
+      _curlPageTurn = preferences.curlPageTurn;
     });
   }
 
@@ -966,6 +971,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (!_desktopLayout) {
       HapticFeedback.selectionClick();
     }
+    if (_curlPageTurn && _columns <= 1 && !immediate) {
+      _curlPageKey.currentState?.turnPage(direction);
+      return;
+    }
     if (direction > 0) {
       if (_pageIndex < _screenCount - 1) {
         _goToPage(_pageIndex + 1, immediate: immediate);
@@ -998,6 +1007,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   void _handleReaderPointerMove(PointerMoveEvent event) {
     if (_annotationPointers.contains(event.pointer)) return;
+    if (_curlPageTurn && _columns <= 1) return;
     if (event.pointer != _pointerId) return;
     _pointerLast = event.localPosition;
     if (!_pageDrag.onPointerMove(event) || !_pageController.hasClients) return;
@@ -1399,6 +1409,11 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
             setState(() => _readerBgColor = color);
             unawaited(ReaderPreferences.savePaperColor(color));
           },
+          curlPageTurn: _curlPageTurn,
+          onCurlPageTurnChanged: (value) {
+            setState(() => _curlPageTurn = value);
+            unawaited(ReaderPreferences.saveCurlPageTurn(value));
+          },
         ),
       ),
     ),
@@ -1754,12 +1769,33 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         child: Stack(
           children: [
             Positioned.fill(
-              child: PageView.builder(
-                key: const ValueKey<String>('remote-reader-pages'),
+              child: ReaderCurlPageView(
+                key: _curlPageKey,
                 controller: _pageController,
+                enabled: _curlPageTurn && columns <= 1,
+                pageViewKey: const ValueKey<String>('remote-reader-pages'),
                 physics: const ClampingScrollPhysics(),
-                allowImplicitScrolling: false,
                 itemCount: _screenCount,
+                onTurnStart: () {
+                  _annotationController.clearSelection();
+                  _handleReaderSelectionActiveChanged(false);
+                },
+                canStartDrag: (pointer) =>
+                    !_annotationPointers.contains(pointer) &&
+                    !_pageDrag.selectionGesture &&
+                    !_selectionActive,
+                onPreviousChapter: _selected > 0
+                    ? () {
+                        _persistProgress();
+                        _loadChapter(_selected - 1, initialPage: -1);
+                      }
+                    : null,
+                onNextChapter: _selected < _chapters.length - 1
+                    ? () {
+                        _persistProgress();
+                        _loadChapter(_selected + 1, initialPage: 0);
+                      }
+                    : null,
                 onPageChanged: _onPageChanged,
                 itemBuilder: (context, screen) {
                   Widget buildColumn(int index) {

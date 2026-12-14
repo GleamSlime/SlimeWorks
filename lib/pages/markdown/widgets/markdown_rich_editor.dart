@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../../../core/services/markdown_library_service.dart';
+import '../../../core/theme/app_semantics.dart';
 import 'markdown_document_codec.dart';
 import 'markdown_image.dart';
 
@@ -378,7 +379,7 @@ class MarkdownRichEditorController {
   }
 }
 
-class MarkdownRichEditor extends StatelessWidget {
+class MarkdownRichEditor extends StatefulWidget {
   const MarkdownRichEditor({
     super.key,
     required this.controller,
@@ -395,26 +396,42 @@ class MarkdownRichEditor extends StatelessWidget {
   final EdgeInsets padding;
 
   @override
+  State<MarkdownRichEditor> createState() => _MarkdownRichEditorState();
+}
+
+class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
+  @override
   Widget build(BuildContext context) {
+    // 必须在 State 自己的 context 上读取 Theme，才能订阅明暗变化；
+    // ValueListenableBuilder 的 builder context 不会驱动 State 重建。
+    final semantic = AppSemanticAccess.of(context);
+    final brightness = Theme.of(context).brightness;
     return ValueListenableBuilder<Editor>(
-      valueListenable: controller.editorSession,
+      valueListenable: widget.controller.editorSession,
       builder: (context, activeEditor, _) =>
-          _buildEditor(context, activeEditor),
+          _buildEditor(context, activeEditor, semantic, brightness),
     );
   }
 
-  Widget _buildEditor(BuildContext context, Editor activeEditor) {
-    final semantic = AppSemanticAccess.of(context);
+  Widget _buildEditor(
+    BuildContext context,
+    Editor activeEditor,
+    ({Color primary, Color secondary}) semantic,
+    Brightness brightness,
+  ) {
     final base = TextStyle(color: semantic.primary, fontSize: 14, height: 1.75);
     return SuperEditor(
+      // SuperEditor 的样式 phase 可能保留首次主题动画帧的 ViewModel；
+      // 明暗变化时重建其内部组件，但不替换 editor/document/撤销历史。
+      key: ValueKey('markdown-editor-$brightness'),
       editor: activeEditor,
-      focusNode: focusNode,
+      focusNode: widget.focusNode,
       inputSource: TextInputSource.ime,
       imeConfiguration: const SuperEditorImeConfiguration(
         keyboardActionButton: TextInputAction.newline,
       ),
       stylesheet: defaultStylesheet.copyWith(
-        documentPadding: padding,
+        documentPadding: widget.padding,
         inlineTextStyler: (attributions, existing) =>
             defaultInlineTextStyler(attributions, existing),
         rules: [
@@ -459,6 +476,32 @@ class MarkdownRichEditor extends StatelessWidget {
               ),
             };
           }),
+          StyleRule(BlockSelector(tableBlockAttribution.name), (doc, node) {
+            if (node is! TableBlockNode) return {};
+            return {
+              TableStyles.headerTextStyle: base.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              TableStyles.cellPadding: const CascadingPadding.all(8),
+              TableStyles.border: TableBorder.all(
+                color: AppSemantic.of(context).border,
+                width: 1,
+              ),
+              TableStyles.cellDecorator:
+                  ({
+                    required int rowIndex,
+                    required int columnIndex,
+                    required AttributedText cellText,
+                    required Map<String, dynamic> cellMetadata,
+                  }) {
+                    return BoxDecoration(
+                      color: rowIndex == 0
+                          ? AppSemantic.of(context).surfaceSunken
+                          : Colors.transparent,
+                    );
+                  },
+            };
+          }),
           StyleRule(BlockSelector.all.last(), (doc, node) {
             return {Styles.padding: const CascadingPadding.only(bottom: 48)};
           }),
@@ -467,10 +510,11 @@ class MarkdownRichEditor extends StatelessWidget {
       componentBuilders: [
         // 必须先于默认 ImageComponentBuilder，否则会绕过节点鉴权并请求 assets/ 相对 URL。
         _MarkdownImageComponentBuilder(
-          documentId: documentId,
-          service: service,
+          documentId: widget.documentId,
+          service: widget.service,
         ),
         _RawBlockComponentBuilder(),
+        const MarkdownTableComponentBuilder(),
         ...defaultComponentBuilders,
         TaskComponentBuilder(activeEditor),
       ],
@@ -483,8 +527,8 @@ class AppSemanticAccess {
   const AppSemanticAccess._();
 
   static ({Color primary, Color secondary}) of(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return (primary: scheme.onSurface, secondary: scheme.onSurfaceVariant);
+    final semantic = AppSemantic.of(context);
+    return (primary: semantic.textPrimary, secondary: semantic.textSecondary);
   }
 }
 

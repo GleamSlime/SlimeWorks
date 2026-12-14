@@ -744,6 +744,34 @@ void main() {
     expect(desktopReaderMaxContentWidth(600), lessThan(600));
   });
 
+  test('长按后 tracker 保持选择状态，复位后才允许下一次翻页手势', () async {
+    final tracker = ReaderPageDragTracker();
+    tracker.onPointerDown(
+      const PointerDownEvent(pointer: 7),
+      hasSelection: false,
+    );
+    await Future<void>.delayed(
+      kLongPressTimeout + const Duration(milliseconds: 10),
+    );
+
+    expect(tracker.selectionGesture, isTrue);
+    expect(
+      tracker.onPointerMove(
+        const PointerMoveEvent(pointer: 7, position: Offset(80, 20)),
+      ),
+      isFalse,
+    );
+    tracker.reset();
+    expect(tracker.selectionGesture, isFalse);
+
+    tracker.onPointerDown(
+      const PointerDownEvent(pointer: 8, timeStamp: Duration.zero),
+      hasSelection: false,
+    );
+    expect(tracker.selectionGesture, isFalse);
+    tracker.reset();
+  });
+
   test('滚轮翻页：阈值累积、方向翻转与冷却期不连翻', () {
     final turns = <int>[];
     final pager = ReaderWheelPageTurner(turnPage: turns.add);

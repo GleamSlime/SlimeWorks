@@ -50,12 +50,14 @@ void main() {
     await ReaderPreferences.saveFontSize(24);
     await ReaderPreferences.saveLineHeight(2.1);
     await ReaderPreferences.savePaperColor(AppReaderPaper.graphite);
+    await ReaderPreferences.saveCurlPageTurn(false);
 
     final restored = await ReaderPreferences.load();
 
     expect(restored.fontSize, 24);
     expect(restored.lineHeight, 2.1);
     expect(restored.paperColor, AppReaderPaper.graphite);
+    expect(restored.curlPageTurn, isFalse);
   });
 
   test('阅读设置越界值被限制到可用范围', () async {
@@ -73,6 +75,7 @@ void main() {
     expect(restored.fontSize, 20);
     expect(restored.lineHeight, 1.4);
     expect(restored.paperColor, AppReaderPaper.snow);
+    expect(restored.curlPageTurn, isTrue);
     expect(AppReaderPaper.presets, [
       Color(0xFFFFFFFF),
       Color(0xFFF7F0DE),
@@ -113,6 +116,35 @@ void main() {
       lessThan(0.0001),
     );
     expect(selected! * 24, closeTo((selected! * 24).round(), 0.0001));
+  });
+
+  testWidgets('阅读设置可以关闭仿真翻页', (tester) async {
+    var curl = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReaderSettingsSheet(
+            fontSize: 20,
+            lineHeightPixels: 28,
+            paperColor: AppReaderPaper.snow,
+            curlPageTurn: curl,
+            onFontSizeChanged: (_) {},
+            onLineHeightChanged: (_) {},
+            onPaperColorChanged: (_) {},
+            onCurlPageTurnChanged: (value) => curl = value,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('仿真翻页'), findsOneWidget);
+    await tester.tap(find.text('仿真翻页'));
+    await tester.pump();
+    expect(curl, isFalse);
+    expect(
+      tester.widget<Switch>(find.byType(Switch)).value,
+      isFalse,
+    );
   });
 
   testWidgets('移动端沉浸模式隐藏系统栏并在退出阅读器后恢复', (tester) async {

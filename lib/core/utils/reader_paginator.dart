@@ -23,6 +23,7 @@ class ReaderPageDragTracker {
   Timer? _longPressTimer;
 
   bool get isActive => _active;
+  bool get selectionGesture => _startedWithSelection || _longPressStarted;
   Offset? get delta {
     final down = _down;
     final last = _last;
