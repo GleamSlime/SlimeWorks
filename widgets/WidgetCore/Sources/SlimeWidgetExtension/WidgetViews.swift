@@ -117,7 +117,7 @@ private struct WidgetFooter: View {
     let entry: SlimeWidgetEntry
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .center, spacing: 4) {
             if let failure = entry.model.failure {
                 Text(failure == .unauthorized ? "鉴权失效，显示缓存" : "离线，显示缓存")
             } else if entry.model.snapshot.refreshError == .unsupported {
@@ -133,7 +133,9 @@ private struct WidgetFooter: View {
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.system(size: 8, weight: .bold))
+                .frame(width: 10, height: 10)
         }
+        .frame(height: 12)
         .font(.system(size: 9))
         .foregroundStyle(.secondary)
         .lineLimit(1)
@@ -213,8 +215,7 @@ private struct PowerWidgetView: View {
             VStack(alignment: .leading, spacing: medium ? 8 : 7) {
                 WidgetHeader(
                     title: "电力",
-                    symbol: "bolt.fill",
-                    detail: data.meterName
+                    symbol: "bolt.fill"
                 )
                 if medium {
                     HStack(alignment: .top, spacing: 12) {
@@ -226,7 +227,7 @@ private struct PowerWidgetView: View {
                 } else {
                     HStack(alignment: .top, spacing: 8) {
                         Metric(label: "余额", value: WidgetFormat.currency(data.currentYuan), prominent: true, tint: balanceColor)
-                        Metric(label: "今日用电", value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1))
+                        Metric(label: "24小时用电", value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1))
                     }
                     EnergyBars(values: data.buckets.suffix(24).map(\.consumptionKWH), tint: .green, caption: "近24小时", unit: "kWh")
                         .frame(height: 52)
@@ -241,8 +242,8 @@ private struct PowerWidgetView: View {
         VStack(alignment: .leading, spacing: medium ? 7 : 5) {
             Metric(label: "余额", value: WidgetFormat.currency(data.currentYuan), prominent: true, tint: balanceColor)
             HStack(spacing: 8) {
-                Metric(label: "今日用电", value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1))
-                Metric(label: "今日电费", value: WidgetFormat.currency(data.dayCostYuan))
+                Metric(label: "24小时用电", value: WidgetFormat.energy(data.dayConsumptionKWH, digits: 1))
+                Metric(label: "24小时电费", value: WidgetFormat.currency(data.dayCostYuan))
             }
             Metric(label: "预计可用", value: WidgetFormat.daysLeft(data.daysLeft))
         }
@@ -280,31 +281,14 @@ private struct MijiaOverviewWidgetView: View {
                     Metric(label: "今日用电", value: WidgetFormat.energy(data.todayKWH, digits: 1))
                 }
                 if medium {
-                    HStack(alignment: .top, spacing: 12) {
-                        Metric(label: "今日设备开启", value: WidgetFormat.deviceHours(data.todayOnSeconds))
+                    HStack(alignment: .bottom, spacing: 10) {
+                        Metric(label: "今日开启", value: WidgetFormat.duration(data.todayOnSeconds))
                         DeviceEnergyBars(devices: Array(data.topDevicesByTodayEnergy().prefix(5)))
-                            .frame(maxWidth: .infinity)
+                            .frame(height: 62)
                     }
                 } else {
-                    if let top = data.topDevicesByTodayEnergy().first {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("今日最高 · \(top.displayName)")
-                                .font(.system(size: 9))
-                                .lineLimit(1)
-                                .foregroundStyle(.secondary)
-                            GeometryReader { proxy in
-                                Capsule().fill(Color.secondary.opacity(0.12))
-                                Capsule().fill(Color.cyan.opacity(0.75))
-                                    .frame(width: max(4, proxy.size.width))
-                            }
-                            .frame(height: 6)
-                            Text(WidgetFormat.energy(top.todayKWH, digits: 1) ?? "暂无用电")
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                .lineLimit(1)
-                        }
-                    } else {
-                        Metric(label: "今日设备开启", value: WidgetFormat.deviceHours(data.todayOnSeconds))
-                    }
+                    DeviceEnergyBars(devices: Array(data.topDevicesByTodayEnergy().prefix(5)))
+                        .frame(height: 52)
                 }
                 Spacer(minLength: 0)
                 WidgetFooter(entry: entry)
@@ -414,35 +398,44 @@ private struct DeviceEnergyBars: View {
     private var maximum: Double { devices.compactMap(\.todayKWH).max() ?? 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             if devices.isEmpty {
                 Text("暂无设备用电数据")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ForEach(devices.prefix(5)) { device in
-                    HStack(spacing: 5) {
-                        Text(device.displayName)
-                            .font(.system(size: 9))
-                            .lineLimit(1)
-                            .frame(width: 62, alignment: .leading)
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.secondary.opacity(0.12))
-                                if let value = device.todayKWH, maximum > 0 {
-                                    Capsule().fill(Color.cyan.opacity(0.75))
-                                        .frame(width: max(3, proxy.size.width * CGFloat(value / maximum)))
-                                }
+                GeometryReader { proxy in
+                    HStack(alignment: .bottom, spacing: 3) {
+                        ForEach(devices.prefix(5)) { device in
+                            VStack(spacing: 2) {
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(Color.cyan.opacity(0.82))
+                                    .frame(
+                                        width: 12,
+                                        height: max(
+                                            2,
+                                            proxy.size.height * 0.72
+                                                * CGFloat((device.todayKWH ?? 0) / max(maximum, 0.001))
+                                        )
+                                    )
+                                Text(String(device.displayName.prefix(1)))
+                                    .font(.system(size: 7))
+                                    .lineLimit(1)
                             }
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(height: 5)
-                        Text(WidgetFormat.number(device.todayKWH, digits: 1) ?? "—")
-                            .font(.system(size: 8, design: .rounded))
-                            .lineLimit(1)
-                            .frame(width: 28, alignment: .trailing)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
             }
+            HStack {
+                Text("今日设备用电")
+                Spacer()
+                Text("kWh")
+            }
+            .font(.system(size: 8))
+            .foregroundStyle(.secondary)
         }
     }
 }
@@ -456,7 +449,7 @@ public struct PowerWidget: Widget {
             SlimeWidgetRoot(entry: entry)
         }
         .configurationDisplayName("电力状态")
-        .description("余额、今日用电与近 24 小时用电。")
+        .description("余额、近 24 小时用电与电费。")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

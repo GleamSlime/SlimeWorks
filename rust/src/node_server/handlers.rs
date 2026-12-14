@@ -2272,7 +2272,12 @@ pub async fn dispatch_action(
                 "更新米家配置",
             )?;
             save_current_node_config("mijia", &config)?;
-            Ok(json!({"ok": true}))
+            let polling = mijia_module::api::mijia_get_status()
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .and_then(|status| status["polling"].as_bool())
+                .unwrap_or(false);
+            Ok(json!({"ok": true, "polling": polling}))
         }
 
         "mijia_set_enabled" => {
@@ -2282,7 +2287,26 @@ pub async fn dispatch_action(
                 .map_err(|e| format!("读取米家配置失败: {}", e))?;
             let config = normalize_node_config("mijia", &Value::String(config), None)?;
             save_current_node_config("mijia", &config)?;
-            Ok(json!({"ok": true}))
+            let status_value = || {
+                mijia_module::api::mijia_get_status()
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                    .unwrap_or(json!({}))
+            };
+            if enabled {
+                // 未登录时保留“已启用”配置，登录成功/进程重启后再恢复采集。
+                if let Err(error) = mijia_module::api::mijia_start_polling().await {
+                    if status_value()["logged_in"].as_bool() != Some(false) {
+                        return Err(format!("启动米家轮询失败: {error}"));
+                    }
+                }
+            } else {
+                mijia_module::api::mijia_stop_polling()
+                    .await
+                    .map_err(|e| format!("停止米家轮询失败: {e}"))?;
+            }
+            let polling = status_value()["polling"].as_bool().unwrap_or(false);
+            Ok(json!({"ok": true, "polling": polling}))
         }
 
         "mijia_login" => {

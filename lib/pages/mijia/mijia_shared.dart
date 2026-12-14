@@ -92,7 +92,7 @@ class MijiaDeviceTile extends StatelessWidget {
                 SizedBox(height: m.kSpace4),
                 Text(
                   card.supported && latest != null
-                      ? '${mjValueOrDash(latest.powerW, suffix: ' W')} · '
+                      ? '${latest.powerDisplay()} · '
                             '今日 ${mjValueOrDash(latest.todayKwh, suffix: ' kWh', maxFix: 3)} · '
                             '${mjSampleTime(latest.time)}'
                       : card.model,

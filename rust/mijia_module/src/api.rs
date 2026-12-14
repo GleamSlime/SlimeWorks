@@ -10,7 +10,7 @@ use tokio::sync::Mutex as TokioMutex;
 use tokio::task::JoinHandle;
 
 use crate::aggregator;
-use crate::client::{props_for_model, QrPollOutcome, XiaomiCloudClient};
+use crate::client::{self, props_for_model, QrPollOutcome, XiaomiCloudClient};
 use crate::storage;
 use crate::types::*;
 
@@ -177,7 +177,7 @@ impl MijiaManager {
         let results = match client.prop_get(&props, &session).await {
             Ok(r) => r,
             Err(e) => {
-                if e == "SESSION_EXPIRED" {
+                if client::is_session_expired_error(&e) {
                     self.mark_session_expired();
                 }
                 self.push_log(false, &e);
@@ -267,12 +267,18 @@ impl MijiaManager {
     }
 
     fn mark_session_expired(&self) {
-        sw_warn!("[mijia] 会话过期，需重新登录");
+        sw_warn!("[mijia] 会话过期，停止本轮轮询并等待重新登录");
         if let Ok(mut sess) = self.session.write() {
             *sess = None;
         }
+        if storage::is_ready() {
+            if let Err(error) = storage::clear_session() {
+                sw_warn!("[mijia] 清除失效会话失败: {}", error);
+            }
+        }
         if let Ok(mut s) = self.status.write() {
             s.logged_in = false;
+            s.polling = false;
             s.last_result = "会话过期，请重新登录小米账号".to_string();
         }
     }
@@ -363,6 +369,11 @@ pub async fn mijia_login(username: String, password: String) -> Result<String, S
         st.last_result = "登录成功".to_string();
     }
     manager.push_log(true, "小米云登录成功");
+    if manager.config.read().map(|cfg| cfg.enabled).unwrap_or(false) {
+        if let Err(error) = mijia_start_polling().await {
+            sw_warn!("[mijia] 登录后恢复轮询失败: {}", error);
+        }
+    }
     Ok(user_id)
 }
 
@@ -451,9 +462,21 @@ pub async fn mijia_fetch_once() -> Result<String, String> {
 /// 启动轮询（默认 5 分钟，最少 60 秒）
 pub async fn mijia_start_polling() -> Result<(), String> {
     let manager = get_manager()?;
+    if manager.status.read().map(|s| s.polling).unwrap_or(false) {
+        return Ok(());
+    }
+    let session = manager.session.read().map_err(|e| format!("{}", e))?.clone();
+    if !MijiaManager::session_valid(&session) {
+        if let Ok(mut status) = manager.status.write() {
+            status.polling = false;
+            if !status.logged_in {
+                status.last_result = "尚未登录，登录成功后按采集开关自动恢复".to_string();
+            }
+        }
+        return Ok(());
+    }
     mijia_stop_polling().await?;
     let interval_secs = manager.config.read().map_err(|e| format!("{}", e))?.interval_secs;
-    let interval = Duration::from_secs(interval_secs.max(60));
 
     let mgr = manager.clone();
     // 任务建立即视为在轮询，避免首抓未完成时 UI 闪「未轮询」
@@ -470,9 +493,18 @@ pub async fn mijia_start_polling() -> Result<(), String> {
                 }
             }
             if let Err(e) = mgr.fetch_all_inner().await {
+                if client::is_session_expired_error(&e) {
+                    sw_warn!("[mijia] 会话已失效，轮询停止；重新登录后自动恢复");
+                    break;
+                }
                 sw_warn!("[mijia] 轮询抓取失败: {}", e);
             }
-            tokio::time::sleep(interval).await;
+            let next_interval = mgr
+                .config
+                .read()
+                .map(|cfg| Duration::from_secs(cfg.interval_secs.max(60)))
+                .unwrap_or_else(|_| Duration::from_secs(300));
+            tokio::time::sleep(next_interval).await;
         }
         if let Ok(mut s) = mgr.status.write() {
             s.polling = false;
@@ -1040,6 +1072,11 @@ pub async fn mijia_qr_start() -> Result<String, String> {
             match client.qr_poll(&ticket).await {
                 Ok(QrPollOutcome::Success(session)) => {
                     apply_qr_session(&mgr, session);
+                    if mgr.config.read().map(|cfg| cfg.enabled).unwrap_or(false) {
+                        if let Err(error) = mijia_start_polling().await {
+                            sw_warn!("[mijia] 扫码登录后恢复轮询失败: {}", error);
+                        }
+                    }
                     break;
                 }
                 Ok(QrPollOutcome::Scanned) => {

@@ -165,24 +165,17 @@ class MijiaService extends GetxService {
     }
   }
 
-  /// 应用启动预热：恢复会话快照，并严格按用户保存的开关拉起轮询。
+  /// 应用启动预热：本机恢复轮询；远程只读取节点实际状态。
   ///
-  /// 不等待登录态/设备数刷新成功：节点冷启动、网络抖动或设备快照暂时为空时，
-  /// 轮询任务仍应建立，由它自己失败重试；否则一次状态请求失败就会让整次开机
-  /// 都不采集，只能等用户进页面手动启动。
+  /// 远程采集的生命周期属于节点：节点冷启动时按自己的持久化配置恢复，
+  /// 客户端不能因为打开 App 就替节点启动轮询，也不能用本机偏好覆盖节点配置。
   Future<void> warmUpAfterLaunch() async {
     await ensureInitialized();
     await Future.wait([refreshStatus(), refreshOverviews()]);
+    if (!isLocal) return;
     if (!enabled.value) {
       _logger.info('米家采集开关已关闭，跳过启动轮询');
       return;
-    }
-    // 只同步开关，不用客户端的空用户名/旧间隔覆盖节点自己的完整配置。
-    if (!isLocal) {
-      await _remoteCall(
-        'mijia_set_enabled',
-        {'enabled': true},
-      ).catchError((Object e) => <String, dynamic>{});
     }
     await startPolling();
   }
@@ -209,7 +202,7 @@ class MijiaService extends GetxService {
     loggedIn.value = true;
     await refreshStatus();
     await refreshDevices();
-    if (enabled.value) await startPolling();
+    if (isLocal && enabled.value) await startPolling();
     _logger.info('小米云登录成功');
   }
 
@@ -306,7 +299,7 @@ class MijiaService extends GetxService {
         // updateConfig 不再回推空账号名：Rust 侧已把 userId 记进配置
         await refreshStatus();
         await refreshDevices();
-        if (enabled.value) await startPolling();
+        if (isLocal && enabled.value) await startPolling();
         _logger.info('小米云扫码登录成功');
       } catch (e) {
         // 登录本身已成功，后续刷新失败只记日志，不打回扫码状态
@@ -336,8 +329,8 @@ class MijiaService extends GetxService {
   }
 
   Future<void> setEnabled(bool value) async {
+    final previous = enabled.value;
     enabled.value = value;
-    await _savePrefs();
     try {
       if (isLocal) {
         rust_api.mijiaSetEnabled(enabled: value);
@@ -347,11 +340,14 @@ class MijiaService extends GetxService {
           await stopPolling();
         }
       } else {
-        await _remoteCall('mijia_set_enabled', {'enabled': value});
-        // 节点侧由用户显式点「立即抓取」或开启轮询，这里同步一次开关即可
+        final data = await _remoteCall('mijia_set_enabled', {'enabled': value});
+        if (data['polling'] is bool) isPolling.value = data['polling'] == true;
       }
+      await _savePrefs();
     } catch (e) {
+      enabled.value = previous;
       _logger.error('同步米家开关失败: $e');
+      rethrow;
     }
   }
 
@@ -360,13 +356,14 @@ class MijiaService extends GetxService {
     await _savePrefs();
     if (isLocal) {
       await updateConfig();
+      if (isPolling.value) await startPolling();
     } else {
-      // 只提交间隔补丁，账号、开关和数据库路径由节点保留/补全。
-      await _remoteCall('mijia_update_config', {
+      // 节点保留账号/开关/数据库路径，并在轮询中自动应用新间隔。
+      final data = await _remoteCall('mijia_update_config', {
         'config_json': jsonEncode({'interval_secs': value}),
       });
+      if (data['polling'] is bool) isPolling.value = data['polling'] == true;
     }
-    if (isPolling.value) await startPolling();
   }
 
   Future<void> setSelectedNodeId(String nodeId) async {
@@ -450,6 +447,8 @@ class MijiaService extends GetxService {
     } catch (e) {
       _logger.error('米家抓取失败: $e');
       lastResult.value = '抓取失败: $e';
+      // Rust 已把识别出的会话过期写入共享状态；尽力读回，避免 UI 仍显示已登录/轮询中。
+      await refreshStatus(updateLastResult: false).catchError((Object _) {});
       rethrow;
     }
   }
@@ -490,7 +489,7 @@ class MijiaService extends GetxService {
     await refreshOverviews();
   }
 
-  Future<void> refreshStatus({bool throwOnError = false}) async {
+  Future<void> refreshStatus({bool throwOnError = false, bool updateLastResult = true}) async {
     try {
       final Map<String, dynamic> status;
       if (isLocal) {
@@ -501,7 +500,9 @@ class MijiaService extends GetxService {
       loggedIn.value = status['logged_in'] as bool? ?? false;
       isPolling.value = status['polling'] as bool? ?? false;
       lastFetch.value = status['last_fetch'] as String? ?? '';
-      lastResult.value = status['last_result'] as String? ?? '';
+      if (updateLastResult) {
+        lastResult.value = status['last_result'] as String? ?? '';
+      }
       deviceCount.value = (status['device_count'] as num?)?.toInt() ?? deviceCount.value;
       supportedCount.value = (status['supported_count'] as num?)?.toInt() ?? supportedCount.value;
       final remoteInterval = (status['interval_secs'] as num?)?.toInt();

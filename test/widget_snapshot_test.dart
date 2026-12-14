@@ -81,6 +81,18 @@ void main() {
       expect((payload['data'] as Map)['current_power_w'], 123.4);
     });
 
+    test('Widget 快照不写入可能包含住址的表计名称', () {
+      final withMeter = jsonDecode(jsonEncode(payload)) as Map<String, dynamic>;
+      (withMeter['data'] as Map<String, dynamic>)['meter_name'] =
+          '幸福小区 1 栋 203';
+
+      final sanitized = sanitizeWidgetSnapshot(withMeter);
+
+      expect(jsonEncode(sanitized), isNot(contains('meter_name')));
+      expect(jsonEncode(sanitized), isNot(contains('幸福小区')));
+      expect(sanitized['data']['current_power_w'], 123.4);
+    });
+
     test('正常快照不写入节点授权字段', () {
       final withSecrets =
           jsonDecode(jsonEncode(payload)) as Map<String, dynamic>

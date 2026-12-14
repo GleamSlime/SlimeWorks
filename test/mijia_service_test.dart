@@ -506,7 +506,7 @@ void main() {
       svc.onClose();
     });
 
-    test('warmUpAfterLaunch 远程：同步开关并启动节点轮询，状态失败也不跳过', () async {
+    test('warmUpAfterLaunch 远程：只读状态，不由客户端启动节点轮询', () async {
       svc.enabled.value = true;
       server.responder = (FakeNodeRequest r) {
         if (r.action == 'mijia_get_status') {
@@ -517,17 +517,18 @@ void main() {
 
       await svc.warmUpAfterLaunch();
 
-      expect(requestFor(server, 'mijia_set_enabled').params['enabled'], isTrue);
-      expect(requestFor(server, 'mijia_start_polling'), isNotNull);
+      expect(server.requests.where((r) => r.action == 'mijia_set_enabled'), isEmpty);
+      expect(server.requests.where((r) => r.action == 'mijia_start_polling'), isEmpty);
     });
 
-    test('warmUpAfterLaunch 远程：开关关闭时不启动节点轮询', () async {
+    test('warmUpAfterLaunch 远程：开关关闭时也不启动或改写节点配置', () async {
       svc.enabled.value = false;
       server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{});
 
       await svc.warmUpAfterLaunch();
 
       expect(server.requests.where((r) => r.action == 'mijia_start_polling'), isEmpty);
+      expect(server.requests.where((r) => r.action == 'mijia_set_enabled'), isEmpty);
     });
 
     test('setIntervalSecs 远程：只提交间隔补丁，不回传空账号', () async {
@@ -539,6 +540,18 @@ void main() {
       final config = jsonDecode(params['config_json'] as String) as Map<String, dynamic>;
       expect(config, {'interval_secs': 600});
       expect(config.containsKey('username'), isFalse);
+    });
+
+    test('setEnabled 远程失败时回滚本地开关并抛出，避免假成功', () async {
+      svc.enabled.value = false;
+      server.responder = (FakeNodeRequest r) => FakeNodeReply(
+        statusCode: 500,
+        json: <String, dynamic>{'success': false, 'error': '节点写入失败'},
+      );
+
+      await expectLater(svc.setEnabled(true), throwsA(isA<Exception>()));
+
+      expect(svc.enabled.value, isFalse);
     });
 
     test('refreshStatus 远程：同步节点实际轮询间隔', () async {
