@@ -221,6 +221,11 @@ class _MarkdownLibraryScreenState
             onPressed: () => context.pop(),
             icon: const Icon(Icons.arrow_back),
           ),
+        MarkdownLibrarySearchButton(
+          query: viewModel.query.value,
+          folderId: viewModel.currentFolderId.value,
+          onChanged: (value) => viewModel.query.value = value,
+        ),
         IconButton(
           tooltip: '刷新',
           onPressed: () => viewModel.reload(),
@@ -345,7 +350,6 @@ class _MarkdownLibraryScreenState
   ) {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
-    final compact = MediaQuery.sizeOf(context).width < 600;
     final breadcrumbRow = Row(
       children: [
         if (breadcrumbs.isNotEmpty)
@@ -388,13 +392,6 @@ class _MarkdownLibraryScreenState
             ),
           ),
         ),
-        if (!compact)
-          SizedBox(
-            width: scaleW(190),
-            child: MarkdownLibrarySearchField(
-              onChanged: (value) => viewModel.query.value = value,
-            ),
-          ),
       ],
     );
     return Padding(
@@ -404,17 +401,7 @@ class _MarkdownLibraryScreenState
         m.kSpace16,
         m.kSpace10,
       ),
-      child: Column(
-        children: [
-          breadcrumbRow,
-          if (compact) ...[
-            SizedBox(height: m.kSpace8),
-            MarkdownLibrarySearchField(
-              onChanged: (value) => viewModel.query.value = value,
-            ),
-          ],
-        ],
-      ),
+      child: breadcrumbRow,
     );
   }
 

@@ -85,7 +85,7 @@ class MarkdownFolderTreeSkeleton extends StatelessWidget {
   }
 }
 
-/// 列表工具栏骨架：保留面包屑和搜索框的位置。
+/// 列表工具栏骨架：保留面包屑的位置。
 class MarkdownListToolbarSkeleton extends StatelessWidget {
   const MarkdownListToolbarSkeleton({
     super.key = const ValueKey('skeleton-markdown-toolbar'),
@@ -94,7 +94,6 @@ class MarkdownListToolbarSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
-    final compact = MediaQuery.sizeOf(context).width < 600;
     return AppSkeleton(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -103,27 +102,13 @@ class MarkdownListToolbarSkeleton extends StatelessWidget {
           m.kSpace16,
           m.kSpace10,
         ),
-        child: Column(
+        child: Row(
           children: [
-            Row(
-              children: [
-                MarkdownBreadcrumbButton(
-                  label: '当前目录',
-                  current: true,
-                  placeholder: true,
-                ),
-                const Spacer(),
-                if (!compact)
-                  SizedBox(
-                    width: scaleW(190),
-                    child: const MarkdownLibrarySearchField(placeholder: true),
-                  ),
-              ],
+            MarkdownBreadcrumbButton(
+              label: '当前目录',
+              current: true,
+              placeholder: true,
             ),
-            if (compact) ...[
-              SizedBox(height: m.kSpace8),
-              const MarkdownLibrarySearchField(placeholder: true),
-            ],
           ],
         ),
       ),
