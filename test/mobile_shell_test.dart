@@ -66,6 +66,19 @@ void main() {
       );
     });
 
+    test('书库和媒体库即使从侧栏进入也保留主 tab 底栏', () {
+      for (final location in ['/collection/library', '/collection/picture']) {
+        expect(
+          mobileBottomNavVisibleForLocation(
+            location,
+            extra: kSidebarNavigationExtra,
+          ),
+          isTrue,
+          reason: location,
+        );
+      }
+    });
+
     test('只有登记过的页面可以保留页面级底栏', () {
       expect(mobilePageBottomBarAllowedForLocation('/lan-transfer'), isTrue);
       expect(mobilePageBottomBarAllowedForLocation('/ledger/records'), isFalse);
@@ -395,6 +408,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('阅读正文'), findsOneWidget);
     expect(find.byType(MobileBottomNav), findsNothing);
+  });
+
+  testWidgets('书库分支保留侧栏来源时，底部 tab 恢复仍显示导航', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    Get.reset();
+    registerPageServices();
+    GetIt.instance<DesktopScreenProvider>().setWidth(375);
+    final sidebar = SidebarController();
+    Get.put<SidebarController>(sidebar, permanent: true);
+    sidebar.initMobileMode();
+    addTearDown(() async {
+      Get.reset();
+      await GetIt.instance.reset();
+    });
+
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: AppRoutes.preserveNavigationState([
+        ShellRoute(
+          builder: (context, state, child) => MobileLayout(child: child),
+          routes: [
+            GoRoute(
+              path: '/dashboard',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/dashboard',
+                  chrome: ScreenChromeData(title: '概览'),
+                  child: Text('概览正文'),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/collection/library',
+              pageBuilder: (context, state) => AppRoutes.buildPage(
+                context,
+                state,
+                const MobileChromeScaffold(
+                  location: '/collection/library',
+                  chrome: ScreenChromeData(title: '书库'),
+                  child: Text('书库正文'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ]),
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: ThemeData(useMaterial3: true),
+        routerConfig: router,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    router.go('/collection/library', extra: kSidebarNavigationExtra);
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileBottomNav), findsOneWidget);
+
+    router.go('/dashboard');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(MobileBottomNav),
+            matching: find.byType(InkWell),
+          )
+          .at(1),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('书库正文'), findsOneWidget);
+    expect(router.state.uri.path, '/collection/library');
+    expect(find.byType(MobileBottomNav), findsOneWidget);
   });
 
   testWidgets('深链进入游戏详情且无路由栈时，返回游戏库父级', (tester) async {

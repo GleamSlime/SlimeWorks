@@ -57,10 +57,10 @@ typedef MobileNavDestination = ({
 /// 从侧栏、面包屑或详情页进入同一路由仍保留正常动画。
 const String kMobileTabNavigationExtra = 'mobile-tab-navigation';
 
-/// 从桌面/移动侧栏打开页面的一次性来源标记。
+/// 从桌面/移动侧栏打开页面的来源标记。
 ///
-/// 设置等页面同时是底部主 tab，但从侧栏进入时属于带返回的二级导航，
-/// 不能继续把底部主 tab 留在页面上。
+/// 设置/关于同时是底部主 tab，但从侧栏进入时按带返回的二级页处理。
+/// 该标记会随状态分支保存，因此只用于这两个页面，不能据此隐藏其他主 tab。
 const String kSidebarNavigationExtra = 'sidebar-navigation';
 
 /// 不显示全局底部导航的全屏阅读 / 播放页。
@@ -80,9 +80,10 @@ bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
   )) {
     return false;
   }
-  // 侧栏进入的设置/关于属于二级页；概览是侧栏与底部共同的根，不隐藏。
+  // 侧栏进入的设置/关于属于二级页；概览、书库等主 tab 根页仍保留底栏。
   if (extra == kSidebarNavigationExtra &&
-      !underMobileRootLocation(location, '/dashboard')) {
+      (underMobileRootLocation(location, '/settings') ||
+          underMobileRootLocation(location, '/about'))) {
     return false;
   }
   // 四个主分区之外的工具、记账、游戏等页面没有对应的主 tab，
