@@ -21,6 +21,8 @@ class ReaderTopBar extends StatelessWidget {
     this.onBackPressed,
     this.onBookmarkPressed,
     this.isBookmarked = false,
+    this.onFloatWindowPressed,
+    this.hideFavorite = false,
     this.onMorePressed,
   });
 
@@ -30,6 +32,8 @@ class ReaderTopBar extends StatelessWidget {
   final VoidCallback? onBackPressed;
   final VoidCallback? onBookmarkPressed;
   final bool isBookmarked;
+  final VoidCallback? onFloatWindowPressed;
+  final bool hideFavorite;
   final VoidCallback? onMorePressed;
 
   @override
@@ -85,25 +89,38 @@ class ReaderTopBar extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _iconButton(
-                      icon: StrokeIcons.bookmark,
-                      tooltip: isBookmarked ? '取消收藏' : '收藏',
-                      onPressed: onBookmarkPressed,
-                      color: isBookmarked ? const Color(0xFFBA69C0) : null,
-                      iconWidget: AnimatedSwitcher(
-                        duration: AppMotion.fast,
-                        switchInCurve: AppMotion.decelerate,
-                        switchOutCurve: AppMotion.accelerate,
-                        transitionBuilder: (child, animation) =>
-                            ScaleTransition(scale: animation, child: child),
-                        child: DrawIcon(
-                          StrokeIcons.bookmark,
-                          key: ValueKey<bool>(isBookmarked),
-                          color: isBookmarked ? const Color(0xFFBA69C0) : null,
+                    if (!hideFavorite)
+                      _iconButton(
+                        icon: StrokeIcons.bookmark,
+                        tooltip: isBookmarked ? '取消收藏' : '收藏',
+                        onPressed: onBookmarkPressed,
+                        color: isBookmarked ? const Color(0xFFBA69C0) : null,
+                        iconWidget: AnimatedSwitcher(
+                          duration: AppMotion.fast,
+                          switchInCurve: AppMotion.decelerate,
+                          switchOutCurve: AppMotion.accelerate,
+                          transitionBuilder: (child, animation) =>
+                              ScaleTransition(scale: animation, child: child),
+                          child: DrawIcon(
+                            StrokeIcons.bookmark,
+                            key: ValueKey<bool>(isBookmarked),
+                            color: isBookmarked
+                                ? const Color(0xFFBA69C0)
+                                : null,
+                          ),
                         ),
+                        size: metrics.kSpace44,
                       ),
-                      size: metrics.kSpace44,
-                    ),
+                    if (onFloatWindowPressed != null) ...[
+                      if (!hideFavorite) SizedBox(width: metrics.kSpace8),
+                      _iconButton(
+                        icon: StrokeIcons.moreHoriz,
+                        tooltip: '悬浮窗阅读',
+                        onPressed: onFloatWindowPressed,
+                        size: metrics.kSpace44,
+                        iconWidget: const Icon(Icons.picture_in_picture_alt),
+                      ),
+                    ],
                     SizedBox(width: metrics.kSpace16),
                     _iconButton(
                       icon: StrokeIcons.moreHoriz,

@@ -60,6 +60,19 @@ void main() {
     expect(restored.curlPageTurn, isFalse);
   });
 
+  test('自定义纸张色保存恢复，正文前景按亮度保持对比', () async {
+    const custom = Color(0xFF31456B);
+    await ReaderPreferences.savePaperColor(custom);
+
+    final restored = await ReaderPreferences.load();
+    expect(restored.paperColor, custom);
+    expect(AppReaderPaper.isDark(restored.paperColor), isTrue);
+    expect(
+      AppReaderPaper.foregroundFor(restored.paperColor),
+      const Color(0xFFE8E3DA),
+    );
+  });
+
   test('阅读设置越界值被限制到可用范围', () async {
     await ReaderPreferences.saveFontSize(100);
     await ReaderPreferences.saveLineHeight(0.5);
@@ -141,10 +154,36 @@ void main() {
     await tester.tap(find.text('仿真翻页'));
     await tester.pump();
     expect(curl, isFalse);
-    expect(
-      tester.widget<Switch>(find.byType(Switch)).value,
-      isFalse,
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+  });
+
+  testWidgets('阅读设置可输入十六进制自定义背景色', (tester) async {
+    Color? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReaderSettingsSheet(
+            fontSize: 20,
+            lineHeightPixels: 28,
+            paperColor: AppReaderPaper.snow,
+            onFontSizeChanged: (_) {},
+            onLineHeightChanged: (_) {},
+            onPaperColorChanged: (value) => selected = value,
+          ),
+        ),
+      ),
     );
+
+    await tester.tap(find.text('自定义背景'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('reader-custom-color-hex')),
+      '31456B',
+    );
+    await tester.tap(find.text('应用'));
+    await tester.pumpAndSettle();
+
+    expect(selected, const Color(0xFF31456B));
   });
 
   testWidgets('移动端沉浸模式隐藏系统栏并在退出阅读器后恢复', (tester) async {

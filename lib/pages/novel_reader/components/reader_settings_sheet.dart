@@ -183,6 +183,74 @@ class ReaderSettingsSheet extends StatefulWidget {
   State<ReaderSettingsSheet> createState() => _ReaderSettingsSheetState();
 }
 
+class _ReaderColorPickerDialog extends StatefulWidget {
+  const _ReaderColorPickerDialog({required this.initialColor});
+
+  final Color initialColor;
+
+  @override
+  State<_ReaderColorPickerDialog> createState() =>
+      _ReaderColorPickerDialogState();
+}
+
+class _ReaderColorPickerDialogState extends State<_ReaderColorPickerDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialColor
+        .toARGB32()
+        .toRadixString(16)
+        .padLeft(8, '0')
+        .substring(2)
+        .toUpperCase(),
+  );
+  bool _invalid = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    final raw = _controller.text.trim().replaceFirst('#', '');
+    if ((raw.length != 6 && raw.length != 8) ||
+        !RegExp(r'^[0-9a-fA-F]+$').hasMatch(raw)) {
+      setState(() => _invalid = true);
+      return;
+    }
+    final value = int.parse(raw, radix: 16);
+    Navigator.of(
+      context,
+    ).pop(Color(raw.length == 6 ? 0xFF000000 | value : value));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('自定义背景色'),
+    content: TextField(
+      key: const Key('reader-custom-color-hex'),
+      controller: _controller,
+      autofocus: true,
+      maxLength: 8,
+      decoration: InputDecoration(
+        labelText: '十六进制色值',
+        hintText: 'RRGGBB 或 AARRGGBB',
+        errorText: _invalid ? '请输入 6 位或 8 位十六进制色值' : null,
+      ),
+      onChanged: (_) {
+        if (_invalid) setState(() => _invalid = false);
+      },
+      onSubmitted: (_) => _apply(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(onPressed: _apply, child: const Text('应用')),
+    ],
+  );
+}
+
 class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late double _fontSize = widget.fontSize;
   late double _lineHeight = widget.lineHeightPixels;
@@ -321,6 +389,15 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 ],
               ],
             ),
+            SizedBox(height: scaleW(12)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _showCustomColorPicker(context),
+                icon: const Icon(Icons.palette_outlined, size: 18),
+                label: const Text('自定义背景'),
+              ),
+            ),
             if (widget.onCurlPageTurnChanged != null) ...[
               SizedBox(height: scaleW(20)),
               InkWell(
@@ -358,6 +435,16 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
         ),
       ),
     );
+  }
+
+  Future<void> _showCustomColorPicker(BuildContext context) async {
+    final selected = await showDialog<Color>(
+      context: context,
+      builder: (_) => _ReaderColorPickerDialog(initialColor: _paperColor),
+    );
+    if (selected == null || !mounted) return;
+    setState(() => _paperColor = selected);
+    widget.onPaperColorChanged(selected);
   }
 
   Widget _title(String text, AppSemantic semantic) => Text(

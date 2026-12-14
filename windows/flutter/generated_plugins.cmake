@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   connectivity_plus
   desktop_drop
+  desktop_multi_window
   flutter_secure_storage_windows
   gal
   media_kit_libs_windows_video

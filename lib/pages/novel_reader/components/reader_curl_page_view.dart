@@ -24,6 +24,7 @@ class ReaderCurlPageView extends StatefulWidget {
     this.onPreviousChapter,
     this.onNextChapter,
     this.onTurnStart,
+    this.onUserSwipe,
     this.canStartDrag,
   });
 
@@ -37,6 +38,9 @@ class ReaderCurlPageView extends StatefulWidget {
   final VoidCallback? onPreviousChapter;
   final VoidCallback? onNextChapter;
   final VoidCallback? onTurnStart;
+
+  /// 真实左右拖动开始；按钮/键盘的程序翻页不会触发。
+  final VoidCallback? onUserSwipe;
 
   /// 外层长按进入文字选择或命中批注后返回 false，本次触摸不再参与翻页。
   final bool Function(int pointer)? canStartDrag;
@@ -126,6 +130,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
       _baseReady = false;
       _lastProgress = _gesture.progress;
       widget.onTurnStart?.call();
+      widget.onUserSwipe?.call();
       setState(() {});
       _scheduleCapture();
     }
@@ -327,25 +332,36 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
 
   @override
   Widget build(BuildContext context) {
-    final pageView = PageView.builder(
-      key: widget.pageViewKey,
-      controller: widget.controller,
-      physics: widget.enabled
-          ? const NeverScrollableScrollPhysics()
-          : widget.physics,
-      // 相邻 HTML 页共用选区 notifier，不能为快照预构建多页；
-      // 目标页缺失时由下方 fallback 单独构建并栅格化。
-      allowImplicitScrolling: false,
-      scrollCacheExtent: const ScrollCacheExtent.viewport(0),
-      itemCount: widget.itemCount,
-      onPageChanged: widget.onPageChanged,
-      itemBuilder: (context, index) {
-        final key = _pageKeys.putIfAbsent(index, GlobalKey.new);
-        return RepaintBoundary(
-          key: key,
-          child: widget.itemBuilder(context, index),
-        );
+    final pageView = NotificationListener<ScrollStartNotification>(
+      onNotification: (notification) {
+        // 双栏/关闭仿真时仍由原生 PageView 处理横滑；只在真实拖动时进入沉浸。
+        if (!widget.enabled &&
+            notification.dragDetails != null &&
+            notification.metrics.axis == Axis.horizontal) {
+          widget.onUserSwipe?.call();
+        }
+        return false;
       },
+      child: PageView.builder(
+        key: widget.pageViewKey,
+        controller: widget.controller,
+        physics: widget.enabled
+            ? const NeverScrollableScrollPhysics()
+            : widget.physics,
+        // 相邻 HTML 页共用选区 notifier，不能为快照预构建多页；
+        // 目标页缺失时由下方 fallback 单独构建并栅格化。
+        allowImplicitScrolling: false,
+        scrollCacheExtent: const ScrollCacheExtent.viewport(0),
+        itemCount: widget.itemCount,
+        onPageChanged: widget.onPageChanged,
+        itemBuilder: (context, index) {
+          final key = _pageKeys.putIfAbsent(index, GlobalKey.new);
+          return RepaintBoundary(
+            key: key,
+            child: widget.itemBuilder(context, index),
+          );
+        },
+      ),
     );
     final direction = _direction;
     final target = _targetIndex;

@@ -32,6 +32,8 @@ import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
+import 'package:slime_works/core/services/reader_window_protocol.dart';
+import 'package:slime_works/core/services/reader_window_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -49,6 +51,19 @@ import 'helpers/page_golden.dart';
 class _StubNovelLibraryViewModel extends NovelLibraryViewModel {
   @override
   Future<void> onInitAsync() async {}
+}
+
+class _FakeReaderWindowService extends ReaderWindowService {
+  int opened = 0;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<ReaderWindowHandle?> openReader(ReaderWindowPayload payload) async {
+    opened++;
+    return null;
+  }
 }
 
 class _StubOllamaService extends OllamaService {
@@ -352,6 +367,98 @@ void main() {
     expect(scrollController.hasClients, isFalse);
     scrollController.dispose();
     vm.onClose();
+  });
+
+  testWidgets('支持平台显示独立悬浮窗入口并回调打开', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/float-entry.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第 1 章',
+          index: BigInt.zero,
+          content: '用于验证悬浮窗入口的正文。\n第二行。',
+        ),
+      ],
+    );
+    Get.put<NovelLibraryViewModel>(
+      _StubNovelLibraryViewModel()..novels.assignAll([metadata]),
+    );
+    final windowService = _FakeReaderWindowService();
+    if (getIt.isRegistered<ReaderWindowService>()) {
+      await getIt.unregister<ReaderWindowService>();
+    }
+    getIt.registerSingleton<ReaderWindowService>(windowService);
+    addTearDown(() async {
+      if (getIt.isRegistered<ReaderWindowService>()) {
+        await getIt.unregister<ReaderWindowService>();
+      }
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(novel: metadata),
+      size: const Size(1000, 800),
+      designSize: const Size(1000, 800),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('悬浮窗阅读'), findsOneWidget);
+    await tester.tap(find.byTooltip('悬浮窗阅读'));
+    await tester.pump();
+    expect(windowService.opened, 1);
+    await unmountPage(tester);
+  });
+
+  testWidgets('窄悬浮阅读窗按 Esc 只触发隐藏回调', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await MockMode.setRuntimeEnabled(true);
+    Get.reset();
+    registerPageServices();
+    final data = MockNovelData.instance;
+    final metadata = data.addFromPath('/mock/float-escape.txt');
+    data.contents[metadata.filePath] = NovelContent(
+      novelId: metadata.id,
+      chapters: [
+        NovelChapter(
+          id: '${metadata.id}-1',
+          title: '第 1 章',
+          index: BigInt.zero,
+          content: '验证悬浮窗 Esc 事件链的正文。',
+        ),
+      ],
+    );
+    var hidden = false;
+    addTearDown(() async {
+      Get.reset();
+      await MockMode.setRuntimeEnabled(false);
+    });
+
+    await pumpAppPage(
+      tester,
+      NovelReaderPage(
+        novel: metadata,
+        floatingWindow: true,
+        onCloseFloatingWindow: () => hidden = true,
+      ),
+      size: const Size(480, 720),
+      designSize: const Size(480, 720),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+
+    expect(hidden, isTrue);
+    expect(find.byType(NovelReaderPage), findsOneWidget);
+    await unmountPage(tester);
   });
 
   testWidgets('本机桌面统一翻页：按钮/键盘/进度条与章节边界', (tester) async {
