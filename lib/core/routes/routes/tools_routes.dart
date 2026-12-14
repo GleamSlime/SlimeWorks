@@ -44,10 +44,16 @@ class MediaLibraryRoute extends AppRouteData with $MediaLibraryRoute {
 
 @TypedGoRoute<SentryLogRoute>(path: '/sentry-log')
 class SentryLogRoute extends AppRouteData with $SentryLogRoute {
-  const SentryLogRoute();
+  const SentryLogRoute({this.deviceId = '', this.deviceOnly = false});
+
+  /// 从诊断设置进入时默认选中当前设备，移动端无需在全部设备里查找。
+  final String deviceId;
+
+  /// 只显示设备日志，避免移动端为查看诊断日志初始化 Sentry/FFI 数据。
+  final bool deviceOnly;
 
   @override
-  String get title => '日志';
+  String get title => deviceOnly ? '本设备诊断日志' : '日志中心';
 
   @override
   String get sidebarLabel => title;
@@ -67,7 +73,11 @@ class SentryLogRoute extends AppRouteData with $SentryLogRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const SentryLogScreen());
+    return AppRoutes.buildPage(
+      context,
+      state,
+      SentryLogScreen(initialDeviceId: deviceId, deviceOnly: deviceOnly),
+    );
   }
 }
 

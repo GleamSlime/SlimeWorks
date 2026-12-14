@@ -34,7 +34,17 @@ const Loggers _logger = Loggers(name: 'Sentry日志');
 
 /// 日志中心页面
 class SentryLogScreen extends StatefulWidget {
-  const SentryLogScreen({super.key});
+  const SentryLogScreen({
+    super.key,
+    this.initialDeviceId = '',
+    this.deviceOnly = false,
+  });
+
+  /// 从诊断设置直达时选中当前设备；普通日志中心默认查看全部设备。
+  final String initialDeviceId;
+
+  /// 移动端诊断入口只需要设备日志，不初始化 Sentry/本机应用日志。
+  final bool deviceOnly;
 
   @override
   State<SentryLogScreen> createState() => _SentryLogScreenState();
@@ -42,15 +52,15 @@ class SentryLogScreen extends StatefulWidget {
 
 class _SentryLogScreenState extends State<SentryLogScreen>
     with TickerProviderStateMixin {
-  late SentryLogViewModel _viewModel;
-  late AppLogViewModel _appLogViewModel;
+  SentryLogViewModel? _viewModel;
+  AppLogViewModel? _appLogViewModel;
   late DeviceLogViewModel _deviceLogViewModel;
-  late TabController _tabController;
+  TabController? _tabController;
   SentrySettingsService? _sentrySettings;
   NodeSettingsService? _nodeService;
 
-  bool _showAppLogs = false;
-  bool _showDeviceLogs = false;
+  late bool _showAppLogs = false;
+  late bool _showDeviceLogs = widget.deviceOnly;
 
   // 节点状态监听
   StreamSubscription? _nodeListSub;
@@ -64,11 +74,15 @@ class _SentryLogScreenState extends State<SentryLogScreen>
   @override
   void initState() {
     super.initState();
-    _viewModel = Get.put(SentryLogViewModel());
-    _appLogViewModel = Get.put(AppLogViewModel());
-    _deviceLogViewModel = Get.put(DeviceLogViewModel());
-    _tabController = TabController(length: 2, vsync: this);
-    _sentrySettings = GetIt.instance.get<SentrySettingsService>();
+    if (!widget.deviceOnly) {
+      _viewModel = Get.put(SentryLogViewModel());
+      _appLogViewModel = Get.put(AppLogViewModel());
+      _tabController = TabController(length: 2, vsync: this);
+      _sentrySettings = GetIt.instance.get<SentrySettingsService>();
+    }
+    _deviceLogViewModel = Get.put(
+      DeviceLogViewModel(initialDeviceId: widget.initialDeviceId),
+    );
     _nodeService = GetIt.instance.get<NodeSettingsService>();
 
     // 入场动画：淡入 + 上滑
@@ -87,13 +101,17 @@ class _SentryLogScreenState extends State<SentryLogScreen>
     _nodeConnectivitySub = _nodeService!.nodeConnectivity.listen((_) {
       if (mounted) setState(() {});
     });
-    _currentNodeSub = _viewModel.currentNodeId.listen((_) {
+    _currentNodeSub = _viewModel?.currentNodeId.listen((_) {
       if (mounted) setState(() {});
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _viewModel.loadInitialData();
+      if (widget.deviceOnly) {
+        _deviceLogViewModel.loadInitial();
+      } else {
+        _viewModel?.loadInitialData();
+      }
       _entranceController.forward();
     });
   }
@@ -103,7 +121,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
     _currentNodeSub?.cancel();
-    _tabController.dispose();
+    _tabController?.dispose();
     _entranceController.dispose();
     try {
       Get.delete<SentryLogViewModel>(force: true);
@@ -125,9 +143,11 @@ class _SentryLogScreenState extends State<SentryLogScreen>
 
     return ScreenChrome(
       data: ScreenChromeData(
-        title: _showAppLogs ? '应用日志' : (_showDeviceLogs ? '设备日志' : '日志中心'),
+        title: widget.deviceOnly
+            ? '本设备诊断日志'
+            : (_showAppLogs ? '应用日志' : (_showDeviceLogs ? '设备日志' : '日志中心')),
         actions: [
-          if (!_showAppLogs && !_showDeviceLogs) ...[
+          if (!_showAppLogs && !_showDeviceLogs && !widget.deviceOnly) ...[
             _buildNodeSwitcher(context, theme, m, s),
             SizedBox(width: m.kSpace8),
           ],
@@ -151,16 +171,18 @@ class _SentryLogScreenState extends State<SentryLogScreen>
               onPressed: _deviceLogViewModel.loadInitial,
             ),
           ],
-          _buildDeviceLogToggle(context, theme, m, s),
-          SizedBox(width: m.kSpace4),
-          _buildAppLogToggle(context, theme, m, s),
+          if (!widget.deviceOnly) ...[
+            _buildDeviceLogToggle(context, theme, m, s),
+            SizedBox(width: m.kSpace4),
+            _buildAppLogToggle(context, theme, m, s),
+          ],
           SizedBox(width: m.kSpace4),
           if (!_showAppLogs && !_showDeviceLogs) ...[
             _buildActionButton(
               context: context,
               icon: StrokeIcons.refresh,
               tooltip: '刷新',
-              onPressed: () => _viewModel.reloadData(),
+              onPressed: () => _viewModel?.reloadData(),
             ),
             _buildActionButton(
               context: context,
@@ -193,23 +215,23 @@ class _SentryLogScreenState extends State<SentryLogScreen>
                 // 位移走宽度族：窗口拖大时上浮距离要跟着长
                 offset: Offset(0, scaleW(16) * (1 - _entranceAnimation.value)),
                 child: _showAppLogs
-                    ? AppLogTerminal(viewModel: _appLogViewModel)
+                    ? AppLogTerminal(viewModel: _appLogViewModel!)
                     : _showDeviceLogs
                     ? DeviceLogView(viewModel: _deviceLogViewModel)
                     : Column(
                         children: [
                           SentryLogFilterBar(
-                            viewModel: _viewModel,
-                            onFilterChanged: () => _viewModel.applyFilter(),
+                            viewModel: _viewModel!,
+                            onFilterChanged: () => _viewModel!.applyFilter(),
                           ),
                           _buildTabBar(context, theme, m, s),
                           SizedBox(height: m.kSpace12),
                           Expanded(
                             child: TabBarView(
-                              controller: _tabController,
+                              controller: _tabController!,
                               children: [
-                                SentryLogList(viewModel: _viewModel),
-                                SentryLogStatsPanel(viewModel: _viewModel),
+                                SentryLogList(viewModel: _viewModel!),
+                                SentryLogStatsPanel(viewModel: _viewModel!),
                               ],
                             ),
                           ),
@@ -257,7 +279,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
               ],
             ),
             child: TabBar(
-              controller: _tabController,
+              controller: _tabController!,
               indicatorSize: TabBarIndicatorSize.label,
               indicator: UnderlineTabIndicator(
                 borderSide: BorderSide(color: s.accent, width: 3),
@@ -362,7 +384,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
             if (_showAppLogs) _showDeviceLogs = false;
           });
           if (_showAppLogs) {
-            _appLogViewModel.loadLogs();
+            _appLogViewModel?.loadLogs();
           }
         },
         child: AnimatedContainer(
@@ -465,12 +487,12 @@ class _SentryLogScreenState extends State<SentryLogScreen>
     return Obx(() {
       // 同上：先读可观察量注册依赖，远程模式提前返回时才不会触发
       // “improper use of a GetX” 断言。
-      final currentNodeId = _viewModel.currentNodeId.value;
+      final currentNodeId = _viewModel!.currentNodeId.value;
       if (_nodeService!.isRemoteMode) return const SizedBox.shrink();
       return NodeSwitcherButton(
         nodeService: _nodeService!,
         currentNodeId: currentNodeId,
-        onNodeSelected: (nodeId) => _viewModel.switchNode(nodeId),
+        onNodeSelected: (nodeId) => _viewModel!.switchNode(nodeId),
       );
     });
   }
@@ -520,7 +542,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
   void _exportLogs(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final json = await _viewModel.exportLogs();
+      final json = await _viewModel!.exportLogs();
       if (json.isEmpty) {
         if (!mounted) return;
         messenger.showSnackBar(

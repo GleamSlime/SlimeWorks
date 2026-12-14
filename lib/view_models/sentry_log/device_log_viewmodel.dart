@@ -53,6 +53,12 @@ class DeviceLogEvent {
 }
 
 class DeviceLogDevice {
+  DeviceLogDevice.empty(this.id, {required this.name})
+    : platform = '',
+      appVersion = '',
+      lastSeenMs = 0,
+      dates = const [];
+
   DeviceLogDevice.fromJson(Map<String, dynamic> json)
     : id = (json['id'] ?? '').toString(),
       name = (json['name'] ?? json['id'] ?? '').toString(),
@@ -76,11 +82,17 @@ class DeviceLogViewModel extends GetxController {
   DeviceLogViewModel({
     DebugLogService? service,
     NodeSettingsService? nodeSettings,
+    String initialDeviceId = '',
   }) : // 这两个服务按约定注册在 GetIt，不是 GetX。用 Get.find 会直接抛
        // “DebugLogService not found”，导致日志中心整页渲染失败。
        _service = service ?? GetIt.instance.get<DebugLogService>(),
        _nodeSettings =
-           nodeSettings ?? GetIt.instance.get<NodeSettingsService>();
+           nodeSettings ?? GetIt.instance.get<NodeSettingsService>() {
+    selectedDeviceId.value = initialDeviceId;
+    if (initialDeviceId.isNotEmpty) {
+      devices.add(DeviceLogDevice.empty(initialDeviceId, name: '本机（加载中…）'));
+    }
+  }
 
   final DebugLogService _service;
   final NodeSettingsService _nodeSettings;
@@ -94,7 +106,6 @@ class DeviceLogViewModel extends GetxController {
   final RxSet<String> levels = <String>{'debug', 'info', 'warn', 'error'}.obs;
   final RxBool loading = false.obs;
   final RxBool loadingMore = false.obs;
-  final RxBool httpEnabled = false.obs;
   final RxString errorText = ''.obs;
   final RxBool hasMore = false.obs;
   final RxBool autoRefresh = true.obs;
@@ -139,14 +150,7 @@ class DeviceLogViewModel extends GetxController {
     _cursor = null;
     try {
       final nodeId = _effectiveNodeId();
-      final settings = await _service.getSettings(nodeId: nodeId);
-      if (generation != _generation) return;
-      httpEnabled.value = settings['http_enabled'] == true;
-      if (!httpEnabled.value) {
-        devices.clear();
-        events.clear();
-        return;
-      }
+      // App 内查询走已授权的 /node/call，不依赖浏览器 /logs/api 公开开关。
       final data = await _service.listDevices(nodeId: nodeId);
       if (generation != _generation) return;
       final list = (data['devices'] as List? ?? const [])
@@ -154,10 +158,23 @@ class DeviceLogViewModel extends GetxController {
           .map((e) => DeviceLogDevice.fromJson(e.cast<String, dynamic>()))
           .where((e) => e.id.isNotEmpty)
           .toList();
-      devices.assignAll(list);
+      // 本机可能还没有成功上报首批日志；保留入口指定的设备，避免下拉值不存在，
+      // 也让用户能看到明确的“暂无日志”而不是被静默切回全部设备。
       if (selectedDeviceId.value.isNotEmpty &&
           !list.any((e) => e.id == selectedDeviceId.value)) {
-        selectedDeviceId.value = '';
+        list.insert(
+          0,
+          DeviceLogDevice.empty(selectedDeviceId.value, name: '本机（等待首次上报）'),
+        );
+      }
+      devices.assignAll(list);
+      if (selectedDate.value.isNotEmpty) {
+        final selected = devices
+            .where((e) => e.id == selectedDeviceId.value)
+            .firstOrNull;
+        if (selected == null || !selected.dates.contains(selectedDate.value)) {
+          selectedDate.value = '';
+        }
       }
       await _queryEvents(reset: true, generation: generation);
     } catch (e) {
@@ -174,12 +191,7 @@ class DeviceLogViewModel extends GetxController {
 
   /// 定时任务只刷新第一页和统计，不重复读取节点设置与设备列表。
   Future<void> refreshEvents() async {
-    if (_refreshing ||
-        loading.value ||
-        loadingMore.value ||
-        !httpEnabled.value) {
-      return;
-    }
+    if (_refreshing || loading.value || loadingMore.value) return;
     _refreshing = true;
     final generation = _generation;
     final previousCursor = _cursor;
@@ -204,27 +216,6 @@ class DeviceLogViewModel extends GetxController {
       await _queryEvents(reset: false, generation: generation);
     } finally {
       if (generation == _generation) loadingMore.value = false;
-    }
-  }
-
-  Future<void> setAccess(bool enabled) async {
-    final generation = _generation;
-    loading.value = true;
-    errorText.value = '';
-    try {
-      final data = await _service.setAccess(
-        nodeId: _effectiveNodeId(),
-        enabled: enabled,
-      );
-      if (generation != _generation) return;
-      httpEnabled.value = data['http_enabled'] == true;
-      if (httpEnabled.value) {
-        await loadInitial();
-      }
-    } catch (e) {
-      if (generation == _generation) errorText.value = _friendlyError(e);
-    } finally {
-      if (generation == _generation) loading.value = false;
     }
   }
 
@@ -322,7 +313,6 @@ class DeviceLogViewModel extends GetxController {
     _cursor = null;
     hasMore.value = false;
     errorText.value = '';
-    httpEnabled.value = false;
     devices.clear();
     events.clear();
     levelCounts.clear();

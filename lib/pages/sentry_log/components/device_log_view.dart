@@ -67,18 +67,6 @@ class _DeviceLogViewState extends State<DeviceLogView> {
           ),
         );
       }
-      if (!vm.httpEnabled.value) {
-        return _state(
-          context,
-          icon: StrokeIcons.lock,
-          title: '节点日志访问未开启',
-          message: '开启后仍需节点授权码。客户端日志上报不受影响。',
-          action: FilledButton(
-            onPressed: () => vm.setAccess(true),
-            child: const Text('在当前节点开启'),
-          ),
-        );
-      }
       return Column(
         children: [
           _filters(context),
@@ -106,6 +94,13 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                     title: vm.devices.isEmpty ? '该节点还没有设备日志' : '没有符合条件的日志',
                     message: vm.devices.isEmpty
                         ? '在 App 设置中开启“调试日志模式”并产生操作后，日志会出现在这里。'
+                        : vm.selectedDeviceId.isNotEmpty &&
+                              vm.devices.any(
+                                (device) =>
+                                    device.id == vm.selectedDeviceId.value &&
+                                    device.lastSeenMs == 0,
+                              )
+                        ? '本机首批日志尚未上报；保持调试模式开启，页面会每 5 秒自动刷新。'
                         : '试试调整设备、时间范围、级别或关键词。',
                   )
                 : ListView.separated(

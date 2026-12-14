@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/pages/sentry_log/components/device_log_view.dart';
+import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
 import 'package:slime_works/pages/settings/components/debug_log_settings_tab.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_settings.dart';
@@ -23,29 +24,33 @@ class FakeDebugLogService extends DebugLogService {
   int queryCalls = 0;
   int exportCalls = 0;
   int settingsCalls = 0;
+  bool accessEnabled = true;
+  bool emptyDevices = false;
   bool failReadToken = false;
 
   @override
   Future<Map<String, dynamic>> getSettings({String? nodeId}) async {
     settingsCalls++;
     lastNodeId = nodeId;
-    return <String, dynamic>{'http_enabled': true};
+    return <String, dynamic>{'http_enabled': accessEnabled};
   }
 
   @override
   Future<Map<String, dynamic>> listDevices({String? nodeId}) async {
     lastNodeId = nodeId;
     return <String, dynamic>{
-      'devices': <Map<String, dynamic>>[
-        <String, dynamic>{
-          'id': 'dev_1',
-          'name': 'iPhone',
-          'platform': 'ios',
-          'app_version': '1.0.0',
-          'last_seen_ms': 1700000000000,
-          'dates': <String>['2026-12-04'],
-        },
-      ],
+      'devices': emptyDevices
+          ? <Map<String, dynamic>>[]
+          : <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'dev_1',
+                'name': 'iPhone',
+                'platform': 'ios',
+                'app_version': '1.0.0',
+                'last_seen_ms': 1700000000000,
+                'dates': <String>['2026-12-04'],
+              },
+            ],
     };
   }
 
@@ -163,6 +168,38 @@ void main() {
     Get.reset();
   });
 
+  test('HTTP 网页读取关闭时，App 内查询仍可用', () async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService()..accessEnabled = false;
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    await vm.loadInitial();
+
+    expect(vm.errorText.value, isEmpty);
+    expect(vm.events, hasLength(1));
+    expect(service.settingsCalls, 0, reason: 'App 查询无需读取网页公开开关');
+  });
+
+  test('可指定本机设备 ID，首次加载后只看自己的日志', () async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService()..emptyDevices = true;
+    final vm = DeviceLogViewModel(
+      service: service,
+      nodeSettings: nodes,
+      initialDeviceId: 'dev_new_phone',
+    );
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    await vm.loadInitial();
+
+    expect(vm.selectedDeviceId.value, 'dev_new_phone');
+    expect(vm.devices.single.name, '本机（等待首次上报）');
+    expect(service.lastParams['device_id'], 'dev_new_phone');
+  });
+
   test('定时实时刷新只查事件，不重复读取设置和设备列表', () async {
     final nodes = NodeSettingsService();
     final service = FakeDebugLogService();
@@ -245,6 +282,37 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -120));
     await tester.pump();
     expect(tester.takeException(), isNull);
+    Get.reset();
+  });
+
+  testWidgets('移动端直达页不初始化 Sentry，并按本机设备查询', (tester) async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService();
+    if (getIt.isRegistered<DebugLogService>()) {
+      getIt.unregister<DebugLogService>();
+    }
+    if (!getIt.isRegistered<NodeSettingsService>()) {
+      getIt.registerSingleton<NodeSettingsService>(nodes);
+    }
+    getIt.registerSingleton<DebugLogService>(service);
+    addTearDown(() async {
+      await getIt.unregister<DebugLogService>();
+    });
+
+    await pumpAppPage(
+      tester,
+      const SentryLogScreen(deviceOnly: true, initialDeviceId: 'dev_1'),
+      size: const Size(390, 844),
+      designSize: const Size(375, 815),
+    );
+    await advance(tester);
+
+    expect(find.byType(DeviceLogView), findsOneWidget);
+    expect(find.text('日志列表'), findsNothing);
+    expect(find.text('应用日志'), findsNothing);
+    expect(service.lastParams['device_id'], 'dev_1');
+    expect(tester.takeException(), isNull);
+    Get.find<DeviceLogViewModel>().onClose();
     Get.reset();
   });
 
@@ -368,6 +436,7 @@ void main() {
     );
     await advance(tester);
     expect(find.text('调试日志模式'), findsOneWidget);
+    expect(find.text('查看本设备日志'), findsOneWidget);
     Switch sw = tester.widget<Switch>(find.byType(Switch).first);
     expect(sw.value, isFalse);
     await tester.tap(find.byType(Switch).first);

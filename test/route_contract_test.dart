@@ -37,6 +37,20 @@ void main() {
       );
     });
 
+    test('设备日志直达参数会保留在 URL 中', () {
+      const route = SentryLogRoute(
+        deviceOnly: true,
+        deviceId: 'dev_mobile',
+      );
+      final uri = Uri.parse(route.location);
+      expect(uri.path, '/sentry-log');
+      expect(uri.queryParameters, {
+        'device-id': 'dev_mobile',
+        'device-only': 'true',
+      });
+      expect(route.title, '本设备诊断日志');
+    });
+
     test('侧栏父级必须能反查到已登记路由', () {
       final invalidParents = <String>[];
       for (final route in AppRoutes.knownRoutes.whereType<AppRouteData>()) {
