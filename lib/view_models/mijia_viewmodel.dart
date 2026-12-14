@@ -111,6 +111,24 @@ class MijiaLatest {
 
   DateTime get time =>
       DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+
+  /// 与 Rust/Swift Widget 的 CURRENT_POWER_MAX_AGE_SECS 保持一致。
+  static const Duration currentPowerMaxAge = Duration(minutes: 30);
+
+  bool get hasValidPower => powerW >= 0;
+
+  bool isPowerFresh({DateTime? now}) {
+    if (!hasValidPower || timestamp <= 0) return false;
+    final sampleAt = time;
+    final age = (now ?? DateTime.now()).difference(sampleAt);
+    return age >= Duration.zero && age <= currentPowerMaxAge;
+  }
+
+  String powerDisplay({DateTime? now}) {
+    if (!hasValidPower) return '—';
+    if (!isPowerFresh(now: now)) return '采样已过期';
+    return '${powerW.toStringAsFixed(1)} W';
+  }
 }
 
 /// 米家页面共用的状态层：绑定服务、30 秒自动刷新、错误可见。

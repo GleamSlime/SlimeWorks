@@ -85,6 +85,8 @@ Map<String, dynamic> normalizeWidgetSnapshotResponse(
 }
 
 const Set<String> _credentialKeys = {
+  // 表计名称可能包含小区、楼栋或住址；Widget 只展示数值，不保存该字段。
+  'meter_name',
   'auth_code',
   'authCode',
   'auth_digest',

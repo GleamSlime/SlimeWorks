@@ -231,25 +231,30 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              PsSectionLabel('当前功率', color: viz.amber.base.withAlpha(200)),
+              PsSectionLabel(
+                latest?.isPowerFresh() == false ? '功率采样已过期' : '当前功率',
+                color: viz.amber.base.withAlpha(200),
+              ),
               const Spacer(),
               Text(
-                latest == null || latest.powerW < 0
-                    ? '—'
-                    : latest.powerW.toStringAsFixed(1),
-                  style: TextStyle(
-                    fontSize: scaleW(40),
-                    fontWeight: FontWeight.w800,
-                    color: viz.amber.base,
-                    height: 1.0,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                latest != null && latest.isPowerFresh()
+                    ? latest.powerW.toStringAsFixed(1)
+                    : '—',
+                style: TextStyle(
+                  fontSize: scaleW(40),
+                  fontWeight: FontWeight.w800,
+                  color: viz.amber.base,
+                  height: 1.0,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-              SizedBox(width: m.kSpace6),
-              Text(
-                'W',
-                style: TextStyle(fontSize: m.fontSize14, color: viz.amber.base.withAlpha(170)),
               ),
+              if (latest?.isPowerFresh() == true) ...[
+                SizedBox(width: m.kSpace6),
+                Text(
+                  'W',
+                  style: TextStyle(fontSize: m.fontSize14, color: viz.amber.base.withAlpha(170)),
+                ),
+              ],
             ],
           ),
           if (latest != null) ...[

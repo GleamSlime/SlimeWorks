@@ -35,6 +35,23 @@ void main() {
       expect(latest.timestamp, 0);
     });
 
+    test('当前功率只接受 30 分钟内的采样，旧值不冒充实时功率', () {
+      final now = DateTime.fromMillisecondsSinceEpoch(1_765_000_000_000);
+      MijiaLatest latestAt(int ageSeconds) => MijiaLatest.fromMap({
+        'timestamp': now.millisecondsSinceEpoch ~/ 1000 - ageSeconds,
+        'power_w': 550.0,
+      });
+
+      expect(latestAt(29 * 60).isPowerFresh(now: now), isTrue);
+      expect(latestAt(31 * 60).isPowerFresh(now: now), isFalse);
+      expect(latestAt(3 * 86400).powerDisplay(now: now), '采样已过期');
+      expect(latestAt(60).powerDisplay(now: now), '550.0 W');
+
+      final missing = MijiaLatest.fromMap({'timestamp': 0, 'power_w': -1});
+      expect(missing.isPowerFresh(now: now), isFalse);
+      expect(missing.powerDisplay(now: now), '—');
+    });
+
     test('MijiaDeviceCard 兼容数字 did、0/1 supported 与 dynamic Map', () {
       final card = MijiaDeviceCard.fromMap({
         'device': <dynamic, dynamic>{
