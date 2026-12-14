@@ -1763,8 +1763,8 @@ jobs:
   # ===== publish-pgyer：全部测试与桌面/节点打包成功后，上传 iOS 到蒲公英 =====
   # 测试、桌面/headless 任一失败都不发布移动端，避免只有个别平台成功就推给已装 App。
   # build-ios 的 OTA 成败不阻塞常规 IPA；若常规 archive/export 失败，则等待步骤会失败。
-  # 使用 apiv1（uKey + _api_key）：apiv2/app/upload 在本账号
-  # 会报 Missing parameters "password"。
+  # 使用官方快速上传（COS + buildInfo 轮询），避免 apiv1 长时间无响应。
+  # 不传 buildInstallType/buildPassword：蒲公英沿用 App 现有密码安装设置。
   publish-pgyer:
     needs:
       - detect-version
@@ -1846,31 +1846,31 @@ jobs:
           echo "IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
 
       - name: 生成蒲公英更新说明
+        id: pgyer-desc
         env:
           GITHUB_EVENT_BEFORE: ${{ github.event.before || '' }}
-        run: bash scripts/ci_release_body.sh pgyer_desc.txt "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}" plain
+        run: |
+          bash scripts/ci_release_body.sh pgyer_desc.txt \
+            "${{ needs.detect-version.outputs.version }}" \
+            "${{ needs.detect-version.outputs.build_number }}" plain
+          DELIMITER="PGYER_DESC_$(openssl rand -hex 16)"
+          {
+            echo "content<<$DELIMITER"
+            cat pgyer_desc.txt
+            echo "$DELIMITER"
+          } >> "$GITHUB_OUTPUT"
 
       - name: 上传 iOS 到蒲公英
-        env:
-          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
-          PGYER_USER_KEY: ${{ secrets.PGYER_USER_KEY }}
-        run: |
-          if [ -z "$PGYER_USER_KEY" ]; then
-            echo "::error::未配置 PGYER_USER_KEY secret（蒲公英控制台 https://www.pgyer.com/account/api 的 User Key）"
-            exit 1
-          fi
-          # 密钥不写 argv：构建机上任意进程 ps 就能看到命令行，改用 curl 的 <file 读值。
-          printf '%s' "$PGYER_USER_KEY" > .pgyer_ukey
-          printf '%s' "$PGYER_API_KEY" > .pgyer_apikey
-          trap 'rm -f .pgyer_ukey .pgyer_apikey' EXIT
-          python3 scripts/ci/pgyer_upload.py \
-            --platform iOS \
-            --package "$IPA_PATH" \
-            --description pgyer_desc.txt \
-            --ukey-file .pgyer_ukey \
-            --apikey-file .pgyer_apikey \
-            --connect-timeout 30 \
-            --max-time 7200
+        # COS 上传与后台解析分开进行；解析超过 30 分钟会失败并保留排查信息，
+        # 不自动重传，避免旧请求稍后发布后产生重复版本。
+        timeout-minutes: 40
+        uses: PGYER/pgyer-upload-app-action@0a4203d98890749163ae0fb710f4378dbbfd6334 # v2.1.0
+        with:
+          _api_key: ${{ secrets.PGYER_API_KEY }}
+          appFilePath: ${{ env.IPA_PATH }}
+          buildUpdateDescription: ${{ steps.pgyer-desc.outputs.content }}
+          processingTimeout: 1800
+          prComment: false
 
   verify-release:
     needs: [detect-version, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
