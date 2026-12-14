@@ -297,7 +297,7 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
   }
 
   Future<void> _addAttachment() async {
-    // 桩阶段没有真文件可选，让仓库编一条元信息出来（名字也别掺时钟）
+    // TODO(#55): 接入真实文件选择、上传与流水关联；当前只生成演示附件元数据。
     final att = await LedgerStubStore.instance.addAttachment();
     if (!mounted) return;
     setState(() => _attachments = <LedgerAttachment>[..._attachments, att]);
