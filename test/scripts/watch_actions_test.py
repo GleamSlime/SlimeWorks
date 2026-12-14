@@ -20,12 +20,18 @@ import sys
 args = sys.argv[1:]
 scenario = os.environ["FAKE_GH_SCENARIO"]
 run_id = "9001"
-sha = "abc123"
+sha = "abc1234def456"
+if scenario == "short-sha-latest-run" and "--commit" in args:
+    # gh run list --commit 不接受短 SHA；分支最新 run 实际属于该提交。
+    sys.exit(0)
+if scenario == "follow-short-sha-current-run":
+    if args[:2] == ["run", "list"] and "--commit" in args:
+        sys.exit(0)
 if scenario == "follow-success-then-failure" and args[:2] == ["run", "view"]:
     for arg in args[2:]:
         if arg.isdigit():
             run_id = arg
-            sha = "abc123" if run_id == "9001" else "def456"
+            sha = "abc1234" if run_id == "9001" else "def456"
             break
 
 
@@ -33,7 +39,7 @@ def emit_run(with_jobs):
     if scenario == "malformed-jobs" and with_jobs:
         print("{not-json")
         return
-    if scenario == "success" or (
+    if scenario in {"success", "short-sha-latest-run"} or (
         scenario == "follow-success-then-failure" and run_id == "9001"
     ):
         conclusion = "success"
@@ -84,7 +90,7 @@ if args[:2] == ["run", "list"]:
             f.write(str(count))
         # 首次终态核对仍只有当前 run；下一次轮询出现新失败 run。
         if count <= 1:
-            print("9001\tabc123")
+            print("9001\tabc1234")
         else:
             print("9002\tdef456")
     else:
@@ -101,7 +107,9 @@ elif args[:2] == ["repo", "view"]:
     print("owner/repo")
 elif args[:1] == ["api"]:
     endpoint = args[1]
-    if endpoint.endswith("/annotations"):
+    if "/commits/" in endpoint:
+        print("abc1234def456")
+    elif endpoint.endswith("/annotations"):
         print("The job was not acquired by Runner of type hosted even after multiple attempts")
     # job 详情查询没有 steps，保持空输出。
 else:
@@ -148,6 +156,25 @@ class WatchActionsTest(unittest.TestCase):
                 log_dir = Path(line.split("=", 1)[1])
                 break
         return result, log_dir
+
+    def test_short_sha_falls_back_to_matching_latest_run_in_once_mode(self):
+        result, _ = self.run_watch(
+            "short-sha-latest-run",
+            extra_args=("--once", "--run-id", "", "--sha", "abc1234"),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ACTIONS_RUN_ID=9001", result.stdout)
+        self.assertIn("ACTIONS_RESULT=success", result.stdout)
+
+    def test_follow_short_sha_does_not_ignore_current_run(self):
+        result, _ = self.run_watch(
+            "follow-short-sha-current-run",
+            extra_args=("--follow", "--run-id", "", "--sha", "abc1234"),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("发现更新的 run=9001", result.stdout)
+        self.assertIn("ACTIONS_RUN_ID=9001", result.stdout)
+        self.assertIn("ACTIONS_RESULT=failure", result.stdout)
 
     def test_cancelled_job_is_listed_with_check_annotation(self):
         result, log_dir = self.run_watch("cancelled-with-annotation")
