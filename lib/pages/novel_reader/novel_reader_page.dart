@@ -64,6 +64,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   // 阅读页正文背景色：由用户在阅读设置里选，属于内容主题而非界面语义色，不进 AppSemantic
   // 默认值与整排预设都收口在 AppReaderPaper（两处阅读器共用）
   Color _readerBgColor = AppReaderPaper.snow;
+  bool _curlPageTurn = true;
 
   /// 本地沉浸模式状态（替代全局 DesktopScreenProvider.mobileImmersiveMode）
   final RxBool _isImmersive = false.obs;
@@ -123,7 +124,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   Future<void> _restoreReaderPaper() async {
     final preferences = await ReaderPreferences.load();
     if (!mounted) return;
-    setState(() => _readerBgColor = preferences.paperColor);
+    setState(() {
+      _readerBgColor = preferences.paperColor;
+      _curlPageTurn = preferences.curlPageTurn;
+    });
   }
 
   void _scheduleImmersiveMode() {
@@ -216,6 +220,11 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           onPaperColorChanged: (color) {
             setState(() => _readerBgColor = color);
             unawaited(ReaderPreferences.savePaperColor(color));
+          },
+          curlPageTurn: _curlPageTurn,
+          onCurlPageTurnChanged: (value) {
+            setState(() => _curlPageTurn = value);
+            unawaited(ReaderPreferences.saveCurlPageTurn(value));
           },
         ),
       ),
@@ -527,6 +536,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                     context,
                                   ),
                                   paginated: true,
+                                  curlPageTurn: _curlPageTurn,
                                   onPageCountChanged: (count) {
                                     if (_pageCount == count) return;
                                     WidgetsBinding.instance
