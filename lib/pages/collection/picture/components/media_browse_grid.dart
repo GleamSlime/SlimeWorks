@@ -603,6 +603,10 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
 
       // 框选（桌面端）由外层 SelectionMarquee 包裹处理，这里只负责网格本体。
       return Stack(
+        // AnimatedSwitcher 的转场 Stack 给子级的是松约束。网格主体改成
+        // Positioned.fill 后，不能再依赖非定位 GridView 反推 Stack 尺寸，
+        // 否则有数据时会收缩为 0×0：空态可见，远程数据到达后反而整片空白。
+        fit: StackFit.expand,
         children: [
           Positioned.fill(child: AppPullRefresh(onRefresh: _refresh, child: grid)),
           loadingIndicator,
