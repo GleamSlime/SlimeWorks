@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 // ignore: implementation_imports
 import 'package:media_kit/src/player/native/utils/native_reference_holder.dart';
+import 'package:slime_works/view_models/markdown/markdown_backup_scheduler.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 
 import 'package:slime_works/components/window/desktop_scaffold.dart';
@@ -475,11 +477,21 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListener {
   DesktopScreenProvider get desktopScreen => getIt<DesktopScreenProvider>();
+  MarkdownBackupScheduler? _markdownBackupScheduler;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (getIt.isRegistered<NodeSettingsService>() &&
+        getIt.isRegistered<MarkdownLibraryService>()) {
+      final markdownService = getIt<MarkdownLibraryService>();
+      _markdownBackupScheduler = MarkdownBackupScheduler(
+        api: markdownService,
+        nodes: getIt<NodeSettingsService>(),
+        resetNodeGeneration: markdownService.resetGeneration,
+      )..start();
+    }
     // 桌面端自动更新要靠「窗口是否聚焦」判断人是否在旁边（lifecycle 恒 resumed）
     if (_autoUpdateOnDesktop) {
       windowManager.addListener(this);
@@ -503,6 +515,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
 
   @override
   void dispose() {
+    _markdownBackupScheduler?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (_autoUpdateOnDesktop) {
       HardwareKeyboard.instance.removeHandler(_onKeyEvent);
@@ -560,6 +573,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _markdownBackupScheduler?.resume();
+    }
     // 转发给 AppUpdateService 更新闲置时间戳（仅桌面端自动更新生效）
     if (Platform.isMacOS || Platform.isWindows) {
       getIt<AppUpdateService>().onLifecycleStateChanged(state);

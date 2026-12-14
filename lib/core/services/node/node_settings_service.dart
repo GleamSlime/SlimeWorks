@@ -25,8 +25,7 @@ import 'node_transport.dart';
 
 part 'node_offline_recheck.dart';
 
-class NodeSettingsService extends GetxService
-    with _OfflineNodeRecheck {
+class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
   static const String _keyRemoteNodes = 'node_remote_nodes';
   static const String _keyActiveNodeId = 'node_active_node_id';
   static const String _keyWakeDevices = 'node_wake_devices';
@@ -2670,8 +2669,8 @@ class NodeSettingsService extends GetxService
     final ext = lower.endsWith('.jpg') || lower.endsWith('.jpeg')
         ? 'jpg'
         : lower.endsWith('.webp')
-            ? 'webp'
-            : 'png';
+        ? 'webp'
+        : 'png';
     final encoded = base64Encode(bytes);
 
     await _callNode(
@@ -2768,7 +2767,16 @@ class NodeSettingsService extends GetxService
     ProgressCallback? onReceiveProgress,
     bool silent = false,
   }) async {
-    final candidateUrls = _nodeCallCandidateUrls(node);
+    final secretAction = NodeActionTimeouts.isSecretWrite(action);
+    if (secretAction &&
+        !NodeUrls.isSecretTransportSafe(node.effectiveApiBaseUrl)) {
+      throw const NodeInsecureTransportException();
+    }
+    // 秘密请求禁止跨 base、跨协议或跨 origin 重放，只使用用户当前选定的
+    // 单一地址和精确端点；连接失败也不能把明文秘密送到历史/LAN/WAN 地址。
+    final candidateUrls = secretAction
+        ? <String>[NodeUrls.call(node.effectiveApiBaseUrl)]
+        : _nodeCallCandidateUrls(node);
     final txBytes = _estimatePayloadBytes(requestPayload);
     // 【临时埋点】整次调用（含换地址重试、忙重试）的墙钟耗时
     final trace = TimingTrace('节点调用', scope: '${node.name} $action');
@@ -2784,6 +2792,9 @@ class NodeSettingsService extends GetxService
       final attemptTrace = TimingTrace('POST', scope: url);
       final isLast = index == candidateUrls.length - 1;
       try {
+        if (secretAction && !NodeUrls.isSecretTransportSafe(url)) {
+          throw const NodeInsecureTransportException();
+        }
         final response = await _dio.post<Map<String, dynamic>>(
           url,
           data: requestPayload,
@@ -2807,8 +2818,12 @@ class NodeSettingsService extends GetxService
           try {
             debugActionSink?.call(
               action: action,
-              params: (requestPayload['params'] as Map?)?.cast<String, dynamic>() ?? const {},
-              durationMs: DateTime.now().difference(actionStartedAt).inMilliseconds,
+              params:
+                  (requestPayload['params'] as Map?)?.cast<String, dynamic>() ??
+                  const {},
+              durationMs: DateTime.now()
+                  .difference(actionStartedAt)
+                  .inMilliseconds,
               success: true,
               attempts: busyRetries + 1,
               silent: silent,
@@ -2837,6 +2852,7 @@ class NodeSettingsService extends GetxService
         lastError = e;
         lastStackTrace = st;
         if (isLast ||
+            secretAction ||
             !_shouldTryFallbackUrl(e) ||
             action == 'create_novel_ai_task') {
           break;
@@ -2895,7 +2911,9 @@ class NodeSettingsService extends GetxService
     try {
       debugActionSink?.call(
         action: action,
-        params: (requestPayload['params'] as Map?)?.cast<String, dynamic>() ?? const {},
+        params:
+            (requestPayload['params'] as Map?)?.cast<String, dynamic>() ??
+            const {},
         durationMs: DateTime.now().difference(actionStartedAt).inMilliseconds,
         success: false,
         attempts: busyRetries + 1,
@@ -2966,9 +2984,11 @@ class NodeSettingsService extends GetxService
     return '$nodeId|$action|${jsonEncode(params)}';
   }
 
-  List<String> _candidateNodeCallUrls(String baseUrl) => NodeUrls.callCandidates(baseUrl);
+  List<String> _candidateNodeCallUrls(String baseUrl) =>
+      NodeUrls.callCandidates(baseUrl);
 
-  bool _shouldTryFallbackUrl(Object error) => NodeRetryPolicy.canFallback(error);
+  bool _shouldTryFallbackUrl(Object error) =>
+      NodeRetryPolicy.canFallback(error);
 
   bool _isNodeBusyError(DioException error) => NodeRetryPolicy.isBusy(error);
 
@@ -3073,11 +3093,13 @@ class NodeSettingsService extends GetxService
   /// 误差说明：ASCII 平均 1.0 字节/码元、中文按 UTF-8 三字节估 2.4（含少量
   /// ASCII 混排折中）。整数按十进制位数、布尔按 4/5 字节、容器按每项 2 字节
   /// 开销（引号/冒号/逗号）计入。整份估算只与 payload 规模成正比，不做任何分配。
-  int _estimatePayloadBytes(dynamic payload) => NodePayloadBytes.estimate(payload);
+  int _estimatePayloadBytes(dynamic payload) =>
+      NodePayloadBytes.estimate(payload);
 
   /// 单测入口：直接量估算口径（生产方法是私有的）。
   @visibleForTesting
-  int estimatePayloadBytesForTest(dynamic payload) => _estimatePayloadBytes(payload);
+  int estimatePayloadBytesForTest(dynamic payload) =>
+      _estimatePayloadBytes(payload);
 
   void _recordAppTraffic({required int txBytes, required int rxBytes}) {
     _trafficMeter.record(txBytes: txBytes, rxBytes: rxBytes);
@@ -3155,10 +3177,11 @@ class NodeSettingsService extends GetxService
       for (final node in nodes) {
         migrated.add(
           node.copyWith(
-            authCode: await _secure.migrateLegacy(
-              key: nodeAuthCodeKey(node.id),
-              legacyValue: node.authCode,
-            ) ??
+            authCode:
+                await _secure.migrateLegacy(
+                  key: nodeAuthCodeKey(node.id),
+                  legacyValue: node.authCode,
+                ) ??
                 '',
           ),
         );
@@ -3195,10 +3218,7 @@ class NodeSettingsService extends GetxService
       }
     }
     if (unpersistedNodeIds.isNotEmpty) {
-      _logger.log(
-        '节点授权码未能写入钥匙串，暂时保留在本地配置中: $unpersistedNodeIds',
-        name: 'WARN',
-      );
+      _logger.log('节点授权码未能写入钥匙串，暂时保留在本地配置中: $unpersistedNodeIds', name: 'WARN');
     }
 
     await prefs.setBool(_keyLocalEnabled, localNodeEnabled.value);
@@ -3287,61 +3307,20 @@ class NodeSettingsService extends GetxService
     localNodeApiList.assignAll(values.toSet().toList()..sort());
   }
 
-  Options? _nodeCallOptionsForAction(String action) {
-    if (action == 'list_novels') {
-      return Options(
-        sendTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 45),
-      );
-    }
-    // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。
-    // 这里只放宽等待时间（节点侧已做单次开包与提前截断），避免把「慢」误报成「搜索失败」。
-    if (action == 'search_in_novel' || action == 'search_all_novels') {
-      return Options(
-        sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 90),
-      );
-    }
-    if (action == 'scan_novel_folder' ||
-        action == 'import_novels' ||
-        action == 'sample_novel_for_detection') {
-      return Options(
-        sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 10),
-      );
-    }
-    // 章节数补齐：节点要逐本解析书籍（TXT 分词/EPUB 开包），比列表慢得多。
-    // 批大小由调用方控制，这里只放宽等待，避免慢盘大书被误判成节点失败。
-    if (action == 'compute_chapter_counts') {
-      return Options(
-        sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 2),
-      );
-    }
-    if (action.startsWith('manga_')) {
-      return Options(
-        sendTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 30),
-      );
-    }
-    // 远程拖拽导入：节点要遍历整棵目录并逐条入库，大目录远超默认 12s，
-    // 按默认超时会让客户端先放弃（节点其实还在导）。
-    if (action == 'import_media_folder') {
-      return Options(
-        sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 10),
-      );
-    }
-    // 重扫同一次导入同等量级：节点要重新遍历整棵目录、逐条 stat 入库，
-    // 几万文件的集合远超默认 12s。超时档与导入对齐（同一个遍历代价）。
-    if (action == 'rescan_media_folder') {
-      return Options(
-        sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 10),
-      );
-    }
-    return null;
-  }
+  @visibleForTesting
+  Options? nodeCallOptionsForActionForTest(String action) =>
+      _nodeCallOptionsForAction(action);
+
+  Options? _nodeCallOptionsForAction(String action) =>
+      NodeActionTimeouts.optionsFor(action);
+}
+
+/// 秘密 action 在离开客户端前被传输策略拒绝，不包含任何请求参数。
+class NodeInsecureTransportException implements Exception {
+  const NodeInsecureTransportException();
+
+  @override
+  String toString() => 'markdown_backup_insecure_transport';
 }
 
 /// 节点业务失败异常：HTTP 状态是 5xx/4xx，但响应体里带着节点写给用户的错误文案。

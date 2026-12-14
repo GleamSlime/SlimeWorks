@@ -282,7 +282,7 @@ fn redact_text(input: &str, max_chars: usize) -> String {
     }
 }
 
-fn redact_value(key: &str, value: Value, depth: usize) -> Value {
+pub(crate) fn redact_value(key: &str, value: Value, depth: usize) -> Value {
     if depth > 5 {
         return json!("[嵌套过深]");
     }
@@ -516,10 +516,10 @@ fn normalize_event(
         event.insert("duration_ms".into(), json!(duration.clamp(0, 86_400_000)));
     }
     if let Some(extra) = object.get("extra") {
-        let safe = redact_value("extra", extra.clone(), 0);
+        let safe = super::node_action_log::sanitize_extra(&category, extra);
         event.insert("extra".into(), safe);
     }
-    let normalized = Value::Object(event);
+    let normalized = super::node_action_log::sanitize_event(Value::Object(event), value);
     if normalized.to_string().len() > MAX_EVENT_CHARS {
         return Err("单条日志超过大小限制".to_string());
     }
@@ -1822,8 +1822,7 @@ mod tests {
         let config = NodeServerConfig {
             host: "127.0.0.1".into(),
             port: 1,
-            name: "test".into(),
-            auth_code_hash: None,
+            ..NodeServerConfig::default()
         };
         HTTP_ACCESS_ENABLED.store(false, AtomicOrdering::SeqCst);
         let shell = handle_http("GET", "/logs", &config, false).unwrap();
@@ -1932,8 +1931,8 @@ mod tests {
         let config = NodeServerConfig {
             host: "127.0.0.1".into(),
             port: 1,
-            name: "test".into(),
             auth_code_hash: Some("expected-digest".into()),
+            ..NodeServerConfig::default()
         };
         HTTP_ACCESS_ENABLED.store(true, AtomicOrdering::SeqCst);
         let now = now_ms();

@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart';
+
 /// 客户端与 Rust 节点分发共用的 action 名称。
 ///
 /// 新增 action 时先在这里登记，避免调用点和日志各自拼裸字符串。
@@ -36,6 +38,14 @@ abstract final class NodeActions {
   static const String markdownUnlockFolder = 'markdown_unlock_folder';
   static const String markdownLockFolder = 'markdown_lock_folder';
   static const String markdownCopyDocument = 'markdown_copy_document';
+  static const String markdownBackupGetConfig = 'markdown_backup_get_config';
+  static const String markdownBackupSaveConfig = 'markdown_backup_save_config';
+  static const String markdownBackupSetSecret = 'markdown_backup_set_secret';
+  static const String markdownBackupClearSecret =
+      'markdown_backup_clear_secret';
+  static const String markdownBackupGetStatus = 'markdown_backup_status';
+  static const String markdownBackupTestSmtp = 'markdown_backup_test_smtp';
+  static const String markdownBackupRun = 'markdown_backup_run';
 
   static const List<String> markdown = [
     markdownGetTree,
@@ -61,6 +71,13 @@ abstract final class NodeActions {
     markdownUnlockFolder,
     markdownLockFolder,
     markdownCopyDocument,
+    markdownBackupGetConfig,
+    markdownBackupSaveConfig,
+    markdownBackupSetSecret,
+    markdownBackupClearSecret,
+    markdownBackupGetStatus,
+    markdownBackupTestSmtp,
+    markdownBackupRun,
   ];
 
   /// 系统 Widget 统一只读快照（电力 / 米家）。
@@ -78,4 +95,69 @@ abstract final class NodeActions {
     createDirectory,
     renameDirectory,
   ];
+}
+
+/// 按 action 放宽普通节点请求的 12 秒默认超时。
+///
+/// 独立于服务类，便于网络策略契约测试直接覆盖；未列出的 action 返回 null。
+abstract final class NodeActionTimeouts {
+  static const Set<String> markdownBackupLongTaskActions = <String>{
+    NodeActions.markdownBackupTestSmtp,
+    NodeActions.markdownBackupRun,
+  };
+
+  static bool isSecretWrite(String action) =>
+      action == NodeActions.markdownBackupSetSecret ||
+      action == NodeActions.markdownBackupClearSecret;
+
+  static Options? optionsFor(String action) {
+    if (markdownBackupLongTaskActions.contains(action)) {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 30),
+      );
+    }
+    if (action == 'list_novels') {
+      return Options(
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 45),
+      );
+    }
+    // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。
+    if (action == 'search_in_novel' || action == 'search_all_novels') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 90),
+      );
+    }
+    if (action == 'scan_novel_folder' ||
+        action == 'import_novels' ||
+        action == 'sample_novel_for_detection') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 10),
+      );
+    }
+    // 章节数补齐：节点要逐本解析书籍（TXT 分词/EPUB 开包）。
+    if (action == 'compute_chapter_counts') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 2),
+      );
+    }
+    if (action.startsWith('manga_')) {
+      return Options(
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+      );
+    }
+    // 远程拖拽导入与重扫都可能遍历数万文件并逐条入库。
+    if (action == 'import_media_folder' || action == 'rescan_media_folder') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 10),
+      );
+    }
+    return null;
+  }
 }

@@ -9,6 +9,16 @@ pub async fn route_request(
     req: Request<Body>,
     config: Arc<NodeServerConfig>,
 ) -> Result<Response<Body>, Infallible> {
+    // 没有连接信息的兼容入口不得声称请求来自回环；秘密写入会 fail-closed。
+    route_request_from(req, config, super::RequestContext::unavailable()).await
+}
+
+/// hyper 连接入口必须传入真实对端地址；缺少来源的兼容入口按不可信来源处理。
+pub async fn route_request_from(
+    req: Request<Body>,
+    config: Arc<NodeServerConfig>,
+    context: super::RequestContext,
+) -> Result<Response<Body>, Infallible> {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
 
@@ -23,7 +33,7 @@ pub async fn route_request(
         }
 
         // 动作分发
-        (Method::POST, "/node/call") => handle_node_call(req, config).await,
+        (Method::POST, "/node/call") => handle_node_call(req, config, context).await,
 
         (Method::GET, "/logs") | (Method::GET, "/logs/") => {
             let response = super::debug_logs::handle_http("GET", "/logs", &config, false)
@@ -87,6 +97,7 @@ pub async fn route_request(
 async fn handle_node_call(
     req: Request<Body>,
     config: Arc<NodeServerConfig>,
+    context: super::RequestContext,
 ) -> Result<Response<Body>, Infallible> {
     // 读取请求体
     let whole_body = match hyper::body::to_bytes(req.into_body()).await {
@@ -111,7 +122,14 @@ async fn handle_node_call(
     };
 
     // 分发动作
-    match super::handlers::dispatch_action(&node_req.action, node_req.params, &config).await {
+    match super::handlers::dispatch_action(
+        &node_req.action,
+        node_req.params,
+        &config,
+        context,
+    )
+    .await
+    {
         Ok(data) => Ok(json_response(NodeResponse::success(data))),
         Err(e) => Ok(json_response(NodeResponse::error(e))),
     }
@@ -200,6 +218,7 @@ mod tests {
             port: 19998,
             name: "路由单元测试节点".to_string(),
             auth_code_hash: None,
+            ..NodeServerConfig::default()
         })
     }
 
@@ -319,6 +338,34 @@ mod tests {
         let err = body["error"].as_str().unwrap();
         assert!(err.contains("不支持的动作"), "err = {err}");
         assert!(err.contains("no_such_action_xyz"));
+    }
+
+    #[test]
+    fn hyper_node_call_passes_remote_context_to_backup_secret_policy() {
+        let response = super::super::shared_runtime().block_on(async {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/node/call")
+                // 伪造 https 不得提升来源可信度。
+                .header("X-Forwarded-Proto", "https")
+                .body(Body::from(
+                    r#"{"action":"markdown_backup_set_secret","params":{"kind":"vault_password","value":"secret"}}"#,
+                ))
+                .unwrap();
+            route_request_from(
+                req,
+                test_config(),
+                crate::node_server::RequestContext::new(
+                    "192.0.2.44:51234".parse().unwrap(),
+                ),
+            )
+            .await
+            .unwrap()
+        });
+        let bytes = super::super::shared_runtime().block_on(hyper::body::to_bytes(response.into_body())).unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["success"], json!(false));
+        assert_eq!(body["error"], json!("markdown_backup_insecure_transport"));
     }
 
     /// POST /node/call 纯内存动作 ping：success=true 且 data.pong=true

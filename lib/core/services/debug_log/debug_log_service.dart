@@ -9,6 +9,7 @@ import 'package:get/get.dart' hide FormData, MultipartFile;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/mock/mock_mode.dart';
+import 'package:slime_works/core/services/node/node_actions.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
@@ -155,7 +156,11 @@ class DebugLogService {
     final summary = <String, Object?>{};
     for (final entry in params.entries.take(20)) {
       final value = entry.value;
-      if (value is String) {
+      if (action == NodeActions.markdownBackupSetSecret &&
+          entry.key == 'value') {
+        // 该 action 的 value 是秘密本体，而 kind/vault_id 是排障所需元数据。
+        summary[entry.key] = DebugLogRedactor.mask;
+      } else if (value is String) {
         summary[entry.key] = DebugLogRedactor.text(
           value,
           key: entry.key,
@@ -171,13 +176,25 @@ class DebugLogService {
         summary[entry.key] = value.runtimeType.toString();
       }
     }
+    var safeError = error;
+    if (action == NodeActions.markdownBackupSetSecret &&
+        error != null &&
+        params['value'] is String) {
+      final secret = params['value'] as String;
+      if (secret.isNotEmpty) {
+        safeError = error.toString().replaceAll(
+          secret,
+          DebugLogRedactor.mask,
+        );
+      }
+    }
     collector.emit(
       category: 'node_action',
       message: '$action ${success ? '成功' : '失败'} (${durationMs}ms)',
       level: success ? DebugLogLevel.info : DebugLogLevel.error,
       module: 'NodeSettings',
       durationMs: durationMs,
-      error: error,
+      error: safeError,
       stackTrace: success ? null : stackTrace,
       extra: <String, Object?>{
         'action': action,

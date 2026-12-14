@@ -1,5 +1,36 @@
 use serde::{Deserialize, Serialize};
 
+/// 节点服务器配置。
+#[derive(Debug, Clone)]
+pub struct NodeServerConfig {
+    pub host: String,
+    pub port: u16,
+    pub name: String,
+    /// 授权码的 SHA-256 摘要；`None` 表示未启用授权校验。
+    pub auth_code_hash: Option<String>,
+    /// 仅在管理员确认节点位于受控 TLS 反向代理之后时开启。
+    /// 不能由 `X-Forwarded-Proto` 等请求头自动推导。
+    pub trusted_tls_termination: bool,
+}
+
+impl Default for NodeServerConfig {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".to_string(),
+            port: 17888,
+            name: "本机节点".to_string(),
+            auth_code_hash: None,
+            trusted_tls_termination: false,
+        }
+    }
+}
+
+/// 启动选项；独立于运行时配置，避免旧调用方被迫构造完整配置。
+#[derive(Debug, Clone, Default)]
+pub struct NodeServerOptions {
+    pub trusted_tls_termination: bool,
+}
+
 /// 节点请求数据
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeRequest {

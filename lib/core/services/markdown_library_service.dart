@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:slime_rust/rust/api/markdown.dart' as rust;
 import 'node/node_actions.dart';
 import 'node/node_settings_service.dart';
+import '../../pages/markdown/models/markdown_backup_models.dart';
 import '../../pages/markdown/models/markdown_models.dart';
 
 abstract interface class MarkdownBackend {
@@ -49,7 +50,24 @@ Map<String, dynamic> _folderData(Map<String, dynamic> data) {
   return data;
 }
 
-class MarkdownLibraryService {
+abstract interface class MarkdownBackupApi {
+  Future<MarkdownBackupConfig> getBackupConfig();
+  Future<MarkdownBackupStatus> getBackupStatus();
+  Future<MarkdownBackupConfig> saveBackupConfig(MarkdownBackupConfig config);
+  Future<void> setBackupSecret({
+    required String kind,
+    required String value,
+    String? vaultId,
+  });
+  Future<void> clearBackupSecret({required String kind, String? vaultId});
+  Future<void> testBackupSmtp();
+  Future<MarkdownBackupStatus> runBackup({
+    bool force = false,
+    String? scheduledDate,
+  });
+}
+
+class MarkdownLibraryService implements MarkdownBackupApi {
   MarkdownLibraryService({
     required NodeSettingsService nodeSettings,
     MarkdownBackend? backend,
@@ -499,4 +517,115 @@ class MarkdownLibraryService {
     'folder_id': folderId,
     'content': content,
   }, MarkdownDocumentContent.fromJson);
+
+  Future<T> _backupRun<T>(
+    String action,
+    Map<String, dynamic> params,
+    T Function(Map<String, dynamic> data) parse,
+  ) async {
+    try {
+      return await _run(action, params, parse);
+    } catch (error) {
+      final exception = MarkdownException.from(error);
+      final unsupported =
+          exception.code == 'markdown_unknown_action' ||
+          exception.code == 'markdown_backup_unsupported' ||
+          RegExp(
+            r'markdown_(?:unknown_action|backup_unsupported|not_supported)',
+          ).hasMatch(exception.message);
+      if (unsupported) {
+        throw const MarkdownException(
+          '当前节点不支持邮件备份，请升级节点后重试',
+          code: 'markdown_backup_unsupported',
+        );
+      }
+      if (error is NodeInsecureTransportException ||
+          exception.code == 'markdown_backup_insecure_transport') {
+        throw const MarkdownException(
+          '当前节点不是可信 HTTPS 或本机回环地址，不能提交授权码或密码',
+          code: 'markdown_backup_insecure_transport',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<MarkdownBackupConfig> getBackupConfig() => _backupRun(
+    MarkdownBackupActions.getConfig,
+    const {},
+    MarkdownBackupConfig.fromJson,
+  );
+
+  @override
+  Future<MarkdownBackupStatus> getBackupStatus() => _backupRun(
+    MarkdownBackupActions.getStatus,
+    const {},
+    MarkdownBackupStatus.fromJson,
+  );
+
+  @override
+  Future<MarkdownBackupConfig> saveBackupConfig(MarkdownBackupConfig config) =>
+      _backupRun(MarkdownBackupActions.saveConfig, config.toSaveJson(), (data) {
+        // 旧实现可能只回 saved:true；此时保留刚提交的非敏感表单，不把界面清空。
+        if (data.containsKey('daily_time') ||
+            data.containsKey('config') ||
+            data.containsKey('smtp_host')) {
+          return MarkdownBackupConfig.fromJson(data);
+        }
+        return config;
+      });
+
+  void _ensureSecretTransportAllowed() {
+    if (!isRemote) return;
+    final endpoint = _nodes.activeNode;
+    final baseUrl = endpoint?.effectiveApiBaseUrl ?? '';
+    final uri = Uri.tryParse(baseUrl);
+    final host = uri?.host ?? '';
+    final loopback =
+        host == 'localhost' ||
+        InternetAddress.tryParse(host)?.isLoopback == true;
+    if (uri?.scheme == 'https' || (uri?.scheme == 'http' && loopback)) {
+      return;
+    }
+    throw const MarkdownException(
+      '当前远程节点使用普通明文 HTTP，不能提交授权码或密码；请改用可信 HTTPS 节点',
+      code: 'markdown_backup_insecure_transport',
+    );
+  }
+
+  @override
+  Future<void> setBackupSecret({
+    required String kind,
+    required String value,
+    String? vaultId,
+  }) async {
+    _ensureSecretTransportAllowed();
+    await _backupRun(MarkdownBackupActions.setSecret, {
+      'kind': kind,
+      'value': value,
+      if (vaultId != null && vaultId.isNotEmpty) 'vault_id': vaultId,
+    }, (_) {});
+  }
+
+  @override
+  Future<void> clearBackupSecret({required String kind, String? vaultId}) =>
+      _backupRun(MarkdownBackupActions.clearSecret, {
+        'kind': kind,
+        if (vaultId != null && vaultId.isNotEmpty) 'vault_id': vaultId,
+      }, (_) {});
+
+  @override
+  Future<void> testBackupSmtp() =>
+      _backupRun(MarkdownBackupActions.testSmtp, const {}, (_) {});
+
+  @override
+  Future<MarkdownBackupStatus> runBackup({
+    bool force = false,
+    String? scheduledDate,
+  }) => _backupRun(MarkdownBackupActions.run, {
+    'force': force,
+    if (scheduledDate != null && scheduledDate.isNotEmpty)
+      'scheduled_date': scheduledDate,
+  }, MarkdownBackupStatus.fromJson);
 }

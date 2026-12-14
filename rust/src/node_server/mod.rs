@@ -2,8 +2,10 @@ mod dashboard_layout;
 pub mod debug_logs;
 mod handlers;
 mod node_stats;
+mod node_action_log;
 mod media_handler;
 mod path_guard;
+mod request_context;
 /// 节点服务器模块
 ///
 /// 提供本地节点 HTTP 服务，支持以下路由：
@@ -21,6 +23,7 @@ mod wake;
 
 pub use handlers::{dispatch_action, get_app_data_path};
 pub use media_handler::*;
+pub use request_context::RequestContext;
 pub use router::*;
 pub use types::*;
 
@@ -54,31 +57,6 @@ fn shared_runtime() -> &'static tokio::runtime::Runtime {
             .build()
             .expect("build node-server tokio runtime")
     })
-}
-
-// ── 公开配置 ─────────────────────────────────────────────────────────────────
-
-/// 节点服务器配置
-#[derive(Debug, Clone)]
-pub struct NodeServerConfig {
-    pub host: String,
-    pub port: u16,
-    pub name: String,
-    /// 授权码的 SHA-256 摘要（小写十六进制）。`None` 表示该节点未启用授权校验。
-    /// 只存摘要不存明文：明文没有理由留在节点进程内存和日志里。
-    pub auth_code_hash: Option<String>,
-}
-
-impl Default for NodeServerConfig {
-    fn default() -> Self {
-        Self {
-            // 默认只监听回环；对外监听必须由调用方显式配置，并应同时启用授权码。
-            host: "127.0.0.1".to_string(),
-            port: 17888,
-            name: "本机节点".to_string(),
-            auth_code_hash: None,
-        }
-    }
 }
 
 /// 客户端约定的授权请求头名。值 = 授权码明文的 SHA-256 十六进制摘要，
@@ -460,7 +438,10 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         .set_write_timeout(Some(std::time::Duration::from_secs(30)))
         .ok();
 
-    let peer = stream.peer_addr().ok();
+    let context = stream
+        .peer_addr()
+        .map(RequestContext::new)
+        .unwrap_or_else(|_| RequestContext::unavailable());
     // try_clone 失败通常意味着 FD 已耗尽，安全返回即可
     let cloned = match stream.try_clone() {
         Ok(s) => s,
@@ -713,6 +694,7 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                             &node_req.action,
                             node_req.params,
                             &config,
+                            context,
                         ));
                         // 【临时埋点】节点侧动作执行耗时，>300ms 的都会被看到
                         trace_elapsed(
@@ -1260,8 +1242,6 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         &format!("节点响应 {} {} status={}", method, route, status),
     );
 
-    // suppress unused warning
-    let _ = peer;
 }
 
 /// JSON 响应压缩阈值：比这更小的包，gzip 的头部（18 字节）和 CPU 比省下的带宽还多。
@@ -1422,6 +1402,23 @@ pub fn start_node_server(
     name: String,
     auth_code: String,
 ) -> Result<(), String> {
+    start_node_server_with_options(
+        host,
+        port,
+        name,
+        auth_code,
+        NodeServerOptions::default(),
+    )
+}
+
+/// 启动节点服务器并接收显式管理员选项；旧四参签名保持兼容。
+pub fn start_node_server_with_options(
+    host: String,
+    port: u16,
+    name: String,
+    auth_code: String,
+    options: NodeServerOptions,
+) -> Result<(), String> {
     // 与 `slime_node` 的启动守卫同一口径：非回环 + 无授权码 = 「局域网里任何人都能
     // 读写这台机器的库」。此前这条判定只写在 Dart 调用侧，服务端对被绕过毫无抵抗力，
     // 新增一个调用点忘记传码就静默裸监听。
@@ -1457,6 +1454,7 @@ pub fn start_node_server(
         port,
         name,
         auth_code_hash: auth_code_hash.clone(),
+        trusted_tls_termination: options.trusted_tls_termination,
     });
     // 只报"是否启用"，绝不打印摘要本身：日志里的摘要等价于口令
     println!(

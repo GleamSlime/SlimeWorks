@@ -8,7 +8,8 @@
 //! 分层：
 //! - net：TCP + TLS 的最小连接体（带读超时、行读、定长读）
 //! - mime：RFC822 头、RFC2047 编码词、multipart、base64/QP、字符集
-//! - imap / pop3 / smtp：三个协议客户端，只做取信与自检
+//! - imap / pop3 / smtp：收信、自检与 SMTP 发信
+//! - outgoing：待发送邮件模型与 MIME 编码
 //! - eas / carddav：本期只占位，调用即返回"尚未实现"
 //! - dispatch：按协议分流
 //! - api：FFI 侧的 JSON 字符串接口
@@ -20,6 +21,7 @@ pub mod eas;
 pub mod imap;
 pub mod mime;
 pub mod net;
+pub mod outgoing;
 pub mod pop3;
 pub mod smtp;
 pub mod types;

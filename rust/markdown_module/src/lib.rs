@@ -117,7 +117,7 @@ static ROOT: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
 static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<Store>>>>> = OnceLock::new();
 
 use std::sync::Arc;
-
+mod backup; pub use backup::set_mailer;
 mod v2;
 mod vault;
 
@@ -182,7 +182,6 @@ fn prepare_root(root: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-
 fn store(root: &Path) -> Result<Arc<Mutex<Store>>, String> {
     let mut map = locks().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(existing) = map.get(root) {
@@ -641,6 +640,7 @@ pub(crate) fn handle_at(root: &Path, action: &str, params: Value) -> Result<Valu
     if v2::handles(action) {
         return v2::handle(root, action, params);
     }
+    if backup::handles(action) { return backup::handle(root, action, params); }
     match action {
         "markdown_get_tree" => {
             let store = store(root)?;
