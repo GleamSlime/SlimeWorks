@@ -10,7 +10,7 @@ use tokio::sync::Mutex as TokioMutex;
 use tokio::task::JoinHandle;
 
 use crate::aggregator;
-use crate::client::{self, props_for_model, QrPollOutcome, XiaomiCloudClient};
+use crate::client::{props_for_model, QrPollOutcome, XiaomiCloudClient};
 use crate::storage;
 use crate::types::*;
 
