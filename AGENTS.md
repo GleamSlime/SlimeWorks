@@ -213,6 +213,7 @@ git ls-remote origin refs/heads/main  # 回读：远端 SHA 必须等于本次 H
 ## 开工前必读
 
 - 处理缺陷、功能或清理 TODO 前，先读 [docs/issues.md](docs/issues.md) 并检索现有 issue；提交关联、状态流转和代码 `TODO(#编号)` 按该文档执行。纯只读问答不必新建 issue。
+- **新需求必须进入 issue 台账**：需求确定后及时新建或复用对应 issue；完成需求时同步更新范围、验收证据和提交关联，并把遗留缺陷、后续增强及待验收事项另建或更新 issue 跟踪，不能只留在对话、本地文档或代码注释中。开工时漏建的，必须在需求收尾时补建并关联相关提交。
 - 跑 flutter/cargo/打包命令前，先读 [docs/dev-environment.md](docs/dev-environment.md)：SDK 选择、镜像 env、Xcode/签名与本地打包方法。最终打包结果以 GitHub Actions 为准。
 - 定位模块代码前，先读 [docs/README.md](docs/README.md)：导航索引，减少盲目搜索。
 
