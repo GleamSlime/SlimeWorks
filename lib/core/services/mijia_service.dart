@@ -448,7 +448,7 @@ class MijiaService extends GetxService {
       _logger.error('米家抓取失败: $e');
       lastResult.value = '抓取失败: $e';
       // Rust 已把识别出的会话过期写入共享状态；尽力读回，避免 UI 仍显示已登录/轮询中。
-      await refreshStatus(updateLastResult: false).catchError((Object _) {});
+      await _refreshStatus(updateLastResult: false).catchError((Object _) {});
       rethrow;
     }
   }
@@ -489,7 +489,11 @@ class MijiaService extends GetxService {
     await refreshOverviews();
   }
 
-  Future<void> refreshStatus({bool throwOnError = false, bool updateLastResult = true}) async {
+  Future<void> refreshStatus({bool throwOnError = false}) {
+    return _refreshStatus(throwOnError: throwOnError);
+  }
+
+  Future<void> _refreshStatus({bool throwOnError = false, bool updateLastResult = true}) async {
     try {
       final Map<String, dynamic> status;
       if (isLocal) {
