@@ -19,8 +19,9 @@ void main() {
     await SharedPreferences.getInstance();
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: const Scaffold(
           body: SizedBox(
             width: 390,
             height: 360,
@@ -41,6 +42,7 @@ void main() {
     await tester.pump();
 
     final map = tester.widget<amap.AMapWidget>(find.byType(amap.AMapWidget));
+    expect(map.mapType, amap.MapType.night);
     expect(
       map.gestureRecognizers.any(
         (factory) => factory.constructor() is EagerGestureRecognizer,
@@ -55,6 +57,7 @@ void main() {
     addTearDown(scrollController.dispose);
     await tester.pumpWidget(
       MaterialApp(
+        theme: ThemeData.dark(),
         home: Scaffold(
           body: SingleChildScrollView(
             controller: scrollController,
@@ -82,6 +85,8 @@ void main() {
     await tester.pump();
 
     expect(find.byType(FlutterMap), findsOneWidget);
+    final tileLayer = tester.widget<TileLayer>(find.byType(TileLayer));
+    expect(tileLayer.tileBuilder, isNotNull);
     final mapCenter = tester.getCenter(find.byType(FlutterMap));
     await tester.dragFrom(mapCenter, const Offset(0, -120));
     await tester.pump();

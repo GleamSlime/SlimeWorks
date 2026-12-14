@@ -125,6 +125,7 @@ class _RasterMapViewState extends State<_RasterMapView> {
   @override
   Widget build(BuildContext context) {
     final gcjPoint = LocationMapCoordinates.wgsToGcj(widget.wgsPoint);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return FlutterMap(
       mapController: _controller,
       options: MapOptions(
@@ -147,6 +148,9 @@ class _RasterMapViewState extends State<_RasterMapView> {
           subdomains: LocationMapConfig.desktopTileSubdomains,
           userAgentPackageName: 'com.slime.works',
           maxZoom: 19,
+          // 高德公开栅格瓦片没有与 iOS MapType.night 对等的稳定夜间参数；
+          // 使用 flutter_map 官方矩阵只反转底图，不影响红色选点标记和手势。
+          tileBuilder: dark ? darkModeTileBuilder : null,
           errorTileCallback: (tile, error, stackTrace) {
             // 单次瓦片错误可能由取消/离开页面引起，真正可见性由页面判断。
             widget.onTileFailed();
@@ -327,6 +331,7 @@ class _AmapIosViewState extends State<_AmapIosView> {
     if (!_agreed) return _buildConsent();
     final target = LocationMapCoordinates.wgsToGcj(widget.wgsPoint);
     final position = amap_base.LatLng(target.latitude, target.longitude);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return amap.AMapWidget(
       // 地图位于可滚动页面中；平台视图必须赢得手势竞技场，否则垂直拖动
       // 会被外层 SingleChildScrollView 当成页面滚动，无法平移/缩放地图。
@@ -334,6 +339,7 @@ class _AmapIosViewState extends State<_AmapIosView> {
         Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
       },
       initialCameraPosition: amap.CameraPosition(target: position, zoom: 15),
+      mapType: dark ? amap.MapType.night : amap.MapType.normal,
       minMaxZoomPreference: const amap.MinMaxZoomPreference(3, 19),
       compassEnabled: false,
       scaleEnabled: true,
