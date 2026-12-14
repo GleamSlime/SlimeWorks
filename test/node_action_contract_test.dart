@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/pages/markdown/models/markdown_backup_models.dart';
 
 void main() {
   test('媒体试点 action 与 Rust 分发分支一致', () {
@@ -16,15 +18,86 @@ void main() {
     final markdownSource = File(
       'rust/markdown_module/src/lib.rs',
     ).readAsStringSync();
+    final backupSource = File(
+      'rust/markdown_module/src/backup.rs',
+    ).readAsStringSync();
     expect(source, contains('action.starts_with("markdown_")'));
-    for (final action in NodeActions.markdown) {
+    final markdownBranchStart = source.indexOf(
+      'action if action.starts_with("markdown_")',
+    );
+    expect(markdownBranchStart, isNonNegative);
+    final markdownBranch = source.substring(
+      markdownBranchStart,
+      source.indexOf('// ── 设备唤醒', markdownBranchStart),
+    );
+    expect(markdownBranch, contains('ledger_blocking("文档库"'));
+    expect(markdownBranch, contains('crate::api::markdown::dispatch'));
+    for (final action in NodeActions.markdown.where(
+      (action) => !action.startsWith('markdown_backup_'),
+    )) {
       expect(
         markdownSource,
         contains('"$action"'),
         reason: 'Rust 缺少 action: $action',
       );
     }
+    final actionBlock = RegExp(
+      r'pub const ACTIONS[^=]*=\s*&\[(.*?)\];',
+      dotAll: true,
+    ).firstMatch(backupSource)?.group(1);
+    expect(actionBlock, isNotNull, reason: 'backup.rs 缺少 ACTIONS');
+    final rustActions = RegExp(r'"(markdown_backup_[a-z_]+)"')
+        .allMatches(actionBlock!)
+        .map((match) => match.group(1)!)
+        .toSet();
+    final dartBackupActions = <String>{
+      MarkdownBackupActions.getConfig,
+      MarkdownBackupActions.saveConfig,
+      MarkdownBackupActions.setSecret,
+      MarkdownBackupActions.clearSecret,
+      MarkdownBackupActions.getStatus,
+      MarkdownBackupActions.testSmtp,
+      MarkdownBackupActions.run,
+    };
+    expect(
+      NodeActions.markdown.where((action) => action.startsWith('markdown_backup_')),
+      unorderedEquals(rustActions),
+    );
+    expect(dartBackupActions, unorderedEquals(rustActions));
+    expect(rustActions, hasLength(7));
     expect(NodeActions.markdown.toSet(), hasLength(NodeActions.markdown.length));
+  });
+
+  test('备份长任务使用长超时，秘密写入日志固定打码', () {
+    final serviceSource = File(
+      'lib/core/services/node/node_settings_service.dart',
+    ).readAsStringSync();
+    expect(serviceSource, contains('NodeActionTimeouts.optionsFor(action)'));
+    expect(
+      File('lib/core/services/node/node_actions.dart').readAsStringSync(),
+      contains('Duration(minutes: 30)'),
+    );
+    final logSource = File(
+      'lib/core/services/debug_log/debug_log_service.dart',
+    ).readAsStringSync();
+    expect(logSource, contains('NodeActions.markdownBackupSetSecret'));
+    expect(logSource, contains('summary[entry.key] = DebugLogRedactor.mask'));
+
+    final nodes = NodeSettingsService();
+    for (final action in [
+      NodeActions.markdownBackupTestSmtp,
+      NodeActions.markdownBackupRun,
+    ]) {
+      final options = nodes.nodeCallOptionsForActionForTest(action)!;
+      expect(options.sendTimeout, const Duration(seconds: 30));
+      expect(options.receiveTimeout, const Duration(minutes: 30));
+    }
+    expect(
+      nodes.nodeCallOptionsForActionForTest(
+        NodeActions.markdownBackupGetConfig,
+      ),
+      isNull,
+    );
   });
 
   test('NodeActions 不重复登记', () {

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'debug_log_models.dart';
 
 /// 发送器：返回是否已被节点接受。实现方不得抛异常到队列外。
@@ -46,6 +48,11 @@ class DebugLogQueue {
   DateTime? get lastSuccessAt => _lastSuccessAt;
   String get lastError => _lastError;
   bool get isFlushing => _flushing;
+
+  /// 仅用于隐私回归测试读取尚未发送的事件，不参与生产发送流程。
+  @visibleForTesting
+  List<DebugLogEvent> get pendingEventsForTest =>
+      List<DebugLogEvent>.unmodifiable(_events);
 
   void start() {
     if (_disposed) return;

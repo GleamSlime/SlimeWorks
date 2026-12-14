@@ -1,18 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../components/icons/draw_icon.dart';
-import '../../components/icons/stroke_geometry.dart';
 import '../../components/icons/stroke_icons.g.dart';
 import '../../core/theme/app_semantics.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/services/markdown_library_service.dart';
 import '../../core/widgets/app_refresh.dart';
 import '../../view_models/markdown/markdown_library_viewmodel.dart';
 import 'models/markdown_models.dart';
+import 'widgets/markdown_backup_dialog.dart';
+import 'widgets/markdown_library_actions.dart';
 import 'widgets/markdown_dialogs.dart';
 import 'widgets/markdown_library_tile.dart';
 import 'widgets/markdown_load_states.dart';
@@ -114,7 +117,7 @@ class _MarkdownLibraryScreenState
                                             ),
                                             children: [
                                               for (final folder in folders)
-                                                _FolderTile(
+                                                MarkdownFolderTile(
                                                   folder: folder.copyWith(
                                                     locked: !viewModel
                                                         .isVaultUnlocked(
@@ -144,7 +147,7 @@ class _MarkdownLibraryScreenState
                                                       vm.lockFolder(folder),
                                                 ),
                                               for (final document in documents)
-                                                _DocumentTile(
+                                                MarkdownDocumentTile(
                                                   document: document,
                                                   onOpen: () =>
                                                       _openDocument(document),
@@ -223,17 +226,45 @@ class _MarkdownLibraryScreenState
           folderId: viewModel.currentFolderId.value,
           onChanged: (value) => viewModel.query.value = value,
         ),
-        IconButton(
-          tooltip: '刷新',
-          onPressed: () => viewModel.reload(),
-          icon: const DrawIcon(StrokeIcons.refresh),
-        ),
-        IconButton(
-          key: const ValueKey('markdown-new-folder'),
-          tooltip: '新建文件夹',
-          onPressed: _createFolder,
-          icon: const DrawIcon(StrokeIcons.createNewFolder),
-        ),
+        if (!compact)
+          IconButton(
+            tooltip: '邮件备份',
+            onPressed: _openBackupSettings,
+            icon: const Icon(Icons.mark_email_read_outlined),
+          ),
+        if (!compact)
+          IconButton(
+            tooltip: '刷新',
+            onPressed: () => viewModel.reload(),
+            icon: const DrawIcon(StrokeIcons.refresh),
+          ),
+        if (!compact)
+          IconButton(
+            key: const ValueKey('markdown-new-folder'),
+            tooltip: '新建文件夹',
+            onPressed: _createFolder,
+            icon: const DrawIcon(StrokeIcons.createNewFolder),
+          ),
+        if (compact)
+          PopupMenuButton<String>(
+            key: const ValueKey('markdown-backup-menu'),
+            tooltip: '更多操作',
+            onSelected: (value) {
+              switch (value) {
+                case 'backup':
+                  _openBackupSettings();
+                case 'refresh':
+                  viewModel.reload();
+                case 'folder':
+                  _createFolder();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'backup', child: Text('邮件备份')),
+              PopupMenuItem(value: 'refresh', child: Text('刷新')),
+              PopupMenuItem(value: 'folder', child: Text('新建文件夹')),
+            ],
+          ),
         IconButton(
           key: const ValueKey('markdown-new-document'),
           tooltip: '新建备忘录',
@@ -297,7 +328,7 @@ class _MarkdownLibraryScreenState
                   onTap: vm.goRoot,
                 ),
                 for (final folder in roots)
-                  _FolderBranch(
+                  MarkdownFolderBranch(
                     folder: folder,
                     depth: 0,
                     vm: vm,
@@ -403,6 +434,13 @@ class _MarkdownLibraryScreenState
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openBackupSettings() async {
+    await showMarkdownBackupDialog(
+      context,
+      api: GetIt.instance<MarkdownLibraryService>(),
     );
   }
 
@@ -581,213 +619,5 @@ class _MarkdownLibraryScreenState
       message: '“${document.displayTitle}”及其上传的图片会被永久删除，且无法恢复。',
     );
     if (confirmed) await viewModel.deleteDocument(document);
-  }
-}
-
-class _FolderBranch extends StatelessWidget {
-  const _FolderBranch({
-    required this.folder,
-    required this.depth,
-    required this.vm,
-    required this.selectedId,
-  });
-
-  final MarkdownFolder folder;
-  final int depth;
-  final MarkdownLibraryViewModel vm;
-  final String selectedId;
-
-  @override
-  Widget build(BuildContext context) {
-    final children =
-        vm.tree.value.folders
-            .where((item) => item.parentId == folder.id)
-            .toList()
-          ..sort((a, b) => a.name.compareTo(b.name));
-    return Column(
-      children: [
-        MarkdownTreeTile(
-          label: folder.name,
-          icon: StrokeIcons.folder,
-          depth: depth,
-          selected: selectedId == folder.id,
-          onTap: () => vm.requestOpenFolder(folder.id),
-        ),
-        for (final child in children)
-          _FolderBranch(
-            folder: child,
-            depth: depth + 1,
-            vm: vm,
-            selectedId: selectedId,
-          ),
-      ],
-    );
-  }
-}
-
-class _FolderTile extends StatelessWidget {
-  const _FolderTile({
-    required this.folder,
-    required this.onOpen,
-    required this.onRename,
-    required this.onMove,
-    required this.onDelete,
-    required this.onEncrypt,
-    required this.onDecrypt,
-    required this.onUnlock,
-    required this.onLock,
-  });
-
-  final MarkdownFolder folder;
-  final VoidCallback onOpen;
-  final VoidCallback onRename;
-  final VoidCallback onMove;
-  final VoidCallback onDelete;
-  final VoidCallback onEncrypt;
-  final VoidCallback onDecrypt;
-  final VoidCallback onUnlock;
-  final VoidCallback onLock;
-
-  @override
-  Widget build(BuildContext context) {
-    final vaultAction = !folder.encrypted
-        ? 'encrypt'
-        : folder.locked
-        ? 'unlock'
-        : 'decrypt';
-    return _LibraryTile(
-      key: ValueKey('markdown-folder-${folder.id}'),
-      title: folder.name,
-      subtitle: folder.encrypted
-          ? (folder.locked ? '已加密 · 已锁定' : '已加密 · 已解锁')
-          : '文件夹',
-      icon: StrokeIcons.folder,
-      encrypted: folder.encrypted,
-      locked: folder.locked,
-      onOpen: onOpen,
-      onRename: onRename,
-      onMove: onMove,
-      onDelete: onDelete,
-      vaultAction: vaultAction,
-      onEncrypt: onEncrypt,
-      onDecrypt: onDecrypt,
-      onUnlock: onUnlock,
-      onLock: onLock,
-    );
-  }
-}
-
-class _DocumentTile extends StatelessWidget {
-  const _DocumentTile({
-    required this.document,
-    required this.onOpen,
-    required this.onRename,
-    required this.onMove,
-    required this.onDelete,
-  });
-
-  final MarkdownDocument document;
-  final VoidCallback onOpen;
-  final VoidCallback onRename;
-  final VoidCallback onMove;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    return _LibraryTile(
-      key: ValueKey('markdown-document-${document.id}'),
-      title: document.displayTitle,
-      subtitle:
-          'Markdown · ${_formatSize(document.size)}'
-          '${document.encrypted ? (document.locked ? ' · 已锁定' : ' · 已加密') : ''}',
-      icon: StrokeIcons.description,
-      encrypted: document.encrypted,
-      locked: document.locked,
-      onOpen: onOpen,
-      onRename: onRename,
-      onMove: onMove,
-      onDelete: onDelete,
-    );
-  }
-
-  String _formatSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
-  }
-}
-
-class _LibraryTile extends StatelessWidget {
-  const _LibraryTile({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.onOpen,
-    required this.onRename,
-    required this.onMove,
-    required this.onDelete,
-    this.encrypted = false,
-    this.locked = false,
-    this.vaultAction = '',
-    this.onEncrypt,
-    this.onDecrypt,
-    this.onUnlock,
-    this.onLock,
-  });
-
-  final String title;
-  final String subtitle;
-  final StrokeIcon icon;
-  final bool encrypted;
-  final bool locked;
-  final VoidCallback onOpen;
-  final VoidCallback onRename;
-  final VoidCallback onMove;
-  final VoidCallback onDelete;
-  final String vaultAction;
-  final VoidCallback? onEncrypt;
-  final VoidCallback? onDecrypt;
-  final VoidCallback? onUnlock;
-  final VoidCallback? onLock;
-
-  @override
-  Widget build(BuildContext context) {
-    return MarkdownLibraryTile(
-      title: title,
-      subtitle: subtitle,
-      icon: icon,
-      onOpen: onOpen,
-      encrypted: encrypted,
-      locked: locked,
-      trailing: PopupMenuButton<String>(
-        tooltip: '更多操作',
-        onSelected: (value) => switch (value) {
-          'rename' => onRename(),
-          'move' => onMove(),
-          'delete' => onDelete(),
-          'encrypt' => onEncrypt?.call(),
-          'decrypt' => onDecrypt?.call(),
-          'unlock' => onUnlock?.call(),
-          'lock' => onLock?.call(),
-          _ => null,
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(value: 'rename', child: Text('重命名')),
-          const PopupMenuItem(value: 'move', child: Text('移动到')),
-          const PopupMenuItem(value: 'delete', child: Text('删除')),
-          if (vaultAction == 'encrypt')
-            const PopupMenuItem(value: 'encrypt', child: Text('加密')),
-          if (vaultAction == 'unlock') ...[
-            const PopupMenuItem(value: 'unlock', child: Text('解锁')),
-            const PopupMenuItem(value: 'decrypt', child: Text('解密')),
-          ],
-          if (vaultAction == 'decrypt') ...[
-            const PopupMenuItem(value: 'decrypt', child: Text('解密')),
-            const PopupMenuItem(value: 'lock', child: Text('立即锁定')),
-          ],
-        ],
-      ),
-    );
   }
 }

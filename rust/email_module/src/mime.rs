@@ -79,26 +79,30 @@ fn find_sub(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// 头部：折行（continuation）合并、实体与 RFC2047 解码、键值切分
 pub fn parse_headers(head: &[u8]) -> Vec<(String, String)> {
     let text = lossy_utf8(head);
-    let mut out: Vec<(String, String)> = Vec::new();
+    let mut folded: Vec<(String, String)> = Vec::new();
     for line in text.split('\n') {
         let line = line.trim_end_matches('\r');
         if line.is_empty() {
             continue;
         }
-        // 以空白开头的行属于上一个头的折行
+        // 先保留原始编码词并合并折行；必须等整个头合并后再做 RFC2047 解码，
+        // 否则跨行的多个编码词只有首行会被解码。
         if line.starts_with(' ') || line.starts_with('\t') {
-            if let Some(last) = out.last_mut() {
+            if let Some(last) = folded.last_mut() {
                 last.1.push(' ');
                 last.1.push_str(line.trim());
             }
             continue;
         }
         match line.split_once(':') {
-            Some((k, v)) => out.push((k.trim().to_string(), decode_rfc2047(v.trim()))),
-            None => out.push((line.to_string(), String::new())),
+            Some((k, v)) => folded.push((k.trim().to_string(), v.trim().to_string())),
+            None => folded.push((line.to_string(), String::new())),
         }
     }
-    out
+    folded
+        .into_iter()
+        .map(|(k, v)| (k, decode_rfc2047(&v)))
+        .collect()
 }
 
 /// 头部值可能带参数（`multipart/alternative; boundary=...`），取主值
@@ -110,10 +114,19 @@ pub fn decode_rfc2047(input: &str) -> String {
     if !input.contains("=?") {
         return input.to_string();
     }
-    // 先并掉相邻编码词之间的空格，规范规定那只是折行留下的
-    let pre = WORD_GAP.replace_all(input, "?==?");
+    // 先并掉相邻编码词之间的空白；用循环处理连续多个间隔，
+    // 否则 regex 的非重叠替换会在 `?= =? =?` 中漏掉交替的间隔。
+    let mut folded = input.to_string();
+    loop {
+        let next = WORD_GAP.replace_all(&folded, "?==?").into_owned();
+        if next == folded {
+            break;
+        }
+        folded = next;
+    }
+    let pre = folded.as_str();
     ENCODED_WORD
-        .replace_all(&pre, |caps: &regex::Captures| {
+        .replace_all(pre, |caps: &regex::Captures| {
             let charset = caps.get(1).map(|m| m.as_str()).unwrap_or("utf-8");
             let kind = caps
                 .get(2)

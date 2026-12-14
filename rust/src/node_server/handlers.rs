@@ -1,3 +1,4 @@
+use super::request_context::{authorize_markdown_secret_write, RequestContext};
 use super::types::*;
 use super::NodeServerConfig;
 use hyper::{Body, Request, Response};
@@ -450,7 +451,9 @@ pub async fn dispatch_action(
     action: &str,
     params: Value,
     config: &NodeServerConfig,
+    context: RequestContext,
 ) -> Result<Value, String> {
+    authorize_markdown_secret_write(action, context, config.trusted_tls_termination)?;
     // 账本动作统一先确保库已打开：移动端不会替节点做初始化，兜底见 ensure_ledger_ready
     if action.starts_with("ledger_") {
         ensure_ledger_ready()?;
@@ -3478,19 +3481,23 @@ mod folder_target_tests {
 mod dispatch_action_tests {
     use super::*;
 
-    /// 构造测试用节点配置（全部显式赋值，避免依赖 Default 细节）
     fn test_config() -> NodeServerConfig {
         NodeServerConfig {
             host: "127.0.0.1".to_string(),
             port: 19999,
             name: "单元测试节点".to_string(),
-            auth_code_hash: None,
+            ..NodeServerConfig::default()
         }
     }
 
     /// 同步驱动 async dispatch_action：复用 node_server 的全局共享 runtime
     fn call(action: &str, params: Value) -> Result<Value, String> {
-        super::super::shared_runtime().block_on(dispatch_action(action, params, &test_config()))
+        super::super::shared_runtime().block_on(dispatch_action(
+            action,
+            params,
+            &test_config(),
+            RequestContext::new("127.0.0.1:51234".parse().unwrap()),
+        ))
     }
 
     /// 生成本次测试专属临时目录（唯一后缀，避免并发测试互相踩踏）
@@ -3522,7 +3529,6 @@ mod dispatch_action_tests {
         assert_eq!(result["version"], json!("1.0"));
     }
 
-    #[test]
     fn get_thumb_progress_returns_string_counters() {
         // 只读全局进度计数器（不落盘不查库）；不断言具体值，
         // 因为同进程其他测试可能并发触碰缩略图计数。

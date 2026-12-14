@@ -42,6 +42,9 @@ struct NodeConfigFile {
     update_api_base: Option<String>,
     #[serde(alias = "debugLogHttp")]
     debug_log_http: Option<bool>,
+    /// 仅在受控 TLS 反向代理之后由管理员显式开启；绝不依据转发头自动设置。
+    #[serde(alias = "trustedTlsTermination")]
+    trusted_tls_termination: Option<bool>,
     /// 高德 Web 服务 Key 只保存在节点所在机器，不编译进发行二进制。
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[serde(alias = "amapWebKey")]
@@ -64,6 +67,7 @@ struct CliOptions {
     update_interval_hours: Option<u64>,
     update_api_base: Option<String>,
     debug_log_http: Option<bool>,
+    trusted_tls_termination: Option<bool>,
     check_update: bool,
     self_update: bool,
     help: bool,
@@ -92,6 +96,8 @@ SlimeWorks 无头节点
   --update-api-base <url>   GitHub API 地址，可指向镜像（默认 https://api.github.com）
   --allow-debug-log-http    允许通过节点端口访问设备日志（默认读取持久化设置，初始关闭）
   --no-allow-debug-log-http 关闭设备日志 HTTP 访问
+  --trusted-tls-termination 显式信任受控 TLS 反代后的远程秘密写入（默认关闭；
+                      不要仅因 X-Forwarded-Proto: https 开启）
   --check-update      只检查是否有新版本，不安装
   --self-update       检查并立即安装（交给 slime_node_updater 完成替换与重启）
   -h, --help          显示帮助
@@ -99,7 +105,8 @@ SlimeWorks 无头节点
 
 环境变量: SLIME_NODE_HOST / PORT / NAME / AUTH / DATA_DIR / FFMPEG / FFPROBE / LOG_DIR / CONFIG
          SLIME_NODE_AUTO_UPDATE / SLIME_NODE_UPDATE_INTERVAL_HOURS / SLIME_NODE_UPDATE_API_BASE
-         SLIME_NODE_DEBUG_LOG_HTTP / AMAP_WEB_KEY（高德搜索与逆地理，勿写入 Flutter .env）
+         SLIME_NODE_DEBUG_LOG_HTTP / SLIME_NODE_TRUSTED_TLS_TERMINATION
+         AMAP_WEB_KEY（高德搜索与逆地理，勿写入 Flutter .env）
 
 自更新需要同目录的 slime_node_updater：节点只负责查版本、下载与自检，
 替换和重启由它在本进程退出后完成。
@@ -216,6 +223,11 @@ fn main() -> ExitCode {
         // 日志初始化失败不致命：节点照样能跑，只是没有文件日志
         eprintln!("初始化日志失败（继续运行）: {err}");
     }
+    let trusted_tls_termination = cli
+        .trusted_tls_termination
+        .or_else(|| env_bool("SLIME_NODE_TRUSTED_TLS_TERMINATION"))
+        .or(file.trusted_tls_termination)
+        .unwrap_or(false);
     let debug_log_http = cli
         .debug_log_http
         .or_else(|| env_bool("SLIME_NODE_DEBUG_LOG_HTTP"))
@@ -268,11 +280,14 @@ fn main() -> ExitCode {
         }
     );
 
-    if let Err(err) = rust_lib_slime_works::node_server::start_node_server(
+    if let Err(err) = rust_lib_slime_works::node_server::start_node_server_with_options(
         host,
         port,
         name,
         auth,
+        rust_lib_slime_works::node_server::NodeServerOptions {
+            trusted_tls_termination,
+        },
     ) {
         eprintln!("启动节点服务失败: {err}");
         return ExitCode::FAILURE;
@@ -338,8 +353,14 @@ fn load_config_file(path: &str) -> Result<NodeConfigFile, String> {
 }
 
 fn parse_args() -> Result<CliOptions, String> {
+    parse_args_iter(std::env::args().skip(1))
+}
+
+fn parse_args_iter(
+    input: impl IntoIterator<Item = String>,
+) -> Result<CliOptions, String> {
     let mut cli = CliOptions::default();
-    let mut args = std::env::args().skip(1);
+    let mut args = input.into_iter();
     while let Some(arg) = args.next() {
         // 同时支持 `--key value` 与 `--key=value`
         let (key, inline_value) = match arg.split_once('=') {
@@ -377,6 +398,8 @@ fn parse_args() -> Result<CliOptions, String> {
             "--update-api-base" => cli.update_api_base = Some(value("--update-api-base")?),
             "--allow-debug-log-http" => cli.debug_log_http = Some(true),
             "--no-allow-debug-log-http" => cli.debug_log_http = Some(false),
+            "--trusted-tls-termination" => cli.trusted_tls_termination = Some(true),
+            "--no-trusted-tls-termination" => cli.trusted_tls_termination = Some(false),
             "--check-update" => cli.check_update = true,
             "--self-update" => cli.self_update = true,
             "-h" | "--help" => cli.help = true,
@@ -389,7 +412,7 @@ fn parse_args() -> Result<CliOptions, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::NodeConfigFile;
+    use super::{parse_args_iter, NodeConfigFile};
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
@@ -400,5 +423,30 @@ mod tests {
         let camel: NodeConfigFile =
             serde_json::from_str(r#"{"amapWebKey":"test-key-2"}"#).unwrap();
         assert_eq!(camel.amap_web_key.as_deref(), Some("test-key-2"));
+    }
+
+    #[test]
+    fn trusted_tls_termination_reads_snake_and_camel_json_keys() {
+        let snake: NodeConfigFile =
+            serde_json::from_str(r#"{"trusted_tls_termination":true}"#).unwrap();
+        assert_eq!(snake.trusted_tls_termination, Some(true));
+        let camel: NodeConfigFile =
+            serde_json::from_str(r#"{"trustedTlsTermination":true}"#).unwrap();
+        assert_eq!(camel.trusted_tls_termination, Some(true));
+        let empty: NodeConfigFile = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty.trusted_tls_termination, None);
+    }
+
+    #[test]
+    fn trusted_tls_termination_cli_flag_is_explicit_opt_in() {
+        let cli = parse_args_from(&["slime_node", "--trusted-tls-termination"]);
+        assert_eq!(cli.trusted_tls_termination, Some(true));
+        let cli = parse_args_from(&["slime_node", "--no-trusted-tls-termination"]);
+        assert_eq!(cli.trusted_tls_termination, Some(false));
+    }
+
+    fn parse_args_from(args: &[&str]) -> super::CliOptions {
+        // parse_args 读取进程 argv；通过单独的纯解析函数避免测试改全局环境。
+        parse_args_iter(args.iter().skip(1).map(|value| value.to_string())).unwrap()
     }
 }

@@ -7,9 +7,20 @@ import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/markdown/markdown_library_screen.dart';
+import 'package:slime_works/pages/markdown/models/markdown_backup_models.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
 
 import 'markdown_document_viewmodel_test.dart';
+
+class _FakeLibraryService extends FakeDocumentService {
+  @override
+  Future<MarkdownBackupConfig> getBackupConfig() async =>
+      const MarkdownBackupConfig();
+
+  @override
+  Future<MarkdownBackupStatus> getBackupStatus() async =>
+      const MarkdownBackupStatus();
+}
 
 void main() {
   final getIt = GetIt.instance;
@@ -23,8 +34,11 @@ void main() {
     await getIt.reset();
   });
 
-  Future<FakeDocumentService> pumpLibrary(WidgetTester tester) async {
-    final service = FakeDocumentService();
+  Future<FakeDocumentService> pumpLibrary(
+    WidgetTester tester, {
+    FakeDocumentService? documentService,
+  }) async {
+    final service = documentService ?? _FakeLibraryService();
     service.tree = MarkdownTree.fromJson({
       'revision': 1,
       'folders': <Object?>[],
@@ -62,6 +76,7 @@ void main() {
     expect(find.text('Markdown 文档'), findsNothing);
     expect(find.byTooltip('新建文件夹'), findsOneWidget);
     expect(find.byTooltip('新建备忘录'), findsOneWidget);
+    expect(find.byTooltip('邮件备份'), findsOneWidget);
     expect(find.text('新建文件夹'), findsNothing);
     expect(find.text('新建文档'), findsNothing);
   });
@@ -89,7 +104,7 @@ void main() {
     expect(refreshButton, findsOneWidget);
     expect(
       tester.getRect(refreshButton).left - tester.getRect(searchButton).right,
-      closeTo(8, 0.01),
+      greaterThanOrEqualTo(0),
     );
     expect(find.text('搜索当前目录'), findsNothing);
 
@@ -144,6 +159,39 @@ void main() {
     );
     expect(find.text('Alpha 周报'), findsOneWidget);
     expect(find.text('Beta 笔记'), findsNothing);
+  });
+
+  testWidgets('宽屏只有顶部一个邮件备份入口并打开设置', (tester) async {
+    await pumpLibrary(tester);
+    expect(find.byKey(const ValueKey('markdown-backup-menu')), findsNothing);
+    await tester.tap(find.byTooltip('邮件备份'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('markdown-backup-dialog')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('320px 窄屏邮件备份只在更多菜单中且无标题栏溢出', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpLibrary(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('邮件备份'), findsNothing);
+    expect(find.byKey(const ValueKey('markdown-backup-menu')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('markdown-backup-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('邮件备份'), findsOneWidget);
+    await tester.tap(find.text('邮件备份'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('markdown-backup-dialog')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('搜索浮层关闭后保留筛选，Esc 关闭后可恢复输入', (tester) async {

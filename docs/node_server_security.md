@@ -218,3 +218,42 @@ L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共�
 5. **跨端协议项未做**（需要移动端与 PC 端同时升级，本轮只出设计）：§3 L2 的一次性配对码 + 设备 token +
    HMAC 请求签名、§3 L4 的内网自签 TLS + 客户端 pin、iOS ATS 按域名收紧。
 
+---
+
+## 9. Markdown 备份秘密写入与长任务（2026-12-14）
+
+`markdown_backup_set_secret` 与 `markdown_backup_clear_secret` 可以写入或删除 SMTP、
+Vault 等备份凭据。节点只接受以下两类来源：
+
+1. 已建立 TCP 连接的对端地址是回环地址（`127.0.0.0/8`、`::1`），默认允许；
+2. 其他来源只有管理员**显式**配置 `trusted_tls_termination=true` 才允许。
+
+配置方式：
+
+```bash
+slime_node --trusted-tls-termination
+# 或
+SLIME_NODE_TRUSTED_TLS_TERMINATION=1 slime_node
+```
+
+JSON 配置文件：
+
+```json
+{
+  "trusted_tls_termination": true
+}
+```
+
+该开关默认 `false`，也可用 `--no-trusted-tls-termination` 或环境变量 `0` 关闭。
+它表示管理员确认节点位于受控 TLS 反向代理之后，而不是“请求看起来是 HTTPS”。
+节点**绝不**根据 `X-Forwarded-Proto`、`Forwarded` 等客户端可伪造请求头自动开启；
+代理应覆盖而非透传这些头，并限制谁能直接连接节点端口。普通远程 HTTP 调用上述
+两个 action 会稳定返回 `markdown_backup_insecure_transport`，且不会进入 Markdown
+初始化或参数处理。策略在原生 TCP 与 hyper 共享的 action 分发入口执行，不能只靠
+Dart 客户端拦截。
+
+`markdown_backup_run` 与 `markdown_backup_test_smtp` 可能执行压缩、分卷、上传和
+SMTP 投递，节点在阻塞线程池运行；远程 Dart 客户端对这两个 action 使用 30 秒发送
+超时和 30 分钟接收超时。`markdown_backup_set_secret` 的 `value` 在 Dart 与节点
+结构化日志的共同边界均固定为 `***`，仅保留 `kind`、`vault_id` 等排障元数据。
+

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 /// 节点 HTTP 地址规则：所有候选地址和媒体 URL 共用同一规范化口径。
@@ -9,7 +11,8 @@ abstract final class NodeUrls {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return '';
 
-    var withScheme = trimmed.startsWith('http://') || trimmed.startsWith('https://')
+    var withScheme =
+        trimmed.startsWith('http://') || trimmed.startsWith('https://')
         ? trimmed
         : 'http://$trimmed';
     while (withScheme.endsWith('/')) {
@@ -44,10 +47,25 @@ abstract final class NodeUrls {
   }
 
   static String baseFromCall(String url) {
-    return url.endsWith(callPath) ? url.substring(0, url.length - callPath.length) : url;
+    return url.endsWith(callPath)
+        ? url.substring(0, url.length - callPath.length)
+        : url;
   }
 
   static String hostOf(String baseUrl) => Uri.tryParse(baseUrl)?.host ?? '';
+
+  /// 密码只允许经 HTTPS 或本机回环 HTTP 发送；是否位于可信反向代理之后
+  /// 由节点管理员在服务端显式声明，客户端请求头不能提升可信度。
+  static bool isSecretTransportSafe(String baseUrl) {
+    final uri = Uri.tryParse(baseUrl.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    if (uri.scheme == 'https') return true;
+    if (uri.scheme != 'http') return false;
+    final host = uri.host.toLowerCase();
+    return host == 'localhost' ||
+        host == '::1' ||
+        (InternetAddress.tryParse(host)?.isLoopback ?? false);
+  }
 }
 
 /// 节点请求重试边界：只允许安全的传输失败换地址，不重放可能已受理的写请求。
