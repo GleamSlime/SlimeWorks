@@ -98,3 +98,5 @@ flutter_patcher_keys*.base64
 !docs/ota/ios/*.fptc
 docs/ota/**/*.json
 !docs/ota/ios/*-release.json
+
+**/.trae/attachments/**
