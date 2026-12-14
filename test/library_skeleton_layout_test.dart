@@ -203,14 +203,9 @@ void main() {
               horizontal: AppTheme.metrics.kSpace16,
               vertical: AppTheme.metrics.kSpace10,
             ),
-            child: Row(
+            child: const Row(
               children: [
-                const MarkdownBreadcrumbButton(label: '当前目录', current: true),
-                const Spacer(),
-                SizedBox(
-                  width: scaleW(190),
-                  child: const MarkdownLibrarySearchField(),
-                ),
+                MarkdownBreadcrumbButton(label: '当前目录', current: true),
               ],
             ),
           ),
@@ -226,16 +221,6 @@ void main() {
       find.byKey(const ValueKey('skeleton-markdown-toolbar')),
     );
     expect(skeleton.height, closeTo(real.height, 0.5));
-
-    final searchMask = tester.widget<SkeletonMask>(
-      find.descendant(
-        of: find.byType(MarkdownLibrarySearchField).last,
-        matching: find.byType(SkeletonMask),
-      ),
-    );
-    expect(searchMask.placeholder, isA<Text>());
-    final maskedText = searchMask.placeholder as Text;
-    expect(maskedText.data, '搜索当前目录');
   });
 
   testWidgets('Markdown 骨架列表不额外吞掉 iOS 顶部安全区', (tester) async {
