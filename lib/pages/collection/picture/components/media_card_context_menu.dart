@@ -70,6 +70,10 @@ IconData? _cupertinoMenuIcon(StrokeIcon icon) {
   if (icon == StrokeIcons.recordVoiceOver) return CupertinoIcons.waveform;
   if (icon == StrokeIcons.translate) return CupertinoIcons.textformat;
   if (icon == StrokeIcons.label) return CupertinoIcons.tag;
+  if (icon == StrokeIcons.infoOutline) return CupertinoIcons.info;
+  if (icon == StrokeIcons.image) return CupertinoIcons.photo;
+  if (icon == StrokeIcons.star) return CupertinoIcons.star_fill;
+  if (icon == StrokeIcons.starBorder) return CupertinoIcons.star;
   if (icon == StrokeIcons.check) return CupertinoIcons.checkmark;
   return null;
 }
@@ -202,6 +206,7 @@ class MediaCardContextMenu extends StatefulWidget {
     required this.child,
     required this.onPreviewTap,
     this.quickActionIds = const {},
+    this.enabled = true,
   });
 
   final List<SmartContextMenuItem> items;
@@ -214,12 +219,21 @@ class MediaCardContextMenu extends StatefulWidget {
   /// 不复制业务动作；这些项会从下方普通列表移除。
   final Set<String> quickActionIds;
 
+  /// 多选/拖拽等特殊交互期间关闭悬浮菜单，把长按保留给原页面。
+  final bool enabled;
+
   @override
-  State<MediaCardContextMenu> createState() => _MediaCardContextMenuState();
+  State<MediaCardContextMenu> createState() => MediaCardContextMenuState();
 }
 
-class _MediaCardContextMenuState extends State<MediaCardContextMenu> {
+class MediaCardContextMenuState extends State<MediaCardContextMenu> {
   final SmartContextMenuController _controller = SmartContextMenuController();
+
+  /// 供卡片上的“更多”按钮等显式入口打开同一个菜单。
+  void open() {
+    if (!widget.enabled) return;
+    _openFromSecondaryTap();
+  }
 
   void _openFromSecondaryTap() {
     if (widget.items.isEmpty || _controller.isOpen) return;
@@ -234,6 +248,8 @@ class _MediaCardContextMenuState extends State<MediaCardContextMenu> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+
     final allItems = widget.items;
     final quickItems = <SmartContextMenuSimpleItem>[];
     final listItems = <SmartContextMenuItem>[];

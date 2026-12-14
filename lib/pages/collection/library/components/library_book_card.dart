@@ -12,6 +12,8 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_context_menu.dart';
+import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
@@ -169,89 +171,31 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     );
   }
 
-  // ── 右键菜单 ──────────────────────────────────────────────────────────────
+  // ── 悬浮上下文菜单 ────────────────────────────────────────────────────────
 
-  void _showContextMenu(BuildContext ctx, Offset globalPos) async {
-    // 将全局坐标转换到 Overlay 的局部坐标系，避免全局缩放等变换导致偏移
-    final overlay = Overlay.of(ctx).context.findRenderObject() as RenderBox;
-    final localPos = overlay.globalToLocal(globalPos);
-    final overlaySize = overlay.size;
-    final meta = widget.metadata;
-    final result = await showMenu<String>(
-      context: ctx,
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(localPos.dx, localPos.dy, 1, 1),
-        Offset.zero & overlaySize,
-      ),
-      items: [
-        GlassMenuItem<String>(
-          value: 'info',
-          label: '书籍信息',
-          icon: StrokeIcons.infoOutline,
-        ),
-        GlassMenuItem<String>(
-          value: 'rename',
-          label: '重命名',
-          icon: StrokeIcons.edit,
-        ),
-        GlassMenuItem<String>(
-          value: 'cover',
-          label: '编辑封面',
-          icon: StrokeIcons.image,
-        ),
-        GlassMenuItem<String>(
-          value: 'favorite',
-          label: meta.isFavorite ? '取消收藏' : '加入收藏',
-          icon: meta.isFavorite ? StrokeIcons.star : StrokeIcons.starBorder,
-        ),
-        GlassMenuItem<String>(
-          value: 'move',
-          label: '移动到文件夹',
-          icon: StrokeIcons.driveFileMove,
-        ),
-        const PopupMenuDivider(),
-        GlassMenuItem<String>(
-          value: 'delete',
-          label: '删除',
-          icon: StrokeIcons.deleteOutline,
-          destructive: true,
-        ),
-      ],
-    );
-    if (!ctx.mounted) return;
-    switch (result) {
-      case 'info':
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _showInfoDialog(context);
-        });
-        break;
-      case 'rename':
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _showRenameDialog(context);
-        });
-        break;
-      case 'cover':
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _pickAndSetCover(context);
-        });
-        break;
-      case 'favorite':
-        await widget.viewModel.toggleFavorite(widget.metadata.id);
-        break;
-      case 'move':
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (ctx.mounted) _showMoveFolderDialog(ctx);
-        });
-        break;
-      case 'delete':
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (ctx.mounted) _confirmDelete(ctx);
-        });
-        break;
+  void _onMenuAction(LibraryBookMenuAction action) {
+    switch (action) {
+      case LibraryBookMenuAction.info:
+        _afterMenuCloses(_showInfoDialog);
+      case LibraryBookMenuAction.rename:
+        _afterMenuCloses(_showRenameDialog);
+      case LibraryBookMenuAction.cover:
+        _afterMenuCloses(_pickAndSetCover);
+      case LibraryBookMenuAction.favorite:
+        widget.viewModel.toggleFavorite(widget.metadata.id);
+      case LibraryBookMenuAction.select:
+        widget.viewModel.enterSelection(widget.metadata.id);
+      case LibraryBookMenuAction.move:
+        _afterMenuCloses(_showMoveFolderDialog);
+      case LibraryBookMenuAction.delete:
+        _afterMenuCloses(_confirmDelete);
     }
+  }
+
+  void _afterMenuCloses(FutureOr<void> Function(BuildContext) action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) action(context);
+    });
   }
 
   void _showRenameDialog(BuildContext ctx) {
@@ -418,7 +362,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     const dur = AppMotion.fast;
     const curve = AppMotion.decelerate;
 
-    return AnimatedScale(
+    final card = AnimatedScale(
       scale: _hovering ? 1.03 : 1.0,
       duration: dur,
       curve: curve,
@@ -433,9 +377,11 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
         ),
         child: InkWell(
           onTap: _onTap,
-          onLongPress: _onLongPress,
-          onSecondaryTapDown: (d) =>
-              _showContextMenu(context, d.globalPosition),
+          // 移动端普通模式的长按交给悬浮菜单；桌面长按仍进入多选，
+          // 选择模式下两端都保留原长按行为。
+          onLongPress: widget.isSelecting || !mediaCardIsMobile
+              ? _onLongPress
+              : null,
           mouseCursor: SystemMouseCursors.click,
           hoverColor: Colors.transparent,
           child: MouseRegion(
@@ -852,6 +798,13 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
           ),
         ),
       ),
+    );
+    return LibraryBookContextMenu(
+      metadata: widget.metadata,
+      enabled: !widget.isSelecting,
+      onAction: _onMenuAction,
+      onPreviewTap: _onTap,
+      child: card,
     );
   }
 

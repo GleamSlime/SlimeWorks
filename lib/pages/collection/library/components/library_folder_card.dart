@@ -11,6 +11,8 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
+import 'package:slime_works/pages/collection/library/components/library_folder_context_menu.dart';
+import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -51,6 +53,8 @@ class LibraryFolderCard extends StatefulWidget {
 class _LibraryFolderCardState extends State<LibraryFolderCard> {
   bool _hovering = false;
   bool _isEditing = false;
+  final GlobalKey<MediaCardContextMenuState> _menuKey =
+      GlobalKey<MediaCardContextMenuState>();
   late TextEditingController _editController;
   late FocusNode _editFocusNode;
 
@@ -163,41 +167,21 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     }
   }
 
-  /// 在鼠标位置弹出菜单（远程目录同一套菜单，VM 内部按远程/本机分流）
-  void _showContextMenu(BuildContext ctx, Offset globalPos) {
-    // 先尝试关闭可能存在的菜单，再打开新的菜单（避免多个菜单同时存在）
-    try {
-      Navigator.of(ctx).maybePop();
-    } catch (_) {}
-    // 将全局坐标转换到 Overlay 局部坐标系，避免全局缩放变换造成右偏
-    final overlay = Overlay.of(ctx).context.findRenderObject() as RenderBox;
-    final localPos = overlay.globalToLocal(globalPos);
-    final overlaySize = overlay.size;
-    showMenu(
-      context: ctx,
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(localPos.dx, localPos.dy, 1, 1),
-        Offset.zero & overlaySize,
-      ),
-      // 圆角/投影这里不再各写一份：popupMenuTheme 就是全站浮层的口径。
-      items: [
-        GlassMenuItem<void>(
-          label: '重命名',
-          icon: StrokeIcons.driveFileRenameOutline,
-          onTap: () => WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _showRenameDialog(ctx),
-          ),
-        ),
-        GlassMenuItem<void>(
-          label: '删除文件夹',
-          icon: StrokeIcons.deleteOutline,
-          destructive: true,
-          onTap: () => WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _confirmDelete(ctx),
-          ),
-        ),
-      ],
-    );
+  void _onMenuAction(LibraryFolderMenuAction action) {
+    switch (action) {
+      case LibraryFolderMenuAction.rename:
+        _afterMenuCloses(_showRenameDialog);
+      case LibraryFolderMenuAction.select:
+        widget.onLongPress();
+      case LibraryFolderMenuAction.delete:
+        _afterMenuCloses(_confirmDelete);
+    }
+  }
+
+  void _afterMenuCloses(void Function(BuildContext) action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) action(context);
+    });
   }
 
   void _showRenameDialog(BuildContext ctx) {
@@ -283,12 +267,13 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     final coverPaths = widget.viewModel.getFolderCovers(widget.folder.id);
     final hasCover = !widget.isBookHover && coverPaths.isNotEmpty;
 
-    return GestureDetector(
+    final card = GestureDetector(
       onTap: widget.isSelecting || _isEditing ? null : widget.onTap,
-      onLongPress: _isEditing ? null : widget.onLongPress,
-      onSecondaryTapDown: _isEditing
-          ? null
-          : (d) => _showContextMenu(context, d.globalPosition),
+      // 移动端普通模式长按交给悬浮菜单；桌面与选择模式保留原多选手势。
+      onLongPress: !_isEditing &&
+              (widget.isSelecting || !mediaCardIsMobile)
+          ? widget.onLongPress
+          : null,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovering = true),
@@ -577,7 +562,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                   right: appMetrics.kSpace4,
                   child: Listener(
                     // 用 Listener 而非 GestureDetector，绕过 Draggable 的手势竞争
-                    onPointerDown: (e) => _showContextMenu(context, e.position),
+                    onPointerDown: (_) => _menuKey.currentState?.open(),
                     behavior: HitTestBehavior.opaque,
                     child: Container(
                       padding: EdgeInsets.all(appMetrics.kSpace4),
@@ -641,6 +626,13 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
           ),
         ),
       ),
+    );
+    return LibraryFolderContextMenu(
+      menuKey: _menuKey,
+      enabled: !widget.isSelecting && !_isEditing,
+      onPreviewTap: widget.onTap,
+      onAction: _onMenuAction,
+      child: card,
     );
   }
 }

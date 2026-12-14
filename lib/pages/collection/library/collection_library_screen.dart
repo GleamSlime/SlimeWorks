@@ -17,6 +17,7 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_append.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
@@ -1358,10 +1359,13 @@ class _CollectionLibraryScreenState
             ),
           );
         } else {
+          // 移动端普通模式长按用于悬浮菜单；桌面长按和选择模式保留拖拽。
+          final allowLongPressDrag = isSelecting || !mediaCardIsMobile;
           return RepaintBoundary(
             key: ValueKey(item.id),
             child: LongPressDraggable<String>(
               data: item.id,
+              maxSimultaneousDrags: allowLongPressDrag ? null : 0,
               dragAnchorStrategy: pointerDragAnchorStrategy,
               hapticFeedbackOnStart: true,
               onDragStarted: () {
