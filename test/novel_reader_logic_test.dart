@@ -37,6 +37,7 @@ import 'package:slime_works/core/services/ollama/ollama_service.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_curl_effect.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -1076,9 +1077,13 @@ void main() {
       tester.getCenter(find.byType(ReaderContent)),
     );
     await gesture.moveBy(const Offset(-130, 0));
-    await tester.pump();
-    expect(pageView.controller!.page, greaterThan(0.0));
-    expect(pageView.controller!.page, lessThan(1.0));
+    await tester.pumpAndSettle();
+    final curlEffect = tester.state<ReaderCurlEffectState>(
+      find.byType(ReaderCurlEffect),
+    );
+    expect(curlEffect.isActive, isTrue);
+    expect(curlEffect.progress, greaterThan(0.0));
+    expect(pageView.controller!.page, 0.0);
     await gesture.moveBy(const Offset(-130, 0));
     await tester.pump();
     await gesture.up();
