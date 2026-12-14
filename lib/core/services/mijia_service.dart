@@ -461,7 +461,8 @@ class MijiaService extends GetxService {
       } else {
         await _remoteCall('mijia_start_polling', {});
       }
-      isPolling.value = true;
+      // 未登录时启动接口是“保留开关、暂不建任务”的成功返回，必须以实际状态为准。
+      await refreshStatus();
     } catch (e) {
       _logger.error('启动米家轮询失败: $e');
     }

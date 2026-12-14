@@ -407,7 +407,8 @@ void main() {
       expect(svc.lastResult.value, contains('小米云 401'));
     });
 
-    test('startPolling 成功置位；失败不谎报轮询中', () async {
+    test('startPolling 以实际状态为准；失败不谎报轮询中', () async {
+      api.stubString('mijiaGetStatus', _statusJson.replaceFirst('"polling": false', '"polling": true'));
       await svc.startPolling();
       expect(svc.isPolling.value, isTrue);
       await svc.stopPolling();
@@ -415,6 +416,13 @@ void main() {
 
       api.failAsync('mijiaStartPolling', StateError('未登录'));
       await svc.startPolling();
+      expect(svc.isPolling.value, isFalse);
+    });
+
+    test('startPolling 未登录时不把成功返回误标为轮询中', () async {
+      api.stubString('mijiaGetStatus', '{"logged_in": false, "polling": false}');
+      await svc.startPolling();
+      expect(svc.loggedIn.value, isFalse);
       expect(svc.isPolling.value, isFalse);
     });
 
