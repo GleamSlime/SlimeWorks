@@ -193,10 +193,7 @@ class _MarkdownLibraryScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Markdown 文档',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              Text('备忘录', style: Theme.of(context).textTheme.titleLarge),
               if (!compact) ...[
                 SizedBox(height: scaleW(2)),
                 Text(
@@ -231,22 +228,18 @@ class _MarkdownLibraryScreenState
           onPressed: () => viewModel.reload(),
           icon: const DrawIcon(StrokeIcons.refresh),
         ),
-        if (!compact) ...[
-          SizedBox(width: m.kSpace4),
-          OutlinedButton.icon(
-            key: const ValueKey('markdown-new-folder'),
-            onPressed: _createFolder,
-            icon: const DrawIcon(StrokeIcons.createNewFolder),
-            label: const Text('新建文件夹'),
-          ),
-          SizedBox(width: m.kSpace8),
-          FilledButton.icon(
-            key: const ValueKey('markdown-new-document'),
-            onPressed: _createDocument,
-            icon: const DrawIcon(StrokeIcons.add),
-            label: const Text('新建文档'),
-          ),
-        ],
+        IconButton(
+          key: const ValueKey('markdown-new-folder'),
+          tooltip: '新建文件夹',
+          onPressed: _createFolder,
+          icon: const DrawIcon(StrokeIcons.createNewFolder),
+        ),
+        IconButton(
+          key: const ValueKey('markdown-new-document'),
+          tooltip: '新建备忘录',
+          onPressed: _createDocument,
+          icon: const DrawIcon(StrokeIcons.add),
+        ),
       ],
     );
     if (!compact) {
@@ -257,36 +250,10 @@ class _MarkdownLibraryScreenState
         ],
       );
     }
-    return Column(
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(child: title),
-            actions,
-          ],
-        ),
-        SizedBox(height: m.kSpace10),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const ValueKey('markdown-new-folder'),
-                onPressed: _createFolder,
-                icon: const DrawIcon(StrokeIcons.createNewFolder),
-                label: const Text('新建文件夹'),
-              ),
-            ),
-            SizedBox(width: m.kSpace8),
-            Expanded(
-              child: FilledButton.icon(
-                key: const ValueKey('markdown-new-document'),
-                onPressed: _createDocument,
-                icon: const DrawIcon(StrokeIcons.add),
-                label: const Text('新建文档'),
-              ),
-            ),
-          ],
-        ),
+        Expanded(child: title),
+        actions,
       ],
     );
   }
@@ -451,7 +418,7 @@ class _MarkdownLibraryScreenState
   Future<void> _createDocument() async {
     final name = await showMarkdownNameDialog(
       context,
-      title: '新建 Markdown 文档',
+      title: '新建备忘录',
       hint: '输入文档标题',
     );
     if (name == null || !mounted) return;

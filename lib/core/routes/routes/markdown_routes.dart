@@ -4,7 +4,7 @@ class MarkdownRoute extends AppRouteData with $MarkdownRoute {
   const MarkdownRoute();
 
   @override
-  String get title => 'Markdown 文档';
+  String get title => '备忘录';
 
   @override
   StrokeIcon get sidebarIcon => StrokeIcons.description;
