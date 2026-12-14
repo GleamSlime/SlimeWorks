@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -128,40 +129,207 @@ class MarkdownLibraryTile extends StatelessWidget {
   }
 }
 
-/// 文档库搜索框；骨架通过 [placeholder] 保留完全相同的输入框约束。
-class MarkdownLibrarySearchField extends StatelessWidget {
-  const MarkdownLibrarySearchField({
+/// 顶部搜索按钮及其 Overlay；切换目录或销毁按钮时自动移除浮层。
+class MarkdownLibrarySearchButton extends StatefulWidget {
+  const MarkdownLibrarySearchButton({
     super.key,
-    this.onChanged,
-    this.placeholder = false,
+    required this.query,
+    required this.folderId,
+    required this.onChanged,
   });
 
-  final ValueChanged<String>? onChanged;
-  final bool placeholder;
+  final String query;
+  final String folderId;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<MarkdownLibrarySearchButton> createState() =>
+      _MarkdownLibrarySearchButtonState();
+}
+
+class _MarkdownLibrarySearchButtonState
+    extends State<MarkdownLibrarySearchButton> {
+  final GlobalKey _buttonKey = GlobalKey();
+  OverlayEntry? _overlay;
+
+  @override
+  void didUpdateWidget(MarkdownLibrarySearchButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.folderId != widget.folderId) _close();
+  }
+
+  @override
+  void dispose() {
+    _remove();
+    super.dispose();
+  }
+
+  void _remove() {
+    _overlay?.remove();
+    _overlay = null;
+  }
+
+  void _close() {
+    if (!mounted) return;
+    _remove();
+  }
+
+  void _toggle() {
+    if (_overlay != null) {
+      _close();
+      return;
+    }
+    final button = _buttonKey.currentContext?.findRenderObject() as RenderBox?;
+    if (button == null) return;
+    final origin = button.localToGlobal(Offset.zero);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final width = screenWidth < 600 ? screenWidth - scaleW(24) : scaleW(380);
+    final buttonRight = screenWidth - origin.dx - button.size.width;
+    _overlay = OverlayEntry(
+      builder: (context) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _close,
+            ),
+          ),
+          Positioned(
+            top: origin.dy + button.size.height + scaleW(8),
+            right: buttonRight.clamp(
+              scaleW(12),
+              screenWidth - width - scaleW(12),
+            ),
+            width: width,
+            child: MarkdownLibrarySearchOverlay(
+              initialQuery: widget.query,
+              onChanged: widget.onChanged,
+              onClose: _close,
+            ),
+          ),
+        ],
+      ),
+    );
+    Overlay.of(context).insert(_overlay!);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      key: _buttonKey,
+      tooltip: '搜索当前目录',
+      isSelected: widget.query.isNotEmpty,
+      onPressed: _toggle,
+      icon: const DrawIcon(StrokeIcons.search),
+    );
+  }
+}
+
+/// 顶部搜索按钮弹出的输入浮层。
+class MarkdownLibrarySearchOverlay extends StatefulWidget {
+  const MarkdownLibrarySearchOverlay({
+    super.key,
+    required this.initialQuery,
+    required this.onChanged,
+    required this.onClose,
+  });
+
+  final String initialQuery;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClose;
+
+  @override
+  State<MarkdownLibrarySearchOverlay> createState() =>
+      _MarkdownLibrarySearchOverlayState();
+}
+
+class _MarkdownLibrarySearchOverlayState
+    extends State<MarkdownLibrarySearchOverlay> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialQuery,
+  );
+  late final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.requestFocus();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _clear() {
+    _controller.clear();
+    widget.onChanged('');
+    _focusNode.requestFocus();
+    setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    final hintStyle = AppTheme.fieldTextStyle.apply(color: s.textTertiary);
-    return IgnorePointer(
-      ignoring: placeholder,
-      child: AppTextField(
-        onChanged: onChanged,
-        readOnly: placeholder,
-        canRequestFocus: !placeholder,
-        showCursor: !placeholder,
-        enableInteractiveSelection: !placeholder,
-        decoration: InputDecoration(
-          hintText: placeholder ? null : '搜索当前目录',
-          hint: placeholder
-              ? SkeletonMask(
-                  widthFactor: 0.68,
-                  radius: AppTheme.metrics.radius2,
-                  placeholder: Text('搜索当前目录', style: hintStyle),
-                )
-              : null,
-          prefixIcon: const DrawIcon(StrokeIcons.search),
-          isDense: true,
+    final m = AppTheme.metrics;
+    return Shortcuts(
+      shortcuts: {
+        LogicalKeySet(LogicalKeyboardKey.escape): const DismissIntent(),
+      },
+      child: Actions(
+        actions: {
+          DismissIntent: CallbackAction<DismissIntent>(
+            onInvoke: (_) {
+              widget.onClose();
+              return null;
+            },
+          ),
+        },
+        child: Material(
+          key: const ValueKey('markdown-library-search-overlay'),
+          elevation: 8,
+          color: s.surfaceRaised,
+          shadowColor: Colors.black.withValues(alpha: 0.2),
+          borderRadius: m.radiusCard,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace12,
+              vertical: m.kSpace8,
+            ),
+            child: Row(
+              children: [
+                DrawIcon(StrokeIcons.search, color: s.textSecondary),
+                SizedBox(width: m.kSpace8),
+                Expanded(
+                  child: AppTextField(
+                    key: const ValueKey('markdown-library-search-input'),
+                    controller: _controller,
+                    focusNode: _focusNode,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (value) {
+                      widget.onChanged(value);
+                      setState(() {});
+                    },
+                    decoration: const InputDecoration(
+                      hintText: '搜索当前目录的文档标题',
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                if (_controller.text.isNotEmpty)
+                  IconButton(
+                    key: const ValueKey('markdown-library-search-clear'),
+                    tooltip: '清除搜索',
+                    onPressed: _clear,
+                    icon: const Icon(Icons.close),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
