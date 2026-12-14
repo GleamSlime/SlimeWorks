@@ -166,6 +166,8 @@ class ReaderSettingsSheet extends StatefulWidget {
     required this.onFontSizeChanged,
     required this.onLineHeightChanged,
     required this.onPaperColorChanged,
+    this.curlPageTurn = true,
+    this.onCurlPageTurnChanged,
   });
 
   final double fontSize;
@@ -174,6 +176,8 @@ class ReaderSettingsSheet extends StatefulWidget {
   final ValueChanged<double> onFontSizeChanged;
   final ValueChanged<double> onLineHeightChanged;
   final ValueChanged<Color> onPaperColorChanged;
+  final bool curlPageTurn;
+  final ValueChanged<bool>? onCurlPageTurnChanged;
 
   @override
   State<ReaderSettingsSheet> createState() => _ReaderSettingsSheetState();
@@ -183,6 +187,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late double _fontSize = widget.fontSize;
   late double _lineHeight = widget.lineHeightPixels;
   late Color _paperColor = widget.paperColor;
+  late bool _curlPageTurn = widget.curlPageTurn;
 
   void _setFont(double value) {
     final next = 16 + value * 24;
@@ -316,6 +321,38 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 ],
               ],
             ),
+            if (widget.onCurlPageTurnChanged != null) ...[
+              SizedBox(height: scaleW(20)),
+              InkWell(
+                borderRadius: BorderRadius.circular(scaleW(12)),
+                onTap: () {
+                  final next = !_curlPageTurn;
+                  setState(() => _curlPageTurn = next);
+                  widget.onCurlPageTurnChanged!(next);
+                },
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '仿真翻页',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: semantic.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Switch.adaptive(
+                      value: _curlPageTurn,
+                      onChanged: (value) {
+                        setState(() => _curlPageTurn = value);
+                        widget.onCurlPageTurnChanged!(value);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
             SizedBox(height: scaleW(32)),
           ],
         ),

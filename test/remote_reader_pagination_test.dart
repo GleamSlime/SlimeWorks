@@ -12,6 +12,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 
@@ -143,11 +144,14 @@ Future<_StubNodeSettingsService> _mountReader(
   bool failFavorite = false,
   bool resetPreferences = true,
   bool dark = false,
+  bool curlPageTurn = false,
   Size size = _phoneSize,
   Future<void> Function()? onFavoriteChanged,
 }) async {
   if (resetPreferences) {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'reader_preferences_curl_page_turn': curlPageTurn,
+    });
   }
   await getIt.reset();
   final service = _StubNodeSettingsService(
@@ -337,6 +341,38 @@ void main() {
     await tester.drag(_readerGestures, const Offset(220, 0));
     await tester.pumpAndSettle();
     expect(_currentPage(tester), 2);
+  });
+
+  testWidgets('仿真翻页模式下真实远程正文可以拖动到下一页并回弹', (tester) async {
+    await _mountReader(tester, curlPageTurn: true);
+    final initial = _currentPage(tester);
+
+    await tester.drag(_readerGestures, const Offset(-220, 0));
+    await tester.pumpAndSettle();
+
+    expect(_currentPage(tester), initial + 1);
+
+    final current = _currentPage(tester);
+    await tester.drag(_readerGestures, const Offset(24, 0));
+    await tester.pumpAndSettle();
+    expect(_currentPage(tester), current);
+  });
+
+  testWidgets('桌面单栏也启用仿真翻页，宽屏双栏保留横向翻页', (tester) async {
+    await _mountReader(tester, curlPageTurn: true, size: const Size(900, 900));
+    var curl = tester.widget<ReaderCurlPageView>(
+      find.byType(ReaderCurlPageView),
+    );
+    expect(curl.enabled, isTrue);
+
+    tester.view.physicalSize = _desktopSize;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpAndSettle();
+
+    curl = tester.widget<ReaderCurlPageView>(find.byType(ReaderCurlPageView));
+    expect(curl.enabled, isFalse);
   });
 
   testWidgets('600px 宽度仍保留移动端滑动翻页', (tester) async {
