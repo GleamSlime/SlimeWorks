@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+mod polling;
 
 use chrono::{Datelike, Local, TimeZone};
 use flutter_rust_bridge::frb;
@@ -177,7 +177,7 @@ impl MijiaManager {
         let results = match client.prop_get(&props, &session).await {
             Ok(r) => r,
             Err(e) => {
-                if client::is_session_expired_error(&e) {
+                if crate::session::is_expired_error(&e) {
                     self.mark_session_expired();
                 }
                 self.push_log(false, &e);
@@ -459,73 +459,23 @@ pub async fn mijia_fetch_once() -> Result<String, String> {
     manager.fetch_all_inner().await
 }
 
-/// 启动轮询（默认 5 分钟，最少 60 秒）
+/// 启动轮询（间隔由配置动态读取，最少 60 秒）
 pub async fn mijia_start_polling() -> Result<(), String> {
-    let manager = get_manager()?;
-    if manager.status.read().map(|s| s.polling).unwrap_or(false) {
-        return Ok(());
-    }
-    let session = manager.session.read().map_err(|e| format!("{}", e))?.clone();
-    if !MijiaManager::session_valid(&session) {
-        if let Ok(mut status) = manager.status.write() {
-            status.polling = false;
-            if !status.logged_in {
-                status.last_result = "尚未登录，登录成功后按采集开关自动恢复".to_string();
-            }
-        }
-        return Ok(());
-    }
-    mijia_stop_polling().await?;
-    let interval_secs = manager.config.read().map_err(|e| format!("{}", e))?.interval_secs;
-
-    let mgr = manager.clone();
-    // 任务建立即视为在轮询，避免首抓未完成时 UI 闪「未轮询」
-    if let Ok(mut s) = manager.status.write() {
-        s.polling = true;
-    }
-    let handle = tokio::spawn(async move {
-        sw_info!("[mijia] 轮询已启动，间隔{}秒", interval_secs);
-        loop {
-            if let Ok(cfg) = mgr.config.read() {
-                if !cfg.enabled {
-                    sw_info!("[mijia] 配置已关闭，停止轮询");
-                    break;
-                }
-            }
-            if let Err(e) = mgr.fetch_all_inner().await {
-                if client::is_session_expired_error(&e) {
-                    sw_warn!("[mijia] 会话已失效，轮询停止；重新登录后自动恢复");
-                    break;
-                }
-                sw_warn!("[mijia] 轮询抓取失败: {}", e);
-            }
-            let next_interval = mgr
-                .config
-                .read()
-                .map(|cfg| Duration::from_secs(cfg.interval_secs.max(60)))
-                .unwrap_or_else(|_| Duration::from_secs(300));
-            tokio::time::sleep(next_interval).await;
-        }
-        if let Ok(mut s) = mgr.status.write() {
-            s.polling = false;
-        }
-    });
-    *manager.scheduler_handle.lock().await = Some(handle);
-    Ok(())
+    polling::start().await
 }
 
 /// 停止轮询
 pub async fn mijia_stop_polling() -> Result<(), String> {
-    let manager = get_manager()?;
-    let mut h = manager.scheduler_handle.lock().await;
-    if let Some(handle) = h.take() {
-        handle.abort();
-        sw_info!("[mijia] 轮询已停止");
-    }
-    if let Ok(mut s) = manager.status.write() {
-        s.polling = false;
-    }
-    Ok(())
+    polling::stop().await
+}
+
+/// 当前是否存在活跃轮询任务，供节点 action 返回真实调度状态。
+#[frb(ignore)]
+pub fn mijia_is_polling() -> bool {
+    get_manager()
+        .ok()
+        .and_then(|manager| manager.status.read().ok().map(|status| status.polling))
+        .unwrap_or(false)
 }
 
 /// 开关控制（走 miotspec/prop/set）

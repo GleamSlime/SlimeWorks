@@ -797,26 +797,6 @@ fn json_id(value: Option<&serde_json::Value>) -> Option<String> {
 }
 
 /// 小米云部分接口 HTTP 200 但业务 code 非 0，不能把错误响应当空列表。
-/// 识别小米云包装后的会话失效，避免把 SERVICETOKEN_EXPIRED 当作普通网络错误无限重试。
-pub fn is_session_expired_error(message: &str) -> bool {
-    let upper = message.to_ascii_uppercase();
-    [
-        "SESSION_EXPIRED",
-        "SERVICETOKEN_EXPIRED",
-        "SERVICE_TOKEN_EXPIRED",
-        "\"CODE\":3",
-        "CODE=3",
-        "HTTP 401",
-        "HTTP 426",
-        "STATUS CODE: 401",
-        "STATUS CODE: 426",
-        "CLIENT ERROR (401",
-        "CLIENT ERROR (426",
-    ]
-    .iter()
-    .any(|needle| upper.contains(needle))
-}
-
 fn ensure_cloud_code(value: &serde_json::Value, action: &str) -> Result<(), String> {
     match value.get("code").and_then(|c| c.as_i64()) {
         Some(0) => Ok(()),
@@ -1006,19 +986,6 @@ mod tests {
 
         let invalid = HomeRef { id: "1\"}".to_string(), owner: "943377287".to_string() };
         assert!(invalid.device_list_body().is_err());
-    }
-
-    #[test]
-    fn session_expiry_classifier_handles_wrapped_cloud_errors() {
-        assert!(super::is_session_expired_error("SESSION_EXPIRED"));
-        assert!(super::is_session_expired_error(
-            "小米云返回异常 426: {\"code\":-1,\"message\":\"SERVICETOKEN_EXPIRED\"}"
-        ));
-        assert!(super::is_session_expired_error(
-            "HTTP status client error (401 Unauthorized)"
-        ));
-        assert!(!super::is_session_expired_error("请求超时"));
-        assert!(!super::is_session_expired_error("HTTP 500 Internal Server Error"));
     }
 
     #[test]
