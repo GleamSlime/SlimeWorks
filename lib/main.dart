@@ -55,6 +55,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/mock/mock_mode.dart';
+import 'package:slime_works/pages/novel_reader/reader_window_app.dart';
 import 'package:slime_rust/rust/api/capture.dart';
 import 'package:slime_rust/rust/api/media_collection.dart';
 import 'package:slime_works/mock/seams/sentry_api_seam.dart';
@@ -62,11 +63,18 @@ import 'package:slime_rust/rust/frb_generated.dart';
 
 const Loggers _logger = Loggers(name: '主程序');
 
-Future<void> main() async {
+Future<void> main([List<String> args = const []]) async {
   TimeConsumptionTest desktopTest = TimeConsumptionTest(tag: "应用初始化")..start();
 
   // 确保 Flutter 绑定初始化
   WidgetsFlutterBinding.ensureInitialized();
+
+  // desktop_multi_window 以 "multi_window <windowId> <arguments>" 启动第二引擎。
+  // 必须先于主程序的托盘、节点服务和 Rust 初始化分流。
+  if (args.length >= 2 && args.first == 'multi_window') {
+    await readerWindowMain(args);
+    return;
+  }
 
   // OTA 旧壳可能没有原生玻璃插件：通道探测失败后本次进程一直用 Flutter 回退。
   // 不 await，避免插件通道异常拖住首帧；结果到达时移动外壳会自行重建。

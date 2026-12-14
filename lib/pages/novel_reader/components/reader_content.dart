@@ -65,6 +65,8 @@ class ReaderContent extends StatefulWidget {
   /// 手机单页使用纸张卷曲；桌面双栏仍保留横向滑动。
   final bool curlPageTurn;
   final ValueChanged<int>? onPageChanged;
+  final VoidCallback? onUserSwipe;
+  final VoidCallback? onUserActivity;
   final ValueChanged<int>? onPageCountChanged;
 
   const ReaderContent({
@@ -79,6 +81,8 @@ class ReaderContent extends StatefulWidget {
     this.onProgressChanged,
     this.paginated = false,
     this.curlPageTurn = true,
+    this.onUserSwipe,
+    this.onUserActivity,
     this.onPageChanged,
     this.onPageCountChanged,
   });
@@ -103,6 +107,8 @@ class ReaderContentState extends State<ReaderContent> {
   );
 
   void _handlePagePointerDown(PointerDownEvent event) {
+    widget.onUserActivity?.call();
+    // onUserActivity 只重置空闲计时；点击是否退出沉浸仍由原有中央点击逻辑决定。
     if (_annotationPointers.contains(event.pointer)) return;
     _pagePointerDown = event.localPosition;
     _pagePointerKind = event.kind;
@@ -235,6 +241,7 @@ class ReaderContentState extends State<ReaderContent> {
 
   void _handlePagePointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || !widget.paginated) return;
+    widget.onUserActivity?.call();
     if (HardwareKeyboard.instance.isControlPressed) {
       if (event.scrollDelta.dy.abs() < 8) return;
       if (event.scrollDelta.dy < 0) {
@@ -1872,6 +1879,7 @@ class ReaderContentState extends State<ReaderContent> {
             pageViewKey: const ValueKey<String>('local-reader-pages'),
             itemCount: _screenCount,
             onTurnStart: _dismissSelection,
+            onUserSwipe: widget.onUserSwipe,
             canStartDrag: (pointer) =>
                 !_annotationPointers.contains(pointer) &&
                 !_pageDrag.selectionGesture &&

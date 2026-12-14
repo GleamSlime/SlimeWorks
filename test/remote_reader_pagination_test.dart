@@ -147,6 +147,8 @@ Future<_StubNodeSettingsService> _mountReader(
   bool curlPageTurn = false,
   Size size = _phoneSize,
   Future<void> Function()? onFavoriteChanged,
+  bool floatingWindow = false,
+  VoidCallback? onCloseFloatingWindow,
 }) async {
   if (resetPreferences) {
     SharedPreferences.setMockInitialValues(<String, Object>{
@@ -180,6 +182,8 @@ Future<_StubNodeSettingsService> _mountReader(
       nodeId: 'node-1',
       nodeName: '测试节点',
       onFavoriteChanged: onFavoriteChanged,
+      floatingWindow: floatingWindow,
+      onCloseFloatingWindow: onCloseFloatingWindow,
     ),
     size: size,
     designSize: size,
@@ -297,6 +301,22 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     expect(states, [true, false]);
+  });
+
+  testWidgets('窄远程悬浮窗按 Esc 只触发隐藏回调', (tester) async {
+    var hidden = false;
+    await _mountReader(
+      tester,
+      size: const Size(480, 720),
+      floatingWindow: true,
+      onCloseFloatingWindow: () => hidden = true,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+
+    expect(hidden, isTrue);
+    expect(find.byType(RemoteNovelReaderPage), findsOneWidget);
   });
 
   testWidgets('正文按真实排版分页，中央点击与左右手势都能翻页', (tester) async {
@@ -1427,6 +1447,39 @@ void main() {
       await tester.tapAt(Offset(viewport.width * 0.9, viewport.height * 0.45));
       await tester.pumpAndSettle();
       expect(_currentPage(tester), 2);
+      await unmountPage(tester);
+    });
+
+    testWidgets('左右拖动后立即沉浸，键盘翻页不强制隐藏，选区抑制空闲计时', (tester) async {
+      await _mountReader(tester, size: _desktopSize);
+      expect(_toolbarOffsets(tester), everyElement(Offset.zero));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(_currentPage(tester), 2);
+      expect(_toolbarOffsets(tester), everyElement(Offset.zero));
+
+      final viewport = tester.getRect(find.byType(RemoteNovelReaderPage));
+      await tester.dragFrom(
+        Offset(viewport.width * 0.75, viewport.height * 0.45),
+        Offset(-viewport.width * 0.35, 0),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(_toolbarOffsets(tester), isNot(everyElement(Offset.zero)));
+
+      await tester.tapAt(Offset(viewport.width / 2, viewport.height * 0.45));
+      await tester.pumpAndSettle();
+      await _selectWithPointer(
+        tester,
+        _editableTextPoint(tester, 2),
+        end: _editableTextPoint(tester, 8) - _editableTextPoint(tester, 2),
+        mouse: true,
+      );
+      expect(find.text('复制'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 31));
+      expect(_toolbarOffsets(tester), everyElement(Offset.zero));
       await unmountPage(tester);
     });
 

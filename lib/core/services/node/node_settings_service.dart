@@ -244,7 +244,7 @@ class NodeSettingsService extends GetxService
     return <String>[for (final base in bases) ..._candidateNodeCallUrls(base)];
   }
 
-  Future<void> init() async {
+  Future<void> init({bool startLocalServer = true}) async {
     if (_isInitialized) {
       return;
     }
@@ -254,7 +254,7 @@ class NodeSettingsService extends GetxService
     await _load();
     await _refreshLocalApiList();
 
-    if (localNodeEnabled.value) {
+    if (startLocalServer && localNodeEnabled.value) {
       await startLocalNodeServer();
     }
 

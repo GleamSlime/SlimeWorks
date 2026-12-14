@@ -13,10 +13,12 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/services/reader_preferences.dart';
+import 'package:slime_works/core/services/reader_window_launcher.dart';
 import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
+import 'package:slime_works/core/utils/reader_immersive_controller.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
@@ -309,6 +311,8 @@ class RemoteNovelReaderPage extends StatefulWidget {
   final String nodeId;
   final String nodeName;
   final Future<void> Function()? onFavoriteChanged;
+  final bool floatingWindow;
+  final VoidCallback? onCloseFloatingWindow;
 
   const RemoteNovelReaderPage({
     super.key,
@@ -316,6 +320,8 @@ class RemoteNovelReaderPage extends StatefulWidget {
     required this.nodeId,
     required this.nodeName,
     this.onFavoriteChanged,
+    this.floatingWindow = false,
+    this.onCloseFloatingWindow,
   });
 
   @override
@@ -331,6 +337,27 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   Worker? _annotationJumpWorker;
   final Map<int, SelectionListenerNotifier> _mobileSelectionNotifiers =
       <int, SelectionListenerNotifier>{};
+
+  bool get _floatingWindowSupported =>
+      !widget.floatingWindow && ReaderWindowLauncher.isSupported;
+
+  void _closeReader() {
+    if (widget.floatingWindow) {
+      widget.onCloseFloatingWindow?.call();
+      return;
+    }
+    Navigator.of(context).maybePop();
+  }
+
+  Future<void> _openFloatingWindow() async {
+    final opened = await ReaderWindowLauncher.openRemote(
+      widget.metadata,
+      nodeId: widget.nodeId,
+      nodeName: widget.nodeName,
+    );
+    if (!mounted || !opened) return;
+    _closeReader();
+  }
 
   bool _desktopLayout = false;
   double _readerLayoutWidth = 0;
@@ -463,7 +490,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   /// 收藏状态：初值取列表传进来的 metadata，切换后本地先反馈再写节点。
   late bool _isFavorite = widget.metadata.isFavorite;
   final FocusNode _desktopReaderFocus = FocusNode();
-  Timer? _immersiveTimer;
+  late final ReaderImmersiveController _immersive;
   static const Duration _kOverlayAnim = AppMotion.base;
   static const Curve _kOverlayCurve = Curves.easeOutCubic;
 
@@ -489,6 +516,11 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       ),
       novelId: _rawNovelIdFor(widget.metadata.id),
     );
+    _immersive = ReaderImmersiveController(
+      onEnter: () => _isImmersive.value = true,
+      onExit: () => _isImmersive.value = false,
+      canEnter: () => _error == null && _chapterError == null,
+    );
     _annotationWorker = ever(_annotationController.annotations, (_) {
       if (mounted) setState(() {});
     });
@@ -502,7 +534,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     _loadSearchHistory();
     _load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_desktopLayout) _scheduleImmersiveIdle();
+      if (mounted) _scheduleImmersiveIdle();
     });
   }
 
@@ -563,21 +595,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   void _setImmersive(bool on) {
     if (!mounted) return;
-    if (_isImmersive.value == on) return;
-    _immersiveTimer?.cancel();
-    _isImmersive.value = on;
-    if (!on) _scheduleImmersiveIdle();
+    if (on) {
+      _immersive.enter();
+    } else {
+      _immersive.exit();
+      _scheduleImmersiveIdle();
+    }
   }
 
-  /// 停留一段时间无操作后自动进入沉浸（把屏幕还给文字）
-  void _scheduleImmersiveIdle() {
-    _immersiveTimer?.cancel();
-    if (_isImmersive.value) return;
-    _immersiveTimer = Timer(const Duration(seconds: 3), () {
-      if (!mounted) return;
-      _setImmersive(true);
-    });
-  }
+  /// 停留 30 秒无操作且没有选区/面板时自动进入沉浸。
+  void _scheduleImmersiveIdle() => _immersive.scheduleIdle();
 
   void _setReaderFontSize(double value) {
     final next = value.clamp(16.0, 40.0);
@@ -930,7 +957,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (_pageIndex == index) return;
     setState(() => _pageIndex = index);
     _scheduleProgressSave();
-    if (!_isImmersive.value) _scheduleImmersiveIdle();
   }
 
   void _scheduleProgressSave() {
@@ -956,7 +982,6 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       setState(() => _pageIndex = index);
       _scheduleProgressSave();
     }
-    if (!_isImmersive.value) _scheduleImmersiveIdle();
   }
 
   void _turnPage(int direction, {bool immediate = false}) {
@@ -993,6 +1018,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _handleReaderPointerDown(PointerDownEvent event) {
+    _immersive.noteActivity();
     if (_pointerId != null || event.buttons != kPrimaryButton) return;
     _pointerId = event.pointer;
     _pointerKind = event.kind;
@@ -1141,6 +1167,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (event is! PointerScrollEvent || !_desktopLayout) {
       return;
     }
+    _immersive.noteActivity();
     // Ctrl+滚轮调字号，普通滚轮翻页：PageView 是横向的，不会消费纵向滚轮增量，
     // 之前把翻页全交给「原生指针滚动」等于桌面端滚轮没有任何反应。
     if (HardwareKeyboard.instance.isControlPressed) {
@@ -1154,13 +1181,19 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   KeyEventResult _handleDesktopKeyEvent(KeyEvent event) {
-    if (!_desktopLayout) return KeyEventResult.ignored;
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      _immersive.noteActivity();
+    }
     final action = readerKeyboardAction(
       event,
       controlPressed: HardwareKeyboard.instance.isControlPressed,
       shiftPressed: HardwareKeyboard.instance.isShiftPressed,
       selectionActive: _selectionActive,
     );
+    // 窄窗口保留原有移动端按键行为，但 Esc 必须能关闭搜索或隐藏悬浮窗。
+    if (!_desktopLayout && action != ReaderKeyboardAction.escape) {
+      return KeyEventResult.ignored;
+    }
     switch (action) {
       case ReaderKeyboardAction.previousPage:
         _turnPage(-1);
@@ -1187,7 +1220,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         if (_activeSearchIndex >= 0) {
           _clearSearchResults();
         } else if (!_selectionActive) {
-          Navigator.of(context).maybePop();
+          _closeReader();
         }
         return KeyEventResult.handled;
       case ReaderKeyboardAction.none:
@@ -1346,6 +1379,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   void _handleReaderSelectionActiveChanged(bool active) {
     if (_selectionActive == active) return;
     setState(() => _selectionActive = active);
+    _immersive.setSelectionActive(active);
   }
 
   void _openCatalog() =>
@@ -1566,7 +1600,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     // 关页补存一次：用户往往读完直接退
     _persistProgress();
     _progressSaveTimer?.cancel();
-    _immersiveTimer?.cancel();
+    _immersive.dispose();
     _annotationWorker?.dispose();
     _annotationJumpWorker?.dispose();
     for (final notifier in _mobileSelectionNotifiers.values) {
@@ -1780,6 +1814,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                   _annotationController.clearSelection();
                   _handleReaderSelectionActiveChanged(false);
                 },
+                onUserSwipe: _immersive.pageTurned,
                 canStartDrag: (pointer) =>
                     !_annotationPointers.contains(pointer) &&
                     !_pageDrag.selectionGesture &&
@@ -1948,11 +1983,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   Widget _buildDesktopReader(BuildContext context, AppSemantic s) {
     return Obx(() {
       final immersive = _isImmersive.value;
-      return Focus(
-        focusNode: _desktopReaderFocus,
-        autofocus: true,
-        onKeyEvent: (node, event) => _handleDesktopKeyEvent(event),
-        child: Stack(
+      return Stack(
           fit: StackFit.expand,
           children: [
             Positioned.fill(
@@ -1981,9 +2012,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           child: Align(
                             alignment: Alignment.centerRight,
                             child: Padding(
-                              padding: EdgeInsets.all(
-                                AppTheme.metrics.kSpace16,
-                              ),
+                            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
                               child: _buildSearchNavigator(s),
                             ),
                           ),
@@ -2001,8 +2030,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                   title: widget.metadata.title,
                   backgroundColor: _readerBgColor,
                   isBookmarked: _isFavorite,
-                  onBackPressed: () => Navigator.of(context).maybePop(),
+                onBackPressed: _closeReader,
+                hideFavorite: widget.floatingWindow,
                   onBookmarkPressed: _toggleFavorite,
+                onFloatWindowPressed: _floatingWindowSupported
+                    ? _openFloatingWindow
+                    : null,
                   onMorePressed: _showReaderMoreSheet,
                 ),
               ),
@@ -2036,9 +2069,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           SizedBox(width: AppTheme.metrics.kSpace12),
                           Text(
                             '${_pageIndex + 1}/$_screenCount',
-                            key: const ValueKey<String>(
-                              'reader-page-indicator',
-                            ),
+                          key: const ValueKey<String>('reader-page-indicator'),
                             style: AppTextStyles.caption(context),
                           ),
                           SizedBox(width: AppTheme.metrics.kSpace12),
@@ -2063,18 +2094,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
             ReaderPanelHost(
               panelKey: _readerPanelKey,
               paperColor: _readerBgColor,
-              onOpenChanged: (open) {
-                _setImmersive(false);
-                if (open) {
-                  _immersiveTimer?.cancel();
-                } else {
-                  _scheduleImmersiveIdle();
-                }
-              },
+              onOpenChanged: _immersive.setPanelOpen,
               builders: _readerPanelBuilders(),
             ),
           ],
-        ),
       );
     });
   }
@@ -2090,6 +2113,10 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     // 两边观感才能一致。
     return ReaderPaperTheme(
       paperColor: _readerBgColor,
+      child: Focus(
+        focusNode: _desktopReaderFocus,
+        autofocus: true,
+        onKeyEvent: (node, event) => _handleDesktopKeyEvent(event),
       child: Builder(
         builder: (context) => Obx(
           () => ReaderImmersiveSystemUi(
@@ -2126,7 +2153,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     child: CircularProgressIndicator(),
                                   )
                                 : _chapterError != null
-                                ? Center(child: Text('加载章节失败: $_chapterError'))
+                                  ? Center(
+                                      child: Text('加载章节失败: $_chapterError'),
+                                    )
                                 : Container(
                                     color: _readerBgColor,
                                     child: _buildPagedReader(
@@ -2158,9 +2187,13 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     child: ReaderTopBar(
                                       backgroundColor: _readerBgColor,
                                       isBookmarked: _isFavorite,
-                                      onBackPressed: () =>
-                                          Navigator.of(context).maybePop(),
+                                        onBackPressed: _closeReader,
+                                        hideFavorite: widget.floatingWindow,
                                       onBookmarkPressed: _toggleFavorite,
+                                        onFloatWindowPressed:
+                                            _floatingWindowSupported
+                                            ? _openFloatingWindow
+                                            : null,
                                       onMorePressed: _showReaderMoreSheet,
                                     ),
                                   ),
@@ -2182,7 +2215,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                               page: _pageIndex + 1,
                               pageCount: _screenCount,
                               immersive: isImmersive,
-                              safeBottom: MediaQuery.paddingOf(context).bottom,
+                                safeBottom: MediaQuery.paddingOf(
+                                  context,
+                                ).bottom,
                               safeLeft: MediaQuery.paddingOf(context).left,
                               safeRight: MediaQuery.paddingOf(context).right,
                               bottom:
@@ -2217,7 +2252,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     backgroundColor: _readerBgColor,
                                     onCatalogPressed: _openCatalog,
                                     onNotesPressed: _showAnnotationPanel,
-                                    onSettingsPressed: _showReaderSettingsSheet,
+                                      onSettingsPressed:
+                                          _showReaderSettingsSheet,
                                   ),
                                 ),
                               ),
@@ -2226,14 +2262,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           ReaderPanelHost(
                             panelKey: _readerPanelKey,
                             paperColor: _readerBgColor,
-                            onOpenChanged: (open) {
-                              _setImmersive(false);
-                              if (open) {
-                                _immersiveTimer?.cancel();
-                              } else {
-                                _scheduleImmersiveIdle();
-                              }
-                            },
+                            onOpenChanged: _immersive.setPanelOpen,
                             builders: _readerPanelBuilders(),
                           ),
                         ],
@@ -2245,6 +2274,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

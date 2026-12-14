@@ -48,6 +48,8 @@ dependencies:
   flutter_rust_bridge: 2.11.1
   flutter_patcher: 1.1.3
   window_manager: ^0.5.1 # 窗口管理
+  # 桌面独立阅读窗；目前仅 macOS 开放入口，Windows/Linux 先不暴露。
+  desktop_multi_window: 0.3.1
   tray_manager: ^0.5.0 # 系统托盘
   flutter_dotenv: ^6.0.0 # DOTENV配置
   flustars: ^2.0.1 # Dart常用工具类库

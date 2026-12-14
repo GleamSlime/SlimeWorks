@@ -14,6 +14,9 @@ class NovelAnnotationController extends GetxController {
   final annotationActivation = Rxn<NovelAnnotation>();
 
   ReaderAnnotationSelection? pendingSelection;
+
+  /// 选区是否仍在交互。普通字段不驱动 UI，只供阅读器暂停空闲沉浸计时。
+  final selectionActive = false.obs;
   String? selectedAnnotationId;
   int _mutationVersion = 0;
 
@@ -45,10 +48,12 @@ class NovelAnnotationController extends GetxController {
 
   void setSelection(ReaderAnnotationSelection? selection) {
     pendingSelection = selection?.trimmed();
+    selectionActive.value = pendingSelection != null;
   }
 
   void clearSelection() {
     pendingSelection = null;
+    selectionActive.value = false;
   }
 
   void requestJump(NovelAnnotation annotation) {

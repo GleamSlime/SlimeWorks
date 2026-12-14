@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import desktop_multi_window
 
 /// 只当背景、不参与命中测试的振动视图。
 ///
@@ -40,6 +41,10 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    FlutterMultiWindowPlugin.setOnWindowCreatedCallback { controller in
+      // 第二阅读引擎同样需要 window_manager、安全存储等插件。
+      RegisterGeneratedPlugins(registry: controller)
+    }
     WidgetHostBridge.shared.attach(messenger: flutterViewController.engine.binaryMessenger)
 
     enableBehindWindowVibrancy()
