@@ -41,7 +41,6 @@
 1729 lib/pages/manga/manga_comic_detail_screen.dart
 1648 lib/pages/manga/reader/manga_reader_screen.dart
 1010 lib/pages/markdown/markdown_document_screen.dart
-943 lib/pages/markdown/markdown_library_screen.dart
 911 lib/pages/mijia/mijia_screen.dart
 862 lib/pages/mijia/mijia_stats_screen.dart
 873 lib/pages/music_player/components/playlist_sidebar.dart

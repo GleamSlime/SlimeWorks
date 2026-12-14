@@ -70,7 +70,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
 
   bool get isDirty => controller.text != _loadedContent;
   int get baseVersion => _baseVersion;
-  String get title => document.value?.displayTitle ?? 'Markdown 文档';
+  String get title => document.value?.displayTitle ?? '备忘录';
 
   @override
   Future<void> onInitAsync() async {

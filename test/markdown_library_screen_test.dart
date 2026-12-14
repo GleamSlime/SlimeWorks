@@ -55,6 +55,31 @@ void main() {
     return service;
   }
 
+  testWidgets('标题改为备忘录，新建文件夹和文档均使用右上角图标', (tester) async {
+    await pumpLibrary(tester);
+
+    expect(find.text('备忘录'), findsOneWidget);
+    expect(find.text('Markdown 文档'), findsNothing);
+    expect(find.byTooltip('新建文件夹'), findsOneWidget);
+    expect(find.byTooltip('新建备忘录'), findsOneWidget);
+    expect(find.text('新建文件夹'), findsNothing);
+    expect(find.text('新建文档'), findsNothing);
+  });
+
+  testWidgets('新建图标仍打开原有文件夹和文档创建弹窗', (tester) async {
+    await pumpLibrary(tester);
+
+    await tester.tap(find.byTooltip('新建文件夹'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建文件夹'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('新建备忘录'));
+    await tester.pumpAndSettle();
+    expect(find.text('新建备忘录'), findsOneWidget);
+  });
+
   testWidgets('顶部搜索图标打开浮层，实时过滤当前目录并可清除', (tester) async {
     await pumpLibrary(tester);
 
