@@ -51,5 +51,5 @@ class _ReadyAliyunService extends AliyunDdnsService {
 
 class _ReadyNodeService extends NodeSettingsService {
   @override
-  Future<void> init() async {}
+  Future<void> init({bool startLocalServer = true}) async {}
 }
