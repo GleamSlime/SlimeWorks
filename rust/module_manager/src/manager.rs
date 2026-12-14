@@ -231,7 +231,7 @@ impl ModuleManager {
                 ModuleType::DynamicLibrary | ModuleType::Library
             )
         {
-            // TODO: 调用加载器加载模块
+            // TODO(#32): 调用加载器加载模块，并区分已安装与已加载状态。
         }
 
         Ok(file_path.to_string_lossy().to_string())
@@ -260,7 +260,7 @@ impl ModuleManager {
                                         file_path: entry.path().to_string_lossy().to_string(),
                                         module_type: ModuleType::DynamicLibrary,
                                         file_size: metadata.len(),
-                                        installed_at: "".to_string(), // TODO: 从文件系统获取
+                                        installed_at: "".to_string(), // TODO(#32): 从文件元数据获取安装时间
                                     });
                                 }
                             }

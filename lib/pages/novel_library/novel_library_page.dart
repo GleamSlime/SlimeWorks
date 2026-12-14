@@ -157,7 +157,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     });
   }
 
-  /// 显示移动到文件夹对话框
+  /// TODO(#45): 接入文件夹树和移动契约，替换开发中占位对话框。
   void _showMoveToFolderDialog(BuildContext context, NovelMetadata novel) {
     Get.dialog(
       AlertDialog(

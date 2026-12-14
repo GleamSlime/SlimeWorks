@@ -22,13 +22,11 @@ class GameLibrarySettingsViewModel extends BaseViewModel {
     settings.value = next;
   }
 
-  /// 导出备份（暂未实现，数据已迁移至 SQLite，可通过复制数据库文件备份）
+  /// TODO(#46): 当前仅导出数据库备份提示，不是真实备份；修复前 UI 不得提示导出成功。
   String exportBackupJson() {
     return '{"note": "请直接复制数据库文件进行备份"}';
   }
 
-  /// 导入备份（暂未实现）
-  Future<void> importBackupJson(String jsonText) async {
-    // TODO: 实现从 JSON 导入数据到 SQLite 的迁移逻辑
-  }
+  /// TODO(#46): 实现带版本校验、导入前备份和事务回滚的 SQLite 数据恢复。
+  Future<void> importBackupJson(String jsonText) async {}
 }

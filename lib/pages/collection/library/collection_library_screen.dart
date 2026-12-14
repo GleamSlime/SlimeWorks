@@ -1087,7 +1087,7 @@ class _CollectionLibraryScreenState
     );
   }
 
-  /// 显示删除功能未实现提示
+  /// TODO(#45): 实现批量删除并明确书籍、文件夹及元数据的级联范围。
   void _showDeleteNotImplemented(BuildContext ctx) {
     showDialog(
       context: ctx,

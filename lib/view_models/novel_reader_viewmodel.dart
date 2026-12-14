@@ -257,7 +257,7 @@ class NovelReaderViewModel extends GetxController {
         '[Novel UI] Loaded $chaptersLen chapters (assign took ${assignDuration}ms)',
       );
 
-      // TODO: 暂时注释掉章节标题翻译，避免加载时卡顿
+      // TODO(#45): 章节标题翻译改为分批执行，避免阻塞首次加载。
       // if (isAutoTranslateEnabled.value && translationModel.value != null) {
       //   _translateChapterTitles();
       // }
@@ -1071,7 +1071,7 @@ class NovelReaderViewModel extends GetxController {
     isAutoTranslateEnabled.value = !isAutoTranslateEnabled.value;
     if (isAutoTranslateEnabled.value) {
       _logger.info('开启自动翻译');
-      // TODO: 暂时注释掉章节标题翻译
+      // TODO(#45): 恢复标题翻译前先复用加载阶段的分批与取消机制。
       // if (translationModel.value != null) {
       //   _translateChapterTitles();
       // }
