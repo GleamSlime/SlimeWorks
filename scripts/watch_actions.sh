@@ -89,8 +89,30 @@ fetch_latest_run() {
     2>>"$GH_ERR_LOG"
 }
 
+# gh run list --commit 只接受完整 SHA；手工传入 7~40 位短 SHA 时，
+# 用分支最新 run 兜底，避免把正在跟踪的 run 错设成忽略基线。
+sha_matches() {
+  local expected="$1" actual="$2"
+  [ -n "$expected" ] && [ -n "$actual" ] || return 1
+  [ "$expected" = "$actual" ] && return 0
+  [ "${#expected}" -ge 7 ] && [ "${#expected}" -lt "${#actual}" ] \
+    && [ "${actual#"$expected"}" != "$actual" ]
+}
+
+resolve_expected_sha() {
+  [ -n "$EXPECTED_SHA" ] || return 0
+  [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]] || return 0
+  local resolved
+  resolved="$(gh api "repos/{owner}/{repo}/commits/$EXPECTED_SHA" --jq '.sha' \
+    2>>"$GH_ERR_LOG" || true)"
+  if [[ "$resolved" =~ ^[0-9a-f]{40}$ ]]; then
+    EXPECTED_SHA="$resolved"
+  fi
+}
+
 # 刚推送时 run 可能尚未创建；最多等 30 秒，避免把短暂延迟误判为没有触发。
 if [ -z "$RUN_ID" ]; then
+  resolve_expected_sha
   if [ -z "$EXPECTED_SHA" ]; then
     echo "无法读取当前 HEAD，请显式传 --sha 或 --run-id"; exit 2
   fi
@@ -101,6 +123,15 @@ if [ -z "$RUN_ID" ]; then
     [ -n "$RUN_ID" ] && break
     sleep 5
   done
+  if [ -z "$RUN_ID" ] && [ "$FOLLOW" -eq 0 ]; then
+    if LATEST_STATE="$(fetch_latest_run)"; then
+      LATEST_ID="${LATEST_STATE%%$'\t'*}"
+      LATEST_SHA="${LATEST_STATE#*$'\t'}"
+      if [ -n "$LATEST_ID" ] && sha_matches "$EXPECTED_SHA" "$LATEST_SHA"; then
+        RUN_ID="$LATEST_ID"
+      fi
+    fi
+  fi
   if [ -z "$RUN_ID" ] && [ "$FOLLOW" -eq 0 ]; then
     echo "ACTIONS_RESULT=no_run"
     echo "未找到 $EXPECTED_SHA 对应的 $WORKFLOW run；纯文档改动可能被 paths-ignore 跳过。"
@@ -115,7 +146,7 @@ else
   if BASELINE_STATE="$(fetch_latest_run)"; then
     BASELINE_ID="${BASELINE_STATE%%$'\t'*}"
     BASELINE_SHA="${BASELINE_STATE#*$'\t'}"
-    if [ "$BASELINE_SHA" = "$EXPECTED_SHA" ]; then
+    if sha_matches "$EXPECTED_SHA" "$BASELINE_SHA"; then
       RUN_ID="$BASELINE_ID"
     else
       IGNORE_RUN_ID="$BASELINE_ID"
