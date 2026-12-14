@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/markdown/markdown_document_screen.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
@@ -27,10 +28,16 @@ void main() {
     await getIt.reset();
   });
 
-  Future<void> pumpPage(WidgetTester tester, String documentId) async {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    String documentId, {
+    ThemeData? theme,
+    ThemeMode? themeMode,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.lightTheme,
+        theme: theme ?? AppTheme.lightTheme,
+        themeMode: themeMode ?? ThemeMode.light,
         home: MarkdownDocumentScreen(documentId: documentId),
       ),
     );
@@ -50,6 +57,48 @@ void main() {
           .toPlainText(),
       '初始正文',
     );
+  });
+
+  testWidgets('暗色主题编辑正文使用语义浅色，而不是固定黑色', (tester) async {
+    getIt.registerSingleton<MarkdownLibraryService>(FakeDocumentService());
+    await pumpPage(
+      tester,
+      'd1',
+      theme: AppTheme.darkTheme,
+      themeMode: ThemeMode.dark,
+    );
+    await tester.pumpAndSettle();
+
+    final nodeId = SuperEditorInspector.findDocument()!.first.id;
+    final span = SuperEditorInspector.findRichTextInParagraph(nodeId);
+    final colors = <Color?>[
+      span.style?.color,
+      for (final child in span.children ?? const <InlineSpan>[])
+        if (child is TextSpan) child.style?.color,
+    ];
+    expect(colors, contains(AppSemantic.dark.textPrimary));
+    expect(colors.whereType<Color>(), isNot(contains(Colors.black)));
+  });
+
+  testWidgets('编辑模式正确显示 Markdown 表格且不出现未知节点错误框', (tester) async {
+    final service = FakeDocumentService();
+    service.current = MarkdownDocumentContent(
+      document: service.current.document,
+      content: '| 名称 | 数量 |\n| --- | ---: |\n| 苹果 | 3 |\n| 梨 | 5 |',
+    );
+    getIt.registerSingleton<MarkdownLibraryService>(service);
+    await pumpPage(tester, 'd1');
+
+    final table = tester.widget<MarkdownTableComponent>(
+      find.byType(MarkdownTableComponent),
+    );
+    final cells = table.viewModel.cells
+        .expand((row) => row)
+        .map((cell) => cell.text.toPlainText())
+        .toList();
+    expect(cells, ['名称', '数量', '苹果', '3', '梨', '5']);
+    expect(find.byType(UnknownComponent), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('底部模式按钮按 编辑→渲染→源码→编辑 循环，顶部切换器不存在', (tester) async {
