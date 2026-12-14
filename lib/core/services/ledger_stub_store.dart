@@ -7,7 +7,7 @@ import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 
 const Loggers _logger = Loggers(name: '流水账增强');
 
-/// 记账增强部分的桩数据仓库。
+/// 记账增强部分的桩数据仓库，持久化与节点化见 #55。
 ///
 /// **只管后端还没有的那几样**：标签与标签组、记账模板、定时规则、附件、备份记录。
 /// 流水/账户/类别仍然走 [LedgerService] 打到 Rust——那边已经有真实数据在跑，

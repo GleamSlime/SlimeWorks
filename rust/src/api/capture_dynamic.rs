@@ -24,7 +24,7 @@ pub struct CaptureStats {
 
 /// 获取应用安装目录
 fn get_install_dir() -> Result<String, String> {
-    // TODO: 从配置或环境变量获取
+    // TODO(#44): 安装目录由 path_provider/节点配置注入，避免依赖固定路径或进程环境。
     // 临时使用固定路径，实际应该从 path_provider 获取
     #[cfg(target_os = "windows")]
     {
@@ -69,21 +69,21 @@ pub fn get_captured_videos(install_dir: Option<String>) -> Vec<String> {
 /// 获取所有捕获的图片链接
 #[frb(sync)]
 pub fn get_captured_images(install_dir: Option<String>) -> Vec<String> {
-    // TODO: 需要在 C ABI 中添加对应函数
+    // TODO(#3): 在 capture_proxy C ABI 补齐该数据接口，未支持时明确报错而非返回空数据。
     Vec::new()
 }
 
 /// 获取所有捕获的JSON数据
 #[frb(sync)]
 pub fn get_captured_json(install_dir: Option<String>) -> Vec<String> {
-    // TODO: 需要在 C ABI 中添加对应函数
+    // TODO(#3): 在 capture_proxy C ABI 补齐该数据接口，未支持时明确报错而非返回空数据。
     Vec::new()
 }
 
 /// 获取所有捕获的JavaScript文件
 #[frb(sync)]
 pub fn get_captured_javascript(install_dir: Option<String>) -> Vec<String> {
-    // TODO: 需要在 C ABI 中添加对应函数
+    // TODO(#3): 在 capture_proxy C ABI 补齐该数据接口，未支持时明确报错而非返回空数据。
     Vec::new()
 }
 
@@ -97,7 +97,7 @@ pub fn clear_captured_data(install_dir: Option<String>) -> Result<(), String> {
 /// 获取捕获统计
 #[frb(sync)]
 pub fn get_capture_stats(install_dir: Option<String>) -> Option<CaptureStats> {
-    // TODO: 需要在 C ABI 中添加对应函数
+    // TODO(#3): 在 capture_proxy C ABI 补齐该数据接口，未支持时明确报错而非返回空数据。
     Some(CaptureStats {
         total: 0,
         videos: 0,

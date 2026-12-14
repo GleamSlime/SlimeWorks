@@ -64,7 +64,7 @@ pub fn get_system_resource_snapshot() -> anyhow::Result<SystemResourceSnapshot> 
         ),
     };
 
-    // sysinfo 暂不提供跨平台稳定的进程级网络上下行统计，先返回应用级占位值。
+    // TODO(#47): 接入可靠的网络计数；不支持时返回明确的不可用状态，而非 0。
     let total_rx: u64 = 0;
     let total_tx: u64 = 0;
 

@@ -443,7 +443,7 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
 
   /// 打开文件所在文件夹
   void _openFileLocation(RecordingTask task) {
-    // TODO: 实现打开文件夹功能
+    // TODO(#3): 实现跨平台打开录制文件所在文件夹并选中文件。
     _showMessage('打开文件夹功能待实现');
   }
 

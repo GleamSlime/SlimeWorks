@@ -1,4 +1,4 @@
-//! Exchange ActiveSync (EAS) 占位。
+//! Exchange ActiveSync (EAS) 占位，后续支持范围见 #4。
 //!
 //! 本期不实现，原因写在返回值里，让调用方拿到明确结论而不是超时：
 //! EAS 需要 WBXML 编解码 + Provisioning 命令链 + 设备证书/策略协商，

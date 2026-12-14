@@ -2,8 +2,12 @@
 
 > 状态：已落地的批次均已合并进主干，最近的节点加固批次见 `git log -- rust/src/node_server`。
 > 本文分四段：**① 已修复（含落点与验证方式）**、**② 待办（含精确文件行号与验收口径）**、
-> **③ 回归清单**、**④ 已确认不是问题**。第 ② 段是本轮评审确认「问题成立、但刻意未改」
-> 的条目，不是「猜测」；每条都附了核对过的代码位置，照着改即可。
+> **③ 回归清单**、**④ 已确认不是问题**。第 ② 段保留评审当时的现状与建议；最新任务状态以
+> GitHub issue 为准，维护方式见 [issues.md](issues.md)。
+>
+> **2026-12-14 对账**：§2.1 转 #53；§2.2 已修复（页面级重复定时器已移除）；§2.3 仍待处理并在
+> #2 跟踪；§2.4 记录的旧调色板差异已过时，当前 `DESIGN.md` 与 `app_colors.dart` 均为暖白体系；
+> §2.5 转 #54。下文行号和「现状」是历史快照，动手前必须重新核对代码。
 
 ---
 
@@ -85,6 +89,8 @@
 （`rust/media_collection/src/api.rs:93`、`:104` 的 `[thumb-permit] acquired/released`），
 每张图两条 → 一屏 60 张就是 120 次 `fsync` + 120 次全局锁争用。
 
+**跟踪**：#53。下文是 2026-11-06 评审时的建议，实施前重新核对当前批量写入路径。
+
 **为什么本轮没改**：日志行为是排障生命线，改缓冲策略要定「掉电丢多少行可接受」。
 
 **建议**：分两档——
@@ -96,9 +102,11 @@
 
 ---
 
-### 2.2 【中】电量统计页双 30 秒定时器
+### 2.2 【已修复】电量统计页双 30 秒定时器
 
-**现状**：两处独立的 `Timer.periodic(30s)`：
+**2026-12-14 核对**：页面级 `refreshAggregated()` 定时器已在 `5a76787d` 移除，只保留 ViewModel 的自动刷新与生命周期清理。以下为历史记录。
+
+**原现状**：两处独立的 `Timer.periodic(30s)`：
 - `lib/pages/power_stats/power_stats_screen.dart:97` → `refreshAggregated()`
 - `lib/view_models/power_stats_viewmodel.dart:149` → `refreshStatus()`
 
@@ -120,6 +128,8 @@
 
 ### 2.3 【低】Dashboard 卡片动画用 `Opacity` + `Transform` 包整棵树
 
+**跟踪**：#2 的 2026-12-14 核对记录。当前卡片与页头仍保留该结构。
+
 **现状**：`lib/pages/dashboard_screen.dart` 每张卡外层
 `AnimatedBuilder → Opacity → Transform.translate`。11 张卡 = 11 个独立保存图层，
 首帧入场那一下会连开 11 层离屏缓冲。
@@ -131,9 +141,11 @@
 
 ---
 
-### 2.4 【低】`DESIGN.md` 与 `app_colors.dart` 取值已分叉
+### 2.4 【已关闭】`DESIGN.md` 与 `app_colors.dart` 取值已分叉
 
-**现状**：`DESIGN.md:27-43` 的 front-matter 仍是旧调色板：
+**2026-12-14 核对**：下表记录的是旧冷灰/紫色调色板；当前 `DESIGN.md` front-matter 与 `app_colors.dart` 已统一为 `#F6F6F4` / `#111110` 暖中性色和琥珀强调。本条不再作为待办，下表仅保留为历史差异样例。
+
+**原现状**：`DESIGN.md:27-43` 的 front-matter 仍是旧调色板：
 
 | 键 | DESIGN.md | app_colors.dart 现值 |
 |----|-----------|----------------------|
@@ -154,6 +166,8 @@
 ---
 
 ### 2.5 【低】`handle_media_request`（hyper 版）仍是死代码
+
+**跟踪**：#54（连同未实现的旧上传桩一起清理或收敛）。
 
 **现状**：`rust/src/node_server/media_handler.rs:92` 的 `handle_media_request`
 只被 `router.rs:29` 引用，而 `router.rs` 的 `route_request` 全仓只有

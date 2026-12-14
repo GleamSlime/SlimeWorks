@@ -156,7 +156,8 @@ bash scripts/full_regression.sh --list           # 列出小节
 2. 其他已修改/未跟踪文件一律不暂存、不回退、不格式化、不删除；也不要为了"清爽"执行 `git checkout .`、`git reset --hard`、`git clean`。
 3. 同一文件里混有本次与他人 hunk 时，用 `git add -p` 只暂存本次 hunk；无法安全拆分（同一段代码交织）则先向用户确认，禁止把他人半成品一起提交。
 4. 提交后回读 `git status --porcelain -uno`，确认暂存内容只含本次文件；其余改动应原样留在工作区。
-5. 分支落后 `origin/main` 时先同步再推送（rebase 到远端）；同步过程中同样只处理本次文件，不覆盖、不丢弃他人改动。
+5. 涉及 issue 的功能、修复和 TODO 按 [docs/issues.md](docs/issues.md) 在提交正文使用 `Refs/Fixes #编号`，并在 Actions/验收后更新状态；不要求每个提交机械评论或建单。
+6. 分支落后 `origin/main` 时先同步再推送（rebase 到远端）；同步过程中同样只处理本次文件，不覆盖、不丢弃他人改动。
 
 顺序是**先提交推送，再追踪 Actions**：
 
@@ -211,6 +212,7 @@ git ls-remote origin refs/heads/main  # 回读：远端 SHA 必须等于本次 H
 
 ## 开工前必读
 
+- 处理缺陷、功能或清理 TODO 前，先读 [docs/issues.md](docs/issues.md) 并检索现有 issue；提交关联、状态流转和代码 `TODO(#编号)` 按该文档执行。纯只读问答不必新建 issue。
 - 跑 flutter/cargo/打包命令前，先读 [docs/dev-environment.md](docs/dev-environment.md)：SDK 选择、镜像 env、Xcode/签名与本地打包方法。最终打包结果以 GitHub Actions 为准。
 - 定位模块代码前，先读 [docs/README.md](docs/README.md)：导航索引，减少盲目搜索。
 

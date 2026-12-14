@@ -80,7 +80,7 @@ fn acquire_thumb_permit() {
     let mut count = cvar
         .wait_while(guard, |c| *c >= max_concurrent_ffmpeg())
         .unwrap_or_else(|e| e.into_inner());
-    *count += 1;
+    *count += 1; // TODO(#53): 高频 acquire/release 日志降 DEBUG 或聚合。
     sw_info!(
         "[thumb-permit] acquired | current={}/{}",
         *count,
