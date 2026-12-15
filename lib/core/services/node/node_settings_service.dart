@@ -2752,7 +2752,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       'params': sanitizedParams,
     };
     final callKey = _buildNodeCallKey(node.id, action, sanitizedParams);
-    final inFlight = _inFlightNodeCalls[callKey];
+    // 写操作与控制指令即使参数完全相同，也可能是用户有意提交两笔，禁止合并。
+    final deduplicate = !NodeActionTimeouts.preventsFallback(action);
+    final inFlight = deduplicate ? _inFlightNodeCalls[callKey] : null;
     if (inFlight != null) {
       return inFlight;
     }
@@ -2763,12 +2765,14 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       requestPayload: requestPayload,
       silent: silent,
     );
-    _inFlightNodeCalls[callKey] = future;
-    future.whenComplete(() {
-      if (identical(_inFlightNodeCalls[callKey], future)) {
-        _inFlightNodeCalls.remove(callKey);
-      }
-    }).ignore();
+    if (deduplicate) {
+      _inFlightNodeCalls[callKey] = future;
+      future.whenComplete(() {
+        if (identical(_inFlightNodeCalls[callKey], future)) {
+          _inFlightNodeCalls.remove(callKey);
+        }
+      }).ignore();
+    }
     return future;
   }
 
@@ -2780,14 +2784,13 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     bool silent = false,
   }) async {
     final secretAction = NodeActionTimeouts.isSecretWrite(action);
-    final preventFallback = NodeActionTimeouts.preventsFallback(action);
     if (secretAction &&
         !NodeUrls.isSecretTransportSafe(node.effectiveApiBaseUrl)) {
       throw const NodeInsecureTransportException();
     }
     // 秘密请求禁止跨 base、跨协议或跨 origin 重放，只使用用户当前选定的
     // 单一地址和精确端点；连接失败也不能把明文秘密送到历史/LAN/WAN 地址。
-    final candidateUrls = preventFallback
+    final candidateUrls = NodeActionTimeouts.preventsFallback(action)
         ? <String>[NodeUrls.call(node.effectiveApiBaseUrl)]
         : _nodeCallCandidateUrls(node);
     final txBytes = _estimatePayloadBytes(requestPayload);
@@ -2865,7 +2868,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
         lastError = e;
         lastStackTrace = st;
         if (isLast ||
-            preventFallback ||
+            NodeActionTimeouts.preventsFallback(action) ||
             !_shouldTryFallbackUrl(e) ||
             action == 'create_novel_ai_task') {
           break;
@@ -2884,8 +2887,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       _logger.info('节点可选调用失败（已忽略）: ${node.name} $action | $error');
       throw error;
     }
-    final expectedUnsupported = NodeActions.isExpectedUnsupported(action, error);
-    if (expectedUnsupported) {
+    if (NodeActions.isExpectedUnsupported(action, error)) {
       nodeConnectivityError[node.id] = '';
       _logger.info('节点暂不支持该能力: ${node.name} $action | $error');
     } else {
