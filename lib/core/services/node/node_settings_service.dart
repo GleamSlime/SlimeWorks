@@ -8,13 +8,10 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:get/get.dart' hide FormData, MultipartFile;
-import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
-import 'package:slime_works/core/feedback/feedback_center.dart';
-import 'package:slime_works/core/feedback/feedback_store.dart';
-import 'package:slime_works/core/feedback/system_notification_service.dart';
+import 'package:slime_works/core/feedback/node_feedback.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/single_flight.dart';
@@ -591,6 +588,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     remoteNodes.removeWhere((n) => n.id == nodeId);
     nodeConnectivity.remove(nodeId);
     nodeConnectivityError.remove(nodeId);
+    NodeFeedback.clearUnavailable(nodeId);
     invalidateNodeMediaMetadataCache(nodeId: nodeId);
     _nodeAnsweredBase.remove(nodeId);
     _validateActiveNode();
@@ -1034,6 +1032,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (!node.enabled) {
       nodeConnectivity[nodeId] = false;
       nodeConnectivityError[nodeId] = '节点已禁用';
+      NodeFeedback.clearUnavailable(nodeId);
       return;
     }
     _circuitBreakedNodes.remove(nodeId);
@@ -1057,6 +1056,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       _nodeAnsweredBase[nodeId] = bases[results.indexOf(_ProbeResult.ok)];
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
@@ -1065,6 +1065,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (results.contains(_ProbeResult.unauthorized)) {
       nodeConnectivity[nodeId] = false;
       nodeConnectivityError[nodeId] = '授权码错误，请核对节点授权码';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
@@ -1077,12 +1078,14 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (confirmed == _ProbeResult.ok) {
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
     if (confirmed == _ProbeResult.unauthorized) {
       nodeConnectivity[nodeId] = false;
       nodeConnectivityError[nodeId] = '授权码错误，请核对节点授权码';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
@@ -1091,31 +1094,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     nodeConnectivity[nodeId] = false;
     nodeConnectivityError[nodeId] = '节点不可达';
     if (wasAvailable) {
-      FeedbackStore.instance.showMessage(
-        FeedbackMessage(
-          key: 'node-unavailable-$nodeId',
-          tone: FeedbackTone.warning,
-          title: '${node.name} 连接中断',
-          body: '远程数据暂时无法刷新，恢复后会自动重试。',
-          actions: [
-            FeedbackAction(
-              id: 'dismiss-node-offline',
-              label: '知道了',
-              onPressed: () async => FeedbackStore.instance.clearMessage(
-                'node-unavailable-$nodeId',
-              ),
-            ),
-          ],
-        ),
-      );
-      if (GetIt.instance.isRegistered<SystemNotificationService>()) {
-        unawaited(
-          GetIt.instance<SystemNotificationService>().notifyNodeUnavailable(
-            nodeId: nodeId,
-            nodeName: node.name,
-          ),
-        );
-      }
+      NodeFeedback.showUnavailable(nodeId: nodeId, nodeName: node.name);
     }
     _circuitBreakedNodes.add(nodeId);
     trace.end(note: '判定熔断');
@@ -2186,6 +2165,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       _circuitBreakedNodes.remove(nodeId);
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
+      NodeFeedback.clearUnavailable(nodeId);
     } on DioException catch (e) {
       final business = _nodeBusinessError(e);
       _logger.error('归档上传失败: $nodeId | $zipPath', error: business ?? e);

@@ -65,9 +65,14 @@ class _TaskDockState extends State<TaskDock> {
   bool get _expanded => _pinned || _hovered;
 
   Future<void> _openMobileSheet() async {
-    // TaskDock 位于 MaterialApp.builder 的根 Stack 中，context 在 Navigator 外。
-    // 使用 GoRouter 的根 Navigator context，避免窄屏点击找不到 Navigator。
-    final navigatorContext = navigatorKey.currentContext;
+    // 普通页面优先使用当前 Navigator，避免测试或多个 MaterialApp 之间残留
+    // 全局 key 上下文。TaskDock 位于 MaterialApp.builder 的根 Stack 时，
+    // 自身 context 在 Navigator 外，再回退到 GoRouter 的根 Navigator context。
+    final hasRootNavigator =
+        Navigator.maybeOf(context, rootNavigator: true) != null;
+    final navigatorContext = hasRootNavigator
+        ? context
+        : navigatorKey.currentContext;
     if (navigatorContext == null || !navigatorContext.mounted) return;
     await AppSheet.show<void>(
       navigatorContext,
