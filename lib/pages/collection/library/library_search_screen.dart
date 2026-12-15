@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -122,6 +123,10 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
           padding: EdgeInsets.only(right: metrics.kSpace16),
           child: _buildSearchField(semantic, metrics),
         ),
+        actions: [
+          const FeedbackBell(),
+          SizedBox(width: metrics.kSpace8),
+        ],
       ),
       body: SafeArea(
         top: false,
