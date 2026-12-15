@@ -198,6 +198,7 @@ class SystemNotificationService extends ChangeNotifier {
 
     final id = _stableId(category, entityId);
     try {
+      await init();
       await _sender.show(
         SystemNotificationRequest(
           id: id,
