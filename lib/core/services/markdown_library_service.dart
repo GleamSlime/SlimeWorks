@@ -527,12 +527,10 @@ class MarkdownLibraryService implements MarkdownBackupApi {
       return await _run(action, params, parse);
     } catch (error) {
       final exception = MarkdownException.from(error);
-      final unsupported =
-          exception.code == 'markdown_unknown_action' ||
-          exception.code == 'markdown_backup_unsupported' ||
-          RegExp(
-            r'markdown_(?:unknown_action|backup_unsupported|not_supported)',
-          ).hasMatch(exception.message);
+      final unsupported = NodeActions.isExpectedUnsupported(
+        action,
+        '${exception.code} ${exception.message}',
+      );
       if (unsupported) {
         throw const MarkdownException(
           '当前节点不支持邮件备份，请升级节点后重试',

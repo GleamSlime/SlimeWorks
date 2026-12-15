@@ -188,14 +188,18 @@ class DebugLogService {
         );
       }
     }
+    final expectedUnsupported =
+        !success && error != null && NodeActions.isExpectedUnsupported(action, error);
     collector.emit(
       category: 'node_action',
       message: '$action ${success ? '成功' : '失败'} (${durationMs}ms)',
-      level: success ? DebugLogLevel.info : DebugLogLevel.error,
+      level: success || expectedUnsupported
+          ? DebugLogLevel.info
+          : DebugLogLevel.error,
       module: 'NodeSettings',
       durationMs: durationMs,
       error: safeError,
-      stackTrace: success ? null : stackTrace,
+      stackTrace: success || expectedUnsupported ? null : stackTrace,
       extra: <String, Object?>{
         'action': action,
         'attempts': attempts,
