@@ -1,0 +1,481 @@
+{
+  "schema": 1,
+  "description": "自适应压缩合成 fixture 矩阵。expect 字段由自动化验收逐项核对；媒体本身不提交 Git。",
+  "fixtures": [
+    {
+      "id": "mp4_h264_aac_1080p_30s",
+      "group": "core",
+      "path": "video/mp4_h264_aac_1080p_30s.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 1920,
+        "height": 1080,
+        "rate": 30,
+        "duration": 30,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "veryfast", "-crf", "23"],
+        "acodec": "aac",
+        "aargs": ["-b:a", "192k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "min_height": 1080,
+        "min_duration": 29,
+        "container_contains": "mp4"
+      },
+      "prd_refs": ["5.1.2", "5.2.1", "5.2.2"]
+    },
+    {
+      "id": "mov_h264_pcm_1080p_hi",
+      "group": "core",
+      "path": "video/mov_h264_pcm_1080p_hi.mov",
+      "recipe": "video",
+      "params": {
+        "container": "mov",
+        "width": 1920,
+        "height": 1080,
+        "rate": 24,
+        "duration": 8,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "veryfast", "-b:v", "20M", "-maxrate", "20M", "-bufsize", "40M"],
+        "acodec": "pcm_s16le",
+        "aargs": [],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "audio_codec": "pcm_s16le",
+        "min_height": 1080,
+        "container_contains": "mov"
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "mkv_h264_ac3_multi",
+      "group": "core",
+      "path": "video/mkv_h264_ac3_multi.mkv",
+      "recipe": "mkv_multi",
+      "params": {},
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "audio_codecs_all": ["aac", "ac3"],
+        "multi_audio": true,
+        "has_subtitles": true,
+        "has_chapters": true,
+        "container_contains": "matroska"
+      },
+      "prd_refs": ["5.1.2", "5.2.2", "5.2.10"]
+    },
+    {
+      "id": "avi_mpeg2_mp3",
+      "group": "core",
+      "path": "video/avi_mpeg2_mp3.avi",
+      "recipe": "video",
+      "params": {
+        "container": "avi",
+        "width": 640,
+        "height": 480,
+        "rate": 25,
+        "duration": 8,
+        "vcodec": "mpeg2video",
+        "vargs": ["-q:v", "6"],
+        "acodec": "libmp3lame",
+        "aargs": ["-b:a", "192k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "mpeg2video",
+        "audio_codec": "mp3",
+        "container_contains": "avi",
+        "min_height": 480
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "ts_h264_aac",
+      "group": "core",
+      "path": "video/ts_h264_aac.ts",
+      "recipe": "video",
+      "params": {
+        "container": "mpegts",
+        "width": 1280,
+        "height": 720,
+        "rate": 30,
+        "duration": 8,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "veryfast", "-crf", "25"],
+        "acodec": "aac",
+        "aargs": ["-b:a", "128k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "container_contains": "mpegts",
+        "min_height": 720
+      },
+      "prd_refs": ["5.1.2", "5.2.1"]
+    },
+    {
+      "id": "mp3_320",
+      "group": "core",
+      "path": "audio/mp3_320.mp3",
+      "recipe": "audio",
+      "params": {
+        "duration": 20,
+        "channels": 2,
+        "acodec": "libmp3lame",
+        "aargs": ["-b:a", "320k"]
+      },
+      "expect": {
+        "kind": "audio",
+        "audio_codec": "mp3",
+        "has_video": false,
+        "min_duration": 19
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "m4a_aac",
+      "group": "core",
+      "path": "audio/m4a_aac.m4a",
+      "recipe": "audio",
+      "params": {
+        "duration": 15,
+        "channels": 2,
+        "acodec": "aac",
+        "aargs": ["-b:a", "128k"]
+      },
+      "expect": {
+        "kind": "audio",
+        "audio_codec": "aac",
+        "has_video": false
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "flac_lossless",
+      "group": "core",
+      "path": "audio/flac_lossless.flac",
+      "recipe": "audio",
+      "params": {
+        "duration": 10,
+        "channels": 2,
+        "acodec": "flac",
+        "aargs": []
+      },
+      "expect": {
+        "kind": "audio",
+        "audio_codec": "flac",
+        "has_video": false
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "wav_pcm_51",
+      "group": "core",
+      "path": "audio/wav_pcm_51.wav",
+      "recipe": "audio",
+      "params": {
+        "duration": 5,
+        "channels": 6,
+        "acodec": "pcm_s16le",
+        "aargs": []
+      },
+      "expect": {
+        "kind": "audio",
+        "audio_codec": "pcm_s16le",
+        "channels_at_least": 6,
+        "has_video": false
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "mp4_no_audio",
+      "group": "core",
+      "path": "video/mp4_no_audio.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 1280,
+        "height": 720,
+        "rate": 30,
+        "duration": 8,
+        "audio": false,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "veryfast", "-crf", "25"]
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "has_audio": false,
+        "has_video": true
+      },
+      "prd_refs": ["5.1.2", "5.2.10"]
+    },
+    {
+      "id": "m4a_cover_art",
+      "group": "core",
+      "path": "audio/m4a_cover_art.m4a",
+      "recipe": "cover",
+      "params": {},
+      "expect": {
+        "kind": "audio",
+        "audio_codec": "aac",
+        "has_cover": true,
+        "has_video": false
+      },
+      "prd_refs": ["5.1.2", "5.2.1"]
+    },
+    {
+      "id": "mp4_vfr",
+      "group": "core",
+      "path": "video/mp4_vfr.mp4",
+      "recipe": "vfr",
+      "params": {},
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "vfr": true
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "mp4_rotation",
+      "group": "core",
+      "path": "video/mp4_rotation.mp4",
+      "recipe": "rotation",
+      "params": {},
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "rotation": 90
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "mkv_hdr10",
+      "group": "core",
+      "path": "video/mkv_hdr10.mkv",
+      "recipe": "hdr10",
+      "params": {},
+      "expect": {
+        "kind": "video",
+        "video_codec": "hevc",
+        "hdr": true,
+        "pix_fmt_10bit": true
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "mp4_already_efficient",
+      "group": "core",
+      "path": "video/mp4_already_efficient.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 320,
+        "height": 180,
+        "rate": 24,
+        "duration": 10,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "ultrafast", "-crf", "35"],
+        "acodec": "aac",
+        "aargs": ["-b:a", "64k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "max_height": 240
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "corrupt_mp4",
+      "group": "core",
+      "path": "edge/corrupt.mp4",
+      "recipe": "corrupt",
+      "params": {},
+      "expect": {
+        "kind": "corrupt"
+      },
+      "prd_refs": ["5.1.2", "5.2.12"]
+    },
+    {
+      "id": "empty_mp4",
+      "group": "core",
+      "path": "edge/empty.mp4",
+      "recipe": "empty",
+      "params": {},
+      "expect": {
+        "kind": "corrupt"
+      },
+      "prd_refs": ["5.1.2", "5.2.12"]
+    },
+    {
+      "id": "typescript_fake_ts",
+      "group": "core",
+      "path": "edge/typescript_fake.ts",
+      "recipe": "text",
+      "params": {},
+      "expect": {
+        "kind": "non_media"
+      },
+      "prd_refs": ["5.1.2", "5.2.1"]
+    },
+    {
+      "id": "unrelated_image_jpg",
+      "group": "core",
+      "path": "edge/unrelated_image.jpg",
+      "recipe": "image",
+      "params": {},
+      "expect": {
+        "kind": "non_media"
+      },
+      "prd_refs": ["5.1.2", "5.2.1"]
+    },
+    {
+      "id": "unicode_name",
+      "group": "core",
+      "path": "video/你好.世界.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 320,
+        "height": 180,
+        "rate": 24,
+        "duration": 4,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "ultrafast", "-crf", "30"],
+        "acodec": "aac",
+        "aargs": ["-b:a", "96k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "min_height": 180
+      },
+      "prd_refs": ["5.2.3"]
+    },
+    {
+      "id": "nested_720p",
+      "group": "core",
+      "path": "nested/sub/mp4_h264_720p_nested.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 1280,
+        "height": 720,
+        "rate": 30,
+        "duration": 6,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "ultrafast", "-crf", "28"],
+        "acodec": "aac",
+        "aargs": ["-b:a", "128k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "min_height": 720
+      },
+      "prd_refs": ["5.2.1"]
+    },
+    {
+      "id": "mp4_hevc_4k_3s",
+      "group": "extended",
+      "path": "extended/mp4_hevc_4k_3s.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 3840,
+        "height": 2160,
+        "rate": 24,
+        "duration": 3,
+        "audio": false,
+        "vcodec": "libx265",
+        "vargs": ["-preset", "ultrafast", "-crf", "30", "-x265-params", "log-level=error"]
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "hevc",
+        "min_height": 2160
+      },
+      "prd_refs": ["5.1.2", "5.2.2"]
+    },
+    {
+      "id": "mp4_long_cancel_720p_90s",
+      "group": "extended",
+      "path": "extended/mp4_long_cancel_720p_90s.mp4",
+      "recipe": "video",
+      "params": {
+        "container": "mp4",
+        "width": 1280,
+        "height": 720,
+        "rate": 30,
+        "duration": 90,
+        "vcodec": "libx264",
+        "vargs": ["-preset", "ultrafast", "-crf", "30"],
+        "acodec": "aac",
+        "aargs": ["-b:a", "96k"],
+        "audio_channels": 2
+      },
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "min_duration": 89,
+        "min_height": 720
+      },
+      "prd_refs": ["5.2.5", "5.2.6"]
+    },
+    {
+      "id": "mkv_multi_video",
+      "group": "extended",
+      "path": "extended/mkv_multi_video.mkv",
+      "recipe": "multi_video",
+      "params": {},
+      "expect": {
+        "kind": "video",
+        "video_codec": "h264",
+        "multi_video": true
+      },
+      "prd_refs": ["4.3.9", "5.2.2"]
+    },
+    {
+      "id": "av1_360p_3s",
+      "group": "optional",
+      "path": "optional/av1_360p_3s.mkv",
+      "recipe": "av1",
+      "params": {},
+      "expect": {
+        "kind": "video",
+        "video_codec": "av1",
+        "max_height": 360
+      },
+      "prd_refs": ["4.4", "5.1.2"]
+    },
+    {
+      "id": "symlink_dir",
+      "group": "optional",
+      "path": "optional/symlink_dir",
+      "recipe": "symlink",
+      "params": {
+        "target": "../nested"
+      },
+      "expect": {
+        "kind": "symlink"
+      },
+      "prd_refs": ["4.3.1", "5.2.1"]
+    }
+  ]
+}
