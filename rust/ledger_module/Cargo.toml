@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-flutter_rust_bridge = "=2.11.1"
 slime_logger = { path = "../slime_logger" }
 # 收信（IMAP/POP3）由 email_module 负责，本 crate 只做规则调度与落库
 email_module = { path = "../email_module" }
