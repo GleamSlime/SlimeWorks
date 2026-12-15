@@ -42,6 +42,26 @@ void main() {
     expect(NodeActionTimeouts.preventsFallback('mijia_get_status'), isFalse);
   });
 
+  test('账本与米家写操作不能因换地址而重复执行', () {
+    for (final action in const <String>[
+      'ledger_upsert_account',
+      'ledger_delete_transaction',
+      'ledger_update_transaction',
+      'ledger_scheduler_start',
+      'mijia_set_switch',
+      'mijia_fetch_once',
+      'mijia_update_config',
+    ]) {
+      expect(
+        NodeActionTimeouts.preventsFallback(action),
+        isTrue,
+        reason: '$action 可能已经在第一个节点执行，不能跨地址重放',
+      );
+    }
+    expect(NodeActionTimeouts.preventsFallback('ledger_stats_summary'), isFalse);
+    expect(NodeActionTimeouts.preventsFallback('mijia_get_overviews'), isFalse);
+  });
+
   test('秘密请求失败后不向第二个候选地址重放', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'node_local_enabled': false,
