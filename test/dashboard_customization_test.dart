@@ -18,18 +18,14 @@ Future<void> _enterEditingFromCardMenu(
   WidgetTester tester,
   String widgetId,
 ) async {
-  await tester.longPress(
-    find.byKey(ValueKey('dashboard-widget-$widgetId')),
-  );
+  await tester.longPress(find.byKey(ValueKey('dashboard-widget-$widgetId')));
   for (var index = 0; index < 12; index++) {
     await tester.pump(const Duration(milliseconds: 80));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
   }
-  await tester.tap(
-    find.byKey(ValueKey('dashboard-edit-$widgetId')),
-  );
+  await tester.tap(find.byKey(ValueKey('dashboard-edit-$widgetId')));
   for (var index = 0; index < 20; index++) {
     await tester.pump(const Duration(milliseconds: 80));
     await tester.runAsync(
@@ -138,15 +134,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('完成'), findsOneWidget);
 
-    final memory = find.byKey(
-      const ValueKey('dashboard-widget-metric_memory'),
-    );
+    final memory = find.byKey(const ValueKey('dashboard-widget-metric_memory'));
     final memoryRect = tester.getRect(memory);
     final gesture = await tester.startGesture(tester.getCenter(card));
     await tester.pump(const Duration(milliseconds: 550));
-    await gesture.moveTo(
-      memoryRect.center + Offset(memoryRect.width * 0.2, 0),
-    );
+    await gesture.moveTo(memoryRect.center + Offset(memoryRect.width * 0.2, 0));
     await tester.pump(const Duration(milliseconds: 220));
     await gesture.up();
     await tester.pumpAndSettle();
@@ -215,7 +207,9 @@ void main() {
     await advance(tester, steps: 12);
 
     expect(find.text('数据捕获'), findsNothing);
-    expect(find.text('工具箱'), findsNothing);
+    // 远程工具页仍提供节点侧自适应压缩，因此首页保留工具入口；
+    // 解压/NCM/日志等本机专属卡片由工具页内部隐藏。
+    expect(find.text('工具箱'), findsOneWidget);
     expect(find.text('流水账'), findsOneWidget);
     final layout = getIt<DashboardLayoutService>();
     expect(layout.widgetIds, contains(DashboardWidgets.capture));

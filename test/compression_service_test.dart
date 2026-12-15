@@ -39,7 +39,7 @@ void main() {
 
       expect(status.totalJobs, 12);
       expect(status.effectiveTotal, 10);
-      expect(status.countLabel, '3/10');
+      expect(status.countLabel, '6/10');
       expect(status.etaSeconds, isNull, reason: '负数 ETA 视为未知');
       expect(status.concurrency, 4, reason: '并发越界收敛到 4');
       expect(status.scanning, isTrue);
@@ -77,7 +77,10 @@ void main() {
       expect(job.state, CompressionJobState.completed);
       expect(job.effectiveSavedRatio, closeTo(0.2, 1e-9));
       expect(CompressionFormat.bitrate(job.videoBitrateBefore), '5.0 Mbps');
-      expect(CompressionFormat.bitrateCompare(5000000, 3000000), '5.0 Mbps → 3.0 Mbps');
+      expect(
+        CompressionFormat.bitrateCompare(5000000, 3000000),
+        '5.0 Mbps → 3.0 Mbps',
+      );
       expect(CompressionFormat.bitrateList(job.audioBitratesAfter), '—');
       expect(CompressionFormat.savedRatio(job.effectiveSavedRatio), '20.0%');
     });
@@ -89,8 +92,9 @@ void main() {
         'preset': 'small',
         'include_audio': true,
         'include_video': true,
-        'target_resolution': '1080p',
-        'target_video_bitrate': 'follow_preset',
+        'resize_enabled': true,
+        'max_long_edge': 1920,
+        'video_bitrate_bps': 0,
         'source_policy': 'confirm_after_batch',
         'scan_state': 'scanning',
         'cancellable': 3,
@@ -101,8 +105,14 @@ void main() {
       expect(directory.config.preset, CompressionPreset.small);
       expect(directory.config.adjustTargets, isTrue);
       expect(directory.config.effectiveResolution, CompressionResolution.p1080);
-      expect(directory.config.effectiveVideoBitrate, CompressionVideoBitrate.followPreset);
-      expect(directory.config.sourcePolicy, CompressionSourcePolicy.confirmAfterBatch);
+      expect(
+        directory.config.effectiveVideoBitrate,
+        CompressionVideoBitrate.followPreset,
+      );
+      expect(
+        directory.config.sourcePolicy,
+        CompressionSourcePolicy.confirmAfterBatch,
+      );
       expect(directory.cancellable, 3);
       expect(directory.isScanning, isTrue);
     });
@@ -116,8 +126,9 @@ void main() {
         'preset': 'quality',
         'include_audio': true,
         'include_video': true,
-        'target_resolution': 'original',
-        'target_video_bitrate': 'follow_preset',
+        'resize_enabled': false,
+        'max_long_edge': 0,
+        'video_bitrate_bps': 0,
         'source_policy': 'keep',
       });
     });
@@ -132,8 +143,8 @@ void main() {
         sourcePolicy: CompressionSourcePolicy.trash,
       );
       final json = config.toJson();
-      expect(json['target_resolution'], '720p');
-      expect(json['target_video_bitrate'], '3m');
+      expect(json['max_long_edge'], 1280);
+      expect(json['video_bitrate_bps'], 3000000);
       expect(json['source_policy'], 'trash');
     });
   });
@@ -144,10 +155,22 @@ void main() {
     });
 
     test('拒绝空路径、相对路径与文件系统根', () {
-      expect(CompressionPathRules.validate('', existingPaths: const []), '请选择或输入目录路径');
-      expect(CompressionPathRules.validate('media/a', existingPaths: const []), '请填写绝对路径');
-      expect(CompressionPathRules.validate('/', existingPaths: const []), '不能把文件系统根目录作为压缩目录');
-      expect(CompressionPathRules.validate('D:\\', existingPaths: const []), '不能把文件系统根目录作为压缩目录');
+      expect(
+        CompressionPathRules.validate('', existingPaths: const []),
+        '请选择或输入目录路径',
+      );
+      expect(
+        CompressionPathRules.validate('media/a', existingPaths: const []),
+        '请填写绝对路径',
+      );
+      expect(
+        CompressionPathRules.validate('/', existingPaths: const []),
+        '不能把文件系统根目录作为压缩目录',
+      );
+      expect(
+        CompressionPathRules.validate('D:\\', existingPaths: const []),
+        '不能把文件系统根目录作为压缩目录',
+      );
     });
 
     test('拦截重复目录与嵌套目录', () {
@@ -156,7 +179,10 @@ void main() {
         '该目录已在本批次中',
       );
       expect(
-        CompressionPathRules.validate('/media/a/sub', existingPaths: ['/media/a']),
+        CompressionPathRules.validate(
+          '/media/a/sub',
+          existingPaths: ['/media/a'],
+        ),
         contains('包含关系'),
       );
       expect(
@@ -172,17 +198,20 @@ void main() {
     test('Windows 下大小写视为同一目录', () {
       CompressionPathRules.isWindowsProbe = () => true;
       expect(
-        CompressionPathRules.validate('D:\\Media\\A', existingPaths: ['d:\\media\\a']),
+        CompressionPathRules.validate(
+          'D:\\Media\\A',
+          existingPaths: ['d:\\media\\a'],
+        ),
         '该目录已在本批次中',
       );
     });
   });
 
   group('客户端 action 契约', () {
-    test('添加目录提交 directory 载荷并带 request_id', () async {
+    test('添加目录提交顶层配置并带 request_id', () async {
       final backend = _RecordingBackend()
         ..response = <String, dynamic>{
-          'directory': <String, dynamic>{'id': 'd1', 'path': '/media'},
+          'directory': <String, dynamic>{'id': 'd1', 'rootPath': '/media'},
         };
       final service = CompressionService(localBackend: backend);
 
@@ -193,8 +222,10 @@ void main() {
       expect(backend.calls, hasLength(1));
       expect(backend.calls.single.action, 'compression_add_directory');
       final params = backend.calls.single.params;
-      expect(params['directory'], isA<Map<String, dynamic>>());
-      expect((params['directory'] as Map<String, dynamic>)['path'], '/media');
+      expect(params['path'], '/media');
+      expect(params['preset'], 'quality');
+      expect(params['source_policy'], 'keep');
+      expect(params['resize_enabled'], isFalse);
       expect(params['request_id'], startsWith('add-'));
       expect(directory.id, 'd1');
     });
@@ -216,14 +247,17 @@ void main() {
       final service = CompressionService(localBackend: backend);
 
       await service.cancelDirectory('d1');
-      await service.confirmDelete(batchId: 'b1', jobIds: ['j1', 'j2']);
+      await service.confirmDelete(directoryId: 'd1', jobIds: ['j1', 'j2']);
 
       expect(backend.calls[0].action, 'compression_cancel_directory');
       expect(backend.calls[0].params['request_id'], startsWith('cancel-dir-'));
       expect(backend.calls[1].action, 'compression_confirm_delete');
-      expect(backend.calls[1].params['batch_id'], 'b1');
+      expect(backend.calls[1].params['directory_id'], 'd1');
       expect(backend.calls[1].params['job_ids'], ['j1', 'j2']);
-      expect(backend.calls[1].params['request_id'], startsWith('confirm-delete-'));
+      expect(
+        backend.calls[1].params['request_id'],
+        startsWith('confirm-delete-'),
+      );
     });
 
     test('旧节点 unsupported 被识别为不可重试错误', () async {
@@ -240,6 +274,166 @@ void main() {
               .having((error) => error.retryable, 'retryable', isFalse),
         ),
       );
+    });
+  });
+
+  group('真实 Node camelCase 响应', () {
+    test('总览、目录与活动任务映射到 UI 字段', () {
+      final status = CompressionStatus.fromJson({
+        'concurrency': 2,
+        'dataVersion': 27,
+        'etaSeconds': 42,
+        'progressPercent': 62.5,
+        'totals': {
+          'total': 4,
+          'completed': 3,
+          'skipped': 1,
+          'failed': 0,
+          'cancelled': 0,
+          'queued': 0,
+          'running': 0,
+          'pendingDelete': 2,
+          'activeMs': 13312,
+          'totalBytes': 43123251,
+          'savedBytes': 24098963,
+        },
+        'dirs': [
+          {
+            'id': 'dir1',
+            'rootPath': '/media/测试目录',
+            'scanState': 'done',
+            'preset': 'speed',
+            'sourcePolicy': 'delete_if_over_5',
+            'includeAudio': true,
+            'includeVideo': true,
+            'resizeEnabled': true,
+            'maxLongEdge': 1280,
+            'videoBitrateBps': 3000000,
+            'total': 4,
+            'pendingDelete': 2,
+          },
+        ],
+        'runningJobs': [
+          {
+            'id': 'job1',
+            'directoryId': 'dir1',
+            'fileName': '你好.world.mp4',
+            'relPath': '你好.world.mp4',
+            'state': 'running',
+            'percent': 45.5,
+            'speed': 2.4,
+            'activeMs': 12500,
+            'etaSeconds': 20,
+            'mediaDurationMs': 120000,
+            'sourceSize': 1000000,
+          },
+        ],
+      });
+
+      expect(status.totalJobs, 4);
+      expect(status.effectiveTotal, 4);
+      expect(status.completed, 3);
+      expect(status.skipped, 1);
+      expect(status.pendingDeleteCount, 2);
+      expect(status.progress, closeTo(0.625, 0.0001));
+      expect(status.elapsedSeconds, 13);
+      expect(status.etaSeconds, 42);
+      expect(status.revision, 27);
+      expect(status.directories.single.path, '/media/测试目录');
+      expect(
+        status.directories.single.config.sourcePolicy,
+        CompressionSourcePolicy.deleteIfSavedAbove5Percent,
+      );
+      expect(
+        status.directories.single.config.targetResolution,
+        CompressionResolution.p720,
+      );
+      expect(
+        status.directories.single.config.targetVideoBitrate,
+        CompressionVideoBitrate.mbps3,
+      );
+      final job = status.activeJobs.single;
+      expect(job.progress, closeTo(0.455, 0.0001));
+      expect(job.elapsedSeconds, 13);
+      expect(job.etaSeconds, 20);
+      expect(job.relativePath, '你好.world.mp4');
+    });
+
+    test('已处理计数包含跳过、失败、待确认，目录进度不依赖缺失字段', () {
+      final status = CompressionStatus.fromJson({
+        'totals': {
+          'total': 6,
+          'completed': 1,
+          'skipped': 2,
+          'failed': 1,
+          'needsAttention': 0,
+          'pendingDelete': 2,
+          'cancelled': 0,
+        },
+        'dirs': [
+          {
+            'id': 'dir1',
+            'rootPath': '/media/a',
+            'total': 6,
+            'completed': 1,
+            'skipped': 2,
+            'failed': 1,
+            'pendingDelete': 2,
+            'cancelled': 0,
+          },
+        ],
+      });
+
+      expect(status.effectiveTotal, 6);
+      expect(status.processed, 6);
+      expect(status.countLabel, '6/6');
+      expect(status.directories.single.progress, 1);
+    });
+
+    test('等待全量删除确认的任务显示满进度', () {
+      final job = CompressionJob.fromJson({
+        'id': 'job1',
+        'state': 'pending_delete_confirmation',
+        'percent': 91.3,
+      });
+      expect(job.state, CompressionJobState.pendingDeleteConfirmation);
+      expect(job.progress, 1);
+    });
+
+    test('完成任务的体积、码率、错误和分页字段可读取', () {
+      final page = CompressionJobPage.fromJson({
+        'offset': 0,
+        'limit': 100,
+        'hasMore': true,
+        'jobs': [
+          {
+            'id': 'job1',
+            'fileName': 'a.mp4',
+            'state': 'completed',
+            'sourceSize': 20319023,
+            'outputSize': 14290540,
+            'savingsRatio': 0.2966915,
+            'activeMs': 6622,
+            'videoBitrate': {'source': 583771, 'output': 390785},
+            'audioBitrates': {
+              'source': [48712],
+              'output': [48712],
+            },
+            'outputPath': '/media/a.compressed.mp4',
+          },
+        ],
+      });
+      final job = page.jobs.single;
+      expect(job.sourceBytes, 20319023);
+      expect(job.outputBytes, 14290540);
+      expect(job.savedRatio, closeTo(0.29669, 0.00001));
+      expect(job.videoBitrateBefore, 583771);
+      expect(job.videoBitrateAfter, 390785);
+      expect(job.audioBitratesBefore, [48712]);
+      expect(job.audioBitratesAfter, [48712]);
+      expect(job.elapsedSeconds, 7);
+      expect(job.outputPath, endsWith('a.compressed.mp4'));
+      expect(page.nextCursor, '100');
     });
   });
 

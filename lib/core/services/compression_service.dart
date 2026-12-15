@@ -1,5 +1,12 @@
-import 'package:get/get.dart';
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:get/get.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'package:slime_rust/rust/api/compression.dart' as rust_compression;
+import 'package:slime_rust/rust/frb_generated.dart';
+import 'package:slime_rust/rust/rust_runtime.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/compression/compression_models.dart';
 import 'package:slime_works/core/services/compression/compression_status.dart';
@@ -35,7 +42,8 @@ class CompressionException implements Exception {
     final raw = error.toString();
     final message = raw.startsWith('Exception: ') ? raw.substring(11) : raw;
     final lower = message.toLowerCase();
-    final unsupported = lower.contains('unsupported') ||
+    final unsupported =
+        lower.contains('unsupported') ||
         lower.contains('unknown action') ||
         lower.contains('unknown_action') ||
         lower.contains('not implemented') ||
@@ -50,9 +58,6 @@ class CompressionException implements Exception {
 }
 
 /// 压缩业务入口抽象：本机 FFI 与远程节点只是同一服务的两种传输。
-///
-/// Rust 的 FRB 接口（`rust/src/api/compression.rs`）尚未生成，本机实现先留占位，
-/// 接入时只需替换 [CompressionService] 的本机 backend，不改 UI / DTO / Node 契约。
 abstract interface class CompressionBackend {
   Future<Object?> call(String action, Map<String, dynamic> params);
 }
@@ -91,22 +96,134 @@ class NodeCompressionBackend implements CompressionBackend {
   }
 }
 
-/// 本机 FFI 占位实现。
+/// 桌面端本机 FFI 实现：只负责 action 到同步 FRB 函数的薄映射。
 ///
-/// PRD §4.8 要求本机 FFI 与 Node action 共享同一批 DTO 和错误码。Rust
-/// `compression_module` / `rust/src/api/compression.rs` 就绪后，在这里把 action
-/// 映射到生成的 FRB 接口即可，其余层不需要改动。
+/// iOS/Android 不初始化本机转码服务；移动端只在远程节点模式可用。
 class LocalCompressionBackend implements CompressionBackend {
-  const LocalCompressionBackend();
+  LocalCompressionBackend();
+
+  Future<void>? _initFuture;
+
+  bool get supported =>
+      Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+
+  Future<void> ensureInitialized() {
+    if (!supported) {
+      throw const CompressionException(
+        '移动端不支持本机压缩，请连接远程节点',
+        unsupported: true,
+        retryable: false,
+      );
+    }
+    return _initFuture ??= _initialize();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      if (!RustRuntime.isInitialized) await RustLib.init();
+      if (rust_compression.compressionIsReady()) return;
+      final support = await getApplicationSupportDirectory();
+      final dataDir = Directory('${support.path}/compression');
+      await dataDir.create(recursive: true);
+      rust_compression.compressionInit(dataDir: dataDir.path);
+    } catch (error) {
+      // 初始化失败允许下次重试，不能让一次路径/启动错误永久缓存。
+      _initFuture = null;
+      throw CompressionException.from(error);
+    }
+  }
 
   @override
   Future<Object?> call(String action, Map<String, dynamic> params) async {
-    throw const CompressionException(
-      '本机压缩服务接口尚未接入（Rust FFI 待接入），当前请使用远程节点',
-      unsupported: true,
-      retryable: false,
-    );
+    await ensureInitialized();
+    final paramsJson = jsonEncode(params);
+    final result = switch (action) {
+      NodeActions.compressionGetCapabilities =>
+        rust_compression.compressionGetCapabilities(),
+      NodeActions.compressionAddDirectory =>
+        rust_compression.compressionAddDirectory(paramsJson: paramsJson),
+      NodeActions.compressionUpdateDirectory =>
+        rust_compression.compressionUpdateDirectory(paramsJson: paramsJson),
+      NodeActions.compressionRemoveDirectory =>
+        rust_compression.compressionRemoveDirectory(
+          directoryId: _stringParam(params, 'directoryId'),
+        ),
+      NodeActions.compressionSetConcurrency =>
+        rust_compression.compressionSetConcurrency(
+          concurrency: _intParam(params, 'concurrency'),
+        ),
+      NodeActions.compressionGetStatus => rust_compression.compressionGetStatus(
+        paramsJson: paramsJson,
+      ),
+      NodeActions.compressionListJobs => rust_compression.compressionListJobs(
+        paramsJson: paramsJson,
+      ),
+      NodeActions.compressionCancelJob => rust_compression.compressionCancelJob(
+        jobId: _stringParam(params, 'jobId'),
+      ),
+      NodeActions.compressionCancelDirectory =>
+        rust_compression.compressionCancelDirectory(
+          directoryId: _stringParam(params, 'directoryId'),
+        ),
+      NodeActions.compressionListDeleteCandidates =>
+        rust_compression.compressionListDeleteCandidates(
+          directoryId: _stringParam(params, 'directoryId'),
+        ),
+      NodeActions.compressionConfirmDelete =>
+        rust_compression.compressionConfirmDelete(paramsJson: paramsJson),
+      NodeActions.compressionRetryJob => rust_compression.compressionRetryJob(
+        jobId: _stringParam(params, 'jobId'),
+      ),
+      NodeActions.compressionRetryDirectory =>
+        rust_compression.compressionRetryDirectory(
+          directoryId: _stringParam(params, 'directoryId'),
+        ),
+      NodeActions.compressionClearFinished =>
+        rust_compression.compressionClearFinished(
+          directoryId: _stringParam(params, 'directoryId'),
+        ),
+      _ => throw CompressionException(
+        '本机压缩不支持 action: $action',
+        unsupported: true,
+        retryable: false,
+      ),
+    };
+    return jsonDecode(result);
   }
+
+  static String _stringParam(Map<String, dynamic> params, String key) {
+    final value = params[key] ?? _snakeCase(key);
+    return value?.toString() ?? '';
+  }
+
+  static int _intParam(Map<String, dynamic> params, String key) {
+    final value = params[key] ?? params[_snakeCase(key)];
+    if (value is int) return value;
+    return int.tryParse(value?.toString() ?? '') ?? 0;
+  }
+
+  /// 主动退出时等待可能正在进行的初始化，再停止本模块调度器与子进程。
+  Future<void> shutdown() async {
+    if (!supported) return;
+    final pending = _initFuture;
+    if (pending != null) {
+      try {
+        await pending;
+      } catch (_) {
+        // 初始化失败时没有可安全等待的调度器，下面仍尝试关闭已打开的存储。
+      }
+    }
+    if (!RustRuntime.isInitialized || !rust_compression.compressionIsReady()) {
+      return;
+    }
+    rust_compression.compressionShutdown();
+    _initFuture = null;
+  }
+
+  static String _snakeCase(String value) => value.replaceAllMapped(
+    RegExp('[A-Z]'),
+    (match) => '_${match.group(0)!.toLowerCase()}',
+  );
 }
 
 /// 自适应压缩客户端服务（GetIt 单例）。
@@ -114,7 +231,7 @@ class LocalCompressionBackend implements CompressionBackend {
 /// 只做契约对接、DTO 容错与请求编排；扫描、调度、FFmpeg、持久化都在 Rust/节点。
 class CompressionService {
   CompressionService({CompressionBackend? localBackend})
-    : _localBackend = localBackend ?? const LocalCompressionBackend();
+    : _localBackend = localBackend ?? LocalCompressionBackend();
 
   final CompressionBackend _localBackend;
 
@@ -138,8 +255,11 @@ class CompressionService {
     }
   }
 
-  /// 本机 FFI 是否可用；占位实现为 false，接入后改为 true。
-  bool get localBackendReady => _localBackend is! LocalCompressionBackend;
+  /// 本机 FFI 是否可用；测试注入的 backend 视为可用，真实实现仅桌面端。
+  bool get localBackendReady => switch (_localBackend) {
+    LocalCompressionBackend(:final supported) => supported,
+    _ => true,
+  };
 
   /// 是否有任意可用后端：iOS 本机模式没有任何后端，必须隐藏入口。
   bool get hasAvailableBackend => isRemoteMode || localBackendReady;
@@ -164,6 +284,12 @@ class CompressionService {
     }
   }
 
+  /// 仅用于应用主动退出：远程模式不能关闭节点上的共享压缩服务。
+  Future<void> shutdownLocal() async {
+    final backend = _localBackend;
+    if (backend is LocalCompressionBackend) await backend.shutdown();
+  }
+
   CompressionBackend get _backend {
     if (isRemoteMode) {
       return NodeCompressionBackend(getIt<NodeSettingsService>());
@@ -182,10 +308,7 @@ class CompressionService {
     Map<String, dynamic> params, {
     String? requestId,
   }) async {
-    final payload = <String, dynamic>{
-      ...params,
-      if (requestId != null) 'request_id': requestId,
-    };
+    final payload = <String, dynamic>{...params, 'request_id': ?requestId};
     final startedAt = DateTime.now();
     try {
       return await _backend.call(action, payload);
@@ -207,7 +330,9 @@ class CompressionService {
       NodeActions.compressionGetCapabilities,
       const <String, dynamic>{},
     );
-    return CompressionCapabilities.fromJson(NodeJson.asMap(data));
+    return CompressionCapabilities.fromJson(
+      NodeJson.asMap(data, camelToSnake: true),
+    );
   }
 
   Future<CompressionStatus> fetchStatus() async {
@@ -215,7 +340,7 @@ class CompressionService {
       NodeActions.compressionGetStatus,
       const <String, dynamic>{},
     );
-    return CompressionStatus.fromJson(NodeJson.asMap(data));
+    return CompressionStatus.fromJson(NodeJson.asMap(data, camelToSnake: true));
   }
 
   Future<CompressionDirectorySummary> addDirectory(
@@ -224,10 +349,14 @@ class CompressionService {
   }) async {
     final data = await _call(
       NodeActions.compressionAddDirectory,
-      <String, dynamic>{'directory': config.toJson()},
+      config.toJson(),
       requestId: requestId ?? newRequestId('add'),
     );
-    final map = NodeJson.asMap(NodeJson.asMap(data)['directory'] ?? data);
+    final normalized = NodeJson.asMap(data, camelToSnake: true);
+    final map = NodeJson.asMap(
+      normalized['directory'] ?? normalized,
+      camelToSnake: true,
+    );
     return CompressionDirectorySummary.fromJson(map);
   }
 
@@ -238,22 +367,21 @@ class CompressionService {
   }) async {
     final data = await _call(
       NodeActions.compressionUpdateDirectory,
-      <String, dynamic>{
-        'directory_id': directoryId,
-        'directory': config.toJson(),
-      },
+      <String, dynamic>{'directory_id': directoryId, ...config.toJson()},
       requestId: requestId ?? newRequestId('update'),
     );
-    final map = NodeJson.asMap(NodeJson.asMap(data)['directory'] ?? data);
+    final normalized = NodeJson.asMap(data, camelToSnake: true);
+    final map = NodeJson.asMap(
+      normalized['directory'] ?? normalized,
+      camelToSnake: true,
+    );
     return CompressionDirectorySummary.fromJson(map);
   }
 
   Future<void> setConcurrency(int concurrency, {String? requestId}) async {
-    await _call(
-      NodeActions.compressionSetConcurrency,
-      <String, dynamic>{'concurrency': concurrency.clamp(1, 4)},
-      requestId: requestId ?? newRequestId('concurrency'),
-    );
+    await _call(NodeActions.compressionSetConcurrency, <String, dynamic>{
+      'concurrency': concurrency.clamp(1, 4),
+    }, requestId: requestId ?? newRequestId('concurrency'));
   }
 
   Future<CompressionJobPage> listJobs({
@@ -263,67 +391,64 @@ class CompressionService {
     int limit = 100,
   }) async {
     final data = await _call(NodeActions.compressionListJobs, <String, dynamic>{
-      if (directoryId != null && directoryId.isNotEmpty) 'directory_id': directoryId,
+      if (directoryId != null && directoryId.isNotEmpty)
+        'directory_id': directoryId,
       if (states != null && states.isNotEmpty)
         'states': states.map((state) => state.wire).toList(growable: false),
       if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       'limit': limit,
     });
-    return CompressionJobPage.fromJson(NodeJson.asMap(data));
+    return CompressionJobPage.fromJson(
+      NodeJson.asMap(data, camelToSnake: true),
+    );
   }
 
   Future<void> cancelJob(String jobId, {String? requestId}) async {
-    await _call(
-      NodeActions.compressionCancelJob,
-      <String, dynamic>{'job_id': jobId},
-      requestId: requestId ?? newRequestId('cancel-job'),
-    );
+    await _call(NodeActions.compressionCancelJob, <String, dynamic>{
+      'job_id': jobId,
+    }, requestId: requestId ?? newRequestId('cancel-job'));
   }
 
   Future<void> cancelDirectory(String directoryId, {String? requestId}) async {
-    await _call(
-      NodeActions.compressionCancelDirectory,
-      <String, dynamic>{'directory_id': directoryId},
-      requestId: requestId ?? newRequestId('cancel-dir'),
-    );
+    await _call(NodeActions.compressionCancelDirectory, <String, dynamic>{
+      'directory_id': directoryId,
+    }, requestId: requestId ?? newRequestId('cancel-dir'));
   }
 
-  Future<CompressionDeleteBatch> listDeleteCandidates({String? batchId}) async {
+  Future<CompressionDeleteBatch> listDeleteCandidates({
+    required String directoryId,
+  }) async {
     final data = await _call(
       NodeActions.compressionListDeleteCandidates,
-      <String, dynamic>{
-        if (batchId != null && batchId.isNotEmpty) 'batch_id': batchId,
-      },
+      <String, dynamic>{'directory_id': directoryId},
     );
-    return CompressionDeleteBatch.fromJson(NodeJson.asMap(data));
+    final batch = CompressionDeleteBatch.fromJson(
+      NodeJson.asMap(data, camelToSnake: true),
+    );
+    return CompressionDeleteBatch(batchId: directoryId, items: batch.items);
   }
 
   Future<void> confirmDelete({
-    required String batchId,
+    required String directoryId,
     required List<String> jobIds,
     String? requestId,
   }) async {
-    await _call(
-      NodeActions.compressionConfirmDelete,
-      <String, dynamic>{'batch_id': batchId, 'job_ids': jobIds},
-      requestId: requestId ?? newRequestId('confirm-delete'),
-    );
+    await _call(NodeActions.compressionConfirmDelete, <String, dynamic>{
+      'directory_id': directoryId,
+      'job_ids': jobIds,
+    }, requestId: requestId ?? newRequestId('confirm-delete'));
   }
 
   Future<void> retryJob(String jobId, {String? requestId}) async {
-    await _call(
-      NodeActions.compressionRetryJob,
-      <String, dynamic>{'job_id': jobId},
-      requestId: requestId ?? newRequestId('retry-job'),
-    );
+    await _call(NodeActions.compressionRetryJob, <String, dynamic>{
+      'job_id': jobId,
+    }, requestId: requestId ?? newRequestId('retry-job'));
   }
 
   Future<void> retryDirectory(String directoryId, {String? requestId}) async {
-    await _call(
-      NodeActions.compressionRetryDirectory,
-      <String, dynamic>{'directory_id': directoryId},
-      requestId: requestId ?? newRequestId('retry-dir'),
-    );
+    await _call(NodeActions.compressionRetryDirectory, <String, dynamic>{
+      'directory_id': directoryId,
+    }, requestId: requestId ?? newRequestId('retry-dir'));
   }
 
   Future<void> clearFinished({String? requestId}) async {
@@ -335,10 +460,8 @@ class CompressionService {
   }
 
   Future<void> removeDirectory(String directoryId, {String? requestId}) async {
-    await _call(
-      NodeActions.compressionRemoveDirectory,
-      <String, dynamic>{'directory_id': directoryId},
-      requestId: requestId ?? newRequestId('remove-dir'),
-    );
+    await _call(NodeActions.compressionRemoveDirectory, <String, dynamic>{
+      'directory_id': directoryId,
+    }, requestId: requestId ?? newRequestId('remove-dir'));
   }
 }

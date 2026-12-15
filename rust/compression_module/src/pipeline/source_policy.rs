@@ -117,6 +117,19 @@ fn finish_or_policy(
             "",
         ),
         crate::types::SourcePolicy::ConfirmAfterBatch => {
+            // 与自动删除相同：容器/扩展名变化时无法恢复原文件名，
+            // 因而不能把源文件列为删除候选，否则确认后会得到扩展名错误的成品。
+            let source_ext = paths::extension_lower(source);
+            if source_ext != plan.output_extension {
+                jobs::set_delete_state(&job.id, "kept_container_changed", "")?;
+                return finish(
+                    job,
+                    JobState::Completed,
+                    Stage::Done,
+                    "container_changed",
+                    "输出容器与源扩展名不一致，已保留源文件与 .compressed 成品",
+                );
+            }
             jobs::set_delete_state(&job.id, "candidate", "")?;
             dirs::set_delete_confirm_state(&dir.id, "pending")?;
             finish(
@@ -170,6 +183,20 @@ pub fn remove_source_and_restore_name(
 ) -> Result<(), String> {
     if !verify_state(job, JobState::DeletingSource, Stage::DeletingSource) {
         return Ok(());
+    }
+    // 最后一道不可绕过的保护：旧版本可能已把容器变化任务列为候选，
+    // 或崩溃恢复时只恢复了 JobRow。此处以持久化规则快照为准，绝不删除/改名。
+    let plan = plan_from_snapshot(job);
+    let source_ext = paths::extension_lower(source);
+    if plan.output_extension.is_empty() || source_ext != plan.output_extension {
+        jobs::set_delete_state(&job.id, "kept_container_changed", "")?;
+        return finish(
+            job,
+            JobState::Completed,
+            Stage::Done,
+            "container_changed",
+            "输出容器与源扩展名不一致或规则快照缺失，已保留源文件与 .compressed 成品",
+        );
     }
     jobs::set_delete_state(&job.id, "running", "")?;
     // 删除前再次核对源身份：体积/mtime/内容指纹任一不符都不删
@@ -408,6 +435,28 @@ pub fn verify_output(
     }
     if need_audio && output_probe.audio_streams.is_empty() {
         return Err("成品缺少音频流".to_string());
+    }
+    // 转码可以换编码/容器，但不能静默丢掉源中应保留的轨道和章节。
+    // 无 probe 的旧恢复调用只校验“存在所需流”，不做数量比较。
+    if !source_probe.format_name.is_empty() {
+        let track_expectations = [
+            ("音频", source_probe.audio_streams.len(), output_probe.audio_streams.len()),
+            ("字幕", source_probe.subtitle_streams.len(), output_probe.subtitle_streams.len()),
+            ("封面", source_probe.cover_streams.len(), output_probe.cover_streams.len()),
+            ("附件", source_probe.attachment_streams.len(), output_probe.attachment_streams.len()),
+            ("数据", source_probe.data_streams.len(), output_probe.data_streams.len()),
+        ];
+        for (label, before, after) in track_expectations {
+            if after < before {
+                return Err(format!("成品丢失{label}流（源 {before} 条，成品 {after} 条）"));
+            }
+        }
+        if output_probe.chapter_count < source_probe.chapter_count {
+            return Err(format!(
+                "成品丢失章节（源 {} 个，成品 {} 个）",
+                source_probe.chapter_count, output_probe.chapter_count
+            ));
+        }
     }
     if source_probe.duration_ms > 0 && output_probe.duration_ms > 0 {
         let diff = (source_probe.duration_ms - output_probe.duration_ms).abs();

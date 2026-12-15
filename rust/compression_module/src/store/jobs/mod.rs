@@ -2,7 +2,6 @@
 //!
 //! 所有状态变更都必须经过这里：`update_state` 会拒绝状态机不允许的转移，
 //! 取消后迟到的进程事件因此不会把任务重新写成 completed。
-
 use super::{bump_data_version, now_ms, with_conn};
 use crate::types::{JobFilter, JobRow, JobState, Stage};
 use rusqlite::{params, params_from_iter, OptionalExtension, Row};
@@ -85,6 +84,7 @@ fn row_to_job(row: &Row<'_>) -> rusqlite::Result<JobRow> {
 }
 
 /// 插入任务需要的字段。
+#[derive(Clone)]
 pub struct NewJob {
     pub directory_id: String,
     pub rel_path: String,
@@ -386,7 +386,10 @@ pub fn update_state(
         conn.execute(
             "UPDATE jobs SET state = ?2, stage = ?3, error_code = ?4, error_message = ?5,
                 active_ms = active_ms + ?6, run_started_at = CASE WHEN ?7 = 1 THEN 0 ELSE run_started_at END,
-                finished_at = CASE WHEN ?8 > 0 THEN ?8 ELSE finished_at END, updated_at = ?9
+                finished_at = CASE WHEN ?8 > 0 THEN ?8 ELSE finished_at END,
+                progress_percent = CASE WHEN ?2 IN ('completed','skipped','pending_delete_confirmation') THEN 100.0
+                                        ELSE progress_percent END,
+                updated_at = ?9
              WHERE id = ?1",
             params![
                 id,
@@ -793,6 +796,5 @@ pub fn active_processes() -> Vec<(String, u32, String)> {
 
 pub mod summary;
 pub use summary::*;
-
 #[cfg(test)]
 mod tests;

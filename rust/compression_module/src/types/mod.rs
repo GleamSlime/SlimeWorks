@@ -10,7 +10,7 @@ use std::fmt;
 
 /// 压缩规则版本：任何会影响实际 FFmpeg 参数的变化都必须提升它，
 /// 否则 Q7 的「规则变化后允许再次压缩」会失效。
-pub const COMPRESSION_RULES_VERSION: i64 = 1;
+pub const COMPRESSION_RULES_VERSION: i64 = 2;
 
 /// 并发上限：PRD 规定全局并发 1–4。
 pub const MAX_CONCURRENCY: i64 = 4;
@@ -514,6 +514,8 @@ pub struct MediaProbe {
     pub attachment_streams: Vec<MediaStream>,
     pub data_streams: Vec<MediaStream>,
     pub chapter_count: i64,
+    /// 专辑封面等 attached_pic 视频流，不参与主视频转码与多视频流判断。
+    pub cover_streams: Vec<MediaStream>,
     /// 主视频轨（第一条非封面视频流）
     pub primary_video: Option<MediaStream>,
     /// 是否 HDR（基于色彩原色/传递函数/10bit 判断）

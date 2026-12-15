@@ -128,6 +128,7 @@ struct FileOutcome {
 /// 判断单个文件是否入队。已存在的同内容同规则成品按指纹复用。
 fn plan_for_file(dir: &DirectoryRow, root: &Path, path: &Path) -> Result<FileOutcome, String> {
     let metadata = std::fs::metadata(path).map_err(|e| format!("读取文件失败: {}", e))?;
+    let ext = paths::extension_lower(path);
     let size = metadata.len() as i64;
     let mtime = pipeline::mtime_ms(&metadata);
     let source_fingerprint = pipeline::content_fingerprint(path, &metadata).unwrap_or_default();
@@ -136,6 +137,8 @@ fn plan_for_file(dir: &DirectoryRow, root: &Path, path: &Path) -> Result<FileOut
         .unwrap_or(path)
         .to_string_lossy()
         .to_string();
+    let mut input = new_job_input(dir, rel_path, path, size, mtime);
+    input.source_fingerprint = source_fingerprint.clone();
 
     // 当前批次刚生成的 `.compressed` 成品：只排除仍属于活动任务的输出
     if paths::is_compressed_name(path) {
@@ -150,7 +153,30 @@ fn plan_for_file(dir: &DirectoryRow, root: &Path, path: &Path) -> Result<FileOut
         }
     }
 
-    let source_probe = probe::probe_media(path).map_err(|e| format!("探测失败: {}", e))?;
+    let source_probe = match probe::probe_media(path) {
+        Ok(probe) => probe,
+        Err(error) => {
+            // `.ts` 同时是 TypeScript 扩展名，探测失败按非媒体忽略；其他明确
+            // 媒体扩展名必须让用户在任务列表看到失败，而不是只增加忽略数。
+            if ext == "ts" || error.contains("启动 ffprobe") {
+                return Err(error);
+            }
+            let job = jobs::insert_job(input)?;
+            let message = format!("{error}；源文件已保留，可修复后重试");
+            let _ = jobs::finish_job(
+                &job.id,
+                JobState::Failed,
+                crate::types::Stage::Probing,
+                "probe_failed",
+                &message,
+            );
+            return Ok(FileOutcome {
+                size,
+                enqueued: false,
+                ignored: false,
+            });
+        }
+    };
     if probe::classify(&source_probe, dir.include_audio, dir.include_video) == MediaKind::Ignored {
         return Ok(FileOutcome {
             size,
@@ -175,22 +201,14 @@ fn plan_for_file(dir: &DirectoryRow, root: &Path, path: &Path) -> Result<FileOut
             .iter()
             .any(|hit| hit.final_path == paths::path_key(path))
     {
-        let job = jobs::insert_job(jobs::NewJob {
-            directory_id: dir.id.clone(),
-            rel_path,
-            source_path: path.to_string_lossy().to_string(),
-            source_size: size,
-            source_mtime: mtime,
-            source_fingerprint,
-            probe_fingerprint,
-            rule_fingerprint,
-            preset: dir.preset.as_str().to_string(),
-            media_duration_ms: source_probe.duration_ms,
-            src_video_bitrate: source_probe.video_bitrate(),
-            src_audio_bitrates: audio_bitrates,
-            params_snapshot: plan.params_json.clone(),
-            reuse: None,
-        })?;
+        let mut current = input.clone();
+        current.probe_fingerprint = probe_fingerprint.clone();
+        current.rule_fingerprint = rule_fingerprint.clone();
+        current.media_duration_ms = source_probe.duration_ms;
+        current.src_video_bitrate = source_probe.video_bitrate();
+        current.src_audio_bitrates = audio_bitrates.clone();
+        current.params_snapshot = plan.params_json.clone();
+        let job = jobs::insert_job(current)?;
         let _ = jobs::finish_job(
             &job.id,
             JobState::Skipped,
@@ -207,22 +225,15 @@ fn plan_for_file(dir: &DirectoryRow, root: &Path, path: &Path) -> Result<FileOut
 
     // 同一目录内同内容同规则已有验证成品：仍入队，由调度器在执行前复用并套用当前策略，
     // 避免扫描阶段直接写 completed 而跳过源文件策略。
-    let job = jobs::insert_job(jobs::NewJob {
-        directory_id: dir.id.clone(),
-        rel_path,
-        source_path: path.to_string_lossy().to_string(),
-        source_size: size,
-        source_mtime: mtime,
-        source_fingerprint,
-        probe_fingerprint,
-        rule_fingerprint,
-        preset: plan.preset.clone(),
-        media_duration_ms: source_probe.duration_ms,
-        src_video_bitrate: source_probe.video_bitrate(),
-        src_audio_bitrates: audio_bitrates,
-        params_snapshot: plan.params_json.clone(),
-        reuse: None,
-    })?;
+    let mut current = input;
+    current.probe_fingerprint = probe_fingerprint;
+    current.rule_fingerprint = rule_fingerprint;
+    current.preset = plan.preset.clone();
+    current.media_duration_ms = source_probe.duration_ms;
+    current.src_video_bitrate = source_probe.video_bitrate();
+    current.src_audio_bitrates = audio_bitrates;
+    current.params_snapshot = plan.params_json.clone();
+    let job = jobs::insert_job(current)?;
     if !plan.skip_reason.is_empty() {
         let _ = jobs::finish_job(
             &job.id,
@@ -242,6 +253,31 @@ fn plan_for_file(dir: &DirectoryRow, root: &Path, path: &Path) -> Result<FileOut
         enqueued: job.state == JobState::Queued,
         ignored: false,
     })
+}
+
+fn new_job_input(
+    dir: &DirectoryRow,
+    rel_path: String,
+    path: &Path,
+    size: i64,
+    mtime: i64,
+) -> jobs::NewJob {
+    jobs::NewJob {
+        directory_id: dir.id.clone(),
+        rel_path,
+        source_path: path.to_string_lossy().to_string(),
+        source_size: size,
+        source_mtime: mtime,
+        source_fingerprint: String::new(),
+        probe_fingerprint: String::new(),
+        rule_fingerprint: String::new(),
+        preset: dir.preset.as_str().to_string(),
+        media_duration_ms: 0,
+        src_video_bitrate: 0,
+        src_audio_bitrates: "[]".to_string(),
+        params_snapshot: String::new(),
+        reuse: None,
+    }
 }
 
 /// 不进入遍历的目录：本工具临时目录与回收站。
@@ -290,6 +326,31 @@ mod tests {
             assert_eq!(summary.ignored_files, 1);
             let stored = dirs::get_directory(&dir.id).unwrap().unwrap();
             assert_eq!(stored.scan_state, "empty");
+        });
+    }
+
+    #[test]
+    fn corrupt_media_is_a_visible_failed_job_but_typescript_is_ignored() {
+        with_test_store(|| {
+            let temp = tempfile::tempdir().unwrap();
+            std::fs::write(temp.path().join("broken.mp4"), b"not a real mp4").unwrap();
+            std::fs::write(temp.path().join("note.ts"), b"export const a = 1;").unwrap();
+            let dir = make_dir(temp.path());
+            let summary = scan_directory(&dir.id, &AtomicBool::new(false)).unwrap();
+            assert_eq!(summary.total_files, 1, "只有明确媒体扩展名计入候选");
+            assert_eq!(summary.ignored_files, 1, "TypeScript 仍只计入忽略");
+            let jobs = jobs::list_jobs(&crate::types::JobFilter {
+                directory_id: dir.id.clone(),
+                states: Vec::new(),
+                offset: 0,
+                limit: 100,
+            })
+            .unwrap();
+            assert_eq!(jobs.len(), 1);
+            assert_eq!(jobs[0].state, JobState::Failed);
+            assert_eq!(jobs[0].error_code, "probe_failed");
+            assert!(jobs[0].source_path.ends_with("broken.mp4"));
+            assert!(Path::new(&jobs[0].source_path).exists());
         });
     }
 

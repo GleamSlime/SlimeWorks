@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/compression/compression_status.dart';
@@ -18,12 +19,15 @@ import 'package:slime_works/view_models/compression/compression_format.dart';
 import 'package:slime_works/view_models/compression/compression_status_controller.dart';
 
 /// 任务页位置只从路由声明取，避免 UI 里再抄一份路径。
-String get _compressionTaskLocation => const AdaptiveCompressionRoute().location;
+String get _compressionTaskLocation =>
+    const AdaptiveCompressionRoute().location;
 
 /// 缩小态图标：扫描、等待删除、环境缺失和失败各用不同图标，不能只靠颜色区分。
 StrokeIcon _compactIcon(CompressionStatus? status) {
   if (status == null) return StrokeIcons.videoSettings;
-  if (!status.ffmpegAvailable || status.diskWaiting) return StrokeIcons.warningAmber;
+  if (!status.ffmpegAvailable || status.diskWaiting) {
+    return StrokeIcons.warningAmber;
+  }
   if (status.hasPendingDelete) return StrokeIcons.deleteSweep;
   if (status.scanning && status.running == 0) return StrokeIcons.refresh;
   if (status.failed > 0 && status.running == 0) return StrokeIcons.errorOutline;
@@ -39,7 +43,8 @@ class CompressionFloatingEntry extends StatefulWidget {
   const CompressionFloatingEntry({super.key});
 
   @override
-  State<CompressionFloatingEntry> createState() => _CompressionFloatingEntryState();
+  State<CompressionFloatingEntry> createState() =>
+      _CompressionFloatingEntryState();
 }
 
 class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
@@ -169,7 +174,10 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
       behavior: HitTestBehavior.opaque,
       child: GlassFloat(
         borderRadius: m.radiusPill,
-        padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace8),
+        padding: EdgeInsets.symmetric(
+          horizontal: m.kSpace12,
+          vertical: m.kSpace8,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -219,11 +227,14 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
         ? (viewport < 160 ? 160.0 : viewport)
         : scaleH(420);
     final activeJobs = status?.activeJobs ?? const <CompressionJob>[];
-    final activeDirectories = (status?.directories ?? const <CompressionDirectorySummary>[])
-        .where((directory) => directory.running > 0 || directory.isScanning)
-        .toList(growable: false);
+    final activeDirectories =
+        (status?.directories ?? const <CompressionDirectorySummary>[])
+            .where((directory) => directory.running > 0 || directory.isScanning)
+            .toList(growable: false);
     final current = activeDirectories.isEmpty
-        ? (status?.directories.isNotEmpty == true ? status!.directories.first : null)
+        ? (status?.directories.isNotEmpty == true
+              ? status!.directories.first
+              : null)
         : activeDirectories.first;
 
     return FocusTraversalGroup(
@@ -241,16 +252,25 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
                 children: [
                   Row(
                     children: [
-                      DrawIcon(StrokeIcons.videoSettings, size: m.iconSize16, color: tone),
+                      DrawIcon(
+                        StrokeIcons.videoSettings,
+                        size: m.iconSize16,
+                        color: tone,
+                      ),
                       SizedBox(width: m.kSpace6),
                       Expanded(
-                        child: Text('自适应压缩', style: AppTextStyles.cardTitle(context)),
+                        child: Text(
+                          '自适应压缩',
+                          style: AppTextStyles.cardTitle(context),
+                        ),
                       ),
                       IconButton(
                         tooltip: _pinned ? '取消固定' : '固定展开',
                         onPressed: () => setState(() => _pinned = !_pinned),
                         icon: DrawIcon(
-                          _pinned ? StrokeIcons.expandLess : StrokeIcons.expandMore,
+                          _pinned
+                              ? StrokeIcons.expandLess
+                              : StrokeIcons.expandMore,
                           size: m.iconSize16,
                           color: _pinned ? s.accent : s.textTertiary,
                         ),
@@ -267,7 +287,10 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
                         style: AppTextStyles.caption(context),
                       ),
                       const Spacer(),
-                      Text(status?.countLabel ?? '—', style: AppTextStyles.caption(context)),
+                      Text(
+                        status?.countLabel ?? '—',
+                        style: AppTextStyles.caption(context),
+                      ),
                     ],
                   ),
                   SizedBox(height: m.kSpace6),
@@ -285,15 +308,26 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
                     spacing: m.kSpace10,
                     runSpacing: m.kSpace4,
                     children: [
-                      Text('成功 ${status?.succeeded ?? 0}', style: AppTextStyles.caption(context)),
-                      Text('跳过 ${status?.skipped ?? 0}', style: AppTextStyles.caption(context)),
+                      Text(
+                        '成功 ${status?.succeeded ?? 0}',
+                        style: AppTextStyles.caption(context),
+                      ),
+                      Text(
+                        '跳过 ${status?.skipped ?? 0}',
+                        style: AppTextStyles.caption(context),
+                      ),
                       Text(
                         '失败 ${status?.failed ?? 0}',
                         style: AppTextStyles.caption(context).copyWith(
-                          color: (status?.failed ?? 0) > 0 ? s.danger.color : null,
+                          color: (status?.failed ?? 0) > 0
+                              ? s.danger.color
+                              : null,
                         ),
                       ),
-                      Text('取消 ${status?.cancelled ?? 0}', style: AppTextStyles.caption(context)),
+                      Text(
+                        '取消 ${status?.cancelled ?? 0}',
+                        style: AppTextStyles.caption(context),
+                      ),
                     ],
                   ),
                   SizedBox(height: m.kSpace8),
@@ -337,9 +371,13 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
                     ),
                     if (current.isScanning || current.scanFailed)
                       Text(
-                        current.isScanning ? '扫描中，数量可能增加' : '扫描失败：${current.error}',
+                        current.isScanning
+                            ? '扫描中，数量可能增加'
+                            : '扫描失败：${current.error}',
                         style: AppTextStyles.caption(context).copyWith(
-                          color: current.scanFailed ? s.danger.color : s.textTertiary,
+                          color: current.scanFailed
+                              ? s.danger.color
+                              : s.textTertiary,
                         ),
                       ),
                     SizedBox(height: m.kSpace4),
@@ -347,24 +385,33 @@ class _CompressionFloatingEntryState extends State<CompressionFloatingEntry> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
-                          onPressed: _busy ? null : () => _cancelDirectory(current),
+                          onPressed: _busy
+                              ? null
+                              : () => _cancelDirectory(current),
                           child: const Text('取消该目录全部任务'),
                         ),
                       ),
                   ],
                   if (status != null && status.diskWaiting)
-                    Text('等待磁盘可用，暂不启动新文件', style: AppTextStyles.caption(context)),
+                    Text(
+                      '等待磁盘可用，暂不启动新文件',
+                      style: AppTextStyles.caption(context),
+                    ),
                   if (status != null && !status.ffmpegAvailable)
                     Text(
                       'FFmpeg 缺失，已排队任务会进入环境失败',
-                      style: AppTextStyles.caption(context).copyWith(color: s.danger.color),
+                      style: AppTextStyles.caption(
+                        context,
+                      ).copyWith(color: s.danger.color),
                     ),
                   if (_status.lastError.value.isNotEmpty)
                     Text(
                       '连接异常：${_status.lastError.value}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(context).copyWith(color: s.warning.color),
+                      style: AppTextStyles.caption(
+                        context,
+                      ).copyWith(color: s.warning.color),
                     ),
                   SizedBox(height: m.kSpace4),
                   Align(
@@ -416,11 +463,15 @@ class _ActiveJobLine extends StatelessWidget {
                     : '${job.directoryName} · ${job.displayName}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.caption(context).copyWith(color: s.textSecondary),
+                style: AppTextStyles.caption(
+                  context,
+                ).copyWith(color: s.textSecondary),
               ),
             ),
             Text(
-              job.indeterminate ? '估算中' : CompressionFormat.percent(job.progress),
+              job.indeterminate
+                  ? '估算中'
+                  : CompressionFormat.percent(job.progress),
               style: AppTextStyles.caption(context).copyWith(color: tone),
             ),
             SizedBox(width: m.kSpace4),
@@ -493,7 +544,8 @@ class _CompressionMobileEntryState extends State<CompressionMobileEntry> {
       final current = status?.activeJobs.isNotEmpty == true
           ? status!.activeJobs.first
           : null;
-      final pausedOrLost = _status.paused.value || _status.lastError.value.isNotEmpty;
+      final pausedOrLost =
+          _status.paused.value || _status.lastError.value.isNotEmpty;
 
       return GestureDetector(
         onTap: () => goRouter.go(_compressionTaskLocation),
@@ -509,7 +561,11 @@ class _CompressionMobileEntryState extends State<CompressionMobileEntry> {
               children: [
                 Row(
                   children: [
-                    DrawIcon(StrokeIcons.videoSettings, size: m.iconSize14, color: tone),
+                    DrawIcon(
+                      StrokeIcons.videoSettings,
+                      size: m.iconSize14,
+                      color: tone,
+                    ),
                     SizedBox(width: m.kSpace6),
                     Expanded(
                       child: Text(
@@ -519,7 +575,10 @@ class _CompressionMobileEntryState extends State<CompressionMobileEntry> {
                         style: AppTextStyles.caption(context),
                       ),
                     ),
-                    Text(status?.countLabel ?? '—', style: AppTextStyles.caption(context)),
+                    Text(
+                      status?.countLabel ?? '—',
+                      style: AppTextStyles.caption(context),
+                    ),
                   ],
                 ),
                 SizedBox(height: m.kSpace4),
@@ -548,7 +607,9 @@ class _CompressionMobileEntryState extends State<CompressionMobileEntry> {
                         current.indeterminate
                             ? '估算中'
                             : CompressionFormat.percent(current.progress),
-                        style: AppTextStyles.caption(context).copyWith(color: tone),
+                        style: AppTextStyles.caption(
+                          context,
+                        ).copyWith(color: tone),
                       ),
                     ],
                   ),

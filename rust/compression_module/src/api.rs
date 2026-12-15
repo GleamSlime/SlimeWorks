@@ -355,8 +355,11 @@ pub fn confirm_delete(params: &Value) -> Result<Value, String> {
             "error": outcome.err().unwrap_or_default(),
         }));
     }
+    // 部分勾选只完成所选任务；仍有候选时必须保持 pending，供下次继续确认。
     if jobs::delete_candidates(&directory_id)?.is_empty() {
         let _ = dirs::set_delete_confirm_state(&directory_id, "done");
+    } else {
+        let _ = dirs::set_delete_confirm_state(&directory_id, "pending");
     }
     let result = json!({ "directoryId": directory_id, "results": results });
     index::save_request(&request_id, "compression_confirm_delete", &result.to_string())?;

@@ -81,7 +81,7 @@
         assert_eq!(plan.output_extension, "mp4");
         assert!(plan.args.contains(&"+faststart".to_string()));
         // 默认不缩放、不变码率
-        assert!(!plan.args.iter().any(|arg| arg == "-vf"));
+        assert!(!plan.args.iter().any(|arg| arg == "-filter:v:0"));
         assert!(!plan.args.iter().any(|arg| arg == "-b:v"));
     }
 
@@ -129,7 +129,7 @@
         });
         // 指定尺寸后必须真正编码，不能 copy
         assert_eq!(plan.video_codec, "libx264");
-        assert!(plan.args.windows(2).any(|w| w == ["-vf", "scale=1280:-2"]));
+        assert!(plan.args.windows(2).any(|w| w == ["-filter:v:0", "scale=1280:-2"]));
 
         // 目标比源大 → 不放大
         config.max_long_edge = 3840;
@@ -139,7 +139,7 @@
             source_path: Path::new("/media/a.mp4"),
             ffmpeg: &identity,
         });
-        assert!(!plan.args.iter().any(|arg| arg == "-vf"));
+        assert!(!plan.args.iter().any(|arg| arg == "-filter:v:0"));
         assert_eq!(plan.video_codec, "copy");
     }
 
@@ -296,4 +296,44 @@
         assert_eq!(plan.output_extension, "flac");
         assert!(plan.args.iter().any(|arg| arg == "-vn"));
         assert!(!plan.args.iter().any(|arg| arg == "0:v:0"));
+    }
+
+    #[test]
+    fn cover_uses_real_stream_index_and_is_not_counted_as_main_video() {
+        let cover = MediaStream {
+            index: 0,
+            codec_type: "video".into(),
+            codec_name: "mjpeg".into(),
+            attached_pic: true,
+            ..Default::default()
+        };
+        let audio = MediaStream {
+            index: 1,
+            codec_type: "audio".into(),
+            codec_name: "aac".into(),
+            channels: 2,
+            bit_rate: 128_000,
+            ..Default::default()
+        };
+        let probe = MediaProbe {
+            format_name: "mov,mp4,m4a".into(),
+            duration_ms: 10_000,
+            audio_streams: vec![audio],
+            cover_streams: vec![cover.clone()],
+            ..Default::default()
+        };
+        let plan = plan_for(Preset::Speed, &probe, "/media/a.m4a");
+        assert_eq!(plan.output_extension, "m4a");
+        assert!(plan.args.windows(2).any(|w| w == ["-map", "0:0"]));
+        assert!(plan.args.windows(2).any(|w| w == ["-c:v", "copy"]));
+        assert!(!plan.args.iter().any(|arg| arg == "-vn"));
+
+        let mut video = video_probe("mpeg2video", 640, 480);
+        video.primary_video.as_mut().unwrap().index = 2;
+        video.video_streams[0].index = 2;
+        video.cover_streams = vec![cover];
+        let plan = plan_for(Preset::Quality, &video, "/media/a.mp4");
+        assert_eq!(plan.output_extension, "mkv");
+        assert!(plan.args.windows(2).any(|w| w == ["-map", "0:2"]));
+        assert!(plan.args.windows(2).any(|w| w == ["-c:v:0", "libx264"]));
     }
