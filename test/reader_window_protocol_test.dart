@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/core/services/reader_window_protocol.dart';
@@ -66,6 +68,16 @@ void main() {
       }),
       throwsFormatException,
     );
+  });
+
+  test('macOS 原生隐藏通道与 Dart 契约一致', () {
+    final swift = File(
+      'macos/Runner/MainFlutterWindow.swift',
+    ).readAsStringSync();
+
+    expect(swift, contains('"$kAppWindowVisibilityChannel"'));
+    expect(swift, contains('"$kHideAllWindowsMethod"'));
+    expect(swift, contains('NSApp.hide(nil)'));
   });
 
   test('窗口 ID 按节点和原始书籍稳定生成且不含路径', () {

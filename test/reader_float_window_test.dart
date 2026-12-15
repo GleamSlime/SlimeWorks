@@ -58,6 +58,7 @@ class _FakeDesktopWindow implements ReaderDesktopWindow {
 }
 
 class _FakeTransport implements ReaderWindowTransport {
+  int hideAllCalls = 0;
   final created = <ReaderWindowPayload>[];
   final existing = <ReaderWindowHandle>[];
   final existingPayloads = <String, ReaderWindowPayload>{};
@@ -74,6 +75,9 @@ class _FakeTransport implements ReaderWindowTransport {
     existing.add(handle);
     return handle;
   }
+
+  @override
+  Future<void> hideAllWindows() async => hideAllCalls++;
 
   @override
   ReaderDesktopWindow get currentDesktop => desktop;
@@ -127,6 +131,7 @@ void main() {
     expect(transport.desktop.size, const Size(480, 720));
     expect(transport.desktop.minimumSize, const Size(360, 480));
     expect(transport.desktop.alwaysOnTop, isTrue);
+    expect(transport.desktop.title, isEmpty);
   });
 
   test('最多保留三个阅读窗，复用会刷新 LRU 并关闭最旧窗口', () async {
@@ -160,7 +165,17 @@ void main() {
     expect(transport.desktop.hideCalls, 0);
   });
 
-  test('Esc 隐藏当前阅读窗而不是关闭窗口或退出应用', () async {
+  test('Esc 隐藏应用全部窗口，不只是当前阅读窗', () async {
+    final transport = _FakeTransport();
+    final service = ReaderWindowService(transport: transport);
+
+    await service.hideAllWindows();
+
+    expect(transport.hideAllCalls, 1);
+    expect(transport.desktop.closeCalls, 0);
+  });
+
+  test('返回按钮与红色关闭仍只隐藏当前阅读窗', () async {
     final transport = _FakeTransport();
     final handle = _FakeWindow('current');
     final service = ReaderWindowService(transport: transport);
