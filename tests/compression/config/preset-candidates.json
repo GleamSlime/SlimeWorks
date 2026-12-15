@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "rules_version_candidate": "compression-rules-candidate-1",
+  "description": "参数校准候选矩阵，对应 PRD 4.4。这里只是测试基线，不是生产配置；最终参数由校准报告与代码集中配置确认。",
+  "video_bitrate_ladder_kbps": [12000, 8000, 5000, 3000, 2000, 1000, 800, 500],
+  "scale_ladder_long_edge": {
+    "4k": 3840,
+    "2k": 2560,
+    "1080p": 1920,
+    "720p": 1280,
+    "480p": 854,
+    "360p": 640
+  },
+  "presets": [
+    {
+      "id": "quality",
+      "label": "质量优先",
+      "video": {
+        "mode": "crf",
+        "codec": "libx264",
+        "crf": 18,
+        "preset": "slow",
+        "copy_source_codecs": ["hevc", "av1", "vp9"]
+      },
+      "audio": {
+        "mode": "auto",
+        "copy_lossy": true,
+        "lossless_to_flac": true,
+        "aac_bitrate_kbps_by_channels": { "1": 192, "2": 192, "6": 256 }
+      }
+    },
+    {
+      "id": "speed",
+      "label": "速度优先",
+      "video": {
+        "mode": "crf",
+        "codec": "libx264",
+        "crf": 23,
+        "preset": "veryfast",
+        "copy_source_codecs": []
+      },
+      "audio": {
+        "mode": "auto",
+        "copy_lossy": false,
+        "lossless_to_flac": false,
+        "aac_bitrate_kbps_by_channels": { "1": 128, "2": 160, "6": 160 }
+      }
+    },
+    {
+      "id": "small",
+      "label": "文件小",
+      "video": {
+        "mode": "crf",
+        "codec": "libx265",
+        "crf": 28,
+        "preset": "medium",
+        "copy_source_codecs": ["av1"]
+      },
+      "audio": {
+        "mode": "auto",
+        "copy_lossy": false,
+        "lossless_to_flac": true,
+        "aac_bitrate_kbps_by_channels": { "1": 96, "2": 128, "6": 160 }
+      }
+    },
+    {
+      "id": "audio-quality",
+      "label": "保音质",
+      "video": {
+        "mode": "crf",
+        "codec": "libx264",
+        "crf": 18,
+        "preset": "slow",
+        "copy_source_codecs": ["hevc", "av1", "vp9"]
+      },
+      "audio": {
+        "mode": "copy_or_flac",
+        "copy_lossy": true,
+        "lossless_to_flac": true,
+        "aac_bitrate_kbps_by_channels": { "1": 192, "2": 256, "6": 256 }
+      }
+    }
+  ]
+}
