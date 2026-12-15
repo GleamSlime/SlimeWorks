@@ -68,6 +68,18 @@ fn ensure_ledger_ready() -> Result<(), String> {
     Ok(())
 }
 
+/// 自适应压缩模块兜底初始化：无头节点不跑 Flutter，首次调用时用节点数据目录自建，
+/// 并在启动时完成调度恢复（数据库/调度器都由 slime_node 自己负责）。
+pub fn ensure_compression_ready() -> Result<(), String> {
+    if compression_module::api::is_ready() {
+        return Ok(());
+    }
+    let dir = get_app_data_path("compression");
+    compression_module::api::init(&dir.to_string_lossy())?;
+    slime_logger::sw_info!("[compression] 节点压缩模块初始化: {}", dir.display());
+    Ok(())
+}
+
 // ── 其它全局模块的惰性兜底 ───────────────────────────────────────────────────
 // 这几家的单例都由「桌面端页面打开时」初始化，而无头节点从来不跑 Flutter，
 // 于是全新 `--data-dir` 起一个节点后它们的 action 全部回「模块未初始化」：
@@ -473,6 +485,11 @@ pub async fn dispatch_action(
     if action.starts_with("sentry_") {
         ensure_sentry_ready()?;
     }
+    // 自适应压缩：调度器/数据库都由节点自己初始化，不接收 Flutter 运行时状态。
+    // shutdown 不应该先把模块初始化起来再关。
+    if action.starts_with("compression_") && action != "compression_shutdown" {
+        ensure_compression_ready()?;
+    }
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if action.starts_with("location_") {
         // 初始化也放进阻塞线程：reqwest blocking Client 与 SQLite 都不应在
@@ -544,6 +561,19 @@ pub async fn dispatch_action(
             let document = params.get("document").unwrap_or(&params);
             let saved = super::dashboard_layout::save_layout(document)?;
             Ok(json!({ "document": saved }))
+        }
+
+        // ── 自适应压缩（扫描/调度/FFmpeg/源文件策略）──────────────────────
+        // 本机 FFI 与节点共用 compression_module::api::dispatch，
+        // 这里只负责把阻塞的数据库/进程操作挪出 async worker。
+        action if action.starts_with("compression_") => {
+            let action = action.to_string();
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                compression_module::api::dispatch(&action, params)
+            })
+            .await
+            .map_err(|e| format!("压缩后台任务失败: {}", e))?
         }
 
         // ── Markdown 文档库 ──────────────────────────────────────────────────
