@@ -1,0 +1,50 @@
+[package]
+name = "compression_module"
+version = "0.1.0"
+edition = "2021"
+
+# 自适应压缩：扫描、内容/规则指纹、ffmpeg 参数决策、进程与进度、SQLite 调度、恢复与源文件策略。
+# 本 crate 不依赖 Flutter，也不依赖节点服务：FFI（rust/src/api/compression.rs）与
+# Node action（rust/src/node_server/handlers.rs）都只是同一套 api 的入口。
+[dependencies]
+slime_logger = { path = "../slime_logger" }
+# ffmpeg/ffprobe 路径注册表复用基础层，禁止在本模块再抄一份
+db_module = { path = "../db_module" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+sha2 = "0.10"
+md5 = "0.7"
+walkdir = "2.5"
+uuid = { version = "1.10", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3.9", features = [
+  "std",
+  "winnt",
+  "winbase",
+  "fileapi",
+  "handleapi",
+  "shellapi",
+  "combaseapi",
+  "objbase",
+  "shlobj",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "compression_calibrate"
+path = "src/bin/compression_calibrate.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

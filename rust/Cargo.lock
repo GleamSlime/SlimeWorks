@@ -598,6 +598,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc14f565cf027a105f7a44ccf9e5b424348421a1d8952a8fc9d499d313107789"
 
 [[package]]
+name = "compression_module"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "db_module",
+ "libc",
+ "md5",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "slime_logger",
+ "tempfile",
+ "uuid",
+ "walkdir",
+ "winapi",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3498,6 +3518,7 @@ dependencies = [
  "asr_module",
  "base64 0.22.1",
  "chrono",
+ "compression_module",
  "db_module",
  "dotenv",
  "email_module",
