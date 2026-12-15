@@ -357,6 +357,32 @@ class FeedbackCenter extends ChangeNotifier {
     }
   }
 
+  /// 仅写入通知中心，不弹 Toast、不制造顶部干扰；用于后台任务成功摘要。
+  void recordHistory({
+    required String id,
+    required String title,
+    String? body,
+    FeedbackTone tone = FeedbackTone.info,
+    String kind = 'task',
+    bool unread = false,
+  }) {
+    _history.removeWhere((entry) => entry.id == id);
+    _history.insert(
+      0,
+      FeedbackHistoryEntry(
+        id: id,
+        tone: tone,
+        title: title,
+        body: body,
+        createdAt: DateTime.now(),
+        kind: kind,
+      ),
+    );
+    if (unread) _unreadHistoryIds.add(id);
+    _trimHistory();
+    _notify();
+  }
+
   void _recordToastHistory(FeedbackToast toast) {
     // 同一运行时 Toast 的重复触发只更新历史，不制造重复通知。
     _history.removeWhere((entry) => entry.id == toast.id);

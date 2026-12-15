@@ -55,6 +55,8 @@ import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/task_center.dart';
+import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -681,6 +683,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
                 // FeedbackPortal 位于最外层，保证 Message / Toast 覆盖 AppBar，
                 // 且不占用任何页面内容高度。
                 Widget content = FeedbackPortal(
+                  taskCenter: getIt<TaskCenter>(),
+                  onTaskCancel: getIt<TranscriptionTaskAdapter>().cancel,
                   child: EasyLoading.init()(
                     context,
                     DesktopScaffold(child: child),
@@ -700,7 +704,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
                 }
                 return content;
               }
-              return FeedbackPortal(child: EasyLoading.init()(context, child));
+              return FeedbackPortal(
+                taskCenter: getIt<TaskCenter>(),
+                onTaskCancel: getIt<TranscriptionTaskAdapter>().cancel,
+                child: EasyLoading.init()(context, child),
+              );
             },
           );
         },
