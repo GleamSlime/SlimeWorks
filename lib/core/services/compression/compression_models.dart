@@ -203,23 +203,33 @@ class CompressionCapabilities {
     final policies = NodeJson.stringList(
       json['source_policies'],
     ).map(CompressionSourcePolicy.fromWire).toSet().toList(growable: false);
+    final env = NodeJson.asMap(json['environment'], camelToSnake: true);
+    // 旧版压缩服务只返回 overall `available` 与 `concurrencyMin/Max`。
+    // 分项字段不存在时必须回退到这些真实契约，不能按缺省 false 把已安装的
+    // FFmpeg/FFprobe 显示成“缺失”。
+    final legacyAvailable = json['available'] ?? env['available'];
     final minConcurrency = NodeJson.intValue(
-      json['min_concurrency'],
+      json['concurrency_min'] ??
+          json['min_concurrency'] ??
+          env['concurrency_min'] ??
+          env['min_concurrency'],
       fallback: 1,
     );
     final maxConcurrency = NodeJson.intValue(
-      json['max_concurrency'],
+      json['concurrency_max'] ??
+          json['max_concurrency'] ??
+          env['concurrency_max'] ??
+          env['max_concurrency'],
       fallback: 4,
     );
-    final env = NodeJson.asMap(json['environment'], camelToSnake: true);
     return CompressionCapabilities(
       ffmpegAvailable: NodeJson.boolValue(
-        json['ffmpeg_available'],
-        fallback: NodeJson.boolValue(env['ffmpeg_available']),
+        json['ffmpeg_available'] ?? env['ffmpeg_available'] ?? legacyAvailable,
       ),
       ffprobeAvailable: NodeJson.boolValue(
-        json['ffprobe_available'],
-        fallback: NodeJson.boolValue(env['ffprobe_available']),
+        json['ffprobe_available'] ??
+            env['ffprobe_available'] ??
+            legacyAvailable,
       ),
       ffmpegVersion:
           (json['ffmpeg_version'] ?? env['ffmpeg_version'])?.toString() ?? '',
