@@ -208,6 +208,58 @@ void main() {
   });
 
   group('客户端 action 契约', () {
+    test('能力接口读取 Rust camelCase 字段，已安装的 FFmpeg 不误报缺失', () async {
+      final backend = _RecordingBackend()
+        ..response = <String, dynamic>{
+          'available': true,
+          'ffmpegPath': '/opt/homebrew/bin/ffmpeg',
+          'ffprobePath': '/opt/homebrew/bin/ffprobe',
+          'ffmpegVersion': 'ffmpeg version 9.0.2',
+          'encoders': ['libx264', 'aac', 'libx265'],
+          'trashSupported': true,
+          'concurrencyMin': 2,
+          'concurrencyMax': 3,
+          'rulesVersion': 7,
+          'schemaVersion': 12,
+          'sourcePolicies': ['keep', 'trash'],
+        };
+      final service = CompressionService(localBackend: backend);
+
+      final caps = await service.fetchCapabilities();
+
+      expect(backend.calls.single.action, 'compression_get_capabilities');
+      expect(caps.ffmpegAvailable, isTrue);
+      expect(caps.ffprobeAvailable, isTrue);
+      expect(caps.ffmpegVersion, 'ffmpeg version 9.0.2');
+      expect(caps.ready, isTrue);
+      expect(caps.minConcurrency, 2);
+      expect(caps.maxConcurrency, 3);
+      expect(caps.rulesVersion, 7);
+      expect(caps.schemaVersion, 12);
+      expect(caps.supportsPolicy(CompressionSourcePolicy.trash), isTrue);
+    });
+
+    test('新节点单独上报 ffprobe 缺失时不能被整体 available 覆盖', () async {
+      final backend = _RecordingBackend()
+        ..response = <String, dynamic>{
+          'available': false,
+          'ffmpegAvailable': true,
+          'ffprobeAvailable': false,
+          'ffmpegVersion': 'ffmpeg version 9.0.2',
+          'ffprobeVersion': '',
+          'encoders': ['libx264', 'aac'],
+          'concurrencyMin': 1,
+          'concurrencyMax': 4,
+        };
+      final service = CompressionService(localBackend: backend);
+
+      final caps = await service.fetchCapabilities();
+
+      expect(caps.ffmpegAvailable, isTrue);
+      expect(caps.ffprobeAvailable, isFalse);
+      expect(caps.ready, isFalse);
+    });
+
     test('添加目录提交顶层配置并带 request_id', () async {
       final backend = _RecordingBackend()
         ..response = <String, dynamic>{
