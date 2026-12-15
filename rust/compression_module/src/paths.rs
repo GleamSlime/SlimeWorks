@@ -309,19 +309,27 @@ pub fn available_bytes(dir: &Path) -> Option<u64> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
+        use winapi::shared::ntdef::ULARGE_INTEGER;
         use winapi::um::fileapi::GetDiskFreeSpaceExW;
         let wide: Vec<u16> = dir
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        let mut free: u64 = 0;
+        let mut free = unsafe { std::mem::zeroed::<ULARGE_INTEGER>() };
         unsafe {
-            if GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
+            if GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) == 0
+            {
                 return None;
             }
+            // winapi 的 ULARGE_INTEGER 是 union；通过 quad_part 读取完整 64 位值。
+            Some(*free.QuadPart())
         }
-        Some(free)
     }
 }
 
