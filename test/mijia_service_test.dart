@@ -135,6 +135,7 @@ void main() {
       expect(isMijiaSessionExpiredMessage('SERVICETOKEN_EXPIRED'), isTrue);
       expect(isMijiaSessionExpiredMessage('小米登录状态已过期，请重新登录'), isTrue);
       expect(isMijiaSessionExpiredMessage('会话过期，请重新登录小米账号'), isTrue);
+      expect(isMijiaSessionExpiredMessage('未登录小米云'), isTrue);
       expect(isMijiaSessionExpiredMessage('请求超时'), isFalse);
       expect(isMijiaSessionExpiredMessage('节点授权码无效'), isFalse);
       expect(isMijiaSessionExpiredMessage('HTTP 401', httpStatus: false), isFalse);

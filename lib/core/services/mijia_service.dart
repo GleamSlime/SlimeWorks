@@ -29,6 +29,7 @@ bool isMijiaSessionExpiredMessage(String message, {bool httpStatus = true}) {
     '会话过期',
     '登录已过期',
     '登录状态已过期',
+    '未登录小米云',
   ];
   if (markers.any(upper.contains)) return true;
   if (!httpStatus) return false;
