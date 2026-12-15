@@ -180,6 +180,8 @@ abstract final class NodeActionTimeouts {
         'ledger_templates',
         'ledger_email_transactions',
         'ledger_scheduler_status',
+        'ledger_rule_detail',
+        'ledger_version',
       };
       return !readOnlyActions.contains(action) &&
           !readOnlyPrefixes.any(action.startsWith);
