@@ -231,27 +231,35 @@ fn seconds_to_ms(seconds: f64) -> i64 {
     }
 }
 
-/// 读取 ffmpeg 版本首行，例如 `ffmpeg version 6.1.1 Copyright ...`。
-pub fn ffmpeg_version() -> String {
-    let mut cmd = Command::new(ffmpeg_executable());
+/// 读取可执行文件的版本首行；不存在、无法启动或退出码非 0 都按不可用处理。
+fn executable_version(executable: &str) -> String {
+    let mut cmd = Command::new(executable);
     cmd.arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     suppress_console(&mut cmd);
     match cmd.output() {
-        Ok(output) if output.status.success() => {
-            let text = String::from_utf8_lossy(&output.stdout);
-            text.lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(160)
-                .collect()
-        }
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(160)
+            .collect(),
         _ => String::new(),
     }
+}
+
+/// 读取 ffmpeg 版本首行，例如 `ffmpeg version 6.1.1 Copyright ...`。
+pub fn ffmpeg_version() -> String {
+    executable_version(&ffmpeg_executable())
+}
+
+/// 读取 ffprobe 版本首行，独立判断探测工具是否可用。
+pub fn ffprobe_version() -> String {
+    executable_version(&ffprobe_executable())
 }
 
 /// 列出本机可用的编码器（只保留白名单里关心的几个）。
@@ -291,6 +299,9 @@ pub fn detect_capabilities(trash_supported: bool, trash_reason: &str) -> Capabil
     let ffmpeg_path = ffmpeg_executable();
     let ffprobe_path = ffprobe_executable();
     let version = ffmpeg_version();
+    let probe_version = ffprobe_version();
+    let ffmpeg_available = !version.is_empty();
+    let ffprobe_available = !probe_version.is_empty();
     let encoders = ffmpeg_encoders();
     let missing: Vec<String> = REQUIRED_ENCODERS
         .iter()
@@ -298,8 +309,11 @@ pub fn detect_capabilities(trash_supported: bool, trash_reason: &str) -> Capabil
         .map(|name| name.to_string())
         .collect();
     let mut problems: Vec<String> = Vec::new();
-    if version.is_empty() {
+    if !ffmpeg_available {
         problems.push("未找到可用的 ffmpeg".to_string());
+    }
+    if !ffprobe_available {
+        problems.push("未找到可用的 ffprobe".to_string());
     }
     if !missing.is_empty() {
         problems.push(format!("缺少必需编码器: {}", missing.join(", ")));
@@ -308,11 +322,14 @@ pub fn detect_capabilities(trash_supported: bool, trash_reason: &str) -> Capabil
         problems.push(format!("当前平台不支持回收站: {}", trash_reason));
     }
     Capabilities {
-        // 能启动的判据只有一条：ffmpeg 与必需编码器都在。
-        available: !version.is_empty() && missing.is_empty(),
+        // 编码与探测任一缺失都不能启动；分项状态单独上报给客户端展示。
+        available: ffmpeg_available && ffprobe_available && missing.is_empty(),
+        ffmpeg_available,
+        ffprobe_available,
         ffmpeg_path,
         ffprobe_path,
         ffmpeg_version: version,
+        ffprobe_version: probe_version,
         encoders,
         missing_encoders: missing,
         trash_supported,
@@ -357,6 +374,20 @@ mod tests {
         "format": {"format_name":"mov,mp4,m4a","duration":"10.5","size":"1000000","bit_rate":"800000"},
         "chapters": [{}, {}]
     }"#;
+
+    #[test]
+    fn capabilities_wire_reports_independent_ffmpeg_and_ffprobe_state() {
+        let value = serde_json::to_value(Capabilities::default()).unwrap();
+        let object = value.as_object().unwrap();
+        for key in [
+            "ffmpegAvailable",
+            "ffprobeAvailable",
+            "ffmpegVersion",
+            "ffprobeVersion",
+        ] {
+            assert!(object.contains_key(key), "能力响应缺少 {key}");
+        }
+    }
 
     #[test]
     fn parse_probe_keeps_cover_out_of_video_streams() {

@@ -730,9 +730,12 @@ pub struct RunningJobView {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub available: bool,
+    pub ffmpeg_available: bool,
+    pub ffprobe_available: bool,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
     pub ffmpeg_version: String,
+    pub ffprobe_version: String,
     pub encoders: Vec<String>,
     pub missing_encoders: Vec<String>,
     pub trash_supported: bool,
