@@ -104,7 +104,7 @@ void main() {
 
     expect(levels, hasLength(1));
     expect(levels.single, isNot('error'));
-    expect(messages.single, contains('没有检测到已连接的 iPhone'));
+    expect(messages.single, contains('未检测到已连接的目标 iPhone'));
   });
 
   test('定位服务未知异常仍按 ERROR 上报', () async {

@@ -25,6 +25,24 @@ class LocationException implements Exception {
   String toString() => message;
 }
 
+/// 未连接设备、未安装组件等用户可自行恢复的状态，不应按程序故障上报。
+bool isRecoverableLocationError(Object error) {
+  final raw = error.toString();
+  final code = error is LocationException ? error.code : '';
+  final text = '$code $raw';
+  const expectedCodes = <String>{
+    'TARGET_DEVICE_NOT_FOUND',
+    'DEVICE_NOT_FOUND',
+    'WIRELESS_TOOL_NOT_INSTALLED',
+    'WIRELESS_TOOL_VERSION_UNSUPPORTED',
+    'DEVICE_TOOLS_NOT_INSTALLED',
+    'IOS_TOOL_NOT_INSTALLED',
+    'DEVICE_NOT_PAIRED',
+    'DEVELOPER_MODE_REQUIRED',
+  };
+  return expectedCodes.any(text.contains);
+}
+
 abstract interface class LocationTransport {
   Future<Map<String, dynamic>> invoke(
     String action, [
