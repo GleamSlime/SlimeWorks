@@ -2,6 +2,10 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 
 enum ReaderWindowKind { localReader, remoteReader }
 
+/// macOS Runner 中隐藏整个应用窗口的原生通道，Swift 侧有同名常量。
+const String kAppWindowVisibilityChannel = 'slime/app_window_visibility';
+const String kHideAllWindowsMethod = 'hideAllWindows';
+
 /// 主窗口传给第二阅读引擎的启动参数。
 ///
 /// 只包含书目和节点标识；节点授权仍由第二进程从安全存储读取，不能把口令或
