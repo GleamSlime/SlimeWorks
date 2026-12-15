@@ -1291,7 +1291,7 @@ shadow:  isSelected ? s.elevation(Elevation.raised) : const []
 
 **刻意没有玻璃化的地方**（避免"密度面也半透明"的倒挂）：`node_switcher_button.dart` 的底部抽屉外壳与
 toast 壳（已经是 v2 的 overlay 口径）、`popupMenuTheme`、theme 设置页的模式切换 chip、
-`playlist_sidebar.dart` 的面板层、`reader_toolbar`/`chapter_list` 的零圆角方向性阴影、
+`playlist_sidebar.dart` 的面板层、阅读器工具栏/章节列表（`novel_reader_page.dart` 内联）的零圆角方向性阴影、
 `ledger_shared` 的底部导航，以及所有 `surfaceSunken/Hover/Active`、输入框、菜单、封面艺术上的
 `scrim`/`onMedia` 叠加层与 `AppReaderPaper` 纸张族、`theme_preview_screen.dart` 整页（它是色板本身）。
 

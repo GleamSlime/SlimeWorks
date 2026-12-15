@@ -11,7 +11,6 @@ import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
@@ -23,6 +22,7 @@ import 'package:slime_works/view_models/music_player_viewmodel.dart';
 
 import 'package:slime_works/components/window/desktop_scaffold.dart';
 import 'package:slime_works/components/window/desktop_startup_reveal.dart';
+import 'package:slime_works/core/build_env.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
@@ -97,15 +97,9 @@ Future<void> main([List<String> args = const []]) async {
   await AppInfoService.init();
 
   // .env 不再作为 Flutter 资源随包分发（任何人解包产物都能读到里面的编译参数），
-  // 仍需要的值改由 --dart-define / --dart-define-from-file 在构建期注入。
-  // 这里只初始化空环境，避免 dotenv.env 的读取方因未初始化抛错。
-  dotenv.loadFromString(
-    envString: '',
-    isOptional: true,
-    mergeWith: const {
-      'APP_NAME': String.fromEnvironment('APP_NAME', defaultValue: '史莱姆工坊'),
-    },
-  );
+  // 仍需要的值改由 --dart-define / --dart-define-from-file 在构建期注入；
+  // 键名与默认值集中在 build_env.dart，这里只负责在其它模块读取前完成桥接。
+  await loadBuildEnv();
 
   // 演示模式开关（编译期或 debug 运行时偏好）
   await MockMode.load();

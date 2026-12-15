@@ -375,7 +375,7 @@ jobs:
           # 同 macOS：密钥由 workflow 顶层 env 注入，这里只做非空校验。
         run: |
           if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
-            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：漫画签名会退回仓库公开默认值"
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
           }
           cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
@@ -986,7 +986,7 @@ jobs:
           # 同 macOS：漫画签名密钥是 Rust 编译期必需项
         run: |
           if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
-            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：漫画签名会退回仓库公开默认值"
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
           }
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
@@ -1091,8 +1091,8 @@ jobs:
       - name: Flutter 依赖 + 代码生成
         shell: bash
         run: |
-          # .env 已不是 Flutter 资源，只是给 --dart-define-from-file 与上下文
-          # 哈希用的编译参数文件；仍需在 build_runner 前创建，保持流程稳定。
+          # .env 已不是 Flutter 资源，build_runner 不再读它；这里保留占位文件，
+          # 只为让后续 --dart-define-from-file 与宿主上下文哈希拿到同一份编译参数。
           printf 'APP_NAME = 史莱姆工坊\n' > .env
           # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
           flutter pub get --enforce-lockfile

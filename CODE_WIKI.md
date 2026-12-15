@@ -86,7 +86,7 @@
 | 桌面窗口 | window_manager | ^0.5.1 |
 | 系统托盘 | tray_manager | ^0.5.0 |
 | 屏幕适配 | flutter_screenutil | ^5.9.3 |
-| 代码生成 | build_runner + flutter_gen + json_serializable | — |
+| 代码生成 | build_runner + flutter_gen + go_router_builder | — |
 | FFI 桥接 | flutter_rust_bridge | 2.11.1 |
 | HTML渲染 | flutter_widget_from_html | ^0.15.2 |
 | SVG | flutter_svg | ^2.2.3 |
@@ -179,9 +179,9 @@
 slime_works/
 ├── lib/                          # Flutter 主代码
 │   ├── main.dart                 # 应用入口
-│   ├── demo_main.dart            # 演示入口
 │   ├── core/                     # 核心框架层
 │   │   ├── index.dart            # 统一导出 barrel file
+│   │   ├── build_env.dart        # 构建期 dart-define → dotenv.env 桥接
 │   │   ├── provider/             # 屏幕提供者
 │   │   │   ├── main.dart         # GetIt 初始化 + 全局单例注册
 │   │   │   ├── screen_provider.dart      # DesktopScreenProvider 抽象类
@@ -239,7 +239,7 @@ slime_works/
 │   │   │   └── app_colors.dart   # LightColors / DarkColors
 │   │   ├── utils/                # 工具函数
 │   │   │   ├── format.dart       # formatFileSize 等格式化工具
-│   │   │   ├── logger.dart       # Loggers 日志类(Loki上报)
+│   │   │   ├── logger.dart       # Loggers 日志类（内存环形 + 落盘到 Rust slime_logger）
 │   │   │   └── size_utils.dart   # scaleW/scaleH/scaleS + 平台判断
 │   │   ├── viewmodels/           # 基础 ViewModel
 │   │   │   ├── base_viewmodel.dart # BaseViewModel (GetxController)
@@ -251,13 +251,11 @@ slime_works/
 │   │   ├── animations/           # 动画组件
 │   │   │   └── state_transition_animation.dart
 │   │   ├── buttons/              # 按钮组件
-│   │   │   ├── animated_button.dart
-│   │   │   └── svg_button.dart
+│   │   │   └── stroke_icon_button.dart
 │   │   ├── dialogs/              # 对话框组件
 │   │   │   ├── confirm_dialog.dart
 │   │   │   └── node_directory_picker.dart
 │   │   ├── dropdown/             # 下拉菜单组件
-│   │   │   ├── gooey_dropdown.dart
 │   │   │   └── gooey_dropdown_shader.dart
 │   │   └── window/               # 桌面窗口组件
 │   │       ├── collapsible_sidebar.dart
@@ -268,7 +266,6 @@ slime_works/
 │   │       └── screen_top_bar.dart
 │   ├── pages/                    # 页面模块
 │   │   ├── about/                # 关于页面
-│   │   ├── backup/capture_screen/# 抓包录屏
 │   │   ├── collection/           # 收藏夹（library + picture）
 │   │   ├── demo/                 # 演示页面
 │   │   ├── game_library/         # 游戏库
@@ -311,9 +308,7 @@ slime_works/
 │   │       ├── system_metrics.dart
 │   │       └── websocket.dart
 │   └── gen/                      # FlutterGen 生成的资源引用
-│       ├── assets.gen.dart
-│       ├── colors.gen.dart
-│       └── fonts.gen.dart
+│       └── assets.gen.dart
 ├── rust/                         # Rust 后端代码
 │   ├── src/                      # 主库（FRB 入口 + node_server）
 │   ├── build.rs                  # 构建脚本
@@ -335,8 +330,7 @@ slime_works/
 ├── assets/                       # 静态资源
 │   ├── fonts/                    # 方正兰亭圆字体
 │   ├── image/svg/                # SVG 图标
-│   ├── image/tray/               # 系统托盘图标
-│   └── colors.xml                # FlutterGen 颜色配置
+│   └── image/tray/               # 系统托盘图标
 ├── shaders/                      # Fragment Shaders
 │   └── gooey.frag                # Gooey 下拉菜单着色器
 ├── ios/ / linux/ / macos/ / web/  # 平台原生代码
@@ -347,7 +341,6 @@ slime_works/
 │   └── publish_ios.py            # iOS 蒲公英发布
 ├── integration_test/             # 集成测试
 ├── rust_builder/                 # Rust 构建插件
-├── .env                          # 环境变量
 ├── pubspec.yaml                  # Flutter 项目配置
 └── flutter_rust_bridge.yaml      # FRB 配置
 
@@ -367,7 +360,7 @@ slime_works/
 main()
  ├── WidgetsFlutterBinding.ensureInitialized()
  ├── AppInfoService.init()              # 初始化应用信息
- ├── dotenv.load()                      # 加载 .env 环境变量
+ ├── loadBuildEnv()                     # 编译期 dart-define 桥接进 dotenv.env（.env 不再是资源）
  ├── getItInit()                        # 注册所有 GetIt 单例
  ├── DesktopScaffold.initManager()      # 桌面端窗口管理器 (macOS/Windows/Linux)
  ├── SystemTrayService.init()           # 系统托盘 (桌面端)
@@ -670,9 +663,9 @@ void getItInit() {
 日志工具类 `Loggers`，支持：
 
 - `info(message)` / `error(message, error, stackTrace)` / `d(message)` / `i(message)` / `e(message)`
-- Loki 远程日志上报（5分钟退避机制）
+- 日志落盘：攒批后经 FFI 写入 Rust `slime_logger`，与 Rust 日志同一文件、按天滚动
+- 内存环形缓冲（`allLogs`）供日志中心查看，超出上限丢弃最旧的
 - 日志保存到文件（Base64 编码可选）
-- 设备唯一标识生成
 
 #### format.dart
 
@@ -1256,33 +1249,26 @@ Sentry SDK → Node Server / 本地 → sentry_log crate → redb
 
 ### 7.8 抓包代理（Capture Proxy）
 
-**Flutter 页面**: `pages/backup/capture_screen/`
+**Flutter 页面**: `pages/capture_screen_page.dart`（占位页，路由 `/capture`）
 
 **数据流**:
 
 ```text
-HTTP 流量 → capture_proxy (MITM) → CapturedItem
-用户操作 → CaptureScreenViewModel → Rust FFI → capture_proxy (动态加载)
+HTTP 流量 → capture_proxy (MITM) → 捕获结果
+CaptureScreen（占位）→ CaptureScreenViewModel
 
 ```text
 
 **关键功能**:
 
 - HTTP/HTTPS 代理服务器
-- MITM 拦截与流量捕获
+- MITM 加密流量捕获
 - CA 证书动态生成与管理
 - 系统代理设置
-- 捕获统计（视频/图片/JSON/JS 分类计数）
 
-**页面组件**:
-
-| 组件 | 说明 |
-| ------ | ------ |
-| `AvailableVideoCard` | 可用视频卡片 |
-| `ControlPanel` | 控制面板 |
-| `RecordingTaskCard` | 录制任务卡片 |
-| `StatWidgets` | 统计组件 |
-| `StyledTabBar` | 样式化标签栏 |
+> 现状：Flutter 侧只剩占位页与空 ViewModel，原先的录制任务/设备/统计组件已删除；
+> Rust `capture_proxy` 模块仍保留（桌面端动态加载）。恢复抓包 UI 时按 PRD 重新接一条
+> 从页面到 `capture_proxy` 的调用链，不要在占位页里直接 import `slime_rust`。
 
 ---
 
