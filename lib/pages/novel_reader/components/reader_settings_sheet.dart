@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:slime_works/core/services/reader_preferences.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 
 class ReaderSettingsSlider extends StatefulWidget {
   const ReaderSettingsSlider({
@@ -258,7 +260,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late bool _curlPageTurn = widget.curlPageTurn;
 
   void _setFont(double value) {
-    final next = 16 + value * 24;
+    final next = ReaderPreferences.fontSizeFromSlider(value);
     setState(() => _fontSize = next);
     widget.onFontSizeChanged(next);
     widget.onLineHeightChanged(_lineHeight / next);
@@ -289,8 +291,8 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
             _title('字号大小', semantic),
             SizedBox(height: scaleW(16)),
             ReaderSettingsSlider(
-              value: (_fontSize - 16) / 24,
-              divisions: 25,
+              value: ReaderPreferences.fontSizeToSlider(_fontSize),
+              divisions: ReaderPreferences.fontSizeDivisions + 1,
               onChanged: _setFont,
               paperColor: _paperColor,
               thumbLabel: _fontSize.toStringAsFixed(0),
@@ -398,7 +400,8 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 label: const Text('自定义背景'),
               ),
             ),
-            if (widget.onCurlPageTurnChanged != null) ...[
+            if (widget.onCurlPageTurnChanged != null &&
+                ReaderMobileLayout.supportsCurlPageTurn()) ...[
               SizedBox(height: scaleW(20)),
               InkWell(
                 borderRadius: BorderRadius.circular(scaleW(12)),

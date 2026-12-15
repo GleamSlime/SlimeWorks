@@ -120,7 +120,10 @@ class ReaderContentState extends State<ReaderContent> {
     _pageDrag.onPointerDown(event, hasSelection: _pageDragStartedWithSelection);
   }
 
-  bool get _curlEnabled => widget.curlPageTurn && _columns <= 1;
+  bool get _curlEnabled =>
+      widget.curlPageTurn &&
+      _columns <= 1 &&
+      ReaderMobileLayout.supportsCurlPageTurn();
 
   void _handlePagePointerMove(PointerMoveEvent event) {
     if (_annotationPointers.contains(event.pointer)) return;

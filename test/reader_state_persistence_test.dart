@@ -73,7 +73,11 @@ void main() {
     );
   });
 
-  test('阅读设置越界值被限制到可用范围', () async {
+  test('阅读设置越界值被限制到可用范围，字号最小为 10', () async {
+    await ReaderPreferences.saveFontSize(8);
+    final tooSmall = await ReaderPreferences.load();
+    expect(tooSmall.fontSize, 10);
+
     await ReaderPreferences.saveFontSize(100);
     await ReaderPreferences.saveLineHeight(0.5);
 
@@ -83,9 +87,9 @@ void main() {
     expect(restored.lineHeight, 0.7);
   });
 
-  test('阅读设置默认值与 RK 一致', () async {
+  test('阅读设置默认字号为 16', () async {
     final restored = await ReaderPreferences.load();
-    expect(restored.fontSize, 20);
+    expect(restored.fontSize, 16);
     expect(restored.lineHeight, 1.4);
     expect(restored.paperColor, AppReaderPaper.snow);
     expect(restored.curlPageTurn, isTrue);
@@ -97,6 +101,36 @@ void main() {
       // 暗色深读模式：最后一位是石墨纸
       Color(0xFF1F1F1F),
     ]);
+  });
+
+  testWidgets('字号滑块拖到最左端发送 10，默认 16 位于五分之一处', (tester) async {
+    final sizes = <double>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReaderSettingsSheet(
+            fontSize: ReaderPreferences.defaultFontSize,
+            lineHeightPixels: 22.4,
+            paperColor: AppReaderPaper.snow,
+            onFontSizeChanged: sizes.add,
+            onLineHeightChanged: (_) {},
+            onPaperColorChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    final slider = find.byType(ReaderSettingsSlider).first;
+    final box = tester.getRect(slider);
+    await tester.tapAt(Offset(box.left + 16, box.center.dy));
+    await tester.pump();
+
+    expect(sizes, contains(10));
+    expect(ReaderPreferences.fontSizeToSlider(16), 0.2);
+    expect(ReaderPreferences.fontSizeToSlider(10), 0);
+    expect(ReaderPreferences.fontSizeFromSlider(0.2), 16);
+    expect(ReaderPreferences.fontSizeFromSlider(7 / 30), 17);
+    expect(ReaderPreferences.fontSizeFromSlider(8 / 30), 18);
   });
 
   testWidgets('RK 字号滑块点击后吸附到最近整数档', (tester) async {

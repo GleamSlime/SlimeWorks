@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +41,7 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_effect.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -1009,17 +1011,17 @@ void main() {
   // ── 字号 / 行距 / 侧栏开关 ─────────────────────────────────────────────────
 
   group('阅读偏好', () {
-    test('字号上下界：40 封顶、16 封底，步进 2', () {
+    test('字号上下界：40 封顶、10 封底，步进 2', () {
       for (var i = 0; i < 12; i++) {
         vm.increaseFontSize();
       }
       expect(vm.fontSize.value, 40);
       vm.decreaseFontSize();
       expect(vm.fontSize.value, 38);
-      for (var i = 0; i < 15; i++) {
+      for (var i = 0; i < 20; i++) {
         vm.decreaseFontSize();
       }
-      expect(vm.fontSize.value, 16);
+      expect(vm.fontSize.value, 10);
     });
 
     test('setLineHeight 夹在 0.7~3.75', () {
@@ -1174,6 +1176,8 @@ void main() {
       size: const Size(390, 844),
       designSize: const Size(390, 844),
     );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await tester.pumpAndSettle();
     final content = tester.state<ReaderContentState>(
       find.byType(ReaderContent),
@@ -1203,7 +1207,9 @@ void main() {
     vm.onClose();
   });
 
-  testWidgets('桌面分页行宽随窗口铺开，滚轮一次只翻一页', (tester) async {
+  testWidgets('桌面分页不启用仿真，行宽随窗口铺开且滚轮一次只翻一页', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final vm = NovelReaderViewModel(book(id: 'local-desktop-wheel'))
       ..chapters.addAll([
         NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
@@ -1224,6 +1230,12 @@ void main() {
     );
     expect(content.pageCount, greaterThan(2));
     expect(content.currentPage, 0);
+    expect(
+      tester
+          .widget<ReaderCurlPageView>(find.byType(ReaderCurlPageView))
+          .enabled,
+      isFalse,
+    );
 
     // 宽窗口走双栏：单栏宽度应明显小于整块正文区，而不是被 820 卡死
     final areaWidth = tester.getSize(find.byType(ReaderContent)).width;
