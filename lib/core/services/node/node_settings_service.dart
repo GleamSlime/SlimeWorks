@@ -8,9 +8,11 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:get/get.dart' hide FormData, MultipartFile;
+import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
+import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/single_flight.dart';
@@ -1083,8 +1085,18 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       return;
     }
 
+    final wasAvailable = nodeConnectivity[nodeId] == true;
     nodeConnectivity[nodeId] = false;
     nodeConnectivityError[nodeId] = '节点不可达';
+    if (wasAvailable &&
+        GetIt.instance.isRegistered<SystemNotificationService>()) {
+      unawaited(
+        GetIt.instance<SystemNotificationService>().notifyNodeUnavailable(
+          nodeId: nodeId,
+          nodeName: node.name,
+        ),
+      );
+    }
     _circuitBreakedNodes.add(nodeId);
     trace.end(note: '判定熔断');
     _logger.info(
