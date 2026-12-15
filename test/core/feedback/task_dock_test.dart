@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/task_dock.dart';
+import 'package:slime_works/core/routes/app_routes.dart' show navigatorKey;
 
 void main() {
   late FeedbackCenter feedback;
@@ -49,6 +50,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(center.visibleTasks.single.id, 'a');
     expect(find.text('任务 B'), findsNothing);
+    await drainTimers(tester);
+  });
+
+  testWidgets('根 Stack 中的任务坞通过根 Navigator 打开 Sheet', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    center.upsert(_task('root', AppTaskStatus.running, indeterminate: true));
+
+    await tester.pumpWidget(
+      _app(center, useRootNavigatorKey: true, dockOutsideNavigator: true),
+    );
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byKey(const ValueKey('app-sheet-handle')), findsOneWidget);
+    navigatorKey.currentState?.pop();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    center.remove('root');
     await drainTimers(tester);
   });
 
@@ -98,8 +123,19 @@ AppTask _task(
   );
 }
 
-Widget _app(TaskCenter center, {ValueChanged<String>? onCancel}) {
+Widget _app(
+  TaskCenter center, {
+  ValueChanged<String>? onCancel,
+  bool useRootNavigatorKey = false,
+  bool dockOutsideNavigator = false,
+}) {
+  final dock = TaskDock(center: center, onCancel: onCancel);
   return MaterialApp(
+    navigatorKey: useRootNavigatorKey ? navigatorKey : null,
+    builder: dockOutsideNavigator
+        ? (context, child) =>
+              Stack(children: [child ?? const SizedBox.shrink(), dock])
+        : null,
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
     localizationsDelegates: const [
@@ -108,9 +144,9 @@ Widget _app(TaskCenter center, {ValueChanged<String>? onCancel}) {
       GlobalCupertinoLocalizations.delegate,
     ],
     home: Scaffold(
-      body: Stack(
-        children: [TaskDock(center: center, onCancel: onCancel)],
-      ),
+      body: dockOutsideNavigator
+          ? const SizedBox.expand()
+          : Stack(children: [dock]),
     ),
   );
 }

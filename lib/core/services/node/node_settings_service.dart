@@ -12,6 +12,8 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
@@ -1088,14 +1090,32 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     final wasAvailable = nodeConnectivity[nodeId] == true;
     nodeConnectivity[nodeId] = false;
     nodeConnectivityError[nodeId] = '节点不可达';
-    if (wasAvailable &&
-        GetIt.instance.isRegistered<SystemNotificationService>()) {
-      unawaited(
-        GetIt.instance<SystemNotificationService>().notifyNodeUnavailable(
-          nodeId: nodeId,
-          nodeName: node.name,
+    if (wasAvailable) {
+      FeedbackStore.instance.showMessage(
+        FeedbackMessage(
+          key: 'node-unavailable-$nodeId',
+          tone: FeedbackTone.warning,
+          title: '${node.name} 连接中断',
+          body: '远程数据暂时无法刷新，恢复后会自动重试。',
+          actions: [
+            FeedbackAction(
+              id: 'dismiss-node-offline',
+              label: '知道了',
+              onPressed: () async => FeedbackStore.instance.clearMessage(
+                'node-unavailable-$nodeId',
+              ),
+            ),
+          ],
         ),
       );
+      if (GetIt.instance.isRegistered<SystemNotificationService>()) {
+        unawaited(
+          GetIt.instance<SystemNotificationService>().notifyNodeUnavailable(
+            nodeId: nodeId,
+            nodeName: node.name,
+          ),
+        );
+      }
     }
     _circuitBreakedNodes.add(nodeId);
     trace.end(note: '判定熔断');

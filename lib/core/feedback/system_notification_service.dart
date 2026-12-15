@@ -63,7 +63,8 @@ class SystemNotificationService extends ChangeNotifier {
   static const int _idSpan = 900;
 
   final SystemNotificationSender _sender;
-  final SharedPreferences? _prefs;
+  SharedPreferences? _prefs;
+  Future<SharedPreferences>? _prefsFuture;
   final SupportedNotificationPlatform platform;
   final Duration dedupWindow;
   final Map<String, DateTime> _lastShown = {};
@@ -81,6 +82,14 @@ class SystemNotificationService extends ChangeNotifier {
   bool get soundEnabled => _soundEnabled;
   bool get isSupported => platform != SupportedNotificationPlatform.unsupported;
 
+  Future<SharedPreferences> _preferences() {
+    return _prefsFuture ??= () async {
+      final prefs = _prefs ?? await SharedPreferences.getInstance();
+      _prefs = prefs;
+      return prefs;
+    }();
+  }
+
   Future<void> init() {
     if (_initialized || !isSupported) return Future.value();
     return _initializing ??= _init()
@@ -93,7 +102,7 @@ class SystemNotificationService extends ChangeNotifier {
 
   Future<void> _init() async {
     if (_initialized) return;
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final prefs = await _preferences();
     for (final category in SystemNotificationCategory.values) {
       _enabled[category] =
           prefs.getBool('$_enabledPrefix${category.name}') ?? true;
@@ -122,14 +131,14 @@ class SystemNotificationService extends ChangeNotifier {
     bool enabled,
   ) async {
     _enabled[category] = enabled;
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final prefs = await _preferences();
     await prefs.setBool('$_enabledPrefix${category.name}', enabled);
     notifyListeners();
   }
 
   Future<void> setSoundEnabled(bool enabled) async {
     _soundEnabled = enabled;
-    final prefs = _prefs ?? await SharedPreferences.getInstance();
+    final prefs = await _preferences();
     await prefs.setBool(_soundKey, enabled);
     notifyListeners();
   }

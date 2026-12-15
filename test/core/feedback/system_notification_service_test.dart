@@ -24,14 +24,17 @@ class _FakeSender implements SystemNotificationSender {
 
 void main() {
   late _FakeSender sender;
+  late SharedPreferences prefs;
   late SystemNotificationService service;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
     sender = _FakeSender();
     service = SystemNotificationService(
       sender: sender,
       platform: SupportedNotificationPlatform.macOS,
+      prefs: prefs,
     );
     await service.init();
   });
@@ -95,7 +98,11 @@ void main() {
       isFalse,
     );
 
-    final restored = SystemNotificationService(sender: _FakeSender());
+    final restored = SystemNotificationService(
+      sender: _FakeSender(),
+      platform: SupportedNotificationPlatform.macOS,
+      prefs: prefs,
+    );
     await restored.init();
     expect(
       restored.enabledCategories[SystemNotificationCategory.nodeAlert],

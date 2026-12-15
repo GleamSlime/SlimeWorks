@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/routes/app_routes.dart' show navigatorKey;
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
@@ -64,8 +65,12 @@ class _TaskDockState extends State<TaskDock> {
   bool get _expanded => _pinned || _hovered;
 
   Future<void> _openMobileSheet() async {
+    // TaskDock 位于 MaterialApp.builder 的根 Stack 中，context 在 Navigator 外。
+    // 使用 GoRouter 的根 Navigator context，避免窄屏点击找不到 Navigator。
+    final navigatorContext = navigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) return;
     await AppSheet.show<void>(
-      context,
+      navigatorContext,
       title: '任务详情',
       subtitle:
           '${widget.center.finishedGroups}/${widget.center.totalGroups} 组已结束 · 失败记录会保留',
@@ -74,16 +79,16 @@ class _TaskDockState extends State<TaskDock> {
       maxChildSize: .92,
       builder: (_) =>
           TaskList(center: widget.center, onCancel: widget.onCancel),
-      actions: [
+      actionsBuilder: (sheetContext) => [
         TextButton(
           onPressed: () {
             widget.center.clearFinished();
-            Navigator.of(context).pop();
+            Navigator.of(sheetContext).pop();
           },
           child: const Text('清理完成'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => Navigator.of(sheetContext).pop(),
           child: const Text('完成'),
         ),
       ],
