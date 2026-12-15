@@ -70,7 +70,12 @@ pub fn scan_directory(directory_id: &str, cancel: &AtomicBool) -> Result<ScanSum
         }
         let path = entry.path();
         let ext = paths::extension_lower(path);
-        if !paths::is_media_extension(&ext) || paths::is_part_file(path) {
+        if !paths::is_media_extension(&ext)
+            || paths::is_part_file(path)
+            || paths::is_compressed_name(path)
+        {
+            // 本工具成品不能作为下一轮源文件，否则重扫会产生
+            // `.compressed.compressed` 嵌套；删除源并恢复原名后才按原路径识别。
             continue;
         }
         processed += 1;
@@ -351,6 +356,30 @@ mod tests {
             assert_eq!(jobs[0].error_code, "probe_failed");
             assert!(jobs[0].source_path.ends_with("broken.mp4"));
             assert!(Path::new(&jobs[0].source_path).exists());
+        });
+    }
+
+    #[test]
+    fn compressed_outputs_are_never_collected_as_new_sources() {
+        with_test_store(|| {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path();
+            std::fs::write(root.join("movie.mp4"), b"source").unwrap();
+            std::fs::write(root.join("movie.compressed.mp4"), b"output").unwrap();
+            std::fs::write(root.join("movie.compressed-2.mkv"), b"output2").unwrap();
+            std::fs::write(root.join("movie.slime-part-abc.mp4"), b"part").unwrap();
+            let dir = make_dir(root);
+            let summary = scan_directory(&dir.id, &AtomicBool::new(false)).unwrap();
+            // 四个文件都先经过媒体扩展名初筛；两个成品和临时片段不计入候选。
+            assert_eq!(summary.total_files, 1);
+            let jobs = jobs::list_jobs(&crate::types::JobFilter {
+                directory_id: dir.id.clone(),
+                limit: 100,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(jobs.len(), 1);
+            assert!(jobs[0].source_path.ends_with("movie.mp4"));
         });
     }
 
