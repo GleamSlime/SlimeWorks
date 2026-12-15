@@ -83,7 +83,12 @@ class SystemNotificationService extends ChangeNotifier {
 
   Future<void> init() {
     if (_initialized || !isSupported) return Future.value();
-    return _initializing ??= _init().whenComplete(() => _initializing = null);
+    return _initializing ??= _init()
+        .catchError((Object error) {
+          // 未获权限或平台实现缺失时保留应用内通知，不向业务调用方抛出。
+          logger.info('系统通知初始化失败（${error.runtimeType}）');
+        })
+        .whenComplete(() => _initializing = null);
   }
 
   Future<void> _init() async {
