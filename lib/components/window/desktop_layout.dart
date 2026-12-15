@@ -13,8 +13,10 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/atmosphere_backdrop.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
+import 'package:slime_works/pages/tools/components/adaptive_compression_floating_entry.dart';
 
 /// 把状态分支壳提供给全局底部导航；页面内容本身不依赖它。
 class NavigationShellScope extends InheritedWidget {
@@ -262,6 +264,14 @@ class MobileLayout extends StatelessWidget {
                 bottomNavigationBar: const _MobileGlobalNavigation(),
               ),
             ),
+            // iOS 连接远程节点且节点存在压缩任务时的只读入口：
+            // 浮在底部导航之上、侧栏之下，没有任何管理操作。
+            if (Platform.isIOS)
+              Positioned(
+                right: AppTheme.metrics.kSpace16,
+                bottom: AppTheme.metrics.kSpace80,
+                child: const CompressionMobileEntry(),
+              ),
             // 侧边栏浮在正文与全局导航之上。
             // 路由页自己的 Scaffold 只为页面区提供 Material；浮在 Navigator
             // 之外的侧栏必须自带 Material，否则 InkWell 首帧会直接抛异常。
