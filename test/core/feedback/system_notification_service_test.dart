@@ -29,7 +29,10 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     sender = _FakeSender();
-    service = SystemNotificationService(sender: sender);
+    service = SystemNotificationService(
+      sender: sender,
+      platform: SupportedNotificationPlatform.macOS,
+    );
     await service.init();
   });
 
