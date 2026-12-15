@@ -241,6 +241,12 @@ fn main() -> ExitCode {
     if let Some(path) = ffprobe.as_deref() {
         db_module::ffmpeg::register_ffprobe_path(path.to_string());
     }
+    // 自适应压缩：数据库、调度器与崩溃恢复都由节点自己初始化，
+    // 不依赖任何客户端先连上来（失败不致命，action 首次调用还有兜底）。
+    match rust_lib_slime_works::node_server::handlers::ensure_compression_ready() {
+        Ok(()) => println!("[slime_node] 自适应压缩已初始化"),
+        Err(err) => eprintln!("[slime_node] 初始化自适应压缩失败（继续运行）: {err}"),
+    }
     // 仅桌面节点编译定位模块；环境变量仍优先，外部 iOS 工具启动时会剔除该变量。
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     location_module::runtime::configure_amap_web_key(amap_web_key);
