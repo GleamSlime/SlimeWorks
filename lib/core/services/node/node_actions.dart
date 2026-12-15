@@ -80,6 +80,40 @@ abstract final class NodeActions {
     markdownBackupRun,
   ];
 
+  // ── 自适应压缩（PRD docs/PRD/2026-12-15-自适应压缩-prd.md §4.8）──
+  static const String compressionGetCapabilities = 'compression_get_capabilities';
+  static const String compressionAddDirectory = 'compression_add_directory';
+  static const String compressionUpdateDirectory = 'compression_update_directory';
+  static const String compressionSetConcurrency = 'compression_set_concurrency';
+  static const String compressionGetStatus = 'compression_get_status';
+  static const String compressionListJobs = 'compression_list_jobs';
+  static const String compressionCancelJob = 'compression_cancel_job';
+  static const String compressionCancelDirectory = 'compression_cancel_directory';
+  static const String compressionListDeleteCandidates =
+      'compression_list_delete_candidates';
+  static const String compressionConfirmDelete = 'compression_confirm_delete';
+  static const String compressionRetryJob = 'compression_retry_job';
+  static const String compressionRetryDirectory = 'compression_retry_directory';
+  static const String compressionClearFinished = 'compression_clear_finished';
+  static const String compressionRemoveDirectory = 'compression_remove_directory';
+
+  static const List<String> compression = [
+    compressionGetCapabilities,
+    compressionAddDirectory,
+    compressionUpdateDirectory,
+    compressionSetConcurrency,
+    compressionGetStatus,
+    compressionListJobs,
+    compressionCancelJob,
+    compressionCancelDirectory,
+    compressionListDeleteCandidates,
+    compressionConfirmDelete,
+    compressionRetryJob,
+    compressionRetryDirectory,
+    compressionClearFinished,
+    compressionRemoveDirectory,
+  ];
+
   /// 系统 Widget 统一只读快照（电力 / 米家）。
   static const String widgetGetSnapshot = 'widget_get_snapshot';
 
@@ -149,6 +183,20 @@ abstract final class NodeActionTimeouts {
       return Options(
         sendTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 30),
+      );
+    }
+    // 能力探测要实际调用 ffmpeg/ffprobe -version 并枚举编码器，冷启动可能较慢。
+    if (action == NodeActions.compressionGetCapabilities) {
+      return Options(
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 60),
+      );
+    }
+    // 添加目录包含路径校验与扫描批次创建，大目录首次建库可能超过默认 12 秒。
+    if (action == NodeActions.compressionAddDirectory) {
+      return Options(
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 60),
       );
     }
     // 远程拖拽导入与重扫都可能遍历数万文件并逐条入库。

@@ -20,6 +20,7 @@ import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
 import 'package:slime_works/core/services/extract_service.dart';
 import 'package:slime_works/core/services/ncm_decrypt_service.dart';
+import 'package:slime_works/core/services/compression_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/services/weather_service.dart';
@@ -127,6 +128,9 @@ void getItInit() {
 
   // NCM 解密服务
   getIt.registerLazySingleton<NcmDecryptService>(() => NcmDecryptService());
+
+  // 自适应压缩：本机 FFI 与远程节点共用同一批 DTO / action（§4.8）
+  getIt.registerLazySingleton<CompressionService>(() => CompressionService());
 
   // Sentry 设置服务
   getIt.registerLazySingleton<SentrySettingsService>(
