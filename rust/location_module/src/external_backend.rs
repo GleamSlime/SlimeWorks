@@ -151,6 +151,44 @@ pub fn command(program: &str) -> std::process::Command {
     command
 }
 
+/// macOS 图形界面启动的节点通常拿不到终端 shell 的 PATH。
+/// Python.org 安装包和 `pip install --user` 会把 CLI 放在版本子目录，
+/// 因此在固定的受信任根目录下枚举 `*/bin`，不接受控制端传入的路径。
+#[cfg(target_os = "macos")]
+pub fn python_bin_dirs_in_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(version) = name.to_str() else {
+                continue;
+            };
+            if !version
+                .split('.')
+                .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
+            {
+                continue;
+            }
+            let bin = entry.path().join("bin");
+            if bin.is_dir() {
+                dirs.push(bin);
+            }
+        }
+    }
+    dirs
+}
+
+#[cfg(target_os = "macos")]
+pub fn python_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    python_bin_dirs_in_roots(&[
+        PathBuf::from("/Library/Frameworks/Python.framework/Versions"),
+        home.join("Library").join("Python"),
+    ])
+}
+
 pub fn resolve_program() -> Option<PathBuf> {
     let explicit = std::env::var_os("SLIME_PYMOBILEDEVICE3").map(PathBuf::from);
     let mut dirs = Vec::new();
@@ -161,6 +199,8 @@ pub fn resolve_program() -> Option<PathBuf> {
         let home = PathBuf::from(home);
         dirs.push(home.join(".local").join("bin"));
         dirs.push(home.join("bin"));
+        #[cfg(target_os = "macos")]
+        dirs.extend(python_bin_dirs(&home));
     }
     if cfg!(windows) {
         if let Some(app_data) = std::env::var_os("APPDATA") {
