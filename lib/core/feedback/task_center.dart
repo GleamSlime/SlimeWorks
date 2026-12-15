@@ -153,7 +153,8 @@ class TaskCenter extends ChangeNotifier {
     _tasks[task.id] = task;
     _scheduleCleanup(task);
 
-    if (task.finished && previous?.finished != true) {
+    if ((task.status == AppTaskStatus.done || task.failed) &&
+        previous?.finished != true) {
       unawaited(
         systemNotifications?.notifyTaskFinished(
           taskId: task.id,
