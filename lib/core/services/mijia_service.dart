@@ -670,20 +670,16 @@ class MijiaService extends GetxService {
   // ── 远程节点 API ──────────────────────────────────────────────────────────
 
   Future<Map<String, dynamic>> _remoteCall(String action, Map<String, dynamic> params) async {
-    final baseUrl = currentNodeBaseUrl;
-    if (baseUrl == null) throw StateError('未选择远程节点');
-    final response = await _dio.post<Map<String, dynamic>>(
-      '$baseUrl/node/call',
-      data: {'action': action, 'params': params},
+    if (currentNodeBaseUrl == null) throw StateError('未选择远程节点');
+    final response = await GetIt.instance<NodeSettingsService>().callNodeAction(
+      nodeId: selectedNodeId.value,
+      action: action,
+      params: params,
     );
-    final body = response.data ?? <String, dynamic>{};
-    if (body['success'] == true && body['data'] is Map) {
-      return Map<String, dynamic>.from(body['data'] as Map);
-    }
-    if (body['success'] == true && body['data'] is List) {
-      return {'data': body['data']};
-    }
-    throw Exception(body['error']?.toString() ?? '远程调用失败');
+    final data = response['data'];
+    if (data is Map) return Map<String, dynamic>.from(data);
+    if (data is List) return {'data': data};
+    throw Exception('远程调用失败');
   }
 
   @override

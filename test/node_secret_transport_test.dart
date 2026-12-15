@@ -25,6 +25,23 @@ void main() {
     expect(NodeUrls.isSecretTransportSafe('http://127.0.0.1:17888'), isTrue);
   });
 
+  test('邮箱与米家登录动作禁止跨地址重放', () {
+    for (final action in const <String>[
+      'ledger_upsert_rule',
+      'ledger_set_rule_password',
+      'ledger_check_rule',
+      'ledger_backfill_rule',
+      'ledger_fetch_emails',
+      'ledger_test_connection',
+      'ledger_list_folders',
+      'mijia_login',
+    ]) {
+      expect(NodeActionTimeouts.preventsFallback(action), isTrue);
+    }
+    expect(NodeActionTimeouts.preventsFallback('ledger_list_accounts'), isFalse);
+    expect(NodeActionTimeouts.preventsFallback('mijia_get_status'), isFalse);
+  });
+
   test('秘密请求失败后不向第二个候选地址重放', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'node_local_enabled': false,
