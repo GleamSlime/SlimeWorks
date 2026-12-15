@@ -22,7 +22,7 @@ class PluginSystemNotificationSender implements SystemNotificationSender {
     const windows = WindowsInitializationSettings(
       appName: 'SlimeWorks',
       // 固定 AUMID/GUID：升级后仍归属同一应用，不能随运行实例变化。
-      appUserModelId: 'com.gleamslime.slimeworks',
+      appUserModelId: 'com.gleamslime.works',
       guid: '7b6d1b34-1f6d-4e28-9d62-9b73f0b1e5a8',
       groupName: 'SlimeWorks',
     );
