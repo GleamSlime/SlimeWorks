@@ -55,6 +55,7 @@ import 'package:slime_works/pages/manga/reader/manga_reader_screen.dart';
 import 'package:slime_works/pages/manga/manga_downloads_screen.dart';
 import 'package:slime_works/pages/about/about_page.dart';
 import 'package:slime_works/pages/tools/tools_screen.dart';
+import 'package:slime_works/pages/tools/components/adaptive_compression_task_screen.dart';
 import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
 import 'package:slime_works/pages/aliyun_ddns/aliyun_ddns_screen.dart';
 import 'package:slime_works/pages/power_stats/power_stats_screen.dart';
@@ -142,6 +143,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<SettingsRoute>(path: '/settings'),
     TypedGoRoute<AboutRoute>(path: '/about'),
     TypedGoRoute<ToolsRoute>(path: '/tools'),
+    TypedGoRoute<AdaptiveCompressionRoute>(path: '/adaptive-compression'),
     TypedGoRoute<SentryLogRoute>(path: '/sentry-log'),
     TypedGoRoute<AliyunDdnsRoute>(path: '/aliyun'),
     TypedGoRoute<NcmDecryptRoute>(path: '/ncm-decrypt'),
@@ -231,6 +233,7 @@ class AppRoutes {
     const SettingsRoute(),
     const AboutRoute(),
     const ToolsRoute(),
+    const AdaptiveCompressionRoute(),
     const SentryLogRoute(),
     const AliyunDdnsRoute(),
     const NcmDecryptRoute(),
