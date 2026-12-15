@@ -6,6 +6,7 @@ import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/pages/location/location_error_message.dart';
 
 const String wakeDeviceActionPrefix = 'wake:';
 const String locationFavoriteActionPrefix = 'location-favorite:';
@@ -195,12 +196,17 @@ class AppQuickActionPerformer {
       await factory(nodeId).applyFavorite(favorite.placeId);
       _showMessage('已向目标 iPhone 下发定位');
     } catch (error, stackTrace) {
-      await _logger.error(
-        '快捷应用定位收藏失败: ${favorite.placeId}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _showMessage('定位下发失败：$error');
+      final message = locationErrorMessage(error);
+      if (isRecoverableLocationError(error)) {
+        _logger.info('快捷定位未执行: ${favorite.placeId} | $message');
+      } else {
+        await _logger.error(
+          '快捷应用定位收藏失败: ${favorite.placeId}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      _showMessage('定位下发失败：$message');
     }
   }
 
