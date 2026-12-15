@@ -104,7 +104,32 @@ void main() {
 
     expect(levels, hasLength(1));
     expect(levels.single, isNot('error'));
-    expect(messages.single, contains('未检测到已连接的目标 iPhone'));
+    expect(messages.single, contains('没有检测到已连接的 iPhone'));
+    expect(messages.single, contains('信任节点电脑'));
+  });
+
+  test('缺少无线定位组件时显示中文安装指引', () async {
+    final messages = <String>[];
+    final performer = AppQuickActionPerformer(
+      nodes: _Nodes(),
+      showWindow: () async {},
+      navigate: (_) {},
+      showMessage: messages.add,
+      refreshShortcuts: () async {},
+      locationService: (_) => _FailingLocation(
+        const LocationException(
+          '请由节点管理员安装',
+          code: 'WIRELESS_TOOL_NOT_INSTALLED',
+        ),
+      ),
+      resolveNodeId: () => 'node-pc',
+    );
+
+    await performer.runId('location-favorite:node-pc:42');
+
+    expect(messages.single, contains('节点尚未安装无线定位组件'));
+    expect(messages.single, contains('SLIME_PYMOBILEDEVICE3'));
+    expect(messages.single, isNot(contains('WIRELESS_TOOL_NOT_INSTALLED')));
   });
 
   test('定位服务未知异常仍按 ERROR 上报', () async {
