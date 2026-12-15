@@ -8,6 +8,7 @@ import 'package:slime_works/core/services/location/location_models.dart';
 import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/utils/logger.dart';
 
 void main() {
   const favorite = LocationPlace(
@@ -75,6 +76,56 @@ void main() {
     expect(locations.single.nodeId, 'node-pc');
     expect(routes, isEmpty);
     expect(refreshCount, 0);
+  });
+
+  test('未连接 iPhone 是可预期状态：记 INFO 并显示操作指引', () async {
+    final levels = <String>[];
+    Loggers.debugSink = (level, message, error, stackTrace) {
+      levels.add(level);
+    };
+    addTearDown(() => Loggers.debugSink = null);
+    final messages = <String>[];
+    final performer = AppQuickActionPerformer(
+      nodes: _Nodes(),
+      showWindow: () async {},
+      navigate: (_) {},
+      showMessage: messages.add,
+      refreshShortcuts: () async {},
+      locationService: (_) => _FailingLocation(
+        const LocationException(
+          '未检测到已连接的目标 iPhone',
+          code: 'TARGET_DEVICE_NOT_FOUND',
+        ),
+      ),
+      resolveNodeId: () => 'node-pc',
+    );
+
+    await performer.runId('location-favorite:node-pc:42');
+
+    expect(levels, hasLength(1));
+    expect(levels.single, isNot('error'));
+    expect(messages.single, contains('没有检测到已连接的 iPhone'));
+  });
+
+  test('定位服务未知异常仍按 ERROR 上报', () async {
+    final levels = <String>[];
+    Loggers.debugSink = (level, message, error, stackTrace) {
+      levels.add(level);
+    };
+    addTearDown(() => Loggers.debugSink = null);
+    final performer = AppQuickActionPerformer(
+      nodes: _Nodes(),
+      showWindow: () async {},
+      navigate: (_) {},
+      showMessage: (_) {},
+      refreshShortcuts: () async {},
+      locationService: (_) => _FailingLocation(StateError('tunnel crashed')),
+      resolveNodeId: () => 'node-pc',
+    );
+
+    await performer.runId('location-favorite:node-pc:42');
+
+    expect(levels, ['error']);
   });
 
   test('来源节点不匹配的遗留收藏快捷项不会下发到当前节点', () async {
@@ -272,6 +323,18 @@ class _LocationQuickActions extends LocationService {
   Future<LocationSession?> applyFavorite(int placeId) async {
     favoriteCalls.add(placeId);
     return null;
+  }
+}
+
+class _FailingLocation extends LocationService {
+  _FailingLocation(this.error)
+    : super(transport: _NoopLocationTransport(), nodeId: 'node-pc');
+
+  final Object error;
+
+  @override
+  Future<LocationSession?> applyFavorite(int placeId) async {
+    throw error;
   }
 }
 
