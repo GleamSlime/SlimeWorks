@@ -260,6 +260,29 @@ void main() {
       expect(caps.ready, isFalse);
     });
 
+    test('服务端报告缺少必需编码器时即使两个工具存在也不能提交', () async {
+      final backend = _RecordingBackend()
+        ..response = <String, dynamic>{
+          'available': false,
+          'ffmpegAvailable': true,
+          'ffprobeAvailable': true,
+          'ffmpegVersion': 'ffmpeg version 9.0.2',
+          'ffprobeVersion': 'ffprobe version 9.0.2',
+          'encoders': ['libx264'],
+          'missingEncoders': ['aac'],
+          'concurrencyMin': 1,
+          'concurrencyMax': 4,
+        };
+      final service = CompressionService(localBackend: backend);
+
+      final caps = await service.fetchCapabilities();
+
+      expect(caps.ffmpegAvailable, isTrue);
+      expect(caps.ffprobeAvailable, isTrue);
+      expect(caps.missingEncoders, ['aac']);
+      expect(caps.ready, isFalse);
+    });
+
     test('添加目录提交顶层配置并带 request_id', () async {
       final backend = _RecordingBackend()
         ..response = <String, dynamic>{

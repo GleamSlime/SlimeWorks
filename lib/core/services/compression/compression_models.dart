@@ -166,6 +166,7 @@ class CompressionCapabilities {
     this.ffmpegVersion = '',
     this.ffprobeVersion = '',
     this.encoders = const <String>[],
+    this.missingEncoders = const <String>[],
     this.trashSupported = false,
     this.minConcurrency = 1,
     this.maxConcurrency = 4,
@@ -179,6 +180,7 @@ class CompressionCapabilities {
   final String ffmpegVersion;
   final String ffprobeVersion;
   final List<String> encoders;
+  final List<String> missingEncoders;
   final bool trashSupported;
   final int minConcurrency;
   final int maxConcurrency;
@@ -187,7 +189,10 @@ class CompressionCapabilities {
   final List<CompressionSourcePolicy> sourcePolicies;
 
   /// 是否具备启动压缩的最低环境条件。
-  bool get ready => ffmpegAvailable && ffprobeAvailable;
+  /// 新节点的 overall available 还包含必需编码器检查；旧节点没有分项时，
+  /// 仅靠两个可执行文件存在会漏掉 libx264/aac 缺失，因此同时看 missingEncoders。
+  bool get ready =>
+      ffmpegAvailable && ffprobeAvailable && missingEncoders.isEmpty;
 
   /// 当前节点/平台是否允许某个源文件策略；未上报策略清单时按默认规则判断。
   bool supportsPolicy(CompressionSourcePolicy policy) {
@@ -236,6 +241,9 @@ class CompressionCapabilities {
       ffprobeVersion:
           (json['ffprobe_version'] ?? env['ffprobe_version'])?.toString() ?? '',
       encoders: NodeJson.stringList(json['encoders']),
+      missingEncoders: NodeJson.stringList(
+        json['missing_encoders'] ?? env['missing_encoders'],
+      ),
       trashSupported: NodeJson.boolValue(
         json['trash_supported'],
         fallback: NodeJson.boolValue(env['trash_supported']),
