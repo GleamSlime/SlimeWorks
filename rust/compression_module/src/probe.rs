@@ -109,6 +109,12 @@ pub fn parse_probe_json(text: &str) -> Result<MediaProbe, String> {
         .unwrap_or(0);
 
     // 主视频轨选第一条非封面视频流；封面（attached_pic）单独保留在 video_streams 里
+    probe.cover_streams = probe
+        .video_streams
+        .iter()
+        .filter(|s| s.attached_pic)
+        .cloned()
+        .collect();
     probe.primary_video = probe.video_streams.iter().find(|s| !s.attached_pic).cloned();
     probe.video_streams.retain(|s| !s.attached_pic);
 

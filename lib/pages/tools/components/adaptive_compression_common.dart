@@ -3,12 +3,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/services/compression/compression_models.dart';
 import 'package:slime_works/core/services/compression/compression_status.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/view_models/compression/compression_format.dart';
 
 /// 自适应压缩各入口共用的状态色：运行中强调色、失败危险色、待确认警告色，
@@ -67,12 +68,7 @@ bool compressionDirectoryHasError(CompressionDirectorySummary directory) =>
 
 /// 小号标签胶囊。
 class CompressionTag extends StatelessWidget {
-  const CompressionTag({
-    super.key,
-    required this.label,
-    this.color,
-    this.icon,
-  });
+  const CompressionTag({super.key, required this.label, this.color, this.icon});
 
   final String label;
   final Color? color;
@@ -88,7 +84,10 @@ class CompressionTag extends StatelessWidget {
       decoration: BoxDecoration(
         color: tone.withValues(alpha: s.isDark ? 0.18 : 0.12),
         borderRadius: m.radiusPill,
-        border: Border.all(color: tone.withValues(alpha: 0.35), width: scaleW(1)),
+        border: Border.all(
+          color: tone.withValues(alpha: 0.35),
+          width: scaleW(1),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -187,7 +186,9 @@ class CompressionActiveJobCard extends StatelessWidget {
                 ),
               ),
               Text(
-                job.indeterminate ? '估算中' : CompressionFormat.percent(job.progress),
+                job.indeterminate
+                    ? '估算中'
+                    : CompressionFormat.percent(job.progress),
                 style: AppTextStyles.role(
                   context,
                   fontSize: m.fontSize12,
@@ -217,13 +218,19 @@ class CompressionActiveJobCard extends StatelessWidget {
             spacing: m.kSpace12,
             runSpacing: m.kSpace2,
             children: [
-              Text('已耗时 ${CompressionFormat.duration(job.elapsedSeconds)}',
-                  style: AppTextStyles.caption(context)),
-              Text('剩余 ${CompressionFormat.eta(job.etaSeconds)}',
-                  style: AppTextStyles.caption(context)),
+              Text(
+                '已耗时 ${CompressionFormat.duration(job.elapsedSeconds)}',
+                style: AppTextStyles.caption(context),
+              ),
+              Text(
+                '剩余 ${CompressionFormat.eta(job.etaSeconds)}',
+                style: AppTextStyles.caption(context),
+              ),
               if (job.speed != null)
-                Text('速度 ${CompressionFormat.speed(job.speed)}',
-                    style: AppTextStyles.caption(context)),
+                Text(
+                  '速度 ${CompressionFormat.speed(job.speed)}',
+                  style: AppTextStyles.caption(context),
+                ),
             ],
           ),
         ],

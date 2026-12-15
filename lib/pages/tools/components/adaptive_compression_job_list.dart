@@ -1,3 +1,4 @@
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -36,7 +37,9 @@ class AdaptiveCompressionJobList extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text('文件任务', style: AppTextStyles.sectionTitle(context))),
+            Expanded(
+              child: Text('文件任务', style: AppTextStyles.sectionTitle(context)),
+            ),
             if (!readOnly)
               TextButton(
                 onPressed: viewModel.refreshJobs,
@@ -142,7 +145,10 @@ class _FilterChip extends StatelessWidget {
       onTap: onTap,
       borderRadius: m.radiusPill,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
+        padding: EdgeInsets.symmetric(
+          horizontal: m.kSpace10,
+          vertical: m.kSpace4,
+        ),
         decoration: BoxDecoration(
           color: selected ? s.accentContainer : s.surfaceSunken,
           borderRadius: m.radiusPill,
@@ -186,8 +192,11 @@ class _JobRow extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final tone = compressionStateColor(context, job.state);
-    final canCancel = !readOnly && (job.state.isActive || job.state == CompressionJobState.queued);
-    final canRetry = !readOnly &&
+    final canCancel =
+        !readOnly &&
+        (job.state.isActive || job.state == CompressionJobState.queued);
+    final canRetry =
+        !readOnly &&
         (job.state == CompressionJobState.failed ||
             job.state == CompressionJobState.cancelled ||
             job.state == CompressionJobState.needsAttention);
@@ -261,7 +270,8 @@ class _JobRow extends StatelessWidget {
               style: AppTextStyles.caption(context),
             ),
           ],
-          if (job.state.isActive || job.state == CompressionJobState.queued) ...[
+          if (job.state.isActive ||
+              job.state == CompressionJobState.queued) ...[
             SizedBox(height: m.kSpace6),
             ClipRRect(
               borderRadius: m.radius2,
@@ -277,13 +287,19 @@ class _JobRow extends StatelessWidget {
               spacing: m.kSpace16,
               runSpacing: m.kSpace2,
               children: [
-                Text('已耗时 ${CompressionFormat.duration(job.elapsedSeconds)}',
-                    style: AppTextStyles.caption(context)),
-                Text('剩余 ${CompressionFormat.eta(job.etaSeconds)}',
-                    style: AppTextStyles.caption(context)),
+                Text(
+                  '已耗时 ${CompressionFormat.duration(job.elapsedSeconds)}',
+                  style: AppTextStyles.caption(context),
+                ),
+                Text(
+                  '剩余 ${CompressionFormat.eta(job.etaSeconds)}',
+                  style: AppTextStyles.caption(context),
+                ),
                 if (job.speed != null)
-                  Text('速度 ${CompressionFormat.speed(job.speed)}',
-                      style: AppTextStyles.caption(context)),
+                  Text(
+                    '速度 ${CompressionFormat.speed(job.speed)}',
+                    style: AppTextStyles.caption(context),
+                  ),
               ],
             ),
           ],
@@ -300,7 +316,9 @@ class _JobRow extends StatelessWidget {
                 Text(
                   '节省 ${CompressionFormat.savedRatio(job.effectiveSavedRatio)}',
                   style: AppTextStyles.caption(context).copyWith(
-                    color: (job.effectiveSavedRatio ?? 0) > 0 ? s.success.color : null,
+                    color: (job.effectiveSavedRatio ?? 0) > 0
+                        ? s.success.color
+                        : null,
                   ),
                 ),
                 Text(
@@ -328,7 +346,8 @@ class _JobRow extends StatelessWidget {
                 context,
                 fontSize: m.fontSize11,
                 // 跳过/无收益的说明是中性的，只有失败和需人工处理才用危险色。
-                color: job.state == CompressionJobState.failed ||
+                color:
+                    job.state == CompressionJobState.failed ||
                         job.state == CompressionJobState.needsAttention
                     ? s.danger.color
                     : s.textSecondary,

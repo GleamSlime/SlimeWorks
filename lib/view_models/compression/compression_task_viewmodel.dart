@@ -30,7 +30,9 @@ enum CompressionJobFilter {
   pendingDelete('待确认删除', <CompressionJobState>{
     CompressionJobState.pendingDeleteConfirmation,
   }),
-  needsAttention('需人工处理', <CompressionJobState>{CompressionJobState.needsAttention});
+  needsAttention('需人工处理', <CompressionJobState>{
+    CompressionJobState.needsAttention,
+  });
 
   const CompressionJobFilter(this.label, this.states);
 
@@ -65,6 +67,7 @@ class CompressionTaskViewModel extends BaseViewModel {
       <CompressionDeleteCandidate>[].obs;
   final RxSet<String> selectedDeleteJobIds = <String>{}.obs;
   final RxString deleteBatchId = ''.obs;
+  final RxString deleteDirectoryId = ''.obs;
 
   int _generation = 0;
   String _jobScope = '';
@@ -176,11 +179,14 @@ class CompressionTaskViewModel extends BaseViewModel {
   }
 
   /// 拉取全量二次确认批次的可删除候选；默认全选可删除项。
-  Future<void> loadDeleteCandidates() async {
+  Future<void> loadDeleteCandidates(String directoryId) async {
     actionBusy.value = true;
     try {
-      final batch = await service.listDeleteCandidates();
+      final batch = await service.listDeleteCandidates(
+        directoryId: directoryId,
+      );
       if (isClosed) return;
+      deleteDirectoryId.value = directoryId;
       deleteBatchId.value = batch.batchId;
       deleteCandidates.assignAll(batch.items);
       selectedDeleteJobIds.assignAll(batch.items.map((item) => item.jobId));
@@ -212,12 +218,16 @@ class CompressionTaskViewModel extends BaseViewModel {
       return;
     }
     await _run(
-      () => service.confirmDelete(batchId: deleteBatchId.value, jobIds: jobIds),
+      () => service.confirmDelete(
+        directoryId: deleteDirectoryId.value,
+        jobIds: jobIds,
+      ),
     );
     if (!isClosed && lastActionError.value.isEmpty) {
       deleteCandidates.clear();
       selectedDeleteJobIds.clear();
       deleteBatchId.value = '';
+      deleteDirectoryId.value = '';
     }
   }
 

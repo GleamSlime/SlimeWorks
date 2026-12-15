@@ -1,6 +1,8 @@
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -93,10 +95,7 @@ class _AdaptiveCompressionReadonlyScreenState
               Text('目录进度', style: AppTextStyles.sectionTitle(context)),
               SizedBox(height: m.kSpace8),
               if (status == null || status.directories.isEmpty)
-                Text(
-                  '当前节点暂无压缩任务。',
-                  style: AppTextStyles.caption(context),
-                )
+                Text('当前节点暂无压缩任务。', style: AppTextStyles.caption(context))
               else
                 for (final directory in status.directories) ...[
                   _ReadonlyDirectoryRow(directory: directory),

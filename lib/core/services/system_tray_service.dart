@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/app_quick_actions.dart';
+import 'package:slime_works/core/services/compression_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_rust/rust/api/location.dart';
@@ -206,11 +207,21 @@ class SystemTrayService extends GetxService
     }
   }
 
-  /// 所有主动退出路径共用：先移除托盘图标，再结束进程。
+  /// 所有主动退出路径共用：先停止压缩任务，再移除托盘图标。
   /// `exit()` 和被强杀都不会执行 GetX 的 onClose，漏调 destroy 会留下失效图标。
   Future<void> prepareForExit() async {
     if (_preparingExit) return;
     _preparingExit = true;
+    if (getIt.isRegistered<CompressionService>()) {
+      try {
+        final compression = getIt<CompressionService>();
+        if (!compression.isRemoteMode && compression.localBackendReady) {
+          await compression.shutdownLocal();
+        }
+      } catch (error) {
+        await _logger.error('退出时停止压缩模块失败', error: error);
+      }
+    }
     _wakeDevicesWorker?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     trayManager.removeListener(this);

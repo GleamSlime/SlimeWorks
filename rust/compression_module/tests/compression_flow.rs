@@ -4,6 +4,7 @@
 //! 没有 ffmpeg 时打印跳过原因并通过（CI 的 test-rust 会显式安装 ffmpeg）。
 
 use compression_module::api;
+use compression_module::pipeline;
 use compression_module::store::jobs;
 use compression_module::types::{JobFilter, JobRow, JobState, SourcePolicy};
 use serde_json::json;
@@ -169,6 +170,64 @@ fn keep_policy_writes_compressed_next_to_source() {
 }
 
 #[test]
+fn audio_cover_is_preserved_instead_of_silently_dropped() {
+    if !ffmpeg_available() {
+        eprintln!("跳过：本机没有 ffmpeg");
+        return;
+    }
+    let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let source = media.path().join("cover.mp3");
+    let cover = media.path().join("cover.jpg");
+    assert!(run_ffmpeg(&[
+        "-f", "lavfi", "-i", "color=c=red:s=320x320:d=1",
+        "-frames:v", "1", &cover.to_string_lossy(),
+    ]));
+    assert!(run_ffmpeg(&[
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+        "-i", &cover.to_string_lossy(),
+        "-map", "0:a", "-map", "1:v",
+        "-c:a", "libmp3lame", "-b:a", "320k", "-c:v", "mjpeg", "-id3v2_version", "3",
+        "-disposition:v:0", "attached_pic", "-shortest",
+        &source.to_string_lossy(),
+    ]));
+    let source_probe = compression_module::probe::probe_media(&source).unwrap();
+    assert_eq!(source_probe.cover_streams.len(), 1, "fixture 必须真的包含封面");
+    api::init(&data.path().to_string_lossy()).expect("初始化压缩模块失败");
+    let added = api::add_directory(&json!({
+        "path": media.path().to_string_lossy(),
+        "preset": "small",
+        "includeAudio": true,
+        "includeVideo": false,
+        "sourcePolicy": "keep",
+    }))
+    .expect("添加目录失败");
+    let directory_id = added["directory"]["id"].as_str().unwrap().to_string();
+    assert!(api::wait_scan_idle(&directory_id, Duration::from_secs(60)));
+    let filter = JobFilter { directory_id: directory_id.clone(), limit: 100, ..Default::default() };
+    let job = jobs::list_jobs(&filter).unwrap().into_iter()
+        .find(|job| job.rel_path.ends_with(".mp3"))
+        .expect("封面音频应入队");
+    let deadline = Instant::now() + Duration::from_secs(180);
+    let stored = loop {
+        let stored = jobs::get_job(&job.id).unwrap().unwrap();
+        if stored.state.is_terminal() {
+            assert_eq!(stored.state, JobState::Completed, "{}", stored.error_message);
+            break stored;
+        }
+        assert!(Instant::now() < deadline, "等待封面压缩超时");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let output = PathBuf::from(&stored.final_path);
+    assert!(output.exists(), "成品路径应存在: {}", output.display());
+    let probe = compression_module::probe::probe_media(&output).expect("成品应可探测");
+    assert_eq!(probe.audio_streams.len(), 1);
+    assert_eq!(probe.cover_streams.len(), 1, "封面必须保留");
+    api::shutdown();
+}
+
+#[test]
 fn delete_permanent_removes_source_and_restores_original_name() {
     if !ffmpeg_available() {
         eprintln!("跳过：本机没有 ffmpeg");
@@ -241,6 +300,128 @@ fn confirm_after_batch_never_deletes_before_confirmation() {
     assert_eq!(second, first);
     assert!(source.exists(), "确认后成品改回原名");
     assert!(!harness.source_path("batch.compressed.mp4").exists());
+    let dir = compression_module::store::dirs::get_directory(&harness.directory_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(dir.delete_confirm_state, "done");
+}
+
+#[test]
+fn partial_batch_confirmation_keeps_directory_pending_for_remaining_candidate() {
+    if !ffmpeg_available() {
+        eprintln!("跳过：本机没有 ffmpeg");
+        return;
+    }
+    let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let data = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    for name in ["one.mp4", "two.mp4"] {
+        make_source(&media.path().join(name), 3, "640x360", "mpeg4");
+    }
+    api::init(&data.path().to_string_lossy()).unwrap();
+    let added = api::add_directory(&json!({
+        "path": media.path().to_string_lossy(),
+        "preset": "quality",
+        "includeAudio": true,
+        "includeVideo": true,
+        "sourcePolicy": "confirm_after_batch",
+    }))
+    .unwrap();
+    let directory_id = added["directory"]["id"].as_str().unwrap();
+    assert!(api::wait_scan_idle(directory_id, Duration::from_secs(60)));
+    let deadline = Instant::now() + Duration::from_secs(180);
+    let candidates = loop {
+        let candidates = jobs::delete_candidates(directory_id).unwrap();
+        if candidates.len() == 2 {
+            break candidates;
+        }
+        assert!(Instant::now() < deadline, "等待两个删除候选超时");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let request = json!({
+        "directoryId": directory_id,
+        "jobIds": [candidates[0].id],
+        "requestId": "partial-confirm-one",
+    });
+    let result = api::confirm_delete(&request).unwrap();
+    assert_eq!(result["results"][0]["ok"], json!(true), "{}", result);
+    let dir = compression_module::store::dirs::get_directory(directory_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(dir.delete_confirm_state, "pending");
+    assert_eq!(jobs::delete_candidates(directory_id).unwrap().len(), 1);
+    let remaining = jobs::delete_candidates(directory_id).unwrap().pop().unwrap();
+    let source = PathBuf::from(&remaining.source_path);
+    let compressed = media.path().join(format!(
+        "{}.compressed.mp4",
+        source.file_stem().unwrap().to_string_lossy()
+    ));
+    assert!(source.exists(), "未勾选源文件不能删除");
+    assert!(compressed.exists(), "未勾选成品不能改名");
+    api::shutdown();
+}
+
+#[test]
+fn container_change_is_never_a_delete_candidate_even_for_legacy_pending_job() {
+    if !ffmpeg_available() {
+        eprintln!("跳过：本机没有 ffmpeg");
+        return;
+    }
+    let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let harness = Harness::with_source(
+        SourcePolicy::ConfirmAfterBatch,
+        "changed.avi",
+        3,
+        "640x360",
+        "mpeg4",
+    );
+    let source = harness.source_path("changed.avi");
+    let job = harness.first_job();
+    harness.wait_state(
+        &job.id,
+        &[JobState::Completed, JobState::PendingDeleteConfirmation, JobState::Failed],
+        Duration::from_secs(180),
+    );
+    let stored = jobs::get_job(&job.id).unwrap().unwrap();
+    assert_eq!(stored.state, JobState::Completed, "{}", stored.error_message);
+    assert_eq!(stored.error_code, "container_changed");
+    assert!(source.exists());
+    assert!(harness.source_path("changed.compressed.mp4").exists());
+    let candidates =
+        api::list_delete_candidates(&json!({ "directoryId": harness.directory_id })).unwrap();
+    assert_eq!(candidates["candidates"].as_array().unwrap().len(), 0);
+
+    // 直接模拟旧版本数据库中已经处于 deleting_source 的记录（终态不能正常回退）。
+    let db_path = harness._data.path().join("compression.db");
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    conn.execute(
+        "UPDATE jobs SET state = 'deleting_source', stage = 'deleting_source' WHERE id = ?1",
+        [&job.id],
+    )
+    .unwrap();
+    drop(conn);
+    let current = jobs::get_job(&job.id).unwrap().unwrap();
+    let record = jobs::OutputRecord::from_job(&current);
+    pipeline::remove_source_and_restore_name(
+        &current,
+        &compression_module::store::dirs::get_directory(&harness.directory_id)
+            .unwrap()
+            .unwrap(),
+        &source,
+        &record,
+        SourcePolicy::ConfirmAfterBatch,
+    )
+    .unwrap();
+    assert_eq!(
+        jobs::get_job(&job.id).unwrap().unwrap().state,
+        JobState::Completed
+    );
+    assert!(source.exists(), "旧候选也不能删除容器已变化的源");
+    assert!(harness.source_path("changed.compressed.mp4").exists());
+    assert_eq!(
+        jobs::get_job(&job.id).unwrap().unwrap().error_code,
+        "container_changed"
+    );
 }
 
 #[test]

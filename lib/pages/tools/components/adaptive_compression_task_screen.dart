@@ -21,13 +21,15 @@ import 'package:slime_works/view_models/compression/compression_format.dart';
 import 'package:slime_works/view_models/compression/compression_status_controller.dart';
 import 'package:slime_works/view_models/compression/compression_task_viewmodel.dart';
 
-/// 路由入口：iOS 只能看到远程只读进度，桌面端进入完整管理页。
+/// 路由入口：移动端只看远程节点进度，桌面端进入完整管理页。
 class AdaptiveCompressionScreen extends StatelessWidget {
   const AdaptiveCompressionScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (Platform.isIOS) return const AdaptiveCompressionReadonlyScreen();
+    if (Platform.isIOS || Platform.isAndroid) {
+      return const AdaptiveCompressionReadonlyScreen();
+    }
     return const AdaptiveCompressionTaskScreen();
   }
 }
@@ -95,10 +97,7 @@ class _AdaptiveCompressionTaskScreenState
             icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
             label: const Text('添加目录'),
           ),
-          TextButton(
-            onPressed: _clearFinished,
-            child: const Text('清除已完成记录'),
-          ),
+          TextButton(onPressed: _clearFinished, child: const Text('清除已完成记录')),
         ],
       ),
       child: ListView(
@@ -122,8 +121,15 @@ class _AdaptiveCompressionTaskScreenState
                   status: status,
                   actions: [_buildConcurrency(context, status)],
                   pendingDeleteAction: TextButton(
-                    onPressed: _openDeleteCandidates,
-                    child: const Text('查看待删除清单'),
+                    onPressed: () {
+                      final pending = (status?.directories ?? [])
+                          .where((dir) => dir.pendingDelete > 0)
+                          .toList(growable: false);
+                      if (pending.length == 1) {
+                        _openDeleteCandidates(pending.single.id);
+                      }
+                    },
+                    child: const Text('在下方目录中选择确认'),
                   ),
                 ),
                 SizedBox(height: m.kSpace16),
@@ -143,7 +149,9 @@ class _AdaptiveCompressionTaskScreenState
           SizedBox(height: m.kSpace24),
           AdaptiveCompressionJobList(viewModel: _vm),
           Obx(() {
-            if (_vm.lastActionError.value.isEmpty) return const SizedBox.shrink();
+            if (_vm.lastActionError.value.isEmpty) {
+              return const SizedBox.shrink();
+            }
             return Padding(
               padding: EdgeInsets.only(top: m.kSpace12),
               child: Text(
@@ -228,7 +236,10 @@ class _AdaptiveCompressionTaskScreenState
         DropdownButton<int>(
           value: current,
           underline: const SizedBox.shrink(),
-          items: [for (var i = 1; i <= 4; i++) DropdownMenuItem<int>(value: i, child: Text('$i'))],
+          items: [
+            for (var i = 1; i <= 4; i++)
+              DropdownMenuItem<int>(value: i, child: Text('$i')),
+          ],
           onChanged: _vm.actionBusy.value
               ? null
               : (value) {
@@ -241,7 +252,8 @@ class _AdaptiveCompressionTaskScreenState
 
   Widget _buildDirectories(BuildContext context, CompressionStatus? status) {
     final m = AppTheme.metrics;
-    final directories = status?.directories ?? const <CompressionDirectorySummary>[];
+    final directories =
+        status?.directories ?? const <CompressionDirectorySummary>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -257,6 +269,7 @@ class _AdaptiveCompressionTaskScreenState
               onCancel: () => _cancelDirectory(directory),
               onRetry: () => _vm.retryDirectory(directory.id),
               onRemove: () => _removeDirectory(directory),
+              onConfirmDelete: () => _openDeleteCandidates(directory.id),
             ),
             SizedBox(height: m.kSpace8),
           ],
@@ -313,8 +326,8 @@ class _AdaptiveCompressionTaskScreenState
     await _vm.clearFinished();
   }
 
-  Future<void> _openDeleteCandidates() async {
-    await _vm.loadDeleteCandidates();
+  Future<void> _openDeleteCandidates(String directoryId) async {
+    await _vm.loadDeleteCandidates(directoryId);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -355,6 +368,7 @@ class _DirectoryCard extends StatelessWidget {
     required this.onCancel,
     required this.onRetry,
     required this.onRemove,
+    required this.onConfirmDelete,
   });
 
   final CompressionDirectorySummary directory;
@@ -362,6 +376,7 @@ class _DirectoryCard extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onRetry;
   final VoidCallback onRemove;
+  final VoidCallback onConfirmDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -385,15 +400,19 @@ class _DirectoryCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(directory.displayName, style: AppTextStyles.cardTitle(context)),
+                    Text(
+                      directory.displayName,
+                      style: AppTextStyles.cardTitle(context),
+                    ),
                     SizedBox(height: m.kSpace2),
                     Text(
                       directory.path,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.mono(context, size: m.fontSize11).copyWith(
-                        color: s.textTertiary,
-                      ),
+                      style: AppTextStyles.mono(
+                        context,
+                        size: m.fontSize11,
+                      ).copyWith(color: s.textTertiary),
                     ),
                   ],
                 ),
@@ -409,6 +428,13 @@ class _DirectoryCard extends StatelessWidget {
                 TextButton(
                   onPressed: busy ? null : onCancel,
                   child: const Text('取消该目录任务'),
+                ),
+              ],
+              if (directory.pendingDelete > 0) ...[
+                SizedBox(width: m.kSpace4),
+                TextButton(
+                  onPressed: busy ? null : onConfirmDelete,
+                  child: Text('确认删除 ${directory.pendingDelete} 项'),
                 ),
               ],
               if (directory.failed > 0) ...[
@@ -456,17 +482,40 @@ class _DirectoryCard extends StatelessWidget {
             spacing: m.kSpace16,
             runSpacing: m.kSpace2,
             children: [
-              Text('${directory.completed}/${directory.totalJobs}', style: AppTextStyles.caption(context)),
-              Text('共 ${CompressionFormat.bytes(directory.totalBytes)}', style: AppTextStyles.caption(context)),
-              Text('已节省 ${CompressionFormat.bytes(directory.savedBytes)}', style: AppTextStyles.caption(context)),
+              Text(
+                '${directory.completed}/${directory.totalJobs}',
+                style: AppTextStyles.caption(context),
+              ),
+              Text(
+                '共 ${CompressionFormat.bytes(directory.totalBytes)}',
+                style: AppTextStyles.caption(context),
+              ),
+              Text(
+                '已节省 ${CompressionFormat.bytes(directory.savedBytes)}',
+                style: AppTextStyles.caption(context),
+              ),
               if (directory.running > 0)
-                Text('运行 ${directory.running}', style: AppTextStyles.caption(context)),
+                Text(
+                  '运行 ${directory.running}',
+                  style: AppTextStyles.caption(context),
+                ),
               if (directory.queued > 0)
-                Text('排队 ${directory.queued}', style: AppTextStyles.caption(context)),
+                Text(
+                  '排队 ${directory.queued}',
+                  style: AppTextStyles.caption(context),
+                ),
               if (directory.failed > 0)
-                Text('失败 ${directory.failed}', style: AppTextStyles.caption(context).copyWith(color: s.danger.color)),
+                Text(
+                  '失败 ${directory.failed}',
+                  style: AppTextStyles.caption(
+                    context,
+                  ).copyWith(color: s.danger.color),
+                ),
               if (directory.skipped > 0)
-                Text('跳过 ${directory.skipped}', style: AppTextStyles.caption(context)),
+                Text(
+                  '跳过 ${directory.skipped}',
+                  style: AppTextStyles.caption(context),
+                ),
             ],
           ),
           if (directory.error.isNotEmpty) ...[
@@ -523,8 +572,11 @@ class _DeleteCandidatesDialog extends StatelessWidget {
                       children: [
                         for (final item in viewModel.deleteCandidates)
                           CheckboxListTile(
-                            value: viewModel.selectedDeleteJobIds.contains(item.jobId),
-                            onChanged: (_) => viewModel.toggleDeleteCandidate(item.jobId),
+                            value: viewModel.selectedDeleteJobIds.contains(
+                              item.jobId,
+                            ),
+                            onChanged: (_) =>
+                                viewModel.toggleDeleteCandidate(item.jobId),
                             dense: true,
                             title: Text(
                               item.sourcePath,
@@ -565,12 +617,13 @@ class _DeleteCandidatesDialog extends StatelessWidget {
         ),
         Obx(
           () => FilledButton(
-            onPressed: viewModel.actionBusy.value ||
-                    viewModel.deleteCandidates.isEmpty
+            onPressed:
+                viewModel.actionBusy.value || viewModel.deleteCandidates.isEmpty
                 ? null
                 : () async {
                     await viewModel.confirmSelectedDeletes();
-                    if (context.mounted && viewModel.lastActionError.value.isEmpty) {
+                    if (context.mounted &&
+                        viewModel.lastActionError.value.isEmpty) {
                       Navigator.pop(context);
                     }
                   },

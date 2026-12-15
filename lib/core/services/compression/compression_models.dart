@@ -7,7 +7,7 @@ enum CompressionPreset {
   quality('quality', '质量优先', '画质优先，已高效编码的源尽量直通'),
   speed('speed', '速度优先', '尽量缩短处理时间'),
   small('small', '文件小', '优先节省空间，不靠降分辨率制造压缩率'),
-  keepAudio('keep_audio', '保音质', '音轨尽量直通或无损转换');
+  keepAudio('audio_first', '保音质', '音轨尽量直通或无损转换');
 
   const CompressionPreset(this.wire, this.label, this.description);
 
@@ -26,23 +26,26 @@ enum CompressionPreset {
 
 /// 尺寸下拉档位（PRD Q8）。按长边等比约束，不放大、不拉伸。
 enum CompressionResolution {
-  original('original', '原始'),
-  uhd4k('4k', '4K'),
-  qhd2k('2k', '2K'),
-  p1080('1080p', '1080p'),
-  p720('720p', '720p'),
-  p480('480p', '480p'),
-  p360('360p', '360p');
+  original('original', '原始', 0),
+  uhd4k('4k', '4K', 3840),
+  qhd2k('2k', '2K', 2560),
+  p1080('1080p', '1080p', 1920),
+  p720('720p', '720p', 1280),
+  p480('480p', '480p', 854),
+  p360('360p', '360p', 640);
 
-  const CompressionResolution(this.wire, this.label);
+  const CompressionResolution(this.wire, this.label, this.maxLongEdge);
 
   final String wire;
   final String label;
 
+  /// Rust 契约中的长边像素值；0 表示原始尺寸。
+  final int maxLongEdge;
+
   static CompressionResolution fromWire(Object? value) {
     final wire = value?.toString();
     for (final item in values) {
-      if (item.wire == wire) return item;
+      if (item.wire == wire || item.maxLongEdge.toString() == wire) return item;
     }
     return CompressionResolution.original;
   }
@@ -50,7 +53,7 @@ enum CompressionResolution {
 
 /// 视频码率下拉档位（PRD Q8）。[bitsPerSecond] 为 null 表示跟随预设。
 enum CompressionVideoBitrate {
-  followPreset('follow_preset', '跟随预设', null),
+  followPreset('preset', '跟随预设', null),
   mbps12('12m', '12 Mbps', 12000000),
   mbps8('8m', '8 Mbps', 8000000),
   mbps5('5m', '5 Mbps', 5000000),
@@ -69,7 +72,10 @@ enum CompressionVideoBitrate {
   static CompressionVideoBitrate fromWire(Object? value) {
     final wire = value?.toString();
     for (final item in values) {
-      if (item.wire == wire) return item;
+      if (item.wire == wire ||
+          (item.bitsPerSecond?.toString() ?? '0') == wire) {
+        return item;
+      }
     }
     return CompressionVideoBitrate.followPreset;
   }
@@ -78,9 +84,9 @@ enum CompressionVideoBitrate {
 /// 源文件处理策略（PRD Q2）。顺序即界面下拉顺序，默认 [keep]。
 enum CompressionSourcePolicy {
   keep('keep', '不删除'),
-  delete('delete', '直接永久删除'),
+  delete('delete_permanent', '直接永久删除'),
   confirmAfterBatch('confirm_after_batch', '任务完成后全量二次确认'),
-  deleteIfSavedAbove5Percent('delete_if_saved_above_5_percent', '高于 5% 可直接删'),
+  deleteIfSavedAbove5Percent('delete_if_over_5', '高于 5% 可直接删'),
   trash('trash', '直接移入回收站');
 
   const CompressionSourcePolicy(this.wire, this.label);
@@ -194,13 +200,18 @@ class CompressionCapabilities {
   }
 
   factory CompressionCapabilities.fromJson(Map<String, dynamic> json) {
-    final policies = NodeJson.stringList(json['source_policies'])
-        .map(CompressionSourcePolicy.fromWire)
-        .toSet()
-        .toList(growable: false);
-    final minConcurrency = NodeJson.intValue(json['min_concurrency'], fallback: 1);
-    final maxConcurrency = NodeJson.intValue(json['max_concurrency'], fallback: 4);
-    final env = NodeJson.asMap(json['environment']);
+    final policies = NodeJson.stringList(
+      json['source_policies'],
+    ).map(CompressionSourcePolicy.fromWire).toSet().toList(growable: false);
+    final minConcurrency = NodeJson.intValue(
+      json['min_concurrency'],
+      fallback: 1,
+    );
+    final maxConcurrency = NodeJson.intValue(
+      json['max_concurrency'],
+      fallback: 4,
+    );
+    final env = NodeJson.asMap(json['environment'], camelToSnake: true);
     return CompressionCapabilities(
       ffmpegAvailable: NodeJson.boolValue(
         json['ffmpeg_available'],
@@ -210,15 +221,19 @@ class CompressionCapabilities {
         json['ffprobe_available'],
         fallback: NodeJson.boolValue(env['ffprobe_available']),
       ),
-      ffmpegVersion: (json['ffmpeg_version'] ?? env['ffmpeg_version'])?.toString() ?? '',
-      ffprobeVersion: (json['ffprobe_version'] ?? env['ffprobe_version'])?.toString() ?? '',
+      ffmpegVersion:
+          (json['ffmpeg_version'] ?? env['ffmpeg_version'])?.toString() ?? '',
+      ffprobeVersion:
+          (json['ffprobe_version'] ?? env['ffprobe_version'])?.toString() ?? '',
       encoders: NodeJson.stringList(json['encoders']),
       trashSupported: NodeJson.boolValue(
         json['trash_supported'],
         fallback: NodeJson.boolValue(env['trash_supported']),
       ),
       minConcurrency: minConcurrency < 1 ? 1 : minConcurrency,
-      maxConcurrency: maxConcurrency < minConcurrency ? minConcurrency : maxConcurrency,
+      maxConcurrency: maxConcurrency < minConcurrency
+          ? minConcurrency
+          : maxConcurrency,
       rulesVersion: NodeJson.intValue(json['rules_version']),
       schemaVersion: NodeJson.intValue(json['schema_version']),
       sourcePolicies: policies,
@@ -283,8 +298,9 @@ class CompressionDirectoryConfig {
     'preset': preset.wire,
     'include_audio': includeAudio,
     'include_video': includeVideo,
-    'target_resolution': effectiveResolution.wire,
-    'target_video_bitrate': effectiveVideoBitrate.wire,
+    'resize_enabled': adjustTargets,
+    'max_long_edge': effectiveResolution.maxLongEdge,
+    'video_bitrate_bps': effectiveVideoBitrate.bitsPerSecond ?? 0,
     'source_policy': sourcePolicy.wire,
   };
 }
@@ -296,9 +312,10 @@ abstract final class CompressionPathRules {
 
   /// 路径是否等于文件系统根（根目录禁止作为压缩根）。
   static bool isFilesystemRoot(String path) {
-    final value = path.trim().replaceAll(RegExp(r'[/\\]+$'), '');
+    final trimmed = path.trim();
+    if (trimmed == '/') return true;
+    final value = trimmed.replaceAll(RegExp(r'[/\\]+$'), '');
     if (value.isEmpty) return false; // 空串由“必填”校验负责
-    if (value == '/') return true;
     return RegExp(r'^[a-zA-Z]:$').hasMatch(value);
   }
 
@@ -337,7 +354,8 @@ abstract final class CompressionPathRules {
       final other = _compareKey(existing);
       if (other.isEmpty) continue;
       if (other == key) return '该目录已在本批次中';
-      if (!allowNested && (key.startsWith('$other/') || other.startsWith('$key/'))) {
+      if (!allowNested &&
+          (key.startsWith('$other/') || other.startsWith('$key/'))) {
         return '与已添加目录存在包含关系，请去掉重复的那一行';
       }
     }

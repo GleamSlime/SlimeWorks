@@ -56,6 +56,29 @@
             let stored = get_job(&job.id).unwrap().unwrap();
             assert!(stored.state.is_terminal());
             assert!(stored.finished_at > 0);
+            assert_eq!(stored.progress_percent, 100.0);
+        });
+    }
+
+    #[test]
+    fn pending_delete_confirmation_is_fully_processed() {
+        with_test_store(|| {
+            let dir = seed_directory();
+            let job = new_job(&dir, "a.mp4", "rule1");
+            update_state(&job.id, JobState::Running, Stage::Encoding, "", "").unwrap();
+            update_state(&job.id, JobState::Verifying, Stage::Verifying, "", "").unwrap();
+            update_state(&job.id, JobState::Finalizing, Stage::Finalizing, "", "").unwrap();
+            update_state(
+                &job.id,
+                JobState::PendingDeleteConfirmation,
+                Stage::Finalizing,
+                "",
+                "",
+            )
+            .unwrap();
+            let stored = get_job(&job.id).unwrap().unwrap();
+            assert_eq!(stored.state, JobState::PendingDeleteConfirmation);
+            assert_eq!(stored.progress_percent, 100.0);
         });
     }
 

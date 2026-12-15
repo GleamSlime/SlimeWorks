@@ -17,7 +17,8 @@ const Loggers _logger = Loggers(name: '压缩状态');
 /// 工具页卡片、任务页、右下角悬浮入口和 iOS 只读页共用同一份状态，避免每个
 /// 组件各自定时拉取。活跃任务 1 秒刷新，空闲时 10 秒（用于感知远程节点新任务），
 /// 应用进入后台立即停止，恢复前台再拉一次，不伪造持续进度。
-class CompressionStatusController extends GetxController with WidgetsBindingObserver {
+class CompressionStatusController extends GetxController
+    with WidgetsBindingObserver {
   CompressionStatusController(this.service);
 
   /// 全局唯一实例：多个入口共享，避免重复轮询。
@@ -25,20 +26,19 @@ class CompressionStatusController extends GetxController with WidgetsBindingObse
     if (Get.isRegistered<CompressionStatusController>()) {
       return Get.find<CompressionStatusController>();
     }
-    final resolved = service ??
+    final resolved =
+        service ??
         (GetIt.instance.isRegistered<CompressionService>()
             ? getIt<CompressionService>()
             : CompressionService());
-    return Get.put(
-      CompressionStatusController(resolved),
-      permanent: true,
-    );
+    return Get.put(CompressionStatusController(resolved), permanent: true);
   }
 
   final CompressionService service;
 
   final Rxn<CompressionStatus> status = Rxn<CompressionStatus>();
-  final Rxn<CompressionCapabilities> capabilities = Rxn<CompressionCapabilities>();
+  final Rxn<CompressionCapabilities> capabilities =
+      Rxn<CompressionCapabilities>();
   final RxBool loading = false.obs;
 
   /// 应用在后台或页面主动暂停时的标记；iOS 据此显示“暂停刷新”。
@@ -116,7 +116,8 @@ class CompressionStatusController extends GetxController with WidgetsBindingObse
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final background = state == AppLifecycleState.paused ||
+    final background =
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached;
     if (background == paused.value) return;
@@ -148,6 +149,7 @@ class CompressionStatusController extends GetxController with WidgetsBindingObse
   }
 
   /// 立即刷新一次状态；[showLoading] 用于没有缓存时的首屏。
+  @override
   Future<void> refresh({bool showLoading = true}) async {
     if (_inFlight) return;
     if (!service.hasAvailableBackend) {

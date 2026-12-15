@@ -173,7 +173,10 @@ pub fn validate_root(raw: &str, protected: &[PathBuf]) -> Result<PathBuf, String
         }
     }
     for dir in protected {
-        let dir_key = path_key(&dir);
+        // 临时目录在 macOS 上可能是 /var -> /private/var 的符号链接，
+        // 必须与待校验根使用同一种规范化形式，否则保护范围会被路径别名绕过。
+        let protected = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
+        let dir_key = path_key(&protected);
         if key == dir_key || is_within_key(&dir_key, &key) || is_within_key(&key, &dir_key) {
             return Err(format!(
                 "{} 与应用数据/临时目录重叠，不能作为压缩目录",

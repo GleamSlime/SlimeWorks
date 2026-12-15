@@ -249,8 +249,26 @@ fn build_audio_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
     } else {
         (container, codec)
     };
+    let has_extra_tracks = !probe.subtitle_streams.is_empty()
+        || !probe.attachment_streams.is_empty()
+        || !probe.data_streams.is_empty();
+    // 封面在 MP4/M4A 中可以 attached_pic 保留；OGG/FLAC 等容器不能直接套用时，
+    // 改用 MKV，绝不把 -vn 当成“保留元数据”。有字幕/附件/数据流时同样走 MKV。
+    let (container, codec, bitrate) = if !probe.cover_streams.is_empty() || has_extra_tracks {
+        match container {
+            Container::M4a if !has_extra_tracks => (container, codec, bitrate),
+            Container::Mkv => (container, codec, bitrate),
+            Container::Flac => (Container::Mkv, codec, bitrate),
+            Container::Ogg if has_extra_tracks => (Container::Mkv, codec, bitrate),
+            Container::Ogg => (Container::M4a, "aac", "128k"),
+            _ if has_extra_tracks => (Container::Mkv, codec, bitrate),
+            _ => (Container::M4a, codec, bitrate),
+        }
+    } else {
+        (container, codec, bitrate)
+    };
     // 源扩展名与容器一致时沿用（例如 mp3→mp3 复制没有收益，已在上面跳过）
-    let container = if family == "mp3" && codec == "copy" {
+    let container = if family == "mp3" && codec == "copy" && probe.cover_streams.is_empty() {
         Container::Mp3
     } else {
         container
@@ -264,11 +282,61 @@ fn build_audio_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
     let mut args: Vec<String> = base_args(input.source_path);
     args.push("-map".into());
     args.push("0:a?".into());
-    args.push("-vn".into());
-    args.push("-sn".into());
-    args.push("-dn".into());
+    if !probe.cover_streams.is_empty() && matches!(container, Container::M4a | Container::Mp4) {
+        for cover in &probe.cover_streams {
+            args.push("-map".into());
+            args.push(format!("0:{}", cover.index));
+        }
+    }
+    if container == Container::Mkv {
+        if !probe.cover_streams.is_empty() {
+            args.push("-map".into());
+            args.push("0:v?".into());
+        }
+        if !probe.subtitle_streams.is_empty() {
+            args.push("-map".into());
+            args.push("0:s?".into());
+        }
+        if !probe.attachment_streams.is_empty() {
+            args.push("-map".into());
+            args.push("0:t?".into());
+        }
+        if !probe.data_streams.is_empty() {
+            args.push("-map".into());
+            args.push("0:d?".into());
+        }
+    }
+    if probe.cover_streams.is_empty() {
+        args.push("-vn".into());
+    }
+    if probe.subtitle_streams.is_empty() || container != Container::Mkv {
+        args.push("-sn".into());
+    }
+    if probe.data_streams.is_empty() || container != Container::Mkv {
+        args.push("-dn".into());
+    }
     args.push("-map_metadata".into());
     args.push("0".into());
+    args.push("-map_chapters".into());
+    args.push("0".into());
+    if !probe.cover_streams.is_empty() {
+        args.push("-c:v".into());
+        args.push("copy".into());
+        args.push("-disposition:v:0".into());
+        args.push("attached_pic".into());
+    }
+    if !probe.subtitle_streams.is_empty() && container == Container::Mkv {
+        args.push("-c:s".into());
+        args.push("copy".into());
+    }
+    if !probe.attachment_streams.is_empty() && container == Container::Mkv {
+        args.push("-c:t".into());
+        args.push("copy".into());
+    }
+    if !probe.data_streams.is_empty() && container == Container::Mkv {
+        args.push("-c:d".into());
+        args.push("copy".into());
+    }
     if codec == "copy" {
         args.push("-c:a".into());
         args.push("copy".into());
@@ -289,6 +357,13 @@ fn build_audio_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
         format!("a={}:{}", codec, bitrate),
         format!("container={}", container.extension()),
         format!("preset={}", preset.as_str()),
+        format!("audio={}", probe.audio_streams.len()),
+        format!("covers={}", probe.cover_streams.len()),
+        format!("subs={}", probe.subtitle_streams.len()),
+        format!("attachments={}", probe.attachment_streams.len()),
+        format!("data={}", probe.data_streams.len()),
+        format!("chapters={}", probe.chapter_count),
+        format!("rules={}", COMPRESSION_RULES_VERSION),
     ];
     plan.rule_fingerprint = fingerprint::rule_fingerprint(
         &canonical,
@@ -395,8 +470,10 @@ fn build_video_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
     }
 
     // 容器：字幕/附件/数据流或无法安全封装的编码一律改 MKV
-    let has_extra_tracks =
-        !probe.subtitle_streams.is_empty() || !probe.attachment_streams.is_empty();
+    let has_extra_tracks = !probe.subtitle_streams.is_empty()
+        || !probe.attachment_streams.is_empty()
+        || !probe.data_streams.is_empty()
+        || !probe.cover_streams.is_empty();
     let container = decide_video_container(
         family,
         &source_codec,
@@ -450,7 +527,12 @@ fn build_video_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
     // 参数数组
     let mut args: Vec<String> = base_args(input.source_path);
     args.push("-map".into());
-    args.push("0:v:0".into());
+    // 不能用 0:v:0：部分文件的封面 attached_pic 排在主视频之前。
+    args.push(format!("0:{}", video.index));
+    for cover in &probe.cover_streams {
+        args.push("-map".into());
+        args.push(format!("0:{}", cover.index));
+    }
     if audio_stream.is_some() {
         args.push("-map".into());
         args.push("0:a?".into());
@@ -473,11 +555,19 @@ fn build_video_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
     args.push("0".into());
     args.push("-map_chapters".into());
     args.push("0".into());
-    args.push("-c:v".into());
+    if !probe.cover_streams.is_empty() {
+        args.push("-c:v".into());
+        args.push("copy".into());
+    }
+    args.push("-c:v:0".into());
     args.push(video_codec.clone());
+    if !probe.cover_streams.is_empty() {
+        args.push("-disposition:v:1".into());
+        args.push("attached_pic".into());
+    }
     args.extend(encoder_args.iter().cloned());
     if !scale_filter.is_empty() {
-        args.push("-vf".into());
+        args.push("-filter:v:0".into());
         args.push(scale_filter.clone());
     }
     // HDR 色彩信息：只在重编码时显式保留，避免发灰
@@ -525,6 +615,11 @@ fn build_video_plan(input: &PlanInput<'_>, plan: &mut CompressionPlan) -> Compre
         format!("a={}:{}", audio_codec, audio_bitrate),
         format!("container={}", container.extension()),
         format!("subs={}", probe.subtitle_streams.len()),
+        format!("audio={}", probe.audio_streams.len()),
+        format!("covers={}", probe.cover_streams.len()),
+        format!("attachments={}", probe.attachment_streams.len()),
+        format!("data={}", probe.data_streams.len()),
+        format!("chapters={}", probe.chapter_count),
         format!("hdr={}", probe.hdr),
         format!("rules={}", COMPRESSION_RULES_VERSION),
     ];
