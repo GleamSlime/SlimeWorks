@@ -49,7 +49,8 @@ bool sidebarDefaultHidden(String location) => kSidebarDefaultHiddenPaths.any(
 /// 本机内容模块。它们不读取全局节点数据，远程模式下仍可进入；全局节点选择不变。
 const Set<String> kRemoteUnsupportedPathPrefixes = {
   '/capture',
-  '/tools',
+  // `/tools` 本身保留：远程节点模式下工具页只放出「自适应压缩」卡片（有节点侧
+  // action），解压/NCM/日志在页面内按 remoteMode 过滤掉，不能整组放行。
   '/lan-transfer',
   '/motion-lab',
   '/interaction-lab',

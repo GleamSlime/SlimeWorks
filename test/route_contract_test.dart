@@ -112,7 +112,6 @@ void main() {
         '/lan-transfer',
         '/ncm-decrypt',
         '/capture',
-        '/tools',
       ]) {
         expect(
           RouteAccessPolicy.redirectPath(
@@ -124,6 +123,26 @@ void main() {
           reason: path,
         );
       }
+    });
+
+    test('压缩任务页与本机工具页在远程模式可进入（页面内再按能力过滤卡片）', () {
+      for (final path in ['/tools', '/adaptive-compression']) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: true,
+            canAccess: (_) => true,
+          ),
+          isNull,
+          reason: path,
+        );
+      }
+      expect(AppRoutes.routeAt('/adaptive-compression'), isA<AdaptiveCompressionRoute>());
+      expect(
+        AppRoutes.parentLocationFor('/adaptive-compression'),
+        isNull,
+        reason: '任务页不作为侧栏子项，面包屑保持单级',
+      );
     });
 
     test('远程模式侧栏保留本机内容模块并继续隐藏本机工具', () {
