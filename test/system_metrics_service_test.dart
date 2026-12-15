@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
+import 'package:slime_works/core/utils/logger.dart';
 
 Future<HttpServer> _startNode(
   int port, {
@@ -180,6 +181,32 @@ void main() {
     expect(metrics.hasError, isFalse);
     expect(metrics.lastSnapshot?.cpuUsagePercent, 42);
     expect(metrics.cpuHistory, [...cpuSamples, 42]);
+  });
+
+  test('单次监控采集失败保留错误态，但不按 ERROR 上报', () async {
+    final server = await _startNode(
+      0,
+      healthy: () => false,
+      data: () => _metrics(cpu: 42, requests: 3),
+    );
+    addTearDown(() => server.close(force: true));
+    final levels = <String>[];
+    Loggers.debugSink = (level, message, error, stackTrace) {
+      if (message.contains('系统资源快照采集失败')) levels.add(level);
+    };
+    addTearDown(() => Loggers.debugSink = null);
+
+    final settings = NodeSettingsService();
+    settings.remoteNodes.add(_endpoint('flaky', server.port));
+    settings.activeNodeId.value = 'flaky';
+    final metrics = SystemMetricsService(nodeSettingsService: settings);
+    addTearDown(metrics.dispose);
+
+    await metrics.refreshForTest();
+
+    expect(metrics.hasError, isTrue);
+    expect(levels, hasLength(1));
+    expect(levels.single, isNot('error'));
   });
 
   test('旧节点缺累计字段时基础指标成功且统计标记不可用', () async {

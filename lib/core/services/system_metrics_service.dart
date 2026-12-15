@@ -283,7 +283,8 @@ class SystemMetricsService extends ChangeNotifier {
       notifyListeners();
       if (_consecutiveFailures == 1 ||
           _consecutiveFailures % _kFailureLogEvery == 0) {
-        _logger.error('系统资源快照采集失败', error: e);
+        // 看板仍保留错误态并按周期告警；单次网络/节点波动不属于未处理异常。
+        _logger.info('系统资源快照采集失败', error: e);
       }
     } finally {
       _refreshingSources.remove(sourceKey);
