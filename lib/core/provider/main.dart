@@ -1,5 +1,6 @@
 import 'package:get_it/get_it.dart';
 
+import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
@@ -61,6 +62,8 @@ void getItInit() {
   if (diRegistryInitialized) {
     return;
   }
+
+  getIt.registerLazySingleton<FeedbackCenter>(FeedbackCenter.new);
 
   getIt.registerLazySingleton<DesktopScreenProvider>(
     () => DesktopScreenProviderImpl(),

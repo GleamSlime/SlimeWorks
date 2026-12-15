@@ -54,6 +54,7 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -677,12 +678,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
                 child: child,
               );
               if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-                // EasyLoading 的包装层在 ExcludeSemantics 之外：它的加载弹层
-                // 也会挂语义节点（开关、进度），漏在包裹外面就仍有一条会重建的
-                // 语义子树。这里把最外层整体包住，语义树才是真正的空。
-                Widget content = EasyLoading.init()(
-                  context,
-                  DesktopScaffold(child: child),
+                // FeedbackPortal 位于最外层，保证 Message / Toast 覆盖 AppBar，
+                // 且不占用任何页面内容高度。
+                Widget content = FeedbackPortal(
+                  child: EasyLoading.init()(
+                    context,
+                    DesktopScaffold(child: child),
+                  ),
                 );
                 if (Platform.isWindows) {
                   // 规避 Flutter Windows 无障碍桥 AXTree 失配崩溃：
@@ -698,7 +700,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
                 }
                 return content;
               }
-              return EasyLoading.init()(context, child);
+              return FeedbackPortal(child: EasyLoading.init()(context, child));
             },
           );
         },
