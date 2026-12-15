@@ -3,6 +3,7 @@
 //! 失败时必须原样报错，**绝不降级为永久删除**（PRD §3.2 / §4.7）。
 
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone)]
@@ -74,6 +75,8 @@ pub fn move_to_trash(path: &Path) -> Result<String, String> {
     }
 }
 
+// Windows 回收站由 SHFileOperationW 处理同名冲突，不使用本地唯一化。
+#[cfg(not(windows))]
 fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {
         return name.to_string();
@@ -183,7 +186,7 @@ mod windows_impl {
         wide.extend([0u16, 0u16]);
         let mut operation = SHFILEOPSTRUCTW {
             hwnd: std::ptr::null_mut(),
-            wFunc: FO_DELETE,
+            wFunc: FO_DELETE as u32,
             pFrom: wide.as_ptr(),
             pTo: std::ptr::null(),
             fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16,
