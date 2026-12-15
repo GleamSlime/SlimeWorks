@@ -144,7 +144,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                   message: _viewModel.errorMessage.value,
                   onRetry: () => _viewModel.refreshAll(),
                 ),
-                if (!_viewModel.loggedIn.value)
+                if (_viewModel.needsRelogin)
                   PsStagger(index: 0, child: _buildLoginCard(context, m))
                 else ...[
                   PsStagger(index: 0, child: _buildStatusStrip(m, isNarrow)),
@@ -188,7 +188,7 @@ class _MijiaScreenState extends State<MijiaScreen>
         color: Colors.transparent,
         child: InkWell(
           borderRadius: m.radius20,
-          onTap: !_viewModel.loggedIn.value || _viewModel.isFetching.value
+          onTap: _viewModel.needsRelogin || _viewModel.isFetching.value
               ? null
               : () => _viewModel.fetchOnce(),
           child: Container(
@@ -245,7 +245,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
-                '登录小米云',
+                _viewModel.hasSessionExpired ? '重新登录小米云' : '登录小米云',
                 style: TextStyle(
                   fontSize: m.fontSize15,
                   fontWeight: FontWeight.w600,
@@ -321,11 +321,11 @@ class _MijiaScreenState extends State<MijiaScreen>
               ],
             ),
             // 会话过期是常态（小米侧会踢），给一句人话解释而不是静默空列表
-            if (_viewModel.lastResult.value.contains('会话'))
+            if (_viewModel.hasSessionExpired)
               Padding(
                 padding: EdgeInsets.only(top: m.kSpace8),
                 child: Text(
-                  '上次抓取提示会话已过期，重新登录即可恢复。',
+                  '小米登录状态已过期，请重新登录后再采集。',
                   style: TextStyle(fontSize: m.fontSize11, color: s.danger.color),
                 ),
               ),
