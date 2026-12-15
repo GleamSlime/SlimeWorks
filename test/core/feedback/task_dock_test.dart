@@ -1,0 +1,116 @@
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/task_center.dart';
+import 'package:slime_works/core/feedback/task_dock.dart';
+
+void main() {
+  late FeedbackCenter feedback;
+  late TaskCenter center;
+
+  setUp(() {
+    feedback = FeedbackCenter();
+    center = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+  });
+
+  Future<void> drainTimers(WidgetTester tester) async {
+    await tester.pump(const Duration(hours: 1));
+    center.dispose();
+    feedback.dispose();
+  }
+
+  testWidgets('缩略计数包含失败，展开后失败记录保留并可移除', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    center.upsert(_task('a', AppTaskStatus.done));
+    center.upsert(_task('b', AppTaskStatus.failed));
+
+    await tester.pumpWidget(_app(center));
+    expect(find.text('2/2'), findsOneWidget);
+    expect(find.text('任务已结束 · 有待处理失败'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await tester.pumpAndSettle();
+    expect(find.text('失败项已保留，可查看日志后处理'), findsOneWidget);
+    expect(find.text('任务 A'), findsOneWidget);
+    expect(find.text('任务 B'), findsOneWidget);
+
+    await tester.tap(find.text('移除').last);
+    await tester.pumpAndSettle();
+    expect(center.visibleTasks.single.id, 'a');
+    expect(find.text('任务 B'), findsNothing);
+    await drainTimers(tester);
+  });
+
+  testWidgets('窄屏点击任务胶囊打开底部 Sheet，取消动作传给适配器', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String? cancelled;
+    center.upsert(
+      _task('a', AppTaskStatus.running, canCancel: true, indeterminate: true),
+    );
+
+    await tester.pumpWidget(_app(center, onCancel: (id) => cancelled = id));
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byKey(const ValueKey('app-sheet-handle')), findsOneWidget);
+    expect(find.text('任务详情'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    expect(cancelled, 'a');
+    await tester.tap(find.text('完成'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    center.remove('a');
+    await drainTimers(tester);
+  });
+}
+
+AppTask _task(
+  String id,
+  AppTaskStatus status, {
+  bool canCancel = false,
+  bool indeterminate = false,
+}) {
+  return AppTask(
+    id: id,
+    title: '任务 ${id.toUpperCase()}',
+    kind: AppTaskKind.speech,
+    status: status,
+    canCancel: canCancel,
+    indeterminate: indeterminate,
+    detail: status == AppTaskStatus.failed ? '识别失败，可查看日志后重试' : null,
+  );
+}
+
+Widget _app(TaskCenter center, {ValueChanged<String>? onCancel}) {
+  return MaterialApp(
+    locale: const Locale('zh', 'CN'),
+    supportedLocales: const [Locale('zh', 'CN')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    home: Scaffold(
+      body: Stack(
+        children: [TaskDock(center: center, onCancel: onCancel)],
+      ),
+    ),
+  );
+}

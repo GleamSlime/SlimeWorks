@@ -13,15 +13,24 @@ import 'package:slime_works/core/widgets/glass_surface.dart';
 
 import 'feedback_center.dart';
 import 'feedback_store.dart';
+import 'task_center.dart';
+import 'task_dock.dart';
 
 /// 全局反馈的唯一根级承载层，必须包在 MaterialApp.builder 中。
 ///
 /// Message / Toast 均为 Positioned 浮层，不插入任何 Scaffold body，
 /// 因此消息出现或消失不会改变页面内容的位置与可用高度。
 class FeedbackPortal extends StatefulWidget {
-  const FeedbackPortal({super.key, required this.child});
+  const FeedbackPortal({
+    super.key,
+    required this.child,
+    this.taskCenter,
+    this.onTaskCancel,
+  });
 
   final Widget child;
+  final TaskCenter? taskCenter;
+  final ValueChanged<String>? onTaskCancel;
 
   @override
   State<FeedbackPortal> createState() => _FeedbackPortalState();
@@ -57,7 +66,15 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
       fit: StackFit.expand,
       children: [
         widget.child,
-        if (!center.modalOpen) _TopFeedbackStack(center: center),
+        if (!center.modalOpen) ...[
+          _TopFeedbackStack(center: center),
+          if (widget.taskCenter != null)
+            TaskDock(
+              center: widget.taskCenter!,
+              onCancel: widget.onTaskCancel,
+              onOpenNotifications: () => center.setNotificationOpen(true),
+            ),
+        ],
         if (center.notificationOpen) _NotificationPanel(center: center),
       ],
     );
