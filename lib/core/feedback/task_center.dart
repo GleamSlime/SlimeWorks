@@ -176,17 +176,17 @@ class TaskCenter extends ChangeNotifier {
       );
     }
 
-    if (task.failed &&
-        previous?.status != AppTaskStatus.failed &&
-        _notifiedFailures.add(task.id)) {
-      _feedback.showToast(
-        FeedbackToast(
-          title: '${task.title} 需要处理',
-          body: task.detail,
-          tone: FeedbackTone.error,
-          key: 'task-failure-${task.id}',
-        ),
-      );
+    if (task.failed && previous?.status != AppTaskStatus.failed) {
+      if (_notifiedFailures.add(task.id)) {
+        _feedback.showToast(
+          FeedbackToast(
+            title: '${task.title} 需要处理',
+            body: task.detail,
+            tone: FeedbackTone.error,
+            key: 'task-failure-${task.id}',
+          ),
+        );
+      }
     }
     _trimRetained();
     notifyListeners();

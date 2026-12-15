@@ -192,7 +192,7 @@ class SystemNotificationService extends ChangeNotifier {
     String? body,
     String? route,
   }) async {
-    if (!isSupported || _foreground || !(_enabled[category] ?? false)) return;
+    if (!isSupported || _foreground) return;
     final dedupKey = '${category.name}:$entityId';
     final now = DateTime.now();
     final last = _lastShown[dedupKey];
@@ -204,6 +204,7 @@ class SystemNotificationService extends ChangeNotifier {
     final id = _stableId(category, entityId);
     try {
       await init();
+      if (!(_enabled[category] ?? false)) return;
       await _sender.show(
         SystemNotificationRequest(
           id: id,
