@@ -358,7 +358,9 @@ jobs:
 
   build-macos:
     needs: [detect-version]
-    runs-on: macos-15
+    # macos-15 在 2026-12 高峰连续多次无法分配 runner；改用 macos-26 arm64。
+    # Xcode 在下方显式固定为与本机及最近 iOS 构建一致的 26.3，不跟随镜像默认版本。
+    runs-on: macos-26
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     # 当前自签发布身份没有匹配的 macOS provisioning profile，App Group /
@@ -372,12 +374,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # runner 默认 Xcode 16.4（Swift 6.1）编不了 video_player_avfoundation 2.12.3
-      # 的 #isolation（Swift 6.2 / Xcode 26+ 才有）；与 build-ios 一致选 latest-stable
-      - name: 选择最新 Xcode（latest-stable；默认 16.4 编不了 #isolation）
+      # video_player_avfoundation 的 #isolation 需要 Xcode 26+；固定 26.3，
+      # 避免 macos-26 镜像默认 Xcode 升级到 26.6 后引入未验证的编译器变化。
+      - name: 选择 Xcode 26.3
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: "26.3"
 
       - name: 确认 Xcode 版本
         run: xcodebuild -version
