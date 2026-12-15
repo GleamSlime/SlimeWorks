@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'feedback_center.dart';
+import 'system_notification_service.dart';
 
 enum AppTaskKind { speech, scan, upload, download, processing, update }
 
@@ -93,6 +94,7 @@ class AppTask {
 class TaskCenter extends ChangeNotifier {
   TaskCenter({
     required FeedbackCenter feedback,
+    this.systemNotifications,
     this.successRetention = const Duration(seconds: 8),
     this.maxActiveGroups = 30,
   }) : _feedback = feedback;
@@ -100,6 +102,7 @@ class TaskCenter extends ChangeNotifier {
   static const int maxRetainedGroups = 20;
 
   final FeedbackCenter _feedback;
+  final SystemNotificationService? systemNotifications;
   final Duration successRetention;
   final int maxActiveGroups;
   final Map<String, AppTask> _tasks = {};
@@ -149,6 +152,18 @@ class TaskCenter extends ChangeNotifier {
     final previous = _tasks[task.id];
     _tasks[task.id] = task;
     _scheduleCleanup(task);
+
+    if (task.finished && previous?.finished != true) {
+      unawaited(
+        systemNotifications?.notifyTaskFinished(
+          taskId: task.id,
+          title: task.failed ? '${task.title} 需要处理' : '${task.title} 已完成',
+          body: task.failed ? '失败记录已保留，可回到任务中心查看。' : '后台任务已结束。',
+          failed: task.failed,
+          route: '/notifications',
+        ),
+      );
+    }
 
     if (task.status == AppTaskStatus.done &&
         previous?.status != AppTaskStatus.done) {

@@ -1,6 +1,8 @@
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/plugin_system_notification_sender.dart';
+import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
@@ -66,6 +68,11 @@ void getItInit() {
   }
 
   getIt.registerLazySingleton<FeedbackCenter>(FeedbackCenter.new);
+  getIt.registerLazySingleton<SystemNotificationService>(
+    () => SystemNotificationService(
+      sender: PluginSystemNotificationSender(),
+    ),
+  );
 
   getIt.registerLazySingleton<DesktopScreenProvider>(
     () => DesktopScreenProviderImpl(),
@@ -214,7 +221,10 @@ void getItInit() {
     TranscriptionTaskQueue.new,
   );
   getIt.registerLazySingleton<TaskCenter>(
-    () => TaskCenter(feedback: getIt<FeedbackCenter>()),
+    () => TaskCenter(
+      feedback: getIt<FeedbackCenter>(),
+      systemNotifications: getIt<SystemNotificationService>(),
+    ),
   );
   getIt.registerLazySingleton<TranscriptionTaskAdapter>(
     () => TranscriptionTaskAdapter(

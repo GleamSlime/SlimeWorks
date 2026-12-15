@@ -16,6 +16,7 @@ import 'package:slime_works/pages/settings/components/game_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/media_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/music_player_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/node_settings_tab.dart';
+import 'package:slime_works/pages/settings/components/notification_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/ollama_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/manga_settings_tab.dart';
 import 'package:slime_works/pages/settings/components/mock_mode_tab.dart';
@@ -47,10 +48,7 @@ class _SettingsPageState extends State<SettingsPage>
         label: '账户设置',
         content: SettingsTabPlaceholder(title: '账户设置'),
       ),
-      const _SettingsTab(
-        label: '通知设置',
-        content: SettingsTabPlaceholder(title: '通知设置'),
-      ),
+      const _SettingsTab(label: '通知设置', content: NotificationSettingsTab()),
       // 移动端隐藏工具设置（解压、阿里云均不可用）
       if (!isMobile)
         const _SettingsTab(label: '工具设置', content: _ToolsSettingsWrapper()),
@@ -156,15 +154,8 @@ class _OtherSettingsWrapper extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _SettingsTabBar(
-                    controller: controller,
-                    tabs: tabLabels,
-                  ),
-                  Expanded(
-                    child: TabBarView(
-                      children: children,
-                    ),
-                  ),
+                  _SettingsTabBar(controller: controller, tabs: tabLabels),
+                  Expanded(child: TabBarView(children: children)),
                 ],
               ),
             );
@@ -207,15 +198,8 @@ class _ToolsSettingsWrapper extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _SettingsTabBar(
-                    controller: controller,
-                    tabs: tabLabels,
-                  ),
-                  Expanded(
-                    child: TabBarView(
-                      children: children,
-                    ),
-                  ),
+                  _SettingsTabBar(controller: controller, tabs: tabLabels),
+                  Expanded(child: TabBarView(children: children)),
                 ],
               ),
             );
@@ -247,10 +231,7 @@ class _SettingsTabBar extends StatelessWidget {
   final TabController? controller;
   final List<String> tabs;
 
-  const _SettingsTabBar({
-    this.controller,
-    required this.tabs,
-  });
+  const _SettingsTabBar({this.controller, required this.tabs});
 
   @override
   Widget build(BuildContext context) {
@@ -261,9 +242,7 @@ class _SettingsTabBar extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
         // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
-        padding: EdgeInsets.symmetric(
-          horizontal: AppTheme.metrics.kSpace12,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
         child: Row(
           children: List.generate(tabs.length, (index) {
             return _SettingsTabItem(
@@ -370,7 +349,10 @@ class _SettingsTabItemState extends State<_SettingsTabItem> {
             borderRadius: m.radius10,
             border: borderColor == null
                 ? null
-                : Border.all(color: borderColor, width: AppTheme.metrics.strokeHairline),
+                : Border.all(
+                    color: borderColor,
+                    width: AppTheme.metrics.strokeHairline,
+                  ),
             boxShadow: shadows,
           ),
           child: Text(

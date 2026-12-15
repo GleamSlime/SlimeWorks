@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/ota_update_service.dart';
 import 'package:slime_works/core/services/update_check_coordinator.dart';
 import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
-import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
@@ -54,7 +56,9 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -368,15 +372,11 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 异步解析 ffmpeg/ffprobe 路径：先探测系统 PATH（命中则跳过下载），
   // 未命中则触发内置模块下载。完成后将解析结果注册到 media_collection。
   if (Platform.isWindows || Platform.isMacOS) {
-    Future.wait([
-      RustFFmpeg.resolvePath(),
-      RustFFmpeg.resolveProbe(),
-    ]).then((results) {
+    Future.wait([RustFFmpeg.resolvePath(), RustFFmpeg.resolveProbe()]).then((
+      results,
+    ) {
       // results[0] = ffmpeg 路径，results[1] = ffprobe 路径
-      _registerFfmpegPaths(
-        ffmpegPath: results[0],
-        ffprobePath: results[1],
-      );
+      _registerFfmpegPaths(ffmpegPath: results[0], ffprobePath: results[1]);
     });
   }
 
@@ -478,7 +478,8 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListener {
+class _MyAppState extends State<MyApp>
+    with WidgetsBindingObserver, WindowListener {
   DesktopScreenProvider get desktopScreen => getIt<DesktopScreenProvider>();
   MarkdownBackupScheduler? _markdownBackupScheduler;
 
@@ -486,6 +487,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final notifications = getIt<SystemNotificationService>();
+    notifications.setAppForeground(
+      WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused &&
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.hidden,
+    );
+    unawaited(notifications.init().catchError((Object _) {}));
+    notifications.onOpenRoute = _handleNotificationRoute;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => notifications.flushPendingRoute(),
+    );
     if (getIt.isRegistered<NodeSettingsService>() &&
         getIt.isRegistered<MarkdownLibraryService>()) {
       final markdownService = getIt<MarkdownLibraryService>();
@@ -516,8 +527,19 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
     }
   }
 
+  void _handleNotificationRoute(String route) {
+    if (route == '/settings') {
+      goRouter.push(const SettingsRoute().location);
+    } else if (route == '/notifications') {
+      getIt<FeedbackCenter>().setNotificationOpen(true);
+    }
+  }
+
   @override
   void dispose() {
+    if (getIt.isRegistered<SystemNotificationService>()) {
+      getIt<SystemNotificationService>().onOpenRoute = null;
+    }
     _markdownBackupScheduler?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (_autoUpdateOnDesktop) {
@@ -565,17 +587,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
 
   @override
   void onWindowFocus() {
+    getIt<SystemNotificationService>().setAppForeground(true);
     _updater?.onWindowFocusChanged(true);
   }
 
   @override
   void onWindowBlur() {
+    getIt<SystemNotificationService>().setAppForeground(false);
     _updater?.onWindowFocusChanged(false);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
+    getIt<SystemNotificationService>().setAppForeground(
+      state == AppLifecycleState.resumed,
+    );
     if (state == AppLifecycleState.resumed) {
       _markdownBackupScheduler?.resume();
     }
@@ -586,9 +613,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver, WindowListen
     if (state == AppLifecycleState.resumed &&
         getIt.isRegistered<WidgetSnapshotCoordinator>()) {
       unawaited(
-        getIt<WidgetSnapshotCoordinator>()
-            .handleAppResumed()
-            .catchError((Object _) {}),
+        getIt<WidgetSnapshotCoordinator>().handleAppResumed().catchError(
+          (Object _) {},
+        ),
       );
     }
   }
