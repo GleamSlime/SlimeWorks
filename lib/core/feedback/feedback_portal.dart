@@ -257,15 +257,17 @@ class _ToastCardState extends State<_ToastCard> {
                               ),
                           ],
                         ),
-                        style: AppTextStyles.rowTitle(context)
-                            .copyWith(fontSize: m.fontSize12),
+                        style: AppTextStyles.rowTitle(
+                          context,
+                        ).copyWith(fontSize: m.fontSize12),
                       ),
                       if (toast.body != null) ...[
                         SizedBox(height: m.kSpace2),
                         Text(
                           toast.body!,
-                          style: AppTextStyles.caption(context)
-                              .copyWith(color: s.textSecondary),
+                          style: AppTextStyles.caption(
+                            context,
+                          ).copyWith(color: s.textSecondary),
                         ),
                       ],
                     ],
@@ -281,7 +283,7 @@ class _ToastCardState extends State<_ToastCard> {
                   },
                 ),
               _IconButton(
-                keyValue: 'toast-close',
+                keyValue: 'toast-close-${toast.id}',
                 tooltip: '关闭提示',
                 icon: StrokeIcons.close,
                 onTap: () => widget.center.dismissToast(toast.id),
@@ -336,8 +338,9 @@ class _MessageCard extends StatelessWidget {
                         message.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.rowTitle(context)
-                            .copyWith(fontSize: m.fontSize12),
+                        style: AppTextStyles.rowTitle(
+                          context,
+                        ).copyWith(fontSize: m.fontSize12),
                       ),
                     ),
                     if (global && message.body != null) ...[
@@ -347,8 +350,9 @@ class _MessageCard extends StatelessWidget {
                           message.body!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption(context)
-                              .copyWith(color: s.textSecondary),
+                          style: AppTextStyles.caption(
+                            context,
+                          ).copyWith(color: s.textSecondary),
                         ),
                       ),
                     ],
@@ -434,8 +438,9 @@ class _CompactAction extends StatelessWidget {
             ),
             child: Text(
               label,
-              style: AppTextStyles.caption(context)
-                  .copyWith(color: s.accentText, fontWeight: FontWeight.w600),
+              style: AppTextStyles.caption(
+                context,
+              ).copyWith(color: s.accentText, fontWeight: FontWeight.w600),
             ),
           ),
         ),
@@ -588,8 +593,9 @@ class _NotificationPanel extends StatelessWidget {
     final top = desktopLayout
         ? scaleW(56)
         : MediaQuery.paddingOf(context).top + kToolbarHeight;
-    final width = scaleW(340)
-        .clamp(scaleW(260), MediaQuery.sizeOf(context).width - scaleW(24));
+    final width = scaleW(
+      340,
+    ).clamp(scaleW(260), MediaQuery.sizeOf(context).width - scaleW(24));
 
     return Stack(
       children: [
