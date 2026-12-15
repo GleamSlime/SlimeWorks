@@ -1,5 +1,11 @@
 import 'package:get_it/get_it.dart';
 
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/compression_task_adapter.dart';
+import 'package:slime_works/core/feedback/plugin_system_notification_sender.dart';
+import 'package:slime_works/core/feedback/system_notification_service.dart';
+import 'package:slime_works/core/feedback/task_center.dart';
+import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
@@ -63,6 +69,11 @@ void getItInit() {
     return;
   }
 
+  getIt.registerLazySingleton<FeedbackCenter>(FeedbackCenter.new);
+  getIt.registerLazySingleton<SystemNotificationService>(
+    () => SystemNotificationService(sender: PluginSystemNotificationSender()),
+  );
+
   getIt.registerLazySingleton<DesktopScreenProvider>(
     () => DesktopScreenProviderImpl(),
   );
@@ -78,9 +89,7 @@ void getItInit() {
 
   // 节点设置服务
   getIt.registerLazySingleton<NodeSettingsService>(() => NodeSettingsService());
-  getIt.registerLazySingleton<ReaderWindowService>(
-    () => ReaderWindowService(),
-  );
+  getIt.registerLazySingleton<ReaderWindowService>(() => ReaderWindowService());
   getIt.registerLazySingleton<PageStateRestoration>(
     () => PageStateRestoration(),
   );
@@ -109,7 +118,9 @@ void getItInit() {
   getIt.registerLazySingleton<MangaService>(() => MangaService());
 
   // Manga 下载服务
-  getIt.registerLazySingleton<MangaDownloadService>(() => MangaDownloadService());
+  getIt.registerLazySingleton<MangaDownloadService>(
+    () => MangaDownloadService(),
+  );
 
   // 游戏库服务
   getIt.registerLazySingleton<GameLibraryMetadataApi>(
@@ -208,15 +219,40 @@ void getItInit() {
   getIt.registerLazySingleton<AppUpdateService>(() => AppUpdateService());
   getIt.registerLazySingleton<OtaUpdateService>(() => OtaUpdateService());
 
-  // 语音识别任务队列
-  getIt.registerLazySingleton<TranscriptionTaskQueue>(() => TranscriptionTaskQueue());
+  // 语音识别任务队列与全局任务坞；适配器只监听队列，不改变执行逻辑。
+  getIt.registerLazySingleton<TranscriptionTaskQueue>(
+    TranscriptionTaskQueue.new,
+  );
+  getIt.registerLazySingleton<TaskCenter>(
+    () => TaskCenter(
+      feedback: getIt<FeedbackCenter>(),
+      systemNotifications: getIt<SystemNotificationService>(),
+    ),
+  );
+  getIt.registerLazySingleton<TranscriptionTaskAdapter>(
+    () => TranscriptionTaskAdapter(
+      queue: getIt<TranscriptionTaskQueue>(),
+      center: getIt<TaskCenter>(),
+    ),
+  );
+  getIt.registerLazySingleton<CompressionTaskAdapter>(
+    () => CompressionTaskAdapter(
+      service: getIt<CompressionService>(),
+      center: getIt<TaskCenter>(),
+    ),
+  );
 
   // 语音识别（字幕）：内网大模型列表 + 本地 SenseVoice 引擎部署
   getIt.registerLazySingleton<AsrService>(() => AsrService());
   // 字幕翻译：内网 NMT（LibreTranslate 兼容）服务，把日韩文字幕转中文供审核
-  getIt.registerLazySingleton<SubtitleTranslateService>(() => SubtitleTranslateService());
+  getIt.registerLazySingleton<SubtitleTranslateService>(
+    () => SubtitleTranslateService(),
+  );
   getIt.registerLazySingleton<AsrSettingsService>(
-    () => AsrSettingsService(getIt<AsrService>(), getIt<SubtitleTranslateService>()),
+    () => AsrSettingsService(
+      getIt<AsrService>(),
+      getIt<SubtitleTranslateService>(),
+    ),
   );
 
   diRegistryInitialized = true;

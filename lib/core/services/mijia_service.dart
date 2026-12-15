@@ -16,6 +16,33 @@ import 'package:slime_works/mock/seams/mijia_api_seam.dart' as rust_api;
 
 const Loggers _logger = Loggers(name: '米家');
 
+/// 与 Rust `session::is_expired_error` 对齐：只认明确的认证失效，
+/// 不把普通 403、500、超时或“未登录”混为令牌过期。
+bool isMijiaSessionExpiredMessage(String message, {bool httpStatus = true}) {
+  final upper = message.toUpperCase();
+  const markers = <String>[
+    'SESSION_EXPIRED',
+    'SERVICETOKEN_EXPIRED',
+    'SERVICE_TOKEN_EXPIRED',
+    '"CODE":3',
+    'CODE=3',
+    '会话过期',
+    '登录已过期',
+    '登录状态已过期',
+    '未登录小米云',
+  ];
+  if (markers.any(upper.contains)) return true;
+  if (!httpStatus) return false;
+  return const <String>[
+    'HTTP 401',
+    'HTTP 426',
+    'STATUS CODE: 401',
+    'STATUS CODE: 426',
+    'CLIENT ERROR (401',
+    'CLIENT ERROR (426',
+  ].any(upper.contains);
+}
+
 /// 米家服务：桌面/移动本机 FFI 直连小米云，或切到远程节点由节点代抓代存。
 ///
 /// 两条路共用同一套动作名（节点 action 与 FFI 一一对应），页面只面对本服务。
@@ -35,6 +62,10 @@ class MijiaService extends GetxService {
 
   // 运行时状态
   final RxBool loggedIn = false.obs;
+
+  /// 明确的令牌失效必须独立锁存：旧节点可能仍回 logged_in=true，
+  /// 状态回读也可能失败，不能因此把重新登录入口藏起来。
+  final RxBool sessionExpired = false.obs;
   final RxBool isPolling = false.obs;
   final RxString lastFetch = ''.obs;
   final RxString lastResult = ''.obs;
@@ -200,6 +231,8 @@ class MijiaService extends GetxService {
       });
     }
     loggedIn.value = true;
+    sessionExpired.value = false;
+    lastResult.value = '登录成功';
     await refreshStatus();
     await refreshDevices();
     if (isLocal && enabled.value) await startPolling();
@@ -214,6 +247,8 @@ class MijiaService extends GetxService {
     try {
       await rust_api.mijiaLogin(username: username.value, password: saved);
       loggedIn.value = true;
+      sessionExpired.value = false;
+      lastResult.value = '登录成功';
       await refreshStatus();
       return true;
     } catch (e) {
@@ -236,6 +271,7 @@ class MijiaService extends GetxService {
     // 在途扫码一并作废，避免退出后二维码还能把会话写回来
     await _qrResetLocal();
     loggedIn.value = false;
+    sessionExpired.value = false;
     overviews.clear();
     await refreshStatus();
   }
@@ -295,6 +331,8 @@ class MijiaService extends GetxService {
     }
     if (status == 'success') {
       loggedIn.value = true;
+      sessionExpired.value = false;
+      lastResult.value = '登录成功';
       try {
         // updateConfig 不再回推空账号名：Rust 侧已把 userId 记进配置
         await refreshStatus();
@@ -368,6 +406,16 @@ class MijiaService extends GetxService {
 
   Future<void> setSelectedNodeId(String nodeId) async {
     if (MockMode.enabled) return;
+    if (selectedNodeId.value != nodeId) {
+      // 登录态和 last_result 都属于上一个节点，不能在新节点状态回来前继续展示。
+      loggedIn.value = false;
+      sessionExpired.value = false;
+      isPolling.value = false;
+      lastResult.value = '';
+      lastFetch.value = '';
+      overviews.clear();
+      logs.clear();
+    }
     selectedNodeId.value = nodeId;
     await _savePrefs();
   }
@@ -403,6 +451,8 @@ class MijiaService extends GetxService {
       await refreshOverviews();
     } catch (e) {
       _logger.error('刷新米家设备列表失败: $e');
+      // 这里的 HTTP 401/426 也可能是节点鉴权或版本错误，不能误判为小米令牌过期。
+      _markSessionExpiredIfNeeded(e, httpStatus: false);
       rethrow;
     }
   }
@@ -447,6 +497,7 @@ class MijiaService extends GetxService {
     } catch (e) {
       _logger.error('米家抓取失败: $e');
       lastResult.value = '抓取失败: $e';
+      _markSessionExpiredIfNeeded(e);
       // Rust 已把识别出的会话过期写入共享状态；尽力读回，避免 UI 仍显示已登录/轮询中。
       await _refreshStatus(updateLastResult: false).catchError((Object _) {});
       rethrow;
@@ -494,6 +545,13 @@ class MijiaService extends GetxService {
     return _refreshStatus(throwOnError: throwOnError);
   }
 
+  void _markSessionExpiredIfNeeded(Object error, {bool httpStatus = true}) {
+    if (!isMijiaSessionExpiredMessage(error.toString(), httpStatus: httpStatus)) return;
+    sessionExpired.value = true;
+    loggedIn.value = false;
+    isPolling.value = false;
+  }
+
   Future<void> _refreshStatus({bool throwOnError = false, bool updateLastResult = true}) async {
     try {
       final Map<String, dynamic> status;
@@ -507,6 +565,9 @@ class MijiaService extends GetxService {
       lastFetch.value = status['last_fetch'] as String? ?? '';
       if (updateLastResult) {
         lastResult.value = status['last_result'] as String? ?? '';
+      }
+      if (isMijiaSessionExpiredMessage(lastResult.value)) {
+        _markSessionExpiredIfNeeded(lastResult.value);
       }
       deviceCount.value = (status['device_count'] as num?)?.toInt() ?? deviceCount.value;
       supportedCount.value = (status['supported_count'] as num?)?.toInt() ?? supportedCount.value;

@@ -146,6 +146,7 @@ class MijiaViewModel extends GetxController {
 
   // 运行时状态
   final RxBool loggedIn = false.obs;
+  final RxBool sessionExpired = false.obs;
   final RxBool isPolling = false.obs;
   final RxString lastFetch = ''.obs;
   final RxString lastResult = ''.obs;
@@ -162,12 +163,20 @@ class MijiaViewModel extends GetxController {
   /// 演示模式/未选节点都按本机处理
   bool get isLocal => _service.isLocal;
 
+  bool get hasSessionExpired =>
+      sessionExpired.value ||
+      isMijiaSessionExpiredMessage(lastResult.value, httpStatus: false);
+
+  /// 状态字段、最近结果或本次异常任一明确表明过期，都必须保留登录入口。
+  bool get needsRelogin => !loggedIn.value || hasSessionExpired;
+
   String get displayNodeId => _service.isLocal ? '' : currentNodeId.value;
 
   StreamSubscription? _enabledSub;
   StreamSubscription? _intervalSub;
   StreamSubscription? _selectedNodeSub;
   StreamSubscription? _loggedInSub;
+  StreamSubscription? _sessionExpiredSub;
   StreamSubscription? _isPollingSub;
   StreamSubscription? _lastFetchSub;
   StreamSubscription? _lastResultSub;
@@ -231,6 +240,7 @@ class MijiaViewModel extends GetxController {
     _selectedNodeSub =
         _service.selectedNodeId.listen((v) => currentNodeId.value = v);
     _loggedInSub = _service.loggedIn.listen((v) => loggedIn.value = v);
+    _sessionExpiredSub = _service.sessionExpired.listen((v) => sessionExpired.value = v);
     _isPollingSub = _service.isPolling.listen((v) => isPolling.value = v);
     _lastFetchSub = _service.lastFetch.listen((v) => lastFetch.value = v);
     _lastResultSub = _service.lastResult.listen((v) => lastResult.value = v);
@@ -246,6 +256,7 @@ class MijiaViewModel extends GetxController {
     enabled.value = _service.enabled.value;
     intervalSecs.value = _service.intervalSecs.value;
     loggedIn.value = _service.loggedIn.value;
+    sessionExpired.value = _service.sessionExpired.value;
     isPolling.value = _service.isPolling.value;
     lastFetch.value = _service.lastFetch.value;
     lastResult.value = _service.lastResult.value;
@@ -327,6 +338,7 @@ class MijiaViewModel extends GetxController {
     try {
       await _service.login(user, password);
       loggedIn.value = true;
+      sessionExpired.value = false;
       errorMessage.value = '';
       await refreshAll();
     } catch (e) {
@@ -356,6 +368,7 @@ class MijiaViewModel extends GetxController {
   Future<void> logout() async {
     await _service.logout();
     loggedIn.value = false;
+    sessionExpired.value = false;
     cards.clear();
   }
 
@@ -440,6 +453,7 @@ class MijiaViewModel extends GetxController {
     _intervalSub?.cancel();
     _selectedNodeSub?.cancel();
     _loggedInSub?.cancel();
+    _sessionExpiredSub?.cancel();
     _isPollingSub?.cancel();
     _lastFetchSub?.cancel();
     _lastResultSub?.cancel();

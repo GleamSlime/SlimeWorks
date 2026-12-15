@@ -1,3 +1,4 @@
+import 'package:slime_works/core/feedback/feedback_route_observer.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
@@ -477,7 +478,7 @@ class AppRoutes {
       ],
       navigatorKey: navigatorKey,
       // 原生 tab bar 需要在弹窗 / 全屏路由出现时隐藏；无插件时是空观察器。
-      observers: [NativeGlass.createRouteObserver()],
+      observers: [NativeGlass.createRouteObserver(), FeedbackRouteObserver.shared],
       debugLogDiagnostics: true,
       redirect: (context, state) {
         final path = state.uri.path;

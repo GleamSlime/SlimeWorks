@@ -130,6 +130,18 @@ const String _devicesJson = '''
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('米家会话失效文案识别', () {
+    test('覆盖状态接口与旧节点常见的明确过期提示', () {
+      expect(isMijiaSessionExpiredMessage('SERVICETOKEN_EXPIRED'), isTrue);
+      expect(isMijiaSessionExpiredMessage('小米登录状态已过期，请重新登录'), isTrue);
+      expect(isMijiaSessionExpiredMessage('会话过期，请重新登录小米账号'), isTrue);
+      expect(isMijiaSessionExpiredMessage('未登录小米云'), isTrue);
+      expect(isMijiaSessionExpiredMessage('请求超时'), isFalse);
+      expect(isMijiaSessionExpiredMessage('节点授权码无效'), isFalse);
+      expect(isMijiaSessionExpiredMessage('HTTP 401', httpStatus: false), isFalse);
+    });
+  });
+
   late _MockMijiaApi api;
 
   setUpAll(() {
@@ -407,6 +419,72 @@ void main() {
       expect(svc.lastResult.value, contains('小米云 401'));
     });
 
+    test('refreshStatus 即使 logged_in=true，也必须识别过期并打开重登入口', () async {
+      api.stubString(
+        'mijiaGetStatus',
+        _statusJson
+            .replaceFirst('"polling": false', '"polling": true')
+            .replaceFirst('"last_result": "ok"', '"last_result": "SERVICETOKEN_EXPIRED"'),
+      );
+
+      await svc.refreshStatus();
+
+      expect(svc.sessionExpired.value, isTrue);
+      expect(svc.loggedIn.value, isFalse);
+      expect(svc.isPolling.value, isFalse);
+    });
+
+    test('fetchOnce 收到令牌过期后，状态回读失败也保留重登状态', () async {
+      api.failAsync(
+        'mijiaFetchOnce',
+        StateError('小米云返回异常 426: SERVICETOKEN_EXPIRED'),
+      );
+      api.failSync('mijiaGetStatus', StateError('节点暂时不可用'));
+
+      await expectLater(svc.fetchOnce(), throwsStateError);
+
+      expect(svc.sessionExpired.value, isTrue);
+      expect(svc.loggedIn.value, isFalse);
+      expect(svc.isPolling.value, isFalse);
+    });
+
+    test('重新登录成功后清除过期状态', () async {
+      svc.sessionExpired.value = true;
+      api.stubAsyncString('mijiaLogin', 'ok');
+      api.stubAsyncString('mijiaRefreshDevices', '[]');
+
+      await svc.login('tester@example.com', 'stored-pw');
+
+      expect(svc.sessionExpired.value, isFalse);
+      expect(svc.loggedIn.value, isTrue);
+    });
+
+    test('登录成功但状态回读失败时，不被旧的过期文案拖回重登状态', () async {
+      svc.sessionExpired.value = true;
+      svc.lastResult.value = 'SERVICETOKEN_EXPIRED';
+      api.stubAsyncString('mijiaLogin', 'ok');
+      api.failSync('mijiaGetStatus', StateError('状态暂时不可用'));
+      api.stubAsyncString('mijiaRefreshDevices', '[]');
+
+      await svc.login('tester@example.com', 'stored-pw');
+
+      expect(svc.sessionExpired.value, isFalse);
+      expect(svc.loggedIn.value, isTrue);
+      expect(svc.lastResult.value, isNot(contains('SERVICETOKEN_EXPIRED')));
+    });
+
+    test('切换节点时清除上一节点的会话过期锁存，等待新节点状态', () async {
+      svc.sessionExpired.value = true;
+      svc.lastResult.value = 'SERVICETOKEN_EXPIRED';
+
+      await svc.setSelectedNodeId('n2');
+
+      expect(svc.sessionExpired.value, isFalse);
+      expect(svc.loggedIn.value, isFalse);
+      expect(svc.isPolling.value, isFalse);
+      expect(svc.lastResult.value, isEmpty);
+    });
+
     test('startPolling 以实际状态为准；失败不谎报轮询中', () async {
       api.stubString('mijiaGetStatus', _statusJson.replaceFirst('"polling": false', '"polling": true'));
       await svc.startPolling();
@@ -587,6 +665,33 @@ void main() {
       expect(svc.deviceCount.value, 3);
       expect(svc.supportedCount.value, 2);
       expect(server.lastRequest.action, 'mijia_get_status');
+    });
+
+    test('refreshStatus 远程：节点旧版本仍报 logged_in=true 时也保留重登状态', () async {
+      svc.sessionExpired.value = false;
+      server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
+        'logged_in': true,
+        'polling': true,
+        'last_result': '小米云返回异常 426: SERVICETOKEN_EXPIRED',
+      });
+
+      await svc.refreshStatus();
+
+      expect(svc.sessionExpired.value, isTrue);
+      expect(svc.loggedIn.value, isFalse);
+      expect(svc.isPolling.value, isFalse);
+    });
+
+    test('fetchOnce 远程：节点鉴权 401 不误标为小米会话过期', () async {
+      svc.loggedIn.value = true;
+      server.responder = (FakeNodeRequest r) => FakeNodeReply(
+        statusCode: 401,
+        json: <String, dynamic>{'error': '节点授权码无效'},
+      );
+
+      await expectLater(svc.fetchOnce(), throwsException);
+
+      expect(svc.sessionExpired.value, isFalse);
     });
 
     test('login 远程：口令只随请求发到节点，本机安全存储不落盘', () async {

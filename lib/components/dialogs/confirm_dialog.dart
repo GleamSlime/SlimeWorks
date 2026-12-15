@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
-/// 统一的二次确认弹窗。
+import 'package:slime_works/core/feedback/app_dialog.dart';
+
+/// 统一二次确认弹窗的兼容入口。
 ///
-/// - 支持 Enter 键快捷确认（等同于点击「确认」按钮）
-/// - 支持自定义按钮颜色（危险操作可传 [confirmColor] = error）
-/// - 通过 [showConfirmDialog] 工具函数调用，返回 `true` 表示用户确认
-class ConfirmDialog extends StatefulWidget {
+/// 新代码直接使用 `AppDialog.confirm`。保留本类与 [showConfirmDialog]
+/// 是为了避免一次性改动全部历史调用；两者共用同一个 Dialog 外壳，
+/// X / Esc / 遮罩返回 false，Enter 等同于确认。
+class ConfirmDialog extends StatelessWidget {
   const ConfirmDialog({
     super.key,
     required this.title,
@@ -23,58 +24,18 @@ class ConfirmDialog extends StatefulWidget {
   final Color? confirmColor;
 
   @override
-  State<ConfirmDialog> createState() => _ConfirmDialogState();
-}
-
-class _ConfirmDialogState extends State<ConfirmDialog> {
-  late final FocusNode _focusNode;
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode = FocusNode();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusNode.requestFocus();
-    });
-  }
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  void _confirm() => Navigator.of(context).pop(true);
-  void _cancel() => Navigator.of(context).pop(false);
-
-  @override
   Widget build(BuildContext context) {
-    return KeyboardListener(
-      focusNode: _focusNode,
-      onKeyEvent: (event) {
-        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
-          _confirm();
-        }
-      },
-      child: AlertDialog(
-        title: Text(widget.title),
-        content: widget.message != null ? Text(widget.message!) : null,
-        actions: [
-          TextButton(onPressed: _cancel, child: Text(widget.cancelLabel)),
-          FilledButton(
-            onPressed: _confirm,
-            style: widget.confirmColor != null
-                ? FilledButton.styleFrom(backgroundColor: widget.confirmColor)
-                : null,
-            child: Text(widget.confirmLabel),
-          ),
-        ],
-      ),
+    return AppConfirmDialog(
+      title: title,
+      message: message,
+      confirmLabel: confirmLabel,
+      cancelLabel: cancelLabel,
+      confirmColor: confirmColor,
     );
   }
 }
 
-/// 显示统一二次确认弹窗，返回 `true` 表示用户点击了确认（或按下 Enter）。
+/// 显示统一二次确认弹窗，返回 `true` 表示用户确认。
 Future<bool> showConfirmDialog(
   BuildContext context, {
   required String title,
@@ -82,16 +43,13 @@ Future<bool> showConfirmDialog(
   String confirmLabel = '确认',
   String cancelLabel = '取消',
   Color? confirmColor,
-}) async {
-  return await showDialog<bool>(
-        context: context,
-        builder: (ctx) => ConfirmDialog(
-          title: title,
-          message: message,
-          confirmLabel: confirmLabel,
-          cancelLabel: cancelLabel,
-          confirmColor: confirmColor,
-        ),
-      ) ??
-      false;
+}) {
+  return AppDialog.confirm(
+    context,
+    title: title,
+    message: message,
+    confirmLabel: confirmLabel,
+    cancelLabel: cancelLabel,
+    confirmColor: confirmColor,
+  );
 }

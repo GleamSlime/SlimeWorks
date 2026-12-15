@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:get/get.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
@@ -12,7 +11,7 @@ import 'package:slime_rust/rust/api/asr.dart' as asr_api;
 
 /// 右键「识别字幕」的统一入口：校验文件 → 入队 → 识别结束后提示产出路径
 ///
-/// 进度由右下角 [FloatingTaskProgress] 悬浮窗承载，这里只负责开始与结束反馈。
+/// 进度与结束记录由全局任务坞承载，这里只负责入队前校验和入队反馈。
 /// [language] 来自右键子菜单的选择，同时记成下次的默认语言。
 Future<void> recognizeSubtitleAction(
   BuildContext context, {
@@ -35,7 +34,9 @@ Future<void> recognizeSubtitleAction(
 
   // 只做了可用性判断，不做实际下载：真正的引擎选择与回退在队列任务里执行
   final hasRemote = settings.servers.any((s) => s.enabled);
-  if (!hasRemote && settings.supportsLocalEngine && !settings.localReady.value) {
+  if (!hasRemote &&
+      settings.supportsLocalEngine &&
+      !settings.localReady.value) {
     messenger.showSnackBar(
       const SnackBar(
         content: Text('尚未部署本地语音识别引擎，也没有可用的内网大模型，请先到资源库设置中配置'),
@@ -45,7 +46,7 @@ Future<void> recognizeSubtitleAction(
     return;
   }
 
-  final task = getIt<TranscriptionTaskQueue>().enqueueSubtitle(
+  getIt<TranscriptionTaskQueue>().enqueueSubtitle(
     mediaFilePath: filePath,
     displayName: displayName,
     language: language,
@@ -56,7 +57,6 @@ Future<void> recognizeSubtitleAction(
       duration: AppMotion.dwell,
     ),
   );
-  _notifyWhenDone(context, task);
 }
 
 /// 右键「翻译字幕」的统一入口：把同名 .srt 逐段译成中文并写出 .zh.srt
@@ -96,7 +96,7 @@ Future<void> translateSubtitleAction(
   }
 
   final language = settings.defaultLanguage.value;
-  final task = getIt<TranscriptionTaskQueue>().enqueueTranslate(
+  getIt<TranscriptionTaskQueue>().enqueueTranslate(
     mediaFilePath: filePath,
     displayName: displayName,
     subtitlePath: sourceSrt,
@@ -104,41 +104,10 @@ Future<void> translateSubtitleAction(
   );
   messenger.showSnackBar(
     SnackBar(
-      content: Text('「$displayName」已加入翻译队列（源语言：${asrLanguageLabel(language)} → 中文）'),
+      content: Text(
+        '「$displayName」已加入翻译队列（源语言：${asrLanguageLabel(language)} → 中文）',
+      ),
       duration: AppMotion.dwell,
     ),
   );
-  _notifyWhenDone(context, task);
-}
-
-/// 任务结束时提示结果（成功给出字幕文件路径，失败给出原因）
-void _notifyWhenDone(BuildContext context, TranscriptionTask task) {  late final Worker worker;
-  worker = ever(task.state, (state) {
-    final isDone =
-        state == TranscriptionTaskState.completed ||
-        state == TranscriptionTaskState.failed ||
-        state == TranscriptionTaskState.cancelled;
-    if (!isDone) return;
-    worker.dispose();
-    if (!context.mounted) return;
-
-    final isTranslate = task.kind == SpeechJobKind.subtitleTranslate;
-    final message = switch (state) {
-      TranscriptionTaskState.completed => task.outputPath == null
-          ? (isTranslate ? '翻译完成' : '字幕识别完成')
-          : '${isTranslate ? '中文字幕已生成：' : '字幕已生成：'}${task.outputPath}',
-      TranscriptionTaskState.cancelled =>
-        '已取消「${task.displayName}」的${isTranslate ? '翻译' : '识别'}',
-      _ => '「${task.displayName}」${isTranslate ? '翻译' : '识别'}失败：${task.error.value ?? '未知错误'}',
-    };
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        // 完成那条会把生成路径整段念出来，按"要读完的通知"档走；其余是短状态条
-        duration: state == TranscriptionTaskState.completed
-            ? AppMotion.dwellNotice
-            : AppMotion.dwellLong,
-      ),
-    );
-  });
 }

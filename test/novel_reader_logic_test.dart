@@ -418,7 +418,7 @@ void main() {
     await unmountPage(tester);
   });
 
-  testWidgets('窄悬浮阅读窗按 Esc 只触发隐藏回调', (tester) async {
+  testWidgets('窄悬浮阅读窗按 Esc 隐藏整个应用而不关闭阅读页', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await MockMode.setRuntimeEnabled(true);
     Get.reset();
@@ -436,7 +436,8 @@ void main() {
         ),
       ],
     );
-    var hidden = false;
+    var hideAll = false;
+    var hiddenCurrent = false;
     addTearDown(() async {
       Get.reset();
       await MockMode.setRuntimeEnabled(false);
@@ -447,7 +448,8 @@ void main() {
       NovelReaderPage(
         novel: metadata,
         floatingWindow: true,
-        onCloseFloatingWindow: () => hidden = true,
+        onCloseFloatingWindow: () => hiddenCurrent = true,
+        onEscapeFloatingWindow: () => hideAll = true,
       ),
       size: const Size(480, 720),
       designSize: const Size(480, 720),
@@ -456,7 +458,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
 
-    expect(hidden, isTrue);
+    expect(hideAll, isTrue);
+    expect(hiddenCurrent, isFalse);
     expect(find.byType(NovelReaderPage), findsOneWidget);
     await unmountPage(tester);
   });

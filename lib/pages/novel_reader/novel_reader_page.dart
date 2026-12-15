@@ -52,11 +52,15 @@ class NovelReaderPage extends StatefulWidget {
   final bool floatingWindow;
   final VoidCallback? onCloseFloatingWindow;
 
+  /// 悬浮窗中按 Esc：隐藏整个应用，而不是只关闭当前阅读窗。
+  final VoidCallback? onEscapeFloatingWindow;
+
   const NovelReaderPage({
     super.key,
     this.novel,
     this.floatingWindow = false,
     this.onCloseFloatingWindow,
+    this.onEscapeFloatingWindow,
   });
 
   @override
@@ -406,6 +410,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
           _readerPanelKey.currentState?.close();
         } else if (controller.searchMatches.isNotEmpty) {
           controller.clearSearch();
+        } else if (widget.floatingWindow &&
+            widget.onEscapeFloatingWindow != null) {
+          widget.onEscapeFloatingWindow!();
         } else {
           _leaveReader(context);
         }

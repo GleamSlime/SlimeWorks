@@ -28,6 +28,10 @@ abstract class ReaderDesktopWindow {
 abstract class ReaderWindowTransport {
   bool get isSupported;
   Future<ReaderWindowHandle> create(ReaderWindowPayload payload);
+
+  /// 隐藏主窗口和全部独立阅读窗，避免当前浮窗消失后主窗口重新抢到焦点。
+  Future<void> hideAllWindows();
+
   ReaderDesktopWindow get currentDesktop;
 }
 
@@ -91,6 +95,14 @@ class _PluginWindowTransport implements ReaderWindowTransport {
       ),
     );
     return _PluginWindowHandle(controller);
+  }
+
+  @override
+  Future<void> hideAllWindows() {
+    // NSApp.hide(nil) 一次隐藏本应用全部窗口，包括主窗口和其他阅读引擎。
+    return const MethodChannel(
+      kAppWindowVisibilityChannel,
+    ).invokeMethod<void>(kHideAllWindowsMethod);
   }
 
   @override
@@ -158,7 +170,8 @@ class ReaderWindowService {
 
   Future<void> configureCurrentReader({bool firstLaunch = true}) async {
     await _transport.currentDesktop.setAlwaysOnTop(true);
-    await _transport.currentDesktop.setTitle('悬浮阅读');
+    // 保留原生标题栏与红绿灯按钮，只清空“悬浮阅读”标题文字。
+    await _transport.currentDesktop.setTitle('');
     await _transport.currentDesktop.setPreventClose(true);
     await _transport.currentDesktop.setMinimumSize(minimumSize);
     if (firstLaunch) {
@@ -175,6 +188,8 @@ class ReaderWindowService {
     }
     await _transport.currentDesktop.hide();
   }
+
+  Future<void> hideAllWindows() => _transport.hideAllWindows();
 
   /// 仅用于 LRU 淘汰：走真实关闭流程，不能触发“关闭即隐藏”。
   Future<void> closeCurrentReader() async {

@@ -12,6 +12,7 @@ import 'package:get_it/get_it.dart';
 import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/reader_window_launcher.dart';
 import 'package:slime_works/core/services/reader_window_protocol.dart';
 import 'package:slime_works/core/services/reader_window_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -168,11 +169,13 @@ class _ReaderWindowAppState extends State<_ReaderWindowApp>
                 nodeName: widget.payload.nodeName ?? '',
                 floatingWindow: true,
                 onCloseFloatingWindow: widget.windows.hideCurrentReader,
+                onEscapeFloatingWindow: ReaderWindowLauncher.hideAllWindows,
               )
             : NovelReaderPage(
                 novel: widget.payload.novel,
                 floatingWindow: true,
                 onCloseFloatingWindow: widget.windows.hideCurrentReader,
+                onEscapeFloatingWindow: ReaderWindowLauncher.hideAllWindows,
               ),
       ),
     );
