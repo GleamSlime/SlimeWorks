@@ -20,16 +20,18 @@ class NotificationSettingsTab extends StatefulWidget {
 }
 
 class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
-  late final SystemNotificationService _service;
+  SystemNotificationService? _service;
   bool _requesting = false;
 
   @override
   void initState() {
     super.initState();
-    _service = getIt<SystemNotificationService>();
-    _service.addListener(_onChanged);
-    if (_service.isSupported) {
-      _service.init();
+    if (getIt.isRegistered<SystemNotificationService>()) {
+      _service = getIt<SystemNotificationService>();
+      _service!.addListener(_onChanged);
+      if (_service!.isSupported) {
+        _service!.init();
+      }
     }
   }
 
@@ -39,15 +41,16 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
 
   @override
   void dispose() {
-    _service.removeListener(_onChanged);
+    _service?.removeListener(_onChanged);
     super.dispose();
   }
 
   Future<void> _requestPermission() async {
-    if (_requesting) return;
+    final service = _service;
+    if (_requesting || service == null) return;
     setState(() => _requesting = true);
     try {
-      final granted = await _service.requestPermission();
+      final granted = await service.requestPermission();
       if (!mounted) return;
       if (!granted) {
         AppFeedback.warning('系统通知权限未开启，请在系统设置中允许 SlimeWorks 通知');
@@ -63,7 +66,8 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
-    if (!_service.isSupported) {
+    final service = _service;
+    if (service == null || !service.isSupported) {
       return const Center(child: Text('当前平台使用应用内通知中心'));
     }
 
@@ -114,16 +118,16 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
                       _CategoryRow(
                         title: _categoryTitle(category),
                         description: _categoryDescription(category),
-                        value: _service.enabledCategories[category] ?? true,
+                        value: service.enabledCategories[category] ?? true,
                         onChanged: (value) =>
-                            _service.setCategoryEnabled(category, value),
+                            service.setCategoryEnabled(category, value),
                       ),
                     Divider(height: m.kSpace20, color: s.hairline),
                     _CategoryRow(
                       title: '提示音',
                       description: '关闭后系统通知以静默方式展示；紧急安全提醒仍遵循系统专注模式。',
-                      value: _service.soundEnabled,
-                      onChanged: _service.setSoundEnabled,
+                      value: service.soundEnabled,
+                      onChanged: service.setSoundEnabled,
                     ),
                   ],
                 ),
