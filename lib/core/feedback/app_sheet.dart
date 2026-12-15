@@ -20,6 +20,7 @@ class AppSheet {
     String? subtitle,
     required WidgetBuilder builder,
     List<Widget>? actions,
+    List<Widget> Function(BuildContext context)? actionsBuilder,
     bool showClose = true,
     bool showDragHandle = true,
     bool isScrollControlled = true,
@@ -41,6 +42,7 @@ class AppSheet {
         subtitle: subtitle,
         builder: builder,
         actions: actions,
+        actionsBuilder: actionsBuilder,
         showClose: showClose,
         showDragHandle: showDragHandle,
         initialChildSize: initialChildSize,
@@ -57,6 +59,7 @@ class _AppSheetShell<T> extends StatefulWidget {
     this.subtitle,
     required this.builder,
     this.actions,
+    this.actionsBuilder,
     required this.showClose,
     required this.showDragHandle,
     required this.initialChildSize,
@@ -68,6 +71,7 @@ class _AppSheetShell<T> extends StatefulWidget {
   final String? subtitle;
   final WidgetBuilder builder;
   final List<Widget>? actions;
+  final List<Widget> Function(BuildContext context)? actionsBuilder;
   final bool showClose;
   final bool showDragHandle;
   final double initialChildSize;
@@ -240,21 +244,30 @@ class _AppSheetShellState<T> extends State<_AppSheetShell<T>> {
                       child: widget.builder(context),
                     ),
                   ),
-                  if (widget.actions != null && widget.actions!.isNotEmpty)
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        m.kSpace20,
-                        m.kSpace8,
-                        m.kSpace20,
-                        m.kSpace8,
-                      ),
-                      child: Row(
-                        spacing: m.kSpace8,
-                        children: [
-                          for (final action in widget.actions!)
-                            Expanded(child: action),
-                        ],
-                      ),
+                  if ((widget.actions?.isNotEmpty ?? false) ||
+                      widget.actionsBuilder != null)
+                    Builder(
+                      builder: (actionContext) {
+                        final actions =
+                            widget.actionsBuilder?.call(actionContext) ??
+                            widget.actions!;
+                        if (actions.isEmpty) return const SizedBox.shrink();
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            m.kSpace20,
+                            m.kSpace8,
+                            m.kSpace20,
+                            m.kSpace8,
+                          ),
+                          child: Row(
+                            spacing: m.kSpace8,
+                            children: [
+                              for (final action in actions)
+                                Expanded(child: action),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                 ],
               ),
