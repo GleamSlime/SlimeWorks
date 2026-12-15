@@ -129,6 +129,25 @@ void main() {
       expect(service.nodeConnectivityError['node-a'], contains('集合不存在'));
     });
 
+    test('旧节点不支持备忘录备份时不污染节点连接错误', () async {
+      final service = await createService();
+      mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) => FakeNodeReply.businessError(
+        'markdown_unknown_action: markdown_backup_get_config',
+      );
+
+      await expectLater(
+        service.callNodeAction(
+          nodeId: 'node-a',
+          action: 'markdown_backup_get_config',
+        ),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(service.nodeConnectivityError['node-a'], isEmpty);
+      expect(service.isNodeCircuitBreaked('node-a'), isFalse);
+    });
+
     test('节点把业务失败写成 HTTP 500 时也要还原 error 文案', () async {
       // 真实节点（node_server）对业务失败回的是 500 + {"success":false,"error":"…"}，
       // 而 Dio 的默认 validateStatus 会先把这种响应抛成 DioException：文案一旦丢在

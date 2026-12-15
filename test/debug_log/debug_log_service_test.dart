@@ -68,4 +68,47 @@ void main() {
     expect(service.queue.sentEvents, 1);
     expect(service.queue.consecutiveFailures, 0);
   });
+
+  test('旧节点不支持备忘录备份只记 INFO，其他节点失败仍记 ERROR', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final preferences = await SharedPreferences.getInstance();
+    final settings = DebugLogSettings(preferences: preferences);
+    await settings.init();
+    await settings.setEnabled(true);
+    final service = DebugLogService(
+      nodeSettings: NodeSettingsService(),
+      settings: settings,
+    );
+    service.collector.start();
+    addTearDown(() async {
+      await service.queue.dispose(flushRemaining: false);
+      await service.dispose();
+    });
+
+    service.recordNodeAction(
+      action: 'markdown_backup_get_config',
+      params: const {},
+      durationMs: 1,
+      success: false,
+      error: Exception('markdown_unknown_action'),
+    );
+    service.recordNodeAction(
+      action: 'ledger_list_accounts',
+      params: const {},
+      durationMs: 1,
+      success: false,
+      error: Exception('database unavailable'),
+    );
+
+    final events = service.queue.pendingEventsForTest
+        .where((event) => event.category == 'node_action')
+        .toList();
+    expect(events, hasLength(2));
+    expect(
+      events[0].level,
+      DebugLogLevel.info,
+      reason: '旧节点没有该 action 是版本差异，不应按故障上报 ERROR',
+    );
+    expect(events[1].level, DebugLogLevel.error);
+  });
 }

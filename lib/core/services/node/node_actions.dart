@@ -47,6 +47,15 @@ abstract final class NodeActions {
   static const String markdownBackupTestSmtp = 'markdown_backup_test_smtp';
   static const String markdownBackupRun = 'markdown_backup_run';
 
+  /// 旧节点未实现备份 action 属于版本差异，业务层会提示升级，不应记成故障。
+  static bool isExpectedUnsupported(String action, Object error) {
+    if (!action.startsWith('markdown_backup_')) return false;
+    final text = error.toString();
+    return text.contains('markdown_unknown_action') ||
+        text.contains('markdown_backup_unsupported') ||
+        text.contains('markdown_backup_not_supported');
+  }
+
   static const List<String> markdown = [
     markdownGetTree,
     markdownCreateFolder,
@@ -144,7 +153,33 @@ abstract final class NodeActionTimeouts {
       action == NodeActions.markdownBackupSetSecret ||
       action == NodeActions.markdownBackupClearSecret;
 
+  /// 邮箱密码、SMTP 授权码与米家登录请求不得换地址重放。
+  static bool preventsFallback(String action) =>
+      isSecretWrite(action) ||
+      const <String>{
+        'ledger_upsert_rule',
+        'ledger_set_rule_password',
+        'ledger_check_rule',
+        'ledger_backfill_rule',
+        'ledger_fetch_emails',
+        'ledger_test_connection',
+        'ledger_list_folders',
+        'mijia_login',
+      }.contains(action);
+
   static Options? optionsFor(String action) {
+    if (action.startsWith('ledger_')) {
+      return Options(
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 60),
+      );
+    }
+    if (action.startsWith('mijia_')) {
+      return Options(
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 30),
+      );
+    }
     if (markdownBackupLongTaskActions.contains(action)) {
       return Options(
         sendTimeout: const Duration(seconds: 30),

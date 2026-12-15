@@ -2780,13 +2780,14 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     bool silent = false,
   }) async {
     final secretAction = NodeActionTimeouts.isSecretWrite(action);
+    final preventFallback = NodeActionTimeouts.preventsFallback(action);
     if (secretAction &&
         !NodeUrls.isSecretTransportSafe(node.effectiveApiBaseUrl)) {
       throw const NodeInsecureTransportException();
     }
     // 秘密请求禁止跨 base、跨协议或跨 origin 重放，只使用用户当前选定的
     // 单一地址和精确端点；连接失败也不能把明文秘密送到历史/LAN/WAN 地址。
-    final candidateUrls = secretAction
+    final candidateUrls = preventFallback
         ? <String>[NodeUrls.call(node.effectiveApiBaseUrl)]
         : _nodeCallCandidateUrls(node);
     final txBytes = _estimatePayloadBytes(requestPayload);
@@ -2864,7 +2865,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
         lastError = e;
         lastStackTrace = st;
         if (isLast ||
-            secretAction ||
+            preventFallback ||
             !_shouldTryFallbackUrl(e) ||
             action == 'create_novel_ai_task') {
           break;
@@ -2883,14 +2884,20 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       _logger.info('节点可选调用失败（已忽略）: ${node.name} $action | $error');
       throw error;
     }
-    nodeConnectivityError[node.id] = _isUnauthorizedError(rawError)
-        ? '授权码错误，请核对节点授权码'
-        : error.toString();
-    _logger.error(
-      '节点请求失败: ${node.name} $action | URLs=${candidateUrls.join(' , ')}',
-      error: error,
-      stackTrace: lastStackTrace,
-    );
+    final expectedUnsupported = NodeActions.isExpectedUnsupported(action, error);
+    if (expectedUnsupported) {
+      nodeConnectivityError[node.id] = '';
+      _logger.info('节点暂不支持该能力: ${node.name} $action | $error');
+    } else {
+      nodeConnectivityError[node.id] = _isUnauthorizedError(rawError)
+          ? '授权码错误，请核对节点授权码'
+          : error.toString();
+      _logger.error(
+        '节点请求失败: ${node.name} $action | URLs=${candidateUrls.join(' , ')}',
+        error: error,
+        stackTrace: lastStackTrace,
+      );
+    }
 
     // 如果是网络超时/断开，做一次快速探测；探测也失败才熔断并标离线。
     // 单个 action 超时不等于节点不可用：一上来就把整节点标成离线，会让下一次离线复探
