@@ -482,7 +482,7 @@ mod tests {
     use super::*;
 
     fn get_test_ncm_dir() -> std::path::PathBuf {
-        std::path::PathBuf::from("/Users/shilaimu/Music/网易云音乐")
+        std::path::PathBuf::from("/Users/example/Music/网易云音乐")
     }
 
     #[test]

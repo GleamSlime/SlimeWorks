@@ -252,7 +252,6 @@ slime_works/
 │   │   │   └── state_transition_animation.dart
 │   │   ├── buttons/              # 按钮组件
 │   │   │   ├── animated_button.dart
-│   │   │   ├── cue_pressable.dart
 │   │   │   └── svg_button.dart
 │   │   ├── dialogs/              # 对话框组件
 │   │   │   ├── confirm_dialog.dart
@@ -360,7 +359,7 @@ slime_works/
 
 ### 5.1 入口与初始化
 
-**文件**: [main.dart](file:///Users/shilaimu/research/Software/slime_works/lib/main.dart)
+**文件**: [main.dart](file:///Users/example/research/Software/slime_works/lib/main.dart)
 
 应用启动流程：
 
@@ -401,7 +400,7 @@ main()
 
 #### BaseViewModel
 
-**文件**: [base_viewmodel.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/viewmodels/base_viewmodel.dart)
+**文件**: [base_viewmodel.dart](file:///Users/example/research/Software/slime_works/lib/core/viewmodels/base_viewmodel.dart)
 
 所有 ViewModel 的基类，继承 `GetxController`：
 
@@ -426,7 +425,7 @@ abstract class BaseViewModel extends GetxController {
 
 #### BasePage
 
-**文件**: [base_page.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/viewmodels/base_page.dart)
+**文件**: [base_page.dart](file:///Users/example/research/Software/slime_works/lib/core/viewmodels/base_page.dart)
 
 所有页面的基类，提供统一的生命周期管理：
 
@@ -451,7 +450,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
 ### 5.3 路由系统
 
-**文件**: [app_routes.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/routes/app_routes.dart)
+**文件**: [app_routes.dart](file:///Users/example/research/Software/slime_works/lib/core/routes/app_routes.dart)
 
 使用 **TypedGoRoute** 实现类型安全路由，路由定义模块化拆分：
 
@@ -511,7 +510,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
 **AppRouteData 抽象类**: 每个路由数据类需实现 `title`、`sidebarIcon`、`sidebarLabel`、`sidebarOrder`、`sidebarGroupId`、`sidebarBadgeCount`、`permission` 等元数据，用于侧边栏自动生成和权限控制。
 
-**侧边栏生成**: [app_sidebars.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/routes/app_sidebars.dart) 中 `buildSidebarGroupsFromRoutes()` 从路由元数据自动生成分组侧边栏，分组配置：
+**侧边栏生成**: [app_sidebars.dart](file:///Users/example/research/Software/slime_works/lib/core/routes/app_sidebars.dart) 中 `buildSidebarGroupsFromRoutes()` 从路由元数据自动生成分组侧边栏，分组配置：
 
 | 分组ID | 标题 | 排序 | 权限 |
 | -------- | ------ | ------ | ------ |
@@ -524,7 +523,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
 ### 5.4 依赖注入
 
-**文件**: [provider/main.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/provider/main.dart)
+**文件**: [provider/main.dart](file:///Users/example/research/Software/slime_works/lib/core/provider/main.dart)
 
 通过 `GetIt` 注册全局单例服务：
 
@@ -551,7 +550,7 @@ void getItInit() {
 
 ### 5.5 主题系统
 
-**文件**: [app_theme.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/theme/app_theme.dart), [app_colors.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/theme/app_colors.dart)
+**文件**: [app_theme.dart](file:///Users/example/research/Software/slime_works/lib/core/theme/app_theme.dart), [app_colors.dart](file:///Users/example/research/Software/slime_works/lib/core/theme/app_colors.dart)
 
 #### AppTheme
 
@@ -602,7 +601,7 @@ void getItInit() {
 
 ### 5.6 权限系统
 
-**文件**: [role_manager.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/routes/role_manager.dart)
+**文件**: [role_manager.dart](file:///Users/example/research/Software/slime_works/lib/core/routes/role_manager.dart)
 
 基于角色的访问控制（RBAC）：
 
@@ -644,7 +643,7 @@ void getItInit() {
 
 #### size_utils.dart
 
-**文件**: [size_utils.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/utils/size_utils.dart)
+**文件**: [size_utils.dart](file:///Users/example/research/Software/slime_works/lib/core/utils/size_utils.dart)
 
 响应式尺寸换算工具：
 
@@ -666,7 +665,7 @@ void getItInit() {
 
 #### logger.dart
 
-**文件**: [logger.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/utils/logger.dart)
+**文件**: [logger.dart](file:///Users/example/research/Software/slime_works/lib/core/utils/logger.dart)
 
 日志工具类 `Loggers`，支持：
 
@@ -677,7 +676,7 @@ void getItInit() {
 
 #### format.dart
 
-**文件**: [format.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/utils/format.dart)
+**文件**: [format.dart](file:///Users/example/research/Software/slime_works/lib/core/utils/format.dart)
 
 - `formatFileSize(BigInt bytes)` — 文件大小格式化（B/KB/MB/GB/TB）
 
@@ -685,13 +684,13 @@ void getItInit() {
 
 #### BindingWidget
 
-**文件**: [binding_widget.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/widgets/binding_widget.dart)
+**文件**: [binding_widget.dart](file:///Users/example/research/Software/slime_works/lib/core/widgets/binding_widget.dart)
 
 GetX 生命周期绑定 Widget，用于在使用 GoRouter 时保持 GetX 的依赖注入和生命周期管理。所有路由页面通过 `BindingWidget` 包裹。
 
 #### common_widget.dart
 
-**文件**: [common_widget.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/widgets/common_widget.dart)
+**文件**: [common_widget.dart](file:///Users/example/research/Software/slime_works/lib/core/widgets/common_widget.dart)
 
 - `appBarBackButton(context, onPressed, prevRoutePath)` — 返回按钮，优先 `context.pop()`，否则 `context.go(prevRoutePath)`
 
@@ -1377,7 +1376,7 @@ LedgerService ──→ FlutterSecureStorage（邮箱口令，绝不落 SharedPr
 
 ### ScreenChromeData 详解
 
-**文件**: [screen_chrome.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/provider/screen_chrome.dart)
+**文件**: [screen_chrome.dart](file:///Users/example/research/Software/slime_works/lib/core/provider/screen_chrome.dart)
 
 页面级顶部/底部栏的统一配置：
 
@@ -1455,7 +1454,6 @@ LedgerService ──→ FlutterSecureStorage（邮箱口令，绝不落 SharedPr
 | ------ | ------ |
 | `AnimatedButton` | 动画按钮，点击反馈与过渡动画 |
 | `SvgButton` | SVG 图标按钮 |
-| `CuePressable` | 基于 cue 包的可按压组件 |
 
 ### 对话框组件 (`components/dialogs/`)
 

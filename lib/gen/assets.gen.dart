@@ -69,12 +69,11 @@ class $AssetsImageTrayGen {
 }
 
 abstract final class Assets {
-  static const String aEnv = '.env';
   static const String colors = 'assets/colors.xml';
   static const $AssetsImageGen image = $AssetsImageGen();
 
   /// List of all assets
-  static List<String> get values => [aEnv, colors];
+  static List<String> get values => [colors];
 }
 
 class AssetGenImage {
