@@ -100,18 +100,13 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "flutter_rust_bridge",
- "hex",
  "hmac 0.12.1",
- "lazy_static",
  "percent-encoding",
  "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "slime_logger",
- "tokio",
- "url",
  "uuid",
 ]
 
@@ -197,7 +192,7 @@ dependencies = [
  "nom 7.1.3",
  "num-traits",
  "rusticata-macros",
- "thiserror 2.0.18",
+ "thiserror",
  "time",
 ]
 
@@ -229,10 +224,8 @@ name = "asr_module"
 version = "0.1.0"
 dependencies = [
  "bzip2",
- "regex",
  "reqwest",
  "serde",
- "serde_json",
  "slime_logger",
  "tar",
 ]
@@ -427,13 +420,11 @@ dependencies = [
 name = "capture_proxy"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "encoding_rs",
  "hyper 0.14.32",
  "lazy_static",
  "libc",
  "rcgen",
- "regex",
  "rustls 0.20.9",
  "rustls-native-certs 0.6.3",
  "rustls-pemfile 2.2.0",
@@ -601,7 +592,6 @@ checksum = "cc14f565cf027a105f7a44ccf9e5b424348421a1d8952a8fc9d499d313107789"
 name = "compression_module"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "chrono",
  "db_module",
  "libc",
@@ -860,17 +850,11 @@ checksum = "a4ae5f15dda3c708c0ade84bfee31ccab44a3da4f88015ed22f63732abe300c8"
 name = "db_module"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "anyhow",
- "argon2",
  "flutter_rust_bridge",
- "rand 0.8.6",
  "redb",
  "serde",
  "serde_json",
- "slime_logger",
- "thiserror 1.0.69",
- "tokio",
 ]
 
 [[package]]
@@ -980,12 +964,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotenv"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77c90badedccf4105eca100756a0b1289e191f6fcbdadd3cee1d2f614f97da8f"
-
-[[package]]
 name = "dtoa"
 version = "1.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1025,12 +1003,10 @@ checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
 name = "email_module"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "base64 0.22.1",
  "chardetng",
  "chrono",
  "encoding_rs",
- "flutter_rust_bridge",
  "lazy_static",
  "native-tls",
  "regex",
@@ -1066,7 +1042,7 @@ checksum = "95518004c0a638e03a17589d2d336b7c936d92184d81bf1e66d3b1555de89f2d"
 dependencies = [
  "percent-encoding",
  "regex",
- "thiserror 2.0.18",
+ "thiserror",
  "xml-rs",
  "zip 3.0.0",
 ]
@@ -1111,14 +1087,12 @@ dependencies = [
  "chrono",
  "db_module",
  "flate2",
- "flutter_rust_bridge",
  "liblzma",
  "serde",
  "serde_json",
  "sevenz-rust2",
  "slime_logger",
  "tar",
- "tokio",
  "zip 8.6.0",
 ]
 
@@ -1692,17 +1666,11 @@ name = "http_bridge"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
- "chrono",
  "hyper 0.14.32",
  "lazy_static",
- "regex",
  "serde",
  "serde_json",
- "slime_logger",
  "tokio",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -2139,7 +2107,6 @@ dependencies = [
  "mdns-sd",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "slime_logger",
  "tokio",
  "uuid",
@@ -2164,7 +2131,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "email_module",
- "flutter_rust_bridge",
  "lazy_static",
  "regex",
  "rusqlite",
@@ -2250,7 +2216,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "lazy_static",
  "libc",
  "reqwest",
  "rusqlite",
@@ -2327,7 +2292,7 @@ dependencies = [
  "rayon",
  "sha2 0.10.9",
  "stringprep",
- "thiserror 2.0.18",
+ "thiserror",
  "time",
  "ttf-parser",
  "weezl",
@@ -2359,9 +2324,7 @@ name = "manga_module"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "bytes",
- "chrono",
  "flutter_rust_bridge",
  "hex",
  "hmac 0.12.1",
@@ -2378,7 +2341,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "slime_logger",
- "tokio",
  "tower-service",
  "uuid",
 ]
@@ -2541,14 +2503,12 @@ name = "module_manager"
 version = "0.1.0"
 dependencies = [
  "flutter_rust_bridge",
- "glob",
  "lazy_static",
  "libloading",
  "md5",
  "reqwest",
  "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -2656,7 +2616,6 @@ dependencies = [
  "serde",
  "serde_json",
  "slime_logger",
- "thiserror 1.0.69",
  "tokio",
  "uuid",
  "walkdir",
@@ -3183,7 +3142,7 @@ dependencies = [
  "rustc-hash",
  "rustls 0.23.40",
  "socket2 0.5.10",
- "thiserror 2.0.18",
+ "thiserror",
  "tokio",
  "tracing",
  "web-time",
@@ -3205,7 +3164,7 @@ dependencies = [
  "rustls 0.23.40",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.18",
+ "thiserror",
  "tinyvec",
  "tracing",
  "web-time",
@@ -3520,7 +3479,6 @@ dependencies = [
  "chrono",
  "compression_module",
  "db_module",
- "dotenv",
  "email_module",
  "extract_module",
  "flate2",
@@ -3538,7 +3496,6 @@ dependencies = [
  "location_module",
  "manga_module",
  "markdown_module",
- "md5",
  "media_collection",
  "mijia_module",
  "module_manager",
@@ -3816,8 +3773,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "flutter_rust_bridge",
- "lazy_static",
  "redb",
  "serde",
  "serde_json",
@@ -4363,31 +4318,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "1.0.69"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
-dependencies = [
- "thiserror-impl 1.0.69",
-]
-
-[[package]]
-name = "thiserror"
 version = "2.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4288b5bcbc7920c07a1149a35cf9590a2aa808e0bc1eafaade0b80947865fbc4"
 dependencies = [
- "thiserror-impl 2.0.18",
-]
-
-[[package]]
-name = "thiserror-impl"
-version = "1.0.69"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn",
+ "thiserror-impl",
 ]
 
 [[package]]
@@ -4635,7 +4570,7 @@ dependencies = [
  "log",
  "rand 0.9.4",
  "sha1 0.10.6",
- "thiserror 2.0.18",
+ "thiserror",
  "utf-8",
 ]
 
@@ -4987,7 +4922,6 @@ dependencies = [
 name = "whisper_module"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "db_module",
  "reqwest",
  "serde",
@@ -5456,7 +5390,6 @@ dependencies = [
  "lazy_static",
  "serde",
  "serde_json",
- "slime_logger",
  "tokio",
  "tokio-tungstenite",
  "tungstenite",
@@ -5475,7 +5408,7 @@ dependencies = [
  "nom 7.1.3",
  "oid-registry",
  "rusticata-macros",
- "thiserror 2.0.18",
+ "thiserror",
  "time",
 ]
 

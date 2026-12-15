@@ -34,6 +34,9 @@ jobs:
       RUST_VERSION: "1.88.0"
       FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
       OTA_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+      # Manga 密钥只在构建期注入给 Rust，不再写进 .env（.env 也不再是 Flutter 资源）。
+      MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+      MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,15 +79,12 @@ jobs:
 
       - name: 依赖、代码生成与构建信息
         env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
           AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
-          # .env 是已声明的 Flutter 资源，必须先于 build_runner 创建，避免
-          # FlutterGen 因文件尚不存在而删除 Assets.aEnv、改写受跟踪的生成文件。
+          # .env 只承载高德 Key 这类可公开的编译参数，供 --dart-define-from-file 读取；
+          # Manga 密钥走 job env 交给 Rust 编译期注入，绝不落进 .env。
           test -n "$AMAP_IOS_KEY"
-          printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\nAMAP_IOS_KEY=%s\n' \
-            "$PICACG_API_KEY" "$PICACG_SIGN_KEY" "$AMAP_IOS_KEY" > .env
+          printf 'AMAP_IOS_KEY=%s\n' "$AMAP_IOS_KEY" > .env
           flutter pub get --enforce-lockfile
           for attempt in 1 2; do
             if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
@@ -116,7 +116,9 @@ jobs:
               'target': 'lib/main.dart',
               'defines_sha256': hashlib.sha256(pathlib.Path('.env').read_bytes()).hexdigest(),
               'build_info_sha256': hashlib.sha256(pathlib.Path('lib/core/build_info.dart').read_bytes()).hexdigest(),
-              'defines_profile': 'picacg_amap_ci_v2',
+              # .env 内容已不再包含 Manga 密钥，换新 profile 名，让仍按旧
+              # 内容归档的宿主在补丁阶段显式失败、要求重新出宿主。
+              'defines_profile': 'amap_ci_v3',
           }
           pathlib.Path('ota-build-context.json').write_text(json.dumps(context, indent=2))
           PY
