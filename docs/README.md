@@ -34,6 +34,7 @@
 | 节点服务安全（已落地项、历史快照与残余风险） | [docs/node_server_security.md](node_server_security.md) · #52 | `rust/src/node_server/` · `lib/core/services/node/` |
 | 性能/隐藏 Bug/UI 修复台账（含待办与历史状态） | [docs/ui_perf_fix_todo.md](ui_perf_fix_todo.md) | `lib/core/theme/` · `rust/src/node_server/` · `rust/novel_reader/` |
 | Issue 与 TODO 维护规范 | [docs/issues.md](issues.md) | GitHub Issues · 代码 TODO · 提交与验收关联 |
+| 需求 PRD 与验收记录 | [docs/PRD/](PRD/) · [PRD 模板](PRD/prd_template.md) | 新需求统一归档；修改既有功能前先读相关 PRD，交付后回填状态与证据 |
 
 ---
 
