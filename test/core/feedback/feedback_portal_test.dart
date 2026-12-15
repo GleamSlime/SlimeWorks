@@ -25,7 +25,10 @@ void main() {
         child: Scaffold(
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(56),
-            child: SizedBox(height: 56, child: ColoredBox(color: Color(0xFFEEEEEE))),
+            child: SizedBox(
+              height: 56,
+              child: ColoredBox(color: Color(0xFFEEEEEE)),
+            ),
           ),
           body: SizedBox(key: ValueKey('content'), height: 400),
         ),
@@ -38,7 +41,9 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
 
-    final topBefore = tester.getTopLeft(find.byKey(const ValueKey('content'))).dy;
+    final topBefore = tester
+        .getTopLeft(find.byKey(const ValueKey('content')))
+        .dy;
     final appBarBefore = tester.getTopLeft(find.byType(SizedBox).first).dy;
 
     AppFeedback.showMessage(
@@ -50,17 +55,25 @@ void main() {
     await tester.pump();
 
     expect(find.text('节点连接中断'), findsOneWidget);
-    expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy, topBefore);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('content'))).dy,
+      topBefore,
+    );
     expect(tester.getTopLeft(find.byType(SizedBox).first).dy, appBarBefore);
 
-    final messageRect = tester.getRect(find.byKey(const ValueKey('global-message-node-offline')));
+    final messageRect = tester.getRect(
+      find.byKey(const ValueKey('global-message-node-offline')),
+    );
     final appBarRect = tester.getRect(find.byType(PreferredSize));
     expect(messageRect.top, lessThan(appBarRect.bottom));
     expect(messageRect.height, greaterThan(0));
 
     AppFeedback.clearMessage('node-offline');
     await tester.pump();
-    expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy, topBefore);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('content'))).dy,
+      topBefore,
+    );
   });
 
   testWidgets('Toast 显示标题、重复次数并可关闭', (tester) async {
@@ -71,40 +84,45 @@ void main() {
 
     expect(find.textContaining('已保存'), findsOneWidget);
     expect(find.textContaining('×2'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('toast-close')));
+    await tester.tap(find.byTooltip('关闭提示'));
     await tester.pump();
     expect(find.textContaining('已保存'), findsNothing);
   });
 
   testWidgets('局部 Message 只出现在所属作用域', (tester) async {
     final other = Object();
-    await tester.pumpWidget(MaterialApp(
-      home: FeedbackPortal(
-        child: Column(
-          children: [
-            FeedbackScopeHost(
-              owner: #first,
-              child: Builder(builder: (context) {
-                return Column(
-                  children: [
-                    ElevatedButton(
-                      onPressed: () => AppFeedback.of(context).showMessageLocal(
-                        key: 'error',
-                        tone: FeedbackTone.error,
-                        title: '局部错误',
-                      ),
-                      child: const Text('trigger'),
-                    ),
-                    const LocalFeedbackHost(owner: #first),
-                  ],
-                );
-              }),
-            ),
-            FeedbackScopeHost(owner: other, child: const Text('other')),
-          ],
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FeedbackPortal(
+          child: Column(
+            children: [
+              FeedbackScopeHost(
+                owner: #first,
+                child: Builder(
+                  builder: (context) {
+                    return Column(
+                      children: [
+                        ElevatedButton(
+                          onPressed: () =>
+                              AppFeedback.of(context).showMessageLocal(
+                                key: 'error',
+                                tone: FeedbackTone.error,
+                                title: '局部错误',
+                              ),
+                          child: const Text('trigger'),
+                        ),
+                        const LocalFeedbackHost(owner: #first),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              FeedbackScopeHost(owner: other, child: const Text('other')),
+            ],
+          ),
         ),
       ),
-    ));
+    );
 
     await tester.tap(find.text('trigger'));
     await tester.pump();

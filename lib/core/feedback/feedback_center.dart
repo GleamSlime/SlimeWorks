@@ -170,6 +170,7 @@ class FeedbackCenter extends ChangeNotifier {
   final Map<String, DateTime> _toastStartedAt = {};
   final Map<String, Timer> _messageTimers = {};
   final Set<String> _pausedToastIds = {};
+  final Set<String> _unreadHistoryIds = {};
 
   int _seed = 0;
   int _unreadCount = 0;
@@ -372,6 +373,7 @@ class FeedbackCenter extends ChangeNotifier {
         kind: 'toast',
       ),
     );
+    _unreadHistoryIds.add(toast.id);
     _trimHistory();
   }
 
@@ -389,6 +391,7 @@ class FeedbackCenter extends ChangeNotifier {
         kind: 'message',
       ),
     );
+    _unreadHistoryIds.add(identity);
     _trimHistory();
   }
 
@@ -396,13 +399,16 @@ class FeedbackCenter extends ChangeNotifier {
     if (_history.length > maxHistory) {
       _history.removeRange(maxHistory, _history.length);
     }
-    // 未读数表示通知中心仍保留的条目，不能在历史淘汰后继续虚高。
-    _unreadCount = _history.length;
+    // 已读条目不能因新通知重新变成未读；历史淘汰时同步丢弃其未读身份。
+    final retainedIds = _history.map((entry) => entry.id).toSet();
+    _unreadHistoryIds.removeWhere((id) => !retainedIds.contains(id));
+    _unreadCount = _unreadHistoryIds.length;
   }
 
   void _armToastTimer(FeedbackToast toast) {
-    if (toast.duration <= Duration.zero || _pausedToastIds.contains(toast.id))
+    if (toast.duration <= Duration.zero || _pausedToastIds.contains(toast.id)) {
       return;
+    }
     _toastTimers[toast.id]?.cancel();
     final remaining = toast.remaining ?? toast.duration;
     _toastStartedAt[toast.id] = DateTime.now();
@@ -539,14 +545,52 @@ class FeedbackCenter extends ChangeNotifier {
     if (before != _messages.length) _notify();
   }
 
+  /// 页面、表单或 Dialog 销毁时清理其全部活动反馈，历史记录仍保留。
+  void clearOwner(Object owner) {
+    final ownedToastIds = _toasts
+        .where(
+          (item) =>
+              item.scope == FeedbackScope.local && item.localOwner == owner,
+        )
+        .map((item) => item.id)
+        .toSet();
+    for (final id in ownedToastIds) {
+      _cancelToastTimer(id);
+      _pausedToastIds.remove(id);
+    }
+    _toasts.removeWhere((item) => ownedToastIds.contains(item.id));
+    _pendingToasts.removeWhere(
+      (item) => item.scope == FeedbackScope.local && item.localOwner == owner,
+    );
+
+    final ownedMessageIdentities = _messages
+        .where(
+          (item) =>
+              item.scope == FeedbackScope.local && item.localOwner == owner,
+        )
+        .map(_messageIdentity)
+        .toSet();
+    for (final identity in ownedMessageIdentities) {
+      _messageTimers.remove(identity)?.cancel();
+    }
+    _messages.removeWhere(
+      (item) => ownedMessageIdentities.contains(_messageIdentity(item)),
+    );
+    if (ownedToastIds.isNotEmpty || ownedMessageIdentities.isNotEmpty) {
+      _notify();
+    }
+  }
+
   void markAllRead() {
     if (_unreadCount == 0) return;
     _unreadCount = 0;
+    _unreadHistoryIds.clear();
     _notify();
   }
 
   void clearHistory() {
     _history.clear();
+    _unreadHistoryIds.clear();
     _unreadCount = 0;
     _notify();
   }
