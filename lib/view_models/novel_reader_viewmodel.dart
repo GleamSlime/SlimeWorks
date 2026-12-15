@@ -31,7 +31,7 @@ class NovelReaderViewModel extends GetxController {
   final errorMessage = ''.obs;
   final showChapterList = true.obs;
   final chapterListWidth = 280.0.obs; // 章节列表侧边栏宽度
-  final fontSize = 20.0.obs;
+  final fontSize = ReaderPreferences.defaultFontSize.obs;
   final lineHeight = 1.4.obs;
   // 搜索结果状态
   final searchMatches = <SearchMatch>[].obs;
@@ -429,20 +429,20 @@ class NovelReaderViewModel extends GetxController {
 
   /// 增大字体
   void increaseFontSize() {
-    if (fontSize.value < 40) {
+    if (fontSize.value < ReaderPreferences.maxFontSize) {
       setFontSize(fontSize.value + 2);
     }
   }
 
   /// 减小字体
   void decreaseFontSize() {
-    if (fontSize.value > 16) {
+    if (fontSize.value > ReaderPreferences.minFontSize) {
       setFontSize(fontSize.value - 2);
     }
   }
 
   void setFontSize(double value) {
-    final next = value.clamp(16.0, 40.0);
+    final next = ReaderPreferences.clampFontSize(value);
     if (next == fontSize.value) return;
     fontSize.value = next;
     unawaited(ReaderPreferences.saveFontSize(next));

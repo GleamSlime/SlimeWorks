@@ -107,6 +107,7 @@ void main() {
     expect(effect.isActive, isTrue);
     final clip = tester.widget<ClipPath>(find.byType(ClipPath));
     final clipper = clip.clipper as ReaderCurlFrontClipper;
+    expect(clipper.fold.isSideDrag, isTrue);
     final path = clipper.getClip(const Size(240, 420));
     final fullPage = Path()..addRect(const Rect.fromLTWH(0, 0, 240, 420));
     final removed = Path.combine(PathOperation.difference, fullPage, path);

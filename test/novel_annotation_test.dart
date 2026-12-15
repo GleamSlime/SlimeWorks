@@ -868,7 +868,7 @@ void main() {
       const Size(1440, 900),
       paginated: true,
       content:
-          'Hello world!\n${List.filled(200, '桌面分页划词后点空白必须还能继续翻页。').join()}',
+          'Hello world!\n${List.filled(300, '桌面分页划词后点空白必须还能继续翻页。').join()}',
     );
     final content = tester.state<ReaderContentState>(
       find.byType(ReaderContent),
@@ -1018,7 +1018,7 @@ void main() {
 
   testWidgets('末页想法标记点击与横拖都不会触发翻页', (tester) async {
     final repository = _MemoryAnnotationRepository();
-    final chapter = '${List.filled(80, '前面的分页正文。').join()}\nHello world!';
+    final chapter = '${List.filled(180, '前面的分页正文。').join()}\nHello world!';
     await repository.upsert(
       _annotation(
         kind: NovelAnnotationKind.thought,
@@ -1037,8 +1037,10 @@ void main() {
     final content = tester.state<ReaderContentState>(
       find.byType(ReaderContent),
     );
-    content.turnPage(content.pageCount - 1);
-    await tester.pumpAndSettle();
+    while (content.currentPage < content.pageCount - 1) {
+      content.turnPage(1);
+      await tester.pumpAndSettle();
+    }
     final lastPage = content.currentPage;
     expect(lastPage, greaterThan(0));
     final editable = tester.widget<EditableText>(find.byType(EditableText));

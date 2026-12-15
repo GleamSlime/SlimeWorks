@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -32,6 +33,13 @@ class ReaderMobileLayout {
   /// 手机无论横竖屏都使用移动布局；桌面窄窗口也沿用同一套规则。
   static bool usesMobileLayout(double width, {bool? platformIsMobile}) =>
       (platformIsMobile ?? PlatformUtil.isMobile) || isPhoneWidth(width);
+
+  /// 仿真纸张卷曲只用于触屏移动平台。桌面窄窗/悬浮窗仍保留移动布局，
+  /// 但使用普通横向翻页，避免鼠标拖动出现右下角书角。
+  static bool supportsCurlPageTurn({TargetPlatform? targetPlatform}) {
+    final platform = targetPlatform ?? defaultTargetPlatform;
+    return platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+  }
 
   static int resolveColumns({
     required bool isDesktop,

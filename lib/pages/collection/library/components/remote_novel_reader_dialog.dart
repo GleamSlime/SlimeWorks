@@ -362,6 +362,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   bool _desktopLayout = false;
+
+  bool get _curlEnabled =>
+      _curlPageTurn &&
+      _columns <= 1 &&
+      ReaderMobileLayout.supportsCurlPageTurn();
+
   double _readerLayoutWidth = 0;
   double _readerTextScale = 0;
   double _layoutChapterFraction = 0;
@@ -474,7 +480,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   );
   double _pageDragStartPixels = 0;
   Color _readerBgColor = AppReaderPaper.snow;
-  double _readerFontSize = 20;
+  double _readerFontSize = ReaderPreferences.defaultFontSize;
   double _readerLineHeight = 1.4;
   bool _curlPageTurn = true;
   final GlobalKey<ReaderCurlPageViewState> _curlPageKey =
@@ -609,7 +615,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   void _scheduleImmersiveIdle() => _immersive.scheduleIdle();
 
   void _setReaderFontSize(double value) {
-    final next = value.clamp(16.0, 40.0);
+    final next = ReaderPreferences.clampFontSize(value);
     if (next == _readerFontSize) return;
     _pendingPageFraction = _mobilePageFraction();
     setState(() => _readerFontSize = next);
@@ -998,7 +1004,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     if (!_desktopLayout) {
       HapticFeedback.selectionClick();
     }
-    if (_curlPageTurn && _columns <= 1 && !immediate) {
+    if (_curlEnabled && !immediate) {
       _curlPageKey.currentState?.turnPage(direction);
       return;
     }
@@ -1035,7 +1041,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   void _handleReaderPointerMove(PointerMoveEvent event) {
     if (_annotationPointers.contains(event.pointer)) return;
-    if (_curlPageTurn && _columns <= 1) return;
+    if (_curlEnabled) return;
     if (event.pointer != _pointerId) return;
     _pointerLast = event.localPosition;
     if (!_pageDrag.onPointerMove(event) || !_pageController.hasClients) return;
@@ -1812,7 +1818,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
               child: ReaderCurlPageView(
                 key: _curlPageKey,
                 controller: _pageController,
-                enabled: _curlPageTurn && columns <= 1,
+                enabled: _curlEnabled,
                 pageViewKey: const ValueKey<String>('remote-reader-pages'),
                 physics: const ClampingScrollPhysics(),
                 itemCount: _screenCount,

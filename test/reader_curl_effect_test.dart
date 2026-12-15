@@ -98,7 +98,8 @@ void main() {
     await tester.pump();
 
     final boundary =
-        boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
     final bytes = await tester.runAsync(() async {
       final snapshot = await boundary.toImage(pixelRatio: 1);
       final data = await snapshot.toByteData(
@@ -149,9 +150,9 @@ void main() {
     final images = tester.widgetList<RawImage>(find.byType(RawImage)).toList();
     expect(images.first.image!.isCloneOf(previous), isTrue);
     expect(images.last.image!.isCloneOf(current), isTrue);
-    final painter = tester
-        .widget<CustomPaint>(find.byType(CustomPaint).last)
-        .painter as ReaderCurlFoldPainter;
+    final painter =
+        tester.widget<CustomPaint>(find.byType(CustomPaint).last).painter
+            as ReaderCurlFoldPainter;
     expect(painter.mirror, isTrue);
     expect(
       painter.paperColor,
@@ -161,6 +162,51 @@ void main() {
       ),
     );
     expect(painter.paperColor.a, 1.0);
+  });
+
+  test('右侧中部横向拖动从右侧掀起，不折向页面右下角', () {
+    const size = Size(240, 420);
+    final fold = ReaderCurlFold.sideDrag(
+      touch: const Offset(150, 210),
+      start: const Offset(220, 210),
+      size: size,
+    );
+
+    expect(fold.isSideDrag, isTrue);
+    // 从 220 起手、拖到 150，实际位移 70；右边缘为 240，
+    // 折痕应位于 170，而不是直接跳到手指的绝对坐标 150。
+    expect(fold.a.x, closeTo(170, 0.001));
+    final clip = ReaderCurlFrontClipper(
+      ReaderCurlFold.sideDrag(
+        touch: Offset(150, 210),
+        start: Offset(220, 210),
+        size: size,
+      ),
+      mirror: false,
+    ).getClip(size);
+    final removed = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Offset.zero & size),
+      clip,
+    );
+    final bounds = removed.getBounds();
+    expect(bounds.right, 240);
+    expect(bounds.top, 0);
+    expect(bounds.bottom, 420);
+    expect(fold.flapPath().getBounds().height, 420);
+    expect(fold.f.y, isNot(size.height));
+  });
+
+  test('右下角起手仍使用书角几何，不被误判为侧边拖动', () {
+    const size = Size(240, 420);
+    final fold = ReaderCurlFold.sideDrag(
+      touch: const Offset(150, 350),
+      start: const Offset(220, 390),
+      size: size,
+    );
+
+    expect(fold.isSideDrag, isFalse);
+    expect(fold.f.y, size.height);
   });
 
   test('折角起点不裁剪纸面，拖动后才移除右下角区域', () {
@@ -173,10 +219,7 @@ void main() {
     expect(clippedAtStart.getBounds(), const Rect.fromLTWH(0, 0, 200, 400));
 
     final folded = ReaderCurlFold(const Offset(110, 300), size);
-    final clipped = ReaderCurlFrontClipper(
-      folded,
-      mirror: false,
-    ).getClip(size);
+    final clipped = ReaderCurlFrontClipper(folded, mirror: false).getClip(size);
     expect(clipped.getBounds(), const Rect.fromLTWH(0, 0, 200, 400));
     expect(folded.flapPath().getBounds().width, greaterThan(0));
     expect(folded.flapPath().getBounds().height, greaterThan(0));

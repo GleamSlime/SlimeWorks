@@ -62,6 +62,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
   bool _baseReady = false;
   bool _needsFallbackTarget = false;
   Offset? _touchPosition;
+  Offset? _dragStart;
   final Map<int, GlobalKey> _pageKeys = <int, GlobalKey>{};
   bool _settling = false;
   bool? _pendingCommit;
@@ -97,6 +98,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
     if (!widget.enabled || _settling) return;
     _pointer = event.pointer;
     _touchPosition = event.localPosition;
+    _dragStart = event.localPosition;
     _gesture.down(event.localPosition);
     _velocityTracker = VelocityTracker.withKind(event.kind)
       ..addPosition(event.timeStamp, event.localPosition);
@@ -213,6 +215,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
         turningPage: image,
         targetPage: targetImage,
         touchPosition: _touchPosition,
+        dragStart: _dragStart,
       );
       _effectKey.currentState?.updateProgress(
         _lastProgress,
@@ -285,6 +288,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
     _baseReady = false;
     _lastProgress = 0;
     _touchPosition = null;
+    _dragStart = null;
     _settling = false;
     _pendingCommit = null;
     if (shouldChangePage) {
@@ -323,6 +327,7 @@ class ReaderCurlPageViewState extends State<ReaderCurlPageView> {
     _baseReady = false;
     _lastProgress = 0;
     _touchPosition = null;
+    _dragStart = null;
     _settling = true;
     _pendingCommit = true;
     widget.onTurnStart?.call();

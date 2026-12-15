@@ -148,9 +148,14 @@ Future<_StubNodeSettingsService> _mountReader(
   Size size = _phoneSize,
   Future<void> Function()? onFavoriteChanged,
   bool floatingWindow = false,
+  TargetPlatform? targetPlatform,
   VoidCallback? onCloseFloatingWindow,
   VoidCallback? onEscapeFloatingWindow,
 }) async {
+  if (targetPlatform != null) {
+    debugDefaultTargetPlatformOverride = targetPlatform;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  }
   if (resetPreferences) {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'reader_preferences_curl_page_turn': curlPageTurn,
@@ -369,7 +374,11 @@ void main() {
   });
 
   testWidgets('仿真翻页模式下真实远程正文可以拖动到下一页并回弹', (tester) async {
-    await _mountReader(tester, curlPageTurn: true);
+    await _mountReader(
+      tester,
+      curlPageTurn: true,
+      targetPlatform: TargetPlatform.android,
+    );
     final initial = _currentPage(tester);
 
     await tester.drag(_readerGestures, const Offset(-220, 0));
@@ -383,12 +392,17 @@ void main() {
     expect(_currentPage(tester), current);
   });
 
-  testWidgets('桌面单栏也启用仿真翻页，宽屏双栏保留横向翻页', (tester) async {
-    await _mountReader(tester, curlPageTurn: true, size: const Size(900, 900));
+  testWidgets('桌面单栏和宽屏都不启用仿真翻页', (tester) async {
+    await _mountReader(
+      tester,
+      curlPageTurn: true,
+      size: const Size(900, 900),
+      targetPlatform: TargetPlatform.macOS,
+    );
     var curl = tester.widget<ReaderCurlPageView>(
       find.byType(ReaderCurlPageView),
     );
-    expect(curl.enabled, isTrue);
+    expect(curl.enabled, isFalse);
 
     tester.view.physicalSize = _desktopSize;
     tester.view.devicePixelRatio = 1;
@@ -398,6 +412,25 @@ void main() {
 
     curl = tester.widget<ReaderCurlPageView>(find.byType(ReaderCurlPageView));
     expect(curl.enabled, isFalse);
+  });
+
+  testWidgets('macOS 窄悬浮窗禁用仿真，点击下一页仍正常翻页', (tester) async {
+    await _mountReader(
+      tester,
+      curlPageTurn: true,
+      size: const Size(480, 720),
+      targetPlatform: TargetPlatform.macOS,
+    );
+    final initial = _currentPage(tester);
+    final curl = tester.widget<ReaderCurlPageView>(
+      find.byType(ReaderCurlPageView),
+    );
+    expect(curl.enabled, isFalse);
+
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+
+    expect(_currentPage(tester), initial + 1);
   });
 
   testWidgets('600px 宽度仍保留移动端滑动翻页', (tester) async {
@@ -1523,7 +1556,11 @@ void main() {
     });
 
     testWidgets('桌面滚轮翻页：一次滚动只翻一页，Ctrl+滚轮调字号', (tester) async {
-      await _mountReader(tester, size: const Size(900, 900));
+      await _mountReader(
+        tester,
+        size: const Size(900, 900),
+        firstChapter: _longChapter('滚轮').replaceAll('。', '。补充一段用于稳定分页的正文。'),
+      );
       expect(_totalPages(tester), greaterThan(3));
       double fontSize() => tester
           .widget<SelectableText>(find.byType(SelectableText).first)
@@ -1565,7 +1602,11 @@ void main() {
     });
 
     testWidgets('桌面划词后点两侧空白仍可翻页，选区随之收起', (tester) async {
-      await _mountReader(tester, size: const Size(900, 900));
+      await _mountReader(
+        tester,
+        size: const Size(900, 900),
+        firstChapter: _longChapter('选区').replaceAll('。', '。补充一段用于稳定分页的正文。'),
+      );
       expect(_totalPages(tester), greaterThan(3));
       final area = tester.getRect(
         find.byKey(const ValueKey<String>('remote-reader-pages')),

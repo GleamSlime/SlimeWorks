@@ -20,6 +20,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
   ui.Image? _turningPage;
   ui.Image? _targetPage;
   Offset? _touchPosition;
+  Offset? _dragStart;
   ReaderCurlDirection _direction = ReaderCurlDirection.forward;
   double _progress = 0;
   bool _active = false;
@@ -41,6 +42,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     required ui.Image turningPage,
     ui.Image? targetPage,
     Offset? touchPosition,
+    Offset? dragStart,
   }) {
     _releaseImages();
     _animation?.stop();
@@ -48,6 +50,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     _turningPage = turningPage.clone();
     _targetPage = targetPage?.clone();
     _touchPosition = touchPosition;
+    _dragStart = dragStart;
     _progress = 0;
     _active = true;
     _settling = false;
@@ -82,8 +85,15 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
     final startX =
         _touchPosition?.dx ??
         width - start * width * ReaderCurlGesture.travelFraction;
-    final startY = _touchPosition?.dy ?? height * 0.78;
-    final endX = commit ? -width : width;
+    final startY = _touchPosition?.dy ?? _dragStart?.dy ?? height * 0.78;
+    final dragStart = _dragStart;
+    final sideBackward =
+        _direction == ReaderCurlDirection.backward &&
+        dragStart != null &&
+        ReaderCurlFold.isSideStart(dragStart, _viewportSize);
+    final endX = commit
+        ? (sideBackward ? width * 2 : -width)
+        : (sideBackward ? 0.0 : width);
     _settleX = startX;
     _settleY = startY;
 
@@ -172,12 +182,20 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
         _viewportSize = size;
         final height = size.height > 0 ? size.height : 1.0;
         final width = size.width > 0 ? size.width : 1.0;
-        final dragX = width - _progress * width * ReaderCurlGesture.travelFraction;
+        final dragX =
+            width - _progress * width * ReaderCurlGesture.travelFraction;
         final touch = Offset(
           _settleX ?? _touchPosition?.dx ?? dragX,
           (_settleY ?? _touchPosition?.dy ?? height * 0.78).clamp(1.0, height),
         );
-        final fold = ReaderCurlFold(touch, size);
+        final dragStart = _dragStart;
+        final fold = dragStart == null
+            ? ReaderCurlFold(touch, size)
+            : ReaderCurlFold.sideDrag(
+                touch: touch,
+                start: dragStart,
+                size: size,
+              );
         final flat = _settleX == null && (_progress <= 0 || touch.dx >= width);
 
         return IgnorePointer(
