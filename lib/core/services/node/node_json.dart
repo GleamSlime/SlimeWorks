@@ -2,14 +2,51 @@
 ///
 /// 节点会把部分 u64 编码成字符串，调用方不能直接把 dynamic 转成 num/int/bool。
 abstract final class NodeJson {
-  static Map<String, dynamic> asMap(dynamic value) {
-    if (value is Map) return Map<String, dynamic>.from(value);
-    return const <String, dynamic>{};
+  static Map<String, dynamic> normalizeCamelCase(dynamic value) =>
+      asMap(value, camelToSnake: true);
+
+  static Map<String, dynamic> asMap(
+    dynamic value, {
+    bool camelToSnake = false,
+  }) {
+    if (value is! Map) return const <String, dynamic>{};
+    final map = Map<dynamic, dynamic>.from(value);
+    return camelToSnake ? _normalizeMap(map) : Map<String, dynamic>.from(value);
   }
 
-  static List<Map<String, dynamic>> mapList(dynamic value) {
+  static List<Map<String, dynamic>> mapList(
+    dynamic value, {
+    bool camelToSnake = false,
+  }) {
     if (value is! List) return const <Map<String, dynamic>>[];
-    return value.whereType<Map>().map(Map<String, dynamic>.from).toList(growable: false);
+    return value
+        .whereType<Map>()
+        .map((item) => asMap(item, camelToSnake: camelToSnake))
+        .toList(growable: false);
+  }
+
+  /// 压缩模块使用 serde 默认的 camelCase，Dart 模型统一读 snake_case。
+  /// 只规范化 key，不改变数值和字符串，避免各页面重复维护两套字段名。
+  static Map<String, dynamic> _normalizeMap(Map<dynamic, dynamic> source) {
+    final result = <String, dynamic>{};
+    for (final entry in source.entries) {
+      final key = entry.key.toString();
+      final normalized = key.replaceAllMapped(
+        RegExp('[A-Z]'),
+        (match) => '_${match.group(0)!.toLowerCase()}',
+      );
+      final value = entry.value;
+      if (value is Map) {
+        result[normalized] = _normalizeMap(value);
+      } else if (value is List) {
+        result[normalized] = value
+            .map((item) => item is Map ? _normalizeMap(item) : item)
+            .toList(growable: false);
+      } else {
+        result[normalized] = value;
+      }
+    }
+    return result;
   }
 
   static List<double> doubleList(dynamic value) {

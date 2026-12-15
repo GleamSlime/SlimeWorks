@@ -170,6 +170,28 @@ class ToolsRoute extends AppRouteData with $ToolsRoute {
   }
 }
 
+@TypedGoRoute<AdaptiveCompressionRoute>(path: '/adaptive-compression')
+class AdaptiveCompressionRoute extends AppRouteData with $AdaptiveCompressionRoute {
+  const AdaptiveCompressionRoute();
+
+  @override
+  String get title => '自适应压缩';
+
+  /// 入口来自工具页卡片（桌面）与 iOS 悬浮入口，不作为侧栏条目；
+  /// 移动端只显示远程只读进度，因此不能设 desktopOnly。
+  @override
+  bool get desktopOnly => false;
+
+  static const Permission routePermission = Permission.accessTools;
+  @override
+  Permission get permission => AdaptiveCompressionRoute.routePermission;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const AdaptiveCompressionScreen());
+  }
+}
+
 @TypedGoRoute<NcmDecryptRoute>(path: '/ncm-decrypt')
 class NcmDecryptRoute extends AppRouteData with $NcmDecryptRoute {
   const NcmDecryptRoute();

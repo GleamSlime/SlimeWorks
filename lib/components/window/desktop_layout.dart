@@ -26,9 +26,8 @@ class NavigationShellScope extends InheritedWidget {
 
   final StatefulNavigationShell shell;
 
-  static StatefulNavigationShell? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<NavigationShellScope>()
-      ?.shell;
+  static StatefulNavigationShell? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<NavigationShellScope>()?.shell;
 
   @override
   bool updateShouldNotify(NavigationShellScope oldWidget) =>
@@ -40,11 +39,7 @@ class NavigationShellScope extends InheritedWidget {
 /// 设置/关于可能从侧栏以二级页身份进入；从底部 tab 再进入时显式使用 tab
 /// 来源，避免恢复旧路由的 extra 后底栏和返回键状态错误。其他主分区恢复
 /// 上次导航栈，保留模块内页面状态。
-void navigateMobileTab(
-  BuildContext context,
-  int index, {
-  GoRouter? router,
-}) {
+void navigateMobileTab(BuildContext context, int index, {GoRouter? router}) {
   final destination = kMobileNavDestinations[index].location;
   if (destination == '/settings' || destination == '/about') {
     (router ?? GoRouter.of(context)).go(
@@ -253,7 +248,8 @@ class MobileLayout extends StatelessWidget {
                 extendBody: true,
                 body: AnimatedScale(
                   scale: sidebarExpandScale,
-                  duration: sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
+                  duration:
+                      sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
                       ? AppMotion.base
                       : Duration.zero,
                   curve: AppMotion.decelerate,
@@ -332,11 +328,7 @@ class _MobileGlobalNavigationState extends State<_MobileGlobalNavigation> {
       valueListenable: NativeGlass.enabled,
       builder: (context, _, _) => MobileBottomNav(
         location: location,
-        onTap: (index) => navigateMobileTab(
-          context,
-          index,
-          router: _router,
-        ),
+        onTap: (index) => navigateMobileTab(context, index, router: _router),
       ),
     );
   }

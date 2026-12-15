@@ -63,6 +63,9 @@ game_library = { path = "game_library" }
 # Media Collection 模块（独立 crate）
 media_collection = { path = "media_collection" }
 
+# 自适应压缩模块（独立 crate，扫描/调度/FFmpeg/源文件策略，本机与节点共用）
+compression_module = { path = "compression_module" }
+
 # HTTP Bridge 模块（独立 crate）
 http_bridge = { path = "http_bridge" }
 
@@ -132,6 +135,7 @@ members = [
   "capture_proxy",
   "slime_logger",
   "media_collection",
+  "compression_module",
   "novel_reader",
   "db_module",
   "game_library",

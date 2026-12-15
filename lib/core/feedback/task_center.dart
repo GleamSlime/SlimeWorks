@@ -26,6 +26,8 @@ class AppTask {
     this.canCancel = false,
     this.canRetry = false,
     this.outputPath,
+    this.route,
+    this.autoRemove = true,
   });
 
   final String id;
@@ -42,6 +44,12 @@ class AppTask {
   final bool canCancel;
   final bool canRetry;
   final String? outputPath;
+
+  /// 点击任务详情时跳转的业务页；为空时不可点击。
+  final String? route;
+
+  /// 一次性任务完成后可自动清理；目录型长期任务组应设为 false。
+  final bool autoRemove;
 
   bool get finished =>
       status == AppTaskStatus.done ||
@@ -69,6 +77,8 @@ class AppTask {
     bool? canCancel,
     bool? canRetry,
     String? outputPath,
+    String? route,
+    bool? autoRemove,
   }) {
     return AppTask(
       id: id,
@@ -83,6 +93,8 @@ class AppTask {
       canCancel: canCancel ?? this.canCancel,
       canRetry: canRetry ?? this.canRetry,
       outputPath: outputPath ?? this.outputPath,
+      route: route ?? this.route,
+      autoRemove: autoRemove ?? this.autoRemove,
     );
   }
 }
@@ -192,6 +204,13 @@ class TaskCenter extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 允许长期任务组在同一业务 ID 的新一轮任务中重新出现。
+  /// 调用方必须确认该 ID 已从当前业务快照消失，不能用于绕过用户手动移除
+  /// 仍在展示的结束记录。
+  void forgetDismissed(String id) {
+    _dismissedIds.remove(id);
+  }
+
   /// 用户移除结束记录；只影响任务坞展示，不取消底层任务。
   void remove(String id) {
     final task = _tasks[id];
@@ -212,8 +231,9 @@ class TaskCenter extends ChangeNotifier {
 
   void _scheduleCleanup(AppTask task) {
     _cleanupTimers.remove(task.id)?.cancel();
-    if (task.status == AppTaskStatus.done ||
-        task.status == AppTaskStatus.cancelled) {
+    if (task.autoRemove &&
+        (task.status == AppTaskStatus.done ||
+            task.status == AppTaskStatus.cancelled)) {
       _cleanupTimers[task.id] = Timer(successRetention, () {
         if (_tasks[task.id]?.status == task.status) remove(task.id);
       });
