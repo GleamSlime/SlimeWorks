@@ -28,6 +28,11 @@ class ReaderWindowLauncher {
     await GetIt.instance<ReaderWindowService>().hideCurrentReader();
   }
 
+  static Future<void> hideAllWindows() async {
+    if (!isSupported) return;
+    await GetIt.instance<ReaderWindowService>().hideAllWindows();
+  }
+
   static Future<bool> _open(ReaderWindowPayload payload) async {
     if (!isSupported) return false;
     final window = await GetIt.instance<ReaderWindowService>().openReader(

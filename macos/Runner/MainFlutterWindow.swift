@@ -12,6 +12,23 @@ class BackdropVisualEffectView: NSVisualEffectView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// 阅读窗 Esc 时隐藏整个应用，而不是只关掉当前焦点窗口。
+private enum AppWindowVisibilityBridge {
+  static let channelName = "slime/app_window_visibility"
+
+  static func register(with messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "hideAllWindows" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      DispatchQueue.main.async { NSApp.hide(nil) }
+      result(nil)
+    }
+  }
+}
+
 class MainFlutterWindow: NSWindow {
   private var hasBeenVisible = false
   private var awakeCompleted = false
@@ -44,7 +61,9 @@ class MainFlutterWindow: NSWindow {
     FlutterMultiWindowPlugin.setOnWindowCreatedCallback { controller in
       // 第二阅读引擎同样需要 window_manager、安全存储等插件。
       RegisterGeneratedPlugins(registry: controller)
+      AppWindowVisibilityBridge.register(with: controller.engine.binaryMessenger)
     }
+    AppWindowVisibilityBridge.register(with: flutterViewController.engine.binaryMessenger)
     WidgetHostBridge.shared.attach(messenger: flutterViewController.engine.binaryMessenger)
 
     enableBehindWindowVibrancy()

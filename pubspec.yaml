@@ -118,6 +118,7 @@ dependencies:
   flutter_markdown_plus: ^1.0.12
   super_editor: 0.3.0-dev.52
   path: ^1.9.1
+  flutter_local_notifications: ^23.0.4
 dependency_overrides:
   objective_c: ^9.5.0
   path_provider_foundation: 2.4.0

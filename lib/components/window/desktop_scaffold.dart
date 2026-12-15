@@ -8,11 +8,11 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/widgets/navigation_back_button.dart';
-import 'package:slime_works/components/window/floating_task_progress.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/live_frost.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
@@ -266,8 +266,6 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
                 // 拖拽与双击只落在没被控件覆盖的空白区。
                 const Positioned(left: 0, top: 0, child: ScreenTopBar()),
                 widget.child,
-                // 悬浮任务进度
-                const FloatingTaskProgress(),
               ],
             ),
     );
@@ -336,8 +334,13 @@ class DesktopTopBar extends StatelessWidget {
       final router = AppRoutes.router;
       final canPop = router?.canPop() ?? false;
       final fromSidebar = router?.state.extra == kSidebarNavigationExtra;
-      final showSharedBack = !chrome.hasLeading &&
-          shouldShowSharedBackButton(location: location, canPop: canPop, fromSidebar: fromSidebar);
+      final showSharedBack =
+          !chrome.hasLeading &&
+          shouldShowSharedBackButton(
+            location: location,
+            canPop: canPop,
+            fromSidebar: fromSidebar,
+          );
       // 面包屑和标题占同一格、互斥：叠成上下两行会把 60 高的顶栏挤爆，
       // 而且"标题 + 上面一行小标题"读起来像两个页面粘在一起。
       // 页面给了自定义标题位（带控件的标题）就不抢，它比路由名更有信息量。
@@ -441,6 +444,7 @@ class DesktopTopBar extends StatelessWidget {
                   ),
                 ),
               ),
+            const FeedbackBell(),
             if (WindowsWindowButtons.shouldShow) const WindowsWindowButtons(),
           ],
         ),

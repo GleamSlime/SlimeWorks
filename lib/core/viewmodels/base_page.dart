@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
 import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
@@ -189,7 +190,10 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
     final displayTitle = currentTitle;
     if (displayTitle == null) return null;
 
-    return AppBar(title: Text(displayTitle));
+    return AppBar(
+      title: Text(displayTitle),
+      actions: const [FeedbackBell(), SizedBox(width: 8)],
+    );
   }
 
   /// 构建错误页面（可选覆盖）

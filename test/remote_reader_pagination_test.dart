@@ -149,6 +149,7 @@ Future<_StubNodeSettingsService> _mountReader(
   Future<void> Function()? onFavoriteChanged,
   bool floatingWindow = false,
   VoidCallback? onCloseFloatingWindow,
+  VoidCallback? onEscapeFloatingWindow,
 }) async {
   if (resetPreferences) {
     SharedPreferences.setMockInitialValues(<String, Object>{
@@ -184,6 +185,7 @@ Future<_StubNodeSettingsService> _mountReader(
       onFavoriteChanged: onFavoriteChanged,
       floatingWindow: floatingWindow,
       onCloseFloatingWindow: onCloseFloatingWindow,
+      onEscapeFloatingWindow: onEscapeFloatingWindow,
     ),
     size: size,
     designSize: size,
@@ -303,19 +305,22 @@ void main() {
     expect(states, [true, false]);
   });
 
-  testWidgets('窄远程悬浮窗按 Esc 只触发隐藏回调', (tester) async {
-    var hidden = false;
+  testWidgets('窄远程悬浮窗按 Esc 隐藏整个应用且不销毁阅读页', (tester) async {
+    var hideAll = false;
+    var hiddenCurrent = false;
     await _mountReader(
       tester,
       size: const Size(480, 720),
       floatingWindow: true,
-      onCloseFloatingWindow: () => hidden = true,
+      onCloseFloatingWindow: () => hiddenCurrent = true,
+      onEscapeFloatingWindow: () => hideAll = true,
     );
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
 
-    expect(hidden, isTrue);
+    expect(hideAll, isTrue);
+    expect(hiddenCurrent, isFalse);
     expect(find.byType(RemoteNovelReaderPage), findsOneWidget);
   });
 

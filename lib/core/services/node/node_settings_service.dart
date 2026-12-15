@@ -11,6 +11,7 @@ import 'package:get/get.dart' hide FormData, MultipartFile;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
+import 'package:slime_works/core/feedback/node_feedback.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/single_flight.dart';
@@ -587,6 +588,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     remoteNodes.removeWhere((n) => n.id == nodeId);
     nodeConnectivity.remove(nodeId);
     nodeConnectivityError.remove(nodeId);
+    NodeFeedback.clearUnavailable(nodeId);
     invalidateNodeMediaMetadataCache(nodeId: nodeId);
     _nodeAnsweredBase.remove(nodeId);
     _validateActiveNode();
@@ -1030,6 +1032,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (!node.enabled) {
       nodeConnectivity[nodeId] = false;
       nodeConnectivityError[nodeId] = '节点已禁用';
+      NodeFeedback.clearUnavailable(nodeId);
       return;
     }
     _circuitBreakedNodes.remove(nodeId);
@@ -1053,6 +1056,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       _nodeAnsweredBase[nodeId] = bases[results.indexOf(_ProbeResult.ok)];
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
@@ -1061,6 +1065,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (results.contains(_ProbeResult.unauthorized)) {
       nodeConnectivity[nodeId] = false;
       nodeConnectivityError[nodeId] = '授权码错误，请核对节点授权码';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
@@ -1073,18 +1078,24 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (confirmed == _ProbeResult.ok) {
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
     if (confirmed == _ProbeResult.unauthorized) {
       nodeConnectivity[nodeId] = false;
       nodeConnectivityError[nodeId] = '授权码错误，请核对节点授权码';
+      NodeFeedback.clearUnavailable(nodeId);
       trace.end();
       return;
     }
 
+    final wasAvailable = nodeConnectivity[nodeId] == true;
     nodeConnectivity[nodeId] = false;
     nodeConnectivityError[nodeId] = '节点不可达';
+    if (wasAvailable) {
+      NodeFeedback.showUnavailable(nodeId: nodeId, nodeName: node.name);
+    }
     _circuitBreakedNodes.add(nodeId);
     trace.end(note: '判定熔断');
     _logger.info(
@@ -2154,6 +2165,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       _circuitBreakedNodes.remove(nodeId);
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
+      NodeFeedback.clearUnavailable(nodeId);
     } on DioException catch (e) {
       final business = _nodeBusinessError(e);
       _logger.error('归档上传失败: $nodeId | $zipPath', error: business ?? e);

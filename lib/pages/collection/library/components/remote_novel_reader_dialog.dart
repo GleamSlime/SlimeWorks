@@ -313,6 +313,7 @@ class RemoteNovelReaderPage extends StatefulWidget {
   final Future<void> Function()? onFavoriteChanged;
   final bool floatingWindow;
   final VoidCallback? onCloseFloatingWindow;
+  final VoidCallback? onEscapeFloatingWindow;
 
   const RemoteNovelReaderPage({
     super.key,
@@ -322,6 +323,7 @@ class RemoteNovelReaderPage extends StatefulWidget {
     this.onFavoriteChanged,
     this.floatingWindow = false,
     this.onCloseFloatingWindow,
+    this.onEscapeFloatingWindow,
   });
 
   @override
@@ -1220,7 +1222,11 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         if (_activeSearchIndex >= 0) {
           _clearSearchResults();
         } else if (!_selectionActive) {
+          if (widget.floatingWindow && widget.onEscapeFloatingWindow != null) {
+            widget.onEscapeFloatingWindow!();
+          } else {
           _closeReader();
+        }
         }
         return KeyEventResult.handled;
       case ReaderKeyboardAction.none:
