@@ -14,7 +14,6 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
-import 'package:slime_works/pages/location/location_error_message.dart';
 import 'package:slime_works/pages/location/widgets/location_body.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';

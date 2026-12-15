@@ -195,7 +195,7 @@ class AppQuickActionPerformer {
       await factory(nodeId).applyFavorite(favorite.placeId);
       _showMessage('已向目标 iPhone 下发定位');
     } catch (error, stackTrace) {
-      final message = error.toString();
+      final message = locationErrorMessage(error);
       if (isRecoverableLocationError(error)) {
         _logger.info('快捷定位未执行: ${favorite.placeId} | $message');
       } else {
