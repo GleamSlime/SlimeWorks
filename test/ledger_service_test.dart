@@ -1201,6 +1201,24 @@ void main() {
       expect(server.lastRequest.action, 'ledger_list_accounts');
     });
 
+    test('两笔参数相同的并发新增流水不会被节点通道合并', () async {
+      server.responder = (req) => FakeNodeReply.successData(1);
+      const tx = LedgerTx(
+        direction: kLedgerDirectionExpense,
+        amount: 1.23,
+        merchant: '相同商户',
+        occurredAt: '2026-12-15 21:00:00',
+      );
+
+      final results = await Future.wait([
+        service.addTransaction(tx),
+        service.addTransaction(tx),
+      ]);
+
+      expect(results, [1, 1]);
+      expect(server.requestCount(), 2);
+    });
+
     test('_list 的坏条目在远程路径上同样降级成默认对象', () async {
       server.responder = (FakeNodeRequest req) =>
           FakeNodeReply.successData(<dynamic>[txJson(), '坏条目']);
