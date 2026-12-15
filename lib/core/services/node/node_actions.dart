@@ -153,19 +153,42 @@ abstract final class NodeActionTimeouts {
       action == NodeActions.markdownBackupSetSecret ||
       action == NodeActions.markdownBackupClearSecret;
 
-  /// 邮箱密码、SMTP 授权码与米家登录请求不得换地址重放。
-  static bool preventsFallback(String action) =>
-      isSecretWrite(action) ||
-      const <String>{
-        'ledger_upsert_rule',
-        'ledger_set_rule_password',
-        'ledger_check_rule',
-        'ledger_backfill_rule',
-        'ledger_fetch_emails',
-        'ledger_test_connection',
-        'ledger_list_folders',
-        'mijia_login',
-      }.contains(action);
+  /// 秘密请求，以及失败后可能已经执行的写入/控制操作，不得换地址重放。
+  /// 账本与米家采用“只读白名单”，避免新增写 action 时漏进重放集合。
+  static bool preventsFallback(String action) {
+    if (isSecretWrite(action)) return true;
+    const sensitiveActions = <String>{
+      'ledger_list_folders',
+      'ledger_check_rule',
+      'ledger_backfill_rule',
+      'ledger_fetch_emails',
+      'ledger_test_connection',
+      'mijia_login',
+    };
+    if (sensitiveActions.contains(action)) return true;
+    if (action.startsWith('ledger_')) {
+      const readOnlyPrefixes = <String>[
+        'ledger_list_',
+        'ledger_stats_',
+        'ledger_count_',
+        'ledger_has_',
+        'ledger_pending_',
+        'ledger_get_',
+      ];
+      const readOnlyActions = <String>{
+        'ledger_check_duplicate',
+        'ledger_templates',
+        'ledger_email_transactions',
+        'ledger_scheduler_status',
+      };
+      return !readOnlyActions.contains(action) &&
+          !readOnlyPrefixes.any(action.startsWith);
+    }
+    if (action.startsWith('mijia_')) {
+      return !action.startsWith('mijia_get_');
+    }
+    return false;
+  }
 
   static Options? optionsFor(String action) {
     if (action.startsWith('ledger_')) {
