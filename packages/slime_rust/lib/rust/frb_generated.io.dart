@@ -6,6 +6,7 @@
 import 'api/aliyun_ddns.dart';
 import 'api/asr.dart';
 import 'api/capture.dart';
+import 'api/compression.dart';
 import 'api/extract.dart';
 import 'api/ffmpeg.dart';
 import 'api/game_library.dart';

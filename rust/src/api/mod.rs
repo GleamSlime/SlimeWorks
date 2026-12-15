@@ -1,6 +1,7 @@
 pub mod aliyun_ddns; // 阿里云DDNS模块
 pub mod asr; // 语音识别字幕模块（SenseVoice sidecar）
 pub mod capture;
+pub mod compression; // 自适应压缩模块（扫描/调度/FFmpeg/源文件策略）
 pub mod extract;
 pub mod ffmpeg;
 pub mod game_library;

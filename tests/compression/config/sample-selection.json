@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "description": "真实样本选择规则。只读 SLIME_MEDIA_SAMPLE_ROOT，按覆盖桶挑选代表样本复制/截取到 SLIME_MEDIA_TEST_ROOT。",
+  "extensions": [
+    ".mp4",
+    ".m4v",
+    ".mov",
+    ".mkv",
+    ".avi",
+    ".ts",
+    ".m2ts",
+    ".webm",
+    ".mp3",
+    ".m4a",
+    ".flac",
+    ".wav",
+    ".ogg",
+    ".opus"
+  ],
+  "budget_gib": 60,
+  "max_files": 80,
+  "min_files": 40,
+  "probe_limit": 2000,
+  "clip": {
+    "enabled": true,
+    "threshold_gib": 4,
+    "seconds": 60
+  },
+  "buckets": [
+    {
+      "id": "mp4_h264",
+      "label": "MP4/H.264",
+      "match": { "container_any": ["mp4"], "video_codec_any": ["h264"] },
+      "min": 3
+    },
+    {
+      "id": "hevc",
+      "label": "HEVC",
+      "match": { "video_codec_any": ["hevc"] },
+      "min": 2
+    },
+    {
+      "id": "4k",
+      "label": "4K",
+      "match": { "min_height": 2160 },
+      "min": 1
+    },
+    {
+      "id": "1080p",
+      "label": "1080p",
+      "match": { "min_height": 1080, "max_height": 1080 },
+      "min": 3
+    },
+    {
+      "id": "mov",
+      "label": "MOV",
+      "match": { "container_any": ["mov"] },
+      "min": 1
+    },
+    {
+      "id": "mkv",
+      "label": "MKV",
+      "match": { "container_any": ["matroska"] },
+      "min": 1
+    },
+    {
+      "id": "avi",
+      "label": "AVI",
+      "match": { "container_any": ["avi"] },
+      "min": 0
+    },
+    {
+      "id": "mpegts",
+      "label": "MPEG-TS",
+      "match": { "container_any": ["mpegts"] },
+      "min": 0
+    },
+    {
+      "id": "mp3",
+      "label": "MP3",
+      "match": { "audio_codec_any": ["mp3"] },
+      "min": 2
+    },
+    {
+      "id": "m4a_aac",
+      "label": "M4A/AAC",
+      "match": { "container_any": ["mp4"], "audio_only": true, "audio_codec_any": ["aac"] },
+      "min": 2
+    },
+    {
+      "id": "flac",
+      "label": "FLAC",
+      "match": { "audio_codec_any": ["flac"] },
+      "min": 2
+    },
+    {
+      "id": "wav",
+      "label": "WAV/PCM",
+      "match": { "audio_codec_any": ["pcm_s16le", "pcm_s24le", "pcm_s32le"] },
+      "min": 1
+    },
+    {
+      "id": "multi_audio",
+      "label": "多音轨",
+      "match": { "multi_audio": true },
+      "min": 1
+    },
+    {
+      "id": "subtitles",
+      "label": "字幕",
+      "match": { "has_subtitles": true },
+      "min": 1
+    },
+    {
+      "id": "chapters",
+      "label": "章节",
+      "match": { "has_chapters": true },
+      "min": 1
+    },
+    {
+      "id": "cover",
+      "label": "封面",
+      "match": { "has_cover": true },
+      "min": 1
+    },
+    {
+      "id": "vfr",
+      "label": "VFR",
+      "match": { "vfr": true },
+      "min": 1
+    },
+    {
+      "id": "hdr",
+      "label": "HDR",
+      "match": { "hdr": true },
+      "min": 1
+    },
+    {
+      "id": "rotation",
+      "label": "旋转",
+      "match": { "rotation": true },
+      "min": 1
+    },
+    {
+      "id": "multichannel",
+      "label": "多声道",
+      "match": { "min_channels": 6 },
+      "min": 1
+    },
+    {
+      "id": "video_only",
+      "label": "无音频视频",
+      "match": { "video_only": true },
+      "min": 2
+    },
+    {
+      "id": "audio_only",
+      "label": "纯音频",
+      "match": { "audio_only": true },
+      "min": 4
+    },
+    {
+      "id": "high_bitrate",
+      "label": "高码率视频（>=10 Mbps）",
+      "match": { "video_any": true, "min_video_bitrate_kbps": 10000 },
+      "min": 1
+    },
+    {
+      "id": "low_bitrate",
+      "label": "低码率视频（<=2 Mbps）",
+      "match": { "video_any": true, "max_video_bitrate_kbps": 2000 },
+      "min": 1
+    }
+  ],
+  "strategies": [
+    { "id": "keep", "label": "不删除" },
+    { "id": "delete", "label": "直接永久删除" },
+    { "id": "confirm", "label": "任务完成后全量二次确认" },
+    { "id": "over5", "label": "高于 5% 可直接删" },
+    { "id": "trash", "label": "直接移入回收站" }
+  ]
+}

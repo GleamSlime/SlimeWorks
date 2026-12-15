@@ -1,6 +1,7 @@
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/compression_task_adapter.dart';
 import 'package:slime_works/core/feedback/plugin_system_notification_sender.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
@@ -25,6 +26,7 @@ import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
 import 'package:slime_works/core/services/extract_service.dart';
 import 'package:slime_works/core/services/ncm_decrypt_service.dart';
+import 'package:slime_works/core/services/compression_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/services/weather_service.dart';
@@ -69,9 +71,7 @@ void getItInit() {
 
   getIt.registerLazySingleton<FeedbackCenter>(FeedbackCenter.new);
   getIt.registerLazySingleton<SystemNotificationService>(
-    () => SystemNotificationService(
-      sender: PluginSystemNotificationSender(),
-    ),
+    () => SystemNotificationService(sender: PluginSystemNotificationSender()),
   );
 
   getIt.registerLazySingleton<DesktopScreenProvider>(
@@ -139,6 +139,9 @@ void getItInit() {
 
   // NCM 解密服务
   getIt.registerLazySingleton<NcmDecryptService>(() => NcmDecryptService());
+
+  // 自适应压缩：本机 FFI 与远程节点共用同一批 DTO / action（§4.8）
+  getIt.registerLazySingleton<CompressionService>(() => CompressionService());
 
   // Sentry 设置服务
   getIt.registerLazySingleton<SentrySettingsService>(
@@ -229,6 +232,12 @@ void getItInit() {
   getIt.registerLazySingleton<TranscriptionTaskAdapter>(
     () => TranscriptionTaskAdapter(
       queue: getIt<TranscriptionTaskQueue>(),
+      center: getIt<TaskCenter>(),
+    ),
+  );
+  getIt.registerLazySingleton<CompressionTaskAdapter>(
+    () => CompressionTaskAdapter(
+      service: getIt<CompressionService>(),
       center: getIt<TaskCenter>(),
     ),
   );

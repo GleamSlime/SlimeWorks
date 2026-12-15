@@ -56,6 +56,7 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'package:slime_works/core/feedback/compression_task_adapter.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
@@ -161,6 +162,8 @@ Future<void> main([List<String> args = const []]) async {
 
   // 在 UI 启动前完成 NodeSettingsService 初始化，避免 ViewModel 与 _postAppInit 并发竞争
   await getIt<NodeSettingsService>().init();
+  // 节点选择恢复后再启动压缩轮询，避免首帧前用错本机/远程作用域。
+  getIt<CompressionTaskAdapter>();
   final debugLog = getIt<DebugLogService>();
   await debugLog.init();
   NodeSettingsService.debugActionSink =
@@ -579,6 +582,15 @@ class _MyAppState extends State<MyApp>
     _updater?.markUserActive();
   }
 
+  /// 任务中心只传组 ID，由各业务适配器识别自己的前缀并执行原有取消逻辑。
+  Future<void> _cancelGlobalTask(String id) async {
+    if (id.startsWith('transcription-')) {
+      getIt<TranscriptionTaskAdapter>().cancel(id);
+      return;
+    }
+    await getIt<CompressionTaskAdapter>().cancel(id);
+  }
+
   /// 返回 false 表示不拦截：只是旁听，按键照常交给 Focus 树处理。
   bool _onKeyEvent(KeyEvent event) {
     _onUserActivity();
@@ -711,7 +723,7 @@ class _MyAppState extends State<MyApp>
                 // 且不占用任何页面内容高度。
                 Widget content = FeedbackPortal(
                   taskCenter: getIt<TaskCenter>(),
-                  onTaskCancel: getIt<TranscriptionTaskAdapter>().cancel,
+                  onTaskCancel: _cancelGlobalTask,
                   child: EasyLoading.init()(
                     context,
                     DesktopScaffold(child: child),

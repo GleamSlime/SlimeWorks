@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
-import 'package:slime_works/core/routes/app_routes.dart' show navigatorKey;
+import 'package:slime_works/core/routes/app_routes.dart'
+    show goRouter, navigatorKey;
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
@@ -486,6 +487,18 @@ class TaskRow extends StatelessWidget {
                   ).copyWith(color: s.textTertiary),
                 ),
               ),
+              if (task.route != null)
+                _TaskAction(
+                  label: '查看',
+                  onTap: () {
+                    // 只关闭任务详情自身的弹层；桌面任务面板不是路由，不能 pop
+                    // 当前业务页。路由跳转由 GoRouter 统一处理。
+                    if (Navigator.of(context).canPop()) {
+                      Navigator.of(context).pop();
+                    }
+                    goRouter.go(task.route!);
+                  },
+                ),
               if (task.canCancel)
                 _TaskAction(label: '取消', onTap: () => onCancel?.call(task.id)),
               if (task.finished) _TaskAction(label: '移除', onTap: onRemove),
