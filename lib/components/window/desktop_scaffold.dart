@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
@@ -441,6 +442,7 @@ class DesktopTopBar extends StatelessWidget {
                   ),
                 ),
               ),
+            const FeedbackBell(),
             if (WindowsWindowButtons.shouldShow) const WindowsWindowButtons(),
           ],
         ),

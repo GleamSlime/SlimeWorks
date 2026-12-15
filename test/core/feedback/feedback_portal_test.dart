@@ -1,0 +1,117 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+
+void main() {
+  late FeedbackCenter center;
+
+  setUp(() {
+    center = FeedbackCenter();
+    FeedbackStore.overrideForTest(center);
+  });
+
+  tearDown(() {
+    FeedbackStore.overrideForTest(null);
+    center.dispose();
+  });
+
+  Widget buildApp() {
+    return MaterialApp(
+      theme: ThemeData(useMaterial3: true),
+      home: const FeedbackPortal(
+        child: Scaffold(
+          appBar: PreferredSize(
+            preferredSize: Size.fromHeight(56),
+            child: SizedBox(height: 56, child: ColoredBox(color: Color(0xFFEEEEEE))),
+          ),
+          body: SizedBox(key: ValueKey('content'), height: 400),
+        ),
+      ),
+    );
+  }
+
+  testWidgets('全局 Message 覆盖 AppBar，且不改变内容顶部位置', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(buildApp());
+
+    final topBefore = tester.getTopLeft(find.byKey(const ValueKey('content'))).dy;
+    final appBarBefore = tester.getTopLeft(find.byType(SizedBox).first).dy;
+
+    AppFeedback.showMessage(
+      key: 'node-offline',
+      tone: FeedbackTone.warning,
+      title: '节点连接中断',
+      body: '当前使用本机数据',
+    );
+    await tester.pump();
+
+    expect(find.text('节点连接中断'), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy, topBefore);
+    expect(tester.getTopLeft(find.byType(SizedBox).first).dy, appBarBefore);
+
+    final messageRect = tester.getRect(find.byKey(const ValueKey('global-message-node-offline')));
+    final appBarRect = tester.getRect(find.byType(PreferredSize));
+    expect(messageRect.top, lessThan(appBarRect.bottom));
+    expect(messageRect.height, greaterThan(0));
+
+    AppFeedback.clearMessage('node-offline');
+    await tester.pump();
+    expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy, topBefore);
+  });
+
+  testWidgets('Toast 显示标题、重复次数并可关闭', (tester) async {
+    await tester.pumpWidget(buildApp());
+    AppFeedback.success('已保存', key: 'save');
+    AppFeedback.success('已保存', key: 'save');
+    await tester.pump();
+
+    expect(find.textContaining('已保存'), findsOneWidget);
+    expect(find.textContaining('×2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('toast-close')));
+    await tester.pump();
+    expect(find.textContaining('已保存'), findsNothing);
+  });
+
+  testWidgets('局部 Message 只出现在所属作用域', (tester) async {
+    final other = Object();
+    await tester.pumpWidget(MaterialApp(
+      home: FeedbackPortal(
+        child: Column(
+          children: [
+            FeedbackScopeHost(
+              owner: #first,
+              child: Builder(builder: (context) {
+                return Column(
+                  children: [
+                    ElevatedButton(
+                      onPressed: () => AppFeedback.of(context).showMessageLocal(
+                        key: 'error',
+                        tone: FeedbackTone.error,
+                        title: '局部错误',
+                      ),
+                      child: const Text('trigger'),
+                    ),
+                    const LocalFeedbackHost(owner: #first),
+                  ],
+                );
+              }),
+            ),
+            FeedbackScopeHost(owner: other, child: const Text('other')),
+          ],
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('trigger'));
+    await tester.pump();
+
+    expect(find.text('局部错误'), findsOneWidget);
+    expect(center.messagesForOwner(#first), hasLength(1));
+    expect(center.messagesForOwner(other), isEmpty);
+    expect(center.messages, isEmpty);
+  });
+}
