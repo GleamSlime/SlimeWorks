@@ -577,6 +577,7 @@ void main() {
       server = await FakeNodeServer.start();
       deadPort = await freeLoopbackPort();
       final NodeSettingsService nodeService = NodeSettingsService();
+      await nodeService.init(startLocalServer: false);
       nodeService.remoteNodes.add(
         NodeEndpoint(id: 'n1', name: '假节点', apiBaseUrl: server.baseUrl, authCode: ''),
       );
@@ -650,6 +651,26 @@ void main() {
       expect(svc.intervalSecs.value, 600);
     });
 
+    test('当前 LAN 地址不可达时，米家状态自动改走可用的 WAN 地址', () async {
+      final nodeService = GetIt.instance<NodeSettingsService>();
+      nodeService.remoteNodes[0] = NodeEndpoint(
+        id: 'n1',
+        name: '假节点',
+        apiBaseUrl: server.baseUrl,
+        lanApiBaseUrl: 'http://127.0.0.1:$deadPort',
+      );
+      server.responder = (r) => FakeNodeReply.successData(<String, dynamic>{
+        'logged_in': true,
+        'device_count': 2,
+      });
+
+      await svc.refreshStatus();
+
+      expect(svc.loggedIn.value, isTrue);
+      expect(svc.deviceCount.value, 2);
+      expect(server.lastRequest.action, 'mijia_get_status');
+    });
+
     test('refreshStatus 远程：解析 data 各字段写入响应式状态', () async {
       server.responder = (FakeNodeRequest r) => FakeNodeReply.successData(<String, dynamic>{
         'logged_in': true,
@@ -705,7 +726,11 @@ void main() {
       expect(svc.loggedIn.value, isTrue);
       final Map<String, String> secure =
           await const FlutterSecureStorage().readAll();
-      expect(secure, isEmpty);
+      expect(
+        secure.keys.where((key) => key.contains('mijia')),
+        isEmpty,
+        reason: '节点服务自身的授权码不属于米家口令；米家密码不得写入本机',
+      );
       expect(requestFor(server, 'mijia_login').params['password'], '远程口令-7Y');
     });
 

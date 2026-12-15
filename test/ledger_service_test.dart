@@ -1158,6 +1158,7 @@ void main() {
     setUp(() async {
       server = await FakeNodeServer.start();
       final NodeSettingsService nodeService = NodeSettingsService();
+      await nodeService.init(startLocalServer: false);
       nodeService.remoteNodes.add(
         NodeEndpoint(id: 'node-a', name: '测试节点', apiBaseUrl: server.baseUrl),
       );
@@ -1185,11 +1186,19 @@ void main() {
       expect(mock.calls, isEmpty);
     });
 
-    test('现状锁定：远程请求不带 X-SW-Auth（节点配了授权码就会被拒）', () async {
-      expect(server.requestCount(), 0);
-      server.responder = (FakeNodeRequest req) => FakeNodeReply.successData(<dynamic>[]);
-      await service.listAccounts();
-      expect(server.lastRequest.header('x-sw-auth'), isNull);
+    test('当前 LAN 地址连接失败时自动切换到可用的 WAN 地址', () async {
+      final deadPort = await freeLoopbackPort();
+      final nodeService = GetIt.instance<NodeSettingsService>();
+      nodeService.remoteNodes[0] = NodeEndpoint(
+        id: 'node-a',
+        name: '测试节点',
+        apiBaseUrl: server.baseUrl,
+        lanApiBaseUrl: 'http://127.0.0.1:$deadPort',
+      );
+      server.responder = (req) => FakeNodeReply.successData(<dynamic>[]);
+
+      expect(await service.listAccounts(), isEmpty);
+      expect(server.lastRequest.action, 'ledger_list_accounts');
     });
 
     test('_list 的坏条目在远程路径上同样降级成默认对象', () async {
