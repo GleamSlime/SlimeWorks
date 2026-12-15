@@ -65,6 +65,9 @@ jobs:
   # （见 test/design_system_render_test.dart 顶部注释），不适合当 CI 断言。
   test:
     runs-on: ubuntu-latest
+    # 静态守卫（含 FRB 重新生成校验）+ 代码生成 + analyze + 单元测试。
+    # 加 timeout 是为了不让卡住的 build_runner / codegen 一直占着 runner。
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,9 +80,27 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
 
+      # FRB 重新生成校验（GUARDRAILS_FRB_CODEGEN=1）要跑 flutter_rust_bridge_codegen，
+      # 它会通过 cargo 解析 Rust 源码，因此这里必须先装 Rust。
+      - name: 安装 Rust（FRB codegen 用）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: 激活与 pubspec 一致的 FRB codegen
+        run: |
+          FRB_VERSION=$(grep -E '^\s*flutter_rust_bridge:' pubspec.yaml | head -1 \
+            | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d "'\"[:space:]")
+          test -n "$FRB_VERSION"
+          echo "FRB codegen 版本: $FRB_VERSION"
+          dart pub global activate flutter_rust_bridge_codegen "$FRB_VERSION"
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
       - name: 轻量静态守卫
         env:
           GUARDRAILS_PRIVATE_BASE: ${{ github.event.before || 'HEAD~1' }}
+          # 顺手校验 FRB 生成代码没有漂移（codegen 版本已与 pubspec 对齐）。
+          GUARDRAILS_FRB_CODEGEN: "1"
         run: bash scripts/guardrails.sh static
 
       - name: Flutter 依赖 + 代码生成
@@ -108,6 +129,11 @@ jobs:
           cat > .env << 'ENVEOF'
           APP_NAME = 史莱姆工坊
           ENVEOF
+
+      - name: Flutter 静态分析
+        # analyze 是本地已有的提交前门禁，这里补到发布链路上：类型错误/未使用导入
+        # 这类问题不该等到打包阶段才炸。
+        run: flutter analyze --no-pub
 
       - name: Flutter 单元测试
         run: |
@@ -178,7 +204,9 @@ jobs:
 
       - name: cargo test --workspace
         working-directory: rust
-        run: cargo test --workspace --no-fail-fast
+        # --locked：依赖解析必须与仓库里的 Cargo.lock 一致，防止发布包里混进
+        # 与本地/上次构建不同的依赖版本。
+        run: cargo test --workspace --no-fail-fast --locked
 
   # ===== build-headless-*：无头节点（纯 Rust，无 Flutter） =====
   # NAS / 服务器场景只需要节点服务本身；产物是单文件可执行程序，
@@ -214,10 +242,16 @@ jobs:
           # 自更新靠这一串判断线上版本是否更新，必须与 tag 去 v 后一致
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+          # 漫画接口签名密钥走编译期环境变量（manga_module 用 option_env! 读取），
+          # 缺了会静默退回仓库里的公开默认值；因此这里按必需项处理，缺 secret 直接失败。
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           # bindgen 需要 libclang；runner 上 Xcode 目录带版本号，现取
           export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-          cargo build --release --bin slime_node --bin slime_node_updater
+          cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
 
       - name: 打包
@@ -277,7 +311,13 @@ jobs:
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-        run: cargo build --release --bin slime_node --bin slime_node_updater
+          # 同 macOS：漫画签名密钥是编译期必需项，缺了会退回公开默认值
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+        run: |
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
+          cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
 
       - name: 打包
@@ -333,7 +373,14 @@ jobs:
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-        run: cargo build --release --bin slime_node --bin slime_node_updater
+          # 同 macOS：漫画签名密钥是编译期必需项，缺了会退回公开默认值
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+        run: |
+          if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：漫画签名会退回仓库公开默认值"
+          }
+          cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
 
       - name: 打包
@@ -609,8 +656,14 @@ jobs:
         env:
           # 内嵌 Rust 节点与 FFI 定位模块使用编译期高德 Web Key。
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+          # cargokit 在 fastforge/flutter build 期间编译 Rust 静态库，漫画签名密钥
+          # 是编译期取值；缺了会退回仓库里的公开默认值，这里按必需项拦截。
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           set -euo pipefail
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           python3 scripts/ci/widget_release.py prepare-macos-release \
             --project macos/Runner.xcodeproj/project.pbxproj \
             --github-env "$GITHUB_ENV"
@@ -935,7 +988,13 @@ jobs:
       - name: 打包 Windows EXE
         env:
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+          # 同 macOS：漫画签名密钥是 Rust 编译期必需项
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
+          if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：漫画签名会退回仓库公开默认值"
+          }
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
 
@@ -1430,8 +1489,14 @@ jobs:
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
           IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
+          # archive 阶段的 Run Script 会通过 cargokit 编译 Rust，漫画签名密钥
+          # 是编译期必需项；缺了会静默退回仓库里的公开默认值。
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           set -euo pipefail
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings build.keychain
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
@@ -1611,7 +1676,12 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           FLUTTER_PATCHER_KEYS: ""
+          # 同常规 archive：OTA 宿主同样要编译 Rust 静态库
+          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           # 解锁 keychain 确保私钥可访问
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings build.keychain

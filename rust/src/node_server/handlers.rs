@@ -458,8 +458,32 @@ fn ensure_media_collection_exists(collection_id: &str, what: &str) -> Result<(),
     Ok(())
 }
 
-/// 分发动作到对应的处理函数
+/// 分发动作到对应的处理函数。
+///
+/// 这里是节点动作的统一 panic 边界：单个 action 内部的 panic 只回错误，不能让
+/// 常驻节点进程/连接任务跟着一起垮（客户端那边表现为连接被重置，比错误码难查）。
+/// 真正的分发逻辑在 [`dispatch_action_inner`]。
 pub async fn dispatch_action(
+    action: &str,
+    params: Value,
+    config: &NodeServerConfig,
+    context: RequestContext,
+) -> Result<Value, String> {
+    // 动作名先落成 String：panic 文案里要带上它，客户端日志才能直接定位。
+    let label = format!("节点动作 {}", action);
+    let guarded = crate::panic_boundary::guard_future(
+        &label,
+        dispatch_action_inner(action, params, config, context),
+    )
+    .await;
+    // panic 已转成错误文案（含动作名与原因），这里只把两层 Result 摊平。
+    match guarded {
+        Ok(result) => result,
+        Err(message) => Err(message),
+    }
+}
+
+async fn dispatch_action_inner(
     action: &str,
     params: Value,
     config: &NodeServerConfig,

@@ -5,14 +5,18 @@ pub fn markdown_init(root: String) -> Result<(), String> {
     markdown_module::init(root)
 }
 
+/// Markdown 文档库的 FFI 统一入口（action + JSON），在这里兜 panic。
 pub async fn markdown_call(action: String, params_json: String) -> Result<String, String> {
-    let params: Value = serde_json::from_str(&params_json)
-        .map_err(|error| format!("markdown_invalid_params: {error}"))?;
-    let result =
-        tokio::task::spawn_blocking(move || markdown_module::handle_action(&action, params))
-            .await
-            .map_err(|error| format!("markdown_task_failed: {error}"))??;
-    serde_json::to_string(&result).map_err(|error| format!("markdown_encode_failed: {error}"))
+    crate::panic_boundary::guard_future("markdown FFI", async move {
+        let params: Value = serde_json::from_str(&params_json)
+            .map_err(|error| format!("markdown_invalid_params: {error}"))?;
+        let result =
+            tokio::task::spawn_blocking(move || markdown_module::handle_action(&action, params))
+                .await
+                .map_err(|error| format!("markdown_task_failed: {error}"))??;
+        serde_json::to_string(&result).map_err(|error| format!("markdown_encode_failed: {error}"))
+    })
+    .await?
 }
 
 /// 供节点复用的阻塞调用；action 必须已完成初始化。

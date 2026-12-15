@@ -39,8 +39,17 @@ fn default_data_dir() -> PathBuf {
 }
 
 /// 所有定位能力共用一个 JSON 契约，和 Node `location_*` action 完全一致。
+///
+/// 这里是定位 FFI 的唯一出口：设备会话、usbmuxd 子进程与 SQLite 都在下面，
+/// panic 不能穿过 FRB 胶水层，统一转成错误返回。
 #[flutter_rust_bridge::frb(sync)]
 pub fn location_invoke(action: String, params: String) -> Result<String, String> {
+    crate::panic_boundary::guard_blocking("虚拟定位 FFI", || {
+        location_invoke_inner(action, params)
+    })?
+}
+
+fn location_invoke_inner(action: String, params: String) -> Result<String, String> {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (action, params);
