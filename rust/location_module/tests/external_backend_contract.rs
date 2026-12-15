@@ -3,6 +3,8 @@ use location_module::external_backend::{
     uses_external_backend, version_supported, ExternalLocationCommand, INSTALL_GUIDE,
     MIN_PYMOBILEDEVICE3_VERSION,
 };
+#[cfg(target_os = "macos")]
+use location_module::external_backend::python_bin_dirs_in_roots;
 
 const UDID: &str = "00008110-0000000000000000";
 
@@ -30,6 +32,30 @@ fn executable_lookup_uses_only_explicit_search_directories() {
 
     let _ = std::fs::remove_file(executable);
     let _ = std::fs::remove_dir(temp);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_python_bin_dirs_include_python_org_and_user_site_scripts() {
+    let root = std::env::temp_dir().join(format!(
+        "slime-python-dirs-{}-{}",
+        std::process::id(),
+        line!()
+    ));
+    let versions = root.join("Versions");
+    let user_python = root.join("Python");
+    let python_org_bin = versions.join("3.13").join("bin");
+    let user_bin = user_python.join("3.12").join("bin");
+    std::fs::create_dir_all(&python_org_bin).expect("创建 Python.org bin");
+    std::fs::create_dir_all(&user_bin).expect("创建用户 Python bin");
+    std::fs::create_dir_all(versions.join("Current").join("bin")).expect("创建非版本目录");
+
+    let dirs = python_bin_dirs_in_roots(&[versions, user_python]);
+
+    assert!(dirs.contains(&python_org_bin));
+    assert!(dirs.contains(&user_bin));
+    assert_eq!(dirs.len(), 2, "Current 等非数字目录不应被搜索");
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
