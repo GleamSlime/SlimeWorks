@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `convert_chapter`, `convert_content`, `convert_folder`, `convert_keyword_apply_batch_result`, `convert_keyword_rule_input`, `convert_metadata`, `convert_scan_batch_result`, `convert_search_batch_result`, `convert_search_match`, `convert_search_result`
@@ -292,6 +293,12 @@ List<NovelMetadata> addNovelToFolder({
   filePaths: filePaths,
   folderId: folderId,
 );
+
+/// 按需补生成书库文件夹的合成封面（缓存缺失时由客户端触发，异步执行不阻塞 UI）
+Future<void> ensureNovelFolderCovers({required List<String> folderIds}) =>
+    RustLib.instance.api.crateApiNovelReaderEnsureNovelFolderCovers(
+      folderIds: folderIds,
+    );
 
 class KeywordApplyBatchResult {
   final BigInt completed;

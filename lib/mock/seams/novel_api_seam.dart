@@ -235,6 +235,12 @@ void moveNovelToFolder({required String novelId, String? folderId}) {
   rust.moveNovelToFolder(novelId: novelId, folderId: folderId);
 }
 
+/// 按需补生成文件夹合成封面缓存（缓存缺失时触发；异步执行不阻塞 UI）。
+Future<void> ensureNovelFolderCovers({required List<String> folderIds}) async {
+  if (MockMode.enabled || folderIds.isEmpty) return;
+  await rust.ensureNovelFolderCovers(folderIds: folderIds);
+}
+
 void updateNovelOrder({required String novelId, required int order}) {
   if (MockMode.enabled) return;
   rust.updateNovelOrder(novelId: novelId, order: order);

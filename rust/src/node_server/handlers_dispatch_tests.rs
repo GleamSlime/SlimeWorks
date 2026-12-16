@@ -63,6 +63,21 @@ fn get_thumb_progress_returns_string_counters() {
 // ── 未知 action 与参数校验分支 ─────────────────────────────────────────
 
 #[test]
+fn ensure_novel_folder_covers_rejects_empty_folder_ids() {
+    // 空列表/全空白在触达 novel DB 之前短路报错，避免空请求触发全量扫描
+    let err = call("ensure_novel_folder_covers", json!({"folder_ids": []})).unwrap_err();
+    assert!(err.contains("folder_ids 不能为空"), "实际错误: {}", err);
+    let err = call(
+        "ensure_novel_folder_covers",
+        json!({"folder_ids": ["  ", ""]}),
+    )
+    .unwrap_err();
+    assert!(err.contains("folder_ids 不能为空"), "实际错误: {}", err);
+    let err = call("ensure_novel_folder_covers", json!({})).unwrap_err();
+    assert!(err.contains("folder_ids 不能为空"), "实际错误: {}", err);
+}
+
+#[test]
 fn unknown_action_returns_unsupported_error() {
     // 未知 action 走 match 兜底分支，错误文案含原 action 名
     let err = call("no_such_action", json!({"foo": 1})).unwrap_err();
