@@ -240,6 +240,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                         2 * spacing -
                         spacing * (columnCount - 1)) /
                     columnCount;
+                final textScale = MediaCutoutGeometry.textScaleOf(context);
                 return GridView.builder(
                   key: ValueKey('grid_$collectionId'),
                   padding: EdgeInsets.all(spacing),
@@ -251,6 +252,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                       cellWidth,
                       withFoot: false,
                       titleLines: 2,
+                      textScale: textScale,
                     ),
                   ),
               itemCount: sortedItems.length,
