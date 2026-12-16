@@ -312,8 +312,6 @@ void main() {
     expect(transport.favoriteParams!['latitude'], 30.21434834);
     expect(transport.favoriteParams!['longitude'], 120.21842471);
     expect(transport.favoriteParams!['favorite'], isTrue);
-    // 收藏成功提示会自动关闭，推进计时器避免测试结束时残留。
-    await tester.pump(const Duration(seconds: 5));
   });
 }
 

@@ -53,5 +53,6 @@ class FeedbackScopeHost extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<FeedbackScopeHost>()?.owner;
 
   @override
-  bool updateShouldNotify(covariant FeedbackScopeHost oldWidget) => owner != oldWidget.owner;
+  bool updateShouldNotify(covariant FeedbackScopeHost oldWidget) =>
+      owner != oldWidget.owner;
 }

@@ -7,7 +7,8 @@ void main() {
   late FeedbackCenter center;
 
   setUp(() {
-    center = FeedbackCenter();
+    // 本文件包含真实超时测试；其他页面测试由全局配置关闭自动计时。
+    center = FeedbackCenter(autoDismissEnabled: true);
     FeedbackStore.overrideForTest(center);
   });
 
@@ -53,7 +54,8 @@ void main() {
 
       final toast = center.toasts.single;
       final history = center.history.single;
-      final allText = '${toast.title} ${toast.body} ${history.title} ${history.body}';
+      final allText =
+          '${toast.title} ${toast.body} ${history.title} ${history.body}';
       expect(allText, isNot(contains('node.example.com')));
       expect(allText, isNot(contains('secret-value')));
       expect(allText, isNot(contains('/Users/example')));
