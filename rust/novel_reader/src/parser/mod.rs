@@ -34,6 +34,29 @@ impl NovelParser {
         }
     }
 
+    /// 只统计章节数，不返回章节正文。
+    pub fn count_chapters<P: AsRef<Path>>(path: P) -> Result<i32> {
+        let path = path.as_ref();
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| anyhow::anyhow!("No file extension"))?;
+
+        match NovelFormat::from_extension(ext) {
+            Some(NovelFormat::Txt) => TxtParser::count_chapters(path),
+            Some(NovelFormat::Epub) => {
+                Ok(EpubParser::parse(path)?.chapters.len() as i32)
+            }
+            Some(NovelFormat::Docx) => {
+                Ok(DocxParser::parse(path)?.chapters.len() as i32)
+            }
+            Some(NovelFormat::Pdf) => {
+                Ok(PdfParser::parse(path)?.chapters.len() as i32)
+            }
+            None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
+        }
+    }
+
     /// 提取元数据
     pub fn extract_metadata<P: AsRef<Path>>(path: P) -> Result<NovelMetadata> {
         let path = path.as_ref();

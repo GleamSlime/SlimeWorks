@@ -4,7 +4,6 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `convert_chapter`, `convert_content`, `convert_folder`, `convert_keyword_apply_batch_result`, `convert_keyword_rule_input`, `convert_metadata`, `convert_scan_batch_result`, `convert_search_batch_result`, `convert_search_match`, `convert_search_result`
@@ -55,6 +54,12 @@ bool deleteNovelAnnotation({required String annotationId}) => RustLib
 /// 获取书籍的完整内容（包含所有章节）
 Future<NovelContent> getNovelContent({required String filePath}) =>
     RustLib.instance.api.crateApiNovelReaderGetNovelContent(filePath: filePath);
+
+/// 只统计书籍章节数（不返回章节正文，避免首屏加载整本内容）。
+Future<int> countNovelChapters({required String filePath}) => RustLib
+    .instance
+    .api
+    .crateApiNovelReaderCountNovelChapters(filePath: filePath);
 
 /// 获取特定章节的内容
 Future<String> getChapterContent({

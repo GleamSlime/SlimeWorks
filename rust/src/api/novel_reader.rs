@@ -190,6 +190,11 @@ pub fn get_novel_content(file_path: String) -> anyhow::Result<NovelContent> {
     Ok(convert_content(content))
 }
 
+/// 只统计书籍章节数（不返回章节正文，避免首屏加载整本内容）。
+pub fn count_novel_chapters(file_path: String) -> anyhow::Result<i32> {
+    novel_reader::count_novel_chapters(file_path).map_err(|e| anyhow::anyhow!(e))
+}
+
 /// 获取特定章节的内容
 pub fn get_chapter_content(file_path: String, chapter_index: usize) -> anyhow::Result<String> {
     novel_reader::get_chapter_content(file_path, chapter_index).map_err(|e| anyhow::anyhow!(e))
