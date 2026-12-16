@@ -3819,6 +3819,7 @@ dependencies = [
  "flutter_rust_bridge",
  "lazy_static",
  "redb",
+ "regex",
  "serde",
  "serde_json",
  "slime_logger",
