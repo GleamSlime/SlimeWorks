@@ -102,7 +102,7 @@ class _MangaComicDetailScreenState
                 () => IconButton(
                   icon: DrawIcon(
                     viewModel.isFavourite.value ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
-                    color: viewModel.isFavourite.value ? viz.coral.base : null,
+                    color: viewModel.isFavourite.value ? s.accent : null,
                   ),
                   tooltip: viewModel.isFavourite.value ? '取消收藏' : '收藏',
                   onPressed: () => viewModel.toggleFavourite(comic.id),
@@ -324,7 +324,7 @@ class _MangaComicDetailScreenState
                                 : StrokeIcons.favoriteBorder,
                             label: '收藏',
                             active: vm.isFavourite.value,
-                            activeColor: viz.coral.base,
+                            activeColor: s.accent,
                             onTap: () => vm.toggleFavourite(comic.id),
                           ),
                         ),

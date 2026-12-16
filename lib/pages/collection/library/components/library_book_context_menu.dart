@@ -78,7 +78,9 @@ class LibraryBookContextMenu extends StatelessWidget {
         item(
           LibraryBookMenuAction.favorite,
           metadata.isFavorite ? '取消收藏' : '加入收藏',
-          metadata.isFavorite ? StrokeIcons.star : StrokeIcons.starBorder,
+          metadata.isFavorite
+              ? StrokeIcons.favorite
+              : StrokeIcons.favoriteBorder,
         ),
         item(
           LibraryBookMenuAction.select,

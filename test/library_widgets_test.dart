@@ -26,7 +26,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'helpers/page_golden.dart';
 
 class _StubNodeSettingsService extends NodeSettingsService {
-  /// 记录卡片左上角收藏图标是否真的把请求发到了节点。
+  /// 记录操作菜单收藏是否真的把请求发到了节点。
   int favoriteCalls = 0;
   String? lastFavoriteNovelId;
   bool? lastFavoriteValue;
@@ -469,7 +469,7 @@ void main() {
     expect(find.text('章节 37'), findsOneWidget);
   });
 
-  testWidgets('远程书卡片左上角收藏图标点击后真的写节点', (tester) async {
+  testWidgets('书卡片不再显示收藏图标，右键菜单收藏仍能写回节点并同步状态', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
@@ -485,24 +485,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LibraryBookCard), findsOneWidget);
 
-    final cardRect = tester.getRect(find.byType(LibraryBookCard));
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    addTearDown(mouse.removePointer);
-    await mouse.moveTo(cardRect.center);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
+    // 卡片左上角不再有收藏角标/收藏入口，只保留右上角格式标签等原有角标。
+    expect(
+      find.descendant(
+        of: find.byType(LibraryBookCard),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DrawIcon &&
+              (widget.icon == StrokeIcons.star ||
+                  widget.icon == StrokeIcons.starBorder ||
+                  widget.icon == StrokeIcons.favorite ||
+                  widget.icon == StrokeIcons.favoriteBorder),
+        ),
+      ),
+      findsNothing,
+      reason: '卡片上的收藏入口已按截图移除，收藏改由操作菜单提供',
+    );
 
-    await tester.tapAt(cardRect.topLeft + const Offset(18, 18));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    final cardRect = tester.getRect(find.byType(LibraryBookCard));
+    await _openBookMenu(tester, cardRect.center);
+    expect(
+      find.byKey(const ValueKey('media-menu-quick-favorite')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('media-menu-quick-favorite')));
+    await _settleBookMenu(tester);
 
     expect(
       nodeService.favoriteCalls,
       1,
-      reason: '点击书籍左上角收藏图标必须把收藏写回节点，而不是静默无响应',
+      reason: '操作菜单里的收藏必须把收藏写回节点，而不是静默无响应',
     );
     expect(nodeService.lastFavoriteNovelId, 'remote-book');
     expect(nodeService.lastFavoriteValue, isTrue);
+    expect(vm.remoteNovels.single.isFavorite, isTrue);
+
+    // 再次打开菜单应显示取消收藏，并能同步取消状态。
+    final updatedRect = tester.getRect(find.byType(LibraryBookCard));
+    await _openBookMenu(tester, updatedRect.center);
+    expect(
+      find.byKey(const ValueKey('media-menu-quick-favorite')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('media-menu-quick-favorite')));
+    await _settleBookMenu(tester);
+    expect(nodeService.favoriteCalls, 2);
+    expect(nodeService.lastFavoriteValue, isFalse);
+    expect(vm.remoteNovels.single.isFavorite, isFalse);
   });
+}
+
+Future<void> _openBookMenu(WidgetTester tester, Offset center) async {
+  final gesture = await tester.startGesture(
+    center,
+    buttons: kSecondaryButton,
+  );
+  await tester.pump(const Duration(milliseconds: 50));
+  await gesture.up();
+  await _settleBookMenu(tester);
+}
+
+Future<void> _settleBookMenu(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
 }

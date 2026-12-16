@@ -491,7 +491,7 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
             ),
             Divider(height: m.kSpace1, color: s.hairline),
             _MenuTile(
-              icon: StrokeIcons.favoriteOutline,
+              icon: StrokeIcons.favoriteBorder,
               iconColor: viz.coral.base,
               title: '我的收藏',
               onTap: () {
