@@ -57,11 +57,7 @@ impl From<media_collection::CoverReadiness> for CoverReadiness {
 }
 
 #[derive(Debug, Clone)]
-pub enum MediaKind {
-    Image,
-    Video,
-    Audio,
-}
+pub enum MediaKind { Image, Video, Audio, Book }
 
 /// 注册 ffmpeg/ffprobe 可执行文件的绝对路径到 media_collection 模块。
 /// 必须在应用启动时（RustLib.init 之后）调用，确保缩略图生成能找到 ffmpeg。
@@ -152,6 +148,7 @@ fn convert_kind(kind: media_collection::types::MediaKind) -> MediaKind {
         media_collection::types::MediaKind::Image => MediaKind::Image,
         media_collection::types::MediaKind::Video => MediaKind::Video,
         media_collection::types::MediaKind::Audio => MediaKind::Audio,
+        media_collection::types::MediaKind::Book => MediaKind::Book,
     }
 }
 

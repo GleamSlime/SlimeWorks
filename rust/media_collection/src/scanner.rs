@@ -325,7 +325,10 @@ mod tests {
 
     #[test]
     fn supported_media_files_are_recognised() {
-        for name in &["photo.jpg", "clip.mp4", "track.flac", "img.png"] {
+        for name in &[
+            "photo.jpg", "clip.mp4", "track.flac", "img.png", "book.txt", "book.epub",
+            "book.docx", "book.pdf",
+        ] {
             let path = PathBuf::from(name);
             assert!(
                 MediaFolderScanner::is_supported_media_file(&path),
@@ -336,7 +339,7 @@ mod tests {
 
     #[test]
     fn non_media_files_are_rejected() {
-        for name in &["doc.pdf", "archive.zip", "script.sh", "README.md", "no_ext"] {
+        for name in &["doc.doc", "book.chm", "book.mobi", "archive.zip", "README.md", "no_ext"] {
             let path = PathBuf::from(name);
             assert!(
                 !MediaFolderScanner::is_supported_media_file(&path),
@@ -381,12 +384,12 @@ mod tests {
         let root = make_temp_dir();
         let docs_dir = root.path().join("docs");
         fs::create_dir(&docs_dir).unwrap();
-        fs::write(docs_dir.join("readme.txt"), b"text").unwrap();
+        fs::write(docs_dir.join("notes.md"), b"text").unwrap();
 
         let dirs = MediaFolderScanner::scan_media_directories(root.path()).unwrap();
         assert!(
             !dirs.contains(&docs_dir),
-            "docs dir should not appear when it has no media files"
+            "docs dir should not appear when it has no supported media or book files"
         );
     }
 
@@ -462,6 +465,27 @@ mod tests {
 
         let items = MediaFolderScanner::collect_media_items("my-col", root.path(), false).unwrap();
         assert_eq!(items[0].collection_id, "my-col");
+    }
+
+    #[test]
+    fn collect_includes_book_without_parsing_or_media_probe() {
+        let root = make_temp_dir();
+        let book_path = root.path().join("长篇小说.txt");
+        fs::write(&book_path, "第一章 起风了\n正文").unwrap();
+        let expected_size = fs::metadata(&book_path).unwrap().len();
+
+        let items = MediaFolderScanner::collect_media_items("books", root.path(), false)
+            .expect("书籍只需扩展名和文件元数据即可登记");
+
+        assert_eq!(items.len(), 1);
+        let item = &items[0];
+        assert_eq!(item.kind, MediaKind::Book);
+        assert_eq!(item.title, "长篇小说");
+        assert_eq!(item.file_path, book_path.to_string_lossy());
+        assert_eq!(item.file_size, expected_size);
+        assert_eq!(item.width, None);
+        assert_eq!(item.height, None);
+        assert_eq!(item.duration_ms, None);
     }
 
     #[test]

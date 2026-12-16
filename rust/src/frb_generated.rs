@@ -17824,6 +17824,7 @@ impl SseDecode for crate::api::media_collection::MediaKind {
             0 => crate::api::media_collection::MediaKind::Image,
             1 => crate::api::media_collection::MediaKind::Video,
             2 => crate::api::media_collection::MediaKind::Audio,
+            3 => crate::api::media_collection::MediaKind::Book,
             _ => unreachable!("Invalid variant for MediaKind: {}", inner),
         };
     }
@@ -20679,6 +20680,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::media_collection::MediaKind {
             Self::Image => 0.into_dart(),
             Self::Video => 1.into_dart(),
             Self::Audio => 2.into_dart(),
+            Self::Book => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -22157,6 +22159,7 @@ impl SseEncode for crate::api::media_collection::MediaKind {
                 crate::api::media_collection::MediaKind::Image => 0,
                 crate::api::media_collection::MediaKind::Video => 1,
                 crate::api::media_collection::MediaKind::Audio => 2,
+                crate::api::media_collection::MediaKind::Book => 3,
                 _ => {
                     unimplemented!("");
                 }

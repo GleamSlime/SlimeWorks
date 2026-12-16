@@ -2428,6 +2428,7 @@ dependencies = [
  "db_module",
  "image",
  "libc",
+ "novel_reader",
  "serde",
  "serde_json",
  "slime_logger",

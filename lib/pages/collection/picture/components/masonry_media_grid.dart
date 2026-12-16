@@ -14,6 +14,7 @@ import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tag_dialog.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
+import 'package:slime_works/pages/collection/picture/components/media_novel_opener.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:get/get.dart';
@@ -278,6 +279,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
     final fullSource = widget.viewModel.buildMediaSource(item);
     final isVideo = item.kind == media_api.MediaKind.video;
     final isAudio = item.kind == media_api.MediaKind.audio;
+    final isBook = item.kind == media_api.MediaKind.book;
     const defaultAr = (3.0 / 5.0);
 
     // 优先使用 MediaItem 中已有的宽高字段（扫描时由 Rust 填入），避免在 build() 阶段
@@ -301,7 +303,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
 
     // 仅对本地非视频且没有已知尺寸的 items 才异步解码真实宽高比（兜底）。
     // 音频封面由 _audioCoverPath 异步返回，不从 source(原始音频文件)解码宽高比。
-    if (!isVideo && !isAudio && source != null && source.isNotEmpty && !source.startsWith('http')) {
+    if (!isVideo && !isAudio && !isBook && source != null && source.isNotEmpty && !source.startsWith('http')) {
       if (!_aspectRatios.containsKey(source) &&
           (item.width == null || item.height == null || item.height == 0)) {
         _resolveAspectRatio(source, File(source));
@@ -335,7 +337,15 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
         item,
         collectionId: widget.collectionId,
       ),
-      onTap: () => widget.onOpenViewer(globalIndex),
+      onTap: () async {
+        final handled = await openMediaNovel(
+          context,
+          item,
+          collectionId: widget.collectionId,
+          mediaLibrary: widget.viewModel,
+        );
+        if (!handled) widget.onOpenViewer(globalIndex);
+      },
       onRequestScrubFrames: (isVideo && !widget.isRemote)
           ? () => widget.viewModel.getVideoScrubFrames(item.filePath)
           : null,
@@ -351,7 +361,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
           : null,
       deleteNodeLocalFileLabel: widget.isRemote ? '删除节点本地文件' : null,
       // 移动端图片支持保存到相册（本地和远程均支持）
-      onSaveToGallery: (PlatformUtil.isMobile && !isVideo && !isAudio)
+      onSaveToGallery: (PlatformUtil.isMobile && !isVideo && !isAudio && !isBook)
           ? () => saveToGallery(context, fullSource)
           : null,
       // 识别字幕只对本地音视频开放：远程集合里的 filePath 是节点侧路径，本机读不到

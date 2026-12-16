@@ -671,7 +671,7 @@ class MediaItem {
           order == other.order;
 }
 
-enum MediaKind { image, video, audio }
+enum MediaKind { image, video, audio, book }
 
 /// 文件类型过滤
 enum SmartFolderFileType { all, images, videos }
