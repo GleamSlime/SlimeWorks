@@ -7,6 +7,7 @@
 pub mod ai_tasks;
 pub mod api;
 pub mod detection;
+pub mod folder_cover;
 pub mod http_bridge_register;
 pub mod parser;
 pub mod scanner;
