@@ -570,14 +570,16 @@ class _CollectionPictureScreenState
               final pageContent = !viewModel.isInDetail
                   ? _buildBrowseGridWidget(context)
                   : _buildCollectionDetailWidget(context);
+              final inlineError = viewModel.browseInlineError ?? initializationError;
+              final showInlineError = viewModel.showBrowseInlineError ||
+                  (initializationError != null && viewModel.hasBrowseData);
               final body = Column(
                 children: [
                   if (!viewModel.isInDetail &&
-                      viewModel.hasBrowseData &&
-                      (viewModel.browseLibraryError != null ||
-                          initializationError != null))
+                      showInlineError &&
+                      inlineError != null)
                     MediaBrowseInlineError(
-                      error: viewModel.browseLibraryError ?? initializationError!,
+                      error: inlineError,
                       onRetry: () => unawaited(fetchData()),
                     ),
                   Expanded(

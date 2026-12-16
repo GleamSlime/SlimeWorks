@@ -129,6 +129,8 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
     final remoteSfMap = <String, List<SmartFolder>>{};
 
     final staleNodes = <String>[];
+    // 只有确实搬回了该节点上一轮的非空条目，才能对用户说“已保留上次数据”。
+    var reusedPreviousSnapshot = false;
 
     for (final item in results) {
       final node = item.node;
@@ -137,6 +139,10 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
       // 首次取数就失败时没有旧快照可沿用，这时该节点本就不该出现在列表里。
       if (meta == null) {
         staleNodes.add('${node.name}(全部)');
+        reusedPreviousSnapshot = reusedPreviousSnapshot ||
+            (prevFoldersByNode[node.id]?.isNotEmpty ?? false) ||
+            (prevCollectionsByNode[node.id]?.isNotEmpty ?? false) ||
+            (_remoteSmartFolders[node.id]?.isNotEmpty ?? false);
         _carryOverNodeEntries(
           nodeId: node.id,
           folders: prevFoldersByNode[node.id] ?? const [],
@@ -169,6 +175,8 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
         }
       } else {
         staleNodes.add('${node.name}(文件夹)');
+        reusedPreviousSnapshot = reusedPreviousSnapshot ||
+            (prevFoldersByNode[node.id]?.isNotEmpty ?? false);
         for (final folder in prevFoldersByNode[node.id] ??
             const <media_api.MediaFolder>[]) {
           remote.add(folder);
@@ -200,6 +208,8 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
         }
       } else {
         staleNodes.add('${node.name}(集合)');
+        reusedPreviousSnapshot = reusedPreviousSnapshot ||
+            (prevCollectionsByNode[node.id]?.isNotEmpty ?? false);
         for (final collection in prevCollectionsByNode[node.id] ??
             const <media_api.MediaCollection>[]) {
           remoteColl.add(collection);
@@ -227,6 +237,8 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
         remoteSfMap[node.id] = nodeSfs;
       } else {
         staleNodes.add('${node.name}(智能文件夹)');
+        reusedPreviousSnapshot = reusedPreviousSnapshot ||
+            (_remoteSmartFolders[node.id]?.isNotEmpty ?? false);
         final prev = _remoteSmartFolders[node.id];
         if (prev != null) remoteSfMap[node.id] = prev;
       }
@@ -238,7 +250,11 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
     }
     remoteLibraryError.value = staleNodes.isEmpty
         ? null
-        : StateError('部分节点内容暂未更新，已保留上次可用数据');
+        : StateError(
+            reusedPreviousSnapshot
+                ? '部分节点内容暂未更新，已保留上次可用数据'
+                : '部分节点内容暂时无法访问，请检查节点连接后重试',
+          );
     remoteFolders.assignAll(remote);
     remoteFolderNodeId.assignAll(nodeIdMap);
     remoteFolderNodeName.assignAll(nodeNameMap);

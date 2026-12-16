@@ -199,6 +199,7 @@ class AppError {
     var text = raw.trim();
     if (text.startsWith('Exception: ')) text = text.substring(11);
     if (text.startsWith('StateError: ')) text = text.substring(11);
+    if (text.startsWith('Bad state: ')) text = text.substring(11);
     text = text.replaceAll(
       RegExp(
         r'(password|passwd|token|auth_code|authorization)\s*[=:]\s*\S+',

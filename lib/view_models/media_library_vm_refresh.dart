@@ -137,7 +137,9 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
   }
 
   Future<void> _refreshAllInternal({required bool throttleRemote}) async {
-    _refreshAllSourceKey = nodeSettingsService.activeNodeId.value;
+    final sourceKey = nodeSettingsService.activeNodeId.value;
+    final sourceChanged = _refreshAllSourceKey != sourceKey;
+    _refreshAllSourceKey = sourceKey;
     // 全局远程节点模式：本地 FFI 数据一律不读也不展示，避免本机内容混进节点视图。
     // 本地列表清空后，浏览层只剩当前节点的那一份文件夹/集合。
     if (nodeSettingsService.isRemoteMode) {
@@ -149,6 +151,13 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
       folders.clear();
       collections.clear();
       smartFolders.clear();
+      if (sourceChanged) {
+        // 切到另一数据源时，旧本机错误与旧节点提示都不能继续占位；
+        // 同节点自动刷新则保留提示到本轮结果返回，避免闪烁或隐藏仍存在的故障。
+        localFoldersError.value = null;
+        localCollectionsError.value = null;
+        remoteLibraryError.value = null;
+      }
       _collectionLiveStats.clear();
       trace.end(note: '已跳过本机数据');
       _refreshRemoteBackground(throttled: throttleRemote);
@@ -156,6 +165,9 @@ extension MediaLibraryRefreshExt on MediaLibraryViewModel {
     }
     // Phase 1: 立即加载本地数据，使 UI 快速可用
     final trace = TimingTrace('媒体库 refreshAll');
+    // 从节点切回本机时，上一数据源的提示不能一直挡在本机内容上方；
+    // 同来源刷新保留旧提示，等新一轮远程结果返回后再更新。
+    if (sourceChanged) remoteLibraryError.value = null;
     await _loadSmartFolders();
     trace.lap('智能文件夹');
     await loadFolders();
