@@ -1,3 +1,6 @@
+import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
@@ -9,9 +12,12 @@ import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_layout.dart';
 import 'package:slime_works/components/window/floating_player_bar.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_rust/rust/api/music_player.dart' as music_api;
@@ -19,6 +25,18 @@ import 'package:slime_rust/rust/api/music_player.dart' as music_api;
 import 'helpers/page_golden.dart';
 
 void main() {
+  tearDown(() {
+    debugDefaultTargetPlatformOverride = null;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('cupertino_native'),
+      null,
+    );
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+    NativeGlass.debugReset();
+  });
+
   group('悬浮播放条显隐判据', () {
     test('仅当有当前曲目且正在播放时显示', () {
       // 无曲目 / 停止（下标回到 -1）
@@ -140,6 +158,100 @@ void main() {
       expect(surface.elevated, isTrue);
       expect(surface.tint, isNull);
       expect(surface.borderColor, isNull);
+    });
+
+    testWidgets('能力可用时使用原生 LiquidGlassContainer 并映射主题 token', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      NativeGlass.debugSetLiquidGlassContainerAvailable(true);
+      final controller = _vmWithTrack();
+      await tester.pumpWidget(_wrapHost(controller));
+      // 插件 debug 模式会等待 PlatformViewGuard 的延迟帧，先推进时钟避免残留 timer。
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LiquidGlassContainer), findsOneWidget);
+      expect(find.byType(GlassFloat), findsNothing);
+      expect(find.byType(GlassSurface), findsNothing);
+
+      final container = tester.widget<LiquidGlassContainer>(
+        find.byType(LiquidGlassContainer),
+      );
+      final semantic = AppSemantic.of(
+        tester.element(find.byType(FloatingPlayerBar)),
+      );
+      final m = AppTheme.metrics;
+      expect(container.config.effect, CNGlassEffect.regular);
+      expect(container.config.shape, CNGlassEffectShape.rect);
+      expect(container.config.cornerRadius, m.radiusOverlay.topLeft.x);
+      expect(container.config.tint, semantic.glassPanelTint);
+      expect(container.config.interactive, isFalse);
+      expect(container.config.appearance, CNGlassAppearance.adaptive);
+      expect(container.autoHideOnModal, isTrue);
+
+      final borderBox = tester.widget<DecoratedBox>(
+        find.byKey(const ValueKey('floating-player-bar-border')),
+      );
+      final borderDecoration = borderBox.decoration as BoxDecoration;
+      expect(borderDecoration.borderRadius, m.radiusOverlay);
+      final border = borderDecoration.border! as Border;
+      expect(border.top.color, semantic.glassBorder);
+      expect(border.top.width, scaleW(1));
+
+      // 内容层仍在玻璃之上，按钮交互不变。
+      expect(find.text('感情生活'), findsOneWidget);
+      expect(find.text('王菲'), findsOneWidget);
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pump();
+      expect(controller.toggleCount, 1);
+      await tester.tap(find.byTooltip('下一曲'));
+      await tester.pump();
+      expect(controller.nextCount, 1);
+    });
+
+    testWidgets('旧壳未注册平台视图工厂时回退 GlassFloat 且不创建原生容器', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('cupertino_native');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        return switch (call.method) {
+          'getPlatformVersion' => 'iOS 26.0',
+          'getMajorOSVersion' => 26,
+          _ => null,
+        };
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        if (call.method == 'create') {
+          throw PlatformException(code: 'unregistered_view_type');
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+      });
+
+      final controller = _vmWithTrack();
+      await tester.pumpWidget(_wrapHost(controller));
+      await tester.pumpAndSettle();
+
+      // 旧壳仍能返回版本（available=true），但容器能力探测必须为 false。
+      expect(NativeGlass.available, isTrue);
+      expect(NativeGlass.liquidGlassContainerAvailable, isFalse);
+      expect(find.byType(LiquidGlassContainer), findsNothing);
+      expect(find.byType(GlassFloat), findsOneWidget);
+      expect(find.byType(GlassSurface), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pump();
+      expect(controller.toggleCount, 1);
     });
 
     testWidgets('窄窗下宽度受约束且不溢出', (tester) async {

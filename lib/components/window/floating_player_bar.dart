@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,9 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/pages/music_player/components/music_cover_art.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
@@ -27,9 +32,10 @@ bool floatingPlayerBarActive({
 /// 全局「播放中」悬浮条。
 ///
 /// 只负责呈现，不持有任何播放状态：封面、标题/作者与播放控制全部由调用方
-/// 从现有 [MusicPlayerViewModel] 绑定进来。视觉直接复用 [GlassFloat] 的
-/// 玻璃材质（着色 / 模糊 / 描边 / 圆角 / 投影 / 顶缘高光），不另造一套。
-class FloatingPlayerBar extends StatelessWidget {
+/// 从现有 [MusicPlayerViewModel] 绑定进来。iOS 26+ 且原生容器可用时外层
+/// 使用系统 `LiquidGlassContainer`，其他平台、iOS<26 或插件不可用时回退
+/// [GlassFloat] 的主题玻璃；两条路径都保持内容绘制在玻璃之上。
+class FloatingPlayerBar extends StatefulWidget {
   const FloatingPlayerBar({
     super.key,
     required this.title,
@@ -48,64 +54,137 @@ class FloatingPlayerBar extends StatelessWidget {
   final VoidCallback? onNext;
 
   @override
+  State<FloatingPlayerBar> createState() => _FloatingPlayerBarState();
+}
+
+class _FloatingPlayerBarState extends State<FloatingPlayerBar> {
+  @override
+  void initState() {
+    super.initState();
+    // 首次出现播放条时才探测，避免无播放时也创建原生探针视图。
+    unawaited(NativeGlass.probeLiquidGlassContainer());
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final displayTitle = title.trim().isEmpty ? '正在播放' : title;
-    final displayArtist = artist?.trim();
-
-    return GlassFloat(
-      key: const ValueKey('floating-player-bar'),
-      borderRadius: m.radiusOverlay,
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace12,
-        vertical: m.kSpace8,
-      ),
-      child: Row(
-        children: [
-          MusicCoverArt(coverPath: coverPath, size: m.kSpace44),
-          SizedBox(width: m.kSpace12),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+    final displayTitle = widget.title.trim().isEmpty ? '正在播放' : widget.title;
+    final displayArtist = widget.artist?.trim();
+    final padding = EdgeInsets.symmetric(
+      horizontal: m.kSpace12,
+      vertical: m.kSpace8,
+    );
+    final content = Row(
+      children: [
+        MusicCoverArt(coverPath: widget.coverPath, size: m.kSpace44),
+        SizedBox(width: m.kSpace12),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                displayTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.cardTitle(context),
+              ),
+              if (displayArtist != null && displayArtist.isNotEmpty) ...[
+                SizedBox(height: m.kSpace2),
                 Text(
-                  displayTitle,
+                  displayArtist,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.cardTitle(context),
+                  style: AppTextStyles.caption(
+                    context,
+                  ).copyWith(color: s.textSecondary),
                 ),
-                if (displayArtist != null && displayArtist.isNotEmpty) ...[
-                  SizedBox(height: m.kSpace2),
-                  Text(
-                    displayArtist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption(
-                      context,
-                    ).copyWith(color: s.textSecondary),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
-          SizedBox(width: m.kSpace8),
+        ),
+        SizedBox(width: m.kSpace8),
+        _BarActionButton(
+          key: const ValueKey('floating-player-toggle'),
+          tooltip: widget.isPlaying ? '暂停' : '播放',
+          icon: widget.isPlaying ? StrokeIcons.pause : StrokeIcons.playArrow,
+          onPressed: widget.onTogglePlayPause,
+        ),
+        if (widget.onNext != null)
           _BarActionButton(
-            key: const ValueKey('floating-player-toggle'),
-            tooltip: isPlaying ? '暂停' : '播放',
-            icon: isPlaying ? StrokeIcons.pause : StrokeIcons.playArrow,
-            onPressed: onTogglePlayPause,
+            key: const ValueKey('floating-player-next'),
+            tooltip: '下一曲',
+            icon: StrokeIcons.skipNext,
+            onPressed: widget.onNext!,
           ),
-          if (onNext != null)
-            _BarActionButton(
-              key: const ValueKey('floating-player-next'),
-              tooltip: '下一曲',
-              icon: StrokeIcons.skipNext,
-              onPressed: onNext,
+      ],
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: NativeGlass.liquidGlassContainer,
+      builder: (context, nativeAvailable, _) {
+        final native = nativeAvailable
+            ? _buildNativeSurface(
+                context,
+                s: s,
+                m: m,
+                padding: padding,
+                child: content,
+              )
+            : null;
+        if (native != null) return native;
+        return GlassFloat(
+          key: const ValueKey('floating-player-bar'),
+          borderRadius: m.radiusOverlay,
+          padding: padding,
+          child: content,
+        );
+      },
+    );
+  }
+
+  Widget? _buildNativeSurface(
+    BuildContext context, {
+    required AppSemantic s,
+    required ThemeMetrics m,
+    required EdgeInsetsGeometry padding,
+    required Widget child,
+  }) {
+    final radius = m.radiusOverlay;
+    final content = Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Padding(padding: padding, child: child),
+        // 原生材质已经提供底色与模糊，这里只叠加主题描边/高光与投影，
+        // 不再包一层 GlassSurface/BackdropFilter，避免双层背景或重复模糊。
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const ValueKey('floating-player-bar-border'),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: s.glassBorder, width: scaleW(1)),
+              ),
             ),
-        ],
+          ),
+        ),
+        AppCard.edgeHighlight(context, radius),
+      ],
+    );
+    final container = NativeGlass.buildLiquidGlassContainer(
+      cornerRadius: radius.topLeft.x,
+      tint: s.glassPanelTint,
+      child: content,
+    );
+    if (container == null) return null;
+    return DecoratedBox(
+      key: const ValueKey('floating-player-bar'),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: s.elevation(Elevation.floating),
       ),
+      child: container,
     );
   }
 }
