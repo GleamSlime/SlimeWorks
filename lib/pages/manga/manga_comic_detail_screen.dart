@@ -24,6 +24,8 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_detail_layout.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_detail_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_comic_detail_viewmodel.dart';
@@ -54,6 +56,16 @@ class _MangaComicDetailScreenState
   }
   @override
   bool get showAppBar => false;
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const MangaComicDetailSkeleton();
+
+  @override
+  Widget buildLoadingContent(BuildContext context) => ScreenChrome(
+    data: _buildScreenChromeData(context),
+    child: buildLoadingSkeleton(context),
+  );
 
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
     final comic = viewModel.comic;
@@ -107,7 +119,7 @@ class _MangaComicDetailScreenState
       child: Builder(
         builder: (context) {
           if (viewModel.isLoading) {
-            return const _ComicDetailSkeleton();
+            return const MangaComicDetailSkeleton();
           }
           if (viewModel.comic == null) {
             // 接口原文不铺在页面上：读不下去、还盖住位置，报错由基类的轻提示带出
@@ -145,195 +157,189 @@ class _MangaComicDetailScreenState
 
     return CustomScrollView(
       slivers: [
-        // ── 封面 + 基本信息 ──
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.all(metrics.kSpace16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: metrics.radius12,
-                  child: SizedBox(
-                    width: scaleW(110),
-                    height: scaleW(146),
-                    child: MangaImageView(
-                      image: comic.thumb,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, e, _) => DrawIcon(StrokeIcons.brokenImage),
-                    ),
-                  ),
-                ),
-                SizedBox(width: metrics.kSpace14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        comic.title,
-                        style: AppTextStyles.sectionTitle(context),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+        // ── 头部卡片：封面 + 基本信息 + 互动按钮 ──
+        SliverPadding(
+          padding: MangaDetailLayout.firstSectionPadding(),
+          sliver: SliverToBoxAdapter(
+            child: MangaDetailCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MangaDetailHeaderFrame(
+                    cover: MangaDetailCover(
+                      child: MangaImageView(
+                        image: comic.thumb,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, e, _) => DrawIcon(StrokeIcons.brokenImage),
                       ),
-                      SizedBox(height: metrics.kSpace8),
-                      if (comic.creator != null)
-                        GestureDetector(
-                          onTap: () =>
-                              MangaSearchRoute(keyword: comic.creator!.name).push(context),
-                          child: Row(
-                            children: [
-                              ClipOval(
-                                child: SizedBox(
-                                  width: scaleW(22),
-                                  height: scaleW(22),
-                                  // 头像框是固定宽度的宽度族容器，里面的兜底图标也必须走宽度族，
-                                  // 否则字号滑杆一拉图标会长出框外。
-                                  child: comic.creator!.avatar != null
-                                      ? MangaImageView(
-                                          image: comic.creator!.avatar!,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) =>
-                                              DrawIcon(StrokeIcons.person, size: scaleW(16)),
-                                        )
-                                      : DrawIcon(StrokeIcons.person, size: scaleW(16)),
-                                ),
-                              ),
-                              SizedBox(width: metrics.kSpace8),
-                              Flexible(
-                                child: Text(
-                                  comic.creator!.name,
-                                  style: AppTextStyles.role(
-                                    context,
-                                    fontSize: metrics.fontSize12,
-                                    color: s.accentText,
-                                    weight: FontWeight.w500,
+                    ),
+                    info: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          comic.title,
+                          style: MangaDetailTextStyles.title(context),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (comic.creator != null ||
+                            comic.author?.isNotEmpty == true ||
+                            comic.chineseTeam?.isNotEmpty == true)
+                          SizedBox(height: metrics.kSpace8),
+                        if (comic.creator != null)
+                          GestureDetector(
+                            onTap: () =>
+                                MangaSearchRoute(keyword: comic.creator!.name).push(context),
+                            child: Row(
+                              children: [
+                                ClipOval(
+                                  child: SizedBox(
+                                    width: scaleW(22),
+                                    height: scaleW(22),
+                                    // 头像框是固定宽度的宽度族容器，里面的兜底图标也必须走宽度族，
+                                    // 否则字号滑杆一拉图标会长出框外。
+                                    child: comic.creator!.avatar != null
+                                        ? MangaImageView(
+                                            image: comic.creator!.avatar!,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, _, _) =>
+                                                DrawIcon(StrokeIcons.person, size: scaleW(16)),
+                                          )
+                                        : DrawIcon(StrokeIcons.person, size: scaleW(16)),
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              ),
+                                SizedBox(width: metrics.kSpace8),
+                                Flexible(
+                                  child: Text(
+                                    comic.creator!.name,
+                                    style: MangaDetailTextStyles.creator(context),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (comic.author?.isNotEmpty == true ||
+                            comic.chineseTeam?.isNotEmpty == true) ...[
+                          SizedBox(height: metrics.kSpace4),
+                          Wrap(
+                            spacing: metrics.kSpace12,
+                            runSpacing: metrics.kSpace4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (comic.author?.isNotEmpty == true)
+                                GestureDetector(
+                                  onTap: () =>
+                                      MangaSearchRoute(keyword: comic.author!).push(context),
+                                  child: Text(
+                                    '作者: ${comic.author}',
+                                    style: MangaDetailTextStyles.author(context),
+                                  ),
+                                ),
+                              if (comic.chineseTeam?.isNotEmpty == true)
+                                SelectableText(
+                                  '汉化: ${comic.chineseTeam}',
+                                  style: MangaDetailTextStyles.metaSecondary(context),
+                                ),
                             ],
                           ),
-                        ),
-
-                      if (comic.author?.isNotEmpty == true)
-                        GestureDetector(
-                          onTap: () => MangaSearchRoute(keyword: comic.author!).push(context),
-                          child: Text(
-                            '作者: ${comic.author}',
-                            style: AppTextStyles.role(
-                              context,
-                              fontSize: metrics.fontSize12,
-                              color: s.accentText,
-                            ),
-                          ),
-                        ),
-                      if (comic.chineseTeam?.isNotEmpty == true)
-                        SelectableText(
-                          '汉化: ${comic.chineseTeam}',
-                          style: AppTextStyles.body(context),
-                        ),
-                      SizedBox(height: metrics.kSpace6),
-
-                      Wrap(
-                        spacing: metrics.kSpace6,
-                        runSpacing: metrics.kSpace6,
-                        children: [
-                          _buildInfoChip(
-                            context,
-                            '${comic.epsCount} 章',
-                            StrokeIcons.photoLibrary,
-                          ),
-                          _buildInfoChip(context, '${comic.pagesCount} 页', StrokeIcons.image),
-                          _buildInfoChip(
-                            context,
-                            _formatViewsCount(comic.viewsCount),
-                            StrokeIcons.removeRedEye,
-                          ),
-                          if (comic.finished)
+                        ],
+                        SizedBox(height: metrics.kSpace12),
+                        Wrap(
+                          spacing: metrics.kSpace6,
+                          runSpacing: metrics.kSpace6,
+                          children: [
                             _buildInfoChip(
                               context,
-                              '完结',
-                              StrokeIcons.checkCircleOutline,
-                              highlight: true,
+                              '${comic.epsCount} 章',
+                              StrokeIcons.photoLibrary,
                             ),
-                        ],
-                      ),
-                      SizedBox(height: metrics.kSpace6),
-
-                      if (comic.categories.isNotEmpty)
-                        Wrap(
-                          spacing: metrics.kSpace4,
-                          runSpacing: metrics.kSpace4,
-                          children: comic.categories
-                              .map(
-                                (c) => GestureDetector(
-                                  onTap: () => MangaSearchRoute(category: c).push(context),
-                                  child: Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: metrics.kSpace8,
-                                      vertical: metrics.kSpace3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: s.accentContainer,
-                                      borderRadius: metrics.radius12,
-                                    ),
-                                    child: Text(
-                                      c,
-                                      style: AppTextStyles.role(
-                                        context,
-                                        fontSize: metrics.fontSize11,
-                                        color: s.accentText,
-                                        weight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                              .toList(),
+                            _buildInfoChip(
+                              context,
+                              '${comic.pagesCount} 页',
+                              StrokeIcons.image,
+                            ),
+                            _buildInfoChip(
+                              context,
+                              _formatViewsCount(comic.viewsCount),
+                              StrokeIcons.removeRedEye,
+                            ),
+                            if (comic.finished)
+                              _buildInfoChip(
+                                context,
+                                '完结',
+                                StrokeIcons.checkCircleOutline,
+                                highlight: true,
+                              ),
+                          ],
                         ),
+                        if (comic.categories.isNotEmpty) ...[
+                          SizedBox(height: metrics.kSpace8),
+                          Wrap(
+                            spacing: metrics.kSpace6,
+                            runSpacing: metrics.kSpace6,
+                            children: comic.categories
+                                .map(
+                                  (c) => MangaDetailChip(
+                                    label: c,
+                                    highlight: true,
+                                    style: MangaDetailTextStyles.category(context),
+                                    onTap: () => MangaSearchRoute(category: c).push(context),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: metrics.kSpace16),
+                  Container(height: metrics.strokeHairline, color: s.hairline),
+                  SizedBox(height: metrics.kSpace12),
+
+                  // ── 互动按钮行 ──
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Obx(
+                          () => MangaDetailActionButton(
+                            icon: vm.isLiked.value
+                                ? StrokeIcons.star
+                                : StrokeIcons.starBorder,
+                            label: '${vm.likesCount.value}',
+                            active: vm.isLiked.value,
+                            activeColor: viz.amber.base,
+                            onTap: () => vm.toggleLike(comic.id),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: metrics.kSpace8),
+                      Expanded(
+                        child: Obx(
+                          () => MangaDetailActionButton(
+                            icon: vm.isFavourite.value
+                                ? StrokeIcons.favorite
+                                : StrokeIcons.favoriteBorder,
+                            label: '收藏',
+                            active: vm.isFavourite.value,
+                            activeColor: viz.coral.base,
+                            onTap: () => vm.toggleFavourite(comic.id),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: metrics.kSpace8),
+                      Expanded(
+                        child: MangaDetailActionButton(
+                          icon: StrokeIcons.comment,
+                          label: '${comic.commentsCount}',
+                          onTap: () => _showCommentsSheet(context),
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // ── 互动按钮行 ──
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                // 点赞
-                Obx(
-                  () => _ActionButton(
-                    icon: vm.isLiked.value ? StrokeIcons.star : StrokeIcons.starBorder,
-                    label: '${vm.likesCount.value}',
-                    active: vm.isLiked.value,
-                    activeColor: viz.amber.base,
-                    onTap: () => vm.toggleLike(comic.id),
-                  ),
-                ),
-                // 收藏
-                Obx(
-                  () => _ActionButton(
-                    icon: vm.isFavourite.value ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
-                    label: '收藏',
-                    active: vm.isFavourite.value,
-                    activeColor: viz.coral.base,
-                    onTap: () => vm.toggleFavourite(comic.id),
-                  ),
-                ),
-                // 评论
-                _ActionButton(
-                  icon: StrokeIcons.comment,
-                  label: '${comic.commentsCount}',
-                  onTap: () => _showCommentsSheet(context),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -342,9 +348,14 @@ class _MangaComicDetailScreenState
         Obx(() {
           final progress = vm.lastReadProgress.value;
           if (progress == null) return const SliverToBoxAdapter(child: SizedBox.shrink());
-          return SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(metrics.kSpace16, metrics.kSpace12, metrics.kSpace16, 0),
+          return SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              metrics.kSpace16,
+              metrics.kSpace12,
+              metrics.kSpace16,
+              0,
+            ),
+            sliver: SliverToBoxAdapter(
               child: InkWell(
                 borderRadius: metrics.radius8,
                 onTap: () {
@@ -362,7 +373,7 @@ class _MangaComicDetailScreenState
                   padding: EdgeInsets.all(metrics.kSpace12),
                   decoration: BoxDecoration(
                     color: s.accentContainer,
-                    borderRadius: metrics.radius8,
+                    borderRadius: metrics.radius12,
                   ),
                   child: Row(
                     children: [
@@ -399,136 +410,113 @@ class _MangaComicDetailScreenState
 
         // ── 描述 ──
         if (comic.description?.isNotEmpty == true)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(metrics.kSpace16, metrics.kSpace16, metrics.kSpace16, 0),
-              child: _ExpandableText(label: '简介', text: comic.description!),
+          SliverPadding(
+            padding: MangaDetailLayout.sectionGap(),
+            sliver: SliverToBoxAdapter(
+              child: MangaDetailCard(
+                child: _ExpandableText(label: '简介', text: comic.description!),
+              ),
             ),
           ),
 
-        // ── Tags ──
-        if (comic.tags.isNotEmpty)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(metrics.kSpace16, metrics.kSpace16, metrics.kSpace16, 0),
+        // ── Tags + 元数据 + 辅助按钮 ──
+        SliverPadding(
+          padding: MangaDetailLayout.sectionGap(),
+          sliver: SliverToBoxAdapter(
+            child: MangaDetailCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Tags', style: AppTextStyles.sectionTitle(context)),
-                  SizedBox(height: metrics.kSpace8),
-                  Wrap(
-                    spacing: metrics.kSpace6,
-                    runSpacing: metrics.kSpace6,
-                    children: comic.tags
-                        .map(
-                          (t) => GestureDetector(
-                            onTap: () => MangaSearchRoute(keyword: t).push(context),
-                            child: Container(
+                  if (comic.tags.isNotEmpty) ...[
+                    Text('Tags', style: AppTextStyles.sectionTitle(context)),
+                    SizedBox(height: metrics.kSpace10),
+                    Wrap(
+                      spacing: metrics.kSpace6,
+                      runSpacing: metrics.kSpace6,
+                      children: comic.tags
+                          .map(
+                            (t) => MangaDetailChip(
+                              label: t,
+                              outlined: true,
                               padding: EdgeInsets.symmetric(
                                 horizontal: metrics.kSpace10,
                                 vertical: metrics.kSpace4,
                               ),
-                              decoration: BoxDecoration(
-                                color: s.surfaceSunken,
-                                borderRadius: metrics.radius12,
-                                border: Border.all(color: s.hairline, width: AppTheme.metrics.strokeHairline),
-                              ),
-                              child: Text(
-                                t,
-                                style: AppTextStyles.role(
-                                  context,
-                                  fontSize: metrics.fontSize11,
-                                  color: s.textSecondary,
-                                ),
-                              ),
+                              style: MangaDetailTextStyles.tag(context),
+                              onTap: () => MangaSearchRoute(keyword: t).push(context),
                             ),
-                          ),
-                        )
-                        .toList(),
+                          )
+                          .toList(),
+                    ),
+                    SizedBox(height: metrics.kSpace16),
+                    Container(height: metrics.strokeHairline, color: s.hairline),
+                    SizedBox(height: metrics.kSpace12),
+                  ],
+                  // ── 元数据（ID / pica号 / 时间） ──
+                  DefaultTextStyle(
+                    style: MangaDetailTextStyles.metadata(context),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SelectableText('ID: ${comic.id}'),
+                        if (comic.shareId != null)
+                          SelectableText('pica号: ${comic.shareId}'),
+                        if (comic.createdAt != null)
+                          Text('上传时间: ${_formatDate(comic.createdAt!)}'),
+                        if (comic.updatedAt != null)
+                          Text('更新时间: ${_formatDate(comic.updatedAt!)}'),
+                      ],
+                    ),
                   ),
+
+                  // ── 辅助按钮行（已下载章节 / 相关推荐） ──
+                  Obx(() {
+                    final dl = getIt<MangaDownloadService>();
+                    final entry = dl.entries[comic.id];
+                    final count =
+                        entry?.episodes.values.where((e) => e.isCompleted).length ?? 0;
+                    if (count == 0 && vm.recommendations.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: EdgeInsets.only(top: metrics.kSpace12),
+                      child: Wrap(
+                        spacing: metrics.kSpace8,
+                        runSpacing: metrics.kSpace8,
+                        children: [
+                          if (count > 0)
+                            OutlinedButton.icon(
+                              icon: DrawIcon(
+                                StrokeIcons.downloadDone,
+                                size: AppTheme.metrics.iconSize16,
+                              ),
+                              label: Text('已下载 $count 话'),
+                              onPressed: () => const MangaDownloadsRoute().push(context),
+                            ),
+                          if (vm.recommendations.isNotEmpty)
+                            OutlinedButton.icon(
+                              icon: DrawIcon(
+                                StrokeIcons.recommend,
+                                size: AppTheme.metrics.iconSize16,
+                              ),
+                              label: Text('相关推荐 ${vm.recommendations.length}'),
+                              onPressed: () => _showRecommendationsSheet(context, vm),
+                            ),
+                        ],
+                      ),
+                    );
+                  }),
                 ],
               ),
-            ),
-          ),
-
-        // ── 元数据（ID / pica号 / 时间） ──
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(metrics.kSpace16, metrics.kSpace16, metrics.kSpace16, 0),
-            child: DefaultTextStyle(
-              style: AppTextStyles.role(
-                context,
-                fontSize: metrics.fontSize12,
-                color: s.textTertiary,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText('ID: ${comic.id}'),
-                  if (comic.shareId != null) SelectableText('pica号: ${comic.shareId}'),
-                  if (comic.createdAt != null) Text('上传时间: ${_formatDate(comic.createdAt!)}'),
-                  if (comic.updatedAt != null) Text('更新时间: ${_formatDate(comic.updatedAt!)}'),
-                ],
-              ),
-            ),
-          ),
-        ),
-
-        // ── 辅助按钮行 ──
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(metrics.kSpace16, metrics.kSpace16, metrics.kSpace16, 0),
-            child: Wrap(
-              spacing: metrics.kSpace8,
-              runSpacing: metrics.kSpace8,
-              children: [
-                // 已下载章节
-                Obx(() {
-                  final dl = getIt<MangaDownloadService>();
-                  final entry = dl.entries[comic.id];
-                  final count = entry?.episodes.values.where((e) => e.isCompleted).length ?? 0;
-                  if (count == 0) return const SizedBox.shrink();
-                  return OutlinedButton.icon(
-                    icon: DrawIcon(StrokeIcons.downloadDone, size: AppTheme.metrics.iconSize16),
-                    label: Text('已下载 $count 话'),
-                    onPressed: () => const MangaDownloadsRoute().push(context),
-                  );
-                }),
-                // 看了这本的人也在看
-                Obx(() {
-                  if (vm.recommendations.isEmpty) return const SizedBox.shrink();
-                  return OutlinedButton.icon(
-                    icon: DrawIcon(StrokeIcons.recommend, size: AppTheme.metrics.iconSize16),
-                    label: Text('相关推荐 ${vm.recommendations.length}'),
-                    onPressed: () => _showRecommendationsSheet(context, vm),
-                  );
-                }),
-              ],
             ),
           ),
         ),
 
         // ── 章节标题 ──
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              metrics.kSpace16,
-              metrics.kSpace20,
-              metrics.kSpace16,
-              metrics.kSpace8,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: metrics.kSpace4,
-                  height: metrics.kSpace20,
-                  // UI 骨架上的强调条不给渐变与光晕，纯色一档。
-                  decoration: BoxDecoration(color: s.accent, borderRadius: metrics.radius2),
-                ),
-                SizedBox(width: metrics.kSpace10),
-                Text('章节列表', style: AppTextStyles.sectionTitle(context)),
-              ],
-            ),
+        SliverPadding(
+          padding: MangaDetailLayout.chapterHeaderPadding(),
+          sliver: const SliverToBoxAdapter(
+            child: MangaDetailChapterHeader(),
           ),
         ),
 
@@ -543,20 +531,14 @@ class _MangaComicDetailScreenState
                   final dl = getIt<MangaDownloadService>();
                   final info = dl.entries[comic.id]?.episodes[ep.order];
                   final isDownloaded = info?.isCompleted == true;
-                  return OutlinedButton.icon(
-                    onPressed: () => MangaReaderRoute(
+                  return MangaDetailChapterButton(
+                    title: ep.title,
+                    downloaded: isDownloaded,
+                    onTap: () => MangaReaderRoute(
                       comicId: comic.id,
                       epsOrder: ep.order,
                       epsTitle: ep.title,
                     ).push(context),
-                    icon: isDownloaded
-                        ? DrawIcon(
-                            StrokeIcons.check,
-                            size: AppTheme.metrics.iconSize14,
-                            color: s.success.color,
-                          )
-                        : const SizedBox.shrink(),
-                    label: Text(ep.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   );
                 });
               }, childCount: chapters.length),
@@ -673,29 +655,11 @@ class _MangaComicDetailScreenState
     StrokeIcon icon, {
     bool highlight = false,
   }) {
-    final s = AppSemantic.of(context);
-    final metrics = appMetrics;
-    final bgColor = highlight ? s.accentContainer : s.surfaceSunken;
-    final fgColor = highlight ? s.accentText : s.textSecondary;
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: metrics.kSpace8, vertical: metrics.kSpace3),
-      decoration: BoxDecoration(color: bgColor, borderRadius: metrics.radius12),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DrawIcon(icon, size: AppTheme.metrics.iconSize12, color: fgColor),
-          SizedBox(width: metrics.kSpace3),
-          Text(
-            label,
-            style: AppTextStyles.role(
-              context,
-              fontSize: metrics.fontSize11,
-              color: fgColor,
-              weight: highlight ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+    return MangaDetailChip(
+      label: label,
+      icon: icon,
+      highlight: highlight,
+      style: MangaDetailTextStyles.chip(context, highlight: highlight),
     );
   }
 
@@ -1261,193 +1225,6 @@ class _MangaComicDetailScreenState
   }
 }
 
-/// 互动按钮
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.active = false,
-    this.activeColor,
-  });
-
-  final StrokeIcon icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool active;
-  final Color? activeColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    // 未点亮走次要文字色；点亮时优先用调用方传入的语义色（收藏/点赞各有其色）
-    final color = active ? (activeColor ?? s.accent) : s.textSecondary;
-    final bgColor = active ? color.withValues(alpha: 0.1) : s.surfaceSunken;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: m.radius10,
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: m.kSpace16,
-          vertical: m.kSpace10,
-        ),
-        decoration: BoxDecoration(color: bgColor, borderRadius: m.radius10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DrawIcon(icon, size: m.iconSize22, color: color),
-            SizedBox(height: m.kSpace4),
-            Text(
-              label,
-              // 图标走字号族、内距走宽度族，字号滑杆拉到顶时靠截断守住宽度
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.role(
-                context,
-                fontSize: m.fontSize11,
-                color: color,
-                weight: active ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 可展开文本
-// ─────────────────────────────────────────────────────
-// 骨架屏：漫画详情加载中占位
-// ─────────────────────────────────────────────────────
-
-/// 脉冲闪烁骨架屏，模拟漫画详情页布局。
-/// 不依赖外部 shimmer 包，使用 AnimationController 自制动效。
-class _ComicDetailSkeleton extends StatefulWidget {
-  const _ComicDetailSkeleton();
-
-  @override
-  State<_ComicDetailSkeleton> createState() => _ComicDetailSkeletonState();
-}
-
-class _ComicDetailSkeletonState extends State<_ComicDetailSkeleton>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _fade;
-
-  @override
-  void initState() {
-    super.initState();
-    // 骨架屏的呼吸周期走循环档 pulse：呼吸类一律不拿一次性过渡时长（base/slow）顶，
-    // 否则加载中会闪得像在报错。曲线取通用档，正反面同形。
-    _ctrl = AnimationController(vsync: this, duration: AppMotion.pulse)
-      ..repeat(reverse: true);
-    _fade = CurvedAnimation(parent: _ctrl, curve: AppMotion.standard);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _fade,
-      builder: (context, _) {
-        final s = AppSemantic.of(context);
-        final alpha = 0.12 + _fade.value * 0.18;
-        final base = s.textPrimary.withValues(alpha: alpha);
-
-        final metrics = appMetrics;
-        // 占位块的尺寸全部走宽度族：骨架屏里没有任何文字，不能跟用户字号联动。
-        Widget box(double w, double h, {double? r}) => Container(
-          width: w,
-          height: h,
-          decoration: BoxDecoration(
-            color: base,
-            borderRadius: BorderRadius.circular(r ?? metrics.kSpace6),
-          ),
-        );
-
-        final coverW = scaleW(100);
-        final coverH = scaleW(133);
-
-        return SingleChildScrollView(
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.all(metrics.kSpace16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── 封面 + 标题区块 ──
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  box(coverW, coverH, r: metrics.kSpace12),
-                  SizedBox(width: metrics.kSpace12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        box(double.infinity, metrics.kSpace18),
-                        SizedBox(height: metrics.kSpace8),
-                        box(scaleW(120), metrics.kSpace14),
-                        SizedBox(height: metrics.kSpace8),
-                        box(metrics.kSpace80, metrics.kSpace14),
-                        SizedBox(height: metrics.kSpace8),
-                        Wrap(
-                          spacing: metrics.kSpace4,
-                          runSpacing: metrics.kSpace4,
-                          children: List.generate(3, (_) => box(scaleW(56), scaleW(26), r: scaleW(13))),
-                        ),
-                        SizedBox(height: metrics.kSpace8),
-                        Wrap(
-                          spacing: metrics.kSpace4,
-                          runSpacing: metrics.kSpace4,
-                          children: List.generate(2, (_) => box(scaleW(64), scaleW(28), r: scaleW(14))),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: metrics.kSpace16),
-
-              // ── 互动按钮行 ──
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: List.generate(3, (_) => box(scaleW(64), metrics.kSpace56, r: metrics.kSpace8)),
-              ),
-              SizedBox(height: metrics.kSpace16),
-
-              // ── 章节标题 ──
-              box(metrics.kSpace80, metrics.kSpace16),
-              SizedBox(height: metrics.kSpace8),
-              Wrap(
-                spacing: metrics.kSpace6,
-                runSpacing: metrics.kSpace6,
-                children: List.generate(6, (_) => box(scaleW(72), metrics.kSpace32)),
-              ),
-              SizedBox(height: metrics.kSpace16),
-
-              // ── 简介标题 ──
-              box(scaleW(40), metrics.kSpace14),
-              SizedBox(height: metrics.kSpace8),
-              box(double.infinity, metrics.kSpace12),
-              SizedBox(height: metrics.kSpace6),
-              box(double.infinity, metrics.kSpace12),
-              SizedBox(height: metrics.kSpace6),
-              box(scaleW(200), metrics.kSpace12),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
 // ─────────────────────────────────────────────────────
 // 可展开文本
 // ─────────────────────────────────────────────────────
@@ -1465,7 +1242,6 @@ class _ExpandableTextState extends State<_ExpandableText> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1478,30 +1254,19 @@ class _ExpandableTextState extends State<_ExpandableText> {
               onTap: () => setState(() => _expanded = !_expanded),
               child: Text(
                 _expanded ? '收起' : '展开',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: m.fontSize11,
-                  color: s.accentText,
-                  weight: FontWeight.w600,
-                  letterSpacing: 0.6,
-                ),
+                style: MangaDetailTextStyles.expandAction(context),
               ),
             ),
           ],
         ),
-        SizedBox(height: m.kSpace6),
+        SizedBox(height: m.kSpace8),
         AnimatedSize(
           duration: AppMotion.base,
           alignment: Alignment.topCenter,
           child: SelectableText(
             widget.text,
             maxLines: _expanded ? null : 3,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize12,
-              color: s.textSecondary,
-              height: 1.6,
-            ),
+            style: MangaDetailTextStyles.description(context),
           ),
         ),
       ],
