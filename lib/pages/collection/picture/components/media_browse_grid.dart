@@ -7,10 +7,10 @@ import 'package:get/get.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/collection/picture/components/media_collection_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
+import 'package:slime_works/pages/collection/picture/components/media_load_states.dart';
 import 'package:slime_works/pages/collection/picture/components/media_folder_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_library_item.dart';
 import 'package:slime_works/pages/collection/picture/components/smart_folder.dart';
@@ -490,7 +490,7 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
       if (items.isEmpty) {
         final error = vm.browseLibraryError;
         if (vm.isLoadingRemote.value && !vm.hasBrowseData) {
-          return const GridSkeleton(crossAxisCount: 4, childAspectRatio: 0.82);
+          return const MediaGridLoadingSkeleton();
         }
         if (!vm.hasBrowseData && error != null) {
           return RefreshableEmptyView(
