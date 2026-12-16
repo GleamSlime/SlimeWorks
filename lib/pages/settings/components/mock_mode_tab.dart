@@ -38,7 +38,10 @@ class _MockModeTabState extends State<MockModeTab> {
     final scheme = Theme.of(context).colorScheme;
 
     return ListView(
-      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace16),
+      ),
       children: [
         Text('Mock 演示模式', style: textTheme.titleMedium),
         SizedBox(height: m.kSpace8),

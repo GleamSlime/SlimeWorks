@@ -115,7 +115,10 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
     }
 
     return ListView(
-      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace24),
+      ),
       children: [
         // ── 隐私模式 ────────────────────────────────────────────────────────
         SectionBadgeTitle('隐私'),

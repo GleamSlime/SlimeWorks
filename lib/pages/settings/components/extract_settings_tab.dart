@@ -23,7 +23,10 @@ class ExtractSettingsTab extends StatelessWidget {
     final service = getIt.get<ExtractService>();
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(m.kSpace24),
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace12,
+        vertical: m.kSpace24,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

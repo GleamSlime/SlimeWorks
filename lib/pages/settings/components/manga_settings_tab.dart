@@ -147,7 +147,7 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
     return ListView(
       padding: mobileContentPadding(
         context,
-        EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace16),
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace16),
       ),
       children: [
         // ─── 账号 ─────────────────────────────────────────────
