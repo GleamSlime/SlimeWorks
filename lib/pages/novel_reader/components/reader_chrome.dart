@@ -92,10 +92,12 @@ class ReaderTopBar extends StatelessWidget {
                   children: [
                     if (!hideFavorite)
                       _iconButton(
-                        icon: StrokeIcons.bookmark,
+                        icon: isBookmarked
+                            ? StrokeIcons.favorite
+                            : StrokeIcons.favoriteBorder,
                         tooltip: isBookmarked ? '取消收藏' : '收藏',
                         onPressed: onBookmarkPressed,
-                        color: isBookmarked ? const Color(0xFFBA69C0) : null,
+                        color: isBookmarked ? semantic.accent : null,
                         iconWidget: AnimatedSwitcher(
                           duration: AppMotion.fast,
                           switchInCurve: AppMotion.decelerate,
@@ -103,11 +105,11 @@ class ReaderTopBar extends StatelessWidget {
                           transitionBuilder: (child, animation) =>
                               ScaleTransition(scale: animation, child: child),
                           child: DrawIcon(
-                            StrokeIcons.bookmark,
+                            isBookmarked
+                                ? StrokeIcons.favorite
+                                : StrokeIcons.favoriteBorder,
                             key: ValueKey<bool>(isBookmarked),
-                            color: isBookmarked
-                                ? const Color(0xFFBA69C0)
-                                : null,
+                            color: isBookmarked ? semantic.accent : null,
                           ),
                         ),
                         size: metrics.kSpace44,
