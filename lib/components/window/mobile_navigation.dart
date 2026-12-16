@@ -74,12 +74,15 @@ const List<String> kMobileNavHiddenPrefixes = <String>[
   '/markdown/document',
 ];
 
-bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
-  if (kMobileNavHiddenPrefixes.any(
+/// 全屏 / 沉浸路由：全局底栏与悬浮播放条都要同步隐藏。
+bool shellFullscreenRouteForLocation(String location) {
+  return kMobileNavHiddenPrefixes.any(
     (base) => location == base || location.startsWith('$base/'),
-  )) {
-    return false;
-  }
+  );
+}
+
+bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
+  if (shellFullscreenRouteForLocation(location)) return false;
   // 侧栏进入的设置/关于属于二级页；概览、书库等主 tab 根页仍保留底栏。
   if (extra == kSidebarNavigationExtra &&
       (underMobileRootLocation(location, '/settings') ||

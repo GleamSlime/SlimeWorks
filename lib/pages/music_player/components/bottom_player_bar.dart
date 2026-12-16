@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -11,6 +9,7 @@ import 'package:slime_works/components/window/window_backdrop.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/music_player/components/music_cover_art.dart';
 
 /// 底部悬浮播放控制栏（网易音乐风格）
 ///
@@ -122,7 +121,7 @@ class BottomPlayerBar extends StatelessWidget {
     return Row(
       children: [
         // 封面
-        _buildCoverThumb(context, coverPath),
+        MusicCoverArt(coverPath: coverPath, size: scaleW(44)),
         SizedBox(width: AppTheme.metrics.kSpace10),
         // 歌名 + 艺术家
         Expanded(
@@ -147,41 +146,6 @@ class BottomPlayerBar extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildCoverThumb(BuildContext context, String? coverPath) {
-    final size = scaleW(44);
-    if (coverPath != null && File(coverPath).existsSync()) {
-      return ClipRRect(
-        borderRadius: AppTheme.metrics.radius6,
-        child: Image.file(
-          File(coverPath),
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _buildDefaultCover(context, size),
-        ),
-      );
-    }
-    return _buildDefaultCover(context, size);
-  }
-
-  Widget _buildDefaultCover(BuildContext context, double size) {
-    final s = AppSemantic.of(context);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        // 占位底必须比卡片更暗：这里原来是 surfaceRaised（亮色下就是白），
-        // 压在白色播放条上等于一块看不见的空白。
-        color: s.surfaceSunken,
-        borderRadius: AppTheme.metrics.radius6,
-      ),
-      child: DrawIcon(StrokeIcons.musicNote,
-        size: size * 0.45,
-        color: s.textTertiary,
-      ),
     );
   }
 
