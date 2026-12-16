@@ -20,11 +20,11 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
+import 'package:slime_works/pages/settings/components/node_settings_skeleton.dart';
 
 part 'node_editor_dialog.dart';
 
@@ -340,7 +340,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
   Widget build(BuildContext context) {
     final service = _service;
     if (_loading && service == null) {
-      return const ListSkeleton(compact: true);
+      return const NodeSettingsSkeleton();
     }
     if (_initError != null && service == null) {
       return RefreshableEmptyView(
