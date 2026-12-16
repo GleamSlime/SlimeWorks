@@ -1,20 +1,23 @@
 /// 证书管理模块 - 处理CA证书生成、安装和动态证书解析
 use rcgen::{
-    BasicConstraints as RcgenBasicConstraints, Certificate as RcgenCert, CertificateParams,
-    DistinguishedName, DnType, IsCa, KeyUsagePurpose,
+    BasicConstraints as RcgenBasicConstraints, CertificateParams, DistinguishedName, DnType, IsCa,
+    Issuer, KeyPair, KeyUsagePurpose,
 };
 use rustls::{
-    server::ClientHello, server::ResolvesServerCert, sign::CertifiedKey, Certificate as RustlsCert,
-    PrivateKey,
+    pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
+    server::ClientHello,
+    server::ResolvesServerCert,
+    sign::CertifiedKey,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 /// 证书解析器 - 动态生成和缓存服务器证书
+#[derive(Debug)]
 pub struct CertResolver {
-    ca_rcgen: RcgenCert,
-    ca_cert_der: Vec<u8>, // 保存实际的CA证书DER格式
+    ca_issuer: Issuer<'static, KeyPair>,
+    ca_cert_der: CertificateDer<'static>, // 保存实际的CA证书DER格式
     cache: RwLock<HashMap<String, Arc<CertifiedKey>>>,
 }
 
@@ -50,7 +53,7 @@ impl CertResolver {
         // 调试：输出CA证书指纹
         let ca_der_hash = {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            std::hash::Hash::hash_slice(&ca_cert_der, &mut hasher);
+            std::hash::Hash::hash_slice(ca_cert_der.as_ref(), &mut hasher);
             std::hash::Hasher::finish(&hasher)
         };
         println!(
@@ -60,15 +63,15 @@ impl CertResolver {
         );
 
         // 使用保存的私钥重建CA证书（仅用于签名）
-        let key_pair = rcgen::KeyPair::from_pem(&key_pem)?;
-        let mut params = get_ca_cert_config();
+        let key_pair = KeyPair::from_pem(&key_pem)?;
+        let mut params = get_ca_cert_config().map_err(|e| format!("生成CA配置失败: {}", e))?;
 
         // 设置固定的序列号（与磁盘CA证书保持一致）
         // 从磁盘CA证书中提取序列号
         use x509_parser::prelude::*;
-        let (_rem, x509) = X509Certificate::from_der(&ca_cert_der)
+        let (_rem, x509) = X509Certificate::from_der(ca_cert_der.as_ref())
             .map_err(|e| format!("解析CA证书失败: {}", e))?;
-        // rcgen 0.9的serial_number是u64类型，转换序列号
+        // 与磁盘CA证书保持同一序列号，确保后续签发的叶子证书链一致
         let serial_u64 = {
             let serial_bytes = x509.serial.to_bytes_be();
             // 取最后8个字节转换为u64（如果序列号超过8字节，只取低位）
@@ -80,23 +83,21 @@ impl CertResolver {
         };
         params.serial_number = Some(serial_u64.into());
 
-        // 使用加载的密钥对而不是生成新的
-        params.key_pair = Some(key_pair);
-
-        let ca_rcgen = RcgenCert::from_params(params)?;
+        // 使用加载的密钥对重建签发者，而不是生成新的
+        let ca_issuer = Issuer::new(params, key_pair);
 
         println!("[证书] CA证书加载成功");
 
         Ok(Self {
-            ca_rcgen,
-            ca_cert_der: ca_cert_der.to_vec(), // 保存实际的CA证书DER
+            ca_issuer,
+            ca_cert_der,
             cache: RwLock::new(HashMap::new()),
         })
     }
 
     fn generate_cert(&self, name: &str) -> Option<Arc<CertifiedKey>> {
         // Subject Alternative Name是必须的，传入构造函数
-        let mut params = CertificateParams::new(vec![name.to_string()]);
+        let mut params = CertificateParams::new(vec![name.to_string()]).ok()?;
 
         // 设置叶子证书的 Distinguished Name
         let mut dn = DistinguishedName::new();
@@ -110,14 +111,14 @@ impl CertResolver {
         ];
         params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
 
-        let leaf = RcgenCert::from_params(params).ok()?;
-        let leaf_der = leaf.serialize_der_with_signer(&self.ca_rcgen).ok()?;
-        let leaf_priv = leaf.serialize_private_key_der();
-        let signing_key = rustls::sign::any_supported_type(&PrivateKey(leaf_priv)).ok()?;
-        let signing_key = Arc::from(signing_key);
+        let leaf_key = KeyPair::generate().ok()?;
+        let leaf = params.signed_by(&leaf_key, &self.ca_issuer).ok()?;
+        let leaf_der = leaf.der().clone();
+        let leaf_priv = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der()));
+        let signing_key = rustls::crypto::ring::sign::any_supported_type(&leaf_priv).ok()?;
 
         // 构建证书链：叶子证书 + CA证书
-        let chain = vec![RustlsCert(leaf_der), RustlsCert(self.ca_cert_der.clone())];
+        let chain = vec![leaf_der, self.ca_cert_der.clone()];
 
         let ck = CertifiedKey::new(chain, signing_key);
         Some(Arc::new(ck))
@@ -139,8 +140,8 @@ impl ResolvesServerCert for CertResolver {
     }
 }
 
-pub fn get_ca_cert_config() -> CertificateParams {
-    let mut params = CertificateParams::new(vec!["GleamSlime Capture Client Root CA".to_string()]);
+pub fn get_ca_cert_config() -> Result<CertificateParams, rcgen::Error> {
+    let mut params = CertificateParams::new(vec!["GleamSlime Capture Client Root CA".to_string()])?;
 
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CountryName, "CN");
@@ -163,7 +164,7 @@ pub fn get_ca_cert_config() -> CertificateParams {
         rcgen::ExtendedKeyUsagePurpose::ClientAuth,
     ];
 
-    params
+    Ok(params)
 }
 
 /// 获取CA证书路径（使用绝对路径）
@@ -204,21 +205,19 @@ pub fn ensure_ca_certificate_exists() -> Result<PathBuf, String> {
 
     println!("[证书] 生成新的CA证书...");
 
-    let mut params = get_ca_cert_config();
+    let mut params = get_ca_cert_config().map_err(|e| format!("生成CA配置失败: {}", e))?;
 
     // 设置固定的序列号（确保每次生成的CA证书序列号相同）
     // 使用一个固定的值作为序列号
     params.serial_number = Some(0x4B19A1FA6838A559u64.into());
 
-    // rcgen 0.9 默认使用ECC，这里直接使用默认即可
-    // RSA和ECC在现代浏览器中都应该支持
-
-    let ca_rcgen = RcgenCert::from_params(params).map_err(|e| format!("生成证书失败: {}", e))?;
-    let ca_cert_pem = ca_rcgen
-        .serialize_pem()
-        .map_err(|e| format!("序列化证书失败: {}", e))?;
-
-    let ca_key_pem = ca_rcgen.serialize_private_key_pem();
+    // rcgen 默认使用 ECDSA P-256，RSA 和 ECC 在现代浏览器中都应该支持
+    let key_pair = KeyPair::generate().map_err(|e| format!("生成CA私钥失败: {}", e))?;
+    let ca_cert = params
+        .self_signed(&key_pair)
+        .map_err(|e| format!("生成证书失败: {}", e))?;
+    let ca_cert_pem = ca_cert.pem();
+    let ca_key_pem = key_pair.serialize_pem();
 
     // 创建目录并保存证书和私钥
     if let Some(parent) = cert_path.parent() {
@@ -428,5 +427,26 @@ pub fn is_ca_certificate_installed() -> Result<bool, String> {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ca_config_can_sign_leaf_certificate() {
+        let mut params = get_ca_cert_config().expect("CA 配置必须合法");
+        params.serial_number = Some(0x4B19A1FA6838A559u64.into());
+        let ca_key = KeyPair::generate().expect("生成 CA 密钥失败");
+        let _ca_cert = params.self_signed(&ca_key).expect("生成 CA 证书失败");
+        let issuer = Issuer::new(params, ca_key);
+
+        let leaf_params = CertificateParams::new(vec!["example.com".to_string()]).unwrap();
+        let leaf_key = KeyPair::generate().expect("生成叶子密钥失败");
+        let leaf = leaf_params
+            .signed_by(&leaf_key, &issuer)
+            .expect("签发叶子证书失败");
+        assert!(!leaf.der().is_empty());
     }
 }
