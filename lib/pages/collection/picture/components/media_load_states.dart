@@ -27,13 +27,17 @@ class MediaGridLoadingSkeleton extends StatelessWidget {
           final (columns, cellWidth) = MediaCutoutGeometry.gridColumnsFor(
             constraints.maxWidth,
           );
+          final textScale = MediaCutoutGeometry.textScaleOf(context);
           return GridView.builder(
             key: const ValueKey('media-browse-grid-skeleton'),
             physics: const NeverScrollableScrollPhysics(),
             padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace12)),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: MediaCutoutGeometry.maxCellWidth,
-              childAspectRatio: MediaCutoutGeometry.aspectFor(cellWidth),
+              childAspectRatio: MediaCutoutGeometry.aspectFor(
+                cellWidth,
+                textScale: textScale,
+              ),
               mainAxisSpacing: m.kSpace12,
               crossAxisSpacing: m.kSpace12,
             ),
@@ -76,6 +80,7 @@ class MediaCollectionLoadingSkeleton extends StatelessWidget {
           final cellWidth = usableWidth <= 0
               ? 1.0
               : usableWidth / count;
+          final textScale = MediaCutoutGeometry.textScaleOf(context);
           if (masonry) {
             // 瀑布流没有固定比例：沿用真实卡片的封面比例下限与文字区高度，
             // 用同列数、同间距、同 padding 排布。
@@ -86,6 +91,7 @@ class MediaCollectionLoadingSkeleton extends StatelessWidget {
                 MediaCutoutGeometry.contentExtent(
                   withFoot: false,
                   titleLines: 2,
+                  textScale: textScale,
                 );
             return ClipRect(
               key: const ValueKey('media-collection-masonry-skeleton'),
@@ -131,6 +137,7 @@ class MediaCollectionLoadingSkeleton extends StatelessWidget {
                 cellWidth,
                 withFoot: false,
                 titleLines: 2,
+                textScale: textScale,
               ),
             ),
             itemCount: itemCount,
@@ -159,11 +166,14 @@ class _MediaCutoutCardSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    final titleHeight = m.fontSize13 * 1.45;
-    final bodyHeight = m.fontSize11 * 1.5;
+    final textScale = MediaCutoutGeometry.textScaleOf(context);
+    final titleHeight =
+        m.fontSize13 * MediaCutoutGeometry.titleLineHeight * textScale;
+    final bodyHeight =
+        m.fontSize11 * MediaCutoutGeometry.bodyLineHeight * textScale;
     final footHeight = math.max(
       MediaCutoutGeometry.avatarSize,
-      m.fontSize13 * 1.4,
+      m.fontSize13 * 1.4 * textScale,
     );
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -225,6 +235,7 @@ class _MediaCutoutCardSkeleton extends StatelessWidget {
             height: MediaCutoutGeometry.contentExtent(
               withFoot: withFoot,
               titleLines: titleLines,
+              textScale: textScale,
             ),
             child: Padding(
               padding: EdgeInsets.all(MediaCutoutGeometry.pad),
