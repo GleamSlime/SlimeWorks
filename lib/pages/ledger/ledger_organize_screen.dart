@@ -9,6 +9,7 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_organize_viewmodel.dart';
 
@@ -118,6 +119,10 @@ class _LedgerOrganizeScreenState
     );
     if (ok) await viewModel.deleteTag(tag);
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerOrganizeSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {

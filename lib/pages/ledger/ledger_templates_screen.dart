@@ -12,6 +12,7 @@ import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_templates_viewmodel.dart';
 
@@ -108,6 +109,10 @@ class _LedgerTemplatesScreenState
     );
     if (ok) await viewModel.deleteSchedule(schedule);
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerTemplatesSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
