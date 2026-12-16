@@ -23,7 +23,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
@@ -264,42 +263,6 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 扫描状态提示
-              Obx(
-                () => controller.isScanning.value
-                    ? Container(
-                        padding: EdgeInsets.all(m.kSpace12),
-                        margin: EdgeInsets.only(bottom: m.kSpace16),
-                        decoration: BoxDecoration(
-                          color: s.accentContainer,
-                          borderRadius: m.radius8,
-                        ),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: m.kSpace20,
-                              height: m.kSpace20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: AppTheme.metrics.strokeRegular,
-                                valueColor: AlwaysStoppedAnimation<Color>(s.accent),
-                              ),
-                            ),
-                            SizedBox(width: m.kSpace12),
-                            Text(
-                              '正在扫描书籍文件...',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: m.fontSize13,
-                                color: s.accentText,
-                                weight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-
               // 清空书籍进度提示
               Obx(
                 () => controller.isClearingNovels.value
@@ -595,13 +558,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                     final remoteError = controller.remoteErrorMessage.value;
                     if (controller.isLoadingRemoteNovels.value &&
                         !controller.hasLibraryData) {
-                      return GridSkeleton(
-                        crossAxisCount: (MediaQuery.sizeOf(context).width /
-                                (isNarrow ? scaleW(150) : scaleW(200)))
-                            .floor()
-                            .clamp(2, 8),
-                        childAspectRatio: 0.65,
-                      );
+                      return NovelLibraryGridSkeleton(isNarrow: isNarrow);
                     }
                     if (!controller.hasLibraryData &&
                         (error != null || remoteError.isNotEmpty)) {

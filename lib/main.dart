@@ -726,6 +726,7 @@ class _MyAppState extends State<MyApp>
                 Widget content = FeedbackPortal(
                   taskCenter: getIt<TaskCenter>(),
                   onTaskCancel: _cancelGlobalTask,
+                  router: goRouter,
                   child: EasyLoading.init()(
                     context,
                     DesktopScaffold(child: child),
@@ -748,6 +749,7 @@ class _MyAppState extends State<MyApp>
               return FeedbackPortal(
                 taskCenter: getIt<TaskCenter>(),
                 onTaskCancel: getIt<TranscriptionTaskAdapter>().cancel,
+                router: goRouter,
                 child: EasyLoading.init()(context, child),
               );
             },

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -26,11 +28,16 @@ class FeedbackPortal extends StatefulWidget {
     required this.child,
     this.taskCenter,
     this.onTaskCancel,
+    this.router,
   });
 
   final Widget child;
   final TaskCenter? taskCenter;
   final ValueChanged<String>? onTaskCancel;
+
+  /// 用于读取当前路由以控制任务坞在阅读器内隐藏；为空时尝试取最近的
+  /// GoRouter，仍为空则任务坞按原有逻辑常显（兼容无路由的测试/浮窗）。
+  final GoRouter? router;
 
   @override
   State<FeedbackPortal> createState() => _FeedbackPortalState();
@@ -38,6 +45,8 @@ class FeedbackPortal extends StatefulWidget {
 
 class _FeedbackPortalState extends State<FeedbackPortal> {
   FeedbackCenter? _center;
+  GoRouter? _router;
+  String _location = '';
   late final OverlayEntry _portalEntry = OverlayEntry(
     builder: (_) => _buildPortalContent(),
   );
@@ -50,6 +59,30 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
       _center?.removeListener(_onChanged);
       _center = next..addListener(_onChanged);
     }
+    _bindRouter();
+  }
+
+  void _bindRouter() {
+    final next = widget.router ?? GoRouter.maybeOf(context);
+    if (identical(next, _router)) return;
+    _router?.routerDelegate.removeListener(_onRouteChanged);
+    _router = next;
+    _router?.routerDelegate.addListener(_onRouteChanged);
+    _readLocation();
+  }
+
+  void _readLocation() {
+    final configuration = _router?.routerDelegate.currentConfiguration;
+    _location = configuration != null && configuration.isNotEmpty
+        ? configuration.uri.path
+        : '';
+  }
+
+  void _onRouteChanged() {
+    if (!mounted) return;
+    final previous = _location;
+    _readLocation();
+    if (previous != _location) _portalEntry.markNeedsBuild();
   }
 
   void _onChanged() {
@@ -60,12 +93,14 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
   @override
   void didUpdateWidget(covariant FeedbackPortal oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _bindRouter();
     _portalEntry.markNeedsBuild();
   }
 
   @override
   void dispose() {
     // 与 SDK _WrappingOverlay 一致：先从 Overlay 移除，再释放 entry。
+    _router?.routerDelegate.removeListener(_onRouteChanged);
     _portalEntry
       ..remove()
       ..dispose();
@@ -75,13 +110,15 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
 
   Widget _buildPortalContent() {
     final center = _center!;
+    final showTaskDock =
+        widget.taskCenter != null && taskDockVisibleForLocation(_location);
     return Stack(
       fit: StackFit.expand,
       children: [
         widget.child,
         if (!center.modalOpen) ...[
           _TopFeedbackStack(center: center),
-          if (widget.taskCenter != null)
+          if (showTaskDock)
             TaskDock(
               center: widget.taskCenter!,
               onCancel: widget.onTaskCancel,
