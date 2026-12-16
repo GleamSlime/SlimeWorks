@@ -7,7 +7,6 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
-import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -15,13 +14,14 @@ import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/escape_back_boundary.dart';
 import 'package:slime_works/pages/manga/components/manga_block_words_dialog.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
+import 'package:slime_works/pages/manga/components/manga_list_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/components/manga_login_dialog.dart';
 import 'package:slime_works/pages/manga/manga_favourites_screen.dart';
@@ -72,11 +72,7 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
   Future<void> fetchData() => viewModel.loadHomeData();
 
   @override
-  Widget buildLoadingSkeleton(BuildContext context) => GridSkeleton(
-    crossAxisCount: 3,
-    childAspectRatio: 0.68,
-    padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-  );
+  Widget buildLoadingSkeleton(BuildContext context) => const MangaHomeSkeleton();
 
   ScreenChromeData _buildScreenChromeData(BuildContext context, MangaHomeViewModel vm) {
     final avatarImage = vm.currentUser.value?.avatar;
@@ -255,7 +251,12 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
                   _buildSectionHeader(context, '随机推荐', () => vm.refreshRandom()),
                   Obx(
                     () => SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
+                      padding: EdgeInsets.fromLTRB(
+                        metrics.kSpace16,
+                        metrics.kSpace4,
+                        metrics.kSpace16,
+                        metrics.kSpace8,
+                      ),
                       sliver: _buildRandomComicsGrid(context, vm.randomComics.toList()),
                     ),
                   ),
@@ -360,16 +361,20 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
             ),
           ),
           SizedBox(
-            height: scaleW(220),
+            height: mangaCollectionRowHeight(context),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
+              clipBehavior: Clip.none,
+              padding: EdgeInsets.symmetric(
+                horizontal: metrics.kSpace16,
+                vertical: metrics.kSpace4,
+              ),
               itemCount: collection.comics.length,
               separatorBuilder: (_, i) => SizedBox(width: metrics.kSpace10),
               itemBuilder: (ctx, i) {
                 final comic = collection.comics[i];
                 return SizedBox(
-                  width: scaleW(130),
+                  width: mangaCollectionCardWidth(context),
                   child: MangaComicCard(comic: comic, onTap: () => _goToDetail(context, comic.id)),
                 );
               },
@@ -382,7 +387,6 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
 
   /// 随机漫画网格
   Widget _buildRandomComicsGrid(BuildContext context, List<MangaComic> comics) {
-    final metrics = appMetrics;
     return SliverLayoutBuilder(
       builder: (context, constraints) => SliverGrid(
         delegate: SliverChildBuilderDelegate(
@@ -390,17 +394,7 @@ class _MangaHomeScreenState extends BasePageState<MangaHomeViewModel, MangaHomeS
               MangaComicCard(comic: comics[i], onTap: () => _goToDetail(context, comics[i].id)),
           childCount: comics.length,
         ),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: gridColumnsFor(
-            constraints.crossAxisExtent,
-            phone: 3,
-            tablet: 5,
-            desktop: 6,
-          ),
-          mainAxisSpacing: metrics.kSpace8,
-          crossAxisSpacing: metrics.kSpace8,
-          childAspectRatio: 0.6,
-        ),
+        gridDelegate: mangaGridDelegate(context, constraints.crossAxisExtent),
       ),
     );
   }

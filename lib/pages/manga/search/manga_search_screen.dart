@@ -15,16 +15,16 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
+import 'package:slime_works/pages/manga/components/manga_list_skeleton.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_search_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -91,19 +91,8 @@ class _MangaSearchScreenState
   }
 
   @override
-  Widget buildLoadingSkeleton(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => GridSkeleton(
-      crossAxisCount: gridColumnsFor(
-        constraints.maxWidth - appMetrics.kSpace16 * 2,
-        phone: 3,
-        tablet: 5,
-        desktop: 6,
-      ),
-      childAspectRatio: 0.6,
-      padding: EdgeInsets.all(appMetrics.kSpace16),
-      spacing: appMetrics.kSpace8,
-    ),
-  );
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const MangaComicGridSkeleton();
 
   @override
   void dispose() {
@@ -291,33 +280,31 @@ class _MangaSearchScreenState
                           viewModel.loadMoreError.value == null,
                       onLoadMore: viewModel.loadMore,
                       child: LayoutBuilder(
-                        builder: (context, constraints) => GridView.builder(
-                          controller: _scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: EdgeInsets.all(metrics.kSpace16),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: gridColumnsFor(
-                                  constraints.maxWidth,
-                                  phone: 3,
-                                  tablet: 5,
-                                  desktop: 6,
-                                ),
-                                mainAxisSpacing: metrics.kSpace8,
-                                crossAxisSpacing: metrics.kSpace8,
-                                childAspectRatio: 0.6,
+                        builder: (context, constraints) {
+                          final padding = EdgeInsets.all(metrics.kSpace16);
+                          return GridView.builder(
+                            controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: padding,
+                            gridDelegate: mangaGridDelegate(
+                              context,
+                              mangaGridContentWidth(
+                                constraints.maxWidth,
+                                padding,
                               ),
-                          itemCount: viewModel.results.length,
-                          itemBuilder: (ctx, i) {
-                            final comic = viewModel.results[i];
-                            return MangaComicCard(
-                              comic: comic,
-                              onTap: () => MangaComicDetailRoute(
-                                comicId: comic.id,
-                              ).push(context),
-                            );
-                          },
-                        ),
+                            ),
+                            itemCount: viewModel.results.length,
+                            itemBuilder: (ctx, i) {
+                              final comic = viewModel.results[i];
+                              return MangaComicCard(
+                                comic: comic,
+                                onTap: () => MangaComicDetailRoute(
+                                  comicId: comic.id,
+                                ).push(context),
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
                   ),
