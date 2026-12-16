@@ -85,8 +85,8 @@ def check_codegen(version: str) -> None:
         )
     except FileNotFoundError as error:
         raise ValueError(
-            "未找到 flutter_rust_bridge_codegen；可执行 "
-            f"`dart pub global activate flutter_rust_bridge_codegen {version}`"
+            "未找到 flutter_rust_bridge_codegen；可从 FRB 官方 Release 下载，"
+            f"或执行 `cargo install flutter_rust_bridge_codegen --version {version} --locked`"
         ) from error
     except subprocess.CalledProcessError as error:
         raise ValueError(f"无法获取 FRB codegen 版本: {error.stderr.strip()}") from error
