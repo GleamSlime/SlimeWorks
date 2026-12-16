@@ -6547,7 +6547,7 @@ mod tests {
         std::fs::create_dir_all(root.join("sub")).unwrap();
         write_test_image(&root.join("a.bmp"));
         write_test_image(&root.join("sub/b.bmp"));
-        std::fs::write(root.join("readme.txt"), b"not media").unwrap();
+        std::fs::write(root.join("README.md"), b"not media").unwrap();
 
         let folder_path = std::fs::canonicalize(&root).unwrap();
         let collection =
@@ -6954,7 +6954,7 @@ mod tests {
         write_test_image(&root.join("volA/a.bmp"));
         write_test_image(&root.join("volB/b1.bmp"));
         write_test_image(&root.join("volB/b2.bmp"));
-        std::fs::write(root.join("notes/readme.txt"), b"x").unwrap();
+        std::fs::write(root.join("notes/README.md"), b"x").unwrap();
 
         // 递归=false：只有直接含媒体的目录各自成集合；notes 与空根目录被排除
         let collections = scan_media_folders(root.to_string_lossy().into_owned()).unwrap();
@@ -6986,7 +6986,7 @@ mod tests {
         std::fs::create_dir_all(root.join("sub")).unwrap();
         write_test_image(&root.join("a.bmp"));
         write_test_image(&root.join("sub/b.bmp"));
-        std::fs::write(root.join("stray.txt"), b"keep me").unwrap();
+        std::fs::write(root.join("stray.md"), b"keep me").unwrap();
 
         let folder_path = std::fs::canonicalize(&root).unwrap();
         let collection = import_media_folder(folder_path.to_string_lossy().into_owned()).unwrap();
@@ -6999,7 +6999,7 @@ mod tests {
             !root.join(".SlimeWorks").exists(),
             "资源旁缓存目录应一并清理"
         );
-        assert!(root.join("stray.txt").exists(), "非媒体残留文件不得误删");
+        assert!(root.join("stray.md").exists(), "非媒体残留文件不得误删");
         assert!(root.exists(), "目录非空时不得删除集合根目录");
         assert!(root.parent().unwrap().exists(), "清理绝不向上传播到父目录");
 

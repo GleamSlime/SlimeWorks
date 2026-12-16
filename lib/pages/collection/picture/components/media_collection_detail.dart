@@ -13,6 +13,7 @@ import 'package:slime_works/pages/collection/picture/components/masonry_media_gr
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tag_dialog.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
+import 'package:slime_works/pages/collection/picture/components/media_novel_opener.dart';
 import 'package:slime_works/pages/collection/picture/components/media_viewer_page.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -289,8 +290,15 @@ class MediaCollectionDetailView extends StatelessWidget {
                   onSaveToGallery: (PlatformUtil.isMobile && item.kind == media_api.MediaKind.image)
                       ? () => MasonryMediaGridState.saveToGallery(context, fullSource)
                       : null,
-                  onTap: () {
+                  onTap: () async {
                     if (collectionId.isEmpty) return;
+                    final handled = await openMediaNovel(
+                      context,
+                      item,
+                      collectionId: collectionId,
+                      mediaLibrary: viewModel,
+                    );
+                    if (handled || !context.mounted) return;
                     viewModel.lastViewedItemId.value = item.id;
                     final isMobile = Platform.isAndroid || Platform.isIOS;
                     final route = PageRouteBuilder<void>(
