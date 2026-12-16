@@ -541,6 +541,7 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
           final (columns, cellWidth) = MediaCutoutGeometry.gridColumnsFor(
             constraints.maxWidth,
           );
+          final textScale = MediaCutoutGeometry.textScaleOf(context);
           // 实测列数缓存：reveal 步长按「整行」推进，避免列数变化后步长失真
           _lastColumns = columns;
           return GridView.builder(
@@ -552,7 +553,10 @@ class _MediaBrowseGridViewState extends State<MediaBrowseGridView> {
             ),
             gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: MediaCutoutGeometry.maxCellWidth,
-              childAspectRatio: MediaCutoutGeometry.aspectFor(cellWidth),
+              childAspectRatio: MediaCutoutGeometry.aspectFor(
+                cellWidth,
+                textScale: textScale,
+              ),
               mainAxisSpacing: appMetrics.kSpace12,
               crossAxisSpacing: appMetrics.kSpace12,
             ),
