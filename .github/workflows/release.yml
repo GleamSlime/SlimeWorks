@@ -114,6 +114,12 @@ jobs:
         # 固定到官方明确支持 1.90 的 1.0.127；升级 Rust 时再同步评估此版本。
         run: cargo install cargo-expand --version 1.0.127 --locked
 
+      - name: Flutter 依赖（FRB 格式化需要语言版本）
+        # FRB 会调用 dart format。缺少 package_config.json 时格式化器无法读到
+        # slime_rust 的语言版本（3.11），会按最新语法版本排版 import，导致
+        # 所有生成文件都被误判为漂移；必须在 FRB 一致性检查前先 pub get。
+        run: flutter pub get --enforce-lockfile
+
       - name: 轻量静态守卫
         env:
           GUARDRAILS_PRIVATE_BASE: ${{ github.event.before || 'HEAD~1' }}
@@ -121,11 +127,9 @@ jobs:
           GUARDRAILS_FRB_CODEGEN: "1"
         run: bash scripts/guardrails.sh static
 
-      - name: Flutter 依赖 + 代码生成
+      - name: Flutter 代码生成
         shell: bash
         run: |
-          # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
-          flutter pub get --enforce-lockfile
           # 描边图标是构建期产物，*.g.dart 不入库，缺了它编译直接断
           # build_runner 在构建脚本刚生成/变化时会以 75 要求重跑：仅 75 重试一次
           for attempt in 1 2; do

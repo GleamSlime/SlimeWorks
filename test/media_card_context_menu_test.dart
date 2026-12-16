@@ -71,8 +71,10 @@ void main() {
     );
     expect(style.separatorThickness, m.kSpace8);
     expect(style.separatorColor, Colors.transparent);
-    expect(style.menuColor, s.glassPanelTint);
-    expect(style.borderColor, s.glassBorder);
+    // 右键菜单已统一为不透明浮层：surfaceRaised + hairline 描边，
+    // 不再使用玻璃面板的半透明 tint。
+    expect(style.menuColor, s.surfaceRaised);
+    expect(style.borderColor, s.hairline);
     expect(style.menuShadows, s.elevation(Elevation.floating));
     expect(style.defaultIconSize, m.iconSize20);
 

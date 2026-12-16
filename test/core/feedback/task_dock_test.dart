@@ -95,7 +95,8 @@ void main() {
     center.upsert(task);
 
     await tester.pumpWidget(_app(center));
-    expect(find.text('1/1'), findsOneWidget);
+    // paused 仍属于未结束任务：完成组数为 0/1，不能按 1/1 断言。
+    expect(find.text('0/1'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
