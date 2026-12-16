@@ -6,8 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_rust/rust/api/module_manager.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/pages/module_management_skeleton.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -257,7 +257,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   Widget _buildModuleBody(BuildContext context) {
     final m = AppTheme.metrics;
     if (_isLoading && _modules.isEmpty) {
-      return const ListSkeleton();
+      return const ModuleManagementSkeleton();
     }
     if (_loadError != null && _modules.isEmpty) {
       return RefreshableEmptyView(
