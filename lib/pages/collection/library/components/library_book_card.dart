@@ -447,51 +447,6 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
                       ),
                     ),
 
-                  // 收藏图标（左上角）
-                  if (!widget.isSelecting)
-                    Positioned(
-                      top: scaleW(8),
-                      left: scaleW(8),
-                      child: AnimatedOpacity(
-                        opacity: (_hovering || PlatformUtil.isMobile)
-                            ? 1.0
-                            : (widget.metadata.isFavorite ? 0.9 : 0.0),
-                        duration: dur,
-                        curve: curve,
-                        child: AnimatedScale(
-                          scale: (_hovering || PlatformUtil.isMobile)
-                              ? 1.0
-                              : 0.7,
-                          duration: dur,
-                          curve: curve,
-                          child: GestureDetector(
-                            onTap: () => widget.viewModel.toggleFavorite(
-                              widget.metadata.id,
-                            ),
-                            child: _glass(
-                              borderRadius: appMetrics.radius12,
-                              sigma: AppGlass.blurFeather,
-                              child: Container(
-                                padding: EdgeInsets.all(scaleW(4)),
-                                color: _hovering
-                                    ? s.scrim.withAlpha(150)
-                                    : Colors.transparent,
-                                child: DrawIcon(
-                                  widget.metadata.isFavorite
-                                      ? StrokeIcons.star
-                                      : StrokeIcons.starBorder,
-                                  color: widget.metadata.isFavorite
-                                      ? s.warning.color
-                                      : s.onMediaSecondary,
-                                  size: scaleW(16),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-
                   Positioned(
                     left: 0,
                     right: 0,
