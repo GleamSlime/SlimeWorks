@@ -12,6 +12,7 @@ anyhow = "1.0"
 slime_logger = { path = "../slime_logger" }
 lazy_static = "1.5"
 redb = "2.1"
+regex = "1"
 uuid = { version = "1", features = ["v4"] }
 
 [lints.rust]

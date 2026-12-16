@@ -508,6 +508,9 @@ impl CaptureProxyModule {
 
     /// 安装 CA 证书
     pub fn install_certificate(password: &str, install_dir: &str) -> Result<(), String> {
+        // 密码含 NUL 时 CString::new 失败，必须返回错误而不是 panic 打断 FFI 调用
+        let c_password = CString::new(password)
+            .map_err(|_| "安装证书失败：密码不能包含 NUL 字符".to_string())?;
         sw_info!("[module_loader] install_certificate(): ensure_loaded start");
         Self::ensure_loaded(install_dir)?;
         sw_info!("[module_loader] install_certificate(): ensure_loaded done");
@@ -530,7 +533,6 @@ impl CaptureProxyModule {
         };
 
         sw_info!("[module_loader] install_certificate(): calling proxy_install_certificate");
-        let c_password = CString::new(password).unwrap();
         let result = install_fn(c_password.as_ptr());
         sw_info!(
             "[module_loader] install_certificate(): proxy_install_certificate returned {}",
@@ -647,5 +649,13 @@ mod tests {
     fn test_module_manager() {
         let manager = LegacyModuleManager::new();
         assert_eq!(manager.loaded_modules.len(), 0);
+    }
+
+    #[test]
+    fn install_certificate_rejects_password_with_nul() {
+        // 含 NUL 的密码必须在触达动态库前返回错误，不能 panic
+        let err = CaptureProxyModule::install_certificate("bad\0password", "/nonexistent")
+            .expect_err("含 NUL 的密码必须被拒绝");
+        assert!(err.contains("NUL"), "got: {err}");
     }
 }

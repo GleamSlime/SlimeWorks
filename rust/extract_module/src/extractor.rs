@@ -143,10 +143,10 @@ fn extract_zip(archive_path: &str, output_dir: &str, password: Option<&str>) -> 
         };
 
         if entry.is_dir() {
-            fs::create_dir_all(&outpath)?;
+            crate::zip_safety::ensure_no_symlink_dir(output, &outpath)?;
         } else {
             if let Some(parent) = outpath.parent() {
-                fs::create_dir_all(parent)?;
+                crate::zip_safety::ensure_no_symlink_dir(output, parent)?;
             }
             // 默认禁止覆盖：目标已存在就跳过。用 create_new 原子判定，
             // 避免「先 exists 再 create」并发下仍把已有文件清空。
