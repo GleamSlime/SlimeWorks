@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
@@ -1059,6 +1060,9 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   /// 数据变更挂钩是否已安装（幂等）
   bool _dataHooksInstalled = false;
 
+  /// 书库导入 / AI 解析在全局任务坞中的映射适配器（未注册时为空）。
+  NovelImportTaskAdapter? _importTaskAdapter;
+
   /// 安装派生缓存失效 + 封面存在性检查的数据源挂钩。
   ///
   /// ★ 不能只放 onInitAsync：那是 BasePage 的页面级钩子，VM 被直接使用
@@ -1100,6 +1104,10 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     _activeNodeWorker ??= ever<String>(nodeSettingsService.activeNodeId, (_) {
       unawaited(refreshNovelAiTasks());
     });
+    if (getIt.isRegistered<NovelImportTaskAdapter>()) {
+      _importTaskAdapter = getIt<NovelImportTaskAdapter>();
+      _importTaskAdapter!.attach(this);
+    }
   }
 
   @override
@@ -1158,6 +1166,8 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
       _novelAiTaskCompletion?.complete();
     }
+    _importTaskAdapter?.detach(this);
+    _importTaskAdapter = null;
     super.onClose();
   }
 

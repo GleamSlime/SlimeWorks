@@ -24,7 +24,6 @@ import 'package:slime_works/pages/collection/library/components/library_folder_c
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
 import 'package:slime_works/pages/collection/library/components/library_async_states.dart';
-import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
 import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_painter.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
@@ -1029,7 +1028,6 @@ class _CollectionLibraryScreenState
 
                 return Column(
                   children: [
-                    LibraryImportProgressBanner(viewModel: viewModel),
                     LibraryLoadErrorBanner(
                       viewModel: viewModel,
                       initializationError: initializationError,
