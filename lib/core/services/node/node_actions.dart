@@ -5,6 +5,9 @@ import 'package:dio/dio.dart';
 /// 新增 action 时先在这里登记，避免调用点和日志各自拼裸字符串。
 abstract final class NodeActions {
   static const String listMediaFolders = 'list_media_folders';
+
+  /// 小说库：按需补生成文件夹合成封面（缓存缺失时批量触发一次）。
+  static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
   static const String listSmartFolders = 'list_smart_folders';
   static const String getMediaCollectionItems = 'get_media_collection_items';
   static const String checkMediaPathsExist = 'check_media_paths_exist';
@@ -222,6 +225,12 @@ abstract final class NodeActionTimeouts {
       return Options(
         sendTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 90),
+      );
+    }
+    if (action == NodeActions.ensureNovelFolderCovers) {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 2),
       );
     }
     if (action == 'scan_novel_folder' ||

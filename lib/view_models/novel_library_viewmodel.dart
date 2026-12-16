@@ -487,7 +487,7 @@ class NovelLibraryViewModel extends BaseViewModel
     _folderBooksCacheDirty = true;
     // 虚拟目录树由同一批数据源推导，必须一并失效
     _remoteVirtualFoldersCache = null;
-    scheduleFolderCoverCacheCheck();
+    onFolderCoverDataChanged();
   }
 
   /// 缓存命中时补读一次输入 Rx。

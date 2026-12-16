@@ -5,7 +5,8 @@
 
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use novel_reader::folder_cover::{
-    folder_cover_cache_path, regenerate_folder_cover, FOLDER_COVER_FILE_NAME,
+    ensure_folder_covers, folder_cover_cache_path, folder_cover_cache_version,
+    regenerate_folder_cover, FOLDER_COVER_FILE_NAME,
 };
 use novel_reader::{
     add_novel_to_folder, clear_all_novels, create_child_folder, create_folder, delete_folder,
@@ -194,6 +195,46 @@ fn content_mutations_invalidate_and_regenerate_folder_and_parent() {
     assert!(delete_folder(parent.id.clone()).unwrap());
     assert!(!parent_path.exists(), "删除文件夹后自身缓存应删除");
     assert!(child_path.is_file(), "子夹未删除，缓存应保留");
+}
+
+#[test]
+fn ensure_folder_covers_repairs_missing_cache_and_dedupes() {
+    let guard = serial_guard("ensure");
+    let parent = create_folder("补生成父夹".to_string()).unwrap();
+    let child = create_child_folder("补生成子夹".to_string(), parent.id.clone()).unwrap();
+    let red = write_solid_image(&guard.dir, "ensure_red", [220, 30, 30]);
+    let txt = write_txt(&guard.dir, "ensure_book", "正文。");
+    let added = add_novel_to_folder(vec![txt], child.id.clone()).unwrap();
+    update_novel_cover(added[0].id.clone(), red).unwrap();
+
+    let child_path = folder_cover_cache_path(&child.id).unwrap();
+    assert!(child_path.is_file());
+    // 模拟旧版本遗留/外部清理：缓存缺失且版本为 None
+    fs::remove_file(&child_path).unwrap();
+    assert!(folder_cover_cache_version(&child.id).is_none());
+
+    // 客户端只请求子夹：按需补生成只补该夹，不隐式重算父夹
+    let results = ensure_folder_covers(&[
+        child.id.clone(),
+        child.id.clone(),
+        "../escape".to_string(),
+        "ghost-folder".to_string(),
+    ]);
+    assert_eq!(results.len(), 3, "重复 id 应去重，非法/幽灵夹各自返回一次 None");
+    assert_eq!(results[0].0, child.id);
+    assert!(results[0].1.is_some(), "缺失缓存应被补生成并返回版本");
+    assert_eq!(results[1].0, "../escape");
+    assert!(results[1].1.is_none(), "非法 id 不得生成");
+    assert_eq!(results[2].0, "ghost-folder");
+    assert!(results[2].1.is_none(), "不存在的文件夹不得生成");
+    assert!(child_path.is_file(), "按需补生成后缓存应存在");
+    let cached = decode_cache(&child.id);
+    assert_eq!((cached.width(), cached.height()), (520, 800));
+    assert_eq!(
+        folder_cover_cache_version(&child.id),
+        results[0].1,
+        "返回版本应与缓存文件一致"
+    );
 }
 
 #[test]

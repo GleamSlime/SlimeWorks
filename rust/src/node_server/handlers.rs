@@ -1719,6 +1719,41 @@ async fn dispatch_action_inner(
                 .collect::<Vec<_>>()))
         }
 
+        // 缓存缺失时客户端按需触发补生成（批量一次请求，不按书逐本发）。
+        // 只刷新请求的文件夹自身，祖先链失效重生成仍由内容变更写路径负责。
+        "ensure_novel_folder_covers" => {
+            let folder_ids: Vec<String> = params["folder_ids"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::trim))
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if folder_ids.is_empty() {
+                return Err("生成小说文件夹封面失败: folder_ids 不能为空".to_string());
+            }
+            let mut versions = serde_json::Map::new();
+            let mut seen = std::collections::HashSet::new();
+            for folder_id in folder_ids {
+                if !seen.insert(folder_id.clone()) {
+                    continue;
+                }
+                ensure_novel_folder_exists(&folder_id, "生成小说文件夹封面")?;
+                let version = novel_reader::folder_cover::ensure_folder_cover(&folder_id);
+                versions.insert(
+                    folder_id,
+                    version
+                        .map(Value::from)
+                        .unwrap_or(Value::Null),
+                );
+            }
+            Ok(json!({"cover_versions": versions}))
+        }
+
         "create_novel_folder" => {
             let name = params["name"].as_str().unwrap_or("").trim().to_string();
             if name.is_empty() {
