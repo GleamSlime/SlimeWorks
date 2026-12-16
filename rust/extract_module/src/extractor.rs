@@ -788,7 +788,7 @@ pub fn zip_directory_to_tmp(src_dir: &str, entry_root: &str) -> Result<String> {
         File::create(&zip_path).with_context(|| format!("创建压缩包失败: {}", zip_path.display()))?;
 
     let mut writer = zip::ZipWriter::new(std::io::BufWriter::new(file));
-    let options = zip::write::FileOptions::default()
+    let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     // 顶层目录本身也要写进去：节点端解压后才有清晰的单根目录，
     // 不会把散落文件直接摊进目标目录
@@ -810,7 +810,7 @@ fn zip_tree<'a, W: std::io::Write + std::io::Seek>(
     writer: &mut zip::ZipWriter<W>,
     dir: &Path,
     prefix: &str,
-    options: zip::write::FileOptions<'a, ()>,
+    options: zip::write::SimpleFileOptions,
     depth: usize,
 ) -> Result<()> {
     const MAX_DEPTH: usize = 32;
@@ -1076,7 +1076,7 @@ mod zip_tests {
         let file = File::open(zip_path).unwrap();
         let mut archive = zip::ZipArchive::new(file).unwrap();
         (0..archive.len())
-            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
             .collect()
     }
 
@@ -1177,7 +1177,7 @@ mod zip_tests {
         let file = File::create(path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         for (name, content) in entries {
-            let options: zip::write::FileOptions<'_, ()> = zip::write::FileOptions::default()
+            let options = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated)
                 .with_aes_encryption(zip::AesMode::Aes256, password);
             writer.start_file(*name, options).unwrap();
@@ -1190,8 +1190,7 @@ mod zip_tests {
         let file = File::create(path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         for (name, content) in entries {
-            let options: zip::write::FileOptions<'_, ()> =
-                zip::write::FileOptions::default()
+            let options = zip::write::SimpleFileOptions::default()
                     .compression_method(zip::CompressionMethod::Deflated);
             writer.start_file(*name, options).unwrap();
             writer.write_all(content.as_bytes()).unwrap();

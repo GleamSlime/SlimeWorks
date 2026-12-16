@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 180
     env:
       FLUTTER_VERSION: "3.50.1"
-      RUST_VERSION: "1.88.0"
+      RUST_VERSION: "1.93.0"
       FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
       OTA_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
       # Manga 密钥只在构建期注入给 Rust，不再写进 .env（.env 也不再是 Flutter 资源）。

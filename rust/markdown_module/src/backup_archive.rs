@@ -18,7 +18,7 @@ pub(super) fn build_encrypted_archive(
         .open(&archive)
         .map_err(|_| "markdown_backup_archive_failed".to_string())?;
     let mut zip = zip::ZipWriter::new(file);
-    let options: zip::write::FileOptions<()> = zip::write::FileOptions::default()
+    let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .compression_level(Some(9))
         .with_aes_encryption(zip::AesMode::Aes256, password);
