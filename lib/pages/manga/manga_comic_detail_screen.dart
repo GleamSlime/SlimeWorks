@@ -71,7 +71,6 @@ class _MangaComicDetailScreenState
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
     final comic = viewModel.comic;
     final s = AppSemantic.of(context);
-    final viz = AppVizSet.of(context);
 
     return ScreenChromeData(
       title: comic?.title ?? '漫画详情',
