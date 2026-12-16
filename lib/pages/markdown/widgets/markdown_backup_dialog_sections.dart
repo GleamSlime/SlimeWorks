@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../models/markdown_backup_models.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 
 Widget buildBackupProtectionSection(
   BuildContext context, {
@@ -265,7 +266,7 @@ Widget buildBackupDropdown({
   required ValueChanged<String?> onChanged,
   bool enabled = true,
 }) {
-  return DropdownButtonFormField<String>(
+  return AppDropdownFormField<String>(
     initialValue: value,
     onChanged: enabled ? onChanged : null,
     decoration: InputDecoration(labelText: label),

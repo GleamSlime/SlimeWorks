@@ -1,3 +1,4 @@
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -238,7 +239,7 @@ class _CaptureSettingsDialogState extends State<CaptureSettingsDialog> {
                       const Text('代理端口:'),
                       SizedBox(width: AppTheme.metrics.kSpace12),
                       Expanded(
-                        child: DropdownButtonFormField<int>(
+                        child: AppDropdownFormField<int>(
                           initialValue: _port,
                           decoration: InputDecoration(
                             isDense: true,
@@ -265,7 +266,7 @@ class _CaptureSettingsDialogState extends State<CaptureSettingsDialog> {
                       const Text('录制格式:'),
                       SizedBox(width: AppTheme.metrics.kSpace12),
                       Expanded(
-                        child: DropdownButtonFormField<String>(
+                        child: AppDropdownFormField<String>(
                           initialValue: _format,
                           decoration: InputDecoration(
                             isDense: true,

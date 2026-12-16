@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -254,7 +255,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
             child: Row(
               children: [
                 Expanded(
-                  child: DropdownButtonFormField<String>(
+                  child: AppDropdownFormField<String>(
                     initialValue: _settingsService!.defaultModel.value.isEmpty
                         ? null
                         : _settingsService!.defaultModel.value,

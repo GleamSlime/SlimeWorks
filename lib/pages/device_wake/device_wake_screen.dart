@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
@@ -561,7 +562,7 @@ class _WakeEditorDialogState extends State<_WakeEditorDialog> {
                     ),
                   )
                 else
-                  DropdownButtonFormField<String>(
+                  AppDropdownFormField<String>(
                     initialValue:
                         widget.nodes.any((n) => n.id == _relayNodeId) ? _relayNodeId : null,
                     isExpanded: true,
@@ -595,7 +596,7 @@ class _WakeEditorDialogState extends State<_WakeEditorDialog> {
               ),
               if (widget.nodes.isNotEmpty) ...[
                 SizedBox(height: m.kSpace12),
-                DropdownButtonFormField<String>(
+                AppDropdownFormField<String>(
                   initialValue: widget.nodes.any((n) => n.id == _probeNodeId)
                       ? _probeNodeId
                       : '',

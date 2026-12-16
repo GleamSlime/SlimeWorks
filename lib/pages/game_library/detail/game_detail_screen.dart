@@ -991,7 +991,7 @@ class _GameDetailScreenState
           ),
         ),
         SizedBox(height: AppTheme.metrics.kSpace12),
-        DropdownButtonFormField<GameStatus>(
+        AppDropdownFormField<GameStatus>(
           initialValue: _editStatus,
           decoration: InputDecoration(
             labelText: '状态',

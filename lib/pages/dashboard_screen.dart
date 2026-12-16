@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:get/get.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -684,7 +685,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                             title: Text('移动到其他分区'),
                           ),
                           if (moveItems)
-                            DropdownButtonFormField<String>(
+                            AppDropdownFormField<String>(
                               initialValue: targetId,
                               decoration: const InputDecoration(
                                 labelText: '目标分区',

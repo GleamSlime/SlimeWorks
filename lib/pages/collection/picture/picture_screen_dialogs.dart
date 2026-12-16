@@ -220,7 +220,7 @@ mixin PictureScreenDialogs
                 children: [
                   // 远程模式下节点由侧栏统一决定，这里不再给第二个选择入口
                   if (!remoteMode)
-                    DropdownButtonFormField<String>(
+                    AppDropdownFormField<String>(
                       initialValue: selectedNodeId,
                       decoration: const InputDecoration(labelText: '目标节点'),
                       items: nodes
@@ -367,7 +367,7 @@ mixin PictureScreenDialogs
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!inFolder && !remoteMode && nodes.isNotEmpty)
-                    DropdownButtonFormField<String>(
+                    AppDropdownFormField<String>(
                       initialValue: target,
                       decoration: const InputDecoration(labelText: '创建位置'),
                       items: [
@@ -462,7 +462,7 @@ mixin PictureScreenDialogs
                     ),
                     if (enabledNodes.isNotEmpty && !remoteMode) ...[
                       SizedBox(height: appMetrics.kSpace12),
-                      DropdownButtonFormField<String?>(
+                      AppDropdownFormField<String?>(
                         initialValue: targetNodeId,
                         decoration: const InputDecoration(labelText: '创建位置'),
                         items: [
@@ -924,7 +924,7 @@ mixin PictureScreenDialogs
           title: const Text('移动到文件夹'),
           content: StatefulBuilder(
             builder: (context, setState) {
-              return DropdownButtonFormField<String?>(
+              return AppDropdownFormField<String?>(
                 initialValue: selectedFolderId,
                 decoration: const InputDecoration(labelText: '目标位置'),
                 items: [

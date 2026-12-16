@@ -176,7 +176,7 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
                         ],
                       ),
                     ),
-                    DropdownButton<String>(
+                    AppDropdownButton<String>(
                       value: settings.defaultSort,
                       items: const <DropdownMenuItem<String>>[
                         DropdownMenuItem<String>(value: 'updatedAt_desc', child: Text('最近更新')),

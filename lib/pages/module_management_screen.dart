@@ -1,3 +1,4 @@
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -516,7 +517,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              DropdownButtonFormField<String>(
+              AppDropdownFormField<String>(
                 decoration: const InputDecoration(labelText: '选择模块', border: OutlineInputBorder()),
                 items: availableModules.map((module) {
                   return DropdownMenuItem(

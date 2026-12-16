@@ -1,3 +1,4 @@
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'dart:async';
 import 'dart:io';
@@ -660,7 +661,7 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
                         SizedBox(width: AppTheme.metrics.kSpace12),
                         SizedBox(
                           width: 120,
-                          child: DropdownButtonFormField<int>(
+                          child: AppDropdownFormField<int>(
                             initialValue: _selectedPort,
                             decoration: InputDecoration(
                               isDense: true,
@@ -693,7 +694,7 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
                         SizedBox(width: AppTheme.metrics.kSpace12),
                         SizedBox(
                           width: 120,
-                          child: DropdownButtonFormField<String>(
+                          child: AppDropdownFormField<String>(
                             initialValue: _selectedFormat,
                             decoration: InputDecoration(
                               isDense: true,

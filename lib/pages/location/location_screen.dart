@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
@@ -710,7 +711,7 @@ class _LocationScreenState extends State<LocationScreen> {
           children: [
             Text('设备与会话', style: AppTextStyles.cardTitle(context)),
             SizedBox(height: m.kSpace12),
-            DropdownButtonFormField<String>(
+            AppDropdownFormField<String>(
               initialValue: device?.id,
               decoration: const InputDecoration(labelText: '目标 iPhone'),
               items: _devices

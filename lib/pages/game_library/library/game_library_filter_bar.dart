@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -35,7 +36,7 @@ class GameLibraryFilterBar extends StatelessWidget {
               ),
             ),
             SizedBox(width: AppTheme.metrics.kSpace8),
-            DropdownButton<GameStatus?>(
+            AppDropdownButton<GameStatus?>(
               value: viewModel.selectedStatus.value,
               items: <DropdownMenuItem<GameStatus?>>[
                 const DropdownMenuItem<GameStatus?>(value: null, child: Text('全部状态')),
@@ -46,7 +47,7 @@ class GameLibraryFilterBar extends StatelessWidget {
               onChanged: (GameStatus? value) => viewModel.selectedStatus.value = value,
             ),
             SizedBox(width: AppTheme.metrics.kSpace8),
-            DropdownButton<String>(
+            AppDropdownButton<String>(
               value: viewModel.selectedSort.value,
               items: const <DropdownMenuItem<String>>[
                 DropdownMenuItem<String>(value: 'updatedAt_desc', child: Text('最近更新')),

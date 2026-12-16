@@ -444,7 +444,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
                         decoration: const InputDecoration(labelText: '封面路径（可选）'),
                       ),
                       SizedBox(height: AppTheme.metrics.kSpace8),
-                      DropdownButtonFormField<GameStatus>(
+                      AppDropdownFormField<GameStatus>(
                         initialValue: selectedStatus,
                         decoration: const InputDecoration(labelText: '状态'),
                         items: GameStatus.values

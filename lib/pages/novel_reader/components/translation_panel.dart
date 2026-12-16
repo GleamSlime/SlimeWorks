@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/feedback_store.dart';
@@ -202,7 +203,7 @@ class _TranslationPanelState extends State<TranslationPanel> {
             children: [
               Expanded(
                 child: Obx(() {
-                  return DropdownButtonFormField<String>(
+                  return AppDropdownFormField<String>(
                     initialValue: _selectedModel,
                     decoration: const InputDecoration(
                       labelText: '选择模型',
@@ -229,7 +230,7 @@ class _TranslationPanelState extends State<TranslationPanel> {
               ),
               SizedBox(width: appMetrics.spacingMedium),
               Expanded(
-                child: DropdownButtonFormField<TranslationLanguagePair>(
+                child: AppDropdownFormField<TranslationLanguagePair>(
                   initialValue: _selectedLanguagePair,
                   decoration: const InputDecoration(
                     labelText: '语言对',
