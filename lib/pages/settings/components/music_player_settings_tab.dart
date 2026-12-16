@@ -174,7 +174,10 @@ class _MusicPlayerSettingsTabState extends State<MusicPlayerSettingsTab> {
     final m = AppTheme.metrics;
 
     return ListView(
-      padding: EdgeInsets.all(m.kSpace24),
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace12,
+        vertical: m.kSpace24,
+      ),
       children: [
         Row(
           children: [

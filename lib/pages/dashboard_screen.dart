@@ -267,14 +267,14 @@ class _DashboardScreenState extends State<DashboardScreen>
               slivers: [
               SliverPadding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: AppTheme.metrics.kSpace20,
+                  horizontal: AppTheme.metrics.kSpace12,
                   vertical: AppTheme.metrics.kSpace16,
                 ),
                 sliver: SliverToBoxAdapter(child: _buildHeader(context)),
               ),
               SliverPadding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: AppTheme.metrics.kSpace20,
+                  horizontal: AppTheme.metrics.kSpace12,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: DashboardSyncStatusView(layout: _layout),
@@ -283,9 +283,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               if (_editing)
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                    AppTheme.metrics.kSpace20,
+                    AppTheme.metrics.kSpace12,
                     AppTheme.metrics.kSpace8,
-                    AppTheme.metrics.kSpace20,
+                    AppTheme.metrics.kSpace12,
                     AppTheme.metrics.kSpace12,
                   ),
                   sliver: SliverToBoxAdapter(child: _buildEditHint(context)),
@@ -293,7 +293,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               if (visibleCount == 0)
                 SliverPadding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.metrics.kSpace20,
+                    horizontal: AppTheme.metrics.kSpace12,
                   ),
                   sliver: SliverToBoxAdapter(
                     child: DashboardEmptyLayout(
@@ -306,9 +306,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               for (final section in document.sections) ...[
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                    AppTheme.metrics.kSpace20,
+                    AppTheme.metrics.kSpace12,
                     AppTheme.metrics.kSpace24,
-                    AppTheme.metrics.kSpace20,
+                    AppTheme.metrics.kSpace12,
                     AppTheme.metrics.kSpace12,
                   ),
                   sliver: SliverToBoxAdapter(
@@ -321,7 +321,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
                 SliverPadding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.metrics.kSpace20,
+                    horizontal: AppTheme.metrics.kSpace12,
                   ),
                   sliver: SliverToBoxAdapter(
                     // 指标监听位于每张指标卡内部；这里保持静态，避免每秒
