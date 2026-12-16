@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -146,7 +147,7 @@ class LocalCompressionBackend implements CompressionBackend {
         rust_compression.compressionUpdateDirectory(paramsJson: paramsJson),
       NodeActions.compressionRemoveDirectory =>
         rust_compression.compressionRemoveDirectory(
-          directoryId: _stringParam(params, 'directoryId'),
+          directoryId: readStringParam(params, 'directoryId'),
         ),
       NodeActions.compressionSetConcurrency =>
         rust_compression.compressionSetConcurrency(
@@ -159,28 +160,28 @@ class LocalCompressionBackend implements CompressionBackend {
         paramsJson: paramsJson,
       ),
       NodeActions.compressionCancelJob => rust_compression.compressionCancelJob(
-        jobId: _stringParam(params, 'jobId'),
+        jobId: readStringParam(params, 'jobId'),
       ),
       NodeActions.compressionCancelDirectory =>
         rust_compression.compressionCancelDirectory(
-          directoryId: _stringParam(params, 'directoryId'),
+          directoryId: readStringParam(params, 'directoryId'),
         ),
       NodeActions.compressionListDeleteCandidates =>
         rust_compression.compressionListDeleteCandidates(
-          directoryId: _stringParam(params, 'directoryId'),
+          directoryId: readStringParam(params, 'directoryId'),
         ),
       NodeActions.compressionConfirmDelete =>
         rust_compression.compressionConfirmDelete(paramsJson: paramsJson),
       NodeActions.compressionRetryJob => rust_compression.compressionRetryJob(
-        jobId: _stringParam(params, 'jobId'),
+        jobId: readStringParam(params, 'jobId'),
       ),
       NodeActions.compressionRetryDirectory =>
         rust_compression.compressionRetryDirectory(
-          directoryId: _stringParam(params, 'directoryId'),
+          directoryId: readStringParam(params, 'directoryId'),
         ),
       NodeActions.compressionClearFinished =>
         rust_compression.compressionClearFinished(
-          directoryId: _stringParam(params, 'directoryId'),
+          directoryId: readStringParam(params, 'directoryId'),
         ),
       _ => throw CompressionException(
         '本机压缩不支持 action: $action',
@@ -191,8 +192,10 @@ class LocalCompressionBackend implements CompressionBackend {
     return jsonDecode(result);
   }
 
-  static String _stringParam(Map<String, dynamic> params, String key) {
-    final value = params[key] ?? _snakeCase(key);
+  @visibleForTesting
+  static String readStringParam(Map<String, dynamic> params, String key) {
+    // 兼容服务层统一发送的 snake_case；不能把转换后的字段名当成值返回。
+    final value = params[key] ?? params[_snakeCase(key)];
     return value?.toString() ?? '';
   }
 
@@ -343,7 +346,7 @@ class CompressionService {
     return CompressionStatus.fromJson(NodeJson.asMap(data, camelToSnake: true));
   }
 
-  Future<CompressionDirectorySummary> addDirectory(
+  Future<CompressionAddDirectoryResult> addDirectory(
     CompressionDirectoryConfig config, {
     String? requestId,
   }) async {
@@ -357,7 +360,13 @@ class CompressionService {
       normalized['directory'] ?? normalized,
       camelToSnake: true,
     );
-    return CompressionDirectorySummary.fromJson(map);
+    return CompressionAddDirectoryResult(
+      directory: CompressionDirectorySummary.fromJson(map),
+      created: NodeJson.boolValue(
+        normalized['created'],
+        fallback: NodeJson.boolValue(map['created'], fallback: true),
+      ),
+    );
   }
 
   Future<CompressionDirectorySummary> updateDirectory(
@@ -445,18 +454,24 @@ class CompressionService {
     }, requestId: requestId ?? newRequestId('retry-job'));
   }
 
-  Future<void> retryDirectory(String directoryId, {String? requestId}) async {
-    await _call(NodeActions.compressionRetryDirectory, <String, dynamic>{
-      'directory_id': directoryId,
-    }, requestId: requestId ?? newRequestId('retry-dir'));
+  Future<int> retryDirectory(String directoryId, {String? requestId}) async {
+    final data = await _call(
+      NodeActions.compressionRetryDirectory,
+      <String, dynamic>{'directory_id': directoryId},
+      requestId: requestId ?? newRequestId('retry-dir'),
+    );
+    final normalized = NodeJson.asMap(data, camelToSnake: true);
+    return NodeJson.intValue(normalized['retried']);
   }
 
-  Future<void> clearFinished({String? requestId}) async {
-    await _call(
+  Future<int> clearFinished({String? requestId}) async {
+    final data = await _call(
       NodeActions.compressionClearFinished,
       const <String, dynamic>{},
       requestId: requestId ?? newRequestId('clear-finished'),
     );
+    final normalized = NodeJson.asMap(data, camelToSnake: true);
+    return NodeJson.intValue(normalized['removed']);
   }
 
   Future<void> removeDirectory(String directoryId, {String? requestId}) async {

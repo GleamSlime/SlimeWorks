@@ -685,23 +685,8 @@ pub fn retry_job(id: &str) -> Result<bool, String> {
     Ok(changed)
 }
 
-pub fn retry_directory(directory_id: &str) -> Result<i64, String> {
-    let changed = with_conn(|conn| {
-        conn.execute(
-            "UPDATE jobs SET state = 'queued', stage = 'discovered', attempt_count = 0,
-                recover_count = 0, error_code = '', error_message = '', finished_at = 0,
-                run_started_at = 0, updated_at = ?2
-             WHERE directory_id = ?1 AND state IN ('failed','cancelled','skipped','needs_attention')",
-            params![directory_id, now_ms()],
-        )
-        .map_err(|e| format!("重试目录任务失败: {}", e))
-        .map(|value| value as i64)
-    })?;
-    if changed > 0 {
-        bump_data_version();
-    }
-    Ok(changed)
-}
+mod retry;
+pub use retry::retry_directory;
 
 /// 清除终态历史（不删除媒体文件）。`directory_id` 为空表示全部目录。
 pub fn clear_finished(directory_id: &str) -> Result<i64, String> {

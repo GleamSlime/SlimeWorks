@@ -247,6 +247,9 @@ impl JobState {
             JobState::Running => matches!(
                 next,
                 JobState::Verifying
+                    // 探测和参数决策可能在编码前直接判定无需处理（如已高效编码、
+                    // 无损保音质或规则不匹配）；此时尚未进入 verifying。
+                    | JobState::Skipped
                     | JobState::Cancelled
                     | JobState::Failed
                     | JobState::NeedsAttention

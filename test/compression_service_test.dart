@@ -17,6 +17,27 @@ class _RecordingBackend implements CompressionBackend {
 }
 
 void main() {
+  group('本机 FFI 参数适配', () {
+    test('snake_case 目录 ID 必须读取真实值，不能返回字段名', () {
+      expect(
+        LocalCompressionBackend.readStringParam(const {
+          'directory_id': 'dir_1',
+        }, 'directoryId'),
+        'dir_1',
+      );
+      expect(
+        LocalCompressionBackend.readStringParam(const {
+          'jobId': 'job_1',
+        }, 'jobId'),
+        'job_1',
+      );
+      expect(
+        LocalCompressionBackend.readStringParam(const {}, 'directoryId'),
+        '',
+      );
+    });
+  });
+
   group('压缩 DTO 容错解析', () {
     test('状态字段兼容字符串数字，未知状态落 needs_attention', () {
       final status = CompressionStatus.fromJson(<String, dynamic>{
@@ -260,6 +281,88 @@ void main() {
       expect(caps.ready, isFalse);
     });
 
+    test('跳过/失败的临时体积不冒充成品，完成任务保留真实压缩率', () async {
+      final page = CompressionJobPage.fromJson({
+        'jobs': [
+          {
+            'id': 'job-1',
+            'directoryId': 'dir-1',
+            'state': 'skipped',
+            'sourceSize': 4091689880,
+            'outputSize': 4091689919,
+            'savingsRatio': -39 / 4091689880,
+            'errorMessage': '压缩无收益',
+          },
+          {
+            'id': 'job-2',
+            'directoryId': 'dir-1',
+            'state': 'failed',
+            'sourceSize': 100,
+            'outputSize': 90,
+            'savingsRatio': 0.1,
+          },
+          {
+            'id': 'job-3',
+            'directoryId': 'dir-1',
+            'state': 'completed',
+            'sourceSize': 1000,
+            'outputSize': 800,
+            'savingsRatio': 0,
+          },
+        ],
+      });
+      final skipped = page.jobs[0];
+      final failed = page.jobs[1];
+      final completed = page.jobs[2];
+
+      expect(skipped.effectiveSavedRatio, isNull);
+      expect(failed.effectiveSavedRatio, isNull);
+      expect(completed.effectiveSavedRatio, 0);
+      expect(completed.hasRetainedOutput, isTrue);
+    });
+
+    test('重复添加已有目录返回 created=false，不伪装成新任务', () async {
+      final backend = _RecordingBackend()
+        ..response = <String, dynamic>{
+          'created': false,
+          'directory': {'id': 'dir-1', 'rootPath': '/media/a'},
+        };
+      final service = CompressionService(localBackend: backend);
+
+      final result = await service.addDirectory(
+        const CompressionDirectoryConfig(path: '/media/a'),
+      );
+
+      expect(result.created, isFalse);
+      expect(result.directory.id, 'dir-1');
+    });
+
+    test('重试目录返回实际重新排队数量', () async {
+      final backend = _RecordingBackend()
+        ..response = <String, dynamic>{'retried': 4};
+      final service = CompressionService(localBackend: backend);
+
+      final retried = await service.retryDirectory('dir-1');
+
+      expect(retried, 4);
+      expect(backend.calls.single.params['directory_id'], 'dir-1');
+    });
+
+    test('目录文件列表请求携带 directoryId 与终态筛选', () async {
+      final backend = _RecordingBackend();
+      final service = CompressionService(localBackend: backend);
+
+      await service.listJobs(
+        directoryId: 'dir-1',
+        states: {CompressionJobState.skipped, CompressionJobState.completed},
+      );
+
+      final call = backend.calls.single;
+      expect(call.action, 'compression_list_jobs');
+      expect(call.params['directory_id'], 'dir-1');
+      expect(call.params['states'], ['skipped', 'completed']);
+    });
+
     test('服务端报告缺少必需编码器时即使两个工具存在也不能提交', () async {
       final backend = _RecordingBackend()
         ..response = <String, dynamic>{
@@ -290,7 +393,7 @@ void main() {
         };
       final service = CompressionService(localBackend: backend);
 
-      final directory = await service.addDirectory(
+      final result = await service.addDirectory(
         const CompressionDirectoryConfig(path: '/media'),
       );
 
@@ -302,7 +405,7 @@ void main() {
       expect(params['source_policy'], 'keep');
       expect(params['resize_enabled'], isFalse);
       expect(params['request_id'], startsWith('add-'));
-      expect(directory.id, 'd1');
+      expect(result.directory.id, 'd1');
     });
 
     test('设置并发越界收敛到 1–4', () async {
@@ -462,6 +565,8 @@ void main() {
       expect(status.effectiveTotal, 6);
       expect(status.processed, 6);
       expect(status.countLabel, '6/6');
+      expect(status.succeeded, 3);
+      expect(status.directories.single.succeeded, 3);
       expect(status.directories.single.progress, 1);
     });
 
