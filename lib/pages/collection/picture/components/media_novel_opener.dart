@@ -1,22 +1,24 @@
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/mock/seams/media_api_seam.dart' as media_api;
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_api;
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
-import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
-import 'package:slime_rust/rust/api/novel_reader.dart';
 
 typedef MediaNovelImporter =
-    Future<List<NovelMetadata>> Function(List<String> filePaths);
+    Future<List<novel_api.NovelMetadata>> Function(List<String> filePaths);
 typedef MediaNovelOpenCallback =
-    Future<void> Function(NovelMetadata metadata, {required bool remote});
+    Future<void> Function(
+      novel_api.NovelMetadata metadata, {
+      required bool remote,
+    });
 
 /// Widget 测试可替换阅读器启动器；生产始终复用书库现有打开逻辑。
 @visibleForTesting
 MediaNovelOpenCallback? debugMediaNovelOpenerOverride;
 
-NovelMetadata? _findNovel(
+novel_api.NovelMetadata? _findNovel(
   NovelLibraryViewModel library,
   String filePath, {
   required String? nodeId,
@@ -39,7 +41,7 @@ NovelMetadata? _findNovel(
 /// 解析媒体条目对应的书库元数据。远程查找必须限定集合所属节点，
 /// 避免不同节点的相同绝对路径复用另一节点的阅读进度。
 @visibleForTesting
-Future<NovelMetadata> resolveMediaNovelForTest(
+Future<novel_api.NovelMetadata> resolveMediaNovelForTest(
   media_api.MediaItem item, {
   required NovelLibraryViewModel library,
   required MediaNovelImporter importer,
@@ -98,7 +100,7 @@ Future<bool> openMediaNovel(
           filePaths: paths,
         );
         await library.refreshRemoteNovels();
-        return const <NovelMetadata>[];
+        return const <novel_api.NovelMetadata>[];
       },
       opener:
           debugMediaNovelOpenerOverride ??
