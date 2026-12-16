@@ -61,6 +61,18 @@ void main() {
       }
       expect(invalidParents, isEmpty, reason: invalidParents.join(', '));
     });
+
+    test('非 typed 路由登记表不与 typed 元数据重复', () {
+      // typed 路由的权限写在 RouteData.routePermission 里；出现在登记表说明
+      // 元数据缺失，权限会出现两份来源。
+      for (final path in kNonTypedRoutePermissions.keys) {
+        expect(
+          AppRoutes.routeAt(path),
+          isNull,
+          reason: '$path 已在 knownRoutes 中，权限应写在路由元数据里',
+        );
+      }
+    });
   });
 
   group('Markdown 路由契约', () {
@@ -192,6 +204,106 @@ void main() {
         ),
         '/dashboard',
       );
+    });
+  });
+
+  group('权限失败即拒绝', () {
+    test('未登记的非 typed 路径一律拦回概览', () {
+      // 反查不到元数据时不能放行，否则任何新加的直达链接都能绕过权限。
+      for (final path in ['/not-registered', '/style-showcase-typo']) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: false,
+            canAccess: (_) => true,
+          ),
+          '/dashboard',
+          reason: path,
+        );
+      }
+    });
+
+    test('已登记的非 typed 路由按登记权限判定', () {
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/style-showcase',
+          remoteMode: false,
+          canAccess: (_) => true,
+        ),
+        isNull,
+      );
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/style-showcase',
+          remoteMode: false,
+          canAccess: (_) => false,
+        ),
+        '/dashboard',
+      );
+    });
+
+    test('query 与 fragment 不参与权限反查', () {
+      for (final path in ['/style-showcase?tab=2', '/style-showcase#top']) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: false,
+            canAccess: (_) => true,
+          ),
+          isNull,
+          reason: path,
+        );
+      }
+    });
+  });
+
+  group('开发用页面只在非生产构建可见', () {
+    test('六个开发页面在非 release 构建可进入、release 拦回概览', () {
+      expect(kDevOnlyPathPrefixes.length, 6);
+      for (final path in kDevOnlyPathPrefixes) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: false,
+            canAccess: (_) => true,
+            devOnlyVisible: true,
+          ),
+          isNull,
+          reason: '$path 在非 release 构建应可进入',
+        );
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: false,
+            canAccess: (_) => true,
+            devOnlyVisible: false,
+          ),
+          '/dashboard',
+          reason: '$path 在 release 构建应被拦截',
+        );
+      }
+    });
+
+    test('release 构建的侧栏不出现开发页面', () {
+      RoleManager.setUserRole(UserRole.creator);
+      final locations = <String>{};
+      for (final group in buildSidebarGroupsFromRoutes(
+        remoteMode: false,
+        devOnlyVisible: false,
+      )) {
+        for (final item in group.items) {
+          locations.add(item.route.location);
+          for (final child in item.children ?? const <SidebarMenuItem>[]) {
+            locations.add(child.route.location);
+          }
+        }
+      }
+
+      for (final path in kDevOnlyPathPrefixes) {
+        expect(locations, isNot(contains(path)), reason: path);
+      }
+      // 开发页面之外的功能入口不受影响
+      expect(locations, contains('/tools'));
     });
   });
 }

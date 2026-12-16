@@ -15,10 +15,16 @@ fn parse_params(params_json: &str) -> Result<Value, String> {
     serde_json::from_str(trimmed).map_err(|e| format!("解析压缩参数失败: {}", e))
 }
 
+/// 全部压缩 FFI 出口的唯一入口：在这里统一兜 panic。
+///
+/// 压缩链路要吃外部目录、外部进程（ffmpeg/ffprobe）和解码参数，是最容易在深层
+/// 触发 panic 的一块；panic 若穿过 FRB 胶水层，Dart 侧只能看到崩溃而不是错误码。
 fn call(action: &str, params_json: &str) -> Result<String, String> {
-    let params = parse_params(params_json)?;
-    let value = compression_module::api::dispatch(action, params)?;
-    Ok(value.to_string())
+    crate::panic_boundary::guard_blocking("压缩 FFI", || {
+        let params = parse_params(params_json)?;
+        let value = compression_module::api::dispatch(action, params)?;
+        Ok(value.to_string())
+    })?
 }
 
 // ── 生命周期 ─────────────────────────────────────────────────────────────────
