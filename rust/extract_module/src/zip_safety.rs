@@ -102,7 +102,7 @@ mod tests {
     fn write_zip(path: &Path, entry: &str) {
         let file = File::create(path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        let options: zip::write::FileOptions<'_, ()> = zip::write::FileOptions::default();
+        let options = zip::write::SimpleFileOptions::default();
         writer.start_file(entry, options).unwrap();
         writer.write_all(b"escape-payload").unwrap();
         writer.finish().unwrap();
@@ -111,7 +111,7 @@ mod tests {
     fn write_dir_zip(path: &Path, entry: &str) {
         let file = File::create(path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
-        let options: zip::write::FileOptions<'_, ()> = zip::write::FileOptions::default();
+        let options = zip::write::SimpleFileOptions::default();
         writer.add_directory(entry, options).unwrap();
         writer.finish().unwrap();
     }
