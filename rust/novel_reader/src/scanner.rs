@@ -48,7 +48,8 @@ impl DirectoryScanner {
         }
 
         let mut novels = Vec::new();
-        let walker = WalkDir::new(directory).follow_links(true);
+        // 不跟随符号链接：避免把库外文件/目录当成本库小说扫描或读取
+        let walker = WalkDir::new(directory).follow_links(false);
 
         for entry in walker {
             let entry = match entry {
@@ -164,7 +165,7 @@ impl DirectoryScanner {
         }
 
         let mut paths = Vec::new();
-        let walker = WalkDir::new(directory).follow_links(true);
+        let walker = WalkDir::new(directory).follow_links(false);
 
         for entry in walker {
             let entry = match entry {
@@ -205,6 +206,15 @@ impl DirectoryScanner {
     pub fn scan_file<P: AsRef<Path>>(&self, file_path: P) -> Result<NovelMetadata> {
         let file_path = file_path.as_ref();
 
+        if std::fs::symlink_metadata(file_path)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(anyhow::anyhow!(
+                "Refusing to follow symlink: {:?}",
+                file_path
+            ));
+        }
         if !file_path.exists() {
             return Err(anyhow::anyhow!("File does not exist: {:?}", file_path));
         }
