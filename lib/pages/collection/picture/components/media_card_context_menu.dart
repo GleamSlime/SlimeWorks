@@ -171,7 +171,10 @@ SmartContextMenuItem mediaCardMenuDivider(String id) {
 SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
   final s = AppSemantic.of(context);
   return SmartContextMenuStyle(
-    // 颜色和材质沿用组件的 iOS 默认值，避免项目白色玻璃把菜单做成普通弹窗。
+    // 菜单本体使用不透明浮层色，避免封面和底层文字穿过滚动选项；
+    // 背景仍保留组件的预览模糊与 iOS 交互结构。
+    menuColor: s.surfaceRaised,
+    borderColor: s.hairline,
     borderRadius: SmartContextMenuDefaults.borderRadius,
     menuBlur: SmartContextMenuBlur.small,
     backgroundBlur: SmartContextMenuBlur.medium,

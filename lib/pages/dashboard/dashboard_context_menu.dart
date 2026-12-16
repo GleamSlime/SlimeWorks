@@ -83,6 +83,8 @@ class DashboardCardContextMenuState extends State<DashboardCardContextMenu> {
           empty: '暂无项目',
         ),
         style: SmartContextMenuStyle(
+          menuColor: s.surfaceRaised,
+          borderColor: s.hairline,
           borderRadius: SmartContextMenuDefaults.borderRadius,
           menuBlur: SmartContextMenuBlur.small,
           backgroundBlur: SmartContextMenuBlur.medium,
