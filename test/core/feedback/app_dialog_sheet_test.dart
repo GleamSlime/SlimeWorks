@@ -127,6 +127,43 @@ void main() {
     expect(find.text('sensitive path'), findsNothing);
   });
 
+  testWidgets('三选一删除确认区分取消、次要操作和级联删除', (tester) async {
+    final results = <bool?>[];
+    await tester.pumpWidget(
+      _testApp(
+        home: Builder(
+          builder: (context) => ElevatedButton(
+            onPressed: () async {
+              results.add(
+                await AppDialog.confirmDestructiveChoice(
+                  context,
+                  title: '删除文件夹',
+                  message: '是否同时删除书籍？',
+                  secondaryLabel: '仅删除文件夹',
+                  destructiveLabel: '删除文件夹及书籍',
+                ),
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    Future<void> choose(String label) async {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('取消');
+    await choose('仅删除文件夹');
+    await choose('删除文件夹及书籍');
+
+    expect(results, [null, false, true]);
+  });
+
   testWidgets('窄屏 Dialog 的多个长操作按钮换行且不溢出', (tester) async {
     tester.view.physicalSize = const Size(320, 800);
     tester.view.devicePixelRatio = 1;

@@ -264,33 +264,12 @@ class _TransferHistoryCard extends StatelessWidget {
       onTap: () async {
         if (hasFile && onDeleteWithFile != null) {
           // X、Esc、遮罩返回 null：保留记录，避免把取消误当成“仅删除记录”。
-          final deleteWithFile = await AppDialog.show<bool>(
+          final deleteWithFile = await AppDialog.confirmDestructiveChoice(
             context,
             title: '删除记录',
             message: '是否同时删除已保存的文件？',
-            actions: [
-              Builder(
-                builder: (dialogContext) => TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-              ),
-              Builder(
-                builder: (dialogContext) => TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('仅删除记录'),
-                ),
-              ),
-              Builder(
-                builder: (dialogContext) => FilledButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(true),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: s.danger.color,
-                  ),
-                  child: const Text('删除记录和文件'),
-                ),
-              ),
-            ],
+            secondaryLabel: '仅删除记录',
+            destructiveLabel: '删除记录和文件',
           );
           if (!context.mounted || deleteWithFile == null) return;
           if (deleteWithFile) {
