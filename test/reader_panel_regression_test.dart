@@ -6,16 +6,32 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/services/novel_annotation_repository.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_panel_host.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
 
 import 'helpers/page_golden.dart';
+
+NovelMetadata _panelBook(String id) => NovelMetadata(
+  id: id,
+  title: '测试书',
+  filePath: '/mock/$id.txt',
+  format: NovelFormat.txt,
+  fileSize: BigInt.one,
+  modifiedAt: 0,
+  addedAt: 0,
+  progress: 0,
+  isFavorite: false,
+  tags: const [],
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -297,6 +313,178 @@ void main() {
         matching: find.byType(ColoredBox),
       ),
       findsNothing,
+    );
+  });
+
+  testWidgets('目录搜索框不再叠加内层输入框填充背景', (tester) async {
+    final vm = NovelReaderViewModel(_panelBook('panel-search-bg'));
+    final annotations = NovelAnnotationController(
+      repository: const LocalNovelAnnotationRepository(),
+      novelId: 'panel-search-bg',
+    );
+    await pumpAppPage(
+      tester,
+      ReaderCatalogPanel.local(
+        controller: vm,
+        annotationController: annotations,
+        chapterTitle: (index) => '第${index + 1}章',
+        onAnnotationJump: (_) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final decoration = tester.widget<TextField>(find.byType(TextField)).decoration!;
+    expect(decoration.filled, isFalse);
+    expect(decoration.border, InputBorder.none);
+    expect(decoration.enabledBorder, InputBorder.none);
+    expect(decoration.focusedBorder, InputBorder.none);
+  });
+
+  testWidgets('笔记浮层只保留宿主顶部的一个拖拽柄', (tester) async {
+    final hostKey = GlobalKey<ReaderPanelHostState>();
+    final annotations = NovelAnnotationController(
+      repository: const LocalNovelAnnotationRepository(),
+      novelId: 'panel-notes-handle',
+    );
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: ReaderPanelHost(
+              panelKey: hostKey,
+              paperColor: AppReaderPaper.snow,
+              builders: {
+                ReaderPanelKind.notes: (_) => ReaderAnnotationPanel(
+                  controller: annotations,
+                  chapterTitle: (index) => '第${index + 1}章',
+                  onJump: (_) async {},
+                ),
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    hostKey.currentState!.show(ReaderPanelKind.notes);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('reader-panel-drag-handle')),
+      findsOneWidget,
+    );
+    final innerBars = tester.widgetList<Container>(
+      find.descendant(
+        of: find.byType(ReaderAnnotationPanel),
+        matching: find.byWidgetPredicate((widget) {
+          if (widget is! Container) return false;
+          final constraints = widget.constraints;
+          final decoration = widget.decoration;
+          if (constraints == null || decoration is! BoxDecoration) return false;
+          if (decoration.borderRadius == null) return false;
+          final width = constraints.maxWidth;
+          final height = constraints.maxHeight;
+          return width.isFinite &&
+              (width - scaleW(36)).abs() < 0.5 &&
+              height.isFinite &&
+              height <= scaleW(8);
+        }),
+      ),
+    );
+    expect(innerBars, isEmpty, reason: '内层笔记面板不应再绘制第二个拖拽指示条');
+  });
+
+  testWidgets('设置与书籍详情浮层只有顶部圆角且底部不重复留白', (tester) async {
+    final hostKey = GlobalKey<ReaderPanelHostState>();
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: const EdgeInsets.only(bottom: 34),
+              viewPadding: const EdgeInsets.only(bottom: 34),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ReaderPanelHost(
+              panelKey: hostKey,
+              paperColor: AppReaderPaper.snow,
+              builders: {
+                ReaderPanelKind.settings: (_) => ColoredBox(
+                  color: AppReaderPaper.snow,
+                  child: ReaderSettingsSheet(
+                    fontSize: 16,
+                    lineHeightPixels: 24,
+                    paperColor: AppReaderPaper.snow,
+                    onFontSizeChanged: (_) {},
+                    onLineHeightChanged: (_) {},
+                    onPaperColorChanged: (_) {},
+                  ),
+                ),
+                ReaderPanelKind.more: (_) => const ReaderMorePanel(
+                  title: '测试书',
+                  actions: [],
+                ),
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Finder nestedTopRadius() => find.byWidgetPredicate(
+      (widget) =>
+          widget is ClipRRect &&
+          widget.borderRadius ==
+              const BorderRadius.vertical(top: Radius.circular(20)),
+    );
+    for (final kind in [
+      ReaderPanelKind.settings,
+      ReaderPanelKind.more,
+    ]) {
+      hostKey.currentState!.show(kind);
+      await tester.pumpAndSettle();
+      expect(nestedTopRadius(), findsNothing, reason: '$kind 不应再嵌套第二排顶部圆角');
+      final handle = tester.widget<Container>(
+        find.byKey(const ValueKey<String>('reader-panel-drag-handle')),
+      );
+      expect(
+        (handle.decoration! as BoxDecoration).borderRadius,
+        const BorderRadius.vertical(top: Radius.circular(20)),
+      );
+      final content = kind == ReaderPanelKind.settings
+          ? find.byType(ReaderSettingsSheet)
+          : find.byType(ReaderMorePanel);
+      expect(
+        MediaQuery.paddingOf(tester.element(content)).bottom,
+        0,
+        reason: '宿主已避让底栏安全区，面板内容不应再次消费底部安全区',
+      );
+    }
+
+    hostKey.currentState!.show(ReaderPanelKind.settings);
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<SingleChildScrollView>(
+      find.byType(SingleChildScrollView),
+    );
+    expect(
+      scroll.padding,
+      EdgeInsets.fromLTRB(scaleW(16), scaleW(16), scaleW(16), scaleW(8)),
+    );
+
+    hostKey.currentState!.show(ReaderPanelKind.more);
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Padding &&
+            widget.padding == const EdgeInsets.fromLTRB(12, 20, 12, 8),
+      ),
+      findsOneWidget,
     );
   });
 

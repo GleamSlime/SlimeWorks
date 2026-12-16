@@ -225,7 +225,10 @@ class RustFFmpeg {
       _logger.info('[FFmpeg] initialize: windowsUrl="$windowsUrl" macosUrl="$macosUrl"');
 
       if (windowsUrl.isEmpty || macosUrl.isEmpty) {
-        _logger.info('[FFmpeg] ⚠️ .env 中 FFMPEG_WINDOWS_URL / FFMPEG_MACOS_URL 未配置');
+        _logger.info(
+          '[FFmpeg] ⚠️ 未注入 FFMPEG_WINDOWS_URL / FFMPEG_MACOS_URL'
+          '（构建期 --dart-define-from-file 未提供），跳过自动下载',
+        );
         return;
       }
 
@@ -240,13 +243,15 @@ class RustFFmpeg {
   /// 下载 ffprobe 到与 ffmpeg 相同的目录。
   ///
   /// 这个文件落盘后直接 `chmod +x` 并被进程执行，所以链路两头都要卡住：
-  /// 传输层只认 HTTPS（环回例外，供本机联调），拿到手后再比 `.env` 里固定的 sha256。
+  /// 传输层只认 HTTPS（环回例外，供本机联调），拿到手后再比构建期注入的 sha256。
   static Future<void> _initializeProbe(String targetPath) async {
     try {
       final windowsUrl = dotenv.env['FFPROBE_WINDOWS_URL']?.trim() ?? '';
       final macosUrl = dotenv.env['FFPROBE_MACOS_URL']?.trim() ?? '';
       if (windowsUrl.isEmpty || macosUrl.isEmpty) {
-        _logger.info('[FFmpeg] ⚠️ .env 中 FFPROBE_WINDOWS_URL / FFPROBE_MACOS_URL 未配置，跳过 ffprobe 下载');
+        _logger.info(
+          '[FFmpeg] ⚠️ 未注入 FFPROBE_WINDOWS_URL / FFPROBE_MACOS_URL，跳过 ffprobe 下载',
+        );
         return;
       }
       final url = Platform.isWindows ? windowsUrl : macosUrl;
@@ -288,7 +293,7 @@ class RustFFmpeg {
   /// 断网/错误页留下的半截文件如果算「已下载」，`_resolveProbeImpl` 会把它当可用路径返回。
   static const int _minProbeBytes = 64 * 1024;
 
-  /// 校验下载到的 ffprobe：先过体积门槛，再比 `.env` 里固定的 sha256。
+  /// 校验下载到的 ffprobe：先过体积门槛，再比构建期注入的 sha256。
   /// 任何一项不合格都删掉文件（否则下次启动直接复用坏文件）并让调用方放弃这条路径。
   static Future<bool> _verifyProbeDigest(String targetPath, String digestKey) async {
     final file = File(targetPath);
@@ -302,7 +307,7 @@ class RustFFmpeg {
       final actual = (await sha256.bind(file.openRead()).first).toString();
       final pinned = normalizePinnedDigest(dotenv.env[digestKey]);
       if (pinned == null) {
-        _logger.info('[FFmpeg] ⚠️ .env 未配置 $digestKey，ffprobe 无来源证明（sha256=$actual）');
+        _logger.info('[FFmpeg] ⚠️ 未注入 $digestKey，ffprobe 无来源证明（sha256=$actual）');
         return true;
       }
       if (actual != pinned) {

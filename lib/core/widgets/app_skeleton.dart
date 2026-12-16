@@ -337,7 +337,10 @@ class DashboardSkeleton extends StatelessWidget {
     return AppSkeleton(
       child: SingleChildScrollView(
         physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.all(m.kSpace20),
+        padding: EdgeInsets.symmetric(
+          horizontal: m.kSpace12,
+          vertical: m.kSpace20,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

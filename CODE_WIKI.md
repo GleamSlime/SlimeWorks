@@ -86,7 +86,7 @@
 | 桌面窗口 | window_manager | ^0.5.1 |
 | 系统托盘 | tray_manager | ^0.5.0 |
 | 屏幕适配 | flutter_screenutil | ^5.9.3 |
-| 代码生成 | build_runner + flutter_gen + json_serializable | — |
+| 代码生成 | build_runner + flutter_gen + go_router_builder | — |
 | FFI 桥接 | flutter_rust_bridge | 2.11.1 |
 | HTML渲染 | flutter_widget_from_html | ^0.15.2 |
 | SVG | flutter_svg | ^2.2.3 |
@@ -179,9 +179,9 @@
 slime_works/
 ├── lib/                          # Flutter 主代码
 │   ├── main.dart                 # 应用入口
-│   ├── demo_main.dart            # 演示入口
 │   ├── core/                     # 核心框架层
 │   │   ├── index.dart            # 统一导出 barrel file
+│   │   ├── build_env.dart        # 构建期 dart-define → dotenv.env 桥接
 │   │   ├── provider/             # 屏幕提供者
 │   │   │   ├── main.dart         # GetIt 初始化 + 全局单例注册
 │   │   │   ├── screen_provider.dart      # DesktopScreenProvider 抽象类
@@ -239,7 +239,7 @@ slime_works/
 │   │   │   └── app_colors.dart   # LightColors / DarkColors
 │   │   ├── utils/                # 工具函数
 │   │   │   ├── format.dart       # formatFileSize 等格式化工具
-│   │   │   ├── logger.dart       # Loggers 日志类(Loki上报)
+│   │   │   ├── logger.dart       # Loggers 日志类（内存环形 + 落盘到 Rust slime_logger）
 │   │   │   └── size_utils.dart   # scaleW/scaleH/scaleS + 平台判断
 │   │   ├── viewmodels/           # 基础 ViewModel
 │   │   │   ├── base_viewmodel.dart # BaseViewModel (GetxController)
@@ -251,14 +251,11 @@ slime_works/
 │   │   ├── animations/           # 动画组件
 │   │   │   └── state_transition_animation.dart
 │   │   ├── buttons/              # 按钮组件
-│   │   │   ├── animated_button.dart
-│   │   │   ├── cue_pressable.dart
-│   │   │   └── svg_button.dart
+│   │   │   └── stroke_icon_button.dart
 │   │   ├── dialogs/              # 对话框组件
 │   │   │   ├── confirm_dialog.dart
 │   │   │   └── node_directory_picker.dart
 │   │   ├── dropdown/             # 下拉菜单组件
-│   │   │   ├── gooey_dropdown.dart
 │   │   │   └── gooey_dropdown_shader.dart
 │   │   └── window/               # 桌面窗口组件
 │   │       ├── collapsible_sidebar.dart
@@ -269,7 +266,6 @@ slime_works/
 │   │       └── screen_top_bar.dart
 │   ├── pages/                    # 页面模块
 │   │   ├── about/                # 关于页面
-│   │   ├── backup/capture_screen/# 抓包录屏
 │   │   ├── collection/           # 收藏夹（library + picture）
 │   │   ├── demo/                 # 演示页面
 │   │   ├── game_library/         # 游戏库
@@ -312,9 +308,7 @@ slime_works/
 │   │       ├── system_metrics.dart
 │   │       └── websocket.dart
 │   └── gen/                      # FlutterGen 生成的资源引用
-│       ├── assets.gen.dart
-│       ├── colors.gen.dart
-│       └── fonts.gen.dart
+│       └── assets.gen.dart
 ├── rust/                         # Rust 后端代码
 │   ├── src/                      # 主库（FRB 入口 + node_server）
 │   ├── build.rs                  # 构建脚本
@@ -336,8 +330,7 @@ slime_works/
 ├── assets/                       # 静态资源
 │   ├── fonts/                    # 方正兰亭圆字体
 │   ├── image/svg/                # SVG 图标
-│   ├── image/tray/               # 系统托盘图标
-│   └── colors.xml                # FlutterGen 颜色配置
+│   └── image/tray/               # 系统托盘图标
 ├── shaders/                      # Fragment Shaders
 │   └── gooey.frag                # Gooey 下拉菜单着色器
 ├── ios/ / linux/ / macos/ / web/  # 平台原生代码
@@ -348,7 +341,6 @@ slime_works/
 │   └── publish_ios.py            # iOS 蒲公英发布
 ├── integration_test/             # 集成测试
 ├── rust_builder/                 # Rust 构建插件
-├── .env                          # 环境变量
 ├── pubspec.yaml                  # Flutter 项目配置
 └── flutter_rust_bridge.yaml      # FRB 配置
 
@@ -360,7 +352,7 @@ slime_works/
 
 ### 5.1 入口与初始化
 
-**文件**: [main.dart](file:///Users/shilaimu/research/Software/slime_works/lib/main.dart)
+**文件**: [main.dart](file:///Users/example/research/Software/slime_works/lib/main.dart)
 
 应用启动流程：
 
@@ -368,7 +360,7 @@ slime_works/
 main()
  ├── WidgetsFlutterBinding.ensureInitialized()
  ├── AppInfoService.init()              # 初始化应用信息
- ├── dotenv.load()                      # 加载 .env 环境变量
+ ├── loadBuildEnv()                     # 编译期 dart-define 桥接进 dotenv.env（.env 不再是资源）
  ├── getItInit()                        # 注册所有 GetIt 单例
  ├── DesktopScaffold.initManager()      # 桌面端窗口管理器 (macOS/Windows/Linux)
  ├── SystemTrayService.init()           # 系统托盘 (桌面端)
@@ -401,7 +393,7 @@ main()
 
 #### BaseViewModel
 
-**文件**: [base_viewmodel.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/viewmodels/base_viewmodel.dart)
+**文件**: [base_viewmodel.dart](file:///Users/example/research/Software/slime_works/lib/core/viewmodels/base_viewmodel.dart)
 
 所有 ViewModel 的基类，继承 `GetxController`：
 
@@ -426,7 +418,7 @@ abstract class BaseViewModel extends GetxController {
 
 #### BasePage
 
-**文件**: [base_page.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/viewmodels/base_page.dart)
+**文件**: [base_page.dart](file:///Users/example/research/Software/slime_works/lib/core/viewmodels/base_page.dart)
 
 所有页面的基类，提供统一的生命周期管理：
 
@@ -451,7 +443,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
 ### 5.3 路由系统
 
-**文件**: [app_routes.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/routes/app_routes.dart)
+**文件**: [app_routes.dart](file:///Users/example/research/Software/slime_works/lib/core/routes/app_routes.dart)
 
 使用 **TypedGoRoute** 实现类型安全路由，路由定义模块化拆分：
 
@@ -511,7 +503,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
 **AppRouteData 抽象类**: 每个路由数据类需实现 `title`、`sidebarIcon`、`sidebarLabel`、`sidebarOrder`、`sidebarGroupId`、`sidebarBadgeCount`、`permission` 等元数据，用于侧边栏自动生成和权限控制。
 
-**侧边栏生成**: [app_sidebars.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/routes/app_sidebars.dart) 中 `buildSidebarGroupsFromRoutes()` 从路由元数据自动生成分组侧边栏，分组配置：
+**侧边栏生成**: [app_sidebars.dart](file:///Users/example/research/Software/slime_works/lib/core/routes/app_sidebars.dart) 中 `buildSidebarGroupsFromRoutes()` 从路由元数据自动生成分组侧边栏，分组配置：
 
 | 分组ID | 标题 | 排序 | 权限 |
 | -------- | ------ | ------ | ------ |
@@ -524,7 +516,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>> e
 
 ### 5.4 依赖注入
 
-**文件**: [provider/main.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/provider/main.dart)
+**文件**: [provider/main.dart](file:///Users/example/research/Software/slime_works/lib/core/provider/main.dart)
 
 通过 `GetIt` 注册全局单例服务：
 
@@ -551,7 +543,7 @@ void getItInit() {
 
 ### 5.5 主题系统
 
-**文件**: [app_theme.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/theme/app_theme.dart), [app_colors.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/theme/app_colors.dart)
+**文件**: [app_theme.dart](file:///Users/example/research/Software/slime_works/lib/core/theme/app_theme.dart), [app_colors.dart](file:///Users/example/research/Software/slime_works/lib/core/theme/app_colors.dart)
 
 #### AppTheme
 
@@ -602,7 +594,7 @@ void getItInit() {
 
 ### 5.6 权限系统
 
-**文件**: [role_manager.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/routes/role_manager.dart)
+**文件**: [role_manager.dart](file:///Users/example/research/Software/slime_works/lib/core/routes/role_manager.dart)
 
 基于角色的访问控制（RBAC）：
 
@@ -644,7 +636,7 @@ void getItInit() {
 
 #### size_utils.dart
 
-**文件**: [size_utils.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/utils/size_utils.dart)
+**文件**: [size_utils.dart](file:///Users/example/research/Software/slime_works/lib/core/utils/size_utils.dart)
 
 响应式尺寸换算工具：
 
@@ -666,18 +658,18 @@ void getItInit() {
 
 #### logger.dart
 
-**文件**: [logger.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/utils/logger.dart)
+**文件**: [logger.dart](file:///Users/example/research/Software/slime_works/lib/core/utils/logger.dart)
 
 日志工具类 `Loggers`，支持：
 
 - `info(message)` / `error(message, error, stackTrace)` / `d(message)` / `i(message)` / `e(message)`
-- Loki 远程日志上报（5分钟退避机制）
+- 日志落盘：攒批后经 FFI 写入 Rust `slime_logger`，与 Rust 日志同一文件、按天滚动
+- 内存环形缓冲（`allLogs`）供日志中心查看，超出上限丢弃最旧的
 - 日志保存到文件（Base64 编码可选）
-- 设备唯一标识生成
 
 #### format.dart
 
-**文件**: [format.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/utils/format.dart)
+**文件**: [format.dart](file:///Users/example/research/Software/slime_works/lib/core/utils/format.dart)
 
 - `formatFileSize(BigInt bytes)` — 文件大小格式化（B/KB/MB/GB/TB）
 
@@ -685,13 +677,13 @@ void getItInit() {
 
 #### BindingWidget
 
-**文件**: [binding_widget.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/widgets/binding_widget.dart)
+**文件**: [binding_widget.dart](file:///Users/example/research/Software/slime_works/lib/core/widgets/binding_widget.dart)
 
 GetX 生命周期绑定 Widget，用于在使用 GoRouter 时保持 GetX 的依赖注入和生命周期管理。所有路由页面通过 `BindingWidget` 包裹。
 
 #### common_widget.dart
 
-**文件**: [common_widget.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/widgets/common_widget.dart)
+**文件**: [common_widget.dart](file:///Users/example/research/Software/slime_works/lib/core/widgets/common_widget.dart)
 
 - `appBarBackButton(context, onPressed, prevRoutePath)` — 返回按钮，优先 `context.pop()`，否则 `context.go(prevRoutePath)`
 
@@ -1257,33 +1249,26 @@ Sentry SDK → Node Server / 本地 → sentry_log crate → redb
 
 ### 7.8 抓包代理（Capture Proxy）
 
-**Flutter 页面**: `pages/backup/capture_screen/`
+**Flutter 页面**: `pages/capture_screen_page.dart`（占位页，路由 `/capture`）
 
 **数据流**:
 
 ```text
-HTTP 流量 → capture_proxy (MITM) → CapturedItem
-用户操作 → CaptureScreenViewModel → Rust FFI → capture_proxy (动态加载)
+HTTP 流量 → capture_proxy (MITM) → 捕获结果
+CaptureScreen（占位）→ CaptureScreenViewModel
 
 ```text
 
 **关键功能**:
 
 - HTTP/HTTPS 代理服务器
-- MITM 拦截与流量捕获
+- MITM 加密流量捕获
 - CA 证书动态生成与管理
 - 系统代理设置
-- 捕获统计（视频/图片/JSON/JS 分类计数）
 
-**页面组件**:
-
-| 组件 | 说明 |
-| ------ | ------ |
-| `AvailableVideoCard` | 可用视频卡片 |
-| `ControlPanel` | 控制面板 |
-| `RecordingTaskCard` | 录制任务卡片 |
-| `StatWidgets` | 统计组件 |
-| `StyledTabBar` | 样式化标签栏 |
+> 现状：Flutter 侧只剩占位页与空 ViewModel，原先的录制任务/设备/统计组件已删除；
+> Rust `capture_proxy` 模块仍保留（桌面端动态加载）。恢复抓包 UI 时按 PRD 重新接一条
+> 从页面到 `capture_proxy` 的调用链，不要在占位页里直接 import `slime_rust`。
 
 ---
 
@@ -1377,7 +1362,7 @@ LedgerService ──→ FlutterSecureStorage（邮箱口令，绝不落 SharedPr
 
 ### ScreenChromeData 详解
 
-**文件**: [screen_chrome.dart](file:///Users/shilaimu/research/Software/slime_works/lib/core/provider/screen_chrome.dart)
+**文件**: [screen_chrome.dart](file:///Users/example/research/Software/slime_works/lib/core/provider/screen_chrome.dart)
 
 页面级顶部/底部栏的统一配置：
 
@@ -1455,7 +1440,6 @@ LedgerService ──→ FlutterSecureStorage（邮箱口令，绝不落 SharedPr
 | ------ | ------ |
 | `AnimatedButton` | 动画按钮，点击反馈与过渡动画 |
 | `SvgButton` | SVG 图标按钮 |
-| `CuePressable` | 基于 cue 包的可按压组件 |
 
 ### 对话框组件 (`components/dialogs/`)
 

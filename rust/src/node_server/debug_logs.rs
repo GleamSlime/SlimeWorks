@@ -4,6 +4,7 @@
 //! 每个设备每天一个 JSONL 文件，settings.json 只保存节点级访问开关。
 
 use super::NodeServerConfig;
+pub(crate) use super::log_redaction::{redact_text, redact_value};
 use base64::Engine as _;
 use chrono::{Local, NaiveDate};
 use hmac::{Hmac, Mac};
@@ -184,129 +185,8 @@ fn clean_text(value: &Value, max_chars: usize) -> String {
     redact_text(&raw, max_chars)
 }
 
-fn sensitive_key(key: &str) -> bool {
-    let mut normalized = String::with_capacity(key.len() + 8);
-    for ch in key.trim().chars() {
-        if ch.is_uppercase() {
-            normalized.push('_');
-            normalized.push(ch.to_ascii_lowercase());
-        } else {
-            normalized.push(ch.to_ascii_lowercase());
-        }
-    }
-    let normalized = normalized.trim_matches(|c| c == '_' || c == '-' || c == '.');
-    let compact = normalized.replace(['_', '-', '.'], "");
-    matches!(
-        compact.as_str(),
-        "password"
-            | "passwd"
-            | "pwd"
-            | "auth"
-            | "authcode"
-            | "authorization"
-            | "accesscode"
-            | "code"
-            | "verifycode"
-            | "smscode"
-            | "token"
-            | "accesstoken"
-            | "refreshtoken"
-            | "cookie"
-            | "setcookie"
-            | "secret"
-            | "apikey"
-            | "privatekey"
-            | "credential"
-            | "credentials"
-            | "session"
-            | "swauth"
-    ) || key.contains("密码")
-        || key.contains("授权码")
-        || key.contains("验证码")
-        || key.contains("令牌")
-        || key.contains("密钥")
-        || key.contains("凭据")
-}
-
-fn secret_patterns() -> &'static [regex::Regex] {
-    static PATTERNS: OnceLock<Vec<regex::Regex>> = OnceLock::new();
-    PATTERNS.get_or_init(|| {
-        vec![
-            regex::Regex::new(
-                r"(?i)((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+",
-            )
-            .unwrap(),
-            regex::Regex::new(
-                r"(?i)((?:cookie|set-cookie|authorization)\s*[:=]\s*)[^;\r\n,]+",
-            )
-            .unwrap(),
-            regex::Regex::new(
-                r#"(?i)((?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential)=)([^&\s"']+)"#,
-            )
-            .unwrap(),
-            regex::Regex::new(
-                r#"(?i)(["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential|authorization)["']?\s*[:：]\s*)(?:"[^"]*"|'[^']*'|[^\s,"'&}]+)"#,
-            )
-            .unwrap(),
-            regex::Regex::new(
-                r#"(?i)((?:\\+["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|cookie|session|credential|authorization)\\+["']?\s*[:：]\s*\\?["']?))([^,"'\\}]+)"#,
-            )
-            .unwrap(),
-        ]
-    })
-}
-
 pub fn sanitize_for_node_log(input: &str) -> String {
     redact_text(input, 500)
-}
-
-fn redact_text(input: &str, max_chars: usize) -> String {
-    let mut value = input.replace(['\r', '\n'], " ⏎ ");
-    for pattern in secret_patterns() {
-        value = pattern
-            .replace_all(&value, |caps: &regex::Captures<'_>| {
-                if let Some(prefix) = caps.get(1) {
-                    format!("{}***", prefix.as_str())
-                } else {
-                    "***".to_string()
-                }
-            })
-            .to_string();
-    }
-    let mut chars = value.chars();
-    let truncated: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{}…[截断]", truncated)
-    } else {
-        truncated
-    }
-}
-
-pub(crate) fn redact_value(key: &str, value: Value, depth: usize) -> Value {
-    if depth > 5 {
-        return json!("[嵌套过深]");
-    }
-    if sensitive_key(key) {
-        return json!("***");
-    }
-    match value {
-        Value::Object(map) => {
-            let mut out = Map::new();
-            for (k, v) in map.into_iter().take(80) {
-                out.insert(k.clone(), redact_value(&k, v, depth + 1));
-            }
-            Value::Object(out)
-        }
-        Value::Array(items) => Value::Array(
-            items
-                .into_iter()
-                .take(50)
-                .map(|v| redact_value("", v, depth + 1))
-                .collect(),
-        ),
-        Value::String(s) => Value::String(redact_text(&s, 2000)),
-        other => other,
-    }
 }
 
 fn device_dir(root: &Path, device_id: &str) -> Result<PathBuf, String> {
@@ -1581,6 +1461,34 @@ mod tests {
         assert!(!safe.contains("deadbeef"));
         assert!(!safe.contains("abc"));
         assert!(safe.contains("保留我"));
+        // 后缀/包含命名的敏感键与字符串值都必须脱敏
+        let extended = redact_value(
+            "params",
+            json!({
+                "dbPassword": "db-pw-secret",
+                "accessToken": "token-leaf",
+                "client_secret": "secret-leaf",
+                "apiKey": "api-leaf",
+                "privateKey": "pk-leaf",
+                "credentialData": "cred-leaf",
+                "note": "password=note-secret",
+                "keyword": "凡人修仙传"
+            }),
+            0,
+        )
+        .to_string();
+        for secret in [
+            "db-pw-secret",
+            "token-leaf",
+            "secret-leaf",
+            "api-leaf",
+            "pk-leaf",
+            "cred-leaf",
+            "note-secret",
+        ] {
+            assert!(!extended.contains(secret), "敏感值泄漏 {secret}: {extended}");
+        }
+        assert!(extended.contains("凡人修仙传"));
 
         let text = redact_text(
             "password: hunter2, \"token\":\"json-secret\", {sw_auth: header-secret}",

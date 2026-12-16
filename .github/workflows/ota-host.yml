@@ -34,25 +34,36 @@ jobs:
       RUST_VERSION: "1.88.0"
       FLUTTER_SWIFT_PACKAGE_MANAGER: "false"
       OTA_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
+      # Manga 密钥只在构建期注入给 Rust，不再写进 .env（.env 也不再是 Flutter 资源）。
+      MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+      MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.source_ref }}
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: maxim-lobanov/setup-xcode@v1
+      - name: 校验 version_code
+        shell: bash
+        run: |
+          if [[ ! "$OTA_VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::version_code 必须是纯数字构建号" >&2
+            exit 2
+          fi
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
 
       - name: 安装 Rust iOS target
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-ios
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -61,7 +72,7 @@ jobs:
           key: ${{ runner.os }}-cargo-ios-ota-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-ios-
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -76,15 +87,12 @@ jobs:
 
       - name: 依赖、代码生成与构建信息
         env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
           AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
-          # .env 是已声明的 Flutter 资源，必须先于 build_runner 创建，避免
-          # FlutterGen 因文件尚不存在而删除 Assets.aEnv、改写受跟踪的生成文件。
+          # .env 只承载高德 Key 这类可公开的编译参数，供 --dart-define-from-file 读取；
+          # Manga 密钥走 job env 交给 Rust 编译期注入，绝不落进 .env。
           test -n "$AMAP_IOS_KEY"
-          printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\nAMAP_IOS_KEY=%s\n' \
-            "$PICACG_API_KEY" "$PICACG_SIGN_KEY" "$AMAP_IOS_KEY" > .env
+          printf 'AMAP_IOS_KEY=%s\n' "$AMAP_IOS_KEY" > .env
           flutter pub get --enforce-lockfile
           for attempt in 1 2; do
             if flutter pub run build_runner build --delete-conflicting-outputs; then break; fi
@@ -116,7 +124,9 @@ jobs:
               'target': 'lib/main.dart',
               'defines_sha256': hashlib.sha256(pathlib.Path('.env').read_bytes()).hexdigest(),
               'build_info_sha256': hashlib.sha256(pathlib.Path('lib/core/build_info.dart').read_bytes()).hexdigest(),
-              'defines_profile': 'picacg_amap_ci_v2',
+              # .env 内容已不再包含 Manga 密钥，换新 profile 名，让仍按旧
+              # 内容归档的宿主在补丁阶段显式失败、要求重新出宿主。
+              'defines_profile': 'amap_ci_v3',
           }
           pathlib.Path('ota-build-context.json').write_text(json.dumps(context, indent=2))
           PY
@@ -222,6 +232,7 @@ jobs:
         timeout-minutes: 90
         env:
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
+          OTA_EXPORT_METHOD: ${{ inputs.export_method }}
         run: |
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$IOS_KEYCHAIN_PASSWORD" build.keychain
@@ -236,7 +247,7 @@ jobs:
           "$FLUTTER_ROOT/bin/dart" run flutter_patcher build ios \
             --project . \
             --version-code "$OTA_VERSION_CODE" \
-            --export-method "${{ inputs.export_method }}" \
+            --export-method "$OTA_EXPORT_METHOD" \
             --dart-define-from-file=.env \
             --baseline-store "file://$PWD/.flutter_patcher/baselines" \
             --flutter-sdk "$FLUTTER_ROOT" \
@@ -271,7 +282,7 @@ jobs:
 
       - name: 上传失败时的构建日志
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ota-build-debug-${{ github.run_attempt }}
           path: ota-debug/*.log
@@ -281,6 +292,7 @@ jobs:
       - name: 校验构建号并备份 baseline
         env:
           GH_TOKEN: ${{ github.token }}
+          OTA_SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           IPA=$(find dist -name '*.ipa' -type f | head -1)
           test -n "$IPA"
@@ -310,12 +322,12 @@ jobs:
           {
             echo "### iOS OTA host"
             echo "- versionCode: \`$OTA_VERSION_CODE\`"
-            echo "- source: \`${{ inputs.source_ref }}\`"
+            echo "- source: \`$OTA_SOURCE_REF\`"
             echo "- commit: \`$(git rev-parse HEAD)\`"
             echo "- baseline: private Draft Release \`ota-baselines-private\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-ota-host-${{ env.OTA_VERSION_CODE }}
           path: |

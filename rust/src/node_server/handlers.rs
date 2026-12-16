@@ -441,6 +441,8 @@ fn novel_folder_json(folder: novel_reader::types::NovelFolder) -> Value {
         "created_at": folder.created_at.timestamp(),
         "order": folder.order,
         "parent_id": folder.parent_id,
+        // 合成封面缓存版本（mtime 纳秒）；缺缓存为 null，客户端回退按需拼图
+        "cover_version": novel_reader::folder_cover::folder_cover_cache_version(&folder.id),
     })
 }
 
@@ -458,8 +460,32 @@ fn ensure_media_collection_exists(collection_id: &str, what: &str) -> Result<(),
     Ok(())
 }
 
-/// 分发动作到对应的处理函数
+/// 分发动作到对应的处理函数。
+///
+/// 这里是节点动作的统一 panic 边界：单个 action 内部的 panic 只回错误，不能让
+/// 常驻节点进程/连接任务跟着一起垮（客户端那边表现为连接被重置，比错误码难查）。
+/// 真正的分发逻辑在 [`dispatch_action_inner`]。
 pub async fn dispatch_action(
+    action: &str,
+    params: Value,
+    config: &NodeServerConfig,
+    context: RequestContext,
+) -> Result<Value, String> {
+    // 动作名先落成 String：panic 文案里要带上它，客户端日志才能直接定位。
+    let label = format!("节点动作 {}", action);
+    let guarded = crate::panic_boundary::guard_future(
+        &label,
+        dispatch_action_inner(action, params, config, context),
+    )
+    .await;
+    // panic 已转成错误文案（含动作名与原因），这里只把两层 Result 摊平。
+    match guarded {
+        Ok(result) => result,
+        Err(message) => Err(message),
+    }
+}
+
+async fn dispatch_action_inner(
     action: &str,
     params: Value,
     config: &NodeServerConfig,
@@ -1804,20 +1830,16 @@ pub async fn dispatch_action(
                 )
                 .map_err(|error| format!("按原目录整理小说失败: {}", error))?;
             }
-            let mut fresh_ids = Vec::with_capacity(fresh_novels.len());
-            for novel in fresh_novels {
-                if let Some(folder_id) = target_folder_id.as_deref().filter(|_| !preserve_structure)
-                {
-                    require_changed(
-                        novel_api::move_novel_to_folder(
-                            novel.id.clone(),
-                            Some(folder_id.to_string()),
-                        ),
-                        "移动小说到文件夹",
-                        format!("小说不存在 {}", novel.id),
-                    )?;
+            let fresh_ids: Vec<String> = fresh_novels.iter().map(|n| n.id.clone()).collect();
+            if let Some(folder_id) = target_folder_id.as_deref().filter(|_| !preserve_structure) {
+                let results = novel_api::move_novels_to_folder_batch(
+                    fresh_ids.clone(),
+                    Some(folder_id.to_string()),
+                )
+                .map_err(|e| format!("移动小说到文件夹失败: {}", e))?;
+                if results.iter().any(|moved| !moved) {
+                    return Err("移动小说到文件夹失败: 小说不存在".to_string());
                 }
-                fresh_ids.push(novel.id);
             }
             let fresh = fresh_ids.len();
             Ok(json!({
@@ -1862,20 +1884,14 @@ pub async fn dispatch_action(
             if let Some(folder_id) = target_folder_id.as_deref() {
                 ensure_novel_folder_exists(folder_id, "导入小说")?;
             }
-            let novels =
-                novel_api::add_novel(paths.clone()).map_err(|e| format!("导入小说失败: {}", e))?;
-            if let Some(folder_id) = target_folder_id.as_deref() {
-                for novel in &novels {
-                    require_changed(
-                        novel_api::move_novel_to_folder(
-                            novel.id.clone(),
-                            Some(folder_id.to_string()),
-                        ),
-                        "移动小说到文件夹",
-                        format!("小说不存在 {}", novel.id),
-                    )?;
+            let novels = match target_folder_id.as_deref() {
+                Some(folder_id) => {
+                    novel_api::add_novel_to_folder(paths, folder_id.to_string())
+                        .map_err(|e| format!("导入小说失败: {}", e))?
                 }
-            }
+                None => novel_api::add_novel(paths)
+                    .map_err(|e| format!("导入小说失败: {}", e))?,
+            };
             Ok(json!({
                 "imported": novels.len().to_string(),
                 "ids": novels.iter().map(|n| n.id.clone()).collect::<Vec<_>>(),
@@ -3390,6 +3406,28 @@ pub fn read_novel_cover_bytes(
     let bytes = fs::read(path).map_err(|_| NovelCoverError::NoCover)?;
     let content_type = super::media_handler::guess_media_content_type(&cover_path);
     Ok((bytes, content_type))
+}
+
+/// 读取文件夹合成封面缓存（GET /node/novel_folder_cover 的实现体）。
+///
+/// 只接受 folder_id 并经 `folder_cover_cache_path` 的 ID 白名单映射到缓存文件，
+/// 不接受任意路径；缓存缺失返回 404，由客户端退回原有六宫格按需拼图。
+pub fn read_novel_folder_cover_bytes(
+    folder_id: &str,
+) -> Result<(Vec<u8>, String), NovelCoverError> {
+    if folder_id.is_empty() {
+        return Err(NovelCoverError::MissingId);
+    }
+    let path = novel_reader::folder_cover::folder_cover_cache_path(folder_id)
+        .ok_or(NovelCoverError::NotFound)?;
+    if !path.is_file() {
+        return Err(NovelCoverError::NoCover);
+    }
+    let bytes = fs::read(&path).map_err(|_| NovelCoverError::NoCover)?;
+    if bytes.is_empty() {
+        return Err(NovelCoverError::NoCover);
+    }
+    Ok((bytes, "image/jpeg".to_string()))
 }
 
 /// 写入临时图片文件

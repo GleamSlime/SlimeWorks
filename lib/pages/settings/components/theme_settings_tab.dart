@@ -236,7 +236,10 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
     final m = AppTheme.metrics;
 
     return SingleChildScrollView(
-      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace24),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

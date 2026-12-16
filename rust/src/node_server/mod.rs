@@ -6,6 +6,8 @@ mod node_action_log;
 mod media_handler;
 mod path_guard;
 mod request_context;
+mod request_limits;
+mod log_redaction;
 /// 节点服务器模块
 ///
 /// 提供本地节点 HTTP 服务，支持以下路由：
@@ -27,7 +29,7 @@ pub use request_context::RequestContext;
 pub use router::*;
 pub use types::*;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -123,7 +125,7 @@ fn is_authorized(
     // 与 GET 同为只读语义，必须走同一套鉴权口径，否则 iOS 会判定媒体不可用。
     let query_auth_allowed = (method.eq_ignore_ascii_case("GET")
         || method.eq_ignore_ascii_case("HEAD"))
-        && matches!(route, "/node/media" | "/node/novel_cover" | "/manga/img");
+        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/manga/img");
     let provided = header_value.or_else(|| {
         if query_auth_allowed {
             query_value(path, AUTH_QUERY_PARAM)
@@ -422,7 +424,12 @@ fn trace_elapsed(started: std::time::Instant, label: &str) {
 /// 已经收到 FIN 的 socket 放回空闲池复用，下一个请求发进死连接后收不到任何
 /// 响应，只能干等到 Dio 的 receiveTimeout（12s）才失败重试 —— 这正是
 /// 「远程节点取数要卡 10 秒以上」的根因。
-fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
+fn handle_connection(stream: TcpStream, config: Arc<NodeServerConfig>) {
+    let deadline = std::time::Instant::now() + request_limits::REQUEST_DEADLINE;
+    handle_connection_with_deadline(stream, config, deadline);
+}
+
+fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServerConfig>, request_deadline: std::time::Instant) {
     let conn_started = std::time::Instant::now();
     // 关闭 Nagle：一屏封面是几十个几十 KB 的小响应，Nagle 会把它们攒着等 ACK，
     // 叠加对端延迟确认后每条连接要多等一个 RTT。表现是上行长期跑不满、
@@ -452,54 +459,24 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
     };
     let mut reader = BufReader::new(cloned);
 
-    // 读请求行
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
-        return;
-    }
-    let request_line = request_line.trim().to_string();
-    // e.g. "GET /health HTTP/1.1"
-    let parts: Vec<&str> = request_line.splitn(3, ' ').collect();
-    if parts.len() < 2 {
-        return;
-    }
-    let method = parts[0].to_uppercase();
-    let path = parts[1].to_string();
-
-    // 读 headers
-    let mut content_length: usize = 0;
-    let mut range_header: Option<String> = None;
-    let mut auth_header: Option<String> = None;
-    let mut host_header: Option<String> = None;
-    let mut origin_header: Option<String> = None;
-    let mut content_type: Option<String> = None;
-    let mut accept_gzip = false;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).is_err() {
-            break;
+    // 请求行/请求头解析与限流（请求行 8KB、头 64KB、100 个头、总 deadline 15s）
+    let request_limits::RequestHead {
+        method,
+        path,
+        content_length,
+        range_header,
+        auth_header,
+        host_header,
+        origin_header,
+        content_type,
+        accept_gzip,
+    } = match request_limits::read_request_head(&mut reader, request_deadline) {
+        Ok(head) => head,
+        Err(err) => {
+            request_limits::write_head_error(&mut stream, &err);
+            return;
         }
-        let line = line.trim();
-        if line.is_empty() {
-            break;
-        }
-        let lower = line.to_lowercase();
-        if lower.starts_with("content-length:") {
-            content_length = line[15..].trim().parse().unwrap_or(0);
-        } else if lower.starts_with("range:") {
-            range_header = Some(line[6..].trim().to_string());
-        } else if lower.starts_with("x-sw-auth:") {
-            auth_header = Some(line[10..].trim().to_string());
-        } else if lower.starts_with("host:") {
-            host_header = Some(line[5..].trim().to_string());
-        } else if lower.starts_with("origin:") {
-            origin_header = Some(line[7..].trim().to_string());
-        } else if lower.starts_with("content-type:") {
-            content_type = Some(line[13..].trim().to_string());
-        } else if lower.starts_with("accept-encoding:") {
-            accept_gzip = accepts_gzip(&line[16..]);
-        }
-    }
+    };
 
     // ── 来源校验 ─────────────────────────────────────────────────────────────
     // 授权码挡的是「不知道码的人」，这一道挡的是「浏览器里的任意网页」：
@@ -625,8 +602,12 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
     }
     let mut body = vec![0u8; content_length];
     if content_length > 0 {
-        use std::io::Read;
-        let _ = reader.read_exact(&mut body);
+        if let Err(err) =
+            request_limits::read_exact_with_deadline(&mut reader, &mut body, request_deadline)
+        {
+            request_limits::write_head_error(&mut stream, &err);
+            return;
+        }
     }
 
     // ── 路由分发 ─────────────────────────────────────────────────────────────
@@ -877,22 +858,21 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         // 与 /node/media 同一授权口径：上方 is_authorized 已统一校验
         // X-SW-Auth 头或 ?sw_auth=<sha256> 查询参数（Image.network 注不了头，走后者）。
         // 只按 novel_id 反查库内封面路径，不接受任意文件路径。
-        ("GET", "/node/novel_cover") => {
+        ("GET", "/node/novel_cover" | "/node/novel_folder_cover") => {
             let query = path.splitn(2, '?').nth(1).unwrap_or("");
             let params: std::collections::HashMap<String, String> =
                 url::form_urlencoded::parse(query.as_bytes())
                     .into_owned()
                     .collect();
-            let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+            let is_folder_cover = path.starts_with("/node/novel_folder_cover");
+            let novel_id = params.get(if is_folder_cover { "folder_id" } else { "novel_id" }).cloned().unwrap_or_default();
             let width = params
                 .get("width")
                 .and_then(|s| s.parse::<u32>().ok())
                 .unwrap_or(0);
             // 查库 + 读盘/缩略图生成都是阻塞操作，移入共享 runtime 的 blocking 池
             let result = shared_runtime().block_on(async move {
-                tokio::task::spawn_blocking(move || {
-                    handlers::read_novel_cover_bytes(&novel_id, width)
-                })
+                tokio::task::spawn_blocking(move || if is_folder_cover { handlers::read_novel_folder_cover_bytes(&novel_id) } else { handlers::read_novel_cover_bytes(&novel_id, width) })
                 .await
                 .map_err(|_| handlers::NovelCoverError::NotFound)?
             });

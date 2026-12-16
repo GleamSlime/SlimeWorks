@@ -28,6 +28,7 @@ class AppTask {
     this.outputPath,
     this.route,
     this.autoRemove = true,
+    this.onTogglePause,
   });
 
   final String id;
@@ -50,6 +51,10 @@ class AppTask {
 
   /// 一次性任务完成后可自动清理；目录型长期任务组应设为 false。
   final bool autoRemove;
+
+  /// 暂停 / 继续动作；为 null 时任务行不显示该按钮。回调只能捕获业务服务，
+  /// 禁止捕获 BuildContext 或页面 State（与 FeedbackAction 约定一致）。
+  final void Function()? onTogglePause;
 
   bool get finished =>
       status == AppTaskStatus.done ||
@@ -79,6 +84,7 @@ class AppTask {
     String? outputPath,
     String? route,
     bool? autoRemove,
+    void Function()? onTogglePause,
   }) {
     return AppTask(
       id: id,
@@ -95,6 +101,7 @@ class AppTask {
       outputPath: outputPath ?? this.outputPath,
       route: route ?? this.route,
       autoRemove: autoRemove ?? this.autoRemove,
+      onTogglePause: onTogglePause ?? this.onTogglePause,
     );
   }
 }

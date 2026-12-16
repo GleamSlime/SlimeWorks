@@ -60,7 +60,10 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
     return Obx(
       () => Scaffold(
         body: SingleChildScrollView(
-          padding: EdgeInsets.all(m.kSpace24),
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace12,
+            vertical: m.kSpace24,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

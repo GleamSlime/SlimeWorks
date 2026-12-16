@@ -76,15 +76,23 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
 
 ```bash
 flutter_rust_bridge_codegen generate          # 生成 FRB 绑定（codegen 版本须与 pubspec 的 flutter_rust_bridge 一致）
-flutter pub run build_runner build             # 生成资源引用/JSON序列化
+flutter pub run build_runner build             # 生成资源引用/路由代码
 dart run tool/stroke_icons/generate.dart       # 生成描边图标常量（*.g.dart 不入库，CI 同样先跑这步）
 flutter run -d macos                           # 开发运行
 flutter build macos --release                  # 发布构建
+export MANGA_API_KEY=... MANGA_SIGN_KEY=...    # manga_module 无硬编码兜底，缺了直接编译失败
 cd rust && cargo test --workspace              # Rust 测试
 flutter test                                   # Flutter 测试
 ```
 
 - FRB codegen 不在全局激活列表时用 `dart pub global activate flutter_rust_bridge_codegen <与 pubspec 一致的版本>`。
+- `MANGA_API_KEY` / `MANGA_SIGN_KEY` 只走构建期环境变量，CI 由 `PICACG_API_KEY` / `PICACG_SIGN_KEY` Secrets 映射；`.env` 已不是 Flutter 资源，可公开的编译参数改走 `--dart-define` / `--dart-define-from-file`。
+- 运行期仍在读的 `.env` 键只有经 `lib/core/build_env.dart` 桥接的那批，来源一律是编译期
+  `String.fromEnvironment`：`APP_NAME`、`APP_SIZE_WIDTH`、`APP_SIZE_HEIGHT`、
+  `FFMPEG_WINDOWS_URL`、`FFMPEG_MACOS_URL`、`FFPROBE_WINDOWS_URL`、`FFPROBE_MACOS_URL`、
+  `FFPROBE_WINDOWS_SHA256`、`FFPROBE_MACOS_SHA256`。本地要把 ffmpeg/ffprobe 自动下载打开，写一份
+  自己的 `.env` 后带 `--dart-define-from-file=.env` 构建（`flutter run -d macos --dart-define-from-file=.env`）；
+  只把值写进 `.env` 不加这个参数，运行时读到的是空串，会跳过下载。新增键先改 `build_env.dart`。
 - Rust 格式化只碰自己改过的文件；主 crate `rust/src` 在 HEAD 上不是 fmt-clean，不要全仓 `cargo fmt`。
 
 ## 全量模拟回归测试（`scripts/full_regression.sh`）
@@ -219,7 +227,7 @@ FLUTTER_SWIFT_PACKAGE_MANAGER=false \
 
 - 全量 `flutter test` 存在一批因 Flutter 版本/字体差异失败的 golden 用例，属既有环境问题，不是回归。
 - 判定方法：`git worktree add /tmp/sw_baseline <基线commit>`，两边用**同一 SDK** 跑全量，逐条对比失败集合，head 侧不得新增。基线失败数量随 SDK 漂移，**不要硬编码数字**。
-- 干净 worktree 缺三样，补上才跑得起来：`cp .env`（pubspec 当资源声明）、`dart run tool/stroke_icons/generate.dart`、从主目录 `cp lib/core/routes/app_routes.g.dart`。
+- 干净 worktree 缺两样，补上才跑得起来：`dart run tool/stroke_icons/generate.dart`、从主目录 `cp lib/core/routes/app_routes.g.dart`（`.env` 已不再作为 Flutter 资源，构建参数改走 `--dart-define`）。
 - golden 逐帧比对看差值数字：改动前后差值完全相同就是环境漂移而不是回归。
 
 ## AI 开发工具（MCP）

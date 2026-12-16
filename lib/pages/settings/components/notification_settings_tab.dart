@@ -72,7 +72,10 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
     }
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(m.kSpace20),
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace12,
+        vertical: m.kSpace20,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: scaleW(720)),

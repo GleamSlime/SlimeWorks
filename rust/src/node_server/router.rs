@@ -78,7 +78,8 @@ pub async fn route_request_from(
         }
 
         // 小说封面按需流（生产路径在 mod.rs 原生 TCP 分支，这里保持双路由一致）
-        (Method::GET, "/node/novel_cover") => handle_novel_cover_request(req).await,
+        (Method::GET, "/node/novel_cover") => handle_novel_cover_request(req, false).await,
+        (Method::GET, "/node/novel_folder_cover") => handle_novel_cover_request(req, true).await,
 
         // 文件上传
         (Method::POST, "/node/upload") => super::handlers::handle_upload(req).await,
@@ -135,21 +136,31 @@ async fn handle_node_call(
     }
 }
 
-/// 处理 GET /node/novel_cover（hyper 分支；生产路径为 mod.rs 原生 TCP 分支，
-/// 两者共用 handlers::read_novel_cover_bytes，授权都在路由之前完成）。
-async fn handle_novel_cover_request(req: Request<Body>) -> Result<Response<Body>, Infallible> {
+/// 处理 GET /node/novel_cover 与 /node/novel_folder_cover（hyper 分支；生产路径为
+/// mod.rs 原生 TCP 分支，两者共用 handlers 读取函数，授权都在路由之前完成）。
+async fn handle_novel_cover_request(
+    req: Request<Body>,
+    is_folder_cover: bool,
+) -> Result<Response<Body>, Infallible> {
     let query = req.uri().query().unwrap_or("");
     let params: std::collections::HashMap<String, String> =
         url::form_urlencoded::parse(query.as_bytes())
             .into_owned()
             .collect();
-    let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+    let target_id = params
+        .get(if is_folder_cover { "folder_id" } else { "novel_id" })
+        .cloned()
+        .unwrap_or_default();
     let width = params
         .get("width")
         .and_then(|s| s.parse::<u32>().ok())
         .unwrap_or(0);
     let result = tokio::task::spawn_blocking(move || {
-        super::handlers::read_novel_cover_bytes(&novel_id, width)
+        if is_folder_cover {
+            super::handlers::read_novel_folder_cover_bytes(&target_id)
+        } else {
+            super::handlers::read_novel_cover_bytes(&target_id, width)
+        }
     })
     .await
     .unwrap_or(Err(super::handlers::NovelCoverError::NotFound));
@@ -366,6 +377,34 @@ mod tests {
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body["success"], json!(false));
         assert_eq!(body["error"], json!("markdown_backup_insecure_transport"));
+    }
+
+    /// /node/novel_folder_cover：缺 folder_id 返回 400；非法/无缓存 folder_id 返回 404。
+    /// 响应是纯文本错误体（与 /node/novel_cover 一致），不走 JSON 包装。
+    #[test]
+    fn novel_folder_cover_route_handles_missing_and_unknown_folder_id() {
+        for (uri, status) in [
+            ("/node/novel_folder_cover", StatusCode::BAD_REQUEST),
+            ("/node/novel_folder_cover?folder_id=", StatusCode::BAD_REQUEST),
+            ("/node/novel_folder_cover?folder_id=ghost_folder", StatusCode::NOT_FOUND),
+            ("/node/novel_folder_cover?folder_id=../escape", StatusCode::NOT_FOUND),
+        ] {
+            let response = super::super::shared_runtime().block_on(async {
+                let req = Request::builder()
+                    .method(Method::GET)
+                    .uri(uri)
+                    .body(Body::empty())
+                    .unwrap();
+                route_request(req, test_config()).await.unwrap()
+            });
+            assert_eq!(response.status(), status, "uri = {uri}");
+            let ctype = response
+                .headers()
+                .get("Content-Type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            assert!(ctype.starts_with("text/plain"), "uri = {uri}, ctype = {ctype}");
+        }
     }
 
     /// POST /node/call 纯内存动作 ping：success=true 且 data.pong=true

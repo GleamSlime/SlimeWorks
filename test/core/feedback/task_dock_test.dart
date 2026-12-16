@@ -76,6 +76,57 @@ void main() {
     await drainTimers(tester);
   });
 
+  testWidgets('暂停中的任务显示继续按钮并回调任务动作', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var toggled = 0;
+    final task = AppTask(
+      id: 'novel-import',
+      title: 'AI 解析已暂停',
+      kind: AppTaskKind.scan,
+      status: AppTaskStatus.paused,
+      detail: '1/4 本 · 样本 2/6',
+      progress: 0.25,
+      autoRemove: false,
+      onTogglePause: () => toggled++,
+    );
+    center.upsert(task);
+
+    await tester.pumpWidget(_app(center));
+    expect(find.text('1/1'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('task-toggle-pause-novel-import')),
+    );
+    expect(toggled, 1);
+
+    center.upsert(task.copyWith(status: AppTaskStatus.running));
+    await tester.pump();
+    expect(find.text('暂停'), findsOneWidget);
+    await drainTimers(tester);
+  });
+
+  testWidgets('窄屏任务坞避开底部导航并保留安全区', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.reset);
+    center.upsert(_task('mobile', AppTaskStatus.running, indeterminate: true));
+
+    await tester.pumpWidget(_app(center));
+    final rect = tester.getRect(find.byKey(const ValueKey('task-dock-trigger')));
+    // 底部主导航高 56，安全区 34；任务坞底边应留在二者之上。
+    expect(rect.bottom, lessThanOrEqualTo(812 - 34 - 56));
+    await drainTimers(tester);
+  });
+
   testWidgets('窄屏点击任务胶囊打开底部 Sheet，取消动作传给适配器', (tester) async {
     tester.view.physicalSize = const Size(375, 812);
     tester.view.devicePixelRatio = 1;

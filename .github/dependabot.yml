@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # 全部 Rust crate 都是 /rust 工作区的成员（见 rust/Cargo.toml 的 [workspace].members），
+  # 只需在根目录配置一次。按成员目录（如 /rust/capture_proxy）单独配置会让 Dependabot
+  # 基于成员下过期的独立 Cargo.lock 解析依赖，出现 "cargo in /rust/capture_proxy for ring"
+  # 这类 updater 失败。
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # capture_proxy 仍使用 rustls 0.20 + tokio-rustls 0.23，要求 ring ^0.16.11；
+      # Dependabot 尝试把 ring 从 0.16 升到 0.17 会因约束冲突解析失败。
+      # 待 capture_proxy 迁移到 rustls 0.23 + tokio-rustls 0.26 后移除本条。
+      - dependency-name: "ring"
+        update-types: ["version-update:semver-major"]

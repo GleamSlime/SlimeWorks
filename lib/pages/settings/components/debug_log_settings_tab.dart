@@ -155,7 +155,10 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
       // 保留外层 Shell 的全局导航 inset，供下方滚动 padding 使用。
       extendBody: true,
       body: SingleChildScrollView(
-        padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
+        padding: mobileContentPadding(
+          context,
+          EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace24),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

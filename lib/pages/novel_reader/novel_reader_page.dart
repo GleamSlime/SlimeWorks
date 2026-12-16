@@ -239,27 +239,24 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
       onJump: (annotation) async =>
           annotationController.requestJump(annotation),
     ),
-    ReaderPanelKind.settings: (context) => ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: ColoredBox(
-        color: _readerBgColor,
-        child: ReaderSettingsSheet(
-          fontSize: controller.fontSize.value,
-          lineHeightPixels:
-              controller.lineHeight.value * controller.fontSize.value,
-          paperColor: _readerBgColor,
-          onFontSizeChanged: controller.setFontSize,
-          onLineHeightChanged: controller.setLineHeight,
-          onPaperColorChanged: (color) {
-            setState(() => _readerBgColor = color);
-            unawaited(ReaderPreferences.savePaperColor(color));
-          },
-          curlPageTurn: _curlPageTurn,
-          onCurlPageTurnChanged: (value) {
-            setState(() => _curlPageTurn = value);
-            unawaited(ReaderPreferences.saveCurlPageTurn(value));
-          },
-        ),
+    ReaderPanelKind.settings: (context) => ColoredBox(
+      color: _readerBgColor,
+      child: ReaderSettingsSheet(
+        fontSize: controller.fontSize.value,
+        lineHeightPixels:
+            controller.lineHeight.value * controller.fontSize.value,
+        paperColor: _readerBgColor,
+        onFontSizeChanged: controller.setFontSize,
+        onLineHeightChanged: controller.setLineHeight,
+        onPaperColorChanged: (color) {
+          setState(() => _readerBgColor = color);
+          unawaited(ReaderPreferences.savePaperColor(color));
+        },
+        curlPageTurn: _curlPageTurn,
+        onCurlPageTurnChanged: (value) {
+          setState(() => _curlPageTurn = value);
+          unawaited(ReaderPreferences.saveCurlPageTurn(value));
+        },
       ),
     ),
     ReaderPanelKind.more: (context) => ReaderMorePanel(
@@ -312,31 +309,6 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     ),
   };
 
-  EdgeInsets _mobileReaderImmersivePadding() {
-    return EdgeInsets.only(
-      top: AppTheme.metrics.kSpace16,
-      bottom: AppTheme.metrics.kSpace24,
-    );
-  }
-
-  double _mobileReaderBottomBarHeight() {
-    return scaleW(60) + MediaQuery.paddingOf(context).bottom;
-  }
-
-  EdgeInsets _mobileReaderContentPadding(BuildContext context) {
-    final mediaPadding = MediaQuery.paddingOf(context);
-    final immersivePadding = _mobileReaderImmersivePadding();
-
-    return EdgeInsets.fromLTRB(
-      AppTheme.metrics.kSpace16,
-      mediaPadding.top + immersivePadding.top + scaleW(44),
-      AppTheme.metrics.kSpace16,
-      mediaPadding.bottom +
-          immersivePadding.bottom +
-          _mobileReaderBottomBarHeight(),
-    );
-  }
-
   /// 桌面分页正文的上下留白。
   ///
   /// 顶栏/底栏是覆盖层不占布局，但排版必须预留它们和窗口安全区，否则首行
@@ -346,9 +318,13 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     final insets = MediaQuery.paddingOf(context);
     return EdgeInsets.fromLTRB(
       AppTheme.metrics.kSpace48,
-      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
+      insets.top +
+          ReaderMobileLayout.topBarHeight +
+          AppTheme.metrics.kSpace24,
       AppTheme.metrics.kSpace48,
-      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
+      insets.bottom +
+          ReaderMobileLayout.bottomBarHeight +
+          AppTheme.metrics.kSpace24,
     );
   }
 
@@ -571,9 +547,10 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                   controller: controller,
                                   annotationController: annotationController,
                                   backgroundColor: _readerBgColor,
-                                  contentPadding: _mobileReaderContentPadding(
-                                    context,
-                                  ),
+                                  contentPadding:
+                                      ReaderMobileLayout.mobileContentPadding(
+                                        MediaQuery.paddingOf(context),
+                                      ),
                                   paginated: true,
                                   curlPageTurn: _curlPageTurn,
                                   onUserSwipe: _immersive.pageTurned,
@@ -590,7 +567,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                   },
                                   onPageChanged: (index) {
                                     if (_pageIndex == index) return;
-                                    _pageIndex = index;
+                                    setState(() => _pageIndex = index);
                                   },
                                   onProgressChanged:
                                       controller.updateChapterFraction,
@@ -675,26 +652,16 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     }),
                   ),
 
-                  if (_pageCount > 0)
-                    Obx(
-                      () => ReaderPageIndicator(
-                        page: _pageIndex + 1,
-                        pageCount: _pageCount,
-                        immersive:
-                            _isImmersive.value &&
-                            controller.errorMessage.value.isEmpty,
-                        safeBottom: MediaQuery.paddingOf(context).bottom,
-                        safeLeft: MediaQuery.paddingOf(context).left,
-                        safeRight: MediaQuery.paddingOf(context).right,
-                        bottom: _mobileReaderBottomBarHeight() + scaleW(8),
-                        fontSize: AppTheme.metrics.fontSize12,
-                        color: AppReaderPaper.foregroundFor(_readerBgColor),
-                        background: _readerBgColor.withAlpha(220),
-                        onPrevious: () =>
-                            _mobileReaderKey.currentState?.turnPage(-1),
-                        onNext: () =>
-                            _mobileReaderKey.currentState?.turnPage(1),
-                      ),
+                  if (_isImmersive.value &&
+                      controller.errorMessage.value.isEmpty &&
+                      _pageCount > 0)
+                    ReaderPageIndicator(
+                      page: _pageIndex + 1,
+                      pageCount: _pageCount,
+                      safeBottom: MediaQuery.paddingOf(context).bottom,
+                      safeLeft: MediaQuery.paddingOf(context).left,
+                      fontSize: AppTheme.metrics.fontSize12,
+                      color: AppReaderPaper.foregroundFor(_readerBgColor),
                     ),
 
                   // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────────
@@ -722,6 +689,22 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                             },
                             onNotesPressed: _showAnnotationPanel,
                             onSettingsPressed: _showReaderSettingsSheet,
+                            trailing: !isImmersive && _pageCount > 0
+                                ? ReaderPageControls(
+                                    page: _pageIndex + 1,
+                                    pageCount: _pageCount,
+                                    fontSize: AppTheme.metrics.fontSize12,
+                                    color: AppReaderPaper.foregroundFor(
+                                      _readerBgColor,
+                                    ),
+                                    background: _readerBgColor.withAlpha(220),
+                                    onPrevious: () => _mobileReaderKey
+                                        .currentState
+                                        ?.turnPage(-1),
+                                    onNext: () => _mobileReaderKey.currentState
+                                        ?.turnPage(1),
+                                  )
+                                : null,
                           ),
                         ),
                       );

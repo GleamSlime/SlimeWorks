@@ -16,12 +16,15 @@ import 'package:slime_works/core/index.dart';
 /// 不使用 scaleW：桌面窗口缩小时，菜单不能跟着页面网格一起变成小字窄栏；
 /// 可用空间不足时由组件自身收敛到屏幕边距内。
 const double kMediaCardMenuWidth = 250;
-const double kMediaCardMenuIconSize = 20;
-const double _menuFontSize = 17;
-const EdgeInsets kMediaCardMenuItemPadding =
-    SmartContextMenuDefaults.itemPadding;
-const double kMediaCardMenuItemChildrenGap =
-    SmartContextMenuDefaults.itemChildrenGap;
+
+/// 兼容既有子菜单调用点：菜单项内距统一走项目度量 token。
+EdgeInsets get kMediaCardMenuItemPadding => EdgeInsets.symmetric(
+  horizontal: AppTheme.metrics.kSpace16,
+  vertical: AppTheme.metrics.kSpace12,
+);
+
+/// 兼容既有子菜单调用点：图标与文字间距统一走项目度量 token。
+double get kMediaCardMenuItemChildrenGap => AppTheme.metrics.kSpace12;
 
 /// 一级项与字幕等二级项共用的文字样式，保留项目字体和完整中文回退。
 TextStyle buildMediaCardMenuTitleStyle(
@@ -31,7 +34,7 @@ TextStyle buildMediaCardMenuTitleStyle(
 }) {
   return AppTextStyles.role(
     context,
-    fontSize: _menuFontSize,
+    fontSize: AppTheme.metrics.fontSize17,
     weight: weight,
     height: 1.25,
     letterSpacing: -0.2,
@@ -78,19 +81,20 @@ IconData? _cupertinoMenuIcon(StrokeIcon icon) {
   return null;
 }
 
-/// 保持与包默认相同的 20px 图标，不再额外加宽占位。
+/// 菜单图标统一使用项目 20px 图标档，不再额外加宽占位。
 Widget buildMediaCardMenuLeading(StrokeIcon icon, {Color? color}) {
+  final size = AppTheme.metrics.iconSize20;
   final cupertinoIcon = _cupertinoMenuIcon(icon);
   if (cupertinoIcon != null) {
     return Icon(
       cupertinoIcon,
-      size: kMediaCardMenuIconSize,
+      size: size,
       color: color,
     );
   }
   return DrawIcon(
     icon,
-    size: kMediaCardMenuIconSize,
+    size: size,
     color: color,
     trigger: StrokeTrigger.none,
   );
@@ -170,15 +174,20 @@ SmartContextMenuItem mediaCardMenuDivider(String id) {
 /// 统一的菜单视觉参数，供卡片和视觉回归测试复用。
 SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
   final s = AppSemantic.of(context);
+  final m = AppTheme.metrics;
   return SmartContextMenuStyle(
     // 菜单本体使用不透明浮层色，避免封面和底层文字穿过滚动选项；
     // 背景仍保留组件的预览模糊与 iOS 交互结构。
     menuColor: s.surfaceRaised,
     borderColor: s.hairline,
-    borderRadius: SmartContextMenuDefaults.borderRadius,
+    borderRadius: m.radiusOverlay,
+    menuShadows: s.elevation(Elevation.floating),
     menuBlur: SmartContextMenuBlur.small,
     backgroundBlur: SmartContextMenuBlur.medium,
     backButtonStyle: SmartContextMenuBackButtonStyle(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(m.radiusOverlay.topLeft.x),
+      ),
       foregroundColor: s.textPrimary,
       titleStyle: buildMediaCardMenuTitleStyle(
         context,
@@ -188,9 +197,11 @@ SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
     ),
     destructiveColor: s.danger.color,
     dividerColor: s.hairline,
-    separatorThickness: SmartContextMenuDefaults.separatorThickness,
+    // 分组只留透明留白，避免包默认的 8px 实色横带。
+    separatorColor: Colors.transparent,
+    separatorThickness: m.kSpace8,
     highlightColor: s.surfaceHover,
-    defaultIconSize: kMediaCardMenuIconSize,
+    defaultIconSize: m.iconSize20,
     itemPadding: kMediaCardMenuItemPadding,
     itemChildrenGap: kMediaCardMenuItemChildrenGap,
     titleStyle: buildMediaCardMenuTitleStyle(context, color: s.textPrimary),
@@ -270,14 +281,21 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
     // 快捷栏而导致右键/长按完全无响应。
     final showQuickBar = quickItems.isNotEmpty && listItems.isNotEmpty;
     final visibleItems = showQuickBar ? listItems : allItems;
+    final m = AppTheme.metrics;
     final config = SmartContextMenuConfig(
       activationMode: mediaCardIsMobile
           ? SmartContextMenuActivationMode.longPress
           : SmartContextMenuActivationMode.manual,
       menuWidth: kMediaCardMenuWidth,
       menuHeightFactor: SmartContextMenuDefaults.menuHeightFactor,
-      menuGap: SmartContextMenuDefaults.menuGap,
-      screenPadding: SmartContextMenuDefaults.screenPadding,
+      menuGap: m.kSpace12,
+      // 顶部多留一段呼吸空间，避免贴近窗口/状态栏；左右和底部保持 16。
+      screenPadding: EdgeInsets.fromLTRB(
+        m.kSpace16,
+        m.kSpace32,
+        m.kSpace16,
+        m.kSpace16,
+      ),
       labels: const SmartContextMenuLabels(
         back: '返回',
         retry: '重试',
@@ -303,19 +321,23 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
         headerSliversBuilder: showQuickBar
             ? (context, header) => [
                   SliverToBoxAdapter(
-                    child: Align(
-                      alignment: header.alignment,
-                      child: ScaleTransition(
-                        scale: header.animation.drive(
-                          CurveTween(curve: Curves.easeOutBack),
-                        ),
-                        alignment: Alignment(header.alignment.x, 1),
-                        child: _MediaQuickActionBar(
-                          items: quickItems,
-                          onSelected: (item) async {
-                            await header.close();
-                            await item.onTap?.call();
-                          },
+                    child: Padding(
+                      // 快捷栏与预览之间留 8px，避免当前贴住预览快照上沿。
+                      padding: EdgeInsets.only(bottom: m.kSpace8),
+                      child: Align(
+                        alignment: header.alignment,
+                        child: ScaleTransition(
+                          scale: header.animation.drive(
+                            CurveTween(curve: AppMotion.springCurve),
+                          ),
+                          alignment: Alignment(header.alignment.x, 1),
+                          child: _MediaQuickActionBar(
+                            items: quickItems,
+                            onSelected: (item) async {
+                              await header.close();
+                              await item.onTap?.call();
+                            },
+                          ),
                         ),
                       ),
                     ),
@@ -338,24 +360,23 @@ class _MediaQuickActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final iconSize = m.iconSize22;
     return Container(
       width: math.min(
         kMediaCardMenuWidth,
-        10 + items.length * 60,
+        m.kSpace8 + items.length * m.kSpace56,
       ),
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace4,
+        vertical: m.kSpace3,
+      ),
       decoration: BoxDecoration(
-        color: SmartContextMenuDefaults.menuColor.resolveFrom(context),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: s.glassBorder, width: 0.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x24000000),
-            blurRadius: 14,
-            offset: Offset(0, 5),
-          ),
-        ],
+        color: s.glassPanelTint,
+        borderRadius: m.radiusPill,
+        border: Border.all(color: s.glassBorder, width: m.strokeHairline),
+        boxShadow: s.elevation(Elevation.floating),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -367,14 +388,15 @@ class _MediaQuickActionBar extends StatelessWidget {
               child: CupertinoButton(
                 key: ValueKey('media-menu-quick-${item.id}'),
                 padding: EdgeInsets.zero,
-                minimumSize: const Size(42, 40),
+                minimumSize: Size(m.kSpace44, m.kSpace40),
                 onPressed: () => onSelected(item),
                 child: IconTheme.merge(
                   data: IconThemeData(
-                    size: 22,
+                    size: iconSize,
                     color: item.isDestructive ? s.danger.color : s.textPrimary,
                   ),
-                  child: item.leading ?? const SizedBox(width: 22, height: 22),
+                  child: item.leading ??
+                      SizedBox(width: iconSize, height: iconSize),
                 ),
               ),
             ),

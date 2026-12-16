@@ -24,21 +24,24 @@ pub fn get_registered_handlers() -> Vec<(String, String)> {
 /// 调用HTTP Bridge处理器
 #[frb(sync)]
 pub fn call_handler(module: String, function: String, params: String) -> Result<String, String> {
-    // 解析JSON参数
-    let params_json: serde_json::Value =
-        serde_json::from_str(&params).map_err(|e| format!("Invalid JSON: {}", e))?;
+    // FFI 边界：Bridge 是「模块名 + 函数名」的通用分发口，同样在这里兜 panic。
+    crate::panic_boundary::guard_blocking("HTTP Bridge FFI", || {
+        // 解析JSON参数
+        let params_json: serde_json::Value =
+            serde_json::from_str(&params).map_err(|e| format!("Invalid JSON: {}", e))?;
 
-    // 使用tokio runtime调用异步函数
-    let runtime =
-        tokio::runtime::Runtime::new().map_err(|e| format!("Failed to create runtime: {}", e))?;
+        // 使用tokio runtime调用异步函数
+        let runtime =
+            tokio::runtime::Runtime::new().map_err(|e| format!("Failed to create runtime: {}", e))?;
 
-    runtime.block_on(async {
-        match http_bridge::call_handler(module, function, params_json).await {
-            Ok(result) => Ok(serde_json::to_string(&result)
-                .map_err(|e| format!("Failed to serialize result: {}", e))?),
-            Err(e) => Err(e),
-        }
-    })
+        runtime.block_on(async {
+            match http_bridge::call_handler(module, function, params_json).await {
+                Ok(result) => Ok(serde_json::to_string(&result)
+                    .map_err(|e| format!("Failed to serialize result: {}", e))?),
+                Err(e) => Err(e),
+            }
+        })
+    })?
 }
 
 /// 初始化HTTP Bridge（注册所有接口）

@@ -7,11 +7,10 @@ use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::{ContextV1, Timestamp, Uuid};
 
-/// API 密钥（从编译时环境变量读取，如未设置则使用默认值）
-pub const API_KEY: &str = match option_env!("MANGA_API_KEY") {
-    Some(key) => key,
-    None => "C69BAF41DA5ABD1FFEDC6D2FEA56B",
-};
+/// API 密钥：必须构建期注入（环境变量 `MANGA_API_KEY`），不再提供硬编码兜底。
+///
+/// 密钥缺失时 `env!` 直接编译失败，避免真实密钥被固化进源码或产物。
+pub const API_KEY: &str = env!("MANGA_API_KEY");
 
 /// API 版本号
 pub const APP_VERSION: &str = "2.2.1.3.3.4";
@@ -34,11 +33,12 @@ pub const UPDATE_VERSION: &str = "v1.5.4";
 /// Accept Header
 pub const ACCEPT: &str = "application/vnd.picacomic.com.v1+json";
 
-/// 签名密钥（从编译时环境变量读取，如未设置则使用默认值）
-const SIGN_KEY: &str = match option_env!("MANGA_SIGN_KEY") {
-    Some(key) => key,
-    None => "~d}$Q7$eIni=V)9\\RK/P.RM4;9[7|@/CA}b~OW!3?EV`:<>M7pddUBL5n|0/*Cn",
-};
+/// 签名密钥：必须构建期注入（环境变量 `MANGA_SIGN_KEY`），不再提供硬编码兜底。
+const SIGN_KEY: &str = env!("MANGA_SIGN_KEY");
+
+// `env!` 只保证变量存在，空字符串同样是无效注入，这里在编译期一并挡掉。
+const _: () = assert!(!API_KEY.is_empty(), "MANGA_API_KEY 不能为空");
+const _: () = assert!(!SIGN_KEY.is_empty(), "MANGA_SIGN_KEY 不能为空");
 
 static UUID_V1_CONTEXT: OnceLock<ContextV1> = OnceLock::new();
 static UUID_V1_NODE_ID: OnceLock<[u8; 6]> = OnceLock::new();
