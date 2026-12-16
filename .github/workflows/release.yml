@@ -91,14 +91,22 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
 
-      - name: 激活与 pubspec 一致的 FRB codegen
+      - name: 安装与 pubspec 一致的 FRB codegen
         run: |
           FRB_VERSION=$(grep -E '^\s*flutter_rust_bridge:' pubspec.yaml | head -1 \
             | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d "'\"[:space:]")
           test -n "$FRB_VERSION"
           echo "FRB codegen 版本: $FRB_VERSION"
-          dart pub global activate flutter_rust_bridge_codegen "$FRB_VERSION"
-          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+          # v2 起 codegen 不再发布到 pub.dev，改用官方 Release 预编译二进制。
+          ASSET="flutter_rust_bridge_codegen-x86_64-unknown-linux-musl-v${FRB_VERSION}"
+          BASE="https://github.com/fzyzcjy/flutter_rust_bridge/releases/download/v${FRB_VERSION}"
+          mkdir -p "$HOME/.local/bin"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/frb-codegen.tgz" "$BASE/$ASSET.tgz"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/frb-codegen.tgz.sha256" "$BASE/$ASSET.tgz.sha256"
+          (cd "$RUNNER_TEMP" && echo "$(cat frb-codegen.tgz.sha256)  frb-codegen.tgz" | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/frb-codegen.tgz" -C "$HOME/.local/bin" flutter_rust_bridge_codegen
+          chmod +x "$HOME/.local/bin/flutter_rust_bridge_codegen"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: 轻量静态守卫
         env:

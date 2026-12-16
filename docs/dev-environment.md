@@ -85,7 +85,7 @@ cd rust && cargo test --workspace              # Rust 测试
 flutter test                                   # Flutter 测试
 ```
 
-- FRB codegen 不在全局激活列表时用 `dart pub global activate flutter_rust_bridge_codegen <与 pubspec 一致的版本>`。
+- FRB v2 的 codegen 不发布到 pub.dev；缺失时从官方 Release 下载对应版本二进制，或执行 `cargo install flutter_rust_bridge_codegen --version <与 pubspec 一致的版本> --locked`。
 - `MANGA_API_KEY` / `MANGA_SIGN_KEY` 只走构建期环境变量，CI 由 `PICACG_API_KEY` / `PICACG_SIGN_KEY` Secrets 映射；`.env` 已不是 Flutter 资源，可公开的编译参数改走 `--dart-define` / `--dart-define-from-file`。
 - 运行期仍在读的 `.env` 键只有经 `lib/core/build_env.dart` 桥接的那批，来源一律是编译期
   `String.fromEnvironment`：`APP_NAME`、`APP_SIZE_WIDTH`、`APP_SIZE_HEIGHT`、
