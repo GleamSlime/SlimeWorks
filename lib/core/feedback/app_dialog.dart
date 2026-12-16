@@ -72,6 +72,45 @@ class AppDialog {
     return result ?? false;
   }
 
+  /// 三选一删除确认：取消/X/Esc/遮罩返回 null，次要操作返回 false，
+  /// 危险的级联删除返回 true。调用方必须先区分 null，不能把取消当成 false。
+  static Future<bool?> confirmDestructiveChoice(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String secondaryLabel,
+    required String destructiveLabel,
+    String cancelLabel = '取消',
+  }) {
+    final danger = AppSemantic.of(context).danger.color;
+    return show<bool>(
+      context,
+      title: title,
+      message: message,
+      actions: [
+        Builder(
+          builder: (dialogContext) => TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(cancelLabel),
+          ),
+        ),
+        Builder(
+          builder: (dialogContext) => TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(secondaryLabel),
+          ),
+        ),
+        Builder(
+          builder: (dialogContext) => FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: danger),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(destructiveLabel),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// 错误详情等需要复制 / 自定义内容的弹窗。
   static Future<T?> details<T>(
     BuildContext context, {

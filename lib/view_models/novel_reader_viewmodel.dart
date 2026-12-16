@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:get/get.dart';
 import 'package:dio/dio.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -653,39 +654,19 @@ class NovelReaderViewModel extends GetxController {
   }
 
   /// 显示删除书本对话框
-  void showDeleteDialog() {
+  Future<void> showDeleteDialog() async {
     final ctx = _pageContext;
     if (ctx == null || !ctx.mounted) return;
-    showDialog(
-      context: ctx,
-      builder: (dlgCtx) => AlertDialog(
-        title: const Text('删除书本'),
-        content: Text('确定要删除《${novel.title}》吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dlgCtx).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(dlgCtx).pop();
-              _deleteNovel(false);
-            },
-            child: const Text('仅删除记录'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(dlgCtx).pop();
-              _deleteNovel(true);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppSemantic.of(ctx).danger.color,
-            ),
-            child: const Text('删除记录和文件'),
-          ),
-        ],
-      ),
+    // 取消/X/遮罩返回 null，不能与“仅删除记录”的 false 合并。
+    final deleteWithFile = await AppDialog.confirmDestructiveChoice(
+      ctx,
+      title: '删除书本',
+      message: '确定要删除《${novel.title}》吗？',
+      secondaryLabel: '仅删除记录',
+      destructiveLabel: '删除记录和文件',
     );
+    if (!ctx.mounted || deleteWithFile == null) return;
+    await _deleteNovel(deleteWithFile);
   }
 
   /// 在系统文件管理器中显示当前书籍文件并选中（若支持）

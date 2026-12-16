@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
@@ -220,37 +221,21 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     widget.viewModel.renameFolder(widget.folder.id, name);
   }
 
-  void _confirmDelete(BuildContext ctx) {
-    showDialog(
-      context: ctx,
-      builder: (dlgCtx) => AlertDialog(
-        title: const Text('删除文件夹'),
-        content: const Text('是否同时删除文件夹内的所有书籍？删除后不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dlgCtx),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dlgCtx);
-              widget.viewModel.deleteFolder(widget.folder.id);
-            },
-            child: const Text('仅删除文件夹'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppSemantic.of(dlgCtx).danger.color,
-            ),
-            onPressed: () {
-              Navigator.pop(dlgCtx);
-              widget.viewModel.deleteFolderWithNovels(widget.folder.id);
-            },
-            child: const Text('删除文件夹及书籍'),
-          ),
-        ],
-      ),
+  Future<void> _confirmDelete(BuildContext ctx) async {
+    // null（X、Esc、遮罩、取消）与 false（仅删除文件夹）必须区分。
+    final deleteWithNovels = await AppDialog.confirmDestructiveChoice(
+      ctx,
+      title: '删除文件夹',
+      message: '是否同时删除文件夹内的所有书籍？删除后不可恢复。',
+      secondaryLabel: '仅删除文件夹',
+      destructiveLabel: '删除文件夹及书籍',
     );
+    if (!ctx.mounted || deleteWithNovels == null) return;
+    if (deleteWithNovels) {
+      widget.viewModel.deleteFolderWithNovels(widget.folder.id);
+    } else {
+      widget.viewModel.deleteFolder(widget.folder.id);
+    }
   }
 
   @override
