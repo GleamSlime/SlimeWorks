@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:isolate';
 
 /// 书库文件夹合成封面缓存的路径约定（与 Rust `novel_reader::folder_cover` 保持一致）。
 ///
@@ -13,12 +12,19 @@ class NovelFolderCoverCachePaths {
   static const String cacheDirName = '.SlimeWorks';
   static const String fileName = 'folder_cover.jpg';
 
+  /// 测试注入的应用数据目录（生产环境为 null，始终走平台推导）。
+  static String? appDataDirOverride;
+
   /// 与 Rust `get_app_data_dir()` 等价的跨平台应用数据目录推导。
   static String appDataDir({
     Map<String, String>? environment,
     String? operatingSystem,
     String? tempDir,
   }) {
+    final override = appDataDirOverride;
+    if (override != null && environment == null && operatingSystem == null) {
+      return override;
+    }
     final env = environment ?? Platform.environment;
     final os = operatingSystem ?? Platform.operatingSystem;
     final separator = os == 'windows' ? '\\' : '/';
@@ -73,38 +79,16 @@ class NovelFolderCoverCachePaths {
   }
 }
 
-/// 后台批量 stat 文件夹封面缓存文件（只捕获纯数据，可安全放进 isolate）。
-Map<String, int> _statFolderCoverFiles(Set<String> paths) {
-  final result = <String, int>{};
-  for (final path in paths) {
-    try {
-      final stat = File(path).statSync();
-      if (stat.type == FileSystemEntityType.file && stat.size > 0) {
-        // 微秒级 mtime 作为版本号；文件重写后版本变化即可触发缓存失效
-        result[path] = stat.modified.microsecondsSinceEpoch;
-      } else {
-        result[path] = 0;
-      }
-    } catch (_) {
-      result[path] = 0;
+/// 同步探测单个合成封面缓存文件的版本（微秒 mtime；缺失/空文件返回 0）。
+///
+/// 每个文件夹只有一张合成图，逐个 stat 的成本远低于回退加载 6 张书封；
+/// 调用方会按路径记忆结果，避免每帧重复 IO。
+int probeNovelFolderCoverVersion(String path) {
+  try {
+    final stat = File(path).statSync();
+    if (stat.type == FileSystemEntityType.file && stat.size > 0) {
+      return stat.modified.microsecondsSinceEpoch;
     }
-  }
-  return result;
-}
-
-/// 文件夹封面缓存存在性/版本检查器（测试可注入同步实现避免 isolate 限制）。
-class NovelFolderCoverCacheFiles {
-  const NovelFolderCoverCacheFiles._();
-
-  static Future<Map<String, int>> Function(Set<String> paths) checker =
-      _defaultChecker;
-
-  static Future<Map<String, int>> _defaultChecker(Set<String> paths) async {
-    try {
-      return await Isolate.run(() => _statFolderCoverFiles(paths));
-    } catch (_) {
-      // flutter_test 等环境禁止 spawn isolate 时退回同步实现，语义不变
-      return _statFolderCoverFiles(paths);
-    }
-  }
+  } catch (_) {}
+  return 0;
 }

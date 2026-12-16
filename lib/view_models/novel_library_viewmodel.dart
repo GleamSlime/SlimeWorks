@@ -27,6 +27,7 @@ import 'package:slime_works/view_models/novel_library_folder_cover_mixin.dart';
 part 'novel_library_viewmodel_novel.dart';
 part 'novel_library_viewmodel_actions.dart';
 part 'novel_library_vm_load_state.dart';
+part 'novel_library_chapter_counts.dart';
 
 const Loggers _logger = Loggers(name: '书库');
 
@@ -174,6 +175,9 @@ class NovelLibraryViewModel extends BaseViewModel
 
   /// 远程章节数补齐是否在跑：刷新/导入可能并发触发，只允许一轮在途
   bool _remoteChapterCountsInFlight = false;
+
+  /// 本机章节数补齐是否在跑：同一时间只允许一轮，翻页触发的重复调用直接跳过
+  bool _localChapterCountsInFlight = false;
 
   // 远程节点映射
   final remoteNovelNodeId = <String, String>{}.obs;
@@ -493,7 +497,7 @@ class NovelLibraryViewModel extends BaseViewModel
     _folderBooksCacheDirty = true;
     // 虚拟目录树由同一批数据源推导，必须一并失效
     _remoteVirtualFoldersCache = null;
-    scheduleFolderCoverCacheCheck();
+    onFolderCoverDataChanged();
   }
 
   /// 缓存命中时补读一次输入 Rx。
@@ -954,11 +958,6 @@ class NovelLibraryViewModel extends BaseViewModel
 
   /// 是否可以加载更多
   bool get canLoadMore => filteredItems.length > displayedItemCount.value;
-
-  /// 加载更多项目
-  void loadMoreItems() {
-    if (canLoadMore) _increaseDisplayedCount(filteredItems.length);
-  }
 
   /// 重置分页（切换文件夹或筛选时调用）
   void resetPagination() {
@@ -1468,11 +1467,7 @@ class NovelLibraryViewModel extends BaseViewModel
     );
   }
 
-  void showSnack(
-    String title,
-    String message, {
-    Duration? duration,
-  }) {
+  void showSnack(String title, String message, {Duration? duration}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppFeedback.legacyTitle(
         title,

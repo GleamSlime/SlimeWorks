@@ -105,6 +105,15 @@ Future<NovelContent> getNovelContent({required String filePath}) async {
   return rust.getNovelContent(filePath: filePath);
 }
 
+/// 只取章节数，不把整本正文序列化回 Dart。
+Future<int> countNovelChapters({required String filePath}) async {
+  if (MockMode.enabled) {
+    final content = await getNovelContent(filePath: filePath);
+    return content.chapters.length;
+  }
+  return rust.countNovelChapters(filePath: filePath);
+}
+
 Future<NovelDetectionDocument> sampleNovelForDetection({
   required String filePath,
   required String title,
@@ -233,6 +242,12 @@ void moveNovelToFolder({required String novelId, String? folderId}) {
     return;
   }
   rust.moveNovelToFolder(novelId: novelId, folderId: folderId);
+}
+
+/// 按需补生成文件夹合成封面缓存（缓存缺失时触发；异步执行不阻塞 UI）。
+Future<void> ensureNovelFolderCovers({required List<String> folderIds}) async {
+  if (MockMode.enabled || folderIds.isEmpty) return;
+  await rust.ensureNovelFolderCovers(folderIds: folderIds);
 }
 
 void updateNovelOrder({required String novelId, required int order}) {

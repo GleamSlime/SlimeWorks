@@ -190,6 +190,11 @@ pub fn get_novel_content(file_path: String) -> anyhow::Result<NovelContent> {
     Ok(convert_content(content))
 }
 
+/// 只统计书籍章节数（不返回章节正文，避免首屏加载整本内容）。
+pub fn count_novel_chapters(file_path: String) -> anyhow::Result<i32> {
+    novel_reader::count_novel_chapters(file_path).map_err(|e| anyhow::anyhow!(e))
+}
+
 /// 获取特定章节的内容
 pub fn get_chapter_content(file_path: String, chapter_index: usize) -> anyhow::Result<String> {
     novel_reader::get_chapter_content(file_path, chapter_index).map_err(|e| anyhow::anyhow!(e))
@@ -635,4 +640,10 @@ pub fn add_novel_to_folder(
     let novels =
         novel_reader::add_novel_to_folder(file_paths, folder_id).map_err(|e| anyhow::anyhow!(e))?;
     Ok(novels.into_iter().map(convert_metadata).collect())
+}
+
+/// 按需补生成书库文件夹的合成封面（缓存缺失时由客户端触发，异步执行不阻塞 UI）
+pub fn ensure_novel_folder_covers(folder_ids: Vec<String>) -> anyhow::Result<()> {
+    novel_reader::folder_cover::ensure_folder_covers(&folder_ids);
+    Ok(())
 }

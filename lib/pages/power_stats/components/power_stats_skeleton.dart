@@ -84,8 +84,8 @@ class PowerStatsSkeleton extends StatelessWidget {
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-tape'),
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-tape'),
               height: 220,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,8 +124,8 @@ class PowerStatsSkeleton extends StatelessWidget {
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const _PowerStatsCardSkeleton(
-              key: ValueKey('power-stats-skeleton-top-slots'),
+            _PowerStatsCardSkeleton(
+              key: const ValueKey('power-stats-skeleton-top-slots'),
               height: 120,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

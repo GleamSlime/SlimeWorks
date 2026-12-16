@@ -92,11 +92,14 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     }
   }
 
-  /// 文件夹合成封面：本地缓存文件 / 远程节点缓存 URL；加载失败退回六宫格。
+  /// 文件夹合成封面：本地缓存文件 / 远程节点缓存 URL；加载失败才退回六宫格。
+  ///
+  /// [fallbackBuilder] 延迟到真正加载失败时才调用，默认路径下不会构建任何
+  /// 子封面 Image widget，确保一张文件夹卡只发一次图片请求。
   Widget _buildCachedFolderCover(
     String path,
     int? cacheWidth,
-    Widget fallback,
+    Widget Function() fallbackBuilder,
   ) {
     try {
       if (path.startsWith('http://') || path.startsWith('https://')) {
@@ -104,18 +107,48 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
           path,
           fit: BoxFit.cover,
           cacheWidth: cacheWidth,
-          errorBuilder: (_, _, _) => fallback,
+          errorBuilder: (_, _, _) => fallbackBuilder(),
         );
       }
       return Image.file(
         File(path),
         fit: BoxFit.cover,
         cacheWidth: cacheWidth,
-        errorBuilder: (_, _, _) => fallback,
+        errorBuilder: (_, _, _) => fallbackBuilder(),
       );
     } catch (_) {
-      return fallback;
+      return fallbackBuilder();
     }
+  }
+
+  /// 六宫格回退：只在合成封面缺失或加载失败时构建，最多 6 张子封面。
+  Widget _buildGridColumn({
+    required List<String> coverPaths,
+    required int? cacheWidth,
+    required Color emptyCellColor,
+  }) {
+    Widget buildCell(int index) {
+      if (index < coverPaths.length) {
+        final cell = _buildGridCellCover(coverPaths[index], cacheWidth);
+        if (cell != null) return Expanded(child: cell);
+      }
+      return Expanded(child: Container(color: emptyCellColor));
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: Row(
+            children: List.generate(3, (col) => buildCell(col)),
+          ),
+        ),
+        Expanded(
+          child: Row(
+            children: List.generate(3, (col) => buildCell(3 + col)),
+          ),
+        ),
+      ],
+    );
   }
 
   /// 解码并缓存 data:image 的字节（解析失败返回 null）。
@@ -276,9 +309,9 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     // 父级网格已经订阅了 coverCheckEpoch，会在后台检查完成后整体重建；
     // 这里只算一次封面列表，避免背景层/前景层各遍历一遍子树。
     final coverPaths = widget.viewModel.getFolderCovers(widget.folder.id);
-    final cachedCoverPath = widget.viewModel.getFolderCoverCachePath(
-      widget.folder.id,
-    );
+    final cachedCoverPath = widget.isBookHover
+        ? null
+        : widget.viewModel.getFolderCoverCachePath(widget.folder.id);
     final hasCover =
         !widget.isBookHover &&
         (cachedCoverPath != null || coverPaths.isNotEmpty);
@@ -346,10 +379,11 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                             : 0,
                         previewWidth,
                       );
-                      final cachedCover =
-                          widget.viewModel.getFolderCoverCachePath(
-                        widget.folder.id,
-                      );
+                      final cachedCover = widget.isBookHover
+                          ? null
+                          : widget.viewModel.getFolderCoverCachePath(
+                              widget.folder.id,
+                            );
                       if (hasCover || cachedCover != null) {
                         final cardCacheWidth = libraryCoverDecodeWidth(
                           logicalWidth: constraints.hasBoundedWidth
@@ -361,59 +395,15 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                           previewWidth: previewWidth > 0 ? previewWidth : null,
                           fallbackWidth: 520,
                         );
-                        final gridColumn = Column(
-                          children: [
-                            Expanded(
-                              child: Row(
-                                children: List.generate(3, (col) {
-                                  final idx = col;
-                                  if (idx < coverPaths.length) {
-                                    final cell = _buildGridCellCover(
-                                      coverPaths[idx],
-                                      cacheWidth,
-                                    );
-                                    if (cell != null) {
-                                      return Expanded(child: cell);
-                                    }
-                                  }
-                                  return Expanded(
-                                    child: Container(
-                                      // 空位格用封面 chrome 的白洗在强调底上做混合
-                                      color: Color.alphaBlend(
-                                        s.onMedia.withAlpha(200),
-                                        accent,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ),
-                            Expanded(
-                              child: Row(
-                                children: List.generate(3, (col) {
-                                  final idx = 3 + col;
-                                  if (idx < coverPaths.length) {
-                                    final cell = _buildGridCellCover(
-                                      coverPaths[idx],
-                                      cacheWidth,
-                                    );
-                                    if (cell != null) {
-                                      return Expanded(child: cell);
-                                    }
-                                  }
-                                  return Expanded(
-                                    child: Container(
-                                      // 空位格用封面 chrome 的白洗在强调底上做混合
-                                      color: Color.alphaBlend(
-                                        s.onMedia.withAlpha(200),
-                                        accent,
-                                      ),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ),
-                          ],
+                        // 空位格用封面 chrome 的白洗在强调底上做混合
+                        final emptyCellColor = Color.alphaBlend(
+                          s.onMedia.withAlpha(200),
+                          accent,
+                        );
+                        Widget buildGrid() => _buildGridColumn(
+                          coverPaths: coverPaths,
+                          cacheWidth: cacheWidth,
+                          emptyCellColor: emptyCellColor,
                         );
                         final grid = Stack(
                           fit: StackFit.expand,
@@ -422,10 +412,10 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                               _buildCachedFolderCover(
                                 cachedCover,
                                 cardCacheWidth,
-                                gridColumn,
+                                buildGrid,
                               )
                             else
-                              gridColumn,
+                              buildGrid(),
                             Container(
                               decoration: BoxDecoration(
                                 gradient: LinearGradient(
