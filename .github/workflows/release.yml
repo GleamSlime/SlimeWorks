@@ -108,6 +108,12 @@ jobs:
           chmod +x "$HOME/.local/bin/flutter_rust_bridge_codegen"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: 安装 cargo-expand（FRB 展开 Rust 源码用）
+        # FRB 在 cargo expand 缺失时会自动安装最新版；cargo-expand 1.0.128+
+        # 要求 rustc 1.96，而仓库固定 RUST_VERSION=1.92，自动安装必然失败。
+        # 固定到官方明确支持 1.90 的 1.0.127；升级 Rust 时再同步评估此版本。
+        run: cargo install cargo-expand --version 1.0.127 --locked
+
       - name: 轻量静态守卫
         env:
           GUARDRAILS_PRIVATE_BASE: ${{ github.event.before || 'HEAD~1' }}
