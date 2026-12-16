@@ -157,7 +157,7 @@ lib/pages/manga/
 ### 报错文案：一律一句话（`MangaErrorText.describe`）
 Rust 侧的 `MangaError` 会带 `网络错误: … caused by: client error (Connect) caused by: tcp connect error` 这种链，FRB 到 Dart 又套一层 `Exception: ` 前缀。整段铺在界面上既读不下去，又会把正常内容盖掉，所以所有漫画报错都过 `MangaErrorText.describe()`：剥前缀、把换行/制表压成空格、命中关键字表翻成可行动的中文（401→"登录已过期，请重新登录"、超时→"请求超时，可切换分流节点后重试"），没命中也只截到一行。规则表按顺序匹配，超时排在连接类前面才不会把 timeout 报成"连不上服务器"。
 
-展示层：页面级报错走 `AppToast.errorBar`（`BasePage` 的自动错误条已换成它，`AppMotion.dwellLong` 驻留 + 语义图标），阅读器走 `AppToast.error`，整块内容读不到时用 `EmptyState` 的重试空态。**Dialog/Sheet 里只能走行内提示**——SnackBar 画在页面 Scaffold 上，会被弹层挡住。
+展示层：ViewModel 的一次性错误由 `BasePage` 转入 `AppFeedback.error`，阅读器走 `AppFeedback.error`，整块内容读不到时用 `EmptyState` 的重试空态；需要持久展示的页面内错误条仍可保留。**Dialog/Sheet 里使用局部 `FeedbackScopeHost` / `LocalFeedbackHost` 或行内提示**——全局 Toast 在模态路由打开时会暂停。
 
 ---
 
