@@ -127,6 +127,41 @@ void main() {
     expect(find.text('sensitive path'), findsNothing);
   });
 
+  testWidgets('窄屏 Dialog 的多个长操作按钮换行且不溢出', (tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _testApp(
+        home: Builder(
+          builder: (context) => ElevatedButton(
+            onPressed: () => AppDialog.show<void>(
+              context,
+              title: '删除传输记录',
+              actions: [
+                TextButton(onPressed: () {}, child: const Text('取消')),
+                TextButton(onPressed: () {}, child: const Text('仅删除记录')),
+                FilledButton(onPressed: () {}, child: const Text('删除记录和文件')),
+              ],
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('删除记录和文件'), findsOneWidget);
+    expect(
+      tester.getBottomRight(find.text('删除记录和文件')).dx,
+      lessThanOrEqualTo(320),
+    );
+  });
+
   testWidgets('AppSheet 显示拖拽指示器，点击遮罩关闭并返回结果', (tester) async {
     String? result;
     await tester.pumpWidget(
