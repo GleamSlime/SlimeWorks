@@ -1442,26 +1442,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       onJump: (annotation) async =>
           _annotationController.requestJump(annotation),
     ),
-    ReaderPanelKind.settings: (context) => ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: ColoredBox(
-        color: _readerBgColor,
-        child: ReaderSettingsSheet(
-          fontSize: _readerFontSize,
-          lineHeightPixels: _readerLineHeight * _readerFontSize,
-          paperColor: _readerBgColor,
-          onFontSizeChanged: _setReaderFontSize,
-          onLineHeightChanged: _setReaderLineHeight,
-          onPaperColorChanged: (color) {
-            setState(() => _readerBgColor = color);
-            unawaited(ReaderPreferences.savePaperColor(color));
-          },
-          curlPageTurn: _curlPageTurn,
-          onCurlPageTurnChanged: (value) {
-            setState(() => _curlPageTurn = value);
-            unawaited(ReaderPreferences.saveCurlPageTurn(value));
-          },
-        ),
+    ReaderPanelKind.settings: (context) => ColoredBox(
+      color: _readerBgColor,
+      child: ReaderSettingsSheet(
+        fontSize: _readerFontSize,
+        lineHeightPixels: _readerLineHeight * _readerFontSize,
+        paperColor: _readerBgColor,
+        onFontSizeChanged: _setReaderFontSize,
+        onLineHeightChanged: _setReaderLineHeight,
+        onPaperColorChanged: (color) {
+          setState(() => _readerBgColor = color);
+          unawaited(ReaderPreferences.savePaperColor(color));
+        },
+        curlPageTurn: _curlPageTurn,
+        onCurlPageTurnChanged: (value) {
+          setState(() => _curlPageTurn = value);
+          unawaited(ReaderPreferences.saveCurlPageTurn(value));
+        },
       ),
     ),
     ReaderPanelKind.more: (context) => ReaderMorePanel(

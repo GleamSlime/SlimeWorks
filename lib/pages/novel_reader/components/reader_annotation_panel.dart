@@ -262,7 +262,6 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
           child: Column(
             children: [
               feedbackHost,
-              _SheetDragHandle(color: semantic.borderStrong),
               _AnnotationSearchBar(
                 controller: _searchController,
                 showCancel:

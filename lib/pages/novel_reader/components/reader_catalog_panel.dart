@@ -364,7 +364,10 @@ class _ReaderCatalogPanelState extends State<ReaderCatalogPanel>
                 style: const TextStyle(fontSize: 14),
                 decoration: const InputDecoration(
                   hintText: '搜索正文、目录或书签',
+                  filled: false,
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                   isDense: true,
                 ),
               ),
