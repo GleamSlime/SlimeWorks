@@ -1,15 +1,67 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 
 void main() {
   late FeedbackCenter center;
 
   setUp(() {
     center = FeedbackCenter();
+    FeedbackStore.overrideForTest(center);
   });
 
   tearDown(() {
+    FeedbackStore.overrideForTest(null);
     center.dispose();
+  });
+
+  group('旧 showSnack 标题适配', () {
+    test('按结果语义映射，部分成功不使用成功色', () {
+      AppFeedback.legacyTitle('错误', '保存失败');
+      expect(center.toasts.single.tone, FeedbackTone.error);
+      center.dismissToast(center.toasts.single.id);
+
+      AppFeedback.legacyTitle('失败', '保存失败');
+      expect(center.toasts.single.tone, FeedbackTone.error);
+      center.dismissToast(center.toasts.single.id);
+
+      AppFeedback.legacyTitle('成功', '已保存');
+      expect(center.toasts.single.tone, FeedbackTone.success);
+      center.dismissToast(center.toasts.single.id);
+
+      AppFeedback.legacyTitle('识别失败', '引擎不可用');
+      expect(center.toasts.single.tone, FeedbackTone.error);
+      center.dismissToast(center.toasts.single.id);
+
+      AppFeedback.legacyTitle('部分成功', '2 项失败');
+      expect(center.toasts.single.tone, FeedbackTone.warning);
+      center.dismissToast(center.toasts.single.id);
+
+      AppFeedback.legacyTitle('提示', '没有新内容');
+      expect(center.toasts.single.tone, FeedbackTone.info);
+    });
+  });
+
+  group('通知隐私', () {
+    test('Toast 与历史隐藏地址、个人路径和常见凭据', () {
+      AppFeedback.error(
+        '请求失败 https://node.example.com/api?token=secret-value',
+        body: '读取 /Users/example/Media/a.mkv 失败；/Volumes/Data/b.mp4',
+        key: 'privacy',
+      );
+
+      final toast = center.toasts.single;
+      final history = center.history.single;
+      final allText = '${toast.title} ${toast.body} ${history.title} ${history.body}';
+      expect(allText, isNot(contains('node.example.com')));
+      expect(allText, isNot(contains('secret-value')));
+      expect(allText, isNot(contains('/Users/example')));
+      expect(allText, isNot(contains('/Volumes/Data')));
+      expect(allText, contains('[地址已隐藏]'));
+      expect(allText, contains('[路径已隐藏]'));
+      center.dismissToast(toast.id);
+    });
   });
 
   group('Toast 队列', () {

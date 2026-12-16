@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
@@ -105,43 +106,28 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
     try {
       final result = await _debugLog.queue.flush(force: true);
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
       switch (result) {
         case DebugLogFlushResult.sent:
           final count = _debugLog.queue.sentEvents - before;
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text('已发送 $count 条日志到 ${_debugLog.targetName.value}'),
-              behavior: SnackBarBehavior.floating,
-            ),
+          AppFeedback.success(
+            '已发送 $count 条日志到 ${_debugLog.targetName.value}',
           );
           break;
         case DebugLogFlushResult.empty:
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text('暂无待发送日志，操作后会自动生成新日志'),
-              behavior: SnackBarBehavior.floating,
-            ),
+          AppFeedback.info(
+            '暂无待发送日志，操作后会自动生成新日志',
           );
           break;
         case DebugLogFlushResult.failed:
           final reason = _debugLog.queue.lastError;
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                reason.isEmpty ? '发送失败，日志仍保留在本机队列中' : '发送失败：$reason',
-              ),
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 6),
-            ),
+          AppFeedback.error(
+            reason.isEmpty ? '发送失败，日志仍保留在本机队列中' : '发送失败：$reason',
+            duration: const Duration(seconds: 6),
           );
           break;
         case DebugLogFlushResult.skipped:
-          messenger.showSnackBar(
-            const SnackBar(
-              content: Text('日志正在发送，请稍候'),
-              behavior: SnackBarBehavior.floating,
-            ),
+          AppFeedback.info(
+            '日志正在发送，请稍候',
           );
           break;
       }
@@ -461,12 +447,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
       return uri.toString();
     } catch (e) {
       if (!mounted) return null;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('生成临时链接失败：${_friendlyError(e)}'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      AppFeedback.error('生成临时链接失败：${_friendlyError(e)}');
       return null;
     } finally {
       if (mounted) setState(() => _preparingWebUrl = false);
@@ -478,11 +459,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
     if (url == null) return;
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('临时只读地址已复制，30 分钟内有效；打开后会自动清除地址栏中的 token'),
-        behavior: SnackBarBehavior.floating,
-      ),
+    AppFeedback.success(
+      '临时只读地址已复制，30 分钟内有效；打开后会自动清除地址栏中的 token',
     );
   }
 

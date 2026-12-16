@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
@@ -19,16 +20,15 @@ Future<void> recognizeSubtitleAction(
   required String displayName,
   required String language,
 }) async {
-  final messenger = ScaffoldMessenger.of(context);
   final settings = getIt<AsrSettingsService>();
   unawaited(settings.setDefaultLanguage(language));
 
   if (!asr_api.asrIsSupportedMedia(filePath: filePath)) {
-    messenger.showSnackBar(const SnackBar(content: Text('该文件格式暂不支持字幕识别')));
+    AppFeedback.warning('该文件格式暂不支持字幕识别');
     return;
   }
   if (!File(filePath).existsSync()) {
-    messenger.showSnackBar(const SnackBar(content: Text('文件不在本机，无法识别字幕')));
+    AppFeedback.warning('文件不在本机，无法识别字幕');
     return;
   }
 
@@ -37,11 +37,9 @@ Future<void> recognizeSubtitleAction(
   if (!hasRemote &&
       settings.supportsLocalEngine &&
       !settings.localReady.value) {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('尚未部署本地语音识别引擎，也没有可用的内网大模型，请先到资源库设置中配置'),
-        duration: AppMotion.dwellLong,
-      ),
+    AppFeedback.warning(
+      '尚未部署本地语音识别引擎，也没有可用的内网大模型，请先到资源库设置中配置',
+      duration: AppMotion.dwellLong,
     );
     return;
   }
@@ -51,11 +49,9 @@ Future<void> recognizeSubtitleAction(
     displayName: displayName,
     language: language,
   );
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text('「$displayName」已加入识别队列（${asrLanguageLabel(language)}）'),
-      duration: AppMotion.dwell,
-    ),
+  AppFeedback.success(
+    '「$displayName」已加入识别队列（${asrLanguageLabel(language)}）',
+    duration: AppMotion.dwell,
   );
 }
 
@@ -68,29 +64,24 @@ Future<void> translateSubtitleAction(
   required String filePath,
   required String displayName,
 }) async {
-  final messenger = ScaffoldMessenger.of(context);
   final settings = getIt<AsrSettingsService>();
 
   if (!File(filePath).existsSync()) {
-    messenger.showSnackBar(const SnackBar(content: Text('文件不在本机，无法翻译字幕')));
+    AppFeedback.warning('文件不在本机，无法翻译字幕');
     return;
   }
   final sourceSrt = siblingSrtPath(filePath);
   if (!File(sourceSrt).existsSync()) {
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('未找到字幕文件 $sourceSrt，请先执行"识别字幕"'),
-        duration: AppMotion.dwellLong,
-      ),
+    AppFeedback.warning(
+      '未找到字幕文件 $sourceSrt，请先执行"识别字幕"',
+      duration: AppMotion.dwellLong,
     );
     return;
   }
   if (!settings.translateServers.any((s) => s.enabled)) {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('尚未配置内网字幕翻译服务（LibreTranslate 兼容的 NMT 接口），请先到资源库设置中添加'),
-        duration: AppMotion.dwellLong,
-      ),
+    AppFeedback.warning(
+      '尚未配置内网字幕翻译服务（LibreTranslate 兼容的 NMT 接口），请先到资源库设置中添加',
+      duration: AppMotion.dwellLong,
     );
     return;
   }
@@ -102,12 +93,8 @@ Future<void> translateSubtitleAction(
     subtitlePath: sourceSrt,
     language: language,
   );
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(
-        '「$displayName」已加入翻译队列（源语言：${asrLanguageLabel(language)} → 中文）',
-      ),
-      duration: AppMotion.dwell,
-    ),
+  AppFeedback.success(
+    '「$displayName」已加入翻译队列（源语言：${asrLanguageLabel(language)} → 中文）',
+    duration: AppMotion.dwell,
   );
 }

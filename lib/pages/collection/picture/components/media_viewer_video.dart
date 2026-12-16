@@ -1305,15 +1305,10 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
 
     if (!mounted) return;
     _pipStarting = true;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('正在启动系统画中画…'),
-          duration: Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    AppFeedback.info(
+      '正在启动系统画中画…',
+      duration: const Duration(seconds: 2),
+    );
     try {
       await _mediaChannel.invokeMethod<void>('activateAudioSession');
       if (!mounted || !identical(_player, player)) return;
@@ -1335,12 +1330,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
 
   void _showPipFailure(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    AppFeedback.warning(message);
   }
 
   /// 截取当前画面作为封面（交给父级写回本地缓存或远程节点）

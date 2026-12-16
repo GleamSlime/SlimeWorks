@@ -14,6 +14,7 @@ import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/dialogs/node_media_folder_picker.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
@@ -27,7 +28,6 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
-import 'package:slime_works/core/widgets/app_toast.dart';
 import 'package:slime_works/pages/manga/components/image_viewer/manga_image_viewer_page.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
@@ -112,7 +112,7 @@ class _MangaReaderScreenState
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     // 先挂监听再加载：首话就失败也要有提示，不能等加载回来才接上
     _errorToastWorker = ever<String?>(viewModel.readerError, (message) {
-      if (message != null && mounted) AppToast.error(context, message);
+      if (message != null && mounted) AppFeedback.error(message);
     });
     await viewModel.loadPages(widget.comicId, widget.epsOrder);
     _scrollController.addListener(_onScroll);
@@ -374,9 +374,7 @@ class _MangaReaderScreenState
                 ),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('待实现：保存到媒体库')));
+                  AppFeedback.info('待实现：保存到媒体库');
                 },
               ),
             SizedBox(height: AppTheme.metrics.kSpace8),
@@ -407,7 +405,6 @@ class _MangaReaderScreenState
     }
 
     // 提前捕获 context 相关对象，避免跨异步间隙使用 BuildContext
-    final messenger = ScaffoldMessenger.of(context);
     final ctx = context;
 
     getComic().then((comic) {
@@ -417,7 +414,7 @@ class _MangaReaderScreenState
       }
       if (comic == null) {
         _isBottomSheetOpen = false;
-        messenger.showSnackBar(const SnackBar(content: Text('获取漫画信息失败，请重试')));
+        AppFeedback.error('获取漫画信息失败，请重试');
         return;
       }
       final dl = getIt<MangaDownloadService>();
@@ -949,7 +946,6 @@ class _MangaReaderScreenState
     String? baseFolderId,
   ) {
     final navigator = Navigator.of(screenContext, rootNavigator: true);
-    final messenger = ScaffoldMessenger.of(screenContext);
     showDialog(
       context: screenContext,
       barrierDismissible: false,
@@ -1004,7 +1000,7 @@ class _MangaReaderScreenState
           final msg = result.fail == 0
               ? '成功推送 ${result.success} 章到节点'
               : '推送完成：成功 ${result.success} 章，失败 ${result.fail} 章';
-          messenger.showSnackBar(SnackBar(content: Text(msg)));
+          result.fail == 0 ? AppFeedback.success(msg) : AppFeedback.warning(msg);
         });
   }
 
@@ -1109,7 +1105,7 @@ class _MangaReaderScreenState
 
   /// 错误页（支持重试）
   ///
-  /// 异常原文不铺在这一屏（读不下去，还盖住正文），它走 AppToast；这里只留一个重试入口。
+  /// 异常原文不铺在这一屏（读不下去，还盖住正文），它走 AppFeedback；这里只留一个重试入口。
   Widget _buildErrorView(BuildContext context) {
     final s = AppSemantic.of(context);
     return SafeArea(

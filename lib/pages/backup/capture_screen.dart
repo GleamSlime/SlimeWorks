@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:slime_rust/rust/api/capture.dart';
 import 'package:slime_rust/rust/api/ffmpeg.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 
@@ -301,13 +302,12 @@ class _CaptureScreenState extends State<CaptureScreen> with SingleTickerProvider
 
   /// 显示消息
   void _showMessage(String message, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red : Colors.green,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    if (!mounted) return;
+    if (isError) {
+      AppFeedback.error(message);
+    } else {
+      AppFeedback.success(message);
+    }
   }
 
   /// 清除所有数据

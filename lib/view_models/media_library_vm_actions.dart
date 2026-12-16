@@ -85,22 +85,7 @@ extension MediaLibraryActionsExt on MediaLibraryViewModel {
 
   void showSnack(String title, String message) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final context = navigatorKey.currentContext;
-      if (context == null) {
-        return;
-      }
-      final messenger = ScaffoldMessenger.maybeOf(context);
-      if (messenger == null) {
-        return;
-      }
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('$title：$message'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+      AppFeedback.legacyTitle(title, message);
     });
   }
 

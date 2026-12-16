@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -356,23 +357,18 @@ class ExtractSettingsTab extends StatelessWidget {
     );
   }
 
-  void _confirmDelete(BuildContext context, ExtractService service, PasswordEntry entry) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('确认删除'),
-        content: Text('确定要删除密码「${entry.displayName}」吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              service.removePassword(entry.id);
-              Navigator.pop(ctx);
-            },
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+  Future<void> _confirmDelete(
+    BuildContext context,
+    ExtractService service,
+    PasswordEntry entry,
+  ) async {
+    await AppDialog.confirm(
+      context,
+      title: '确认删除',
+      message: '确定要删除密码「${entry.displayName}」吗？',
+      confirmLabel: '删除',
+      errorMessage: '删除密码失败，请稍后重试',
+      onConfirm: () => service.removePassword(entry.id),
     );
   }
 }

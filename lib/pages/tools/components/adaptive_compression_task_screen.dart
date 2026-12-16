@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/compression/compression_status.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -295,35 +296,35 @@ class _AdaptiveCompressionTaskScreenState
   }
 
   Future<void> _cancelDirectory(CompressionDirectorySummary directory) async {
-    final confirmed = await _confirm(
+    await AppDialog.confirm(
+      context,
       title: '取消该目录全部任务？',
-      content:
+      message:
           '将结束“${directory.displayName}”正在运行的文件并取消全部排队任务，'
           '其他目录不受影响；已完成记录不会回滚。',
       confirmLabel: '取消任务',
+      onConfirm: () => _vm.cancelDirectory(directory.id),
     );
-    if (confirmed != true) return;
-    await _vm.cancelDirectory(directory.id);
   }
 
   Future<void> _removeDirectory(CompressionDirectorySummary directory) async {
-    final confirmed = await _confirm(
+    await AppDialog.confirm(
+      context,
       title: '移除目录记录？',
-      content: '只移除“${directory.displayName}”的任务记录，不会删除任何媒体文件。',
+      message: '只移除“${directory.displayName}”的任务记录，不会删除任何媒体文件。',
       confirmLabel: '移除',
+      onConfirm: () => _vm.removeDirectory(directory.id),
     );
-    if (confirmed != true) return;
-    await _vm.removeDirectory(directory.id);
   }
 
   Future<void> _clearFinished() async {
-    final confirmed = await _confirm(
+    await AppDialog.confirm(
+      context,
       title: '清除已完成记录？',
-      content: '只清理已进入终态的历史记录，不会删除任何媒体文件，也不影响待确认删除清单。',
+      message: '只清理已进入终态的历史记录，不会删除任何媒体文件，也不影响待确认删除清单。',
       confirmLabel: '清除',
+      onConfirm: _vm.clearFinished,
     );
-    if (confirmed != true) return;
-    await _vm.clearFinished();
   }
 
   Future<void> _openDeleteCandidates(String directoryId) async {
@@ -334,30 +335,6 @@ class _AdaptiveCompressionTaskScreenState
       builder: (_) => _DeleteCandidatesDialog(viewModel: _vm),
     );
     if (mounted) await _status.refresh(showLoading: false);
-  }
-
-  Future<bool?> _confirm({
-    required String title,
-    required String content,
-    required String confirmLabel,
-  }) {
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(content),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
-    );
   }
 }
 

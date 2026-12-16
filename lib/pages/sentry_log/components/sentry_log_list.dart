@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -458,39 +459,19 @@ class SentryLogList extends StatelessWidget {
   }
 
   /// 确认删除弹窗
-  void _confirmDelete(BuildContext context, String eventId) {
-    final m = AppTheme.metrics;
+  Future<void> _confirmDelete(BuildContext context, String eventId) async {
     final s = AppSemantic.of(context);
-    final navigator = Navigator.of(context);
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: m.radius12),
-        title: Row(
-          children: [
-            DrawIcon(StrokeIcons.warningAmber, color: s.warning.color, size: m.iconSize20),
-            SizedBox(width: m.kSpace8),
-            const Text('确认删除'),
-          ],
-        ),
-        content: const Text('确定要删除这条日志吗？此操作不可撤销。'),
-        actions: [
-          TextButton(onPressed: () => navigator.pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () async {
-              navigator.pop();
-              await viewModel.deleteEvent(eventId);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: s.danger.color,
-              foregroundColor: s.accentOn,
-              shape: RoundedRectangleBorder(borderRadius: m.radiusControl),
-            ),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '确认删除',
+      message: '确定要删除这条日志吗？此操作不可撤销。',
+      confirmLabel: '删除',
+      destructive: true,
+      confirmColor: s.danger.color,
     );
+    if (confirmed) {
+      await viewModel.deleteEvent(eventId);
+    }
   }
 }
 

@@ -10,6 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
@@ -17,7 +20,9 @@ import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 
-class _TestViewModel extends BaseViewModel {}
+class _TestViewModel extends BaseViewModel {
+  void emitError(String message) => setError(message);
+}
 
 class _TestPage extends BasePage<_TestViewModel> {
   const _TestPage({
@@ -85,6 +90,46 @@ class _TestPageState extends BasePageState<_TestViewModel, _TestPage> {
 }
 
 void main() {
+  late FeedbackCenter feedback;
+
+  setUp(() {
+    feedback = FeedbackCenter();
+    FeedbackStore.overrideForTest(feedback);
+  });
+
+  tearDown(() {
+    FeedbackStore.overrideForTest(null);
+    feedback.dispose();
+  });
+
+  testWidgets('ViewModel 错误进入统一 Toast，并只消费一次', (tester) async {
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: FeedbackPortal(child: const _TestPage(failFirst: false)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final state = tester.state<BasePageState<_TestViewModel, _TestPage>>(
+      find.byType(_TestPage),
+    );
+    state.viewModel.emitError('保存失败，请重试');
+    await tester.pump();
+    await tester.pump();
+
+    expect(feedback.toasts.single.title, '保存失败，请重试');
+    expect(feedback.toasts.single.tone, FeedbackTone.error);
+    expect(state.viewModel.errorMessage, isNull);
+
+    state.viewModel.emitError('保存失败，请重试');
+    await tester.pump();
+    await tester.pump();
+    expect(feedback.toasts, hasLength(1));
+    for (final toast in feedback.toasts.toList()) {
+      feedback.dismissToast(toast.id);
+    }
+  });
+
   testWidgets('首屏加载使用结构骨架，失败显示网络状态并可重试', (tester) async {
     final completer = Completer<void>();
     await tester.pumpWidget(

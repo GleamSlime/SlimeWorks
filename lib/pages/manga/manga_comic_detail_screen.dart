@@ -8,6 +8,7 @@ import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/dialogs/node_media_folder_picker.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -739,7 +740,6 @@ class _MangaComicDetailScreenState
     if (!context.mounted) return;
 
     final dl = getIt<MangaDownloadService>();
-    final messenger = ScaffoldMessenger.of(context);
     final selected = <int>{};
 
     // 下载目标：local（本机）/ node（推送到节点媒体库）
@@ -1167,12 +1167,8 @@ class _MangaComicDetailScreenState
                                     );
                                   } else {
                                     dl.downloadEpsMultiple(comic, selectedEps);
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          '已加入下载队列：${selectedEps.length} 章',
-                                        ),
-                                      ),
+                                    AppFeedback.success(
+                                      '已加入下载队列：${selectedEps.length} 章',
                                     );
                                   }
                                 },
@@ -1206,7 +1202,6 @@ class _MangaComicDetailScreenState
     String? baseFolderId,
   ) {
     final navigator = Navigator.of(screenContext, rootNavigator: true);
-    final messenger = ScaffoldMessenger.of(screenContext);
     showDialog(
       context: screenContext,
       barrierDismissible: false,
@@ -1257,7 +1252,11 @@ class _MangaComicDetailScreenState
           final msg = result.fail == 0
               ? '成功推送 ${result.success} 章到节点'
               : '推送完成：成功 ${result.success} 章，失败 ${result.fail} 章';
-          messenger.showSnackBar(SnackBar(content: Text(msg)));
+          if (result.fail == 0) {
+            AppFeedback.success(msg);
+          } else {
+            AppFeedback.warning(msg);
+          }
         });
   }
 }

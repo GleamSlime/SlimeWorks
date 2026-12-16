@@ -10,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -186,27 +187,14 @@ class _MangaHistoryScreenState
   }
 
   Future<void> _confirmClearAll(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清空记录'),
-        content: const Text('确定要清空所有观看记录吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(
-              foregroundColor: AppSemantic.of(ctx).danger.color,
-            ),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '清空记录',
+      message: '确定要清空所有观看记录吗？',
+      confirmLabel: '清空',
+      confirmColor: AppSemantic.of(context).danger.color,
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await viewModel.clearAll();
     }
   }

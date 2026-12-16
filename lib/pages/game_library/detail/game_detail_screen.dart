@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
@@ -1037,11 +1038,7 @@ class _GameDetailScreenState
           onPressed: () async {
             await viewModel.refreshMetadata();
             _syncEditControllers();
-            if (mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('元数据已刷新')));
-            }
+            AppFeedback.success('元数据已刷新');
           },
           icon: DrawIcon(StrokeIcons.cloudDownload),
           label: const Text('从网络刷新元数据'),
@@ -1066,11 +1063,7 @@ class _GameDetailScreenState
         status: _editStatus,
       ),
     );
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('已保存')));
-    }
+    AppFeedback.success('已保存');
   }
 
   // ──────────────────────────────────────────────────────
@@ -1417,11 +1410,7 @@ class _GameDetailScreenState
                         const Duration(hours: 1),
                       );
                       await viewModel.addManualSession(start: start, end: end);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已追加 1 小时记录')),
-                        );
-                      }
+                      AppFeedback.success('已追加 1 小时记录');
                     },
                     icon: DrawIcon(StrokeIcons.addAlarm),
                     label: const Text('追加 1 小时记录'),
@@ -1632,9 +1621,7 @@ class _GameDetailScreenState
           .fetchTwodfanDownloadItems();
       if (!mounted) return;
       if (items.isEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('未找到存档资源')));
+        AppFeedback.warning('未找到存档资源');
         return;
       }
       final RenderBox? btnBox =
@@ -1680,11 +1667,7 @@ class _GameDetailScreenState
         }
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('获取存档列表失败: $e')));
-      }
+      AppFeedback.error('获取存档列表失败: $e');
     } finally {
       if (mounted) setState(() => _twodfanPickerLoading = false);
     }
@@ -1723,12 +1706,7 @@ class _GameDetailScreenState
               onTap: () {
                 Clipboard.setData(ClipboardData(text: path));
                 Process.run('open', <String>[path]);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('已复制: $path'),
-                    duration: AppMotion.dwell,
-                  ),
-                );
+                AppFeedback.success('已复制: $path', duration: AppMotion.dwell);
               },
               child: Padding(
                 padding: EdgeInsets.symmetric(
@@ -1774,21 +1752,17 @@ class _GameDetailScreenState
 
   Future<void> _launchGame(GameItem game) async {
     final bool ok = await viewModel.launchGame();
-    if (!ok && mounted) {
+    if (!ok) {
       final String? err = viewModel.errorMessage;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err?.isNotEmpty == true ? err! : '启动失败')),
-      );
+      AppFeedback.error(err?.isNotEmpty == true ? err! : '启动失败');
     }
   }
 
   Future<void> _launchWithExe(GameItem game, String exePath) async {
     final bool ok = await viewModel.launchGame(overrideExePath: exePath);
-    if (!ok && mounted) {
+    if (!ok) {
       final String? err = viewModel.errorMessage;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err?.isNotEmpty == true ? err! : '启动失败')),
-      );
+      AppFeedback.error(err?.isNotEmpty == true ? err! : '启动失败');
     }
   }
 
@@ -1922,11 +1896,7 @@ class _GameDetailScreenState
               route: _routeController.text.trim(),
               note: _noteController.text.trim(),
             );
-            if (mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('进度已保存')));
-            }
+            AppFeedback.success('进度已保存');
           },
           icon: DrawIcon(StrokeIcons.save),
           label: const Text('保存进度'),

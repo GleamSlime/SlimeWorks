@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/whisper_model_paths.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -111,15 +113,11 @@ class _MusicPlayerSettingsTabState extends State<MusicPlayerSettingsTab> {
     try {
       await whisper_api.whisperDownloadModel(presetName: presetName);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$presetName 模型下载完成')),
-        );
+        AppFeedback.success('$presetName 模型下载完成');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('下载失败: $e')),
-        );
+        AppFeedback.error('下载失败: $e');
       }
     } finally {
       _progressTracker?.cancel();
@@ -134,36 +132,17 @@ class _MusicPlayerSettingsTabState extends State<MusicPlayerSettingsTab> {
   }
 
   Future<void> _deleteModel(String presetName) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('确认删除'),
-        content: Text('确定要删除 $presetName 模型文件吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      try {
+    await AppDialog.confirm(
+      context,
+      title: '确认删除',
+      message: '确定要删除 $presetName 模型文件吗？',
+      confirmLabel: '删除',
+      errorMessage: '删除失败，请稍后重试',
+      onConfirm: () async {
         whisper_api.whisperDeleteModel(presetName: presetName);
         _loadModels();
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('删除失败: $e')),
-          );
-        }
-      }
-    }
+      },
+    );
   }
 
   void _selectModel(String presetName) {
@@ -175,16 +154,12 @@ class _MusicPlayerSettingsTabState extends State<MusicPlayerSettingsTab> {
         setState(() => _selectedModel = presetName);
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('切换模型失败，请重试')),
-          );
+          AppFeedback.error('切换模型失败，请重试');
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('切换失败: $e')),
-        );
+        AppFeedback.error('切换失败: $e');
       }
     }
   }

@@ -36,7 +36,7 @@ class FeedbackStore {
   }
 }
 
-/// 局部作用域：后代的 AppToast / AppMessage 只更新同一个 owner。
+/// 局部作用域：后代的 Toast / Message 只更新同一个 owner。
 ///
 /// owner 默认使用 StatefulWidget 的 State 或卡片自定义 token；
 /// 相同 owner 的多个局部区域才会共享消息，不会串到其他页面。

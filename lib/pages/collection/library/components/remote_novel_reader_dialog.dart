@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -1578,9 +1579,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isFavorite = !next);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('收藏操作失败: $e')));
+      AppFeedback.error('收藏操作失败: $e');
     }
   }
 

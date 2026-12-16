@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 
@@ -61,8 +62,6 @@ bool privacyModeEnabled() =>
 /// 返回是否允许继续；拒绝时给出统一提示，避免各入口各写一套文案。
 bool ensurePrivateNameEditingAllowed(BuildContext context) {
   if (!privacyModeEnabled()) return true;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(content: Text('隐私模式下不显示原名称；请先关闭隐私模式再重命名')));
+  AppFeedback.warning('隐私模式下不显示原名称；请先关闭隐私模式再重命名');
   return false;
 }

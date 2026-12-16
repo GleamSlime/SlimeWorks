@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -99,11 +100,7 @@ class NodeInlineSelector extends StatelessWidget {
       onTap: () async {
         if (nodeId == selectedNodeId) return;
         if (!isAvailable) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(content: const Text('节点不可达，请检查节点设置'), behavior: SnackBarBehavior.floating),
-            );
+          AppFeedback.error('节点不可达，请检查节点设置');
           return;
         }
         if (nodeId.isNotEmpty && availabilityChecker != null) {
@@ -117,11 +114,7 @@ class NodeInlineSelector extends StatelessWidget {
           );
           if (!available) {
             if (!context.mounted) return;
-            ScaffoldMessenger.of(context)
-              ..hideCurrentSnackBar()
-              ..showSnackBar(
-                SnackBar(content: Text('该节点不支持$moduleName'), behavior: SnackBarBehavior.floating),
-              );
+            AppFeedback.warning('该节点不支持$moduleName');
             return;
           }
         }

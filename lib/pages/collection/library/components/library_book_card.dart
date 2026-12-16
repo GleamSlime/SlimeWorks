@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
@@ -296,35 +297,20 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     );
   }
 
-  void _confirmDelete(BuildContext ctx) {
+  Future<void> _confirmDelete(BuildContext ctx) async {
     if (!mounted) return;
-    showDialog(
-      context: context,
-      builder: (ctx2) => AlertDialog(
-        title: const Text('删除书籍'),
-        content: Text(
-          privacyModeEnabled()
-              ? '确定要删除这本《$kPrivacyHiddenText》吗？'
-              : '确定要删除《${widget.metadata.title}》吗？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx2).pop(),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(
-              foregroundColor: AppSemantic.of(context).danger.color,
-            ),
-            onPressed: () {
-              Navigator.of(ctx2).pop();
-              widget.viewModel.deleteNovel(widget.metadata.id);
-            },
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '删除书籍',
+      message: privacyModeEnabled()
+          ? '确定要删除这本《$kPrivacyHiddenText》吗？'
+          : '确定要删除《${widget.metadata.title}》吗？',
+      confirmLabel: '删除',
+      confirmColor: AppSemantic.of(context).danger.color,
     );
+    if (confirmed) {
+      await widget.viewModel.deleteNovel(widget.metadata.id);
+    }
   }
 
   // ── 编辑封面 ───────────────────────────────────────────────────────────────

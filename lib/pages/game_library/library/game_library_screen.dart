@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -346,38 +348,22 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
   }
 
   Future<void> _importDroppedPaths(List<String> droppedPaths) async {
-    final BuildContext currentContext = context;
     final int count = await viewModel.batchImportFromDroppedPaths(droppedPaths);
-    if (!currentContext.mounted) {
-      return;
-    }
     if (count <= 0) {
-      ScaffoldMessenger.of(
-        currentContext,
-      ).showSnackBar(const SnackBar(content: Text('未从拖拽内容中识别到可导入游戏')));
+      AppFeedback.warning('未从拖拽内容中识别到可导入游戏');
       return;
     }
-    ScaffoldMessenger.of(
-      currentContext,
-    ).showSnackBar(SnackBar(content: Text('拖拽导入成功，共导入 $count 个游戏')));
+    AppFeedback.success('拖拽导入成功，共导入 $count 个游戏');
   }
 
   Future<void> _confirmDelete(GameItem game) async {
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('删除游戏'),
-          content: Text('确认删除 ${game.name} 吗？此操作会删除游玩记录。'),
-          actions: <Widget>[
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('删除')),
-          ],
-        );
-      },
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '删除游戏',
+      message: '确认删除 ${game.name} 吗？此操作会删除游玩记录。',
+      confirmLabel: '删除',
     );
-
-    if (ok == true) {
+    if (confirmed) {
       await viewModel.deleteGame(game.id);
     }
   }
@@ -518,66 +504,42 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
 
   Future<void> _confirmBatchDelete() async {
     final int count = viewModel.selectedIds.length;
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('批量删除'),
-        content: Text('确认删除选中的 $count 个游戏？此操作不可撤销。'),
-        actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppSemantic.of(ctx).danger.color,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '批量删除',
+      message: '确认删除选中的 $count 个游戏？此操作不可撤销。',
+      confirmLabel: '删除',
+      confirmColor: AppSemantic.of(context).danger.color,
     );
-    if (ok == true) {
+    if (confirmed) {
       await viewModel.batchDelete();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已删除 $count 个游戏')));
-      }
+      AppFeedback.success('已删除 $count 个游戏');
     }
   }
 
   Future<void> _batchRefreshMetadata() async {
     final int count = viewModel.selectedIds.length;
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('正在刷新 $count 个游戏元数据...')));
+    AppFeedback.info('正在刷新 $count 个游戏元数据...');
     await viewModel.batchRefreshMetadata();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('元数据刷新完成')));
-    }
+    AppFeedback.success('元数据刷新完成');
   }
 
   Future<void> _refreshSingleMeta(GameItem game) async {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('正在刷新 ${game.name} 元数据...')));
+    AppFeedback.info('正在刷新 ${game.name} 元数据...');
     final Set<String> saved = Set<String>.from(viewModel.selectedIds);
     viewModel.selectedIds.assignAll(<String>{game.id});
     await viewModel.batchRefreshMetadata();
     viewModel.selectedIds.assignAll(saved);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${game.name} 元数据已刷新')));
-    }
+    AppFeedback.success('${game.name} 元数据已刷新');
   }
 
   Future<void> _batchImport() async {
-    final BuildContext currentContext = context;
     final int count = await viewModel.batchImportFromDirectory();
-    if (!currentContext.mounted) {
-      return;
-    }
     if (count <= 0) {
-      ScaffoldMessenger.of(
-        currentContext,
-      ).showSnackBar(const SnackBar(content: Text('未导入新游戏（仅导入 API 能搜索到的游戏）')));
+      AppFeedback.warning('未导入新游戏（仅导入 API 能搜索到的游戏）');
       return;
     }
-    ScaffoldMessenger.of(currentContext).showSnackBar(SnackBar(content: Text('成功导入 $count 个游戏')));
+    AppFeedback.success('成功导入 $count 个游戏');
   }
 
   /// 从卡片启动游戏；若含多个 exe 且无默认，则弹窗选择
@@ -593,8 +555,8 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
     }
 
     await viewModel.launchGame(game, overrideExePath: selectedExe);
-    if (viewModel.errorMessage != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(viewModel.errorMessage!)));
+    if (viewModel.errorMessage != null) {
+      AppFeedback.error(viewModel.errorMessage!);
     }
   }
 

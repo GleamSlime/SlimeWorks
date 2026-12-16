@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/routes/app_routes.dart'
     show goRouter, navigatorKey;
 import 'package:slime_works/core/services/location/location_models.dart';
@@ -74,11 +75,7 @@ void showQuickActionMessage(String text) {
     const Loggers(name: '快捷菜单').info(text);
     return;
   }
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
-    );
+  AppFeedback.info(text);
 }
 
 List<AppQuickAction> buildAppQuickActions(

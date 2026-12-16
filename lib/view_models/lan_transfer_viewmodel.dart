@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
@@ -1101,38 +1101,18 @@ class LanTransferViewModel extends BaseViewModel {
     if (scheduler.schedulerPhase != SchedulerPhase.idle &&
         scheduler.schedulerPhase != SchedulerPhase.postFrameCallbacks) {
       // 关闭页面会触发 onClose → stopService，其失败回调可能正落在 build/layout 阶段，
-      // 此时 ScaffoldMessenger.showSnackBar 内部的 setState 会抛
-      // "called when widget tree was locked"，推迟到本帧绘制完成后再弹
+      // 推迟到本帧绘制完成后再弹，避免反馈队列在组件构建期间通知重建
       scheduler.addPostFrameCallback((_) {
         _showSnack(message: message, isError: isError, duration: duration);
       });
       return;
     }
 
-    final BuildContext? context = navigatorKey.currentContext;
-    if (context == null) {
-      _logger.i('Skip snack because no navigator context: $message');
-      return;
+    if (isError) {
+      AppFeedback.error(message, duration: duration);
+    } else {
+      AppFeedback.success(message, duration: duration);
     }
-
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) {
-      _logger.i('Skip snack because no ScaffoldMessenger: $message');
-      return;
-    }
-
-    final s = AppSemantic.of(context);
-
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          duration: duration,
-          backgroundColor: isError ? s.danger.color : s.success.color,
-        ),
-      );
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
@@ -54,7 +55,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('初始化 Ollama 服务失败: $e')));
+        AppFeedback.error('初始化 Ollama 服务失败: $e');
       }
     }
   }
@@ -67,7 +68,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
       _models.value = models;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('获取模型列表失败: $e')));
+        AppFeedback.error('获取模型列表失败: $e');
       }
     } finally {
       _isLoading.value = false;
@@ -321,6 +322,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
   void _showAddServerDialog() {
     final urlController = TextEditingController(text: 'http://localhost:11434');
     final apiKeyController = TextEditingController();
+    final urlError = ValueNotifier<String?>(null);
 
     showDialog(
       context: context,
@@ -329,11 +331,15 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppTextField(
-              controller: urlController,
-              decoration: const InputDecoration(
-                labelText: '服务器 URL',
-                hintText: 'http://localhost:11434',
+            ValueListenableBuilder<String?>(
+              valueListenable: urlError,
+              builder: (context, error, _) => AppTextField(
+                controller: urlController,
+                decoration: InputDecoration(
+                  labelText: '服务器 URL',
+                  hintText: 'http://localhost:11434',
+                  errorText: error,
+                ),
               ),
             ),
             SizedBox(height: appMetrics.spacingMedium),
@@ -350,9 +356,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
             onPressed: () async {
               final url = urlController.text.trim();
               if (url.isEmpty) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('请输入服务器 URL')));
+                urlError.value = '请输入服务器 URL';
                 return;
               }
 
@@ -364,9 +368,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
               await _settingsService!.addServer(server);
               if (context.mounted) {
                 Navigator.pop(context);
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('服务器添加成功')));
+                AppFeedback.success('服务器添加成功');
               }
             },
             child: const Text('添加'),
@@ -375,6 +377,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
       ),
     ).whenComplete(() {
       // 对话框关闭后释放输入控制器，避免反复打开造成泄漏
+      urlError.dispose();
       urlController.dispose();
       apiKeyController.dispose();
     });
@@ -383,6 +386,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
   void _showEditServerDialog(OllamaServer server) {
     final urlController = TextEditingController(text: server.url);
     final apiKeyController = TextEditingController(text: server.apiKey ?? '');
+    final urlError = ValueNotifier<String?>(null);
 
     showDialog(
       context: context,
@@ -391,9 +395,12 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppTextField(
-              controller: urlController,
-              decoration: const InputDecoration(labelText: '服务器 URL'),
+            ValueListenableBuilder<String?>(
+              valueListenable: urlError,
+              builder: (context, error, _) => AppTextField(
+                controller: urlController,
+                decoration: InputDecoration(labelText: '服务器 URL', errorText: error),
+              ),
             ),
             SizedBox(height: appMetrics.spacingMedium),
             AppTextField(
@@ -409,9 +416,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
             onPressed: () async {
               final url = urlController.text.trim();
               if (url.isEmpty) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('请输入服务器 URL')));
+                urlError.value = '请输入服务器 URL';
                 return;
               }
 
@@ -423,9 +428,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
               await _settingsService!.updateServer(server.url, newServer);
               if (context.mounted) {
                 Navigator.pop(context);
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('服务器更新成功')));
+                AppFeedback.success('服务器更新成功');
               }
             },
             child: const Text('保存'),
@@ -434,6 +437,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
       ),
     ).whenComplete(() {
       // 对话框关闭后释放输入控制器，避免反复打开造成泄漏
+      urlError.dispose();
       urlController.dispose();
       apiKeyController.dispose();
     });
@@ -460,7 +464,7 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
     if (confirm == true) {
       await _settingsService!.removeServer(url);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('服务器已删除')));
+        AppFeedback.success('服务器已删除');
       }
     }
   }
@@ -471,11 +475,11 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
       await _settingsService!.refreshServerStatus();
       _loadModels();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('服务器测试完成')));
+        AppFeedback.info('服务器测试完成');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('测试失败: $e')));
+        AppFeedback.error('测试失败: $e');
       }
     } finally {
       _isLoading.value = false;

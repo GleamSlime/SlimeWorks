@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:go_router/go_router.dart';
@@ -645,9 +646,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (document == null || source == null) return;
     if (document.sections.length == 1) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('至少保留一个分区')));
+        AppFeedback.warning('至少保留一个分区');
       }
       return;
     }
@@ -757,9 +756,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   void _showLayoutError(Object error) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('布局操作失败：$error')));
+    if (!mounted) return;
+    AppFeedback.error('布局操作失败：$error');
   }
 
   Map<String, _MetricData> _buildMetricData(BuildContext context) {

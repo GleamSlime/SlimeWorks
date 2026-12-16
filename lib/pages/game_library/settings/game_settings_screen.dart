@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
@@ -139,10 +140,7 @@ class _GameSettingsScreenState
 
     final String jsonText = viewModel.exportBackupJson();
     await File(path).writeAsString(jsonText);
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已导出到 $path')));
+    AppFeedback.success('已导出到 $path');
   }
 
   Future<void> _importBackup() async {
@@ -159,9 +157,6 @@ class _GameSettingsScreenState
 
     final String jsonText = await File(path).readAsString();
     await viewModel.importBackupJson(jsonText);
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('备份导入成功')));
+    AppFeedback.success('备份导入成功');
   }
 }

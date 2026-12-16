@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
@@ -347,9 +348,7 @@ class _FolderTile extends StatelessWidget {
       }
     }
     if (!context.mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('已添加文件夹「${folder.name}」的音频到识别队列')));
+    AppFeedback.success('已添加文件夹「${folder.name}」的音频到识别队列');
   }
 
   void _showRenameDialog(BuildContext context) {

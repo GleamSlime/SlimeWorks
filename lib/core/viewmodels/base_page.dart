@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
 import 'package:slime_works/core/services/page_state_lifecycle.dart';
@@ -18,9 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'base_viewmodel.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/logger.dart';
-import 'package:slime_works/core/widgets/app_toast.dart';
 
 const Loggers _logger = Loggers(name: '网络监听');
 
@@ -427,23 +426,17 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
       tag: viewModelTag,
       init: viewModel,
       builder: (_) {
-        // 显示 ViewModel 的错误信息（通过 SnackBar）
-        if (viewModel.errorMessage != null) {
-          // 提示条本体在下一帧之前就组好：语义色和 messenger 都要在还有 context 时取
-          final bar = AppToast.errorBar(
-            AppSemantic.of(context),
-            viewModel.errorMessage!,
-            action: SnackBarAction(
-              label: '关闭',
-              onPressed: viewModel.clearError,
-            ),
-          );
-          final messenger = ScaffoldMessenger.of(context);
+        // ViewModel 的一次性错误统一进入顶部 Toast；按 VM 实例去重，
+        // 避免多个 GetBuilder 或下一帧重建重复弹出同一条错误。
+        final errorMessage = viewModel.errorMessage;
+        if (errorMessage != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              messenger.showSnackBar(bar);
-              viewModel.clearError();
-            }
+            if (!mounted || viewModel.errorMessage != errorMessage) return;
+            AppFeedback.error(
+              errorMessage,
+              key: 'base-page-error-${identityHashCode(viewModel)}',
+            );
+            viewModel.clearError();
           });
         }
 

@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/location/location_map_config.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:x_amap_base/x_amap_base.dart' as amap_base;
@@ -247,9 +248,7 @@ class _AmapIosViewState extends State<_AmapIosView> {
     final uri = Uri.parse('https://lbs.amap.com/pages/privacy/');
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('无法打开高德隐私政策')));
+      AppFeedback.warning('无法打开高德隐私政策');
     }
   }
 

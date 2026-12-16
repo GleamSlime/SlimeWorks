@@ -1,3 +1,4 @@
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -67,7 +68,7 @@ class UrlCard extends StatelessWidget {
                   onCopy!();
                 } else {
                   Clipboard.setData(ClipboardData(text: url));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制到剪贴板'), behavior: SnackBarBehavior.floating));
+                  AppFeedback.success('已复制到剪贴板');
                 }
               },
               tooltip: '复制',
@@ -116,7 +117,7 @@ class JsonCard extends StatelessWidget {
                           onCopy!();
                         } else {
                           Clipboard.setData(ClipboardData(text: json));
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制到剪贴板'), behavior: SnackBarBehavior.floating));
+                          AppFeedback.success('已复制到剪贴板');
                         }
                       },
                     ),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:get_it/get_it.dart';
@@ -513,7 +514,6 @@ class _SentryLogScreenState extends State<SentryLogScreen>
 
   /// 把当前日志上报到远程节点（节点侧落盘到 logs/client_<日期>.log）
   Future<void> _reportLogsToNode(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     final reporter = getIt<NodeLogReporter>();
     // 手动上报不受出错限流影响：用户主动点的就应该发出去
     reporter.resetThrottle();
@@ -525,35 +525,22 @@ class _SentryLogScreenState extends State<SentryLogScreen>
       },
     );
     if (!mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? '日志已上报到节点，可在节点的 logs/client_<日期>.log 查看'
-              : '上报失败：当前没有可用的远程节点或网络不通',
-        ),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius8),
-      ),
-    );
+    if (ok) {
+      AppFeedback.success(
+        '日志已上报到节点，可在节点的 logs/client_<日期>.log 查看',
+      );
+    } else {
+      AppFeedback.error('上报失败：当前没有可用的远程节点或网络不通');
+    }
   }
 
   /// 导出日志到本地文件
   void _exportLogs(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final json = await _viewModel!.exportLogs();
       if (json.isEmpty) {
         if (!mounted) return;
-        messenger.showSnackBar(
-          SnackBar(
-            content: const Text('没有可导出的日志'),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: AppTheme.metrics.radius8,
-            ),
-          ),
-        );
+        AppFeedback.info('没有可导出的日志');
         return;
       }
 
@@ -563,23 +550,13 @@ class _SentryLogScreenState extends State<SentryLogScreen>
       await file.writeAsString(json);
 
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('日志已导出到: $directory/sentry_log_export_$timestamp.json'),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius8),
-        ),
+      AppFeedback.success(
+        '日志已导出到: $directory/sentry_log_export_$timestamp.json',
       );
     } catch (e) {
       _logger.error('导出日志失败: $e');
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('导出失败: $e'),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius8),
-        ),
-      );
+      AppFeedback.error('导出失败: $e');
     }
   }
 

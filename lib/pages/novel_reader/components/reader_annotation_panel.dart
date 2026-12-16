@@ -7,6 +7,9 @@ import 'package:get/get.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -19,6 +22,22 @@ const Duration _searchDebounce = Duration(milliseconds: 500);
 const Duration _detailTransition = Duration(milliseconds: 300);
 const int _noteLengthLimit = 1000;
 const double _detailContentMaxWidth = 640;
+
+mixin _LocalFeedback<T extends StatefulWidget> on State<T> {
+  final _feedbackKey = GlobalKey();
+  AppFeedback get feedback => AppFeedback.of(_feedbackKey.currentContext ?? context);
+  Widget feedbackScope(Widget child) =>
+      FeedbackScopeHost(owner: this, child: child);
+  Widget get feedbackHost => Padding(
+    padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace16),
+    child: LocalFeedbackHost(key: _feedbackKey, owner: this),
+  );
+  @override
+  void dispose() {
+    FeedbackStore.instance.clearOwner(this);
+    super.dispose();
+  }
+}
 
 /// 全屏显示想法详情，保留正文标记入口的原有调用方式。
 Future<void> showReaderAnnotationDetail(
@@ -107,7 +126,7 @@ class ReaderAnnotationPanel extends StatefulWidget {
 }
 
 class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _LocalFeedback<ReaderAnnotationPanel> {
   late final TabController _tabController;
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchTimer;
@@ -191,7 +210,6 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
 
   Future<void> _jump(NovelAnnotation annotation) async {
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(navigator.context);
     if (widget.onClose != null) {
       widget.onClose!();
     } else {
@@ -200,11 +218,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
     try {
       await widget.onJump(annotation);
     } catch (error) {
-      if (navigator.context.mounted) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
-      }
+      if (navigator.context.mounted) AppFeedback.error('操作失败：$error');
     }
   }
 
@@ -213,15 +227,9 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
       await action();
       return true;
     } catch (error) {
-      if (mounted) _showError(context, error);
+      if (mounted) feedback.errorLocal('操作失败：$error');
       return false;
     }
-  }
-
-  void _showError(BuildContext context, Object error) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
   }
 
   Future<void> _delete(NovelAnnotation annotation) async {
@@ -229,9 +237,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
       () => widget.controller.delete(annotation.id),
     );
     if (!success || !mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已删除')));
+    feedback.successLocal('已删除');
   }
 
   Future<void> _changeColor(NovelAnnotation annotation, int color) async {
@@ -247,7 +253,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    return ClipRRect(
+    return feedbackScope(ClipRRect(
       borderRadius: BorderRadius.zero,
       child: Material(
         color: widget.paperColor,
@@ -255,6 +261,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
           top: false,
           child: Column(
             children: [
+              feedbackHost,
               _SheetDragHandle(color: semantic.borderStrong),
               _AnnotationSearchBar(
                 controller: _searchController,
@@ -382,7 +389,7 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
           ),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -906,7 +913,8 @@ class _AnnotationDetailOverlay extends StatefulWidget {
       _AnnotationDetailOverlayState();
 }
 
-class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
+class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay>
+    with _LocalFeedback<_AnnotationDetailOverlay> {
   late NovelAnnotation _annotation = widget.annotation;
   double _dragOffset = 0;
   bool _quoteExpanded = false;
@@ -931,9 +939,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
   Future<void> _copyQuote() async {
     await Clipboard.setData(ClipboardData(text: _annotation.quote));
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已复制引用')));
+    feedback.successLocal('已复制引用');
   }
 
   Future<void> _edit() async {
@@ -953,11 +959,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
       await widget.controller.delete(_annotation.id);
       if (mounted) _close();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
-      }
+      if (mounted) feedback.errorLocal('操作失败：$error');
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -973,11 +975,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
       );
       if (mounted) setState(() => _annotation = saved);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
-      }
+      if (mounted) feedback.errorLocal('操作失败：$error');
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -996,24 +994,19 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
     final onJump = widget.onJump;
     if (onJump == null || _working) return;
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(navigator.context);
     navigator.pop();
     widget.onClosePanel?.call();
     try {
       await onJump(_annotation);
     } catch (error) {
-      if (navigator.context.mounted) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
-      }
+      if (navigator.context.mounted) AppFeedback.error('操作失败：$error');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
-    return SizedBox.expand(
+    return feedbackScope(SizedBox.expand(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _close,
@@ -1028,7 +1021,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildContent() {
@@ -1086,6 +1079,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay> {
                   ),
                 ),
               ),
+              Positioned(top: scaleH(48), left: metrics.kSpace16, right: metrics.kSpace16, child: feedbackHost),
               Positioned(
                 top: 0,
                 left: 0,
@@ -1516,7 +1510,8 @@ class _AnnotationEditor extends StatefulWidget {
   State<_AnnotationEditor> createState() => _AnnotationEditorState();
 }
 
-class _AnnotationEditorState extends State<_AnnotationEditor> {
+class _AnnotationEditorState extends State<_AnnotationEditor>
+    with _LocalFeedback<_AnnotationEditor> {
   late final TextEditingController _textController = TextEditingController(
     text: widget.annotation?.note ?? '',
   );
@@ -1544,11 +1539,7 @@ class _AnnotationEditorState extends State<_AnnotationEditor> {
             );
       if (mounted) Navigator.of(context).pop(saved);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('保存失败：$error')));
-      }
+      if (mounted) feedback.errorLocal('保存失败：$error');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1559,7 +1550,7 @@ class _AnnotationEditorState extends State<_AnnotationEditor> {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
     final text = _textController.text;
-    return ClipRRect(
+    return feedbackScope(ClipRRect(
       borderRadius: BorderRadius.vertical(top: metrics.radiusOverlay.topLeft),
       child: Material(
         color: semantic.surfaceRaised,
@@ -1580,6 +1571,7 @@ class _AnnotationEditorState extends State<_AnnotationEditor> {
                     style: AppTextStyles.sectionTitle(context),
                   ),
                 ),
+                feedbackHost,
                 if ((widget.annotation?.quote.isNotEmpty ?? false) ||
                     (widget.quote?.isNotEmpty ?? false)) ...[
                   Container(
@@ -1728,7 +1720,7 @@ class _AnnotationEditorState extends State<_AnnotationEditor> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

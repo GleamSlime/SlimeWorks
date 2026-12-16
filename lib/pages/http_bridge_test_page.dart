@@ -1,3 +1,4 @@
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -31,11 +32,13 @@ class _HttpBridgeTestPageState extends State<HttpBridgeTestPage> {
   int? _responseTime;
   String? _errorMessage;
 
-  void _showSnack(String message) {
+  void _showSnack(String message, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
+    if (error) {
+      AppFeedback.error(message);
+    } else {
+      AppFeedback.info(message);
+    }
   }
 
   // 已注册的接口列表（从后端获取）
@@ -188,7 +191,7 @@ class _HttpBridgeTestPageState extends State<HttpBridgeTestPage> {
       final params = json.decode(paramText);
       _paramsController.text = const JsonEncoder.withIndent('  ').convert(params);
     } catch (e) {
-      _showSnack('JSON 格式无效: $e');
+      _showSnack('JSON 格式无效: $e', error: true);
     }
   }
 

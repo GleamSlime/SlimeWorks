@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
@@ -198,21 +199,13 @@ class _GameCategoriesScreenState
   }
 
   Future<void> _confirmDelete(GameCategory category) async {
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('删除分类'),
-          content: Text('确认删除 ${category.name} 吗？'),
-          actions: <Widget>[
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('删除')),
-          ],
-        );
-      },
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '删除分类',
+      message: '确认删除 ${category.name} 吗？',
+      confirmLabel: '删除',
     );
-
-    if (ok == true) {
+    if (confirmed) {
       await viewModel.deleteCategory(category.id);
     }
   }

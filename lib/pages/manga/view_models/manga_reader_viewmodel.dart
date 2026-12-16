@@ -26,7 +26,7 @@ class MangaReaderViewModel extends BaseViewModel {
   /// 是否正在加载更多
   final RxBool isLoadingMore = false.obs;
 
-  /// 阅读器专属错误（独立于 BasePage 的 errorMessage，避免被 SnackBar 自动清除）
+  /// 阅读器专属错误（独立于 BasePage 的 errorMessage，避免被 Toast 消费后自动清除）
   final Rx<String?> readerError = Rx<String?>(null);
 
   /// 章节列表（用于前后章节导航）

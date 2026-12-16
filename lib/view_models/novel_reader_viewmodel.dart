@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:get/get.dart';
 import 'package:dio/dio.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -85,35 +86,9 @@ class NovelReaderViewModel extends GetxController {
     searchHistory.value = history;
   }
 
-  void _showSnack(
-    String title,
-    String message, {
-    Color? backgroundColor,
-    Color? colorText,
-    Duration? duration,
-  }) {
+  void _showSnack(String title, String message) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      try {
-        final context = _pageContext ?? navigatorKey.currentContext;
-        if (context == null) return;
-
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        if (messenger == null) return;
-
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                '$title：$message',
-                style: colorText == null ? null : TextStyle(color: colorText),
-              ),
-              duration: duration ?? AppMotion.dwell,
-              backgroundColor: backgroundColor,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-      } catch (_) {}
+      AppFeedback.legacyTitle(title, message, duration: AppMotion.dwell);
     });
   }
 

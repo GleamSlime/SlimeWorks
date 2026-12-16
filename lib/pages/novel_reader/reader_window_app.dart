@@ -10,6 +10,7 @@ import 'package:cupertino_ui/cupertino_ui.dart'
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_rust/rust/frb_generated.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/reader_window_launcher.dart';
@@ -161,7 +162,10 @@ class _ReaderWindowAppState extends State<_ReaderWindowApp>
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: const [Locale('zh', 'CN')],
-        builder: (context, child) => child ?? const SizedBox.shrink(),
+        // 独立阅读窗口没有主应用的 FeedbackPortal，需在本引擎根部挂载，
+        // 否则全局提示只会进入 FeedbackStore，窗口内不可见。
+        builder: (context, child) =>
+            FeedbackPortal(child: child ?? const SizedBox.shrink()),
         home: widget.payload.isRemote
             ? RemoteNovelReaderPage(
                 metadata: widget.payload.novel,

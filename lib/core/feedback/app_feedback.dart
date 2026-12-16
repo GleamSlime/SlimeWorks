@@ -106,6 +106,37 @@ class AppFeedback {
     ));
   }
 
+  /// 旧 `showSnack(title, message)` 的语义适配，供尚未逐句改写的共享出口复用。
+  /// 新代码应直接使用 success/error/warning/info，不再传中文标题判断级别。
+  static void legacyTitle(
+    String title,
+    String message, {
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    final text = '$title：$message';
+    final normalized = title.trim();
+    if (normalized.contains('部分') || normalized.contains('警告')) {
+      warning(text, duration: duration);
+      return;
+    }
+    if (normalized.contains('失败') ||
+        normalized.contains('错误') ||
+        normalized.contains('异常') ||
+        normalized.startsWith('无法')) {
+      error(text, duration: duration);
+      return;
+    }
+    if (normalized == '成功' ||
+        normalized == '完成' ||
+        normalized == '导入成功' ||
+        normalized == '检测完成' ||
+        normalized.endsWith('成功')) {
+      success(text, duration: duration);
+      return;
+    }
+    info(text, duration: duration);
+  }
+
   static void clearMessage(String key) => _center.clearMessage(key);
 
   /// 局部 Toast；必须位于 [FeedbackScope] 或局部反馈宿主之下。

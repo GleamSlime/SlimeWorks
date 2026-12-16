@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -159,12 +160,18 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
   /// TODO(#45): 接入文件夹树和移动契约，替换开发中占位对话框。
   void _showMoveToFolderDialog(BuildContext context, NovelMetadata novel) {
-    Get.dialog(
-      AlertDialog(
-        title: const Text('移动到文件夹'),
-        content: const Text('文件夹功能开发中...'),
-        actions: [TextButton(onPressed: () => Get.back(), child: const Text('确定'))],
-      ),
+    AppDialog.show<void>(
+      context,
+      title: '移动到文件夹',
+      message: '文件夹功能开发中...',
+      actions: [
+        Builder(
+          builder: (dialogContext) => FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('确定'),
+          ),
+        ),
+      ],
     );
   }
 
