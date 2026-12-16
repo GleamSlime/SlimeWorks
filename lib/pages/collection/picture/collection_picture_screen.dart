@@ -112,6 +112,12 @@ class _CollectionPictureScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) {
+    if (viewModel.isInDetail) {
+      return MediaCollectionLoadingSkeleton(
+        columnCount: viewModel.mediaPrefs.detailColumnCount.value,
+        masonry: viewModel.useMasonryGrid.value,
+      );
+    }
     return const MediaGridLoadingSkeleton();
   }
 
