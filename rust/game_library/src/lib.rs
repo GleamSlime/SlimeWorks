@@ -8,6 +8,7 @@
 /// - 游戏库设置持久化
 pub mod api;
 mod db;
+mod http_client;
 mod types;
 
 pub use api::*;
