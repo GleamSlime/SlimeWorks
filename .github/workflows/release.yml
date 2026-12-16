@@ -90,6 +90,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          # action 默认 --profile minimal，不含 rustfmt；FRB 找不到 rustfmt
+          # 时会跳过格式化，重新生成的 frb_generated.rs 与入库版本整体不一致。
+          components: rustfmt
 
       - name: 安装与 pubspec 一致的 FRB codegen
         run: |

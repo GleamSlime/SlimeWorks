@@ -85,6 +85,13 @@ def check_codegen(version: str) -> None:
     if not (ROOT / ".dart_tool" / "package_config.json").is_file():
         raise ValueError("FRB 一致性检查前请先执行 `flutter pub get --enforce-lockfile`")
 
+    # 缺少 rustfmt 时 FRB 会静默跳过 Rust 格式化，产生整文件假漂移。
+    rustfmt = subprocess.run(
+        ["rustfmt", "--version"], text=True, capture_output=True, check=False
+    )
+    if rustfmt.returncode != 0:
+        raise ValueError("FRB 一致性检查前请先安装 rustfmt：`rustup component add rustfmt`")
+
     executable = "flutter_rust_bridge_codegen"
     try:
         result = subprocess.run(
@@ -122,7 +129,7 @@ def check_codegen(version: str) -> None:
                 difflib.unified_diff(
                     before_lines,
                     after_lines,
-                    fromfile=f"提交版本/{path}",
+                    fromfile=f"生成前/{path}",
                     tofile=f"重新生成/{path}",
                     n=2,
                 )
