@@ -87,6 +87,12 @@ flutter test                                   # Flutter 测试
 
 - FRB codegen 不在全局激活列表时用 `dart pub global activate flutter_rust_bridge_codegen <与 pubspec 一致的版本>`。
 - `MANGA_API_KEY` / `MANGA_SIGN_KEY` 只走构建期环境变量，CI 由 `PICACG_API_KEY` / `PICACG_SIGN_KEY` Secrets 映射；`.env` 已不是 Flutter 资源，可公开的编译参数改走 `--dart-define` / `--dart-define-from-file`。
+- 运行期仍在读的 `.env` 键只有经 `lib/core/build_env.dart` 桥接的那批，来源一律是编译期
+  `String.fromEnvironment`：`APP_NAME`、`APP_SIZE_WIDTH`、`APP_SIZE_HEIGHT`、
+  `FFMPEG_WINDOWS_URL`、`FFMPEG_MACOS_URL`、`FFPROBE_WINDOWS_URL`、`FFPROBE_MACOS_URL`、
+  `FFPROBE_WINDOWS_SHA256`、`FFPROBE_MACOS_SHA256`。本地要把 ffmpeg/ffprobe 自动下载打开，写一份
+  自己的 `.env` 后带 `--dart-define-from-file=.env` 构建（`flutter run -d macos --dart-define-from-file=.env`）；
+  只把值写进 `.env` 不加这个参数，运行时读到的是空串，会跳过下载。新增键先改 `build_env.dart`。
 - Rust 格式化只碰自己改过的文件；主 crate `rust/src` 在 HEAD 上不是 fmt-clean，不要全仓 `cargo fmt`。
 
 ## 全量模拟回归测试（`scripts/full_regression.sh`）

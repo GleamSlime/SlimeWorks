@@ -30,25 +30,16 @@ void main() {
     expect(const LocationMapConfig(iosKey: '').hasIosKey, isFalse);
   });
 
-  test('iOS key resolution prefers dart define then local dotenv', () {
+  test('iOS key resolution only trusts the dart define', () {
     expect(
-      LocationMapConfig.resolveIosKey(
-        compileTimeKey: 'define-test-key',
-        runtimeEnv: const {'AMAP_IOS_KEY': 'dotenv-test-key'},
-      ),
+      LocationMapConfig.resolveIosKey(compileTimeKey: 'define-test-key'),
       'define-test-key',
     );
     expect(
-      LocationMapConfig.resolveIosKey(
-        compileTimeKey: '',
-        runtimeEnv: const {'AMAP_IOS_KEY': ' dotenv-test-key '},
-      ),
-      'dotenv-test-key',
+      LocationMapConfig.resolveIosKey(compileTimeKey: ' define-test-key '),
+      'define-test-key',
     );
-    expect(
-      LocationMapConfig.resolveIosKey(compileTimeKey: '', runtimeEnv: const {}),
-      '',
-    );
+    expect(LocationMapConfig.resolveIosKey(compileTimeKey: ''), '');
   });
 
   test('AMap raster tile template is the shared desktop source', () {

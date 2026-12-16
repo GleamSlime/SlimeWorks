@@ -69,11 +69,10 @@ class $AssetsImageTrayGen {
 }
 
 abstract final class Assets {
-  static const String colors = 'assets/colors.xml';
   static const $AssetsImageGen image = $AssetsImageGen();
 
   /// List of all assets
-  static List<String> get values => [colors];
+  static List<dynamic> get values => [image];
 }
 
 class AssetGenImage {

@@ -183,10 +183,10 @@ jobs:
         env:
           AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
-          # 必须先按宿主 profile 恢复 .env，再跑 build_runner：assets.gen.dart
-          # 入库，顺序反了会改写受跟踪的生成文件，随后被 release_patch.sh 的
-          # 脏工作区保护拒绝。文件内容必须与宿主一致，不能为了让生成器干净而
-          # 使用其他占位值。.env 只承载可公开的编译参数，Manga 密钥不进这里。
+          # .env 不再是 Flutter 资源，build_runner 也不再读它；这里按宿主 profile
+          # 还原它，是因为补丁与宿主必须用同一份 --dart-define 上下文
+          # （defines 哈希参与上下文判定）。文件内容必须与宿主一致，不能为了让
+          # 生成器干净而使用其他占位值。.env 只承载可公开的编译参数，Manga 密钥不进这里。
           case "$OTA_DEFINES_PROFILE" in
             amap_ci_v3)
               test -n "$AMAP_IOS_KEY"

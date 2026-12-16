@@ -14,7 +14,6 @@
 | | `lib/pages/lan_transfer/components/transfer_actions.dart` |
 | | `lib/pages/lan_transfer/components/pending_requests.dart` |
 | | `lib/pages/lan_transfer/components/scanning_animation.dart` |
-| | `lib/pages/lan_transfer/components/transfer_history.dart` |
 | ViewModel | `lib/view_models/lan_transfer_viewmodel.dart` |
 | Dart Service | `lib/core/services/lan_transfer_service.dart` |
 | Rust 核心 | `rust/lan_transfer/src/api.rs` |

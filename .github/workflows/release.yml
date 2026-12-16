@@ -251,10 +251,8 @@ jobs:
           # 自更新靠这一串判断线上版本是否更新，必须与 tag 去 v 后一致
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-          # 漫画接口签名密钥走编译期环境变量（manga_module 用 option_env! 读取），
-          # 缺了会静默退回仓库里的公开默认值；因此这里按必需项处理，缺 secret 直接失败。
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          # 漫画签名密钥由 workflow 顶层 env 从 secrets 注入（manga_module 用 env! 读取），
+          # 缺了编译直接失败；这里按必需项再校验一次，挡住空 secret。
         run: |
           test -n "$MANGA_API_KEY"
           test -n "$MANGA_SIGN_KEY"
@@ -320,9 +318,7 @@ jobs:
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-          # 同 macOS：漫画签名密钥是编译期必需项，缺了会退回公开默认值
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          # 同 macOS：密钥由 workflow 顶层 env 注入，这里只做非空校验。
         run: |
           test -n "$MANGA_API_KEY"
           test -n "$MANGA_SIGN_KEY"
@@ -382,12 +378,10 @@ jobs:
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-          # 同 macOS：漫画签名密钥是编译期必需项，缺了会退回公开默认值
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          # 同 macOS：密钥由 workflow 顶层 env 注入，这里只做非空校验。
         run: |
           if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
-            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：漫画签名会退回仓库公开默认值"
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
           }
           cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
@@ -666,9 +660,7 @@ jobs:
           # 内嵌 Rust 节点与 FFI 定位模块使用编译期高德 Web Key。
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
           # cargokit 在 fastforge/flutter build 期间编译 Rust 静态库，漫画签名密钥
-          # 是编译期取值；缺了会退回仓库里的公开默认值，这里按必需项拦截。
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          # 由 workflow 顶层 env 注入，这里按必需项拦截空值。
         run: |
           set -euo pipefail
           test -n "$MANGA_API_KEY"
@@ -998,11 +990,9 @@ jobs:
         env:
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
           # 同 macOS：漫画签名密钥是 Rust 编译期必需项
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
         run: |
           if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
-            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：漫画签名会退回仓库公开默认值"
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
           }
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
@@ -1107,8 +1097,8 @@ jobs:
       - name: Flutter 依赖 + 代码生成
         shell: bash
         run: |
-          # .env 已不是 Flutter 资源，只是给 --dart-define-from-file 与上下文
-          # 哈希用的编译参数文件；仍需在 build_runner 前创建，保持流程稳定。
+          # .env 已不是 Flutter 资源，build_runner 不再读它；这里保留占位文件，
+          # 只为让后续 --dart-define-from-file 与宿主上下文哈希拿到同一份编译参数。
           printf 'APP_NAME = 史莱姆工坊\n' > .env
           # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
           flutter pub get --enforce-lockfile
@@ -1499,9 +1489,7 @@ jobs:
           IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
           IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
           # archive 阶段的 Run Script 会通过 cargokit 编译 Rust，漫画签名密钥
-          # 是编译期必需项；缺了会静默退回仓库里的公开默认值。
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          # 由 workflow 顶层 env 注入，这里校验非空。
         run: |
           set -euo pipefail
           test -n "$MANGA_API_KEY"
@@ -1685,9 +1673,7 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           FLUTTER_PATCHER_KEYS: ""
-          # 同常规 archive：OTA 宿主同样要编译 Rust 静态库
-          MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
+          # 同常规 archive：OTA 宿主同样要编译 Rust 静态库，密钥来自 workflow 顶层 env。
         run: |
           test -n "$MANGA_API_KEY"
           test -n "$MANGA_SIGN_KEY"

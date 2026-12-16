@@ -1,7 +1,6 @@
 # page 层 slime_rust 导入基线：只降不升；清理到 0 行后删除对应条目。
 # 新文件出现 package:slime_rust 导入一律失败，不得通过登记基线绕过。
 # 格式：导入行数 路径
-2 lib/pages/backup/capture_screen.dart
 1 lib/pages/collection/library/collection_library_screen.dart
 1 lib/pages/collection/library/components/library_book_card.dart
 1 lib/pages/collection/library/components/library_book_context_menu.dart
@@ -13,7 +12,6 @@
 1 lib/pages/collection/library/components/library_selection_bar.dart
 1 lib/pages/collection/library/components/remote_novel_reader_dialog.dart
 1 lib/pages/collection/library/library_search_screen.dart
-1 lib/pages/collection/picture/collection_detail_section.dart
 1 lib/pages/collection/picture/components/masonry_media_grid.dart
 1 lib/pages/collection/picture/components/media_collection_card.dart
 1 lib/pages/collection/picture/components/media_collection_detail.dart
