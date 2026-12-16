@@ -22,6 +22,7 @@ import 'widgets/markdown_dialogs.dart';
 import 'widgets/markdown_rich_editor.dart';
 import 'widgets/markdown_renderer.dart';
 import 'widgets/markdown_toolbar.dart';
+import 'package:slime_works/pages/markdown/markdown_document_skeleton.dart';
 
 class MarkdownDocumentScreen extends BasePage<MarkdownDocumentViewModel> {
   const MarkdownDocumentScreen({super.key, required this.documentId});
@@ -96,6 +97,10 @@ class _MarkdownDocumentScreenState
       }
     }
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const MarkdownDocumentSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {

@@ -39,6 +39,7 @@ import 'package:slime_works/pages/manga/view_models/manga_reader_viewmodel.dart'
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/pages/manga/reader/manga_reader_skeleton.dart';
 
 part 'manga_reader_widgets.dart';
 
@@ -218,6 +219,13 @@ class _MangaReaderScreenState
     }
     _lastScrollPixels = pos.pixels;
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) => MangaReaderSkeleton(
+    epsTitle: widget.epsTitle.isNotEmpty
+        ? widget.epsTitle
+        : '第 ${widget.epsOrder} 话',
+  );
 
   @override
   Widget buildContent(BuildContext context) {

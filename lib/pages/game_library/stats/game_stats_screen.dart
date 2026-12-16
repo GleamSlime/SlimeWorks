@@ -8,6 +8,7 @@ import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_stats_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
 
 class GameStatsScreen extends BasePage<GameLibraryStatsViewModel> {
   const GameStatsScreen({super.key});
@@ -51,6 +52,10 @@ class _GameStatsScreenState extends BasePageState<GameLibraryStatsViewModel, Gam
       await viewModel.setRange(range.start, range.end);
     }
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const GameStatsSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {

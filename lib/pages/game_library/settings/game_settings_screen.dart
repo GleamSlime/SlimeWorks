@@ -11,6 +11,7 @@ import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_settings_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
 
 class GameSettingsScreen extends BasePage<GameLibrarySettingsViewModel> {
   const GameSettingsScreen({super.key});
@@ -30,6 +31,10 @@ class _GameSettingsScreenState
   ScreenChromeData _buildChromeData() {
     return const ScreenChromeData(title: '游戏库设置');
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const GameSettingsSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
