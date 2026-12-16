@@ -37,7 +37,7 @@ serde_json = { version = "1.0.149", default-features = false, features = [
 regex = "1.12.2"
 encoding_rs = "0.8.35"
 tokio-rustls = { version = "0.23", default-features = false }
-rustls = { version = "0.20", default-features = false, features = [
+rustls = { version = "0.21", default-features = false, features = [
   "dangerous_configuration",
 ] }
 rcgen = { version = "0.11.3", default-features = false, features = ["pem"] }
