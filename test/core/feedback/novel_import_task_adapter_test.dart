@@ -209,5 +209,10 @@ void main() {
     expect(nodeSettings.resumeCalls, 1);
     expect(viewModel.isDetecting.value, isTrue);
     expect(center.visibleTasks.single.status, AppTaskStatus.running);
+
+    // 恢复运行后会启动 1s 轮询；测试结束前再次暂停以取消定时器，
+    // 否则 testWidgets 的 fake_async 会因残留 Timer 判定失败。
+    await adapter.togglePause(NovelImportTaskAdapter.groupId);
+    await tester.pump();
   });
 }

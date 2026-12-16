@@ -78,6 +78,11 @@ def generated_snapshot() -> dict[str, str]:
 
 
 def check_codegen(version: str) -> None:
+    # codegen 会调用 dart format；缺少 package_config.json 时格式化器读不到
+    # slime_rust 的语言版本，会按最新语法版本重排 import，造成全量假漂移。
+    if not (ROOT / ".dart_tool" / "package_config.json").is_file():
+        raise ValueError("FRB 一致性检查前请先执行 `flutter pub get --enforce-lockfile`")
+
     executable = "flutter_rust_bridge_codegen"
     try:
         result = subprocess.run(
