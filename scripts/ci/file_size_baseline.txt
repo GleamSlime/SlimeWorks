@@ -10,7 +10,6 @@
 1179 lib/core/theme/app_theme.dart
 842 lib/core/utils/reader_paginator.dart
 881 lib/pages/aliyun_ddns/aliyun_ddns_screen.dart
-1419 lib/pages/backup/capture_screen.dart
 1689 lib/pages/collection/library/collection_library_screen.dart
 1038 lib/pages/collection/library/components/library_book_card.dart
 2671 lib/pages/collection/library/components/remote_novel_reader_dialog.dart

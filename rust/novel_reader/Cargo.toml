@@ -55,7 +55,6 @@ md5 = "0.7"
 
 # 工具
 anyhow = "1.0"
-thiserror = "1.0"
 slime_logger = { path = "../slime_logger" }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }
