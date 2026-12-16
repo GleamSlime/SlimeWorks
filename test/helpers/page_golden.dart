@@ -39,16 +39,12 @@ Future<void> loadAppFonts() async {
   // 一遍会反复触发系统字体变更通知，relayout 回调挂到各自销毁的树上被 3.50 判失败
   if (_appFontsLoaded) return;
   _appFontsLoaded = true;
-  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ??
+  final flutterRoot =
+      Platform.environment['FLUTTER_ROOT'] ??
       // 部分 shell 下 FLUTTER_ROOT 为空，从 dart-sdk 可执行路径回溯一层兜底
-      File(Platform.resolvedExecutable)
-          .parent
-          .parent
-          .parent
-          .parent
-          .parent
-          .absolute
-          .path;
+      File(
+        Platform.resolvedExecutable,
+      ).parent.parent.parent.parent.parent.absolute.path;
 
   final isFigmaExport = Platform.environment['SLIME_FIGMA_EXPORT'] == '1';
   final fonts = <(String, String)>[
@@ -59,7 +55,8 @@ Future<void> loadAppFonts() async {
     // 出图环境里没有系统中文字体，主题的回退链第一档就是 PingFang SC，
     // 不钉这一份中文会整页变豆腐块（真机由系统字提供，不需要）。
     // Figma 全页导出需要完整数字/汉字覆盖，会在导出器里改挂系统完整字库。
-    if (!isFigmaExport) ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
+    if (!isFigmaExport)
+      ('PingFang SC', 'assets/fonts/FZLanTingYuanS-EB-GB.ttf'),
     if (!isFigmaExport)
       ('FZLanTingYuanS-R-GB', 'assets/fonts/FZLanTingYuanS-R-GB.ttf'),
     (
@@ -82,11 +79,40 @@ Future<void> loadAppFonts() async {
 ///
 /// 走的是 lazySingleton，页面不取就什么都不跑；SystemMetricsService 不 start()，
 /// 也就不会去碰 FFI，历史曲线由测试自己塞值。
+bool _connectivityMockInstalled = false;
+
+/// 页面基类会监听网络变化；只在页面测试铺垫里 mock 平台通道。
+/// 不能放到全局 flutter_test_config：初始化 Binding 后真实 HTTP 会被
+/// flutter_test 拦截，依赖本地 HttpServer 的服务测试将全部收到 400。
+void _installConnectivityMock() {
+  if (_connectivityMockInstalled) return;
+  _connectivityMockInstalled = true;
+  const method = MethodChannel('dev.fluttercommunity.plus/connectivity');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(method, (call) async {
+        if (call.method == 'check') return <String>['wifi'];
+        return null;
+      });
+  const events = EventChannel('dev.fluttercommunity.plus/connectivity_status');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(
+          // 初始状态走 check；这里不主动推事件，避免页面快速销毁/重订阅时
+          // 向已关闭的 sink 添加事件。
+          onListen: (arguments, sink) {},
+        ),
+      );
+}
+
 void registerPageServices() {
+  _installConnectivityMock();
+
   // 用写死的字符串而不是去读 .env：本机 .env 一改，所有出图就全变了，
   // golden 等于跟着每个人的配置漂
   dotenv.loadFromString(
-    envString: 'APP_SIZE_WIDTH=${kTestWindowSize.width.toInt()}\n'
+    envString:
+        'APP_SIZE_WIDTH=${kTestWindowSize.width.toInt()}\n'
         'APP_SIZE_HEIGHT=${kTestWindowSize.height.toInt()}',
   );
 
