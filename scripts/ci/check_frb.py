@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import difflib
 from pathlib import Path
 import re
 import subprocess
@@ -73,7 +73,9 @@ def generated_snapshot() -> dict[str, str]:
     snapshot = {}
     for path in paths:
         if path.is_file():
-            snapshot[path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+            snapshot[path.relative_to(ROOT).as_posix()] = path.read_text(
+                encoding="utf-8"
+            )
     return snapshot
 
 
@@ -112,8 +114,29 @@ def check_codegen(version: str) -> None:
         path for path in set(before) | set(after) if before.get(path) != after.get(path)
     )
     if changed:
+        details = []
+        for path in changed[:3]:
+            before_lines = before.get(path, "").splitlines()
+            after_lines = after.get(path, "").splitlines()
+            diff = list(
+                difflib.unified_diff(
+                    before_lines,
+                    after_lines,
+                    fromfile=f"提交版本/{path}",
+                    tofile=f"重新生成/{path}",
+                    n=2,
+                )
+            )
+            # 只打印前 60 行，避免全量漂移时日志爆炸。
+            details.append("\n".join(diff[:60]))
+        omitted = len(changed) - len(details)
+        suffix = f"\n……另有 {omitted} 个文件未展开" if omitted > 0 else ""
         raise ValueError(
-            "FRB 生成代码与 API 不一致，请重新生成并提交：\n  " + "\n  ".join(changed)
+            "FRB 生成代码与 API 不一致，请重新生成并提交：\n  "
+            + "\n  ".join(changed)
+            + "\n\n关键差异：\n"
+            + "\n".join(details)
+            + suffix
         )
     print("FRB 重新生成后无额外差异")
 
