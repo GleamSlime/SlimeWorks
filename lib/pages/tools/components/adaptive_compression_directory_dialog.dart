@@ -9,6 +9,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/compression/compression_models.dart';
+import 'package:slime_works/core/services/compression/compression_status.dart';
 import 'package:slime_works/core/services/compression_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -16,6 +17,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/tools/components/adaptive_compression_common.dart';
+import 'package:slime_works/pages/tools/components/compression_directory_submission.dart';
 import 'package:slime_works/view_models/compression/compression_status_controller.dart';
 
 /// 自适应压缩目录配置弹窗（PRD §3.2）。
@@ -24,7 +26,17 @@ import 'package:slime_works/view_models/compression/compression_status_controlle
 /// `compression_add_directory`，再设置全局并发。路径在客户端先做重复/嵌套/根目录
 /// 预检，最终仍以 Rust 校验为准。
 class AdaptiveCompressionDirectoryDialog extends StatefulWidget {
-  const AdaptiveCompressionDirectoryDialog({super.key});
+  const AdaptiveCompressionDirectoryDialog({
+    super.key,
+    this.initialDirectory,
+    this.retryDirectoryId,
+  });
+
+  /// 传入已有目录时，弹窗用于“调整设置后重试”，而不是新增路径。
+  final CompressionDirectorySummary? initialDirectory;
+
+  /// 确认后需要重新排队的目录 ID；为空表示普通添加。
+  final String? retryDirectoryId;
 
   @override
   State<AdaptiveCompressionDirectoryDialog> createState() =>
@@ -32,7 +44,16 @@ class AdaptiveCompressionDirectoryDialog extends StatefulWidget {
 }
 
 class _DirectoryDraft {
-  _DirectoryDraft() : controller = TextEditingController();
+  _DirectoryDraft({CompressionDirectoryConfig? config})
+    : controller = TextEditingController(text: config?.path ?? ''),
+      preset = config?.preset ?? CompressionPreset.quality,
+      includeAudio = config?.includeAudio ?? true,
+      includeVideo = config?.includeVideo ?? true,
+      adjustTargets = config?.adjustTargets ?? false,
+      resolution = config?.targetResolution ?? CompressionResolution.original,
+      videoBitrate =
+          config?.targetVideoBitrate ?? CompressionVideoBitrate.followPreset,
+      policy = config?.sourcePolicy ?? CompressionSourcePolicy.keep;
 
   final TextEditingController controller;
   CompressionPreset preset = CompressionPreset.quality;
@@ -75,7 +96,15 @@ class _AdaptiveCompressionDirectoryDialogState
     super.initState();
     _status = CompressionStatusController.ensure();
     _status.acquire();
-    _drafts.add(_DirectoryDraft());
+    final initial = widget.initialDirectory;
+    _drafts.add(
+      initial == null
+          ? _DirectoryDraft()
+          : _DirectoryDraft(config: initial.config),
+    );
+    for (final draft in _drafts) {
+      draft.controller.addListener(_onDraftChanged);
+    }
     final status = _status.status.value;
     _concurrency = (status?.concurrency ?? 1).clamp(1, 4);
     // 打开弹窗时补一次能力探测：环境缺失要在开始前就提示，而不是任务失败后才发现。
@@ -84,9 +113,14 @@ class _AdaptiveCompressionDirectoryDialogState
     }
   }
 
+  void _onDraftChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     for (final draft in _drafts) {
+      draft.controller.removeListener(_onDraftChanged);
       draft.dispose();
     }
     _status.release();
@@ -107,78 +141,97 @@ class _AdaptiveCompressionDirectoryDialogState
     return Obx(() {
       final caps = _capabilities;
       return AlertDialog(
-      title: Row(
-        children: [
-          DrawIcon(StrokeIcons.videoSettings, size: m.iconSize20, color: s.accent),
-          SizedBox(width: m.kSpace8),
-          const Expanded(child: Text('自适应压缩')),
-          if (_status.service.isRemoteMode)
-            CompressionTag(label: '节点：${_status.scopeName.value}', color: s.accent),
-        ],
-      ),
-      content: SizedBox(
-        width: scaleW(720),
-        child: ConstrainedBox(
-          // 窄窗口下弹窗本身会被屏幕压缩，这里再按视口收口，保证内容可滚动。
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < _drafts.length; i++) ...[
-                  _buildDirectoryRow(context, i),
-                  SizedBox(height: m.kSpace12),
-                ],
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _submitting ? null : _addDraft,
-                    icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-                    label: const Text('添加更多目录'),
-                  ),
-                ),
-                Divider(height: m.kSpace24, color: s.hairline),
-                _buildConcurrency(context),
-                SizedBox(height: m.kSpace12),
-                _buildEnvironment(context, caps),
-                if (_submitError != null) ...[
-                  SizedBox(height: m.kSpace12),
-                  Text(
-                    _submitError!,
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: m.fontSize12,
-                      color: s.danger.color,
-                      height: 1.6,
+        title: Row(
+          children: [
+            DrawIcon(
+              StrokeIcons.videoSettings,
+              size: m.iconSize20,
+              color: s.accent,
+            ),
+            SizedBox(width: m.kSpace8),
+            Expanded(
+              child: Text(
+                widget.retryDirectoryId == null ? '自适应压缩' : '调整设置后重试',
+              ),
+            ),
+            if (_status.service.isRemoteMode)
+              CompressionTag(
+                label: '节点：${_status.scopeName.value}',
+                color: s.accent,
+              ),
+          ],
+        ),
+        content: SizedBox(
+          width: scaleW(720),
+          child: ConstrainedBox(
+            // 窄窗口下弹窗本身会被屏幕压缩，这里再按视口收口，保证内容可滚动。
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < _drafts.length; i++) ...[
+                    _buildDirectoryRow(context, i),
+                    SizedBox(height: m.kSpace12),
+                  ],
+                  if (widget.retryDirectoryId == null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _submitting ? null : _addDraft,
+                        icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
+                        label: const Text('添加更多目录'),
+                      ),
                     ),
-                  ),
+                  Divider(height: m.kSpace24, color: s.hairline),
+                  _buildConcurrency(context),
+                  SizedBox(height: m.kSpace12),
+                  _buildEnvironment(context, caps),
+                  if (_submitError != null) ...[
+                    SizedBox(height: m.kSpace12),
+                    Text(
+                      _submitError!,
+                      style: AppTextStyles.role(
+                        context,
+                        fontSize: m.fontSize12,
+                        color: s.danger.color,
+                        height: 1.6,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _submitting ? null : () => Navigator.pop(context, false),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: _submitting
-              ? null
-              : () {
-                  Navigator.pop(context, false);
-                  goRouter.go(const AdaptiveCompressionRoute().location);
-                },
-          child: const Text('查看当前任务'),
-        ),
-        FilledButton(
-          onPressed: _canSubmit(caps) ? () => _submit() : null,
-          child: Text(_hasExistingTasks ? '添加到队列' : '添加并开始压缩'),
-        ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: _submitting
+                ? null
+                : () {
+                    Navigator.pop(context, false);
+                    goRouter.go(const AdaptiveCompressionRoute().location);
+                  },
+            child: const Text('查看当前任务'),
+          ),
+          FilledButton(
+            key: const ValueKey('compression-directory-submit'),
+            onPressed: _canSubmit(caps) ? () => _submit() : null,
+            child: Text(
+              widget.retryDirectoryId != null
+                  ? '按新设置重试'
+                  : _hasExistingTasks
+                  ? '添加到队列'
+                  : '添加并开始压缩',
+            ),
+          ),
         ],
       );
     });
@@ -207,13 +260,14 @@ class _AdaptiveCompressionDirectoryDialogState
             children: [
               Text('目录 ${index + 1}', style: AppTextStyles.cardTitle(context)),
               const Spacer(),
-              IconButton(
-                tooltip: '移除该目录',
-                onPressed: _submitting ? null : () => _removeDraft(index),
-                icon: DrawIcon(StrokeIcons.close, size: m.iconSize16),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
+              if (widget.retryDirectoryId == null)
+                IconButton(
+                  tooltip: '移除该目录',
+                  onPressed: _submitting ? null : () => _removeDraft(index),
+                  icon: DrawIcon(StrokeIcons.close, size: m.iconSize16),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
             ],
           ),
           SizedBox(height: m.kSpace8),
@@ -221,8 +275,11 @@ class _AdaptiveCompressionDirectoryDialogState
             children: [
               Expanded(
                 child: AppTextField(
+                  key: ValueKey(
+                    'compression-directory-path-${index == 0 ? 'first' : index}',
+                  ),
                   controller: draft.controller,
-                  enabled: !_submitting,
+                  enabled: !_submitting && widget.initialDirectory == null,
                   decoration: InputDecoration(
                     hintText: _pathHint(),
                     isDense: true,
@@ -234,10 +291,11 @@ class _AdaptiveCompressionDirectoryDialogState
                 ),
               ),
               SizedBox(width: m.kSpace8),
-              OutlinedButton(
-                onPressed: _submitting ? null : () => _pickDirectory(index),
-                child: const Text('选择目录'),
-              ),
+              if (widget.initialDirectory == null)
+                OutlinedButton(
+                  onPressed: _submitting ? null : () => _pickDirectory(index),
+                  child: const Text('选择目录'),
+                ),
             ],
           ),
           SizedBox(height: m.kSpace10),
@@ -261,7 +319,9 @@ class _AdaptiveCompressionDirectoryDialogState
                       .toList(growable: false),
                   onChanged: _submitting
                       ? null
-                      : (value) => setState(() => draft.preset = value ?? draft.preset),
+                      : (value) => setState(
+                          () => draft.preset = value ?? draft.preset,
+                        ),
                 ),
               ),
               _mediaCheckbox(
@@ -287,7 +347,8 @@ class _AdaptiveCompressionDirectoryDialogState
                 label: '调整尺寸/视频码率',
                 value: draft.adjustTargets,
                 enabled: draft.includeVideo,
-                onChanged: (value) => setState(() => draft.adjustTargets = value),
+                onChanged: (value) =>
+                    setState(() => draft.adjustTargets = value),
               ),
             ],
           ),
@@ -333,7 +394,8 @@ class _AdaptiveCompressionDirectoryDialogState
                     onChanged: _submitting
                         ? null
                         : (value) => setState(
-                            () => draft.videoBitrate = value ?? draft.videoBitrate,
+                            () => draft.videoBitrate =
+                                value ?? draft.videoBitrate,
                           ),
                   ),
                 ),
@@ -361,7 +423,8 @@ class _AdaptiveCompressionDirectoryDialogState
                   .toList(growable: false),
               onChanged: _submitting
                   ? null
-                  : (value) => setState(() => draft.policy = value ?? draft.policy),
+                  : (value) =>
+                        setState(() => draft.policy = value ?? draft.policy),
             ),
           ),
           if (draft.policy.mutatesSource) ...[
@@ -458,7 +521,10 @@ class _AdaptiveCompressionDirectoryDialogState
     );
   }
 
-  Widget _buildEnvironment(BuildContext context, CompressionCapabilities? caps) {
+  Widget _buildEnvironment(
+    BuildContext context,
+    CompressionCapabilities? caps,
+  ) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final error = _status.lastError.value;
@@ -510,7 +576,9 @@ class _AdaptiveCompressionDirectoryDialogState
           ),
           CompressionInfoRow(
             label: '编码器',
-            value: caps.encoders.isEmpty ? '未上报' : caps.encoders.take(4).join('、'),
+            value: caps.encoders.isEmpty
+                ? '未上报'
+                : caps.encoders.take(4).join('、'),
           ),
           CompressionInfoRow(
             label: '回收站',
@@ -552,19 +620,23 @@ class _AdaptiveCompressionDirectoryDialogState
   String _policyHint(CompressionSourcePolicy policy) => switch (policy) {
     CompressionSourcePolicy.delete => '每个成品校验通过且严格更小后立即永久删除源文件，成品改回原名。',
     CompressionSourcePolicy.confirmAfterBatch => '任务期间不删除源文件，批次结束后集中确认再删除。',
-    CompressionSourcePolicy.deleteIfSavedAbove5Percent => '节省率严格大于 5% 时删除源文件，否则保留两者。',
+    CompressionSourcePolicy.deleteIfSavedAbove5Percent =>
+      '节省率严格大于 5% 时删除源文件，否则保留两者。',
     CompressionSourcePolicy.trash => '成品校验通过后把源文件移入回收站；失败时保留源文件，不会改为永久删除。',
     CompressionSourcePolicy.keep => '永久保留源文件，成品以 .compressed 名称留在同目录。',
   };
 
   void _addDraft() {
-    setState(() => _drafts.add(_DirectoryDraft()));
+    final draft = _DirectoryDraft();
+    draft.controller.addListener(_onDraftChanged);
+    setState(() => _drafts.add(draft));
   }
 
   void _removeDraft(int index) {
     if (_drafts.length <= 1) return;
     setState(() {
       final removed = _drafts.removeAt(index);
+      removed.controller.removeListener(_onDraftChanged);
       removed.dispose();
     });
   }
@@ -595,7 +667,9 @@ class _AdaptiveCompressionDirectoryDialogState
     }
 
     if (!compressionUsesLocalDirectoryPicker()) return;
-    final picked = await FilePicker.platform.getDirectoryPath(dialogTitle: '选择压缩目录');
+    final picked = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '选择压缩目录',
+    );
     if (!mounted || picked == null || picked.isEmpty) return;
     setState(() {
       draft.controller.text = picked;
@@ -651,19 +725,14 @@ class _AdaptiveCompressionDirectoryDialogState
       _submitting = true;
       _submitError = null;
     });
-    final failures = <String>[];
-    for (final draft in _drafts) {
-      try {
-        await _service.addDirectory(draft.toConfig());
-      } on CompressionException catch (error) {
-        failures.add('${draft.path}：${error.message}');
-      } catch (error) {
-        failures.add('${draft.path}：${CompressionException.from(error).message}');
-      }
-    }
+    final outcome = await submitCompressionDirectories(
+      service: _service,
+      configs: _drafts.map((draft) => draft.toConfig()).toList(),
+      retryDirectoryId: widget.retryDirectoryId,
+    );
     if (!mounted) return;
 
-    if (failures.isEmpty) {
+    if (outcome.failures.isEmpty) {
       try {
         await _service.setConcurrency(_concurrency);
       } catch (_) {
@@ -671,13 +740,16 @@ class _AdaptiveCompressionDirectoryDialogState
       }
       await _status.refresh(showLoading: false);
       if (!mounted) return;
-      Navigator.pop(context, true);
+      Navigator.pop(context, <String, dynamic>{
+        'retried': outcome.retried,
+        'added': outcome.added,
+      });
       return;
     }
 
     setState(() {
       _submitting = false;
-      _submitError = '部分目录添加失败：\n${failures.join('\n')}';
+      _submitError = '部分目录添加失败：\n${outcome.failures.join('\n')}';
     });
   }
 

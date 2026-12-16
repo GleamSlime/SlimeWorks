@@ -61,6 +61,26 @@
     }
 
     #[test]
+    fn claimed_job_can_finish_as_skipped_before_encoding() {
+        with_test_store(|| {
+            let dir = seed_directory();
+            let job = new_job(&dir, "already-efficient.m4a", "rule1");
+            let claimed = claim_next_queued().unwrap().expect("应领取任务");
+            assert_eq!(claimed.state, JobState::Running);
+
+            assert!(
+                finish_job(&job.id, JobState::Skipped, Stage::Done, "skipped", "无需压缩")
+                    .unwrap()
+            );
+            let stored = get_job(&job.id).unwrap().unwrap();
+            assert_eq!(stored.state, JobState::Skipped);
+            assert_eq!(stored.error_code, "skipped");
+            assert!(stored.finished_at > 0);
+            assert_eq!(stored.run_started_at, 0);
+        });
+    }
+
+    #[test]
     fn pending_delete_confirmation_is_fully_processed() {
         with_test_store(|| {
             let dir = seed_directory();
@@ -143,6 +163,44 @@
             assert_eq!(summary.cancelled, 1);
             assert_eq!(summary.saved_bytes, 600);
             assert_eq!(summary.total_bytes, 2000);
+        });
+    }
+
+    #[test]
+    fn retry_directory_includes_completed_but_keeps_deleted_sources() {
+        with_test_store(|| {
+            let dir = seed_directory();
+            let kept = new_job(&dir, "completed-kept.mp4", "r");
+            let deleted = new_job(&dir, "completed-deleted.mp4", "r");
+            for job in [&kept, &deleted] {
+                for (state, stage) in [
+                    (JobState::Running, Stage::Encoding),
+                    (JobState::Verifying, Stage::Verifying),
+                    (JobState::Finalizing, Stage::Finalizing),
+                    (JobState::Completed, Stage::Done),
+                ] {
+                    update_state(&job.id, state, stage, "", "").unwrap();
+                }
+            }
+            let source_dir = tempfile::tempdir().unwrap();
+            let kept_source = source_dir.path().join("kept.mp4");
+            std::fs::write(&kept_source, b"video").unwrap();
+            let deleted_source = source_dir.path().join("deleted.mp4");
+            with_conn(|conn| {
+                for (id, path) in [(&kept.id, &kept_source), (&deleted.id, &deleted_source)] {
+                    conn.execute(
+                        "UPDATE jobs SET source_path = ?1 WHERE id = ?2",
+                        params![path.to_string_lossy().to_string(), id],
+                    ).unwrap();
+                }
+                Ok(())
+            }).unwrap();
+
+            let changed = retry_directory(&dir).unwrap();
+
+            assert_eq!(changed, 1, "只重新排队源文件仍存在的完成记录");
+            assert_eq!(get_job(&kept.id).unwrap().unwrap().state, JobState::Queued);
+            assert_eq!(get_job(&deleted.id).unwrap().unwrap().state, JobState::Completed);
         });
     }
 

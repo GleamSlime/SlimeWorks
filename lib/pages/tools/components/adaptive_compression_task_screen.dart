@@ -55,6 +55,9 @@ class _AdaptiveCompressionTaskScreenState
   late final CompressionStatusController _status;
   late final CompressionTaskViewModel _vm;
   String _scopeSnapshot = '';
+  String _expandedDirectoryId = '';
+  String _actionFeedback = '';
+  bool _actionFeedbackError = false;
 
   @override
   void initState() {
@@ -95,11 +98,16 @@ class _AdaptiveCompressionTaskScreenState
         title: '自适应压缩',
         actions: [
           OutlinedButton.icon(
+            key: const ValueKey('compression-add-directory'),
             onPressed: _openDirectoryDialog,
             icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
             label: const Text('添加目录'),
           ),
-          TextButton(onPressed: _clearFinished, child: const Text('清除已完成记录')),
+          TextButton(
+            key: const ValueKey('compression-clear-finished'),
+            onPressed: _clearFinished,
+            child: const Text('清除已完成记录'),
+          ),
         ],
       ),
       child: ListView(
@@ -144,27 +152,24 @@ class _AdaptiveCompressionTaskScreenState
                   ],
                   SizedBox(height: m.kSpace8),
                 ],
+                if (_actionFeedback.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: m.kSpace12),
+                    child: Text(
+                      _actionFeedback,
+                      key: const ValueKey('compression-action-feedback'),
+                      style: AppTextStyles.role(
+                        context,
+                        fontSize: m.fontSize12,
+                        color: _actionFeedbackError
+                            ? AppSemantic.of(context).danger.color
+                            : AppSemantic.of(context).success.color,
+                        height: 1.6,
+                      ),
+                    ),
+                  ),
                 _buildDirectories(context, status),
               ],
-            );
-          }),
-          SizedBox(height: m.kSpace24),
-          AdaptiveCompressionJobList(viewModel: _vm),
-          Obx(() {
-            if (_vm.lastActionError.value.isEmpty) {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              padding: EdgeInsets.only(top: m.kSpace12),
-              child: Text(
-                _vm.lastActionError.value,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: m.fontSize12,
-                  color: AppSemantic.of(context).danger.color,
-                  height: 1.6,
-                ),
-              ),
             );
           }),
         ],
@@ -268,17 +273,28 @@ class _AdaptiveCompressionTaskScreenState
             _DirectoryCard(
               directory: directory,
               busy: _vm.actionBusy.value,
+              expanded: _expandedDirectoryId == directory.id,
+              onToggleFiles: () => _toggleDirectoryFiles(directory),
               onCancel: () => _cancelDirectory(directory),
-              onRetry: () => _vm.retryDirectory(directory.id),
+              onRetry: () => _retryDirectory(directory),
               onRemove: () => _removeDirectory(directory),
               onConfirmDelete: () => _openDeleteCandidates(directory.id),
             ),
+            if (_expandedDirectoryId == directory.id)
+              Padding(
+                padding: EdgeInsets.only(top: m.kSpace8),
+                child: AdaptiveCompressionJobList(
+                  key: ValueKey('compression-jobs-${directory.id}'),
+                  viewModel: _vm,
+                  title: '目录文件',
+                ),
+              ),
             SizedBox(height: m.kSpace8),
           ],
         Padding(
           padding: EdgeInsets.only(top: m.kSpace2),
           child: Text(
-            '目录偏好与源文件策略在启动后锁定，修改只对之后新添加的目录生效。',
+            '已结束目录可调整设置后重试；运行中的文件继续使用入队时快照。',
             style: AppTextStyles.caption(context),
           ),
         ),
@@ -286,12 +302,57 @@ class _AdaptiveCompressionTaskScreenState
     );
   }
 
+  void _setActionFeedback(String message, {bool error = false}) {
+    if (!mounted) return;
+    setState(() {
+      _actionFeedback = message;
+      _actionFeedbackError = error;
+    });
+  }
+
   Future<void> _openDirectoryDialog() async {
-    final added = await showDialog<bool>(
+    final result = await showDialog<Object?>(
       context: context,
       builder: (_) => const AdaptiveCompressionDirectoryDialog(),
     );
-    if (!mounted || added != true) return;
+    if (!mounted || result is! Map) return;
+    await _status.refresh(showLoading: false);
+    await _vm.refreshJobs();
+    final retried = result['retried'] as int? ?? 0;
+    final added = result['added'] as int? ?? 0;
+    _setActionFeedback(
+      retried > 0
+          ? '已按确认的设置重新排队 $retried 个文件。'
+          : added > 0
+          ? '已添加 $added 个目录，扫描与压缩已开始。'
+          : '目录设置已保存；没有可重新排队的终态文件。',
+    );
+  }
+
+  Future<void> _toggleDirectoryFiles(
+    CompressionDirectorySummary directory,
+  ) async {
+    final next = _expandedDirectoryId == directory.id ? '' : directory.id;
+    setState(() => _expandedDirectoryId = next);
+    await _vm.setDirectoryFilter(next);
+  }
+
+  Future<void> _retryDirectory(CompressionDirectorySummary directory) async {
+    final result = await showDialog<Object?>(
+      context: context,
+      builder: (_) => AdaptiveCompressionDirectoryDialog(
+        initialDirectory: directory,
+        retryDirectoryId: directory.id,
+      ),
+    );
+    if (!mounted || result is! Map) return;
+    final retried = result['retried'] as int? ?? 0;
+    if (retried == 0) {
+      _setActionFeedback('没有可重试的文件：源文件可能已删除，或仍有待确认删除项。', error: true);
+    } else {
+      setState(() => _expandedDirectoryId = directory.id);
+      _setActionFeedback('已按新设置重新排队 $retried 个文件。');
+    }
     await _status.refresh(showLoading: false);
     await _vm.refreshJobs();
   }
@@ -309,23 +370,42 @@ class _AdaptiveCompressionTaskScreenState
   }
 
   Future<void> _removeDirectory(CompressionDirectorySummary directory) async {
-    await AppDialog.confirm(
+    final confirmed = await AppDialog.confirm(
       context,
       title: '移除目录记录？',
       message: '只移除“${directory.displayName}”的任务记录，不会删除任何媒体文件。',
       confirmLabel: '移除',
       onConfirm: () => _vm.removeDirectory(directory.id),
     );
+    if (!confirmed || !mounted) return;
+    if (_vm.lastActionError.value.isEmpty) {
+      if (_expandedDirectoryId == directory.id) {
+        setState(() => _expandedDirectoryId = '');
+        await _vm.setDirectoryFilter('');
+      }
+      _setActionFeedback('已移除“${directory.displayName}”的目录记录。');
+    } else {
+      _setActionFeedback(_vm.lastActionError.value, error: true);
+    }
   }
 
   Future<void> _clearFinished() async {
-    await AppDialog.confirm(
+    var removed = 0;
+    final confirmed = await AppDialog.confirm(
       context,
       title: '清除已完成记录？',
       message: '只清理已进入终态的历史记录，不会删除任何媒体文件，也不影响待确认删除清单。',
       confirmLabel: '清除',
-      onConfirm: _vm.clearFinished,
+      onConfirm: () async {
+        removed = await _vm.clearFinished();
+      },
     );
+    if (!confirmed || !mounted) return;
+    if (_vm.lastActionError.value.isEmpty) {
+      _setActionFeedback('已清空 $removed 条终态任务记录，媒体文件未删除。');
+    } else {
+      _setActionFeedback(_vm.lastActionError.value, error: true);
+    }
   }
 
   Future<void> _openDeleteCandidates(String directoryId) async {
@@ -343,6 +423,8 @@ class _DirectoryCard extends StatelessWidget {
   const _DirectoryCard({
     required this.directory,
     required this.busy,
+    required this.expanded,
+    required this.onToggleFiles,
     required this.onCancel,
     required this.onRetry,
     required this.onRemove,
@@ -351,6 +433,8 @@ class _DirectoryCard extends StatelessWidget {
 
   final CompressionDirectorySummary directory;
   final bool busy;
+  final bool expanded;
+  final VoidCallback onToggleFiles;
   final VoidCallback onCancel;
   final VoidCallback onRetry;
   final VoidCallback onRemove;
@@ -395,44 +479,89 @@ class _DirectoryCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (directory.isScanning)
-                const CompressionTag(label: '扫描中', color: null)
-              else if (hasError)
-                CompressionTag(label: '异常', color: s.danger.color)
-              else if (directory.cancellable == 0 && directory.totalJobs > 0)
-                CompressionTag(label: '已结束', color: s.success.color),
-              if (canCancel) ...[
-                SizedBox(width: m.kSpace8),
-                TextButton(
-                  onPressed: busy ? null : onCancel,
-                  child: const Text('取消该目录任务'),
+              Flexible(
+                child: Wrap(
+                  spacing: m.kSpace8,
+                  runSpacing: m.kSpace4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (directory.isScanning)
+                      const CompressionTag(label: '扫描中', color: null)
+                    else if (hasError)
+                      CompressionTag(label: '异常', color: s.danger.color)
+                    else if (directory.cancellable == 0 &&
+                        directory.totalJobs > 0)
+                      CompressionTag(
+                        key: ValueKey('compression-ended-${directory.id}'),
+                        label: '已结束',
+                        color: s.success.color,
+                      ),
+                    if (directory.totalJobs > 0) ...[
+                      Text(
+                        '成功 ${directory.succeeded}',
+                        key: ValueKey('compression-success-${directory.id}'),
+                        style: AppTextStyles.caption(
+                          context,
+                        ).copyWith(color: s.success.color),
+                      ),
+                      Text(
+                        '失败 ${directory.failed + directory.needsAttention}',
+                        key: ValueKey('compression-failed-${directory.id}'),
+                        style: AppTextStyles.caption(
+                          context,
+                        ).copyWith(color: s.danger.color),
+                      ),
+                      Text(
+                        '跳过 ${directory.skipped}',
+                        key: ValueKey('compression-skipped-${directory.id}'),
+                        style: AppTextStyles.caption(context),
+                      ),
+                    ],
+                    if (canRemove)
+                      IconButton(
+                        key: ValueKey('compression-remove-${directory.id}'),
+                        tooltip: '移除目录记录',
+                        onPressed: busy ? null : onRemove,
+                        icon: DrawIcon(StrokeIcons.close, size: m.iconSize14),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                  ],
                 ),
-              ],
-              if (directory.pendingDelete > 0) ...[
-                SizedBox(width: m.kSpace4),
-                TextButton(
-                  onPressed: busy ? null : onConfirmDelete,
-                  child: Text('确认删除 ${directory.pendingDelete} 项'),
-                ),
-              ],
-              if (directory.failed > 0) ...[
-                SizedBox(width: m.kSpace4),
-                TextButton(
-                  onPressed: busy ? null : onRetry,
-                  child: const Text('重试失败'),
-                ),
-              ],
-              if (canRemove) ...[
-                SizedBox(width: m.kSpace4),
-                IconButton(
-                  tooltip: '移除目录记录',
-                  onPressed: busy ? null : onRemove,
-                  icon: DrawIcon(StrokeIcons.close, size: m.iconSize14),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-              ],
+              ),
             ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: m.kSpace4,
+              runSpacing: m.kSpace2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (canCancel)
+                  TextButton(
+                    onPressed: busy ? null : onCancel,
+                    child: const Text('取消该目录任务'),
+                  ),
+                if (directory.pendingDelete > 0)
+                  TextButton(
+                    onPressed: busy ? null : onConfirmDelete,
+                    child: Text('确认删除 ${directory.pendingDelete} 项'),
+                  ),
+                if (directory.totalJobs > 0)
+                  TextButton(
+                    key: ValueKey('compression-toggle-files-${directory.id}'),
+                    onPressed: onToggleFiles,
+                    child: Text(expanded ? '收起文件' : '查看文件'),
+                  ),
+                if (!canCancel && directory.totalJobs > 0)
+                  TextButton(
+                    key: ValueKey('compression-retry-${directory.id}'),
+                    onPressed: busy ? null : onRetry,
+                    child: const Text('调整设置重试'),
+                  ),
+              ],
+            ),
           ),
           SizedBox(height: m.kSpace6),
           Text(
@@ -461,9 +590,14 @@ class _DirectoryCard extends StatelessWidget {
             runSpacing: m.kSpace2,
             children: [
               Text(
-                '${directory.completed}/${directory.totalJobs}',
+                '已处理 ${directory.processed}/${directory.totalJobs}',
                 style: AppTextStyles.caption(context),
               ),
+              if (directory.cancelled > 0)
+                Text(
+                  '取消 ${directory.cancelled}',
+                  style: AppTextStyles.caption(context),
+                ),
               Text(
                 '共 ${CompressionFormat.bytes(directory.totalBytes)}',
                 style: AppTextStyles.caption(context),
@@ -480,18 +614,6 @@ class _DirectoryCard extends StatelessWidget {
               if (directory.queued > 0)
                 Text(
                   '排队 ${directory.queued}',
-                  style: AppTextStyles.caption(context),
-                ),
-              if (directory.failed > 0)
-                Text(
-                  '失败 ${directory.failed}',
-                  style: AppTextStyles.caption(
-                    context,
-                  ).copyWith(color: s.danger.color),
-                ),
-              if (directory.skipped > 0)
-                Text(
-                  '跳过 ${directory.skipped}',
                   style: AppTextStyles.caption(context),
                 ),
             ],
