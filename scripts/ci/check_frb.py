@@ -68,14 +68,27 @@ def check_metadata() -> str:
     return version
 
 
+def normalize_generated_text(text: str) -> str:
+    """剔除 FRB 输出的“忽略了哪些私有项”提示注释。
+
+    这些清单只用于诊断，会随 rustc/cargo expand 的解析结果变化：
+    同一版本也曾出现私有函数是否列入清单的差异。它们不参与编译，
+    也不代表 Dart/Rust API 契约；一致性检查应比较其余生成代码。
+    """
+    diagnostic = re.compile(
+        r"^// These (?:functions?|types?) are ignored (?:because|\(category:)"
+    )
+    lines = [line for line in text.splitlines() if not diagnostic.match(line)]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def generated_snapshot() -> dict[str, str]:
     paths = [ROOT / GENERATED_RUST, *sorted((ROOT / GENERATED_DART).rglob("*"))]
     snapshot = {}
     for path in paths:
         if path.is_file():
-            snapshot[path.relative_to(ROOT).as_posix()] = path.read_text(
-                encoding="utf-8"
-            )
+            text = path.read_text(encoding="utf-8")
+            snapshot[path.relative_to(ROOT).as_posix()] = normalize_generated_text(text)
     return snapshot
 
 
