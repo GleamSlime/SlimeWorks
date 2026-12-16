@@ -63,22 +63,41 @@ const String kMobileTabNavigationExtra = 'mobile-tab-navigation';
 /// 该标记会随状态分支保存，因此只用于这两个页面，不能据此隐藏其他主 tab。
 const String kSidebarNavigationExtra = 'sidebar-navigation';
 
+/// 全屏阅读器路由：全局底栏与右下角任务坞都要同步隐藏。
+///
+/// 只登记阅读器；音乐播放页、文档页等仍保留各自的页面级状态条与任务坞。
+const List<String> kReaderImmersiveRoutePrefixes = <String>[
+  '/novel-reader',
+  '/manga/read',
+];
+
 /// 不显示全局底部导航的全屏阅读 / 播放页。
 ///
 /// 这些页面自己处理安全区与手势，全局 tab 条会抢走屏幕下缘并破坏沉浸感；
 /// 新增同类页面时只改这一处登记。
 const List<String> kMobileNavHiddenPrefixes = <String>[
-  '/novel-reader',
-  '/manga/read',
+  ...kReaderImmersiveRoutePrefixes,
   '/music',
   '/markdown/document',
 ];
 
-/// 全屏 / 沉浸路由：全局底栏与悬浮播放条都要同步隐藏。
-bool shellFullscreenRouteForLocation(String location) {
-  return kMobileNavHiddenPrefixes.any(
+bool _matchesRoutePrefix(List<String> prefixes, String location) {
+  return prefixes.any(
     (base) => location == base || location.startsWith('$base/'),
   );
+}
+
+/// 全屏 / 沉浸路由：全局底栏与悬浮播放条都要同步隐藏。
+bool shellFullscreenRouteForLocation(String location) {
+  return _matchesRoutePrefix(kMobileNavHiddenPrefixes, location);
+}
+
+/// 右下角任务坞是否允许在 [location] 显示。
+///
+/// 进入漫画阅读器 `/manga/read/...` 与书库阅读器 `/novel-reader/...` 时隐藏，
+/// 离开后恢复；其余页面（含 `/music`、`/markdown/document`）不受影响。
+bool taskDockVisibleForLocation(String location) {
+  return !_matchesRoutePrefix(kReaderImmersiveRoutePrefixes, location);
 }
 
 bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {
