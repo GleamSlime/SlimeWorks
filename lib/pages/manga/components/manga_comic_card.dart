@@ -6,7 +6,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
-import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -59,7 +59,8 @@ class _MangaComicCardState extends State<MangaComicCard> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
-    final metrics = appMetrics;
+    final m = appMetrics;
+    final comic = widget.comic;
 
     return GestureDetector(
       onTapDown: _onTapDown,
@@ -67,119 +68,98 @@ class _MangaComicCardState extends State<MangaComicCard> with SingleTickerProvid
       onTapCancel: _onTapCancel,
       child: AnimatedBuilder(
         animation: _scaleAnim,
-        builder: (context, child) => Transform.scale(scale: _scaleAnim.value, child: child),
-        child: Container(
-          decoration: AppCard.glassDecoration(
-            context,
-            borderRadius: metrics.radius12,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.vertical(top: metrics.radius12.topLeft),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _ComicCoverImage(image: widget.comic.thumb),
-                      if (widget.comic.finished)
-                        Positioned(
-                          top: metrics.kSpace6,
-                          right: metrics.kSpace6,
-                          child: Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: metrics.kSpace6,
-                              vertical: metrics.kSpace2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: s.accentSolid,
-                              borderRadius: metrics.radius4,
-                            ),
-                            child: Text(
-                              '完结',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: metrics.fontSize9,
-                                color: s.accentOn,
-                                weight: FontWeight.w600,
-                                height: 1.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (widget.comic.categories.isNotEmpty)
-                        Positioned(
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          child: Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: metrics.kSpace6,
-                              vertical: metrics.kSpace3,
-                            ),
-                            decoration: BoxDecoration(
-                              // 封面是任意内容的图片，压字的这层遮罩两端同色（70% 黑），
-                              // 语义层的 scrim 正是这个值；上面的文字因此也必须固定浅色，
-                              // 不能跟着明暗主题翻转。
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  s.scrim,
-                                ],
-                              ),
-                            ),
-                            child: Text(
-                              widget.comic.categories.first,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: metrics.fontSize9,
-                                color: AppBrand.inkOn,
-                                weight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+        builder: (context, child) =>
+            Transform.scale(scale: _scaleAnim.value, child: child),
+        child: MangaComicCardLayout(
+          cover: _ComicCoverImage(image: comic.thumb),
+          finishedBadge: comic.finished
+              ? Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: m.kSpace6,
+                    vertical: m.kSpace2,
                   ),
-                ),
-              ),
-              Container(
-                padding: EdgeInsets.fromLTRB(metrics.kSpace6, metrics.kSpace6, metrics.kSpace6, metrics.kSpace8),
-                decoration: BoxDecoration(
-                  color: s.surface,
-                  borderRadius: BorderRadius.vertical(bottom: metrics.radius12.bottomRight),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.comic.title,
-                      style: AppTextStyles.cardTitle(context),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                  decoration: BoxDecoration(
+                    color: s.accentSolid,
+                    borderRadius: m.radiusPill,
+                  ),
+                  child: Text(
+                    '完结',
+                    style: AppTextStyles.role(
+                      context,
+                      fontSize: m.fontSize9,
+                      color: s.accentOn,
+                      weight: FontWeight.w600,
+                      height: 1.2,
                     ),
-                    if (widget.comic.author != null && widget.comic.author!.isNotEmpty) ...[
-                      SizedBox(height: metrics.kSpace2),
-                      Text(
-                        widget.comic.author!,
-                        style: AppTextStyles.caption(context),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                )
+              : null,
+          categoryOverlay: comic.categories.isNotEmpty
+              ? Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: m.kSpace6,
+                    vertical: m.kSpace3,
+                  ),
+                  decoration: BoxDecoration(
+                    // 封面是任意内容的图片，压字的这层遮罩两端同色（70% 黑），
+                    // 语义层的 scrim 正是这个值；上面的文字因此也必须固定浅色，
+                    // 不能跟着明暗主题翻转。
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, s.scrim],
+                    ),
+                  ),
+                  child: Text(
+                    comic.categories.first,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.role(
+                      context,
+                      fontSize: m.fontSize9,
+                      color: AppBrand.inkOn,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+                )
+              : null,
+          title: Text(
+            comic.title,
+            style: mangaCardTitleStyle(context),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          author: Text(
+            _displayAuthor(comic),
+            style: mangaCardAuthorStyle(context),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          meta: Text(
+            _displayUpdate(comic),
+            style: mangaCardMetaStyle(context),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ),
     );
+  }
+
+  String _displayAuthor(MangaComic comic) {
+    final author = comic.author?.trim() ?? '';
+    if (author.isNotEmpty) return author;
+    final team = comic.chineseTeam?.trim() ?? '';
+    return team.isNotEmpty ? team : '未知作者';
+  }
+
+  String _displayUpdate(MangaComic comic) {
+    final iso = comic.updatedAt?.trim() ?? '';
+    if (iso.isNotEmpty) {
+      final parsed = DateTime.tryParse(iso)?.toLocal();
+      if (parsed != null) return '更新 ${parsed.month}/${parsed.day}';
+    }
+    return '${comic.epsCount} 话';
   }
 }
 

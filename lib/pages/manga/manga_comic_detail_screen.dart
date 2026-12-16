@@ -24,6 +24,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_detail_layout.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_detail_skeleton.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
@@ -608,23 +609,20 @@ class _MangaComicDetailScreenState
               child: Text('相关推荐', style: AppTextStyles.sectionTitle(context)),
             ),
             Expanded(
-              child: GridView.builder(
-                controller: controller,
-                padding: EdgeInsets.all(AppTheme.metrics.kSpace12),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: AppTheme.metrics.kSpace8,
-                  crossAxisSpacing: AppTheme.metrics.kSpace8,
-                  childAspectRatio: 0.6,
-                ),
-                itemCount: vm.recommendations.length,
-                itemBuilder: (_, i) {
-                  final c = vm.recommendations[i];
-                  return MangaComicCard(
-                    comic: c,
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      MangaComicDetailRoute(comicId: c.id).push(context);
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final padding = EdgeInsets.all(AppTheme.metrics.kSpace12);
+                  return GridView.builder(
+                    controller: controller,
+                    padding: padding,
+                    gridDelegate: mangaGridDelegate(context, mangaGridContentWidth(constraints.maxWidth, padding)),
+                    itemCount: vm.recommendations.length,
+                    itemBuilder: (_, i) {
+                      final c = vm.recommendations[i];
+                      return MangaComicCard(comic: c, onTap: () {
+                        Navigator.of(ctx).pop();
+                        MangaComicDetailRoute(comicId: c.id).push(context);
+                      });
                     },
                   );
                 },
