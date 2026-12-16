@@ -74,7 +74,7 @@ class LibraryBookContextMenu extends StatelessWidget {
           StrokeIcons.infoOutline,
         ),
         item(LibraryBookMenuAction.rename, '重命名', StrokeIcons.edit),
-        item(LibraryBookMenuAction.cover, '编辑封面', StrokeIcons.image),
+        item(LibraryBookMenuAction.cover, '更换封面', StrokeIcons.photoLibrary),
         item(
           LibraryBookMenuAction.favorite,
           metadata.isFavorite ? '取消收藏' : '加入收藏',
