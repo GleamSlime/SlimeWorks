@@ -58,9 +58,8 @@ IconData? _cupertinoMenuIcon(StrokeIcon icon) {
   if (icon == StrokeIcons.folderOpen) return CupertinoIcons.folder_open;
   if (icon == StrokeIcons.link) return CupertinoIcons.link;
   if (icon == StrokeIcons.settingsSuggest) return CupertinoIcons.settings;
-  if (icon == StrokeIcons.favorite || icon == StrokeIcons.favoriteBorder) {
-    return CupertinoIcons.heart;
-  }
+  if (icon == StrokeIcons.favorite) return CupertinoIcons.heart_fill;
+  if (icon == StrokeIcons.favoriteBorder) return CupertinoIcons.heart;
   if (icon == StrokeIcons.search) return CupertinoIcons.search;
   if (icon == StrokeIcons.download) return CupertinoIcons.cloud_download;
   if (icon == StrokeIcons.checklist) return CupertinoIcons.checkmark_square;
@@ -148,6 +147,9 @@ SmartContextMenuItem buildMediaCardMenuAction(
       : action.selected
           ? s.accentText
           : s.textPrimary;
+  // 已收藏是“选中态”而不是普通操作项，实心爱心统一走主题强调色。
+  final leadingColor =
+      action.icon == StrokeIcons.favorite ? s.accent : foreground;
   final titleStyle = buildMediaCardMenuTitleStyle(context, color: foreground);
   return SmartContextMenuItem.simple(
     id: action.id,
@@ -158,7 +160,7 @@ SmartContextMenuItem buildMediaCardMenuAction(
         ? buildMediaCardMenuLeading(StrokeIcons.check, color: foreground)
         : action.icon == null
             ? null
-            : buildMediaCardMenuLeading(action.icon!, color: foreground),
+            : buildMediaCardMenuLeading(action.icon!, color: leadingColor),
     titleStyle: titleStyle,
     padding: kMediaCardMenuItemPadding,
     childrenGap: kMediaCardMenuItemChildrenGap,
