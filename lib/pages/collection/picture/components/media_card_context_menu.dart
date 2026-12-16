@@ -26,6 +26,9 @@ EdgeInsets get kMediaCardMenuItemPadding => EdgeInsets.symmetric(
 /// 兼容既有子菜单调用点：图标与文字间距统一走项目度量 token。
 double get kMediaCardMenuItemChildrenGap => AppTheme.metrics.kSpace12;
 
+/// 快捷操作气泡与卡片预览之间的空白：必须留出明确间距，不能贴住卡片。
+double get kMediaQuickActionGap => AppTheme.metrics.kSpace12;
+
 /// 一级项与字幕等二级项共用的文字样式，保留项目字体和完整中文回退。
 TextStyle buildMediaCardMenuTitleStyle(
   BuildContext context, {
@@ -324,8 +327,9 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
             ? (context, header) => [
                   SliverToBoxAdapter(
                     child: Padding(
-                      // 快捷栏与预览之间留 8px，避免当前贴住预览快照上沿。
-                      padding: EdgeInsets.only(bottom: m.kSpace8),
+                      // 快捷栏（收藏等）与预览卡片之间留出明确空白，不能贴边；
+                      // 只加底部留白，上方 Align/ScaleTransition 的锚点与对齐保持不变。
+                      padding: EdgeInsets.only(bottom: kMediaQuickActionGap),
                       child: Align(
                         alignment: header.alignment,
                         child: ScaleTransition(

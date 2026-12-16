@@ -195,6 +195,19 @@ void main() {
     expect(_quickAction('favorite'), findsOneWidget);
     expect(find.text('收藏'), findsNothing);
     expect(find.text('删除集合'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: _quickAction('favorite'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Padding &&
+              widget.padding ==
+                  EdgeInsets.only(bottom: kMediaQuickActionGap),
+        ),
+      ),
+      findsOneWidget,
+      reason: '收藏所在快捷气泡与卡片预览之间必须留白，不能贴边',
+    );
 
     await _tapQuickAction(tester, 'favorite');
     expect(favoriteToggles, 1);
@@ -237,6 +250,19 @@ void main() {
 
         final quick = _quickAction('favorite');
         expect(quick, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: quick,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Padding &&
+                  widget.padding ==
+                      EdgeInsets.only(bottom: kMediaQuickActionGap),
+            ),
+          ),
+          findsOneWidget,
+          reason: '收藏气泡在 ${platform.name} 断点 $favorited 态都必须与卡片留白',
+        );
         final s = AppSemantic.of(tester.element(find.byType(MediaCollectionCard)));
         final icon = tester.widget<Icon>(
           find.descendant(of: quick, matching: find.byType(Icon)),
@@ -347,13 +373,18 @@ void main() {
     expect(find.text('重命名文件夹'), findsNothing);
     expect(find.text('进入多选'), findsNothing);
     expect(
+      kMediaQuickActionGap,
+      greaterThan(AppTheme.metrics.kSpace8),
+      reason: '快捷气泡必须与卡片预览留出明确空白，不能贴边',
+    );
+    expect(
       find.ancestor(
         of: _quickAction('rename'),
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is Padding &&
               widget.padding ==
-                  EdgeInsets.only(bottom: AppTheme.metrics.kSpace8),
+                  EdgeInsets.only(bottom: kMediaQuickActionGap),
         ),
       ),
       findsOneWidget,
