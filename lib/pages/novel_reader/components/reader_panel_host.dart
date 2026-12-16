@@ -222,7 +222,13 @@ class ReaderPanelHostState extends State<ReaderPanelHost>
               alignment: Alignment.bottomCenter,
               child: ValueListenableBuilder<double>(
                 valueListenable: _dragOffset,
-                child: panelBody,
+                // 宿主已通过 bottomBarHeight 避让底部安全区和底栏，
+                // 面板内容不再重复消费一次安全区，避免底部出现双份留白。
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: true,
+                  child: panelBody,
+                ),
                 builder: (context, offset, child) => Transform.translate(
                   offset: Offset(0, offset.clamp(0, scaleW(120))),
                   child: child,

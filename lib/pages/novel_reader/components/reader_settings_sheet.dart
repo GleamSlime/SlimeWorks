@@ -283,7 +283,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
           scaleW(16),
           scaleW(16),
           scaleW(16),
-          scaleW(24),
+          scaleW(8),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -433,7 +433,6 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 ),
               ),
             ],
-            SizedBox(height: scaleW(32)),
           ],
         ),
       ),
