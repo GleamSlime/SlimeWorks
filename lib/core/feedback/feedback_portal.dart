@@ -65,7 +65,10 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
 
   @override
   void dispose() {
-    // OverlayEntry 由 Overlay 在卸载时移除并释放，不能在这里重复 dispose。
+    // 与 SDK _WrappingOverlay 一致：先从 Overlay 移除，再释放 entry。
+    _portalEntry
+      ..remove()
+      ..dispose();
     _center?.removeListener(_onChanged);
     super.dispose();
   }
