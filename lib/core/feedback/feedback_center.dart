@@ -402,6 +402,12 @@ class FeedbackCenter extends ChangeNotifier {
     _notify();
   }
 
+  // 脱敏检测与替换共用字段清单；中英文键名、下划线/驼峰变体都在这里收敛。
+  static const _credentialKeyPattern =
+      r'(?:access[_-]?token|auth[_-]?code|client[_-]?secret|api[_-]?key|'
+      r'token|authorization|password|passwd|secret|'
+      r'密码|口令|令牌|授权码|密钥)';
+
   static String _safeText(String value) {
     var safe = value
         // 整条 URL 替换，查询参数中的令牌不会单独残留。
@@ -412,12 +418,24 @@ class FeedbackCenter extends ChangeNotifier {
           ),
           '[路径已隐藏]',
         )
-        .replaceAll(
+        .replaceAllMapped(
+          // Authorization 后面的整段凭据都要隐藏，不能只遮住 Bearer/Basic。
           RegExp(
-            r'\b(token|access_token|auth_code|authorization|password|passwd|secret|api_key)\s*[=:]\s*[^\s,;]+',
+            r'\b(authorization)\s*[=:]\s*[^\r\n,;；]+',
             caseSensitive: false,
           ),
-          r'$1=***',
+          (match) => '${match[1]}=***',
+        )
+        .replaceAll(
+          RegExp(r'\bBearer\s+[A-Za-z0-9._~+/=-]+', caseSensitive: false),
+          'Bearer ***',
+        )
+        .replaceAllMapped(
+          RegExp(
+            '($_credentialKeyPattern)\\s*[=:：]\\s*[^\\s,;；]+',
+            caseSensitive: false,
+          ),
+          (match) => '${match[1]}=***',
         );
     if (safe.length > 500) safe = '${safe.substring(0, 497)}…';
     return safe;
@@ -449,8 +467,9 @@ class FeedbackCenter extends ChangeNotifier {
 
   static bool _containsSensitiveText(String value) {
     return RegExp(
-      r'https?://|/Users/|/Volumes/|/private/var/|/var/folders/|[A-Za-z]:\\'
-      r'|\b(?:token|access_token|auth_code|authorization|password|passwd|secret|api_key)\s*[=:]',
+      'https?://|/Users/|/Volumes/|/private/var/|/var/folders/|[A-Za-z]:\\\\'
+      r'|\bBearer\s+[A-Za-z0-9._~+/=-]+'
+      '|$_credentialKeyPattern\\s*[=:：]',
       caseSensitive: false,
     ).hasMatch(value);
   }
