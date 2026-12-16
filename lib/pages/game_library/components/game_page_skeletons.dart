@@ -63,9 +63,7 @@ class _GameChromeSkeleton extends StatelessWidget {
 }
 
 class _GameCardListSkeleton extends StatelessWidget {
-  const _GameCardListSkeleton({this.itemCount = 6});
-
-  final int itemCount;
+  const _GameCardListSkeleton();
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +71,7 @@ class _GameCardListSkeleton extends StatelessWidget {
     return ListView.separated(
       physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.all(m.kSpace16),
-      itemCount: itemCount,
+      itemCount: 6,
       separatorBuilder: (_, _) => SizedBox(height: m.kSpace8),
       itemBuilder: (context, index) {
         return Card(

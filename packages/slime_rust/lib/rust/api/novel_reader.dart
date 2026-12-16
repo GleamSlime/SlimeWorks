@@ -55,6 +55,12 @@ bool deleteNovelAnnotation({required String annotationId}) => RustLib
 Future<NovelContent> getNovelContent({required String filePath}) =>
     RustLib.instance.api.crateApiNovelReaderGetNovelContent(filePath: filePath);
 
+/// 只统计书籍章节数（不返回章节正文，避免首屏加载整本内容）。
+Future<int> countNovelChapters({required String filePath}) => RustLib
+    .instance
+    .api
+    .crateApiNovelReaderCountNovelChapters(filePath: filePath);
+
 /// 获取特定章节的内容
 Future<String> getChapterContent({
   required String filePath,
@@ -292,6 +298,12 @@ List<NovelMetadata> addNovelToFolder({
   filePaths: filePaths,
   folderId: folderId,
 );
+
+/// 按需补生成书库文件夹的合成封面（缓存缺失时由客户端触发，异步执行不阻塞 UI）
+Future<void> ensureNovelFolderCovers({required List<String> folderIds}) =>
+    RustLib.instance.api.crateApiNovelReaderEnsureNovelFolderCovers(
+      folderIds: folderIds,
+    );
 
 class KeywordApplyBatchResult {
   final BigInt completed;

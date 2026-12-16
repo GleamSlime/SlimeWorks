@@ -105,8 +105,8 @@ class MijiaStatsSkeleton extends StatelessWidget {
               ),
             ),
             SizedBox(height: m.kSpace12),
-            const SkeletonCard(
-              key: ValueKey('mijia-stats-skeleton-trend'),
+            SkeletonCard(
+              key: const ValueKey('mijia-stats-skeleton-trend'),
               height: 240,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

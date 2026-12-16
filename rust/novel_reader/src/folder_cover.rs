@@ -193,6 +193,30 @@ pub fn regenerate_folder_cover(folder_id: &str) -> Option<PathBuf> {
     regenerate_with_snapshot(folder_id, &folders, &novels).ok().flatten()
 }
 
+/// 按需补生成单个文件夹的合成封面（客户端发现缓存缺失时调用）。
+/// 返回生成后的缓存版本（纳秒 mtime）；无有效封面或文件夹不存在时返回 None。
+pub fn ensure_folder_cover(folder_id: &str) -> Option<i64> {
+    regenerate_folder_cover(folder_id)?;
+    folder_cover_cache_version(folder_id)
+}
+
+/// 批量按需补生成合成封面（按输入顺序去重；返回每个请求文件夹的最新缓存版本）。
+///
+/// 只对传入的文件夹生效，不会顺带刷新祖先链；祖先链失效重生成由内容变更
+/// 写路径（`refresh_folder_covers`）负责。
+pub fn ensure_folder_covers(folder_ids: &[String]) -> Vec<(String, Option<i64>)> {
+    let mut seen = HashSet::new();
+    let mut results = Vec::new();
+    for folder_id in folder_ids {
+        if folder_id.is_empty() || !seen.insert(folder_id.clone()) {
+            continue;
+        }
+        let version = ensure_folder_cover(folder_id);
+        results.push((folder_id.clone(), version));
+    }
+    results
+}
+
 /// 从当前书籍/文件夹快照生成某个文件夹的封面。
 pub fn regenerate_with_snapshot(
     folder_id: &str,
