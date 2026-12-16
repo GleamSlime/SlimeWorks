@@ -50,15 +50,31 @@ void main() {
     final item =
         buildMediaCardMenuAction(context, action) as SmartContextMenuSimpleItem;
     final style = buildMediaCardMenuStyle(context);
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final expectedPadding = EdgeInsets.symmetric(
+      horizontal: m.kSpace16,
+      vertical: m.kSpace12,
+    );
 
     expect(kMediaCardMenuWidth, SmartContextMenuDefaults.menuWidth);
-    expect(item.titleStyle?.fontSize, 17);
-    expect(item.padding, SmartContextMenuDefaults.itemPadding);
-    expect(style.titleStyle.fontSize, 17);
-    expect(style.itemPadding, SmartContextMenuDefaults.itemPadding);
-    expect(style.itemChildrenGap, SmartContextMenuDefaults.itemChildrenGap);
-    expect(style.borderRadius, SmartContextMenuDefaults.borderRadius);
-    expect(style.separatorThickness, 8);
+    expect(item.titleStyle?.fontSize, m.fontSize17);
+    expect(item.padding, expectedPadding);
+    expect((item.leading as Icon).size, m.iconSize20);
+    expect(style.titleStyle.fontSize, m.fontSize17);
+    expect(style.itemPadding, expectedPadding);
+    expect(style.itemChildrenGap, m.kSpace12);
+    expect(style.borderRadius, m.radiusOverlay);
+    expect(
+      style.backButtonStyle.borderRadius,
+      BorderRadius.vertical(top: Radius.circular(m.radiusOverlay.topLeft.x)),
+    );
+    expect(style.separatorThickness, m.kSpace8);
+    expect(style.separatorColor, Colors.transparent);
+    expect(style.menuColor, s.glassPanelTint);
+    expect(style.borderColor, s.glassBorder);
+    expect(style.menuShadows, s.elevation(Elevation.floating));
+    expect(style.defaultIconSize, m.iconSize20);
 
     final destructive = buildMediaCardMenuAction(
       context,
@@ -71,7 +87,7 @@ void main() {
     ) as SmartContextMenuSimpleItem;
     expect(destructive.isDestructive, isTrue);
     expect(destructive.tintColor, isNull);
-    expect(destructive.titleStyle?.color, AppSemantic.of(context).danger.color);
+    expect(destructive.titleStyle?.color, s.danger.color);
     expect(item.leading, isA<Icon>());
   });
 
@@ -96,6 +112,14 @@ void main() {
     await _mount(tester, card);
 
     expect(find.byType(SmartContextMenu), findsOneWidget);
+    final config =
+        tester.widget<SmartContextMenu>(find.byType(SmartContextMenu)).config!;
+    final m = AppTheme.metrics;
+    expect(
+      config.screenPadding,
+      EdgeInsets.fromLTRB(m.kSpace16, m.kSpace32, m.kSpace16, m.kSpace16),
+    );
+    expect(config.menuGap, m.kSpace12);
     await _openWithSecondaryClick(tester, find.byType(MediaFolderCard));
     expect(_quickAction('rename'), findsOneWidget);
     expect(find.text('重命名文件夹'), findsNothing);
@@ -239,6 +263,39 @@ void main() {
     expect(_quickAction('select'), findsOneWidget);
     expect(find.text('重命名文件夹'), findsNothing);
     expect(find.text('进入多选'), findsNothing);
+    expect(
+      find.ancestor(
+        of: _quickAction('rename'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Padding &&
+              widget.padding ==
+                  EdgeInsets.only(bottom: AppTheme.metrics.kSpace8),
+        ),
+      ),
+      findsOneWidget,
+    );
+    final s = AppSemantic.of(tester.element(find.byType(MediaFolderCard)));
+    final m = AppTheme.metrics;
+    expect(
+      find.ancestor(
+        of: _quickAction('rename'),
+        matching: find.byWidgetPredicate((widget) {
+          if (widget is! Container) return false;
+          final decoration = widget.decoration;
+          return decoration is BoxDecoration &&
+              decoration.color == s.glassPanelTint &&
+              decoration.borderRadius == m.radiusPill &&
+              decoration.border ==
+                  Border.all(color: s.glassBorder, width: m.strokeHairline) &&
+              listEquals(
+                decoration.boxShadow,
+                s.elevation(Elevation.floating),
+              );
+        }),
+      ),
+      findsOneWidget,
+    );
 
     await _tapQuickAction(tester, 'rename');
     expect(renamed, 1);
