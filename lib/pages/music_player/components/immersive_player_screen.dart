@@ -241,7 +241,7 @@ class ImmersivePlayerScreen extends StatelessWidget {
                 style: AppTextStyles.role(
                   context,
                   fontSize: m.fontSize22,
-                  fontWeight: FontWeight.w600,
+                  weight: FontWeight.w600,
                   color: art.primary,
                   height: 1.25,
                 ),

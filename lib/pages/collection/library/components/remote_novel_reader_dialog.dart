@@ -570,7 +570,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }) {
     if (!_desktopLayout) {
       return ReaderMobileLayout.mobileContentPadding(
-        MediaQuery.paddingOf(context),
+        MediaQuery.of(context),
       );
     }
     final insets = MediaQuery.paddingOf(context);
