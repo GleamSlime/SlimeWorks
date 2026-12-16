@@ -17,11 +17,11 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/pages/manga/components/manga_image_view.dart';
+import 'package:slime_works/pages/manga/components/manga_list_skeleton.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_history_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -46,11 +46,8 @@ class _MangaHistoryScreenState
   Future<void> fetchData() => viewModel.loadHistory();
 
   @override
-  Widget buildLoadingSkeleton(BuildContext context) => ListSkeleton(
-    hasLeading: true,
-    leadingSize: scaleW(52),
-    hasTrailing: true,
-  );
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const MangaHistorySkeleton();
 
   @override
   Widget buildContent(BuildContext context) {

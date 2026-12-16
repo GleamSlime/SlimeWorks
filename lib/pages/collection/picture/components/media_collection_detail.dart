@@ -5,11 +5,11 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_rust/rust/api/media_collection.dart' as media_api;
 import 'package:slime_works/pages/collection/picture/components/masonry_media_grid.dart';
+import 'package:slime_works/pages/collection/picture/components/media_load_states.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tag_dialog.dart';
 import 'package:slime_works/pages/collection/picture/components/media_item_tile.dart';
@@ -97,7 +97,10 @@ class MediaCollectionDetailView extends StatelessWidget {
             ),
           );
         }
-        return const GridSkeleton(crossAxisCount: 4, childAspectRatio: 0.78);
+        return MediaCollectionLoadingSkeleton(
+          columnCount: columnCount,
+          masonry: viewModel.useMasonryGrid.value,
+        );
       }
 
       // ── 空集合 ────────────────────────────────────────────────────────────
@@ -238,6 +241,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                         2 * spacing -
                         spacing * (columnCount - 1)) /
                     columnCount;
+                final textScale = MediaCutoutGeometry.textScaleOf(context);
                 return GridView.builder(
                   key: ValueKey('grid_$collectionId'),
                   padding: EdgeInsets.all(spacing),
@@ -249,6 +253,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                       cellWidth,
                       withFoot: false,
                       titleLines: 2,
+                      textScale: textScale,
                     ),
                   ),
               itemCount: sortedItems.length,

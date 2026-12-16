@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_rust/rust/api/novel_reader.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
@@ -51,6 +52,14 @@ void main() {
       find.byKey(const ValueKey('media-menu-quick-favorite')),
       findsOneWidget,
     );
+    // 封面快捷入口与编辑图标相邻：使用项目相册图标并提供 tooltip 提示。
+    final coverQuick = find.byKey(const ValueKey('media-menu-quick-cover'));
+    expect(coverQuick, findsOneWidget);
+    expect(
+      find.descendant(of: coverQuick, matching: find.byType(DrawIcon)),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('更换封面'), findsOneWidget);
     expect(vm.isSelecting.value, isFalse);
   });
 

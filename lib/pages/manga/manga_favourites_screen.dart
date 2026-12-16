@@ -10,15 +10,15 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/pages/manga/components/manga_comic_card.dart';
+import 'package:slime_works/pages/manga/components/manga_comic_card_layout.dart';
+import 'package:slime_works/pages/manga/components/manga_list_skeleton.dart';
 import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_favourites_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -55,19 +55,8 @@ class _MangaFavouritesScreenState
   Future<void> fetchData() => viewModel.reload();
 
   @override
-  Widget buildLoadingSkeleton(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => GridSkeleton(
-      crossAxisCount: gridColumnsFor(
-        constraints.maxWidth - appMetrics.kSpace16 * 2,
-        phone: 3,
-        tablet: 5,
-        desktop: 6,
-      ),
-      childAspectRatio: 0.6,
-      padding: EdgeInsets.all(appMetrics.kSpace16),
-      spacing: appMetrics.kSpace8,
-    ),
-  );
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const MangaFavouritesSkeleton();
 
   @override
   void dispose() {
@@ -259,18 +248,10 @@ class _MangaFavouritesScreenState
                               ).push(context),
                             );
                           }, childCount: viewModel.comics.length),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: gridColumnsFor(
-                                  constraints.crossAxisExtent,
-                                  phone: 3,
-                                  tablet: 5,
-                                  desktop: 6,
-                                ),
-                                mainAxisSpacing: metrics.kSpace8,
-                                crossAxisSpacing: metrics.kSpace8,
-                                childAspectRatio: 0.6,
-                              ),
+                          gridDelegate: mangaGridDelegate(
+                            context,
+                            constraints.crossAxisExtent,
+                          ),
                         ),
                       ),
                     ),

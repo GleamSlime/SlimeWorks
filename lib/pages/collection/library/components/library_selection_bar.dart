@@ -138,8 +138,10 @@ class LibrarySelectionBar extends StatelessWidget {
                   ? () => viewModel.favoriteSelected()
                   : null,
               icon: DrawIcon(
-                allFavorited ? StrokeIcons.star : StrokeIcons.starBorder,
-                color: allFavorited ? s.warning.color : null,
+                allFavorited
+                    ? StrokeIcons.favorite
+                    : StrokeIcons.favoriteBorder,
+                color: allFavorited ? s.accent : null,
               ),
               tooltip: allFavorited ? '取消收藏' : '加入收藏',
             ),

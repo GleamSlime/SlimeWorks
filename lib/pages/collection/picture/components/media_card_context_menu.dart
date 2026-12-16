@@ -26,6 +26,9 @@ EdgeInsets get kMediaCardMenuItemPadding => EdgeInsets.symmetric(
 /// 兼容既有子菜单调用点：图标与文字间距统一走项目度量 token。
 double get kMediaCardMenuItemChildrenGap => AppTheme.metrics.kSpace12;
 
+/// 快捷操作气泡与卡片预览之间的空白：必须留出明确间距，不能贴住卡片。
+double get kMediaQuickActionGap => AppTheme.metrics.kSpace12;
+
 /// 一级项与字幕等二级项共用的文字样式，保留项目字体和完整中文回退。
 TextStyle buildMediaCardMenuTitleStyle(
   BuildContext context, {
@@ -58,23 +61,20 @@ IconData? _cupertinoMenuIcon(StrokeIcon icon) {
   if (icon == StrokeIcons.folderOpen) return CupertinoIcons.folder_open;
   if (icon == StrokeIcons.link) return CupertinoIcons.link;
   if (icon == StrokeIcons.settingsSuggest) return CupertinoIcons.settings;
-  if (icon == StrokeIcons.favorite || icon == StrokeIcons.favoriteBorder) {
-    return CupertinoIcons.heart;
-  }
+  if (icon == StrokeIcons.favorite) return CupertinoIcons.heart_fill;
+  if (icon == StrokeIcons.favoriteBorder) return CupertinoIcons.heart;
   if (icon == StrokeIcons.search) return CupertinoIcons.search;
   if (icon == StrokeIcons.download) return CupertinoIcons.cloud_download;
   if (icon == StrokeIcons.checklist) return CupertinoIcons.checkmark_square;
   if (icon == StrokeIcons.deleteOutline) return CupertinoIcons.trash;
   if (icon == StrokeIcons.deleteSweep) return CupertinoIcons.trash;
   if (icon == StrokeIcons.cloudOff) return CupertinoIcons.cloud;
-  if (icon == StrokeIcons.photoLibrary) {
-    return CupertinoIcons.photo_on_rectangle;
-  }
+  // 图片/相册类操作继续走项目 DrawIcon：Cupertino 的 photo 字形在快捷栏
+  // 与玻璃底上辨识度低，甚至近似空白；项目描边图标语义与对比度更稳定。
   if (icon == StrokeIcons.recordVoiceOver) return CupertinoIcons.waveform;
   if (icon == StrokeIcons.translate) return CupertinoIcons.textformat;
   if (icon == StrokeIcons.label) return CupertinoIcons.tag;
   if (icon == StrokeIcons.infoOutline) return CupertinoIcons.info;
-  if (icon == StrokeIcons.image) return CupertinoIcons.photo;
   if (icon == StrokeIcons.star) return CupertinoIcons.star_fill;
   if (icon == StrokeIcons.starBorder) return CupertinoIcons.star;
   if (icon == StrokeIcons.check) return CupertinoIcons.checkmark;
@@ -148,6 +148,9 @@ SmartContextMenuItem buildMediaCardMenuAction(
       : action.selected
           ? s.accentText
           : s.textPrimary;
+  // 已收藏是“选中态”而不是普通操作项，实心爱心统一走主题强调色。
+  final leadingColor =
+      action.icon == StrokeIcons.favorite ? s.accent : foreground;
   final titleStyle = buildMediaCardMenuTitleStyle(context, color: foreground);
   return SmartContextMenuItem.simple(
     id: action.id,
@@ -158,7 +161,7 @@ SmartContextMenuItem buildMediaCardMenuAction(
         ? buildMediaCardMenuLeading(StrokeIcons.check, color: foreground)
         : action.icon == null
             ? null
-            : buildMediaCardMenuLeading(action.icon!, color: foreground),
+            : buildMediaCardMenuLeading(action.icon!, color: leadingColor),
     titleStyle: titleStyle,
     padding: kMediaCardMenuItemPadding,
     childrenGap: kMediaCardMenuItemChildrenGap,
@@ -322,8 +325,9 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
             ? (context, header) => [
                   SliverToBoxAdapter(
                     child: Padding(
-                      // 快捷栏与预览之间留 8px，避免当前贴住预览快照上沿。
-                      padding: EdgeInsets.only(bottom: m.kSpace8),
+                      // 快捷栏（收藏等）与预览卡片之间留出明确空白，不能贴边；
+                      // 只加底部留白，上方 Align/ScaleTransition 的锚点与对齐保持不变。
+                      padding: EdgeInsets.only(bottom: kMediaQuickActionGap),
                       child: Align(
                         alignment: header.alignment,
                         child: ScaleTransition(
@@ -382,21 +386,27 @@ class _MediaQuickActionBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final item in items)
-            Semantics(
-              button: true,
-              label: item.title,
-              child: CupertinoButton(
-                key: ValueKey('media-menu-quick-${item.id}'),
-                padding: EdgeInsets.zero,
-                minimumSize: Size(m.kSpace44, m.kSpace40),
-                onPressed: () => onSelected(item),
-                child: IconTheme.merge(
-                  data: IconThemeData(
-                    size: iconSize,
-                    color: item.isDestructive ? s.danger.color : s.textPrimary,
+            Tooltip(
+              message: item.title,
+              waitDuration: const Duration(milliseconds: 350),
+              child: Semantics(
+                button: true,
+                label: item.title,
+                child: CupertinoButton(
+                  key: ValueKey('media-menu-quick-${item.id}'),
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size(m.kSpace44, m.kSpace40),
+                  onPressed: () => onSelected(item),
+                  child: IconTheme.merge(
+                    data: IconThemeData(
+                      size: iconSize,
+                      color: item.isDestructive
+                          ? s.danger.color
+                          : s.textPrimary,
+                    ),
+                    child: item.leading ??
+                        SizedBox(width: iconSize, height: iconSize),
                   ),
-                  child: item.leading ??
-                      SizedBox(width: iconSize, height: iconSize),
                 ),
               ),
             ),
