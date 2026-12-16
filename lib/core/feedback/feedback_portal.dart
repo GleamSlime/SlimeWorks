@@ -38,6 +38,9 @@ class FeedbackPortal extends StatefulWidget {
 
 class _FeedbackPortalState extends State<FeedbackPortal> {
   FeedbackCenter? _center;
+  late final OverlayEntry _portalEntry = OverlayEntry(
+    builder: (_) => _buildPortalContent(),
+  );
 
   @override
   void didChangeDependencies() {
@@ -50,26 +53,29 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
   }
 
   void _onChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _portalEntry.markNeedsBuild();
+  }
+
+  @override
+  void didUpdateWidget(covariant FeedbackPortal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _portalEntry.markNeedsBuild();
   }
 
   @override
   void dispose() {
+    // OverlayEntry 由 Overlay 在卸载时移除并释放，不能在这里重复 dispose。
     _center?.removeListener(_onChanged);
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildPortalContent() {
     final center = _center!;
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Portal 可能位于 MaterialApp.builder、Navigator 之上；补一个
-        // Overlay 供 Toast 关闭等 Tooltip 使用，不引入额外路由。
-        Overlay(
-          initialEntries: [OverlayEntry(builder: (_) => widget.child)],
-        ),
+        widget.child,
         if (!center.modalOpen) ...[
           _TopFeedbackStack(center: center),
           if (widget.taskCenter != null)
@@ -82,6 +88,14 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
         if (center.notificationOpen) _NotificationPanel(center: center),
       ],
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Portal 可能位于 MaterialApp.builder、Navigator 之上。整个反馈 Stack
+    // 都放在同一个 Overlay 下，Toast/通知 Tooltip 才有可用的 Overlay 祖先；
+    // 这个 Overlay 不创建 Navigator，也不引入额外路由。
+    return Overlay(initialEntries: [_portalEntry]);
   }
 }
 
