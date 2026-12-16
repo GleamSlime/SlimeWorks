@@ -6,6 +6,7 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/location/location_map_view.dart';
 import 'package:slime_works/core/services/location/location_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -147,6 +148,8 @@ void main() {
         designSize: const Size(375, 815),
         builder: (context, _) => MaterialApp(
           theme: AppTheme.lightTheme,
+          builder: (context, child) =>
+              FeedbackPortal(child: child ?? const SizedBox.shrink()),
           home: const Material(child: LocationScreen()),
         ),
       ),
@@ -190,6 +193,8 @@ void main() {
         designSize: const Size(375, 815),
         builder: (context, _) => MaterialApp(
           theme: AppTheme.lightTheme,
+          builder: (context, child) =>
+              FeedbackPortal(child: child ?? const SizedBox.shrink()),
           home: const Material(child: LocationScreen()),
         ),
       ),
@@ -220,6 +225,8 @@ void main() {
         designSize: const Size(375, 815),
         builder: (context, _) => MaterialApp(
           theme: AppTheme.lightTheme,
+          builder: (context, child) =>
+              FeedbackPortal(child: child ?? const SizedBox.shrink()),
           home: const Material(child: LocationScreen()),
         ),
       ),
@@ -243,9 +250,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('无线后端已就绪'), findsOneWidget);
 
-    final prepareButton = find.text('准备设备');
-    await tester.ensureVisible(prepareButton);
+    final prepareButton = find.widgetWithText(OutlinedButton, '准备设备');
+    await Scrollable.ensureVisible(
+      tester.element(prepareButton),
+      alignment: 0.5,
+    );
     await tester.pumpAndSettle();
+    expect(tester.getCenter(prepareButton).dy, greaterThan(120));
     await tester.tap(prepareButton);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -268,6 +279,8 @@ void main() {
         designSize: const Size(375, 815),
         builder: (context, _) => MaterialApp(
           theme: AppTheme.lightTheme,
+          builder: (context, child) =>
+              FeedbackPortal(child: child ?? const SizedBox.shrink()),
           home: const Material(child: LocationScreen()),
         ),
       ),

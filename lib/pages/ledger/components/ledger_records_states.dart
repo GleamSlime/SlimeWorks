@@ -109,7 +109,8 @@ class LedgerRecordsSkeleton extends StatelessWidget {
             children: <Widget>[
               const _LedgerSkeletonDayHeader(
                 key: ValueKey('skeleton-ledger-day-header'),
-                title: '今天',
+                // 使用与真实日期相同的字符类型，避免不同字体回退造成 1px 行高差。
+                title: '12月13日',
                 count: '8 笔',
               ),
               LedgerDayGroupCard(
@@ -176,20 +177,18 @@ class _LedgerSkeletonDayHeader extends StatelessWidget {
         children: <Widget>[
           SkeletonMask(
             widthFactor: 1,
-            placeholder: LedgerRowText(title, style: titleStyle),
+            // 与 LedgerDayHeader 一样使用普通 Text，保持标题排版一致。
+            placeholder: Text(title, style: titleStyle),
           ),
           SizedBox(width: m.kSpace8),
           SkeletonMask(
             widthFactor: 1,
-            placeholder: LedgerRowText(count, style: captionStyle),
+            placeholder: Text(count, style: captionStyle),
           ),
           const Spacer(),
           SkeletonMask(
             widthFactor: 1,
-            placeholder: LedgerRowText(
-              '收 128.00  支 64.00',
-              style: captionStyle,
-            ),
+            placeholder: Text('收 128.00  支 64.00', style: captionStyle),
           ),
         ],
       ),
