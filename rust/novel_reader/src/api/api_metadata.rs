@@ -1,10 +1,8 @@
 use flutter_rust_bridge::frb;
 
-use crate::types::{NovelFolder, NovelMetadata};
+use crate::types::NovelFolder;
 
-use super::{
-    add_novel, get_app_data_dir, get_folder_list, get_library, move_novel_to_folder, remove_novel,
-};
+use super::{get_app_data_dir, get_folder_list, get_library, move_novel_to_folder};
 
 /// 更新阅读进度
 #[frb(sync)]
@@ -177,13 +175,21 @@ pub fn update_novel_cover(novel_id: String, image_path: String) -> Result<(), St
         }
     };
 
-    // 更新数据库
-    let mut library = get_library().lock().map_err(|e| e.to_string())?;
-    if let Some(novel) = library.iter_mut().find(|n| n.id == novel_id) {
-        novel.cover_path = Some(compressed_path);
-        let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
-        db_module::db_set("novels".to_string(), novel.id.clone(), json)
-            .map_err(|e| e.to_string())?;
+    // 更新数据库，并记录所属文件夹以便刷新合成封面
+    let folder_id = {
+        let mut library = get_library().lock().map_err(|e| e.to_string())?;
+        if let Some(novel) = library.iter_mut().find(|n| n.id == novel_id) {
+            novel.cover_path = Some(compressed_path);
+            let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
+            db_module::db_set("novels".to_string(), novel.id.clone(), json)
+                .map_err(|e| e.to_string())?;
+            novel.folder_id.clone()
+        } else {
+            None
+        }
+    };
+    if let Some(folder_id) = folder_id.filter(|id| !id.is_empty()) {
+        crate::folder_cover::refresh_folder_covers(&[folder_id]);
     }
     Ok(())
 }
@@ -285,33 +291,6 @@ pub fn get_all_folders() -> Result<Vec<NovelFolder>, String> {
     Ok(result)
 }
 
-/// 删除文件夹
-#[frb(sync)]
-pub fn delete_folder(folder_id: String) -> Result<bool, String> {
-    let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
-    let initial_len = folders.len();
-    folders.retain(|f| f.id != folder_id);
-    let removed = folders.len() < initial_len;
-
-    if removed {
-        db_module::db_delete("novel_folders".to_string(), folder_id.clone())
-            .map_err(|e| format!("删除文件夹失败: {}", e))?;
-
-        // 将该文件夹下的书籍移到根目录
-        let mut library = get_library().lock().map_err(|e| e.to_string())?;
-        for novel in library.iter_mut() {
-            if novel.folder_id.as_ref() == Some(&folder_id) {
-                novel.folder_id = None;
-                let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
-                db_module::db_set("novels".to_string(), novel.id.clone(), json)
-                    .map_err(|e| format!("更新书籍文件夹失败({}): {}", novel.id, e))?;
-            }
-        }
-    }
-
-    Ok(removed)
-}
-
 /// 重命名文件夹
 #[frb(sync)]
 pub fn rename_folder(folder_id: String, name: String) -> Result<bool, String> {
@@ -342,29 +321,6 @@ pub fn batch_update_folder_orders(folder_ids: Vec<String>) -> Result<(), String>
                 .map_err(|e| format!("保存文件夹排序失败({}): {}", folder_id, e))?;
         }
     }
-    Ok(())
-}
-
-/// 删除文件夹及其内所有书籍
-#[frb(sync)]
-pub fn delete_folder_with_novels(folder_id: String) -> Result<(), String> {
-    // 先删除该文件夹下的所有书籍
-    let novel_ids: Vec<String> = {
-        let library = get_library().lock().map_err(|e| e.to_string())?;
-        library
-            .iter()
-            .filter(|n| n.folder_id.as_ref() == Some(&folder_id))
-            .map(|n| n.id.clone())
-            .collect()
-    };
-    for novel_id in novel_ids {
-        remove_novel(novel_id)?;
-    }
-    // 再删除文件夹本身（此处不把书移回根目录，因为已经删了）
-    let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
-    folders.retain(|f| f.id != folder_id);
-    db_module::db_delete("novel_folders".to_string(), folder_id)
-        .map_err(|e| format!("删除文件夹失败: {}", e))?;
     Ok(())
 }
 
@@ -404,115 +360,6 @@ pub fn get_child_folders(parent_id: String) -> Result<Vec<NovelFolder>, String> 
     Ok(result)
 }
 
-/// 添加书籍并立即关联到指定文件夹
-#[frb(sync)]
-pub fn add_novel_to_folder(
-    file_paths: Vec<String>,
-    folder_id: String,
-) -> Result<Vec<NovelMetadata>, String> {
-    let added = add_novel(file_paths)?;
-    for novel in &added {
-        let _ = move_novel_to_folder(novel.id.clone(), Some(folder_id.clone()));
-    }
-    // 重新获取最新元数据（含 folder_id）
-    let library = get_library().lock().map_err(|e| e.to_string())?;
-    let result: Vec<NovelMetadata> = added
-        .iter()
-        .filter_map(|n| library.iter().find(|m| m.id == n.id).cloned())
-        .collect();
-    Ok(result)
-}
-
-/// 按源目录结构归档书籍：所选根目录本身作为第一级，子目录逐级映射。
-#[frb(sync)]
-pub fn organize_novels_by_source_path(
-    file_paths: Vec<String>,
-    scan_root: String,
-    target_folder_id: Option<String>,
-) -> Result<Vec<String>, String> {
-    use std::collections::HashMap;
-    use std::path::{Component, Path};
-
-    if let Some(folder_id) = target_folder_id.as_deref() {
-        if get_all_folders()?
-            .iter()
-            .all(|folder| folder.id != folder_id)
-        {
-            return Err(format!("目标文件夹不存在 {}", folder_id));
-        }
-    }
-    let root = Path::new(&scan_root)
-        .canonicalize()
-        .map_err(|error| format!("扫描目录无效: {}", error))?;
-    let root_name = root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| "扫描目录没有有效名称".to_string())?
-        .to_string();
-    let folders = get_all_folders()?;
-    let mut cache: HashMap<(Option<String>, String), String> = HashMap::new();
-    for folder in &folders {
-        cache.insert(
-            (folder.parent_id.clone(), folder.name.clone()),
-            folder.id.clone(),
-        );
-    }
-    let novel_ids: HashMap<String, String> = super::get_all_novels()?
-        .into_iter()
-        .map(|novel| (novel.file_path.clone(), novel.id))
-        .collect();
-    let mut moved_ids = Vec::with_capacity(file_paths.len());
-    for file_path in file_paths {
-        let path = Path::new(&file_path)
-            .canonicalize()
-            .map_err(|error| format!("书籍路径无效 {}: {}", file_path, error))?;
-        let relative = path
-            .strip_prefix(&root)
-            .map_err(|_| format!("书籍不在扫描目录内: {}", file_path))?;
-        let mut segments = vec![root_name.clone()];
-        if let Some(parent) = relative.parent() {
-            for component in parent.components() {
-                let Component::Normal(name) = component else {
-                    return Err(format!("书籍目录层级无效: {}", file_path));
-                };
-                let name = name
-                    .to_str()
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty() && !name.starts_with('.'))
-                    .ok_or_else(|| format!("书籍目录名称无效: {}", file_path))?;
-                segments.push(name.to_string());
-            }
-        }
-        let mut parent_id = target_folder_id.clone();
-        for name in segments {
-            let key = (parent_id.clone(), name);
-            let folder_id = if let Some(folder_id) = cache.get(&key) {
-                folder_id.clone()
-            } else {
-                let folder = match parent_id.as_deref() {
-                    Some(parent_id) => create_child_folder(key.1.clone(), parent_id.to_string())?,
-                    None => create_folder(key.1.clone())?,
-                };
-                cache.insert(key, folder.id.clone());
-                folder.id
-            };
-            parent_id = Some(folder_id);
-        }
-        let novel_id = novel_ids
-            .get(&file_path)
-            .cloned()
-            .ok_or_else(|| format!("书籍未导入: {}", file_path))?;
-        let moved = move_novel_to_folder(novel_id.clone(), parent_id)?;
-        if !moved {
-            return Err(format!("小说不存在 {}", novel_id));
-        }
-        moved_ids.push(novel_id);
-    }
-    Ok(moved_ids)
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // 元数据层 DB 测试（全部走隔离 HOME，见 crate::api::test_env）
 // ─────────────────────────────────────────────────────────────────────────────
@@ -521,7 +368,11 @@ pub fn organize_novels_by_source_path(
 mod tests {
     use super::super::test_env::*;
     use super::*;
-    use crate::api::get_all_novels;
+    use crate::api::{
+        add_novel, add_novel_to_folder, delete_folder, delete_folder_with_novels, get_all_novels,
+        remove_novel,
+    };
+    use crate::types::NovelMetadata;
 
     /// 从 DB 读回某本书的元数据（验证真的落盘）
     fn stored_novel(id: &str) -> NovelMetadata {

@@ -125,7 +125,7 @@ fn is_authorized(
     // 与 GET 同为只读语义，必须走同一套鉴权口径，否则 iOS 会判定媒体不可用。
     let query_auth_allowed = (method.eq_ignore_ascii_case("GET")
         || method.eq_ignore_ascii_case("HEAD"))
-        && matches!(route, "/node/media" | "/node/novel_cover" | "/manga/img");
+        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/manga/img");
     let provided = header_value.or_else(|| {
         if query_auth_allowed {
             query_value(path, AUTH_QUERY_PARAM)
@@ -858,22 +858,21 @@ fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServer
         // 与 /node/media 同一授权口径：上方 is_authorized 已统一校验
         // X-SW-Auth 头或 ?sw_auth=<sha256> 查询参数（Image.network 注不了头，走后者）。
         // 只按 novel_id 反查库内封面路径，不接受任意文件路径。
-        ("GET", "/node/novel_cover") => {
+        ("GET", "/node/novel_cover" | "/node/novel_folder_cover") => {
             let query = path.splitn(2, '?').nth(1).unwrap_or("");
             let params: std::collections::HashMap<String, String> =
                 url::form_urlencoded::parse(query.as_bytes())
                     .into_owned()
                     .collect();
-            let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+            let is_folder_cover = path.starts_with("/node/novel_folder_cover");
+            let novel_id = params.get(if is_folder_cover { "folder_id" } else { "novel_id" }).cloned().unwrap_or_default();
             let width = params
                 .get("width")
                 .and_then(|s| s.parse::<u32>().ok())
                 .unwrap_or(0);
             // 查库 + 读盘/缩略图生成都是阻塞操作，移入共享 runtime 的 blocking 池
             let result = shared_runtime().block_on(async move {
-                tokio::task::spawn_blocking(move || {
-                    handlers::read_novel_cover_bytes(&novel_id, width)
-                })
+                tokio::task::spawn_blocking(move || if is_folder_cover { handlers::read_novel_folder_cover_bytes(&novel_id) } else { handlers::read_novel_cover_bytes(&novel_id, width) })
                 .await
                 .map_err(|_| handlers::NovelCoverError::NotFound)?
             });

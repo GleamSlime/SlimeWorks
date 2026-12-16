@@ -22,6 +22,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as rust_api;
+import 'package:slime_works/view_models/novel_library_folder_cover_mixin.dart';
 
 part 'novel_library_viewmodel_novel.dart';
 part 'novel_library_viewmodel_actions.dart';
@@ -71,7 +72,8 @@ class _FolderCoverCandidates {
 }
 
 /// 书库 ViewModel
-class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
+class NovelLibraryViewModel extends BaseViewModel
+    with _NovelLibraryLoadErrors, NovelFolderCoverCacheMixin {
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
   Worker? _nodeMutationWorker;
 
@@ -485,6 +487,7 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     _folderBooksCacheDirty = true;
     // 虚拟目录树由同一批数据源推导，必须一并失效
     _remoteVirtualFoldersCache = null;
+    scheduleFolderCoverCacheCheck();
   }
 
   /// 缓存命中时补读一次输入 Rx。
