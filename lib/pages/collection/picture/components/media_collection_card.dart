@@ -227,6 +227,7 @@ class _MediaCollectionCardState extends State<MediaCollectionCard> {
           icon: widget.isFavorited
               ? StrokeIcons.favorite
               : StrokeIcons.favoriteBorder,
+          isFavorited: widget.isFavorited,
           onTap: widget.onToggleFavorite,
         ),
       ),

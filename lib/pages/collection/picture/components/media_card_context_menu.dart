@@ -61,8 +61,6 @@ IconData? _cupertinoMenuIcon(StrokeIcon icon) {
   if (icon == StrokeIcons.folderOpen) return CupertinoIcons.folder_open;
   if (icon == StrokeIcons.link) return CupertinoIcons.link;
   if (icon == StrokeIcons.settingsSuggest) return CupertinoIcons.settings;
-  if (icon == StrokeIcons.favorite) return CupertinoIcons.heart_fill;
-  if (icon == StrokeIcons.favoriteBorder) return CupertinoIcons.heart;
   if (icon == StrokeIcons.search) return CupertinoIcons.search;
   if (icon == StrokeIcons.download) return CupertinoIcons.cloud_download;
   if (icon == StrokeIcons.checklist) return CupertinoIcons.checkmark_square;
@@ -86,18 +84,9 @@ Widget buildMediaCardMenuLeading(StrokeIcon icon, {Color? color}) {
   final size = AppTheme.metrics.iconSize20;
   final cupertinoIcon = _cupertinoMenuIcon(icon);
   if (cupertinoIcon != null) {
-    return Icon(
-      cupertinoIcon,
-      size: size,
-      color: color,
-    );
+    return Icon(cupertinoIcon, size: size, color: color);
   }
-  return DrawIcon(
-    icon,
-    size: size,
-    color: color,
-    trigger: StrokeTrigger.none,
-  );
+  return DrawIcon(icon, size: size, color: color, trigger: StrokeTrigger.none);
 }
 
 /// 这组卡片是否按移动端处理。
@@ -124,6 +113,7 @@ class MediaCardMenuAction {
     this.icon,
     this.destructive = false,
     this.selected = false,
+    this.isFavorited,
   });
 
   final String id;
@@ -132,6 +122,10 @@ class MediaCardMenuAction {
   final StrokeIcon? icon;
   final bool destructive;
   final bool selected;
+
+  /// 收藏操作的两态。`favorite` / `favoriteBorder` 在图标生成后可能是同一
+  /// StrokeIcon 实例，不能再用 icon == favorite 反推是否已收藏。
+  final bool? isFavorited;
 }
 
 /// 把媒体卡片操作转换成 smart_context_menu 的条目。
@@ -143,14 +137,16 @@ SmartContextMenuItem buildMediaCardMenuAction(
   MediaCardMenuAction action,
 ) {
   final s = AppSemantic.of(context);
+  final m = AppTheme.metrics;
   final foreground = action.destructive
       ? s.danger.color
       : action.selected
-          ? s.accentText
-          : s.textPrimary;
+      ? s.accentText
+      : s.textPrimary;
   // 已收藏是“选中态”而不是普通操作项，实心爱心统一走主题强调色。
-  final leadingColor =
-      action.icon == StrokeIcons.favorite ? s.accent : foreground;
+  final favorited =
+      action.isFavorited ?? (action.id == 'favorite' && action.selected);
+  final leadingColor = favorited ? s.accent : foreground;
   final titleStyle = buildMediaCardMenuTitleStyle(context, color: foreground);
   return SmartContextMenuItem.simple(
     id: action.id,
@@ -160,8 +156,14 @@ SmartContextMenuItem buildMediaCardMenuAction(
     leading: action.selected
         ? buildMediaCardMenuLeading(StrokeIcons.check, color: foreground)
         : action.icon == null
-            ? null
-            : buildMediaCardMenuLeading(action.icon!, color: leadingColor),
+        ? null
+        : action.id == 'favorite'
+        ? Icon(
+            favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+            size: m.iconSize20,
+            color: leadingColor,
+          )
+        : buildMediaCardMenuLeading(action.icon!, color: leadingColor),
     titleStyle: titleStyle,
     padding: kMediaCardMenuItemPadding,
     childrenGap: kMediaCardMenuItemChildrenGap,
@@ -323,30 +325,30 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
         onPreviewTap: widget.onPreviewTap,
         headerSliversBuilder: showQuickBar
             ? (context, header) => [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      // 快捷栏（收藏等）与预览卡片之间留出明确空白，不能贴边；
-                      // 只加底部留白，上方 Align/ScaleTransition 的锚点与对齐保持不变。
-                      padding: EdgeInsets.only(bottom: kMediaQuickActionGap),
-                      child: Align(
-                        alignment: header.alignment,
-                        child: ScaleTransition(
-                          scale: header.animation.drive(
-                            CurveTween(curve: AppMotion.springCurve),
-                          ),
-                          alignment: Alignment(header.alignment.x, 1),
-                          child: _MediaQuickActionBar(
-                            items: quickItems,
-                            onSelected: (item) async {
-                              await header.close();
-                              await item.onTap?.call();
-                            },
-                          ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    // 快捷栏（收藏等）与预览卡片之间留出明确空白，不能贴边；
+                    // 只加底部留白，上方 Align/ScaleTransition 的锚点与对齐保持不变。
+                    padding: EdgeInsets.only(bottom: kMediaQuickActionGap),
+                    child: Align(
+                      alignment: header.alignment,
+                      child: ScaleTransition(
+                        scale: header.animation.drive(
+                          CurveTween(curve: AppMotion.springCurve),
+                        ),
+                        alignment: Alignment(header.alignment.x, 1),
+                        child: _MediaQuickActionBar(
+                          items: quickItems,
+                          onSelected: (item) async {
+                            await header.close();
+                            await item.onTap?.call();
+                          },
                         ),
                       ),
                     ),
                   ),
-                ]
+                ),
+              ]
             : null,
         child: widget.child,
       ),
@@ -372,45 +374,46 @@ class _MediaQuickActionBar extends StatelessWidget {
         m.kSpace8 + items.length * m.kSpace56,
       ),
       alignment: Alignment.center,
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace4,
-        vertical: m.kSpace3,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace3),
       decoration: BoxDecoration(
         color: s.glassPanelTint,
         borderRadius: m.radiusPill,
         border: Border.all(color: s.glassBorder, width: m.strokeHairline),
         boxShadow: s.elevation(Elevation.floating),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final item in items)
-            Tooltip(
-              message: item.title,
-              waitDuration: const Duration(milliseconds: 350),
-              child: Semantics(
-                button: true,
-                label: item.title,
-                child: CupertinoButton(
-                  key: ValueKey('media-menu-quick-${item.id}'),
-                  padding: EdgeInsets.zero,
-                  minimumSize: Size(m.kSpace44, m.kSpace40),
-                  onPressed: () => onSelected(item),
-                  child: IconTheme.merge(
-                    data: IconThemeData(
-                      size: iconSize,
-                      color: item.isDestructive
-                          ? s.danger.color
-                          : s.textPrimary,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final item in items)
+              Tooltip(
+                message: item.title,
+                waitDuration: const Duration(milliseconds: 350),
+                child: Semantics(
+                  button: true,
+                  label: item.title,
+                  child: CupertinoButton(
+                    key: ValueKey('media-menu-quick-${item.id}'),
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size(m.kSpace44, m.kSpace40),
+                    onPressed: () => onSelected(item),
+                    child: IconTheme.merge(
+                      data: IconThemeData(
+                        size: iconSize,
+                        color: item.isDestructive
+                            ? s.danger.color
+                            : s.textPrimary,
+                      ),
+                      child:
+                          item.leading ??
+                          SizedBox(width: iconSize, height: iconSize),
                     ),
-                    child: item.leading ??
-                        SizedBox(width: iconSize, height: iconSize),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
