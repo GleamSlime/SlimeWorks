@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart'
     show goRouter, navigatorKey;
@@ -22,11 +24,15 @@ class TaskDock extends StatefulWidget {
     required this.center,
     this.onCancel,
     this.onOpenNotifications,
+    this.router,
   });
 
   final TaskCenter center;
   final ValueChanged<String>? onCancel;
   final VoidCallback? onOpenNotifications;
+
+  /// 用于判断阅读器隐藏；为空时取最近 GoRouter，再回退全局路由。
+  final GoRouter? router;
 
   @override
   State<TaskDock> createState() => _TaskDockState();
@@ -36,11 +42,19 @@ class _TaskDockState extends State<TaskDock> {
   bool _pinned = false;
   bool _hovered = false;
   Timer? _closeTimer;
+  GoRouter? _router;
+  String _location = '';
 
   @override
   void initState() {
     super.initState();
     widget.center.addListener(_onChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindRouter();
   }
 
   @override
@@ -50,11 +64,36 @@ class _TaskDockState extends State<TaskDock> {
       oldWidget.center.removeListener(_onChanged);
       widget.center.addListener(_onChanged);
     }
+    _bindRouter();
+  }
+
+  void _bindRouter() {
+    final next = widget.router ?? GoRouter.maybeOf(context) ?? goRouter;
+    if (identical(next, _router)) return;
+    _router?.routerDelegate.removeListener(_onRouteChanged);
+    _router = next;
+    _router?.routerDelegate.addListener(_onRouteChanged);
+    _location = _readLocation();
+  }
+
+  String _readLocation() {
+    final configuration = _router?.routerDelegate.currentConfiguration;
+    return configuration != null && configuration.isNotEmpty
+        ? configuration.uri.path
+        : '';
+  }
+
+  void _onRouteChanged() {
+    if (!mounted) return;
+    final next = _readLocation();
+    if (next == _location) return;
+    setState(() => _location = next);
   }
 
   @override
   void dispose() {
     _closeTimer?.cancel();
+    _router?.routerDelegate.removeListener(_onRouteChanged);
     widget.center.removeListener(_onChanged);
     super.dispose();
   }
@@ -103,6 +142,9 @@ class _TaskDockState extends State<TaskDock> {
 
   @override
   Widget build(BuildContext context) {
+    if (!taskDockVisibleForLocation(_location)) {
+      return const SizedBox.shrink();
+    }
     final tasks = widget.center;
     if (tasks.totalGroups == 0) return const SizedBox.shrink();
     final mobile = !isDesktop || MediaQuery.sizeOf(context).width <= 600;

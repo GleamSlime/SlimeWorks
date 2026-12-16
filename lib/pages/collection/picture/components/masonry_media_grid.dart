@@ -299,7 +299,11 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
     // 镂空卡的封面按真实宽高比走，下面那块实色文字区是定高：卡片总高 = 图高 + 文字区
     final tileHeight =
         (colWidth / ar).clamp(60.0, colWidth * 2.5) +
-        MediaCutoutGeometry.contentExtent(withFoot: false, titleLines: 2);
+        MediaCutoutGeometry.contentExtent(
+          withFoot: false,
+          titleLines: 2,
+          textScale: MediaCutoutGeometry.textScaleOf(context),
+        );
 
     // 仅对本地非视频且没有已知尺寸的 items 才异步解码真实宽高比（兜底）。
     // 音频封面由 _audioCoverPath 异步返回，不从 source(原始音频文件)解码宽高比。

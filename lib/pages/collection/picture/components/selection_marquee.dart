@@ -73,7 +73,11 @@ class _SelectionMarqueeState extends State<SelectionMarquee> {
 
     final spacing = appMetrics.kSpace12;
     final padding = appMetrics.kSpace12;
-    final itemHeight = itemWidth / MediaCutoutGeometry.aspectFor(itemWidth);
+    final itemHeight = itemWidth /
+        MediaCutoutGeometry.aspectFor(
+          itemWidth,
+          textScale: MediaCutoutGeometry.textScaleOf(context),
+        );
 
     for (int index = 0; index < items.length; index++) {
       final row = index ~/ crossAxisCount;
