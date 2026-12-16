@@ -1,10 +1,120 @@
 use anyhow::Result;
+use regex::Regex;
+use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 
 use crate::storage::SentryLogStorage;
 use crate::types::*;
 
 static SENTRY_LOG_INSTANCE: OnceLock<Arc<SentryLogStorage>> = OnceLock::new();
+
+const EXACT_KEYS: &[&str] = &[
+    "password", "passwd", "pwd", "auth", "authcode", "authorization", "accesscode", "code",
+    "verifycode", "smscode", "token", "accesstoken", "refreshtoken", "cookie", "setcookie",
+    "secret", "apikey", "privatekey", "credential", "credentials", "session", "swauth",
+];
+
+const SENSITIVE_FRAGMENTS: &[&str] = &[
+    "password", "passwd", "pwd", "secret", "token", "credential", "apikey", "privatekey",
+    "accesskey", "secretkey", "authcode", "accesscode", "verifycode", "smscode", "cookie",
+    "session", "swauth",
+];
+
+fn normalize_key(key: &str) -> String {
+    let mut normalized = String::with_capacity(key.len() + 8);
+    for ch in key.trim().chars() {
+        if ch.is_uppercase() {
+            normalized.push('_');
+            normalized.push(ch.to_ascii_lowercase());
+        } else {
+            normalized.push(ch.to_ascii_lowercase());
+        }
+    }
+    normalized
+        .trim_matches(|c| c == '_' || c == '-' || c == '.')
+        .replace(['_', '-', '.'], "")
+}
+
+fn sensitive_key(key: &str) -> bool {
+    let compact = normalize_key(key);
+    EXACT_KEYS.contains(&compact.as_str())
+        || SENSITIVE_FRAGMENTS.iter().any(|frag| compact.contains(frag))
+        || key.contains("密码")
+        || key.contains("授权码")
+        || key.contains("验证码")
+        || key.contains("令牌")
+        || key.contains("密钥")
+        || key.contains("凭据")
+}
+
+fn secret_patterns() -> &'static [Regex] {
+    static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        vec![
+            Regex::new(r"(?i)((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+").unwrap(),
+            Regex::new(r"(?i)((?:cookie|set-cookie|authorization)\s*[:=]\s*)[^;\r\n,]+")
+                .unwrap(),
+            Regex::new(
+                r#"(?i)((?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|private_key|privatekey|credential|credentials|cookie|session)=)([^&\s"']+)"#,
+            )
+            .unwrap(),
+            Regex::new(
+                r#"(?i)(["']?(?:sw_auth|auth|auth_code|access_code|token|access_token|refresh_token|password|passwd|pwd|code|secret|api_key|apikey|private_key|privatekey|credential|credentials|cookie|session|authorization)["']?\s*[:：]\s*)(?:"[^"]*"|'[^']*'|[^\s,"'&}]+)"#,
+            )
+            .unwrap(),
+        ]
+    })
+}
+
+fn redact_text(input: &str) -> String {
+    let mut value = input.replace(['\r', '\n'], " ⏎ ");
+    for pattern in secret_patterns() {
+        value = pattern
+            .replace_all(&value, |caps: &regex::Captures<'_>| {
+                if let Some(prefix) = caps.get(1) {
+                    format!("{}***", prefix.as_str())
+                } else {
+                    "***".to_string()
+                }
+            })
+            .to_string();
+    }
+    value
+}
+
+fn redact_json(value: &mut Value, depth: usize) {
+    if depth > 16 {
+        *value = Value::String("[嵌套过深]".to_string());
+        return;
+    }
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                if sensitive_key(key) {
+                    *item = Value::String("***".to_string());
+                } else {
+                    redact_json(item, depth + 1);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_json(item, depth + 1);
+            }
+        }
+        Value::String(text) => *text = redact_text(text),
+        _ => {}
+    }
+}
+
+/// 在写入存储前对事件做统一脱敏：敏感键整体打码，所有字符串值走文本脱敏。
+fn sanitize_event(event: SentryEvent) -> SentryEvent {
+    let Ok(mut value) = serde_json::to_value(&event) else {
+        return event;
+    };
+    redact_json(&mut value, 0);
+    serde_json::from_value(value).unwrap_or(event)
+}
 
 fn get_instance() -> Result<&'static Arc<SentryLogStorage>, String> {
     SENTRY_LOG_INSTANCE
@@ -34,6 +144,7 @@ pub fn sentry_log_init(db_path: String) -> Result<String, String> {
 
 pub fn sentry_log_store_event(project_id: String, event: SentryEvent) -> Result<(), String> {
     let storage = get_instance()?;
+    let event = sanitize_event(event);
     storage
         .store_event(&project_id, &event)
         .map_err(|e| format!("存储Sentry事件失败: {}", e))
@@ -337,6 +448,83 @@ mod api_tests {
         let project = unique_id("api-env-hdronly-");
         sentry_log_store_envelope(project.clone(), "{\"event_id\":\"x\"}".to_string()).unwrap();
         assert_eq!(query_project(&project).total, 0);
+    }
+
+    #[test]
+    fn sensitive_key_matches_suffix_and_contains() {
+        for key in [
+            "user_password",
+            "dbPassword",
+            "newPasswd",
+            "accessToken",
+            "client_secret",
+            "apiKey",
+            "private_key",
+            "credentialData",
+            "my_pwd",
+            "密码",
+        ] {
+            assert!(sensitive_key(key), "应识别为敏感键: {key}");
+        }
+        for key in ["keyword", "author", "search", "name"] {
+            assert!(!sensitive_key(key), "不应误判为敏感键: {key}");
+        }
+    }
+
+    #[test]
+    fn store_raw_event_redacts_secret_fields_and_text() {
+        ensure_storage();
+        let project = unique_id("api-redact-");
+        let event_id = unique_id("evt");
+        let json = format!(
+            r#"{{
+                "event_id":"{event_id}",
+                "message":"login failed password=msg-secret",
+                "extra":{{
+                    "user_password":"pw-secret",
+                    "dbPassword":"db-secret",
+                    "accessToken":"tok-secret",
+                    "client_secret":"sec-secret",
+                    "apiKey":"api-secret",
+                    "private_key":"priv-secret",
+                    "credentialData":"cred-secret",
+                    "note":"Authorization: Bearer bearer-secret",
+                    "keyword":"保留字段"
+                }},
+                "request":{{
+                    "headers":{{"Authorization":"Bearer header-secret"}},
+                    "url":"https://example.com/?token=url-secret"
+                }}
+            }}"#
+        );
+        sentry_log_store_raw_event(project.clone(), json).unwrap();
+        let result = query_project(&project);
+        assert_eq!(result.total, 1);
+        let event = &result.events[0];
+        let text = serde_json::to_string(event).unwrap();
+        for secret in [
+            "msg-secret",
+            "pw-secret",
+            "db-secret",
+            "tok-secret",
+            "sec-secret",
+            "api-secret",
+            "priv-secret",
+            "cred-secret",
+            "bearer-secret",
+            "header-secret",
+            "url-secret",
+        ] {
+            assert!(!text.contains(secret), "敏感值泄漏 {secret}: {text}");
+        }
+        assert!(text.contains("保留字段"), "普通字段应保留: {text}");
+        let extra = event.extra.as_ref().unwrap();
+        assert_eq!(extra["dbPassword"], serde_json::json!("***"));
+        assert_eq!(extra["accessToken"], serde_json::json!("***"));
+        assert_eq!(extra["client_secret"], serde_json::json!("***"));
+        assert_eq!(extra["apiKey"], serde_json::json!("***"));
+        assert_eq!(extra["private_key"], serde_json::json!("***"));
+        assert_eq!(extra["credentialData"], serde_json::json!("***"));
     }
 
     #[test]

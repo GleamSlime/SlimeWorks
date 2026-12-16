@@ -209,8 +209,9 @@ L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共�
 
 1. **模块/ffmpeg 下载无 sha256 固定**：`initialize_ffmpeg`、`download_capture_proxy_module` 的 digest 要进
    FFI 参数就得重跑 `flutter_rust_bridge_codegen`（整份 `lib/src/rust/` 重生成）。现状是「强制 https +
-   体积门槛」；Dart 侧 ffprobe 下载已支持 `FFPROBE_MACOS_SHA256` / `FFPROBE_WINDOWS_SHA256`（`.env`，
-   留空则只在日志打印摘要、不拦）。
+   体积门槛」；Dart 侧 ffprobe 下载可用 `FFPROBE_MACOS_SHA256` / `FFPROBE_WINDOWS_SHA256` 固定摘要，
+   这两个键和下载地址一样只能由构建期 `--dart-define` / `--dart-define-from-file` 注入
+   （`.env` 已不是 Flutter 资源，运行期读不到），留空则只在日志打印摘要、不在下载阶段拒绝。
 2. **节点目录浏览器不设白名单**：`list_directories` / `create_directory` 按产品需求可浏览全盘，拿到授权码
    即可枚举节点文件系统（读取仍受 `read_roots` 限制）。
 3. **`/manga/token` 仍明文回吐登录态**：已过授权门，但拿码即拿 token；按 §3 L3 应改成 PC 代签代发。

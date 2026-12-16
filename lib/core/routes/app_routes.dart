@@ -106,6 +106,15 @@ part 'routes/mijia_routes.dart';
 
 const Loggers _logger = Loggers(name: '路由');
 
+/// 非 typed 手工路由（`GoRoute` 直建、不在 `knownRoutes` 里）的访问契约。
+///
+/// `go_router` 的 redirect 只拿得到 URL 字符串，反查不到 `AppRouteData` 时没有
+/// 任何权限依据。这里的表是那份依据的唯一来源：**没登记就等于无权访问**，
+/// 新增手工路由必须在这里登记权限，否则深链会被直接拦回概览。
+const Map<String, Permission> kNonTypedRoutePermissions = <String, Permission>{
+  '/style-showcase': Permission.accessDemo,
+};
+
 /// 路由路径常量
 class Routes {
   Routes._();

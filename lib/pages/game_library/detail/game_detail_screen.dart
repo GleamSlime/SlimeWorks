@@ -21,6 +21,22 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/utils/logger.dart';
+
+const Loggers _logger = Loggers(name: '游戏详情');
+
+/// 只允许带主机名的 http/https 链接，避免自定义 scheme 唤起本机应用。
+@visibleForTesting
+Uri? parseSafeGameDetailHttpUri(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      !uri.hasScheme ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.host.isEmpty) {
+    return null;
+  }
+  return uri;
+}
 
 class GameDetailScreen extends BasePage<GameLibraryDetailViewModel> {
   const GameDetailScreen({super.key, required this.gameId});
@@ -864,6 +880,12 @@ class _GameDetailScreenState
                       height: 1.6,
                     ),
                     onTapUrl: (url) async {
+                      if (parseSafeGameDetailHttpUri(url) == null) {
+                        final scheme =
+                            Uri.tryParse(url.trim())?.scheme ?? 'invalid';
+                        _logger.d('忽略不支持的外链：$scheme');
+                        return true;
+                      }
                       try {
                         await Process.run('open', [url]);
                       } catch (_) {}

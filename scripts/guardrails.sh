@@ -28,10 +28,14 @@ run_static() {
   python3 scripts/ci/test_private_strings.py
   python3 scripts/ci/test_pgyer_upload.py
   python3 scripts/ci/test_file_sizes.py
+  python3 scripts/ci/test_page_imports.py
   (cd scripts/ci && python3 test_widget_release.py)
 
   echo "== Dart/Rust 文件规模棘轮 =="
   python3 scripts/ci/check_file_sizes.py
+
+  echo "== page 层禁止 import slime_rust =="
+  python3 scripts/ci/check_page_imports.py
 
   echo "== 新增内容私密信息检查 =="
   python3 scripts/ci/check_private_strings.py --base "${GUARDRAILS_PRIVATE_BASE:-HEAD}"

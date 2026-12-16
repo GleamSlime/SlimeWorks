@@ -816,7 +816,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
                     controller: _meterIdController,
                     decoration: InputDecoration(
                       labelText: '电表号',
-                      hintText: '输入电表号 (如 19501609994)',
+                      hintText: '输入电表号 (如 00000000000)',
                       isDense: true,
                       prefixIcon: DrawIcon(
                         StrokeIcons.numbers,

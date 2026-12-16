@@ -23,7 +23,8 @@ const META_KEY: [u8; 16] = [
     0x23, 0x31, 0x34, 0x6C, 0x6A, 0x6B, 0x5F, 0x21,
     0x5C, 0x5D, 0x26, 0x30, 0x55, 0x3C, 0x27, 0x28,
 ];
-
+// 音频 RC4 密钥最小长度：过短密钥拒绝解密，避免除零 panic 与弱密钥
+const MIN_RC4_KEY_LEN: usize = 8;
 /// 扫描目录下所有 NCM 文件
 pub fn scan_ncm_files(dir: &str) -> Result<Vec<NcmFileInfo>> {
     let path = Path::new(dir);
@@ -150,7 +151,7 @@ pub fn decrypt_ncm_file(file_path: &str) -> Result<NcmDecryptedData> {
         bail!("无音频数据: {}", file_path);
     }
 
-    let audio_data = decrypt_audio(&data[offset..], &decrypted_key);
+    let audio_data = decrypt_audio(&data[offset..], &decrypted_key)?;
 
     // 从元数据中提取信息
     let (format, title, artist, album) = if let Some(ref meta) = metadata_json {
@@ -234,6 +235,7 @@ fn decrypt_key(key_data: &[u8]) -> Result<Vec<u8>> {
     }
 
     let key = decrypted[17..].to_vec();
+    if key.len() < MIN_RC4_KEY_LEN { bail!("Key 为空或过短: {} 字节（至少 {} 字节）", key.len(), MIN_RC4_KEY_LEN); }
     sw_info!("[ncm_decrypt] 解密得到 key 长度: {} 字节", key.len());
     Ok(key)
 }
@@ -266,17 +268,18 @@ fn decrypt_metadata(meta_data: &[u8]) -> Result<String> {
 ///
 /// Python: stream = [S[(S[i] + S[(i + S[i]) & 0xFF]) & 0xFF] for i in range(256)]
 /// 然后: stream = bytes(bytearray(stream * (len(data) // 256 + 1))[1:1 + len(data)])
-fn decrypt_audio(data: &[u8], key: &[u8]) -> Vec<u8> {
+fn decrypt_audio(data: &[u8], key: &[u8]) -> Result<Vec<u8>> {
     let key_len = key.len();
-
+    if key_len < MIN_RC4_KEY_LEN { bail!("RC4 密钥为空或过短: {} 字节（至少 {} 字节）", key_len, MIN_RC4_KEY_LEN); }
     // RC4 KSA (Key-scheduling algorithm)
     let mut s = [0u8; 256];
     for i in 0..256 {
         s[i] = i as u8;
     }
     let mut j: u8 = 0;
-    for i in 0..256 {
-        j = j.wrapping_add(s[i]).wrapping_add(key[i % key_len]);
+    for i in 0..256usize {
+        let key_byte = *key.get(i.checked_rem(key_len).context("RC4 密钥长度非法")?).context("RC4 密钥索引越界")?;
+        j = j.wrapping_add(s[i]).wrapping_add(key_byte);
         s.swap(i, j as usize);
     }
 
@@ -299,7 +302,7 @@ fn decrypt_audio(data: &[u8], key: &[u8]) -> Vec<u8> {
         *result_byte = data[idx] ^ stream_byte;
     }
 
-    result
+    Ok(result)
 }
 
 /// 从音频数据头部检测格式
@@ -482,7 +485,7 @@ mod tests {
     use super::*;
 
     fn get_test_ncm_dir() -> std::path::PathBuf {
-        std::path::PathBuf::from("/Users/shilaimu/Music/网易云音乐")
+        std::path::PathBuf::from("/Users/example/Music/网易云音乐")
     }
 
     #[test]
@@ -588,7 +591,7 @@ mod synthetic_tests {
         let meta_blob: Vec<u8> = meta_payload.iter().map(|b| b ^ 0x63).collect();
 
         // ===== 音频：RC4 修改流是按字节异或的对称变换，加密=解密 =====
-        let encrypted_audio = decrypt_audio(audio, SYNTH_RC4_KEY);
+        let encrypted_audio = decrypt_audio(audio, SYNTH_RC4_KEY).unwrap();
 
         let (image_space, image_size, cover_bytes) = match cover {
             Some(c) => (c.len() as u32, c.len() as u32, c.to_vec()),
@@ -793,3 +796,5 @@ mod synthetic_tests {
         assert_eq!(artist3.as_deref(), Some("C / D"));
     }
 }
+
+#[cfg(test)] mod security_tests;

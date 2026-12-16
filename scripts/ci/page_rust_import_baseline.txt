@@ -1,0 +1,36 @@
+# page 层 slime_rust 导入基线：只降不升；清理到 0 行后删除对应条目。
+# 新文件出现 package:slime_rust 导入一律失败，不得通过登记基线绕过。
+# 格式：导入行数 路径
+1 lib/pages/collection/library/collection_library_screen.dart
+1 lib/pages/collection/library/components/library_book_card.dart
+1 lib/pages/collection/library/components/library_book_context_menu.dart
+1 lib/pages/collection/library/components/library_book_info_dialog.dart
+1 lib/pages/collection/library/components/library_folder_card.dart
+1 lib/pages/collection/library/components/library_item.dart
+1 lib/pages/collection/library/components/library_reading_history.dart
+1 lib/pages/collection/library/components/library_search_panel.dart
+1 lib/pages/collection/library/components/library_selection_bar.dart
+1 lib/pages/collection/library/components/remote_novel_reader_dialog.dart
+1 lib/pages/collection/library/library_search_screen.dart
+1 lib/pages/collection/picture/components/masonry_media_grid.dart
+1 lib/pages/collection/picture/components/media_collection_card.dart
+1 lib/pages/collection/picture/components/media_collection_detail.dart
+1 lib/pages/collection/picture/components/media_folder_card.dart
+1 lib/pages/collection/picture/components/media_item_tag_dialog.dart
+1 lib/pages/collection/picture/components/media_item_tile.dart
+1 lib/pages/collection/picture/components/media_library_item.dart
+1 lib/pages/collection/picture/components/media_viewer_page.dart
+1 lib/pages/collection/picture/components/smart_folder.dart
+1 lib/pages/dashboard_screen.dart
+1 lib/pages/http_bridge_test_page.dart
+1 lib/pages/module_management_screen.dart
+1 lib/pages/music_player/components/eq_panel.dart
+1 lib/pages/music_player/components/music_list_item.dart
+1 lib/pages/music_player/components/playlist_sidebar.dart
+1 lib/pages/music_player/music_player_screen.dart
+1 lib/pages/novel_library/novel_library_page.dart
+1 lib/pages/novel_reader/components/novel_reader_top_bar.dart
+1 lib/pages/novel_reader/novel_reader_page.dart
+1 lib/pages/novel_reader/reader_window_app.dart
+1 lib/pages/settings/components/music_player_settings_tab.dart
+1 lib/pages/websocket_test_page.dart

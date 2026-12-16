@@ -80,14 +80,23 @@ jobs:
       OTA_WITHDRAW: ${{ inputs.withdraw && '1' || '0' }}
       OTA_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
       OTA_DIFF_REF: ${{ inputs.diff_ref }}
+      OTA_VERSION_CODE: ${{ inputs.version_code }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.fix_ref }}
           fetch-depth: 0
           # 发布后需要推送回 main；fix_ref 必须是 main 或可快进的发布分支。
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 校验 version_code
+        shell: bash
+        run: |
+          if [[ ! "$OTA_VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::version_code 必须是纯数字构建号" >&2
+            exit 2
+          fi
 
       - name: 下载指定运行的备用宿主 artifact
         # 自动模式没有 host_run_id；持久 Draft Release 是主路径，artifact
@@ -99,7 +108,6 @@ jobs:
         shell: bash
         env:
           HOST_RUN_ID: ${{ inputs.host_run_id }}
-          OTA_VERSION_CODE: ${{ inputs.version_code }}
         run: |
           if [[ ! "$HOST_RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "::error::host_run_id 必须是纯数字运行 ID"
@@ -125,10 +133,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ota-host"
           if python3 scripts/ota/baseline_store.py download-context \
             --repo "$GITHUB_REPOSITORY" \
-            --version-code "${{ inputs.version_code }}" \
+            --version-code "$OTA_VERSION_CODE" \
             --destination "$RUNNER_TEMP/ota-host/persisted"; then
-            CONTEXT="$RUNNER_TEMP/ota-host/persisted/host-context-${{ inputs.version_code }}.json"
-            BUILD_INFO="$RUNNER_TEMP/ota-host/persisted/host-build-info-${{ inputs.version_code }}.dart"
+            CONTEXT="$RUNNER_TEMP/ota-host/persisted/host-context-$OTA_VERSION_CODE.json"
+            BUILD_INFO="$RUNNER_TEMP/ota-host/persisted/host-build-info-$OTA_VERSION_CODE.dart"
             echo "已从私有 Draft Release 恢复长期上下文"
           else
             echo "持久上下文尚不存在，回退到本次 host artifact"
@@ -140,14 +148,16 @@ jobs:
           HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
           VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version_code"])' "$CONTEXT")
           FLUTTER_VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("flutter_version", ""))' "$CONTEXT")
-          DEFINES_PROFILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("defines_profile", "picacg_ci_v1"))' "$CONTEXT")
+          DEFINES_PROFILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("defines_profile", ""))' "$CONTEXT")
           if [[ ! "$FLUTTER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::宿主上下文缺少有效 flutter_version，无法保证补丁与宿主引擎一致；请用当前 workflow 重新发布该版本宿主" >&2
             exit 2
           fi
-          test "$VERSION" = "${{ inputs.version_code }}"
+          test "$VERSION" = "$OTA_VERSION_CODE"
+          # picacg_* 旧 profile 的 .env 曾写入真实 Manga 密钥，现已不再复现；
+          # 旧宿主必须用当前 workflow 重新出宿主后再发补丁。
           case "$DEFINES_PROFILE" in
-            picacg_ci_v1|picacg_amap_ci_v2|app_name_ci_v1|app_name_amap_ci_v2) ;;
+            amap_ci_v3|app_name_ci_v1|app_name_amap_ci_v2) ;;
             *) echo "不支持的宿主 defines_profile: $DEFINES_PROFILE" >&2; exit 2 ;;
           esac
           echo "host_commit=$HOST_COMMIT" >> "$GITHUB_OUTPUT"
@@ -156,7 +166,7 @@ jobs:
           echo "OTA_BUILD_CONTEXT=$CONTEXT" >> "$GITHUB_ENV"
           echo "OTA_HOST_BUILD_INFO=$BUILD_INFO" >> "$GITHUB_ENV"
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ steps.context.outputs.flutter_version }}
           channel: stable
@@ -171,23 +181,16 @@ jobs:
 
       - name: 安装依赖与代码生成
         env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
           AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
-          # 必须先按宿主 profile 恢复 .env，再跑 build_runner：.env 已声明为
-          # Flutter 资源且 assets.gen.dart 入库；顺序反了会生成掉 Assets.aEnv，
-          # 随后被 release_patch.sh 的脏工作区保护拒绝。文件内容必须与宿主一致，
-          # 不能为了让生成器干净而使用其他占位值。
+          # .env 不再是 Flutter 资源，build_runner 也不再读它；这里按宿主 profile
+          # 还原它，是因为补丁与宿主必须用同一份 --dart-define 上下文
+          # （defines 哈希参与上下文判定）。文件内容必须与宿主一致，不能为了让
+          # 生成器干净而使用其他占位值。.env 只承载可公开的编译参数，Manga 密钥不进这里。
           case "$OTA_DEFINES_PROFILE" in
-            picacg_ci_v1)
-              printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\n' \
-                "$PICACG_API_KEY" "$PICACG_SIGN_KEY" > .env
-              ;;
-            picacg_amap_ci_v2)
+            amap_ci_v3)
               test -n "$AMAP_IOS_KEY"
-              printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\nAMAP_IOS_KEY=%s\n' \
-                "$PICACG_API_KEY" "$PICACG_SIGN_KEY" "$AMAP_IOS_KEY" > .env
+              printf 'AMAP_IOS_KEY=%s\n' "$AMAP_IOS_KEY" > .env
               ;;
             app_name_ci_v1)
               printf 'APP_NAME = 史莱姆工坊\n' > .env
@@ -224,7 +227,7 @@ jobs:
             "$PATCHER_ROOT/lib/src/cli/build/workspace.dart"
           chmod +x scripts/ota/release_patch.sh
           scripts/ota/release_patch.sh \
-            "${{ inputs.version_code }}" \
+            "$OTA_VERSION_CODE" \
             "${{ steps.context.outputs.host_commit }}"
 
       - name: 提交并推送 Pages 补丁
@@ -234,7 +237,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           test -n "${OTA_PATCH_FILE:-}"
           test -f "$OTA_PATCH_FILE"
-          AUDIT="$PWD/docs/ota/ios/${{ inputs.version_code }}-release.json"
+          AUDIT="$PWD/docs/ota/ios/$OTA_VERSION_CODE-release.json"
           cp "$OTA_AUDIT_FILE" "$AUDIT"
           FIX_COMMIT=$(git rev-parse HEAD)
           python3 - "$AUDIT" "${{ steps.context.outputs.host_commit }}" "$FIX_COMMIT" <<'PY'
@@ -249,7 +252,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "本次没有新的 OTA 文件变更（可能是 already_published），跳过提交"
           else
-            git commit -m "chore(ota): 发布 iOS 构建 ${{ inputs.version_code }} 补丁"
+            git commit -m "chore(ota): 发布 iOS 构建 $OTA_VERSION_CODE 补丁"
             # release_patch.sh 为复现宿主上下文会覆盖 build_info，并向
             # flutter_patcher.yaml 追加本机 store；它们都不是本次发布内容。
             # rebase 前恢复到修复提交版本，避免脏工作区阻断 rebase。

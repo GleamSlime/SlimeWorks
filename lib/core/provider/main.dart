@@ -2,6 +2,7 @@ import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/compression_task_adapter.dart';
+import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/feedback/plugin_system_notification_sender.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
@@ -239,6 +240,12 @@ void getItInit() {
     () => CompressionTaskAdapter(
       service: getIt<CompressionService>(),
       center: getIt<TaskCenter>(),
+    ),
+  );
+  getIt.registerLazySingleton<NovelImportTaskAdapter>(
+    () => NovelImportTaskAdapter(
+      center: getIt<TaskCenter>(),
+      privacyMode: getIt<MediaPrefsService>().privacyMode,
     ),
   );
 

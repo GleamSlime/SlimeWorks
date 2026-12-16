@@ -10,6 +10,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 
 /// 本地与远程阅读器共用的 RK 风格顶部导航。
 class ReaderTopBar extends StatelessWidget {
@@ -45,7 +46,7 @@ class ReaderTopBar extends StatelessWidget {
       color: backgroundColor ?? semantic.surface,
       elevation: 0,
       child: SizedBox(
-        height: scaleW(44),
+        height: ReaderMobileLayout.topBarHeight,
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
           child: IconTheme(
@@ -167,6 +168,7 @@ class ReaderBottomBar extends StatelessWidget {
     this.onExplainPressed,
     this.onSettingsPressed,
     this.selectedIndex = -1,
+    this.trailing,
   });
 
   final Color? backgroundColor;
@@ -180,6 +182,9 @@ class ReaderBottomBar extends StatelessWidget {
 
   /// 当前显示项的索引；未显示“讲解”时按四项索引传入。
   final int selectedIndex;
+
+  /// 贴在底栏右侧的附加控件（例如内嵌的页码/翻页胶囊）。
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +212,9 @@ class ReaderBottomBar extends StatelessWidget {
       color: backgroundColor ?? semantic.surface,
       elevation: 0,
       child: Container(
-        height: scaleW(60) + MediaQuery.paddingOf(context).bottom,
+        height:
+            ReaderMobileLayout.bottomBarHeight +
+            MediaQuery.paddingOf(context).bottom,
         decoration: BoxDecoration(
           border: Border(
             top: BorderSide(
@@ -228,6 +235,14 @@ class ReaderBottomBar extends StatelessWidget {
                     items[index],
                     selected: selectedIndex == index,
                   ),
+                ),
+              if (trailing != null)
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: metrics.kSpace8,
+                    right: metrics.kSpace8,
+                  ),
+                  child: trailing!,
                 ),
             ],
           ),

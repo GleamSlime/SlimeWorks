@@ -363,7 +363,10 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
 
     final content = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace16),
+      ),
       child: Obx(
         () => Column(
           crossAxisAlignment: CrossAxisAlignment.start,

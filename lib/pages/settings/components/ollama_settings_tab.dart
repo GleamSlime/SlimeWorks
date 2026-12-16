@@ -88,7 +88,10 @@ class _OllamaSettingsTabState extends State<OllamaSettingsTab> {
         body: SingleChildScrollView(
           padding: mobileContentPadding(
             context,
-            EdgeInsets.all(appMetrics.paddingLarge),
+            EdgeInsets.symmetric(
+              horizontal: appMetrics.kSpace12,
+              vertical: appMetrics.paddingLarge,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

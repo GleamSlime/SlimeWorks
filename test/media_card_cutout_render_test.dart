@@ -208,7 +208,7 @@ void main() {
   testWidgets('几何自证：封面严格 1.5 横幅、正文不被页脚挤掉、封面真的解出来了', (tester) async {
     await _mount(tester, cards: [_collectionCard(warmCover)]);
     final card = tester.getRect(find.byType(MediaCutoutCard).first);
-    final body = tester.getRect(find.text('/Users/shilaimu/Movies/黄昏城市实拍集'));
+    final body = tester.getRect(find.text('/Users/example/Movies/黄昏城市实拍集'));
     final foot = tester.getRect(find.text('本机'));
     // 网格按 aspectFor 反推高度，排出来的封面段必须还是 1.5，否则网格和卡片不同源
     expect(
@@ -240,7 +240,7 @@ void main() {
     // 两卡的真实标题都是同一个「黄昏城市实拍作品集」，直接铺出来等于没区分
     expect(find.text('黄昏城市实拍作品集'), findsNothing);
     // 正文仍留完整目录，来源可核对
-    expect(find.text('/Users/shilaimu/Movies/黄昏城市实拍集'), findsNWidgets(2));
+    expect(find.text('/Users/example/Movies/黄昏城市实拍集'), findsNWidgets(2));
   });
 }
 
@@ -362,7 +362,7 @@ Widget _collectionCard(
     collection: media_api.MediaCollection(
       id: 'c-1',
       title: remote ? '黄昏城市实拍集' : '黄昏城市实拍作品集',
-      folderPath: remote ? '/mnt/nas/media/黄昏城市实拍集' : '/Users/shilaimu/Movies/黄昏城市实拍集',
+      folderPath: remote ? '/mnt/nas/media/黄昏城市实拍集' : '/Users/example/Movies/黄昏城市实拍集',
       itemCount: BigInt.from(128),
       createdAt: 0,
       updatedAt: 0,
@@ -448,9 +448,9 @@ Widget _itemTile({
         media_api.MediaKind.audio => 'BGM_lofi_loop',
       },
       filePath: switch (kind) {
-        media_api.MediaKind.image => '/Users/shilaimu/Movies/IMG_2087.png',
-        media_api.MediaKind.video => '/Users/shilaimu/Movies/SUNSET_AERIAL_4K.mp4',
-        media_api.MediaKind.audio => '/Users/shilaimu/Music/BGM_lofi_loop.flac',
+        media_api.MediaKind.image => '/Users/example/Movies/IMG_2087.png',
+        media_api.MediaKind.video => '/Users/example/Movies/SUNSET_AERIAL_4K.mp4',
+        media_api.MediaKind.audio => '/Users/example/Music/BGM_lofi_loop.flac',
       },
       kind: kind,
       fileSize: BigInt.from(kind == media_api.MediaKind.image ? 6433792 : 2148853760),

@@ -18,7 +18,10 @@ class SettingsTabPlaceholder extends StatelessWidget {
 
     return Center(
       child: Container(
-        margin: EdgeInsets.all(m.kSpace32),
+        margin: EdgeInsets.symmetric(
+          horizontal: m.kSpace12,
+          vertical: m.kSpace32,
+        ),
         padding: EdgeInsets.symmetric(horizontal: m.kSpace32, vertical: m.kSpace40),
         decoration: AppCard.glassDecoration(context, borderRadius: m.radius16),
         child: Column(

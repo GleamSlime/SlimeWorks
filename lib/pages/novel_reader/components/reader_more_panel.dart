@@ -37,16 +37,19 @@ Future<void> showReaderMorePanel(
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierLabel: '关闭更多功能',
-    builder: (_) => ReaderPaperTheme(
-      paperColor: paperColor,
-      child: ReaderMorePanel(
-        title: title,
-        author: author,
-        coverPath: coverPath,
-        coverFromFile: coverFromFile,
-        actions: actions,
-        onBookInfo: onBookInfo,
+    builder: (_) => ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      child: ReaderPaperTheme(
         paperColor: paperColor,
+        child: ReaderMorePanel(
+          title: title,
+          author: author,
+          coverPath: coverPath,
+          coverFromFile: coverFromFile,
+          actions: actions,
+          onBookInfo: onBookInfo,
+          paperColor: paperColor,
+        ),
       ),
     ),
   );
@@ -75,35 +78,31 @@ class ReaderMorePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: ColoredBox(
-        color: paperColor,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildBookCard(context, semantic),
-                Padding(
-                  padding: const EdgeInsets.only(top: 16, bottom: 12),
-                  child: Divider(
-                    height: 1,
-                    thickness: 0.5,
-                    color: semantic.hairline,
-                  ),
+    return ColoredBox(
+      color: paperColor,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 20, 12, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildBookCard(context, semantic),
+              Padding(
+                padding: const EdgeInsets.only(top: 16, bottom: 12),
+                child: Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: semantic.hairline,
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    for (final action in actions)
-                      _buildAction(action, semantic),
-                  ],
-                ),
-              ],
-            ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final action in actions) _buildAction(action, semantic),
+                ],
+              ),
+            ],
           ),
         ),
       ),
