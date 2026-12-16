@@ -530,6 +530,21 @@ pub fn get_all_novels() -> Result<Vec<NovelMetadata>, String> {
     Ok(library.clone())
 }
 
+/// 按 id 查找单本书（封面接口等热点路径避免克隆整库）。
+pub fn get_novel_by_id(novel_id: &str) -> Result<Option<NovelMetadata>, String> {
+    let library = get_library().lock().map_err(|e| e.to_string())?;
+    Ok(library.iter().find(|n| n.id == novel_id).cloned())
+}
+
+/// 统计单本书的章节数（不返回章节正文，供书库首屏/节点批量回填）。
+pub fn count_novel_chapters(file_path: String) -> Result<i32, String> {
+    let path = PathBuf::from(&file_path);
+    if !path.is_file() {
+        return Err(format!("Failed to read file metadata: {}", file_path));
+    }
+    crate::parser::NovelParser::count_chapters(&path).map_err(|e| e.to_string())
+}
+
 /// 添加多个书籍（支持多路径）
 #[frb(sync)]
 pub fn add_novel(file_paths: Vec<String>) -> Result<Vec<NovelMetadata>, String> {
