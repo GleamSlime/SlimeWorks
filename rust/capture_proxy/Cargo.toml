@@ -35,12 +35,14 @@ serde_json = { version = "1.0.149", default-features = false, features = [
   "std",
 ] }
 encoding_rs = "0.8.35"
-tokio-rustls = { version = "0.23", default-features = false }
-rustls = { version = "0.20", default-features = false, features = [
-  "dangerous_configuration",
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = [
+  "ring",
+  "std",
+  "tls12",
 ] }
-rcgen = { version = "0.11.3", default-features = false, features = ["pem"] }
-rustls-native-certs = "0.6"
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+rustls-native-certs = "0.8"
 rustls-pemfile = "2.2.0"
 x509-parser = "0.18.0"
 lazy_static = "1.5.0" # C ABI 需要

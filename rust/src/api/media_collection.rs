@@ -766,21 +766,9 @@ const MIN_BAR: f64 = 0.02;
 /// 不失效的话用户升级后看到的还是旧图，会以为没修好，故每次改算法都 +1。
 const WAVEFORM_ALGO_VERSION: u32 = 3;
 
-/// 资源旁的波形缓存文件路径：`<父目录>/.SlimeWorks/waveform/<文件名>.w<bins>.json`。
-fn waveform_cache_path(file_path: &str, bins: u32) -> Option<std::path::PathBuf> {
-    let src = std::path::Path::new(file_path);
-    let parent = src.parent()?;
-    let name = src.file_name()?.to_string_lossy();
-    if name.is_empty() {
-        return None;
-    }
-    Some(
-        parent
-            .join(".SlimeWorks")
-            .join("waveform")
-            .join(format!("{}.w{}.json", name, bins)),
-    )
-}
+#[path = "waveform_cache.rs"]
+mod waveform_cache;
+use waveform_cache::*;
 
 /// 缓存内容带源文件身份（size|mtime）：文件被替换后缓存自动失效。
 fn waveform_identity(meta: &std::fs::Metadata) -> String {
@@ -798,7 +786,10 @@ fn waveform_identity(meta: &std::fs::Metadata) -> String {
 ///
 /// 纯读盘，不解码、不起子进程，可安全高频调用（预览打开时先走这条）。
 pub fn read_video_waveform(file_path: String, bins: u32) -> Option<Vec<f64>> {
-    let cache = waveform_cache_path(&file_path, bins)?;
+    let cache = safe_waveform_cache_path(&file_path, bins, false)?;
+    if !is_safe_cache_file(&cache) {
+        return None;
+    }
     let raw = std::fs::read_to_string(&cache).ok()?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
     // 算法版本校验：旧算法算出来的图看着"都差不多高"，必须重算
@@ -828,32 +819,9 @@ pub fn has_video_waveform(file_path: String, bins: u32) -> bool {
     read_video_waveform(file_path, bins).is_some()
 }
 
-/// 「该文件没有音轨」的负缓存标记路径：
-/// `<父目录>/.SlimeWorks/waveform/<文件名>.noaudio`。
-///
-/// 为什么要它：GIF 转出来的 mp4、纯画面录屏这类文件**根本没有音频流**，
-/// 补波形注定失败。但每次导入/重扫都会对它们重新走一遍探测
-/// （symphonia 建解码器 + ffmpeg 兜底起子进程），日志里刷一片
-/// 「振幅补齐失败（下次预览再试）」，白耗 CPU 且永远不可能成功。
-/// 用负缓存把「没有音轨」这个结论钉住：按文件身份（size|mtime）判断，
-/// 文件被替换（补了音轨）自动失效、重新探测。
-/// `noaudio` 与 `w<bins>.json` 分开：后者是数据，前者是结论。
-fn waveform_no_audio_marker_path(file_path: &str) -> Option<std::path::PathBuf> {
-    let src = std::path::Path::new(file_path);
-    let parent = src.parent()?;
-    let name = src.file_name()?.to_string_lossy();
-    if name.is_empty() {
-        return None;
-    }
-    Some(
-        parent
-            .join(".SlimeWorks")
-            .join("waveform")
-            .join(format!("{}.noaudio", name)),
-    )
-}
-
 /// 进程内「无音轨」缓存（源文件路径 → 身份），避免每次都读盘。
+/// 磁盘上的 `<父目录>/.SlimeWorks/waveform/<文件名>.noaudio` 标记路径
+/// 由 [safe_waveform_no_audio_marker_path] 统一生成并校验目录安全。
 static WAVEFORM_NO_AUDIO: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, String>>,
 > = std::sync::OnceLock::new();
@@ -872,9 +840,12 @@ fn waveform_known_no_audio(file_path: &str, identity: &str) -> bool {
         return true;
     }
     drop(map);
-    let Some(marker) = waveform_no_audio_marker_path(file_path) else {
+    let Some(marker) = safe_waveform_no_audio_marker_path(file_path, false) else {
         return false;
     };
+    if !is_safe_cache_file(&marker) {
+        return false;
+    }
     let Ok(recorded) = std::fs::read_to_string(&marker) else {
         return false;
     };
@@ -894,14 +865,13 @@ fn record_waveform_no_audio(file_path: &str, identity: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(file_path.to_string(), identity.to_string());
-    let Some(marker) = waveform_no_audio_marker_path(file_path) else {
+    let Some(marker) = safe_waveform_no_audio_marker_path(file_path, true) else {
         return;
     };
-    let Some(dir) = marker.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
+    if let Ok(meta) = std::fs::symlink_metadata(&marker) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return;
+        }
     }
     let _ = std::fs::write(&marker, identity);
 }
@@ -962,6 +932,13 @@ fn acquire_waveform_permit() -> WaveformPermit {
 /// 结果写入资源旁 `.SlimeWorks/waveform/`，下次（含节点重启、换客户端）直接命中。
 pub fn ensure_video_waveform(file_path: String, bins: u32) -> anyhow::Result<Vec<f64>> {
     let bins = bins.clamp(64, 4096);
+    // 拒绝符号链接本身，避免 ffmpeg 被引导读取库外目标
+    if std::fs::symlink_metadata(&file_path)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err(anyhow::anyhow!("拒绝跟随符号链接: {}", file_path));
+    }
     if let Some(cached) = read_video_waveform(file_path.clone(), bins) {
         return Ok(cached);
     }
@@ -1009,19 +986,21 @@ pub fn ensure_video_waveform(file_path: String, bins: u32) -> anyhow::Result<Vec
     };
     let normalized = normalize_waveform(peaks);
 
-    // 落盘（失败不影响本次返回：只读盘等场景下拿不到缓存也能用）
-    if let Some(cache) = waveform_cache_path(&file_path, bins) {
-        if let Some(dir) = cache.parent() {
-            if std::fs::create_dir_all(dir).is_ok() {
-                let payload = serde_json::json!({
-                    "identity": identity,
-                    "bins": bins,
-                    "algo": WAVEFORM_ALGO_VERSION,
-                    "data": normalized,
-                });
-                if let Ok(text) = serde_json::to_string(&payload) {
-                    let _ = std::fs::write(&cache, text);
-                }
+    // 落盘（失败不影响本次返回：只读盘等场景下拿不到缓存也能用）。
+    // 目录逐层拒绝符号链接，缓存文件本身也不能是软链，防止写到父目录之外。
+    if let Some(cache) = safe_waveform_cache_path(&file_path, bins, true) {
+        let cache_is_symlink = std::fs::symlink_metadata(&cache)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false);
+        if !cache_is_symlink {
+            let payload = serde_json::json!({
+                "identity": identity,
+                "bins": bins,
+                "algo": WAVEFORM_ALGO_VERSION,
+                "data": normalized,
+            });
+            if let Ok(text) = serde_json::to_string(&payload) {
+                let _ = std::fs::write(&cache, text);
             }
         }
     }

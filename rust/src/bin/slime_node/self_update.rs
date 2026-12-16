@@ -329,7 +329,10 @@ fn extract(archive: &Path, dest_node: &Path, dest_updater: &Path) -> Result<(), 
         let mut entry = zip
             .by_index(index)
             .map_err(|e| format!("读取压缩包条目失败: {e}"))?;
-        let name = Path::new(entry.name())
+        let entry_name = entry
+            .name()
+            .map_err(|e| format!("读取压缩包条目名失败: {e}"))?;
+        let name = Path::new(entry_name.as_ref())
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or_default()

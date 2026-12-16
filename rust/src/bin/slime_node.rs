@@ -45,6 +45,9 @@ struct NodeConfigFile {
     /// 仅在受控 TLS 反向代理之后由管理员显式开启；绝不依据转发头自动设置。
     #[serde(alias = "trustedTlsTermination")]
     trusted_tls_termination: Option<bool>,
+    /// 显式配置的媒体库根目录（导入/扫描/压缩/媒体读取仅允许位于这些根下）
+    #[serde(alias = "mediaRoots")]
+    media_roots: Option<Vec<String>>,
     /// 高德 Web 服务 Key 只保存在节点所在机器，不编译进发行二进制。
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[serde(alias = "amapWebKey")]
@@ -68,6 +71,7 @@ struct CliOptions {
     update_api_base: Option<String>,
     debug_log_http: Option<bool>,
     trusted_tls_termination: Option<bool>,
+    media_roots: Vec<String>,
     check_update: bool,
     self_update: bool,
     help: bool,
@@ -81,11 +85,13 @@ SlimeWorks 无头节点
 
 选项:
   --config <path>     JSON 配置文件路径
-  --host <addr>       监听地址（默认 127.0.0.1；对外监听必须同时配置授权码）
+  --host <addr>       监听地址（默认 127.0.0.1；回环与对外监听都必须配置授权码）
   --port <port>       监听端口（默认 17888）
   --name <name>       节点显示名称（默认 本机节点）
-  --auth <code>       授权码；留空表示不校验（同机任意进程能看到 argv，
+  --auth <code>       授权码（必填；同机任意进程能看到 argv，
                       常驻服务改用环境变量 SLIME_NODE_AUTH）
+  --media-root <dir>  显式媒体库根目录，可重复；媒体导入/扫描/压缩/读取只能落在根内
+                      （JSON 配置键 media_roots，环境变量 SLIME_NODE_MEDIA_ROOTS）
   --data-dir <dir>    数据目录（数据库、日志、缩略图都落在这里）
   --ffmpeg <path>     ffmpeg 可执行文件路径，缺省走 PATH
   --ffprobe <path>    ffprobe 可执行文件路径，缺省走 PATH
@@ -104,6 +110,7 @@ SlimeWorks 无头节点
   -V, --version       显示版本
 
 环境变量: SLIME_NODE_HOST / PORT / NAME / AUTH / DATA_DIR / FFMPEG / FFPROBE / LOG_DIR / CONFIG
+         SLIME_NODE_MEDIA_ROOTS（显式媒体库根目录列表，按平台路径分隔符分隔）
          SLIME_NODE_AUTO_UPDATE / SLIME_NODE_UPDATE_INTERVAL_HOURS / SLIME_NODE_UPDATE_API_BASE
          SLIME_NODE_DEBUG_LOG_HTTP / SLIME_NODE_TRUSTED_TLS_TERMINATION
          AMAP_WEB_KEY（高德搜索与逆地理，勿写入 Flutter .env）
@@ -162,6 +169,19 @@ fn main() -> ExitCode {
     let ffmpeg = pick_string(cli.ffmpeg, "SLIME_NODE_FFMPEG", file.ffmpeg);
     let ffprobe = pick_string(cli.ffprobe, "SLIME_NODE_FFPROBE", file.ffprobe);
     let log_dir = pick_string(cli.log_dir, "SLIME_NODE_LOG_DIR", file.log_dir);
+    // 媒体库根显式配置优先级：命令行 --media-root > 环境变量 SLIME_NODE_MEDIA_ROOTS
+    // > JSON 配置文件 media_roots。环境变量由 path_guard 直接读取，这里只下发
+    // 命令行 / 配置文件中的显式列表。
+    let configured_media_roots: Option<Vec<String>> = if !cli.media_roots.is_empty() {
+        Some(cli.media_roots.clone())
+    } else if std::env::var("SLIME_NODE_MEDIA_ROOTS")
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
+    {
+        None
+    } else {
+        file.media_roots.clone()
+    };
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let amap_web_key = file.amap_web_key;
 
@@ -241,6 +261,21 @@ fn main() -> ExitCode {
     if let Some(path) = ffprobe.as_deref() {
         db_module::ffmpeg::register_ffprobe_path(path.to_string());
     }
+    if let Some(roots) = configured_media_roots.as_deref() {
+        match rust_lib_slime_works::node_server::path_guard::set_media_library_roots(roots) {
+            Ok(saved) => {
+                println!(
+                    "[slime_node] 媒体库根 {} 个: {}",
+                    saved.len(),
+                    saved.join(", ")
+                );
+            }
+            Err(err) => {
+                eprintln!("媒体库根配置无效: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     // 自适应压缩：数据库、调度器与崩溃恢复都由节点自己初始化，
     // 不依赖任何客户端先连上来（失败不致命，action 首次调用还有兜底）。
     match rust_lib_slime_works::node_server::handlers::ensure_compression_ready() {
@@ -261,16 +296,11 @@ fn main() -> ExitCode {
         "[slime_node] 授权校验 {}",
         if auth.trim().is_empty() { "关闭" } else { "开启" }
     );
-    // 对外监听必须配授权码：否则同网段任何设备都能读写节点数据。
-    let loopback = matches!(
-        host.trim(),
-        "127.0.0.1" | "localhost" | "::1" | "[::1]"
-    );
-    if !loopback && auth.trim().is_empty() {
+    // 无论回环还是对外监听都必须配授权码：回环节点同样可能被浏览器/DNS rebinding 访问。
+    if auth.trim().is_empty() {
         eprintln!(
-            "拒绝启动：监听地址 {} 不是回环地址，但未配置授权码（--auth 或 SLIME_NODE_AUTH）。\
-             请改用 127.0.0.1，或为对外监听配置授权码。",
-            host
+            "拒绝启动：未配置授权码（--auth 或 SLIME_NODE_AUTH）。\
+             回环与对外监听都必须启用授权校验。"
         );
         return ExitCode::FAILURE;
     }
@@ -388,6 +418,7 @@ fn parse_args_iter(
             }
             "--name" => cli.name = Some(value("--name")?),
             "--auth" => cli.auth = Some(value("--auth")?),
+            "--media-root" => cli.media_roots.push(value("--media-root")?),
             "--data-dir" => cli.data_dir = Some(value("--data-dir")?),
             "--ffmpeg" => cli.ffmpeg = Some(value("--ffmpeg")?),
             "--ffprobe" => cli.ffprobe = Some(value("--ffprobe")?),

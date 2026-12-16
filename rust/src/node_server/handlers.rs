@@ -9,6 +9,9 @@ use serde_json::{json, Value};
 use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[path = "handlers_path_validation.rs"]
+mod path_validation;
+use path_validation::*;
 
 // ── 流水账（ledger）动作的公共收口 ────────────────────────────────────────────
 
@@ -594,7 +597,37 @@ async fn dispatch_action_inner(
         // 这里只负责把阻塞的数据库/进程操作挪出 async worker。
         action if action.starts_with("compression_") => {
             let action = action.to_string();
-            let params = params.clone();
+            let mut params = params.clone();
+            // 节点侧数据目录由服务启动时初始化，不能让远程 action 改写到任意目录
+            if action == "compression_init" {
+                return Err(
+                    "压缩模块已由节点初始化，不允许远程修改压缩数据目录".to_string()
+                );
+            }
+            // 新增/修改压缩目录必须落在显式配置的媒体库根下，拒绝任意目录
+            if matches!(action.as_str(), "compression_add_directory" | "compression_update_directory")
+            {
+                let raw_path = params
+                    .get("path")
+                    .or_else(|| params.get("directory"))
+                    .or_else(|| params.get("rootPath"))
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string);
+                if let Some(raw_path) = raw_path.filter(|path| !path.trim().is_empty()) {
+                    let real_path =
+                        validate_node_media_folder(&raw_path, "压缩目录校验失败")?;
+                    let target = params
+                        .as_object_mut()
+                        .ok_or_else(|| "压缩参数必须是 JSON 对象".to_string())?;
+                    for key in ["path", "directory", "rootPath"] {
+                        if target.contains_key(key) {
+                            target.insert(key.to_string(), json!(real_path));
+                        }
+                    }
+                } else if action == "compression_add_directory" {
+                    return Err("压缩目录校验失败: 缺少目录路径".to_string());
+                }
+            }
             tokio::task::spawn_blocking(move || {
                 compression_module::api::dispatch(&action, params)
             })
@@ -643,11 +676,24 @@ async fn dispatch_action_inner(
         // 把整段视频拉过去自己跑 ffmpeg。
         // read=只读缓存（没有就回 null，不触发计算）；ensure=没有则生成并落盘。
         "read_media_waveform" | "ensure_media_waveform" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
-            if file_path.is_empty() {
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            if raw_path.is_empty() {
                 return Err("missing file_path".to_string());
             }
-            let bins = params["bins"].as_u64().unwrap_or(1200) as u32;
+            let roots = super::path_guard::read_roots();
+            let real = super::path_guard::resolve_file_within(raw_path, &roots, true)
+                .map_err(|_| "生成振幅失败: 文件不存在、为符号链接或不在已配置的媒体库根目录内".to_string())?;
+            let is_av = real
+                .extension()
+                .and_then(|value| value.to_str())
+                .and_then(media_collection::MediaKind::from_extension)
+                .map(|kind| matches!(kind, media_collection::MediaKind::Video | media_collection::MediaKind::Audio))
+                .unwrap_or(false);
+            if !is_av {
+                return Err("生成振幅失败: 仅支持音视频媒体文件".to_string());
+            }
+            let file_path = real.to_string_lossy().to_string();
+            let bins = (params["bins"].as_u64().unwrap_or(1200) as u32).clamp(64, 4096);
             let data = if action == "read_media_waveform" {
                 crate::api::media_collection::read_video_waveform(file_path, bins)
             } else {
@@ -877,7 +923,8 @@ async fn dispatch_action_inner(
         }
 
         "scan_media_folders" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let folder_path = validate_node_media_folder(&raw_path, "扫描媒体文件夹失败")?;
             let collections = media_api::scan_media_folders(folder_path)
                 .map_err(|e| format!("扫描媒体文件夹失败: {}", e))?;
             let result: Vec<Value> = collections
@@ -900,7 +947,8 @@ async fn dispatch_action_inner(
         }
 
         "import_media_folder" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let folder_path = validate_node_media_folder(&raw_folder_path, "导入媒体文件夹失败")?;
             let generate_thumbnails = params["generate_thumbnails"].as_bool().unwrap_or(false);
             let preserve_structure = params["preserve_structure"].as_bool().unwrap_or(false);
             // 缩略图预生成宽度：客户端按自己的封面请求宽度传入，
@@ -1002,8 +1050,9 @@ async fn dispatch_action_inner(
         // item_count=0」并让聚合值/条目写实归零，既不能报成失败（那会让人以为
         // 重扫没生效），也不能假成功（留着旧条目和旧体积）。
         "rescan_media_folder" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
-            require_id(&folder_path, "媒体文件夹路径")?;
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            require_id(&raw_folder_path, "媒体文件夹路径")?;
+            let folder_path = validate_node_media_folder(&raw_folder_path, "重新扫描媒体文件夹失败")?;
             // 缩略图预生成：盘上新增的文件必然没有旁路缓存，不预热的话客户端
             // 点进去才开始出图。宽度必须与客户端封面请求一致（缓存 key 含宽度）。
             let generate_thumbnails = params["generate_thumbnails"].as_bool().unwrap_or(false);
@@ -1182,12 +1231,45 @@ async fn dispatch_action_inner(
         // 空 folder_id 表示「媒体库根目录」：所有集合的父目录即库根候选。
         "resolve_folder_upload_target" => {
             let folder_id = params["folder_id"].as_str().unwrap_or("").to_string();
-            let (target_dir, candidates) = resolve_folder_target_dir(&folder_id)?;
+            let (target_dir, candidates) =
+                filter_upload_target_candidates(resolve_folder_target_dir(&folder_id)?);
             Ok(json!({
                 "target_dir": target_dir,
                 // 候选父目录：target_dir 为空时（空文件夹/歧义）供客户端走目录浏览器兜底
                 "candidates": candidates,
             }))
+        }
+
+        // 显式配置媒体库根：导入/扫描/压缩/媒体读取只允许落在这些根之下。
+        // 只能由已授权管理端显式设置，且逐条拒绝根目录/家目录/系统目录。
+        "get_media_library_roots" => {
+            let roots: Vec<String> = super::path_guard::media_library_roots()
+                .iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect();
+            Ok(json!({ "roots": roots }))
+        }
+
+        "set_media_library_roots" => {
+            let raw_roots = params
+                .get("roots")
+                .or_else(|| params.get("paths"))
+                .and_then(|value| value.as_array())
+                .ok_or_else(|| "设置媒体库根目录失败: roots 必须是字符串数组".to_string())?;
+            if raw_roots.len() > 64 {
+                return Err("设置媒体库根目录失败: 根目录数量超过上限 64".to_string());
+            }
+            let roots: Vec<String> = raw_roots
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| "设置媒体库根目录失败: roots 只能包含字符串".to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let saved = super::path_guard::save_media_library_roots(&roots)?;
+            Ok(json!({ "roots": saved }))
         }
 
         "list_directories" => {
@@ -1196,11 +1278,18 @@ async fn dispatch_action_inner(
             if !dir_path.exists() {
                 return Err(format!("目录不存在: {}", path));
             }
+            if !dir_path.is_dir() {
+                return Err(format!("不是目录: {}", path));
+            }
             let rd = fs::read_dir(dir_path)
                 .map_err(|e| format!("读取目录失败 {}: {}", path, e))?;
             let mut entries: Vec<String> = rd
                 .filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
+                .filter(|e| {
+                    e.file_type()
+                        .map(|file_type| file_type.is_dir())
+                        .unwrap_or(false)
+                })
                 .map(|e| e.path().to_string_lossy().to_string())
                 .collect();
             entries.sort();
@@ -1212,7 +1301,8 @@ async fn dispatch_action_inner(
             if path.is_empty() {
                 return Ok(json!(false));
             }
-            fs::create_dir_all(Path::new(path)).map_err(|e| format!("创建目录失败: {}", e))?;
+            let target = validate_new_directory_under_upload_roots(path, "创建目录失败")?;
+            fs::create_dir_all(&target).map_err(|e| format!("创建目录失败: {}", e))?;
             Ok(json!(true))
         }
 
@@ -1222,7 +1312,16 @@ async fn dispatch_action_inner(
             if old_path.is_empty() || new_path.is_empty() {
                 return Ok(json!(false));
             }
-            fs::rename(Path::new(old_path), Path::new(new_path))
+            let old_target = super::path_guard::validate_upload_dest_dir(old_path)
+                .map_err(|_| "重命名目录失败: 源目录不在已配置的媒体库根目录内".to_string())?;
+            let new_target = validate_new_directory_under_upload_roots(new_path, "重命名目录失败")?;
+            // 目标若已存在必须是普通目录（不能借 rename 覆盖/替换软链）
+            if let Ok(meta) = fs::symlink_metadata(&new_target) {
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err("重命名目录失败: 目标已存在且不是普通目录".to_string());
+                }
+            }
+            fs::rename(&old_target, &new_target)
                 .map_err(|e| format!("重命名目录失败: {}", e))?;
             Ok(json!(true))
         }
@@ -1346,7 +1445,8 @@ async fn dispatch_action_inner(
         }
 
         "search_in_novel" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path = validate_novel_file_path(raw_path, "搜索小说内容失败", true)?;
             let keyword = params["keyword"].as_str().unwrap_or("").to_string();
             let matches = novel_api::search_in_novel(file_path, keyword)
                 .map_err(|e| format!("搜索小说内容失败: {}", e))?;
@@ -1458,7 +1558,8 @@ async fn dispatch_action_inner(
         }
 
         "get_novel_content" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path = validate_novel_file_path(raw_path, "获取小说内容失败", true)?;
             let content = novel_api::get_novel_content(file_path)
                 .map_err(|e| format!("获取小说内容失败: {}", e))?;
             // ★ 默认**不下发正文**，只给章节骨架（id/title/index）。
@@ -1484,7 +1585,8 @@ async fn dispatch_action_inner(
         }
 
         "get_chapter_content" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path = validate_novel_file_path(raw_path, "获取章节内容失败", true)?;
             let chapter_index = params["chapter_index"].as_u64().unwrap_or(0) as usize;
             let content = novel_api::get_chapter_content(file_path, chapter_index)
                 .map_err(|e| format!("获取章节内容失败: {}", e))?;
@@ -1492,10 +1594,9 @@ async fn dispatch_action_inner(
         }
 
         "sample_novel_for_detection" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
-            if file_path.trim().is_empty() {
-                return Err("提取小说检测样本失败: file_path 不能为空".to_string());
-            }
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path =
+                validate_novel_file_path(raw_path, "提取小说检测样本失败", true)?;
             let title = params["title"].as_str().unwrap_or("").to_string();
             let author = params["author"].as_str().map(|value| value.to_string());
             let max_sample_chars = params["max_sample_chars"].as_u64().unwrap_or(1200) as usize;
@@ -1766,7 +1867,9 @@ async fn dispatch_action_inner(
         // FFI：远程模式下点「扫描」会把书导进**本机库**（远程模式不可见），
         // 提示「已导入 N 本」但书库里没有——典型的假成功。
         "scan_novel_folder" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("");
+            let folder_path =
+                validate_novel_folder_path(raw_folder_path, "扫描小说文件夹失败")?;
             let target_folder_id = params["target_folder_id"]
                 .as_str()
                 .map(|value| value.to_string())
@@ -1877,6 +1980,10 @@ async fn dispatch_action_inner(
             if paths.is_empty() {
                 return Err("导入小说失败: file_paths 不能为空".to_string());
             }
+            let paths: Vec<String> = paths
+                .iter()
+                .map(|path| validate_novel_file_path(path, "导入小说失败", false))
+                .collect::<Result<Vec<_>, _>>()?;
             let target_folder_id = params["target_folder_id"]
                 .as_str()
                 .map(|value| value.to_string())
@@ -2503,7 +2610,8 @@ async fn dispatch_action_inner(
 
         "music_import_folder" => {
             let playlist_id = params["playlist_id"].as_str().unwrap_or("").to_string();
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("");
+            let folder_path = validate_node_media_folder(raw_folder_path, "导入音乐文件夹失败")?;
             let items = music_api::import_music_folder(playlist_id, folder_path)
                 .map_err(|e| format!("导入音乐文件夹失败: {}", e))?;
             let result: Vec<Value> = items
@@ -3255,21 +3363,62 @@ pub fn novel_upload_dir() -> PathBuf {
     get_app_data_path("node_uploads")
 }
 
+/// 校验小说封面文件：图片扩展名、非符号链接、canonical 后位于允许的库根
+/// （媒体库根 / 应用数据封面缓存 / 已入库小说所在目录），并限制体积上限。
+fn validate_novel_cover_path(raw: &str, max_bytes: u64) -> Option<PathBuf> {
+    if raw.trim().is_empty() {
+        return None;
+    }
+    if fs::symlink_metadata(Path::new(raw))
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let real = super::path_guard::canonical_existing_file(raw).ok()?;
+    let ext = real
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "avif"
+    ) {
+        return None;
+    }
+    let metadata = fs::metadata(&real).ok()?;
+    if metadata.len() > max_bytes {
+        return None;
+    }
+    let read_roots = super::path_guard::read_roots();
+    if is_under_any_root(&real, &read_roots) {
+        return Some(real);
+    }
+    // 旧数据兼容：封面与已入库小说同目录（如书籍旁同名图片）
+    let registered_parent = novel_api::get_all_novels()
+        .map(|novels| {
+            novels.iter().any(|novel| {
+                Path::new(&novel.file_path)
+                    .parent()
+                    .and_then(|parent| parent.canonicalize().ok())
+                    .map(|parent| real.starts_with(&parent))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false);
+    if registered_parent {
+        Some(real)
+    } else {
+        None
+    }
+}
+
 /// 编码封面图片到 Base64（仅限小于 256KB 的图片）
 pub fn encode_cover_base64(cover_path: &Option<String>) -> Option<String> {
-    let path = cover_path.as_ref()?;
-    if path.is_empty() {
-        return None;
-    }
-    let file_path = Path::new(path);
-    if !file_path.exists() {
-        return None;
-    }
-    let metadata = fs::metadata(file_path).ok()?;
-    if metadata.len() > 256 * 1024 {
-        return None;
-    }
-    let bytes = fs::read(file_path).ok()?;
+    let raw = cover_path.as_ref()?;
+    let file_path = validate_novel_cover_path(raw, 256 * 1024)?;
+    let bytes = fs::read(&file_path).ok()?;
     Some(base64::Engine::encode(
         &base64::engine::general_purpose::STANDARD,
         &bytes,
@@ -3393,18 +3542,20 @@ pub fn read_novel_cover_bytes(
         .cover_path
         .filter(|p| !p.is_empty())
         .ok_or(NovelCoverError::NoCover)?;
-    // 封面文件可能已被外部删除：与「无封面」同一语义，客户端显示占位即可
-    let path = Path::new(&cover_path);
-    if !path.is_file() {
+    // 封面文件可能已被外部删除或路径越界：与「无封面」同一语义，客户端显示占位即可
+    let Some(validated_path) = validate_novel_cover_path(&cover_path, 20 * 1024 * 1024) else {
         return Err(NovelCoverError::NoCover);
-    }
+    };
+    let canonical_cover = validated_path.to_string_lossy().to_string();
     if width > 0 {
-        if let Some(bytes) = media_api::generate_thumbnail_bytes(cover_path.clone(), width) {
+        if let Some(bytes) =
+            media_api::generate_thumbnail_bytes(canonical_cover.clone(), width)
+        {
             return Ok((bytes, "image/jpeg".to_string()));
         }
     }
-    let bytes = fs::read(path).map_err(|_| NovelCoverError::NoCover)?;
-    let content_type = super::media_handler::guess_media_content_type(&cover_path);
+    let bytes = fs::read(&validated_path).map_err(|_| NovelCoverError::NoCover)?;
+    let content_type = super::media_handler::guess_media_content_type(&canonical_cover);
     Ok((bytes, content_type))
 }
 
@@ -3441,7 +3592,8 @@ fn write_temp_image(bytes: &[u8], ext: &str) -> Result<String, String> {
         "bmp" => "bmp",
         _ => "png",
     };
-    let temp_dir = std::env::temp_dir().join("slime_node_cover");
+    // 使用节点应用数据目录而不是世界可写的系统临时目录，避免被预置软链劫持
+    let temp_dir = get_app_data_path("node_cover_tmp");
     fs::create_dir_all(&temp_dir).map_err(|e| format!("创建临时目录失败: {}", e))?;
     // 文件名必须唯一：固定 cover.ext 会让并发封面上传互相覆盖，
     // 结果是小说 A 配上小说 B 的封面
@@ -3455,7 +3607,13 @@ fn write_temp_image(bytes: &[u8], ext: &str) -> Result<String, String> {
         safe_ext
     );
     let file_path = temp_dir.join(unique);
-    fs::write(&file_path, bytes).map_err(|e| format!("写入临时文件失败: {}", e))?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file_path)
+        .map_err(|e| format!("写入临时文件失败: {}", e))?;
+    std::io::Write::write_all(&mut file, bytes)
+        .map_err(|e| format!("写入临时文件失败: {}", e))?;
     Ok(file_path.to_string_lossy().to_string())
 }
 
