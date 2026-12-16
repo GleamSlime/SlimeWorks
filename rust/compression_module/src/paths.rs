@@ -162,6 +162,12 @@ pub fn validate_root(raw: &str, protected: &[PathBuf]) -> Result<PathBuf, String
     if is_filesystem_root(&canonical) {
         return Err("不能把文件系统根目录作为压缩目录".to_string());
     }
+    if db_module::path_safety::is_forbidden_root(&canonical) {
+        return Err(format!(
+            "{} 是根目录、家目录或系统关键目录，不能作为压缩目录",
+            canonical.display()
+        ));
+    }
     let key = path_key(&canonical);
     for forbidden in forbidden_roots() {
         let forbidden_key = path_key(&forbidden);

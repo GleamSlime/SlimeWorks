@@ -61,9 +61,9 @@ fn validate_dest(raw: &str) -> Result<PathBuf, (u16, String)> {
     }
     let roots = super::path_guard::upload_dest_roots();
     let real = super::path_guard::resolve_within(raw, &roots).map_err(|deny| match deny {
-        super::path_guard::PathDeny::Outside => (
+        super::path_guard::PathDeny::Outside | super::path_guard::PathDeny::Forbidden => (
             403,
-            format!("dest 超出节点允许的写入范围（媒体库目录及其上层）: {raw}"),
+            format!("dest 超出节点允许的写入范围（已配置的媒体库根目录）: {raw}"),
         ),
         super::path_guard::PathDeny::NotFound => {
             (400, format!("目标目录不存在: {raw}"))

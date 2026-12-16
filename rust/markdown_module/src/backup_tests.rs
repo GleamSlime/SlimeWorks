@@ -484,7 +484,7 @@ fn case_colliding_titles_and_attachment_names_are_unique() {
         let entry = zip
             .by_index_decrypt(index, b"archive-test-password")
             .unwrap();
-        names.push(entry.name().to_string());
+        names.push(entry.name().unwrap().to_string());
     }
     let docs: Vec<_> = names
         .iter()
@@ -709,7 +709,7 @@ fn attachments_keep_names_rewrite_links_and_encrypted_library_is_recoverable() {
     let mut recovery_script = None;
     for index in 0..zip.len() {
         let mut entry = zip.by_index_decrypt(index, b"archive-test-password").unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().unwrap().to_string();
         let mut bytes = Vec::new();
         if name.ends_with(".md") && name.starts_with("plaintext/资料/") {
             entry.read_to_end(&mut bytes).unwrap();

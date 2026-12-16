@@ -566,11 +566,8 @@ impl EpubParser {
         let mut all_css = String::new();
 
         // 先收名字再逐个读：ZipArchive 同一时刻只能借用出一个条目，不能边遍历边嵌套打开
-        let names: Vec<String> = archive
-            .file_names()
-            .filter(|n| n.ends_with(".css"))
-            .map(|n| n.to_string())
-            .collect();
+        let names: Vec<String> = archive.file_names().filter_map(|n| n.ok())
+            .map(|n| n.into_owned()).filter(|n| n.ends_with(".css")).collect();
 
         for name in names {
             let mut file = archive.by_name(&name)?;
@@ -796,7 +793,9 @@ impl EpubParser {
                 let mut found_index: Option<usize> = None;
                 for i in 0..archive.len() {
                     if let Ok(file) = archive.by_index(i) {
-                        let name = file.name().to_lowercase();
+                        let Ok(name) = file.name().map(|n| n.to_lowercase()) else {
+                            continue;
+                        };
                         if name.ends_with(".jpg")
                             || name.ends_with(".jpeg")
                             || name.ends_with(".png")
@@ -817,7 +816,9 @@ impl EpubParser {
                 if found_index.is_none() {
                     for i in 0..archive.len() {
                         if let Ok(file) = archive.by_index(i) {
-                            let name = file.name().to_lowercase();
+                            let Ok(name) = file.name().map(|n| n.to_lowercase()) else {
+                                continue;
+                            };
                             if name.ends_with(".jpg")
                                 || name.ends_with(".jpeg")
                                 || name.ends_with(".png")
@@ -1125,7 +1126,7 @@ type BasenameIndex = std::collections::HashMap<String, String>;
 /// 同名条目按「路径更浅、再字典序更小」确定性择优，避免兜底命中随迭代顺序漂移而张冠李戴。
 fn build_basename_index(archive: &ZipArchive<File>) -> BasenameIndex {
     let mut index = BasenameIndex::new();
-    for name in archive.file_names() {
+    for name in archive.file_names().filter_map(|n| n.ok()) {
         if !is_image_entry(&name.to_lowercase()) {
             continue;
         }
@@ -1133,13 +1134,11 @@ fn build_basename_index(archive: &ZipArchive<File>) -> BasenameIndex {
         if let Some(base) = name.rsplit(['/', '\\']).next() {
             let key = base.to_lowercase();
             let better = match index.get(&key) {
-                Some(prev) => {
-                    (name.matches('/').count(), name) < (prev.matches('/').count(), prev.as_str())
-                }
+                Some(prev) => (name.matches('/').count(), &*name) < (prev.matches('/').count(), prev.as_str()),
                 None => true,
             };
             if better {
-                index.insert(key, name.to_string());
+                index.insert(key, name.into_owned());
             }
         }
     }
@@ -1162,7 +1161,7 @@ fn load_candidate_data_url(
     if entry.is_dir() {
         return None;
     }
-    let name_lower = entry.name().to_lowercase();
+    let name_lower = entry.name().ok()?.to_lowercase();
     if !is_image_entry(&name_lower) {
         return None;
     }
@@ -1211,7 +1210,7 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::path::PathBuf;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
     use zip::CompressionMethod;
 
     /// 构造测试用最小 epub 的选项
@@ -1245,7 +1244,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         // mimetype（规范要求为首个条目）
         writer.start_file("mimetype", stored).unwrap();
@@ -1398,7 +1397,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         writer.start_file("mimetype", stored).unwrap();
         writer.write_all(b"application/epub+zip").unwrap();
@@ -1477,7 +1476,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         writer.start_file("mimetype", stored).unwrap();
         writer.write_all(b"application/epub+zip").unwrap();

@@ -1249,13 +1249,13 @@ pub(crate) mod test_env {
         ch1_body: &str,
         ch2_body: &str,
     ) -> PathBuf {
-        use zip::write::FileOptions;
+        use zip::write::SimpleFileOptions;
         use zip::CompressionMethod;
 
         let path = dir.join(format!("{}.epub", file_stem));
         let file = std::fs::File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         // mimetype（规范要求为首个条目）
         writer.start_file("mimetype", stored).unwrap();
@@ -2390,7 +2390,7 @@ mod tests {
         let mut entries = Vec::new();
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().to_string();
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
             if name == "OEBPS/content.opf" {
@@ -2414,14 +2414,14 @@ mod tests {
         let mut writer = zip::ZipWriter::new(output);
         for (name, bytes) in entries {
             writer
-                .start_file(name, zip::write::FileOptions::<'_, ()>::default())
+                .start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(&bytes).unwrap();
         }
         writer
             .start_file(
                 "OEBPS/cover.png",
-                zip::write::FileOptions::<'_, ()>::default(),
+                zip::write::SimpleFileOptions::default(),
             )
             .unwrap();
         writer.write_all(b"not-an-image").unwrap();
