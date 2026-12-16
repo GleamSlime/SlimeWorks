@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
 import 'package:slime_works/core/services/location/location_map_config.dart';
 import 'package:slime_works/core/services/location/location_map_view.dart';
@@ -366,24 +368,13 @@ class _LocationScreenState extends State<LocationScreen> {
   Future<void> _reset() async {
     final device = _selectedDevice;
     if (device == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('还原真实位置？'),
-        content: const Text('将停止本节点上的定位会话，并向 iPhone 发送清除模拟位置指令。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('还原'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '还原真实位置？',
+      message: '将停止本节点上的定位会话，并向 iPhone 发送清除模拟位置指令。',
+      confirmLabel: '还原',
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await _runBusy((service) async {
       await service.reset(device.id);
       if (!_isCurrentService(service) || _selectedDevice?.id != device.id) {
@@ -511,17 +502,11 @@ class _LocationScreenState extends State<LocationScreen> {
 
   void _showMessage(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isError
-              ? AppSemantic.of(context).danger.color
-              : null,
-        ),
-      );
+    if (isError) {
+      AppFeedback.error(message);
+    } else {
+      AppFeedback.info(message);
+    }
   }
 
   @override

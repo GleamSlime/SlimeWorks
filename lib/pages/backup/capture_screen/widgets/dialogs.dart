@@ -1,3 +1,4 @@
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -52,65 +53,61 @@ Future<String?> showPasswordDialog(BuildContext context) async {
 
 /// 显示信任证书引导对话框
 void showTrustCertificateGuide(BuildContext context) {
-  showDialog(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Row(
-        children: [DrawIcon(StrokeIcons.verifiedUser, size: AppTheme.metrics.iconSize24), SizedBox(width: AppTheme.metrics.kSpace8), const Text('信任CA证书')],
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('证书已安装到系统钥匙串，请按以下步骤信任证书：'),
-            SizedBox(height: AppTheme.metrics.kSpace16),
-            const _GuideStep(number: '1', text: '打开"钥匙串访问"应用'),
-            const _GuideStep(number: '2', text: '在"系统"钥匙串中找到"SlimeWorks CA"证书'),
-            const _GuideStep(number: '3', text: '双击证书，展开"信任"部分'),
-            const _GuideStep(number: '4', text: '将"使用此证书时"设置为"始终信任"'),
-            const _GuideStep(number: '5', text: '关闭窗口并输入密码确认'),
-            SizedBox(height: AppTheme.metrics.kSpace16),
-            Container(
-              padding: EdgeInsets.all(AppTheme.metrics.kSpace12),
-              decoration: BoxDecoration(
-                color: Colors.blue.withValues(alpha: 0.1),
-                borderRadius: AppTheme.metrics.radius8,
-                border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+  AppDialog.show<void>(
+    context,
+    title: '信任CA证书',
+    body: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('证书已安装到系统钥匙串，请按以下步骤信任证书：'),
+        SizedBox(height: AppTheme.metrics.kSpace16),
+        const _GuideStep(number: '1', text: '打开"钥匙串访问"应用'),
+        const _GuideStep(number: '2', text: '在"系统"钥匙串中找到"SlimeWorks CA"证书'),
+        const _GuideStep(number: '3', text: '双击证书，展开"信任"部分'),
+        const _GuideStep(number: '4', text: '将"使用此证书时"设置为"始终信任"'),
+        const _GuideStep(number: '5', text: '关闭窗口并输入密码确认'),
+        SizedBox(height: AppTheme.metrics.kSpace16),
+        Container(
+          padding: EdgeInsets.all(AppTheme.metrics.kSpace12),
+          decoration: BoxDecoration(
+            color: Colors.blue.withValues(alpha: 0.1),
+            borderRadius: AppTheme.metrics.radius8,
+            border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            children: [
+              DrawIcon(StrokeIcons.infoOutline, color: Colors.blue, size: AppTheme.metrics.iconSize20),
+              SizedBox(width: AppTheme.metrics.kSpace8),
+              Expanded(
+                child: Text(
+                  '只有信任证书后才能捕获HTTPS流量',
+                  style: TextStyle(fontSize: AppTheme.metrics.fontSize11),
+                ),
               ),
-              child: Row(
-                children: [
-                  DrawIcon(StrokeIcons.infoOutline, color: Colors.blue, size: AppTheme.metrics.iconSize20),
-                  SizedBox(width: AppTheme.metrics.kSpace8),
-                  Expanded(
-                    child: Text(
-                      '只有信任证书后才能捕获HTTPS流量',
-                      style: TextStyle(fontSize: AppTheme.metrics.fontSize11),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      Builder(
+        builder: (dialogContext) => TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('我知道了'),
         ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('我知道了'))],
-    ),
+    ],
   );
 }
 
 /// 显示清除数据确认对话框
 Future<bool?> showClearDataDialog(BuildContext context) {
-  return showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('确认清除'),
-      content: const Text('确定要清除所有捕获的数据吗？'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确定')),
-      ],
-    ),
+  return AppDialog.confirm(
+    context,
+    title: '确认清除',
+    message: '确定要清除所有捕获的数据吗？',
+    confirmLabel: '确定',
   );
 }
 
@@ -214,53 +211,24 @@ Future<bool?> showDeleteTaskDialog(
 
 /// 显示批量删除确认对话框
 Future<bool?> showBatchDeleteDialog(BuildContext context, int count) {
-  return showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('批量删除'),
-      content: Text('确定要删除 $count 个录制任务吗？'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-          child: const Text('确定'),
-        ),
-      ],
-    ),
+  return AppDialog.confirm(
+    context,
+    title: '批量删除',
+    message: '确定要删除 $count 个录制任务吗？',
+    confirmLabel: '确定',
+    destructive: true,
   );
 }
 
 /// 显示重新录制确认对话框
 Future<bool?> showReRecordDialog(BuildContext context, String taskName, bool isCompleted) {
-  return showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Row(
-        children: [
-          DrawIcon(StrokeIcons.refresh, color: Colors.orange),
-          SizedBox(width: AppTheme.metrics.kSpace8),
-          const Text('确认重新录制'),
-        ],
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('确定要重新录制"$taskName"吗？'),
-          SizedBox(height: AppTheme.metrics.kSpace8),
-          if (isCompleted)
-            Text(
-              '原有录制文件将被覆盖',
-              style: TextStyle(color: Colors.orange, fontSize: AppTheme.metrics.fontSize11),
-            ),
-        ],
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确定')),
-      ],
-    ),
+  return AppDialog.confirm(
+    context,
+    title: '确认重新录制',
+    message: isCompleted
+        ? '确定要重新录制"$taskName"吗？\n原有录制文件将被覆盖'
+        : '确定要重新录制"$taskName"吗？',
+    confirmLabel: '确定',
   );
 }
 

@@ -1197,9 +1197,7 @@ mixin PictureScreenDialogs
       await viewModel.deleteCollection(collectionId);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('删除文件夹失败: $e'), behavior: SnackBarBehavior.floating));
+      AppFeedback.error('删除文件夹失败: $e');
     }
   }
 

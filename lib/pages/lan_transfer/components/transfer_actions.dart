@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/view_models/lan_transfer_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -263,7 +264,7 @@ class _TransferActionsState extends State<TransferActions> {
     if (result == null) return;
     final path = await _resolveFilePath(result.files.single);
     if (path == null) {
-      Get.snackbar('无法发送', '未能获取文件路径，请重试或选择其他文件', snackPosition: SnackPosition.BOTTOM);
+      AppFeedback.warning('无法发送', body: '未能获取文件路径，请重试或选择其他文件');
       return;
     }
     await widget.viewModel.sendFileToDevice(widget.peerDeviceId, widget.peerDeviceName, path);
@@ -274,7 +275,7 @@ class _TransferActionsState extends State<TransferActions> {
     if (result == null) return;
     final path = await _resolveFilePath(result.files.single);
     if (path == null) {
-      Get.snackbar('无法发送', '未能获取图片路径，iOS 设备请确认已授权相册访问', snackPosition: SnackPosition.BOTTOM);
+      AppFeedback.warning('无法发送', body: '未能获取图片路径，iOS 设备请确认已授权相册访问');
       return;
     }
     await widget.viewModel.sendFileToDevice(widget.peerDeviceId, widget.peerDeviceName, path);
@@ -285,7 +286,7 @@ class _TransferActionsState extends State<TransferActions> {
     if (result == null) return;
     final path = await _resolveFilePath(result.files.single);
     if (path == null) {
-      Get.snackbar('无法发送', '未能获取视频路径，iOS 设备请确认已授权相册访问', snackPosition: SnackPosition.BOTTOM);
+      AppFeedback.warning('无法发送', body: '未能获取视频路径，iOS 设备请确认已授权相册访问');
       return;
     }
     await widget.viewModel.sendFileToDevice(widget.peerDeviceId, widget.peerDeviceName, path);

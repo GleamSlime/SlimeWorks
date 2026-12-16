@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/headless_node_launcher.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -128,13 +130,6 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     super.dispose();
   }
 
-  void _showSnack(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
-  }
-
   Future<void> _saveLocalSettings(bool enabled) async {
     final service = _service;
     if (service == null) {
@@ -143,7 +138,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
 
     final port = int.tryParse(_localPortCtrl.text.trim());
     if (port == null || port <= 0 || port > 65535) {
-      _showSnack('端口范围应为 1-65535');
+      AppFeedback.warning('端口范围应为 1-65535');
       return;
     }
 
@@ -153,9 +148,11 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         nodeName: _localNameCtrl.text.trim(),
         port: port,
       );
-      _showSnack(enabled ? '节点服务已开启' : '节点服务已关闭');
+      if (!mounted) return;
+      AppFeedback.success(enabled ? '节点服务已开启' : '节点服务已关闭');
     } catch (e) {
-      _showSnack('保存节点设置失败: $e');
+      if (!mounted) return;
+      AppFeedback.error('保存节点设置失败: $e');
     }
   }
 
@@ -163,11 +160,12 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
   Future<void> _copyLocalAuthCode() async {
     final code = _service?.localNodeAuthCode.value ?? '';
     if (code.isEmpty) {
-      _showSnack('授权码为空，请先保存本机节点设置');
+      AppFeedback.warning('授权码为空，请先保存本机节点设置');
       return;
     }
     await Clipboard.setData(ClipboardData(text: code));
-    _showSnack('授权码已复制到剪切板');
+    if (!mounted) return;
+    AppFeedback.success('授权码已复制到剪切板');
   }
 
   Future<void> _regenerateLocalAuthCode() async {
@@ -175,26 +173,18 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     if (service == null) {
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重置授权码'),
-        content: const Text('重置后旧授权码立即失效，所有已配置该节点的客户端都需要重新填写。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('重置')),
-        ],
-      ),
+    await AppDialog.confirm(
+      context,
+      title: '重置授权码',
+      message: '重置后旧授权码立即失效，所有已配置该节点的客户端都需要重新填写。',
+      confirmLabel: '重置',
+      errorMessage: '重置授权码失败，请稍后重试',
+      onConfirm: () async {
+        await service.regenerateLocalAuthCode();
+        if (!mounted) return;
+        AppFeedback.success('已生成新授权码');
+      },
     );
-    if (confirmed != true) {
-      return;
-    }
-    try {
-      await service.regenerateLocalAuthCode();
-      _showSnack('已生成新授权码');
-    } catch (e) {
-      _showSnack('重置授权码失败: $e');
-    }
   }
 
   /// 手动指定 slime_node 可执行文件。
@@ -245,27 +235,21 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     }
     final path = _headlessPathCtrl.text.trim();
     if (path.isEmpty) {
-      _showSnack('请先指定 slime_node 可执行文件路径');
+      AppFeedback.warning('请先指定 slime_node 可执行文件路径');
       return;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('切换为无头模式'),
-        content: Text(
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '切换为无头模式',
+      message:
           '应用界面会退出，节点服务改由 slime_node 独立进程常驻，'
           '端口仍为 ${service.localNodePort.value}，数据目录与现在完全一致，'
           '已配置该节点的设备无需改动。\n\n'
           '如需开机自启，请把这条命令加入系统服务（systemd / launchd / 计划任务）。',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('切换并退出')),
-        ],
-      ),
+      confirmLabel: '切换并退出',
     );
-    if (confirmed != true || !mounted) {
+    if (!confirmed || !mounted) {
       return;
     }
 
@@ -277,7 +261,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     setState(() => _headlessBusy = false);
 
     if (!result.ok) {
-      _showSnack(result.message);
+      AppFeedback.error(result.message);
       setState(() {
         _headlessHint = result.message;
         _headlessWarning = true;
@@ -320,7 +304,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     }
 
     if (result.apiBaseUrl.isEmpty) {
-      _showSnack('外网API 不能为空');
+      AppFeedback.warning('外网API 不能为空');
       return;
     }
 
@@ -344,9 +328,11 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         );
       }
       await _service!.refreshNodeConnectivity();
-      _showSnack('保存成功');
+      if (!mounted) return;
+      AppFeedback.success('保存成功');
     } catch (e) {
-      _showSnack('保存节点失败: $e');
+      if (!mounted) return;
+      AppFeedback.error('保存节点失败: $e');
     }
   }
 

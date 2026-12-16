@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -117,18 +118,13 @@ class _MangaDownloadsScreenState
   }
 
   Future<void> _confirmDelete(BuildContext context, MangaDownloadEntry entry) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除下载'),
-        content: Text('确定要删除《${entry.comicTitle}》的所有下载文件吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '删除下载',
+      message: '确定要删除《${entry.comicTitle}》的所有下载文件吗？',
+      confirmLabel: '删除',
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await viewModel.deleteAll(entry.comicId);
     }
   }

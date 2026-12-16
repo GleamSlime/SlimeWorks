@@ -22,7 +22,7 @@ class MangaFavouritesViewModel extends BaseViewModel {
   /// 是否正在加载更多
   final RxBool isLoadingMore = false.obs;
 
-  /// 首屏/刷新与分页失败分开保存，避免基类展示 SnackBar 后错误条消失。
+  /// 首屏/刷新与分页失败分开保存，避免基类消费 errorMessage 后错误详情消失。
   final RxnString refreshError = RxnString();
   final RxnString loadMoreError = RxnString();
 

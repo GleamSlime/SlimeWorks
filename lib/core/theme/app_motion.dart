@@ -60,10 +60,10 @@ class AppMotion {
   static const Duration spin = Duration(seconds: 8);
 
   // ── 浮层驻留（自己待多久，与过渡时长是两件事）──
-  /// SnackBar / Toast 常规驻留
+  /// Toast 常规驻留
   static const Duration dwell = Duration(seconds: 2);
 
-  /// 带操作入口或信息量大的 SnackBar 驻留
+  /// 带操作入口或信息量大的 Toast 驻留
   static const Duration dwellLong = Duration(seconds: 3);
 
   /// 正文要逐字读完的那类通知驻留（失败原因、新版本号这类多行文案）

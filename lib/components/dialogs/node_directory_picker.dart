@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -28,10 +31,18 @@ class NodeDirectoryPicker extends StatefulWidget {
 }
 
 class _NodeDirectoryPickerState extends State<NodeDirectoryPicker> {
+  final Object _feedbackOwner = Object();
+  final GlobalKey _localFeedbackKey = GlobalKey();
   late String _currentPath;
   List<String> _entries = [];
   bool _loading = false;
   String? _error;
+
+  @override
+  void dispose() {
+    FeedbackStore.instance.clearOwner(_feedbackOwner);
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -166,8 +177,8 @@ class _NodeDirectoryPickerState extends State<NodeDirectoryPicker> {
     final reason = error == null
         ? '操作未生效'
         : error.toString().split('\n').first;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$action：$reason（请确认节点已升级且可访问）')),
+    AppFeedback.of(context).errorLocal(
+      '$action：$reason（请确认节点已升级且可访问）',
     );
   }
 
@@ -182,8 +193,8 @@ class _NodeDirectoryPickerState extends State<NodeDirectoryPicker> {
         width: scaleW(400),
         height: scaleH(420),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // 当前路径展示
             Container(
               padding: EdgeInsets.symmetric(
@@ -227,6 +238,13 @@ class _NodeDirectoryPickerState extends State<NodeDirectoryPicker> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            FeedbackScopeHost(
+              owner: _feedbackOwner,
+              child: LocalFeedbackHost(
+                key: _localFeedbackKey,
+                owner: _feedbackOwner,
               ),
             ),
             // 目录列表

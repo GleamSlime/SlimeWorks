@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
@@ -249,7 +250,7 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已导出到 $path')));
+    AppFeedback.success('已导出到 $path');
   }
 
   Future<void> _importBackup() async {
@@ -269,6 +270,6 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('备份导入成功')));
+    AppFeedback.success('备份导入成功');
   }
 }

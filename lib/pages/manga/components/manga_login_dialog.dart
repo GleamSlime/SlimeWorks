@@ -84,7 +84,7 @@ class _MangaLoginDialogState extends State<_MangaLoginDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        // 对话框压在 SnackBar 之上，报错只能走行内提示，但原文太长会撑破卡片，先翻成一句话
+        // 对话框打开时全局 Toast 会暂停，报错走行内提示；原文太长会撑破卡片，先翻成一句话
         _errorMessage = MangaErrorText.describe(e);
       });
     } finally {

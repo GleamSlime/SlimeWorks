@@ -1,3 +1,5 @@
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_rust/rust/api/module_manager.dart';
@@ -36,18 +38,14 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   Object? _loadError;
   String? _installDir;
 
-  void _showSnack(String message, {Color? backgroundColor, Duration? duration}) {
+  void _showSnack(String message, {bool success = false, Duration? duration}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: backgroundColor,
-          duration: duration ?? AppMotion.dwell,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    final wait = duration ?? AppMotion.dwell;
+    if (success) {
+      AppFeedback.success(message, duration: wait);
+    } else {
+      AppFeedback.info(message, duration: wait);
+    }
   }
 
   @override
@@ -129,10 +127,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
       await _refreshModules();
 
       if (mounted) {
-        _showSnack(
-          '模块 $moduleName 安装成功',
-          backgroundColor: AppSemantic.of(context).success.color,
-        );
+        _showSnack('模块 $moduleName 安装成功', success: true);
       }
     } catch (e) {
       setState(() {
@@ -153,16 +148,16 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
       await _refreshModules();
 
       if (mounted) {
-        _showSnack(
-          '模块 $moduleName 卸载成功',
-          backgroundColor: AppSemantic.of(context).success.color,
-        );
+        _showSnack('模块 $moduleName 卸载成功', success: true);
       }
     } catch (e) {
-      setState(() {
-        _error = '卸载模块失败: $e';
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = '卸载模块失败: $e';
+          _isLoading = false;
+        });
+      }
+      rethrow;
     }
   }
 
@@ -488,7 +483,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   void _showInstallDialog() async {
     // 确保manager已初始化
     if (_manager == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('模块管理器未初始化')));
+      AppFeedback.warning('模块管理器未初始化');
       return;
     }
 
@@ -498,14 +493,14 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
       availableModules = await moduleGetAvailable(manager: _manager!);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('获取模块列表失败: $e')));
+        AppFeedback.error('获取模块列表失败: $e');
       }
       return;
     }
 
     if (availableModules.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('没有可用的模块')));
+        AppFeedback.info('没有可用的模块');
       }
       return;
     }
@@ -571,69 +566,52 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
     );
   }
 
-  void _showUninstallDialog(InstalledModule module) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认卸载'),
-        content: Text('确定要卸载模块 ${module.moduleName} (${module.version}) 吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              _uninstallModule(module.moduleName, module.version);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppSemantic.of(context).danger.color,
-              foregroundColor: AppSemantic.of(context).accentOn,
-            ),
-            child: const Text('卸载'),
-          ),
-        ],
-      ),
+  Future<void> _showUninstallDialog(InstalledModule module) async {
+    await AppDialog.confirm(
+      context,
+      title: '确认卸载',
+      message: '确定要卸载模块 ${module.moduleName} (${module.version}) 吗？',
+      confirmLabel: '卸载',
+      destructive: true,
+      onConfirm: () => _uninstallModule(module.moduleName, module.version),
     );
   }
 
-  void _showReinstallDialog(InstalledModule module) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('重新安装'),
-        content: Text('确定要重新安装模块 ${module.moduleName} 吗？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              if (_manager != null) {
-                setState(() => _isLoading = true);
-                try {
-                  await moduleReinstall(
-                    manager: _manager!,
-                    moduleName: module.moduleName,
-                    version: null,
-                    lockVersion: module.isLocked,
-                    autoLoad: true,
-                  );
-                  await _refreshModules();
-                  if (!context.mounted) return;
-                  _showSnack(
-                    '模块 ${module.moduleName} 重新安装成功',
-                    backgroundColor: AppSemantic.of(context).success.color,
-                  );
-                } catch (e) {
-                  setState(() {
-                    _error = '重新安装失败: $e';
-                    _isLoading = false;
-                  });
-                }
-              }
-            },
-            child: const Text('重新安装'),
-          ),
-        ],
-      ),
+  Future<void> _showReinstallDialog(InstalledModule module) async {
+    await AppDialog.confirm(
+      context,
+      title: '重新安装',
+      message: '确定要重新安装模块 ${module.moduleName} 吗？',
+      confirmLabel: '重新安装',
+      onConfirm: () async {
+        if (_manager != null) {
+          setState(() => _isLoading = true);
+          try {
+            await moduleReinstall(
+              manager: _manager!,
+              moduleName: module.moduleName,
+              version: null,
+              lockVersion: module.isLocked,
+              autoLoad: true,
+            );
+            await _refreshModules();
+            if (!context.mounted) return;
+            _showSnack(
+              '模块 ${module.moduleName} 重新安装成功',
+              success: true,
+            );
+          } catch (e) {
+            if (mounted) {
+              setState(() {
+                _error = '重新安装失败: $e';
+                _isLoading = false;
+              });
+            }
+            // 交给 AppDialog 保持弹窗并显示局部错误，避免吞异常后误关闭。
+            rethrow;
+          }
+        }
+      },
     );
   }
 }

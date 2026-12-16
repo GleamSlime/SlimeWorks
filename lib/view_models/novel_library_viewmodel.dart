@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
-import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -1452,33 +1452,14 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   void showSnack(
     String title,
     String message, {
-    SnackPosition? position,
-    Color? backgroundColor,
-    Color? colorText,
     Duration? duration,
   }) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      try {
-        final context = navigatorKey.currentContext;
-        if (context == null) return;
-
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        if (messenger == null) return;
-
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                '$title：$message',
-                style: colorText == null ? null : TextStyle(color: colorText),
-              ),
-              duration: duration ?? AppMotion.dwell,
-              backgroundColor: backgroundColor,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-      } catch (_) {}
+      AppFeedback.legacyTitle(
+        title,
+        message,
+        duration: duration ?? AppMotion.dwell,
+      );
     });
   }
 

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -125,10 +126,8 @@ class _MangaSettingsTabState extends State<MangaSettingsTab> {
   Future<void> _applyProxy() async {
     await _service.setProxy(_proxyCtrl.text.trim());
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
     // 驻留取 dwell 档：原来手写的 1s 短到来不及读完一行提示
-    ).showSnackBar(const SnackBar(content: Text('代理已保存'), duration: AppMotion.dwell));
+    AppFeedback.success('代理已保存', duration: AppMotion.dwell);
   }
 
   Future<void> _applyImageServer(String server) async {

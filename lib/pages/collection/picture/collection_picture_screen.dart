@@ -13,6 +13,7 @@ import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';

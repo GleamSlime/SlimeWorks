@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -13,28 +14,18 @@ class LibrarySelectionBar extends StatelessWidget {
 
   const LibrarySelectionBar({super.key, required this.viewModel});
 
-  void _confirmDelete(BuildContext context) {
+  Future<void> _confirmDelete(BuildContext context) async {
     final count = viewModel.selectedIds.length;
-    showDialog(
-      context: context,
-      builder: (dlgCtx) => AlertDialog(
-        title: const Text('确认删除'),
-        content: Text('确定删除已选中的 $count 个项目？此操作不可撤销。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dlgCtx), child: const Text('取消')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppSemantic.of(dlgCtx).danger.color,
-            ),
-            onPressed: () {
-              Navigator.pop(dlgCtx);
-              viewModel.deleteSelected();
-            },
-            child: const Text('确认删除'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '确认删除',
+      message: '确定删除已选中的 $count 个项目？此操作不可撤销。',
+      confirmLabel: '确认删除',
+      confirmColor: AppSemantic.of(context).danger.color,
     );
+    if (confirmed) {
+      await viewModel.deleteSelected();
+    }
   }
 
   void _showMoveFolderDialog(BuildContext context) async {

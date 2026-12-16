@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/node/node_inline_selector.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
@@ -43,13 +44,6 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
       _nodeService = nodeService;
       _loading = false;
     });
-  }
-
-  void _showSnack(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
   }
 
   @override
@@ -103,7 +97,8 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                           value: service.enabled.value,
                           onChanged: (v) async {
                             await service.setEnabled(v);
-                            _showSnack(v ? 'Sentry 日志收集已启用' : 'Sentry 日志收集已禁用');
+                            if (!mounted) return;
+                            AppFeedback.success(v ? 'Sentry 日志收集已启用' : 'Sentry 日志收集已禁用');
                           },
                         ),
                       ],
@@ -167,7 +162,8 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
                         availabilityChecker: (baseUrl) => service.checkNodeSentryAvailable(baseUrl),
                         onNodeSelected: (nodeId) async {
                           await service.setSelectedNodeId(nodeId);
-                          _showSnack(nodeId.isEmpty ? '已切换到本机日志' : '已切换到节点');
+                          if (!mounted) return;
+                          AppFeedback.success(nodeId.isEmpty ? '已切换到本机日志' : '已切换到节点');
                         },
                       ),
                     ),
@@ -370,7 +366,7 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
             tooltip: '复制 DSN',
             onPressed: () {
               Clipboard.setData(ClipboardData(text: service.currentDsn));
-              _showSnack('DSN 已复制到剪贴板');
+              AppFeedback.success('DSN 已复制到剪贴板');
             },
           ),
         ],

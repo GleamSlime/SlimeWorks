@@ -6,6 +6,9 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
@@ -55,7 +58,7 @@ Future<bool> ledgerCommitTx(BuildContext context, LedgerTx tx) async {
   }
   await service.addTransaction(tx);
   if (!context.mounted) return true;
-  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已记下一笔')));
+  AppFeedback.success('已记下一笔');
   return true;
 }
 
@@ -107,6 +110,8 @@ class _LedgerTxEditor extends StatefulWidget {
 }
 
 class _LedgerTxEditorState extends State<_LedgerTxEditor> {
+  final Object _feedbackOwner = Object();
+  final GlobalKey _localFeedbackKey = GlobalKey();
   late final TextEditingController _amount = TextEditingController(
     text: widget.initial == null || widget.initial!.amount <= 0
         ? ''
@@ -214,6 +219,7 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
 
   @override
   void dispose() {
+    FeedbackStore.instance.clearOwner(_feedbackOwner);
     _amount.dispose();
     _destAmount.dispose();
     _merchant.dispose();
@@ -286,8 +292,10 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
     if (picked == null) return;
     if (picked.length > kLedgerTagLimit) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('一笔最多挂 $kLedgerTagLimit 个标签，已经只留下前 $kLedgerTagLimit 个')),
+      final feedbackContext = _localFeedbackKey.currentContext;
+      if (feedbackContext == null || !feedbackContext.mounted) return;
+      AppFeedback.of(feedbackContext).warningLocal(
+        '一笔最多挂 $kLedgerTagLimit 个标签，已经只留下前 $kLedgerTagLimit 个',
       );
     }
     setState(() => _tagIds = picked.take(kLedgerTagLimit).toSet());
@@ -311,8 +319,10 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
     }
     if (_txType == kLedgerTxTypeTransfer && (_accountId == 0 || _destAccountId == 0)) {
       // 只选了一边的转账在账户中心会凭空少一笔进出，宁可拦住
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('转账要把转出、转入两边都选好')),
+      final feedbackContext = _localFeedbackKey.currentContext;
+      if (feedbackContext == null) return;
+      AppFeedback.of(feedbackContext).warningLocal(
+        '转账要把转出、转入两边都选好',
       );
       return;
     }
@@ -396,6 +406,13 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              FeedbackScopeHost(
+                owner: _feedbackOwner,
+                child: LocalFeedbackHost(
+                  key: _localFeedbackKey,
+                  owner: _feedbackOwner,
+                ),
+              ),
               Row(
                 children: <Widget>[
                   Text(

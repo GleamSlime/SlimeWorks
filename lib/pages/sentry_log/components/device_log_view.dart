@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
@@ -305,9 +306,7 @@ class _DeviceLogViewState extends State<DeviceLogView> {
               TextButton.icon(
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: vm.exportText()));
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('当前日志已复制为文本')));
+                  AppFeedback.success('当前日志已复制为文本');
                 },
                 icon: const Icon(Icons.copy, size: 16),
                 label: const Text('复制'),
@@ -342,17 +341,10 @@ class _DeviceLogViewState extends State<DeviceLogView> {
       final uri = await vm.createWebLogUri();
       await Clipboard.setData(ClipboardData(text: uri.toString()));
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('临时只读网页地址已复制，30 分钟内有效'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      AppFeedback.success('临时只读网页地址已复制，30 分钟内有效');
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('生成网页地址失败：$e')));
+      AppFeedback.error('生成网页地址失败：$e');
     } finally {
       if (mounted) setState(() => _copyingWebUrl = false);
     }
@@ -412,7 +404,6 @@ class _DeviceLogViewState extends State<DeviceLogView> {
   }
 
   Future<void> _exportFile(BuildContext context, DeviceLogViewModel vm) async {
-    final messenger = ScaffoldMessenger.of(context);
     final path = await FilePicker.platform.saveFile(
       dialogTitle: '导出当前筛选的全部设备日志',
       fileName: 'device_logs_${DateTime.now().millisecondsSinceEpoch}.log',
@@ -425,15 +416,13 @@ class _DeviceLogViewState extends State<DeviceLogView> {
     try {
       final all = await vm.exportAll();
       if (all.isEmpty) {
-        messenger.showSnackBar(const SnackBar(content: Text('当前筛选没有可导出的日志')));
+        AppFeedback.info('当前筛选没有可导出的日志');
         return;
       }
       await File(path).writeAsString(vm.exportText(all));
-      messenger.showSnackBar(
-        SnackBar(content: Text('已导出 ${all.length} 条到 $path')),
-      );
+      AppFeedback.success('已导出 ${all.length} 条到 $path');
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('导出失败：$e')));
+      AppFeedback.error('导出失败：$e');
     } finally {
       if (mounted) setState(() => _exporting = false);
     }

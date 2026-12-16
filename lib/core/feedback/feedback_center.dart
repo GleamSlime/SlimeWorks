@@ -58,6 +58,8 @@ class FeedbackToast {
   FeedbackToast copyWith({
     String? id,
     String? key,
+    String? title,
+    String? body,
     int? repeatCount,
     Duration? remaining,
     bool clearRemaining = false,
@@ -66,8 +68,8 @@ class FeedbackToast {
       id: id ?? this.id,
       key: key ?? this.key,
       tone: tone,
-      title: title,
-      body: body,
+      title: title ?? this.title,
+      body: body ?? this.body,
       action: action,
       duration: duration,
       scope: scope,
@@ -280,6 +282,7 @@ class FeedbackCenter extends ChangeNotifier {
 
   /// 显示或合并 Toast，返回运行时 id。
   String showToast(FeedbackToast request) {
+    request = _sanitizeToast(request);
     final dedupe = _dedupeOf(request);
     FeedbackToast? existing;
     if (dedupe != null) {
@@ -366,14 +369,22 @@ class FeedbackCenter extends ChangeNotifier {
     String kind = 'task',
     bool unread = false,
   }) {
+    final containsSensitive =
+        _containsSensitiveText(title) || _containsSensitiveText(body ?? '');
+    final safeTitle = containsSensitive ? _safeText(title) : title;
+    final safeBody = body == null
+        ? null
+        : containsSensitive
+        ? _safeText(body)
+        : body;
     _history.removeWhere((entry) => entry.id == id);
     _history.insert(
       0,
       FeedbackHistoryEntry(
         id: id,
         tone: tone,
-        title: title,
-        body: body,
+        title: safeTitle,
+        body: safeBody,
         createdAt: DateTime.now(),
         kind: kind,
       ),
@@ -381,6 +392,59 @@ class FeedbackCenter extends ChangeNotifier {
     if (unread) _unreadHistoryIds.add(id);
     _trimHistory();
     _notify();
+  }
+
+  static String _safeText(String value) {
+    var safe = value
+        // 整条 URL 替换，查询参数中的令牌不会单独残留。
+        .replaceAll(RegExp(r'https?://[^\s]+'), '[地址已隐藏]')
+        .replaceAll(
+          RegExp(
+            r'(?:/Users/|/Volumes/|/private/var/|/var/folders/|[A-Za-z]:\\)[^\s]+',
+          ),
+          '[路径已隐藏]',
+        )
+        .replaceAll(
+          RegExp(
+            r'\b(token|access_token|auth_code|authorization|password|passwd|secret|api_key)\s*[=:]\s*[^\s,;]+',
+            caseSensitive: false,
+          ),
+          r'$1=***',
+        );
+    if (safe.length > 500) safe = '${safe.substring(0, 497)}…';
+    return safe;
+  }
+
+  FeedbackToast _sanitizeToast(FeedbackToast toast) {
+    if (toast.title.length <= 500 &&
+        (toast.body == null || toast.body!.length <= 500) &&
+        !_containsSensitiveText(toast.title) &&
+        !_containsSensitiveText(toast.body ?? '')) {
+      return toast;
+    }
+    return toast.copyWith(
+      title: _safeText(toast.title),
+      body: toast.body == null ? null : _safeText(toast.body!),
+    );
+  }
+
+  FeedbackMessage _sanitizeMessage(FeedbackMessage message) {
+    if (!_containsSensitiveText(message.title) &&
+        !_containsSensitiveText(message.body ?? '')) {
+      return message;
+    }
+    return message.copyWith(
+      title: _safeText(message.title),
+      body: message.body == null ? null : _safeText(message.body!),
+    );
+  }
+
+  static bool _containsSensitiveText(String value) {
+    return RegExp(
+      r'https?://|/Users/|/Volumes/|/private/var/|/var/folders/|[A-Za-z]:\\'
+      r'|\b(?:token|access_token|auth_code|authorization|password|passwd|secret|api_key)\s*[=:]',
+      caseSensitive: false,
+    ).hasMatch(value);
   }
 
   void _recordToastHistory(FeedbackToast toast) {
@@ -529,6 +593,7 @@ class FeedbackCenter extends ChangeNotifier {
 
   /// 新增或原位更新 Message。返回稳定 key。
   String showMessage(FeedbackMessage message) {
+    message = _sanitizeMessage(message);
     final index = _messages.indexWhere(
       (item) => _messageIdentity(item) == _messageIdentity(message),
     );
@@ -619,6 +684,29 @@ class FeedbackCenter extends ChangeNotifier {
     _unreadHistoryIds.clear();
     _unreadCount = 0;
     _notify();
+  }
+
+  /// 测试之间清理可见反馈和计时器，保留容器中的服务注册。
+  @visibleForTesting
+  void resetForTest() {
+    for (final timer in _toastTimers.values) {
+      timer.cancel();
+    }
+    for (final timer in _messageTimers.values) {
+      timer.cancel();
+    }
+    _toastTimers.clear();
+    _messageTimers.clear();
+    _toasts.clear();
+    _pendingToasts.clear();
+    _toastStartedAt.clear();
+    _messages.clear();
+    _history.clear();
+    _unreadHistoryIds.clear();
+    _unreadCount = 0;
+    _pausedToastIds.clear();
+    _modalOpen = false;
+    _notificationOpen = false;
   }
 
   @override

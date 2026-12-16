@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/build_info.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/macos_update_installer.dart';
@@ -589,12 +590,7 @@ class AppUpdateService {
       );
       if (!ok) {
         _logger.error('[应用更新] 无法打开下载页面: $url');
-        final ctx = navigatorKey.currentContext;
-        if (ctx != null && ctx.mounted) {
-          ScaffoldMessenger.of(
-            ctx,
-          ).showSnackBar(const SnackBar(content: Text('无法打开下载页面，请稍后重试')));
-        }
+        AppFeedback.error('无法打开下载页面，请稍后重试');
       }
     } catch (e) {
       _logger.error('[应用更新] 打开下载页面异常: $e');
@@ -665,12 +661,7 @@ class AppUpdateService {
       installPhase.value = '';
       downloadProgress.value = null;
       _logger.error('[应用更新] 自动安装失败: $e');
-      final context = navigatorKey.currentContext;
-      if (context != null && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('自动更新失败：$e，可前往 GitHub Releases 手动下载')),
-        );
-      }
+      AppFeedback.error('自动更新失败：$e，可前往 GitHub Releases 手动下载');
     } finally {
       // 失败要放开重试；成功路径进程会被接力脚本替换，放开也无害
       autoInstallBusy.value = false;

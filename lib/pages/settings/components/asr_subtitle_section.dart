@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
@@ -296,9 +297,7 @@ class AsrSubtitleSection extends StatelessWidget {
   Future<void> _testAll(BuildContext context) async {
     final available = await _settings.testAllServers();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('探测完成：$available 个服务可用'), duration: AppMotion.dwell),
-    );
+    AppFeedback.info('探测完成：$available 个服务可用', duration: AppMotion.dwell);
   }
 
   /// 新建/编辑内网服务弹窗；返回 null 表示取消
@@ -308,6 +307,7 @@ class AsrSubtitleSection extends StatelessWidget {
     final modelCtrl = TextEditingController(text: existing?.model ?? 'whisper-1');
     final keyCtrl = TextEditingController(text: existing?.apiKey ?? '');
     final enabled = (existing?.enabled ?? true).obs;
+    final urlError = ValueNotifier<String?>(null);
 
     return showDialog<AsrServer>(
       context: context,
@@ -329,13 +329,17 @@ class AsrSubtitleSection extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: m.kSpace12),
-                  AppTextField(
-                    controller: urlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      labelText: '服务地址',
-                      hintText: 'http://192.168.1.10:8000',
-                      helperText: '只填服务根地址，请求路径由程序自动拼接',
+                  ValueListenableBuilder<String?>(
+                    valueListenable: urlError,
+                    builder: (context, error, _) => AppTextField(
+                      controller: urlCtrl,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        labelText: '服务地址',
+                        hintText: 'http://192.168.1.10:8000',
+                        helperText: '只填服务根地址，请求路径由程序自动拼接',
+                        errorText: error,
+                      ),
                     ),
                   ),
                   SizedBox(height: m.kSpace12),
@@ -371,9 +375,7 @@ class AsrSubtitleSection extends StatelessWidget {
               onPressed: () {
                 final url = urlCtrl.text.trim();
                 if (url.isEmpty) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(content: Text('请填写服务地址')),
-                  );
+                  urlError.value = '请填写服务地址';
                   return;
                 }
                 Navigator.pop(
@@ -392,7 +394,7 @@ class AsrSubtitleSection extends StatelessWidget {
           ],
         );
       },
-    );
+    ).whenComplete(urlError.dispose);
   }
 
   // ── 字幕翻译（内网 NMT）────────────────────────────────────────────────────
@@ -602,9 +604,7 @@ class AsrSubtitleSection extends StatelessWidget {
   Future<void> _testAllTranslate(BuildContext context) async {
     final available = await _settings.testAllTranslateServers();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('探测完成：$available 个翻译服务可用'), duration: AppMotion.dwell),
-    );
+    AppFeedback.info('探测完成：$available 个翻译服务可用', duration: AppMotion.dwell);
   }
 
   /// 新建/编辑翻译服务弹窗；返回 null 表示取消
@@ -616,6 +616,7 @@ class AsrSubtitleSection extends StatelessWidget {
     final urlCtrl = TextEditingController(text: existing?.url ?? 'http://');
     final keyCtrl = TextEditingController(text: existing?.apiKey ?? '');
     final enabled = (existing?.enabled ?? true).obs;
+    final urlError = ValueNotifier<String?>(null);
 
     return showDialog<TranslateServer>(
       context: context,
@@ -637,13 +638,17 @@ class AsrSubtitleSection extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: m.kSpace12),
-                  AppTextField(
-                    controller: urlCtrl,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      labelText: '服务地址',
-                      hintText: 'http://192.168.1.10:5000',
-                      helperText: '只填服务根地址，程序会请求该地址下的 /translate',
+                  ValueListenableBuilder<String?>(
+                    valueListenable: urlError,
+                    builder: (context, error, _) => AppTextField(
+                      controller: urlCtrl,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        labelText: '服务地址',
+                        hintText: 'http://192.168.1.10:5000',
+                        helperText: '只填服务根地址，程序会请求该地址下的 /translate',
+                        errorText: error,
+                      ),
                     ),
                   ),
                   SizedBox(height: m.kSpace12),
@@ -673,9 +678,7 @@ class AsrSubtitleSection extends StatelessWidget {
               onPressed: () {
                 final url = urlCtrl.text.trim();
                 if (url.isEmpty) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(content: Text('请填写服务地址')),
-                  );
+                  urlError.value = '请填写服务地址';
                   return;
                 }
                 Navigator.pop(
@@ -693,7 +696,7 @@ class AsrSubtitleSection extends StatelessWidget {
           ],
         );
       },
-    );
+    ).whenComplete(urlError.dispose);
   }
 
   // ── 本地引擎一键部署 ───────────────────────────────────────────────────────
@@ -800,12 +803,9 @@ class AsrSubtitleSection extends StatelessWidget {
   Future<void> _deploy(BuildContext context) async {
     final error = await _settings.deployLocal();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error == null ? '本地语音识别引擎已部署完成' : '部署失败：$error'),
-        duration: AppMotion.dwellLong,
-      ),
-    );
+    final message = error == null ? '本地语音识别引擎已部署完成' : '部署失败：$error';
+    if (error == null) AppFeedback.success(message, duration: AppMotion.dwellLong);
+    if (error != null) AppFeedback.error(message, duration: AppMotion.dwellLong);
   }
 
   Future<void> _removeDeployment(BuildContext context) async {
@@ -823,9 +823,8 @@ class AsrSubtitleSection extends StatelessWidget {
     if (ok != true) return;
     final error = await _settings.removeLocalDeployment();
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(error == null ? '本地部署已删除' : '删除失败：$error')),
-    );
+    if (error == null) AppFeedback.success('本地部署已删除');
+    if (error != null) AppFeedback.error('删除失败：$error');
   }
 
   String _fmtBytes(BigInt bytes) {

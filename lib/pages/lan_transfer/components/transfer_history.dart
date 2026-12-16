@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -261,25 +263,37 @@ class _TransferHistoryCard extends StatelessWidget {
     return GestureDetector(
       onTap: () async {
         if (hasFile && onDeleteWithFile != null) {
-          // 提示是否同时删除文件
-          final result = await showDialog<bool>(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('删除记录'),
-              content: const Text('是否同时删除已保存的文件？'),
-              actions: [
-                TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('仅删除记录')),
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: Text(
-                    '删除记录和文件',
-                    style: AppTextStyles.rowTitle(ctx).copyWith(color: s.danger.onContainer),
-                  ),
+          // X、Esc、遮罩返回 null：保留记录，避免把取消误当成“仅删除记录”。
+          final deleteWithFile = await AppDialog.show<bool>(
+            context,
+            title: '删除记录',
+            message: '是否同时删除已保存的文件？',
+            actions: [
+              Builder(
+                builder: (dialogContext) => TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('取消'),
                 ),
-              ],
-            ),
+              ),
+              Builder(
+                builder: (dialogContext) => TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('仅删除记录'),
+                ),
+              ),
+              Builder(
+                builder: (dialogContext) => FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: s.danger.color,
+                  ),
+                  child: const Text('删除记录和文件'),
+                ),
+              ),
+            ],
           );
-          if (result == true) {
+          if (!context.mounted || deleteWithFile == null) return;
+          if (deleteWithFile) {
             onDeleteWithFile?.call();
           } else {
             onDelete?.call();
@@ -383,9 +397,7 @@ class _TransferHistoryCard extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         Clipboard.setData(ClipboardData(text: item.textContent ?? ''));
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已复制到剪贴板'), duration: AppMotion.dwell));
+        AppFeedback.success('已复制到剪贴板', duration: AppMotion.dwell);
       },
       child: Container(
         padding: EdgeInsets.symmetric(

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/feedback/app_feedback.dart';
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
@@ -46,13 +47,12 @@ class MarkdownRenderer extends StatelessWidget {
     String fileName,
     String ref,
   ) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       await MarkdownAttachmentSaver(
         service,
       ).downloadAndSave(documentId: documentId, ref: ref, fileName: fileName);
     } catch (error) {
-      messenger?.showSnackBar(SnackBar(content: Text('附件下载失败：$error')));
+      AppFeedback.error('附件下载失败：$error');
     }
   }
 

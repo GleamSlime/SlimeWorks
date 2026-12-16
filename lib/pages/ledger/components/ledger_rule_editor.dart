@@ -194,7 +194,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
     _parsed = null;
   });
 
-  /// ViewModel 的错误是个普通字段，弹层收不到 BasePage 那条 SnackBar，
+  /// ViewModel 的错误是个普通字段，弹层不能依赖 BasePage 的全局 Toast，
   /// 所以每次联网调用后手动把它取走，折成表单里的红字。
   String? _drainError() {
     final message = widget.vm.errorMessage;

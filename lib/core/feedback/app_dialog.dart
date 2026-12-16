@@ -189,9 +189,10 @@ class AppDialogShell<T> extends StatelessWidget {
                   if (body != null) ...[SizedBox(height: m.kSpace16), body!],
                   if (actions != null && actions!.isNotEmpty) ...[
                     SizedBox(height: m.kSpace20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    Wrap(
+                      alignment: WrapAlignment.end,
                       spacing: m.kSpace8,
+                      runSpacing: m.kSpace8,
                       children: actions!,
                     ),
                   ],

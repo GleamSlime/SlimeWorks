@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -632,45 +633,34 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
     );
   }
 
-  void _showRemoveDomainDialog(BuildContext context, int index, WatchDomain domain) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        // 移除会动到线上解析记录，确认按钮走 danger 实底 + 反相字
-        final s = AppSemantic.of(ctx);
-        return AlertDialog(
-          title: const Text('移除域名'),
-          content: Text('确定移除 ${domain.fullDomain} 的监控？'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-            ElevatedButton(
-              onPressed: () {
-                // 弹窗打开期间列表可能刷新过，旧下标会删错记录；
-                // 先按域名+记录类型重新定位，找不到就不动。
-                final list = _viewModel.watchDomains;
-                var target = index;
-                if (target >= list.length ||
-                    list[target].fullDomain != domain.fullDomain ||
-                    list[target].recordType != domain.recordType) {
-                  target = list.indexWhere(
-                    (d) =>
-                        d.fullDomain == domain.fullDomain &&
-                        d.recordType == domain.recordType,
-                  );
-                }
-                if (target >= 0) {
-                  _viewModel.removeWatchDomain(target);
-                }
-                Navigator.pop(ctx);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: s.danger.color,
-                foregroundColor: s.accentOn,
-              ),
-              child: const Text('移除'),
-            ),
-          ],
-        );
+  Future<void> _showRemoveDomainDialog(
+    BuildContext context,
+    int index,
+    WatchDomain domain,
+  ) async {
+    await AppDialog.confirm(
+      context,
+      title: '移除域名',
+      message: '确定移除 ${domain.fullDomain} 的监控？',
+      confirmLabel: '移除',
+      destructive: true,
+      onConfirm: () async {
+        // 弹窗打开期间列表可能刷新过，旧下标会删错记录；
+        // 先按域名+记录类型重新定位，找不到就不动。
+        final list = _viewModel.watchDomains;
+        var target = index;
+        if (target >= list.length ||
+            list[target].fullDomain != domain.fullDomain ||
+            list[target].recordType != domain.recordType) {
+          target = list.indexWhere(
+            (d) =>
+                d.fullDomain == domain.fullDomain &&
+                d.recordType == domain.recordType,
+          );
+        }
+        if (target >= 0) {
+          await _viewModel.removeWatchDomain(target);
+        }
       },
     );
   }

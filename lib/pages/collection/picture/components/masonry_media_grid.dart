@@ -8,6 +8,7 @@ import 'package:gal/gal.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/asr/subtitle_action.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
@@ -443,12 +444,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
     }
     if (!hasAccess) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('没有相册写入权限，请在系统设置中手动授权'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        AppFeedback.warning('没有相册写入权限，请在系统设置中手动授权');
       }
       return;
     }
@@ -475,15 +471,11 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
       await Gal.putImage(localPath);
       tmpFile?.delete().ignore();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已保存到相册'), behavior: SnackBarBehavior.floating),
-        );
+        AppFeedback.success('已保存到相册');
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存失败: $e'), behavior: SnackBarBehavior.floating));
+        AppFeedback.error('保存失败: $e');
       }
     }
   }

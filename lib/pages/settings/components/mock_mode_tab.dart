@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 
@@ -20,9 +21,14 @@ class _MockModeTabState extends State<MockModeTab> {
     await MockMode.setRuntimeEnabled(value);
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(value ? '已开启 Mock 演示数据，返回列表页刷新即可看到' : '已关闭 Mock，刷新页面恢复真实数据')),
-    );
+    final message = value
+        ? '已开启 Mock 演示数据，返回列表页刷新即可看到'
+        : '已关闭 Mock，刷新页面恢复真实数据';
+    if (value) {
+      AppFeedback.success(message);
+    } else {
+      AppFeedback.info(message);
+    }
   }
 
   @override

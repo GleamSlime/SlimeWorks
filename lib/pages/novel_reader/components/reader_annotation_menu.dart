@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
@@ -245,9 +246,7 @@ class _ReaderAnnotationSelectionBubbleState
               );
             } catch (error) {
               if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
+                AppFeedback.error('操作失败：$error');
               }
             }
           },
@@ -339,9 +338,7 @@ class _ReaderAnnotationSelectionBubbleState
       if (mounted) _clearNativeSelection();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('操作失败：$error')));
+      AppFeedback.error('操作失败：$error');
     }
   }
 

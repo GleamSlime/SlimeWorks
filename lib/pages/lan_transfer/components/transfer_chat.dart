@@ -1,12 +1,12 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import 'package:gal/gal.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -698,14 +698,10 @@ class _ChatBubbleState extends State<_ChatBubble> with SingleTickerProviderState
           final errMsg = (item.errorMessage != null && item.errorMessage!.isNotEmpty)
               ? item.errorMessage!
               : '发送失败（原因未知，可能是对方离线或网络异常）';
-          Get.snackbar(
+          AppFeedback.error(
             '发送失败',
-            errMsg,
+            body: errMsg,
             duration: AppMotion.dwellNotice,
-            snackPosition: SnackPosition.BOTTOM,
-            backgroundColor: s.danger.color.withValues(alpha: 0.85),
-            // 底色是实心状态色本身，墨只能是恒白（onStatusBadge），不能用 onContainer
-            colorText: s.onStatusBadge,
           );
         },
         child: DrawIcon(StrokeIcons.errorOutline,
@@ -793,9 +789,7 @@ class _ChatBubbleState extends State<_ChatBubble> with SingleTickerProviderState
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: item.textContent ?? ''));
                   Navigator.of(ctx).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('已复制到剪贴板'), duration: AppMotion.dwell),
-                  );
+                  AppFeedback.success('已复制到剪贴板', duration: AppMotion.dwell);
                 },
               ),
             if (canOpen)
@@ -924,9 +918,7 @@ class _ImagePreviewPageState extends State<_ImagePreviewPage> {
       var status = await permission.status;
       if (status.isDenied) status = await permission.request();
       if (!status.isGranted && !status.isLimited) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('相册权限被拒绝')));
-        }
+        AppFeedback.warning('相册权限被拒绝');
         return;
       }
     }
@@ -934,9 +926,11 @@ class _ImagePreviewPageState extends State<_ImagePreviewPage> {
     EasyLoading.show(status: '正在保存...');
     try {
       await Gal.putImage(widget.filePath);
-      EasyLoading.showSuccess('已保存到相册');
+      EasyLoading.dismiss();
+      AppFeedback.success('已保存到相册');
     } catch (e) {
-      EasyLoading.showError('保存失败');
+      EasyLoading.dismiss();
+      AppFeedback.error('保存失败');
     }
   }
 
@@ -1123,9 +1117,7 @@ class _VideoPreviewPageState extends State<_VideoPreviewPage> {
                               onTap: () async {
                                 Navigator.of(ctx).pop();
                                 // 暂不支持视频直接保存，回退到分享
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showSnackBar(const SnackBar(content: Text('视频保存暂不支持，请使用分享')));
+                                AppFeedback.warning('视频保存暂不支持，请使用分享');
                               },
                             ),
                             ListTile(

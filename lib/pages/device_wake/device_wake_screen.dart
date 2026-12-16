@@ -4,6 +4,8 @@ import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -27,19 +29,17 @@ class DeviceWakeScreen extends StatefulWidget {
 class _DeviceWakeScreenState extends State<DeviceWakeScreen> {
   late final NodeSettingsService _service = GetIt.instance.get<NodeSettingsService>();
 
-  void _showSnack(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
-  }
-
   Future<void> _wake(WakeDevice device) async {
     try {
       final report = await _service.wakeDevice(device.id);
-      _showSnack('${device.name} ${report.summary}');
+      final message = '${device.name} ${report.summary}';
+      if (report.delivered) {
+        AppFeedback.success(message);
+      } else {
+        AppFeedback.error(message);
+      }
     } catch (e) {
-      _showSnack('唤醒失败: $e');
+      AppFeedback.error('唤醒失败: $e');
     }
   }
 
@@ -81,24 +81,13 @@ class _DeviceWakeScreenState extends State<DeviceWakeScreen> {
   }
 
   Future<void> _confirmRemove(WakeDevice device) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除设备'),
-        content: Text('确定删除「${device.name}」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '删除设备',
+      message: '确定删除「${device.name}」吗？',
+      confirmLabel: '删除',
     );
-    if (confirmed == true) {
+    if (confirmed) {
       await _service.removeWakeDevice(device.id);
     }
   }

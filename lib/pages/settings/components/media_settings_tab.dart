@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -61,9 +62,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
       _cacheSizeBytes = sz;
       _clearing = false;
     });
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('缓存已清除'), duration: AppMotion.dwell));
+    AppFeedback.success('缓存已清除', duration: AppMotion.dwell);
   }
 
   /// 选一张本地图片当作伪封面
@@ -92,7 +91,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
       // 移动端：复制路径
       await Clipboard.setData(ClipboardData(text: _cachePath));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('路径已复制')));
+        AppFeedback.success('路径已复制');
       }
     }
   }

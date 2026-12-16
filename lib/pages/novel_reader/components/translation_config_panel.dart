@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
@@ -21,6 +24,7 @@ class TranslationConfigPanel extends StatefulWidget {
 }
 
 class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
+  final _feedbackKey = GlobalKey();
   OllamaSettingsService? _settingsService;
 
   final RxBool _isLoading = false.obs;
@@ -32,6 +36,14 @@ class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
   bool _useStreaming = false;
   int _timeoutSeconds = 60;
 
+  AppFeedback get _feedback => AppFeedback.of(_feedbackKey.currentContext ?? context);
+
+  @override
+  void dispose() {
+    FeedbackStore.instance.clearOwner(this);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -40,7 +52,9 @@ class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
     _selectedLanguagePair = widget.viewModel.translationLanguagePair.value;
     _useStreaming = widget.viewModel.useStreamingTranslation.value;
     _timeoutSeconds = widget.viewModel.translationTimeout.value;
-    _initServices();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _initServices();
+    });
   }
 
   Future<void> _initServices() async {
@@ -66,9 +80,7 @@ class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
       _isReady.value = true;
     } catch (e) {
       const Loggers(name: 'TranslationConfig').error('初始化翻译配置失败', error: e);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('初始化翻译配置失败: $e')));
-      }
+      if (mounted) _feedback.errorLocal('初始化翻译配置失败: $e');
     }
   }
 
@@ -80,9 +92,7 @@ class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
       _models.value = models;
     } catch (e) {
       const Loggers(name: 'TranslationConfig').error('加载模型列表失败', error: e);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('加载模型列表失败: $e')));
-      }
+      if (mounted) _feedback.errorLocal('加载模型列表失败: $e');
     } finally {
       _isLoading.value = false;
     }
@@ -90,7 +100,7 @@ class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
 
   void _confirmConfig() {
     if (_selectedModel == null || _selectedModel!.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请选择翻译模型')));
+      _feedback.warningLocal('请选择翻译模型');
       return;
     }
 
@@ -106,19 +116,32 @@ class _TranslationConfigPanelState extends State<TranslationConfigPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      if (!_isReady.value) {
-        return Container(
-          padding: EdgeInsets.all(appMetrics.paddingLarge),
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.3,
-            maxWidth: scaleW(400),
+    return FeedbackScopeHost(
+      owner: this,
+      child: Stack(
+        children: [
+          Obx(() {
+            if (!_isReady.value) {
+              return Container(
+                padding: EdgeInsets.all(appMetrics.paddingLarge),
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.3,
+                  maxWidth: scaleW(400),
+                ),
+                child: const Center(child: CircularProgressIndicator()),
+              );
+            }
+            return _buildContent(context);
+          }),
+          Positioned(
+            top: 0,
+            left: appMetrics.paddingLarge,
+            right: appMetrics.paddingLarge,
+            child: LocalFeedbackHost(key: _feedbackKey, owner: this),
           ),
-          child: const Center(child: CircularProgressIndicator()),
-        );
-      }
-      return _buildContent(context);
-    });
+        ],
+      ),
+    );
   }
 
   Widget _buildContent(BuildContext context) {

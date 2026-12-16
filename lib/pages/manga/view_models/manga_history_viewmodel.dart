@@ -61,7 +61,7 @@ class MangaHistoryViewModel extends BaseViewModel {
   /// 当前所有观看记录（按时间倒序）
   final RxList<MangaHistoryItem> items = <MangaHistoryItem>[].obs;
 
-  /// 刷新失败独立保存，已有记录不会被清空，也不会随 SnackBar 消失。
+  /// 刷新失败独立保存，已有记录不会被清空，也不会随一次性错误状态消失。
   final RxnString refreshError = RxnString();
 
   bool _isLoadingHistory = false;

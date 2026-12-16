@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/node/node_inline_selector.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -55,13 +56,6 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
     _accessKeyIdCtrl.dispose();
     _accessKeySecretCtrl.dispose();
     super.dispose();
-  }
-
-  void _showSnack(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
   }
 
   @override
@@ -123,7 +117,8 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
                       availabilityChecker: (baseUrl) => service.checkNodeAliyunAvailable(baseUrl),
                       onNodeSelected: (nodeId) async {
                         await service.setSelectedNodeId(nodeId);
-                        _showSnack(nodeId.isEmpty ? '已切换到本机' : '已切换到节点');
+                        if (!mounted) return;
+                        AppFeedback.success(nodeId.isEmpty ? '已切换到本机' : '已切换到节点');
                       },
                     ),
                   ),
@@ -178,7 +173,7 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
                       suffixIcon: IconButton(
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: _accessKeyIdCtrl.text));
-                          _showSnack('已复制');
+                          AppFeedback.success('已复制');
                         },
                         icon: DrawIcon(StrokeIcons.copy, size: m.iconSize16),
                       ),
@@ -228,7 +223,7 @@ class _AliyunSettingsTabState extends State<AliyunSettingsTab> {
                       suffixIcon: IconButton(
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: _accessKeySecretCtrl.text));
-                          _showSnack('已复制');
+                          AppFeedback.success('已复制');
                         },
                         icon: DrawIcon(StrokeIcons.copy, size: m.iconSize16),
                       ),

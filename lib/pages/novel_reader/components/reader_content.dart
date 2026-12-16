@@ -1,3 +1,4 @@
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -1609,7 +1610,11 @@ class ReaderContentState extends State<ReaderContent> {
                                         controller.goToChapter(target);
                                       }
                                     } else {
-                                      Get.snackbar('提示', '未找到目标章节: $url');
+                                      // URL 可能包含路径、查询参数或凭据，不写入会进入通知历史的正文。
+                                      AppFeedback.warning(
+                                        '提示',
+                                        body: '未找到目标章节',
+                                      );
                                     }
                                   } catch (e) {
                                     _logger.error(
@@ -2190,7 +2195,8 @@ class ReaderContentState extends State<ReaderContent> {
                     target != controller.currentChapterIndex.value) {
                   controller.goToChapter(target);
                 } else if (target < 0) {
-                  Get.snackbar('提示', '未找到目标章节: $url');
+                  // URL 可能包含路径、查询参数或凭据，不写入会进入通知历史的正文。
+                  AppFeedback.warning('提示', body: '未找到目标章节');
                 }
                 return true;
               },

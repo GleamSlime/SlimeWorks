@@ -1,11 +1,11 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -215,7 +215,7 @@ class AboutPage extends StatelessWidget {
                         mode: LaunchMode.externalApplication,
                       );
                       if (!ok) {
-                        EasyLoading.showError('无法打开链接');
+                        AppFeedback.error('无法打开链接');
                       }
                     },
                     icon: DrawIcon(StrokeIcons.download, size: m.iconSize16),
@@ -277,7 +277,7 @@ class AboutPage extends StatelessWidget {
               value: _service.autoUpdateEnabled.value,
               onChanged: (v) async {
                 await _service.setAutoUpdateEnabled(v);
-                EasyLoading.showInfo(v ? '已开启自动更新' : '已关闭自动更新');
+                AppFeedback.info(v ? '已开启自动更新' : '已关闭自动更新');
               },
             ),
           ],
@@ -355,16 +355,16 @@ class AboutPage extends StatelessWidget {
                               await showOtaUpdateDialog(context, _otaService);
                             } else if (result == StartupCheckResult.noUpdate) {
                               if (_otaService.state.value == OtaPatchState.error) {
-                                EasyLoading.showInfo('补丁检查失败，请稍后重试');
+                                AppFeedback.warning('补丁检查失败，请稍后重试');
                               } else {
-                                EasyLoading.showInfo('当前已是最新版本');
+                                AppFeedback.info('当前已是最新版本');
                               }
                             }
                             return;
                           }
                           await _service.checkForUpdates(silent: false);
                           if (!_service.lastCheckHadUpdate) {
-                            EasyLoading.showInfo('当前已是最新版本');
+                            AppFeedback.info('当前已是最新版本');
                           }
                         },
                   icon: checking

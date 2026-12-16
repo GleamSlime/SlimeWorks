@@ -1,5 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ncm_decrypt_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -16,11 +19,19 @@ class NcmFolderPickerDialog extends StatefulWidget {
 }
 
 class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
+  final Object _feedbackOwner = Object();
+  final GlobalKey _localFeedbackKey = GlobalKey();
   String? _selectedDir;
   bool _deleteAfterDecrypt = false;
   bool _isScanning = false;
   List<NcmFileInfo> _scannedFiles = [];
   int _totalSize = 0;
+
+  @override
+  void dispose() {
+    FeedbackStore.instance.clearOwner(_feedbackOwner);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +46,13 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            FeedbackScopeHost(
+              owner: _feedbackOwner,
+              child: LocalFeedbackHost(
+                key: _localFeedbackKey,
+                owner: _feedbackOwner,
+              ),
+            ),
             // 选择文件夹
             Text('选择包含 NCM 文件的文件夹', style: AppTextStyles.body(context)),
             SizedBox(height: m.kSpace12),
@@ -215,9 +233,9 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
       if (mounted) {
         setState(() => _isScanning = false);
         // 扫描失败要和「目录里没有 NCM」区分开，否则用户以为选错文件夹。
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('扫描 NCM 文件失败: $e')),
-        );
+        final feedbackContext = _localFeedbackKey.currentContext;
+        if (feedbackContext == null || !feedbackContext.mounted) return;
+        AppFeedback.of(feedbackContext).errorLocal('扫描 NCM 文件失败: $e');
       }
     }
   }

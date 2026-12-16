@@ -5,6 +5,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
@@ -53,9 +54,7 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
       result = await viewModel.save(edited, ignoreDuplicate: true);
     }
     if (result == LedgerSaveResult.saved && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已记下一笔')),
-      );
+      AppFeedback.success('已记下一笔');
     }
   }
 

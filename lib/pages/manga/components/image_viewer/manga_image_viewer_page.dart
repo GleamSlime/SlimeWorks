@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/manga_service.dart';
@@ -357,11 +358,16 @@ class _MangaImageViewerPageState extends State<MangaImageViewerPage>
 
   Future<void> _saveCurrentPage(BuildContext context) async {
     final image = widget.pages[_currentIndex].media;
-    // 先取 messenger：await 之后 context 可能已失效，异步间隙里只碰 messenger
-    final messenger = ScaffoldMessenger.of(context);
-    void tip(String message) => messenger.showSnackBar(
-      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-    );
+    // 反馈中心不持有 context，异步保存完成后也能安全提示。
+    void tip(String message, {bool error = false, bool warning = false}) {
+      if (error) {
+        AppFeedback.error(message);
+      } else if (warning) {
+        AppFeedback.warning(message);
+      } else {
+        AppFeedback.success(message);
+      }
+    }
     try {
       const maxAttempts = 3;
       bool hasAccess = await Gal.hasAccess(toAlbum: true);
@@ -372,7 +378,7 @@ class _MangaImageViewerPageState extends State<MangaImageViewerPage>
         }
       }
       if (!hasAccess) {
-        tip('没有相册写入权限，请在系统设置中手动授权');
+        tip('没有相册写入权限，请在系统设置中手动授权', warning: true);
         return;
       }
 
@@ -390,7 +396,7 @@ class _MangaImageViewerPageState extends State<MangaImageViewerPage>
       await tmpFile.delete().catchError((_) => tmpFile);
       tip('已保存到相册');
     } catch (e) {
-      tip('保存失败: $e');
+      tip('保存失败: $e', error: true);
     }
   }
 

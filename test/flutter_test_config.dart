@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 
 import 'helpers/page_golden.dart' show loadAppFonts;
 
@@ -10,6 +13,12 @@ import 'helpers/page_golden.dart' show loadAppFonts;
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   setUpAll(() async {
     await loadAppFonts();
+  });
+  tearDown(() {
+    if (GetIt.instance.isRegistered<FeedbackCenter>()) {
+      GetIt.instance<FeedbackCenter>().resetForTest();
+    }
+    FeedbackStore.resetFallback();
   });
   await testMain();
 }

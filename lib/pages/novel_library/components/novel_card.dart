@@ -3,7 +3,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
-import 'package:get/get.dart';
+import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
@@ -220,7 +220,7 @@ class NovelCard extends StatelessWidget {
                         icon: DrawIcon(StrokeIcons.deleteOutline, size: AppTheme.metrics.iconSize20),
                         color: s.danger.color,
                         tooltip: '删除',
-                        onPressed: () => _showDeleteDialog(),
+                        onPressed: () => _showDeleteDialog(context),
                       ),
                     ],
                   ),
@@ -246,36 +246,18 @@ class NovelCard extends StatelessWidget {
     return NovelTextCover(title: title, fontSize: 64);
   }
 
-  void _showDeleteDialog() {
-    final context = Get.context!;
+  Future<void> _showDeleteDialog(BuildContext context) async {
     final s = AppSemantic.of(context);
-    Get.dialog(
-      AlertDialog(
-        title: Row(
-          children: [
-            DrawIcon(StrokeIcons.warningAmber, color: s.warning.color),
-            SizedBox(width: AppTheme.metrics.kSpace8),
-            const Text('确认删除'),
-          ],
-        ),
-        content: Text('确定要从库中删除《$title》吗？\n此操作不可撤销。'),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: const Text('取消')),
-          ElevatedButton(
-            onPressed: onDelete == null
-                ? null
-                : () {
-                    Get.back();
-                    onDelete!();
-                  },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: s.danger.color,
-              foregroundColor: s.accentOn,
-            ),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '确认删除',
+      message: '确定要从库中删除《$title》吗？\n此操作不可撤销。',
+      confirmLabel: '删除',
+      destructive: true,
+      confirmColor: s.danger.color,
     );
+    if (confirmed) {
+      onDelete?.call();
+    }
   }
 }

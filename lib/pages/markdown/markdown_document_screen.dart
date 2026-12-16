@@ -6,6 +6,8 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/feedback/app_dialog.dart';
+import '../../core/feedback/app_feedback.dart';
 import '../../core/services/markdown_library_service.dart';
 import '../../core/theme/app_semantics.dart';
 import '../../core/theme/app_theme.dart';
@@ -469,24 +471,14 @@ class _MarkdownDocumentScreenState
   }
 
   Future<void> _discardDraftAndReload() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('放弃当前草稿？'),
-        content: const Text('节点已切换。当前正文尚未保存到新节点，放弃后将载入新节点版本；原节点中的已保存内容不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('保留草稿'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('放弃并载入'),
-          ),
-        ],
-      ),
+    await AppDialog.confirm(
+      context,
+      title: '放弃当前草稿？',
+      message: '节点已切换。当前正文尚未保存到新节点，放弃后将载入新节点版本；原节点中的已保存内容不受影响。',
+      cancelLabel: '保留草稿',
+      confirmLabel: '放弃并载入',
+      onConfirm: viewModel.discardLocalDraftAndReload,
     );
-    if (confirmed == true) await viewModel.discardLocalDraftAndReload();
   }
 
   Future<void> _pasteClipboardImage() async {
@@ -494,9 +486,7 @@ class _MarkdownDocumentScreenState
       final bytes = await readClipboardImage();
       if (bytes == null || bytes.isEmpty) {
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('剪贴板中没有可读取的图片')));
+          AppFeedback.warning('剪贴板中没有可读取的图片');
         }
         return;
       }
@@ -511,9 +501,8 @@ class _MarkdownDocumentScreenState
     final message = viewModel.saveError.value.isEmpty
         ? (fallback ?? '附件读取或上传失败')
         : viewModel.saveError.value;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    if (!mounted) return;
+    AppFeedback.error(message);
   }
 
   Future<void> _rename() async {
@@ -596,9 +585,7 @@ class _MarkdownDocumentScreenState
     if (choice == 'copy') {
       final copy = await viewModel.saveCopyOfLocal();
       if (copy != null && mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已另存为新文档')));
+        AppFeedback.success('已另存为新文档');
         context.pushReplacement(
           '/markdown/document/${Uri.encodeComponent(copy.document.id)}',
         );

@@ -10,6 +10,7 @@ import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
@@ -62,14 +63,10 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
         await File(path).writeAsString(text);
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已导出 ${vm.exportCount.value} 笔到 $path')),
-      );
+      AppFeedback.success('已导出 ${vm.exportCount.value} 笔到 $path');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('导不出去：$e'), backgroundColor: AppSemantic.of(context).danger.color));
+      AppFeedback.error('导不出去：$e');
     } finally {
       vm.busy.value = false;
     }
@@ -142,7 +139,7 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
     if (!ok) return;
     final receipt = await vm.importAll();
     if (receipt == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(receipt)));
+    AppFeedback.info(receipt);
   }
 
   @override
