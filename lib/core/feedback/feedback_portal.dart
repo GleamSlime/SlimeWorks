@@ -65,7 +65,11 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
+        // Portal 可能位于 MaterialApp.builder、Navigator 之上；补一个
+        // Overlay 供 Toast 关闭等 Tooltip 使用，不引入额外路由。
+        Overlay(
+          initialEntries: [OverlayEntry(builder: (_) => widget.child)],
+        ),
         if (!center.modalOpen) ...[
           _TopFeedbackStack(center: center),
           if (widget.taskCenter != null)

@@ -12,6 +12,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -147,6 +148,9 @@ Future<void> pumpAppPage(
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+          // 与正式 App 一样提供全局反馈宿主，否则 AppFeedback 只入队而不可见。
+          builder: (context, child) =>
+              FeedbackPortal(child: child ?? const SizedBox.shrink()),
           // 真实窗口里这层画布由 DesktopScaffold 的根 Material 铺，所以这里也用
           // Material 而不是 ColoredBox：少了它，页面里的 InkWell 一族（胶囊按钮、
           // 标签页）第一帧就报 No Material widget found，而报错兜底出来的
