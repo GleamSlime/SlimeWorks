@@ -23,7 +23,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 
@@ -257,11 +256,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                 (items.isEmpty &&
                     viewModel.currentPlaylistId.value == null &&
                     viewModel.isPlaylistsLoading.value)) {
-              return const ListSkeleton(
-                hasLeading: true,
-                leadingSize: 44,
-                hasTrailing: true,
-              );
+              return const MusicListSkeleton();
             }
             if (error != null && (items.isEmpty || isDifferentPlaylist)) {
               return AppPullRefresh(
