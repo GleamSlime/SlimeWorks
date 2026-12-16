@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/pages/collection/picture/components/media_cutout_card.dart';
 
 import 'helpers/page_golden.dart';
@@ -15,6 +17,15 @@ import 'helpers/page_golden.dart';
 void main() {
   setUpAll(() async {
     await loadAppFonts();
+    if (!getIt.isRegistered<MediaPrefsService>()) {
+      getIt.registerSingleton<MediaPrefsService>(MediaPrefsService());
+    }
+  });
+
+  tearDownAll(() async {
+    if (getIt.isRegistered<MediaPrefsService>()) {
+      await getIt.unregister<MediaPrefsService>();
+    }
   });
 
   const longBody = '媒体目录名称很长需要第二行文字完整显示';
@@ -31,9 +42,9 @@ void main() {
       tester,
       Builder(
         builder: (outer) {
-          final mediaQuery = MediaQuery.of(outer).copyWith(
-            textScaler: TextScaler.linear(textScale),
-          );
+          final mediaQuery = MediaQuery.of(
+            outer,
+          ).copyWith(textScaler: TextScaler.linear(textScale));
           return MediaQuery(
             data: mediaQuery,
             child: Builder(
@@ -49,11 +60,7 @@ void main() {
                       textScale: scale,
                     );
                 return Center(
-                  child: SizedBox(
-                    width: width,
-                    height: height,
-                    child: card,
-                  ),
+                  child: SizedBox(width: width, height: height, child: card),
                 );
               },
             ),
