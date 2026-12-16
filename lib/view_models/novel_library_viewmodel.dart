@@ -74,6 +74,7 @@ class _FolderCoverCandidates {
 /// 书库 ViewModel
 class NovelLibraryViewModel extends BaseViewModel
     with _NovelLibraryLoadErrors, NovelFolderCoverCacheMixin {
+  @override
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
   Worker? _nodeMutationWorker;
 
@@ -137,6 +138,7 @@ class NovelLibraryViewModel extends BaseViewModel
   final isClearingNovels = false.obs;
 
   // 文件夹数据
+  @override
   final folders = <NovelFolder>[].obs;
 
   /// 当前文件夹 ID，null = 根目录
@@ -186,6 +188,7 @@ class NovelLibraryViewModel extends BaseViewModel
   /// 旧节点没有 `list_novel_folders` 时保持空表，退回归结到书籍反推。
   /// ★ 用 RxMap 而非普通 Map：它是 filteredItems 的输入之一，
   ///   普通 Map 变化不会通知 Obx，「新建空文件夹后列表不刷新」就是这么来的。
+  @override
   final remoteFolderRows = <String, Map<String, dynamic>>{}.obs;
 
   // 排序相关
@@ -393,10 +396,12 @@ class NovelLibraryViewModel extends BaseViewModel
   }
 
   /// 远程文件夹的节点 ID（本地文件夹返回 null）
+  @override
   String? getRemoteFolderNodeId(String folderId) =>
       parseRemoteFolderSyntheticId(folderId)?.$1;
 
   /// 远程文件夹在节点侧的原始 ID（本地文件夹返回 null）
+  @override
   String? getRemoteFolderRawId(String folderId) =>
       parseRemoteFolderSyntheticId(folderId)?.$2;
 
@@ -480,6 +485,7 @@ class NovelLibraryViewModel extends BaseViewModel
   /// 缓存失效通知：Obx 里读它即可在数据/存在性变化后重建。
   /// ★ 只允许在 build/Obx 中读取；勿在 initState 里读 .value
   ///（GetX 4.7.3 会把父 Obx 注册成依赖导致整树反复重建）。
+  @override
   final coverCheckEpoch = 0.obs;
 
   /// 数据源变更时挂失效标记（ever worker 回调，不主动 rebuild UI）。

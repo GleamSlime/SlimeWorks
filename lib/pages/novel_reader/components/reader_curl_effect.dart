@@ -258,7 +258,7 @@ class ReaderCurlEffectState extends State<ReaderCurlEffect>
                 ),
               ValueListenableBuilder<int>(
                 valueListenable: _frame,
-                builder: (context, _, __) {
+                builder: (context, _, _) {
                   final fold = _resolveFold(size);
                   if (fold.pageFullyTurned) return const SizedBox.expand();
                   return Stack(

@@ -9,8 +9,8 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 ///
 /// 新增键必须先在这里登记默认值，不要在业务代码里另起一份 `String.fromEnvironment`
 /// ——同一参数两处来源，最终一定会出现只改了一处的情况。
-Future<void> loadBuildEnv() {
-  return dotenv.loadFromString(
+Future<void> loadBuildEnv() async {
+  dotenv.loadFromString(
     envString: '',
     isOptional: true,
     mergeWith: const {

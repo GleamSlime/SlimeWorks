@@ -12,8 +12,8 @@ import 'package:slime_works/core/utils/novel_folder_cover_cache.dart';
 /// 书库文件夹合成封面缓存状态：优先读 Rust 生成的缓存文件/节点缓存 URL，
 /// 缓存缺失时返回 null，由卡片退回原有六宫格按需拼图。
 mixin NovelFolderCoverCacheMixin on GetxController {
-  List<NovelFolder> get folders;
-  Map<String, Map<String, dynamic>> get remoteFolderRows;
+  RxList<NovelFolder> get folders;
+  RxMap<String, Map<String, dynamic>> get remoteFolderRows;
   NodeSettingsService get nodeSettingsService;
   RxInt get coverCheckEpoch;
   String? getRemoteFolderNodeId(String folderId);
