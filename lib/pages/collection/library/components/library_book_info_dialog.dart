@@ -215,8 +215,9 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 封面是恒深的 art，压在它上面的白不参与明暗反转
-                    DrawIcon(StrokeIcons.edit, color: s.onMedia, size: AppTheme.metrics.iconSize28),
+                    // 封面是恒深的 art，压在它上面的白不参与明暗反转；
+                    // 相册图标比编辑笔更明确表达「更换封面」。
+                    DrawIcon(StrokeIcons.photoLibrary, color: s.onMedia, size: AppTheme.metrics.iconSize28),
                     SizedBox(height: AppTheme.metrics.kSpace4),
                     Text(
                       '更换封面',
