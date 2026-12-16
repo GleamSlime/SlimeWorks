@@ -11,6 +11,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 void markdownInit({required String root}) =>
     RustLib.instance.api.crateApiMarkdownMarkdownInit(root: root);
 
+/// Markdown 文档库的 FFI 统一入口（action + JSON），在这里兜 panic。
 Future<String> markdownCall({
   required String action,
   required String paramsJson,
