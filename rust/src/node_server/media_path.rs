@@ -48,7 +48,16 @@ fn is_allowed_media_extension(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
         return false;
     };
-    if media_collection::MediaKind::from_extension(ext).is_some() {
+    // MediaKind::Book 只用于书库收录与打开，不能因此获得媒体 HTTP 读取权限：
+    // 小说正文/文档仍走小说专用 action，媒体接口只接受音视图与字幕。
+    if matches!(
+        media_collection::MediaKind::from_extension(ext),
+        Some(
+            media_collection::MediaKind::Image
+                | media_collection::MediaKind::Video
+                | media_collection::MediaKind::Audio
+        )
+    ) {
         return true;
     }
     matches!(
