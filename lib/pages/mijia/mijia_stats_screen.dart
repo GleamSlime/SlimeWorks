@@ -17,8 +17,8 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/pages/mijia/mijia_stats_skeleton.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
@@ -324,10 +324,10 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
             );
           }
           if (!_viewModel.isLoaded.value && supported.isEmpty) {
-            return const DashboardSkeleton();
+            return const MijiaStatsSkeleton();
           }
           if (_selectedDid.isNotEmpty && !_hasStatsData && _loading.value) {
-            return const DashboardSkeleton();
+            return const MijiaStatsSkeleton();
           }
           if (_selectedDid.isNotEmpty &&
               !_hasStatsData &&

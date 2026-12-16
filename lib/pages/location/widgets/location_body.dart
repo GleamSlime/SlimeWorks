@@ -4,8 +4,8 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/pages/location/widgets/location_skeleton.dart';
 
 /// 定位页正文：首屏加载/失败态，以及已有能力数据后的地图工作区。
 class LocationBody extends StatelessWidget {
@@ -34,7 +34,7 @@ class LocationBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     if (loading && !hasContent) {
-      return const ListSkeleton(compact: true);
+      return const LocationSkeleton();
     }
     final errorText = loadErrorText;
     if (errorText != null && !hasContent) {

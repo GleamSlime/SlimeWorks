@@ -6,6 +6,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/app_error.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
@@ -17,21 +18,127 @@ const double kGameGridAspectRatio = 0.62;
 int gameGridCrossAxisCount(double width) =>
     (width / kGameGridMinItemWidth).floor().clamp(2, 8);
 
-/// 游戏网格首屏骨架，列数和真实网格保持一致。
+/// 游戏网格首屏骨架，列数、比例、间距和真实网格共用同一组常量，
+/// 卡片内部按封面 65% / 信息区 35%、右上菜单与左下状态徽章排布。
 class GameLibraryGridSkeleton extends StatelessWidget {
-  const GameLibraryGridSkeleton({super.key});
+  const GameLibraryGridSkeleton({super.key, this.itemCount = 12});
+
+  final int itemCount;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        return GridSkeleton(
-          crossAxisCount: gameGridCrossAxisCount(constraints.maxWidth),
-          childAspectRatio: kGameGridAspectRatio,
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-          spacing: AppTheme.metrics.kSpace12,
-        );
-      },
+    final m = AppTheme.metrics;
+    return AppSkeleton(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          return GridView.builder(
+            key: const ValueKey('game-library-grid-skeleton'),
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.all(m.kSpace16),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: gameGridCrossAxisCount(constraints.maxWidth),
+              childAspectRatio: kGameGridAspectRatio,
+              crossAxisSpacing: m.kSpace12,
+              mainAxisSpacing: m.kSpace12,
+            ),
+            itemCount: itemCount,
+            itemBuilder: (context, index) => const _GameCardSkeleton(),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _GameCardSkeleton extends StatelessWidget {
+  const _GameCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: m.radius12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 封面区（约 65%）：右上菜单角标、左下状态徽章。
+          Expanded(
+            flex: 65,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const SkeletonLine(
+                  width: double.infinity,
+                  height: double.infinity,
+                  radius: BorderRadius.zero,
+                ),
+                Positioned(
+                  top: m.kSpace4,
+                  right: m.kSpace4,
+                  child: SkeletonCircle(size: m.kSpace24),
+                ),
+                Positioned(
+                  left: m.kSpace6,
+                  bottom: m.kSpace6,
+                  child: SkeletonLine(
+                    width: scaleW(42),
+                    height: m.kSpace18,
+                    radius: m.radius4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // 信息区（约 35%）：两行标题、公司、底部评分/时长/收藏。
+          Expanded(
+            flex: 35,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: m.kSpace8,
+                vertical: m.kSpace6,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonLine(width: double.infinity, height: m.fontSize13),
+                  SizedBox(height: m.kSpace2),
+                  FractionallySizedBox(
+                    widthFactor: 0.72,
+                    child: SkeletonLine(height: m.fontSize13),
+                  ),
+                  SizedBox(height: m.kSpace2),
+                  FractionallySizedBox(
+                    widthFactor: 0.5,
+                    child: SkeletonLine(height: m.fontSize12),
+                  ),
+                  const Spacer(),
+                  Row(
+                    children: [
+                      SkeletonLine(
+                        width: m.kSpace10,
+                        height: m.kSpace10,
+                        radius: m.radiusPill,
+                      ),
+                      SizedBox(width: m.kSpace2),
+                      SkeletonLine(width: scaleW(22), height: m.fontSize11),
+                      SizedBox(width: m.kSpace8),
+                      const Expanded(
+                        child: SkeletonLine(
+                          width: double.infinity,
+                          height: 10,
+                        ),
+                      ),
+                      const SkeletonCircle(size: 12),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

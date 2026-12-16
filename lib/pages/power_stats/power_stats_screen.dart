@@ -18,7 +18,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/pages/power_stats/components/power_stats_skeleton.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
@@ -175,7 +175,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
               );
             }
             if (!_viewModel.isConfigLoaded.value) {
-              return const DashboardSkeleton();
+              return const PowerStatsSkeleton();
             }
           }
           return AppPullRefresh(
