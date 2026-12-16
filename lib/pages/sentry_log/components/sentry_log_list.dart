@@ -9,8 +9,8 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/pages/sentry_log/components/sentry_log_skeleton.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_event_detail.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -31,7 +31,7 @@ class SentryLogList extends StatelessWidget {
 
     return Obx(() {
       if (viewModel.isLoading.value && viewModel.events.isEmpty) {
-        return const ListSkeleton(itemCount: 7, hasTrailing: true);
+        return const SentryLogListSkeleton();
       }
 
       if (viewModel.events.isEmpty && viewModel.errorMessage.value.isNotEmpty) {
