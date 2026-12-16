@@ -371,7 +371,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                 },
               ),
               ListTile(
-                leading: DrawIcon(StrokeIcons.image),
+                leading: DrawIcon(StrokeIcons.photoLibrary),
                 title: const Text('更换封面'),
                 onTap: () => Navigator.pop(ctx),
               ),

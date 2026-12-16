@@ -67,14 +67,12 @@ IconData? _cupertinoMenuIcon(StrokeIcon icon) {
   if (icon == StrokeIcons.deleteOutline) return CupertinoIcons.trash;
   if (icon == StrokeIcons.deleteSweep) return CupertinoIcons.trash;
   if (icon == StrokeIcons.cloudOff) return CupertinoIcons.cloud;
-  if (icon == StrokeIcons.photoLibrary) {
-    return CupertinoIcons.photo_on_rectangle;
-  }
+  // 图片/相册类操作继续走项目 DrawIcon：Cupertino 的 photo 字形在快捷栏
+  // 与玻璃底上辨识度低，甚至近似空白；项目描边图标语义与对比度更稳定。
   if (icon == StrokeIcons.recordVoiceOver) return CupertinoIcons.waveform;
   if (icon == StrokeIcons.translate) return CupertinoIcons.textformat;
   if (icon == StrokeIcons.label) return CupertinoIcons.tag;
   if (icon == StrokeIcons.infoOutline) return CupertinoIcons.info;
-  if (icon == StrokeIcons.image) return CupertinoIcons.photo;
   if (icon == StrokeIcons.star) return CupertinoIcons.star_fill;
   if (icon == StrokeIcons.starBorder) return CupertinoIcons.star;
   if (icon == StrokeIcons.check) return CupertinoIcons.checkmark;
@@ -382,21 +380,27 @@ class _MediaQuickActionBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final item in items)
-            Semantics(
-              button: true,
-              label: item.title,
-              child: CupertinoButton(
-                key: ValueKey('media-menu-quick-${item.id}'),
-                padding: EdgeInsets.zero,
-                minimumSize: Size(m.kSpace44, m.kSpace40),
-                onPressed: () => onSelected(item),
-                child: IconTheme.merge(
-                  data: IconThemeData(
-                    size: iconSize,
-                    color: item.isDestructive ? s.danger.color : s.textPrimary,
+            Tooltip(
+              message: item.title,
+              waitDuration: const Duration(milliseconds: 350),
+              child: Semantics(
+                button: true,
+                label: item.title,
+                child: CupertinoButton(
+                  key: ValueKey('media-menu-quick-${item.id}'),
+                  padding: EdgeInsets.zero,
+                  minimumSize: Size(m.kSpace44, m.kSpace40),
+                  onPressed: () => onSelected(item),
+                  child: IconTheme.merge(
+                    data: IconThemeData(
+                      size: iconSize,
+                      color: item.isDestructive
+                          ? s.danger.color
+                          : s.textPrimary,
+                    ),
+                    child: item.leading ??
+                        SizedBox(width: iconSize, height: iconSize),
                   ),
-                  child: item.leading ??
-                      SizedBox(width: iconSize, height: iconSize),
                 ),
               ),
             ),
