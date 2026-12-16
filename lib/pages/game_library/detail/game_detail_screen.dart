@@ -22,6 +22,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
 
 const Loggers _logger = Loggers(name: '游戏详情');
 
@@ -133,6 +134,10 @@ class _GameDetailScreenState
   // ──────────────────────────────────────────────────────
   // 主体
   // ──────────────────────────────────────────────────────
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const GameDetailSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
