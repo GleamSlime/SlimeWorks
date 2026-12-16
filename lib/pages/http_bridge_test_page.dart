@@ -1,3 +1,4 @@
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -254,7 +255,7 @@ class _HttpBridgeTestPageState extends State<HttpBridgeTestPage> {
           SizedBox(height: m.kSpace24),
 
           // 模块名（下拉选择）
-          DropdownButtonFormField<String>(
+          AppDropdownFormField<String>(
             initialValue: _moduleController.text,
             decoration: const InputDecoration(
               labelText: '模块名称',
@@ -276,7 +277,7 @@ class _HttpBridgeTestPageState extends State<HttpBridgeTestPage> {
           Row(
             children: [
               Expanded(
-                child: DropdownButtonFormField<String>(
+                child: AppDropdownFormField<String>(
                   initialValue: _registeredFunctions.contains(_functionController.text)
                       ? _functionController.text
                       : null,

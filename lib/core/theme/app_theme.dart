@@ -450,8 +450,8 @@ class AppTheme {
       ),
 
       // ── 浮层 / 弹窗 ──
-      // 浮层统一按 WindowGlass.overlayAlpha 留一点透明度：完全实心就没有任何层次，
-      // 但也不能太透——菜单/对话框底下就是页面的文字，糊在一起读不了。
+      // 对话框保留轻微玻璃层次；下拉与右键菜单使用不透明 surfaceRaised，
+      // 避免底层文字穿透滚动选项区域。
       dialogTheme: DialogThemeData(
         backgroundColor: s.surfaceRaised.withAlpha(WindowGlass.overlayAlpha),
         surfaceTintColor: Colors.transparent,
@@ -486,7 +486,7 @@ class AppTheme {
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: s.surfaceRaised.withAlpha(WindowGlass.overlayAlpha),
+        color: s.surfaceRaised,
         surfaceTintColor: Colors.transparent,
         // 菜单原来 elevation 0，贴在页面上像一个被裁出来的洞，完全分不出前后层次。
         // 浮层要靠自己那层投影站起来，而不是靠自己变亮。

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
@@ -234,7 +235,7 @@ class _AdaptiveCompressionTaskScreenState
       children: [
         Text('并发', style: AppTextStyles.caption(context)),
         SizedBox(width: m.kSpace4),
-        DropdownButton<int>(
+        AppDropdownButton<int>(
           value: current,
           underline: const SizedBox.shrink(),
           items: [

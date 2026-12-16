@@ -955,7 +955,7 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
                     Text('归入', style: AppTextStyles.caption(context)),
                     SizedBox(width: m.kSpace8),
                     Expanded(
-                      child: DropdownButton<int>(
+                      child: AppDropdownButton<int>(
                         isExpanded: true,
                         value: _groups.any((g) => g.id == _targetGroupId)
                             ? _targetGroupId

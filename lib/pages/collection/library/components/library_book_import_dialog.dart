@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
@@ -109,7 +110,7 @@ class _NovelImportDialogState extends State<_NovelImportDialog> {
                 style: AppTextStyles.body(context),
               ),
               SizedBox(height: m.kSpace12),
-              DropdownButtonFormField<String>(
+              AppDropdownFormField<String>(
                 initialValue: _selectedModelId,
                 isExpanded: true,
                 decoration: const InputDecoration(

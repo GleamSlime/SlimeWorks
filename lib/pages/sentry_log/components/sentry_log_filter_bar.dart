@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
@@ -80,7 +81,7 @@ class SentryLogFilterBar extends StatelessWidget {
 
       return SizedBox(
         width: scaleW(120),
-        child: DropdownButtonFormField<String>(
+        child: AppDropdownFormField<String>(
           initialValue: viewModel.selectedProjectId.value.isEmpty
               ? null
               : viewModel.selectedProjectId.value,

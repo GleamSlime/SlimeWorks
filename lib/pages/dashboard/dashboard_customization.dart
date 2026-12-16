@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -163,7 +164,7 @@ class _DashboardCatalogSheetState extends State<_DashboardCatalogSheet> {
                         SizedBox(width: m.kSpace12),
                         Expanded(
                           child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
+                            child: AppDropdownButton<String>(
                               key: const ValueKey(
                                 'dashboard-catalog-target-section',
                               ),

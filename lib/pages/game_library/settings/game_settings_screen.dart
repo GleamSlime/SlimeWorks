@@ -78,7 +78,7 @@ class _GameSettingsScreenState
               child: ListTile(
                 title: const Text('默认排序'),
                 subtitle: Text(settings.defaultSort),
-                trailing: DropdownButton<String>(
+                trailing: AppDropdownButton<String>(
                   value: settings.defaultSort,
                   items: const <DropdownMenuItem<String>>[
                     DropdownMenuItem<String>(value: 'updatedAt_desc', child: Text('最近更新')),

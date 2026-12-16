@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/dialogs/node_directory_picker.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -247,7 +248,7 @@ class _AdaptiveCompressionDirectoryDialogState
             children: [
               SizedBox(
                 width: scaleW(180),
-                child: DropdownButton<CompressionPreset>(
+                child: AppDropdownButton<CompressionPreset>(
                   value: draft.preset,
                   isExpanded: true,
                   items: CompressionPreset.values
@@ -298,7 +299,7 @@ class _AdaptiveCompressionDirectoryDialogState
               children: [
                 SizedBox(
                   width: scaleW(150),
-                  child: DropdownButton<CompressionResolution>(
+                  child: AppDropdownButton<CompressionResolution>(
                     value: draft.resolution,
                     isExpanded: true,
                     items: CompressionResolution.values
@@ -318,7 +319,7 @@ class _AdaptiveCompressionDirectoryDialogState
                 ),
                 SizedBox(
                   width: scaleW(190),
-                  child: DropdownButton<CompressionVideoBitrate>(
+                  child: AppDropdownButton<CompressionVideoBitrate>(
                     value: draft.videoBitrate,
                     isExpanded: true,
                     items: CompressionVideoBitrate.values
@@ -342,7 +343,7 @@ class _AdaptiveCompressionDirectoryDialogState
           SizedBox(height: m.kSpace8),
           SizedBox(
             width: scaleW(300),
-            child: DropdownButton<CompressionSourcePolicy>(
+            child: AppDropdownButton<CompressionSourcePolicy>(
               value: draft.policy,
               isExpanded: true,
               items: CompressionSourcePolicy.values

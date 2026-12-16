@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
@@ -587,7 +588,7 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
                       child: InputDecorator(
                         decoration: const InputDecoration(labelText: '类型', isDense: true),
                         child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
+                          child: AppDropdownButton<String>(
                             value: recordType,
                             isDense: true,
                             isExpanded: true,

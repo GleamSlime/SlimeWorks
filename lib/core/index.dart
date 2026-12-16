@@ -28,6 +28,7 @@ export 'widgets/common_widget.dart';
 export 'widgets/binding_widget.dart';
 export 'widgets/app_card.dart';
 export 'widgets/app_chips.dart';
+export 'widgets/app_dropdown.dart';
 export 'widgets/section_header.dart';
 export 'widgets/empty_state.dart';
 export 'widgets/glass_surface.dart';
