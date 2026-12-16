@@ -1,5 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 
 void main() {
@@ -74,6 +75,33 @@ void main() {
       );
       expect(layout.columnWidth(844), 359);
     });
+
+    test('移动端正文上下只预留一次安全区，正文高度充分占用屏幕', () {
+      const media = MediaQueryData(
+        padding: EdgeInsets.only(left: 47, right: 34, top: 47, bottom: 34),
+      );
+      final padding = ReaderMobileLayout.mobileContentPadding(media);
+      expect(padding.left, 47);
+      expect(padding.right, 34);
+      expect(padding.top, 47 + ReaderMobileLayout.topBarHeight);
+      expect(
+        padding.bottom,
+        34 + ReaderMobileLayout.bottomBarHeight + 4,
+      );
+      // 390x844 逻辑屏：去掉顶部状态栏/顶栏和底部安全区/底栏后，正文仍有
+      // 足够高度，不再把隐藏工具栏后的空间白白空出来。
+      final contentHeight = 844 - padding.vertical;
+      expect(contentHeight, greaterThan(640));
+    });
+
+    test('无安全区的移动端仍保留顶栏/底栏和呼吸边距', () {
+      const media = MediaQueryData();
+      final padding = ReaderMobileLayout.mobileContentPadding(media);
+      expect(padding.left, 16);
+      expect(padding.right, 16);
+      expect(padding.top, ReaderMobileLayout.topBarHeight);
+      expect(padding.bottom, ReaderMobileLayout.bottomBarHeight + 4);
+    });
   });
 
   testWidgets('横屏双列正文壳在安全区内等宽排列', (tester) async {
@@ -125,16 +153,10 @@ void main() {
             ReaderPageIndicator(
               page: 3,
               pageCount: 20,
-              immersive: true,
               safeBottom: 21,
               safeLeft: 47,
-              safeRight: 34,
-              bottom: 80,
               fontSize: 12,
               color: Color(0xFF000000),
-              background: Color(0xFFFFFFFF),
-              onPrevious: () {},
-              onNext: () {},
             ),
           ],
         ),
@@ -162,5 +184,37 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('底栏内嵌页码与翻页按钮，不额外占用正文高度', (tester) async {
+    var previous = 0;
+    var next = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReaderBottomBar(
+            onCatalogPressed: () {},
+            onNotesPressed: () {},
+            onSettingsPressed: () {},
+            trailing: ReaderPageControls(
+              page: 3,
+              pageCount: 20,
+              fontSize: 12,
+              color: const Color(0xFF000000),
+              background: const Color(0xFFFFFFFF),
+              onPrevious: () => previous++,
+              onNext: () => next++,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('3/20'), findsOneWidget);
+    expect(find.text('目录'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+    await tester.tap(find.byTooltip('上一页'));
+    await tester.tap(find.byTooltip('下一页'));
+    expect(previous, 1);
+    expect(next, 1);
   });
 }

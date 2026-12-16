@@ -558,33 +558,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     return title;
   }
 
-  double _mobileReaderBottomBarHeight() {
-    return scaleW(60) + MediaQuery.paddingOf(context).bottom;
-  }
-
   /// 正文区的内边距。
   ///
   /// 顶栏/底栏是覆盖层，不占布局空间，但这里仍按“常驻工具栏”预留固定区域：
   /// 沉浸切换只做覆盖层动画，绝不能让排版尺寸变化。否则每次点屏幕中央都会
   /// 重新分页、页码跳变，阅读位置也跟着漂。
-  EdgeInsets _mobileReaderContentPadding(BuildContext context) {
-    final insets = MediaQuery.paddingOf(context);
-    final horizontal = math.max(appMetrics.kSpace12, 0.0);
-    return EdgeInsets.fromLTRB(
-      math.max(horizontal, insets.left),
-      insets.top + scaleW(44) + AppTheme.metrics.kSpace8,
-      math.max(horizontal, insets.right),
-      insets.bottom + _mobileReaderBottomBarHeight(),
-    );
-  }
-
   EdgeInsets _readerContentPadding(
     BuildContext context,
     BoxConstraints constraints, {
     bool twoColumns = false,
   }) {
     if (!_desktopLayout) {
-      return _mobileReaderContentPadding(context);
+      return ReaderMobileLayout.mobileContentPadding(
+        MediaQuery.paddingOf(context),
+      );
     }
     final insets = MediaQuery.paddingOf(context);
     // 左右按可读区真实宽度居中，行宽随窗口铺开；上下预留顶栏/底栏与安全区，
@@ -595,10 +582,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     );
     return EdgeInsets.fromLTRB(
       horizontal,
-      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
+      insets.top +
+          ReaderMobileLayout.topBarHeight +
+          AppTheme.metrics.kSpace24,
       horizontal,
-      // scaleW(60) 是底栏高度，安全区已由 insets.bottom 计入
-      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
+      // ReaderMobileLayout.bottomBarHeight 是底栏高度，安全区已由 insets.bottom 计入
+      insets.bottom +
+          ReaderMobileLayout.bottomBarHeight +
+          AppTheme.metrics.kSpace24,
     );
   }
 
@@ -2221,25 +2212,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                               child: _buildSearchNavigator(s2),
                             ),
 
-                          if (_pages.isNotEmpty)
+                          if (_pages.isNotEmpty && isImmersive)
                             ReaderPageIndicator(
                               page: _pageIndex + 1,
                               pageCount: _screenCount,
-                              immersive: isImmersive,
-                                safeBottom: MediaQuery.paddingOf(
-                                  context,
-                                ).bottom,
+                              safeBottom: MediaQuery.paddingOf(context).bottom,
                               safeLeft: MediaQuery.paddingOf(context).left,
-                              safeRight: MediaQuery.paddingOf(context).right,
-                              bottom:
-                                  _mobileReaderBottomBarHeight() + scaleW(8),
                               fontSize: appMetrics.fontSize12,
                               color: AppReaderPaper.foregroundFor(
                                 _readerBgColor,
                               ),
-                              background: _readerBgColor.withAlpha(220),
-                              onPrevious: () => _turnPage(-1),
-                              onNext: () => _turnPage(1),
                             ),
 
                           // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────
@@ -2263,8 +2245,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     backgroundColor: _readerBgColor,
                                     onCatalogPressed: _openCatalog,
                                     onNotesPressed: _showAnnotationPanel,
-                                      onSettingsPressed:
-                                          _showReaderSettingsSheet,
+                                    onSettingsPressed:
+                                        _showReaderSettingsSheet,
+                                    trailing:
+                                        !isImmersive && _pages.isNotEmpty
+                                        ? ReaderPageControls(
+                                            page: _pageIndex + 1,
+                                            pageCount: _screenCount,
+                                            fontSize: appMetrics.fontSize12,
+                                            color: AppReaderPaper.foregroundFor(
+                                              _readerBgColor,
+                                            ),
+                                            background: _readerBgColor
+                                                .withAlpha(220),
+                                            onPrevious: () => _turnPage(-1),
+                                            onNext: () => _turnPage(1),
+                                          )
+                                        : null,
                                   ),
                                 ),
                               ),
