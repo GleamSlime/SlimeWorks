@@ -10,6 +10,8 @@ pub mod api;
 pub mod ffmpeg;
 /// 应用数据根目录的平台分支（各业务模块共用的基础函数）
 pub mod paths;
+/// 跨模块共用的目录安全判定（根目录/家目录/系统目录拒绝）
+pub mod path_safety;
 pub mod storage;
 pub mod types;
 
