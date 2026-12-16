@@ -157,12 +157,20 @@ class FeedbackCenter extends ChangeNotifier {
     this.maxVisibleMessages = 2,
     this.maxActiveToasts = 8,
     this.maxHistory = 30,
-  });
+    bool? autoDismissEnabled,
+  }) : autoDismissEnabled = autoDismissEnabled ?? !disableAutoDismissForTest;
 
   final int maxVisibleToasts;
   final int maxVisibleMessages;
   final int maxActiveToasts;
   final int maxHistory;
+
+  /// 测试配置统一关闭自动计时，避免无关反馈留下 pending Timer；
+  /// 超时与暂停/恢复测试显式开启。生产环境不会设置禁用开关。
+  @visibleForTesting
+  static bool disableAutoDismissForTest = false;
+
+  final bool autoDismissEnabled;
 
   final List<FeedbackToast> _toasts = [];
   final List<FeedbackToast> _pendingToasts = [];
@@ -496,7 +504,9 @@ class FeedbackCenter extends ChangeNotifier {
   }
 
   void _armToastTimer(FeedbackToast toast) {
-    if (toast.duration <= Duration.zero || _pausedToastIds.contains(toast.id)) {
+    if (!autoDismissEnabled ||
+        toast.duration <= Duration.zero ||
+        _pausedToastIds.contains(toast.id)) {
       return;
     }
     _toastTimers[toast.id]?.cancel();
@@ -603,7 +613,9 @@ class FeedbackCenter extends ChangeNotifier {
       _messages.add(message);
     }
     _messageTimers.remove(_messageIdentity(message))?.cancel();
-    if (message.duration != null && message.duration! > Duration.zero) {
+    if (autoDismissEnabled &&
+        message.duration != null &&
+        message.duration! > Duration.zero) {
       _messageTimers[_messageIdentity(message)] = Timer(message.duration!, () {
         clearMessage(
           message.key,

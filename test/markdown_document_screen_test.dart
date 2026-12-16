@@ -252,7 +252,5 @@ void main() {
           .toPlainText(),
       '初始正文',
     );
-    // 加载错误已进入全局 Toast；推进其自动关闭计时，避免测试结束残留 Timer。
-    await tester.pump(const Duration(seconds: 9));
   });
 }

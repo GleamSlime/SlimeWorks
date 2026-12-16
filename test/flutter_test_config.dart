@@ -12,6 +12,9 @@ import 'helpers/page_golden.dart' show loadAppFonts;
 // 被 Flutter 3.50 判「树销毁后仍有动画在跑」。详见 loadAppFonts 的说明。
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   setUpAll(() async {
+    // 页面测试通常只验证业务结果，不应被无关 Toast 的自动关闭 Timer 判失败；
+    // FeedbackCenter 的超时/暂停测试会自行创建开启计时的实例。
+    FeedbackCenter.disableAutoDismissForTest = true;
     await loadAppFonts();
   });
   tearDown(() {
