@@ -930,8 +930,11 @@ fn download_and_extract(asset: &ToolAsset, archive: &Path, binary: &Path) -> Res
     }
     let mut entry = zip.by_index(0)?;
     let expected_name = if cfg!(windows) { "ios.exe" } else { "ios" };
-    if entry.name() != expected_name {
-        return Err(anyhow!("组件文件名不符合预期: {}", entry.name()));
+    let actual_name = entry
+        .name()
+        .map_err(|e| anyhow!("读取组件条目名失败: {}", e))?;
+    if actual_name.as_ref() != expected_name {
+        return Err(anyhow!("组件文件名不符合预期: {}", actual_name));
     }
     if let Some(parent) = binary.parent() {
         std::fs::create_dir_all(parent)?;
