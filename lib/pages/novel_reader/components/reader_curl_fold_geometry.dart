@@ -178,7 +178,7 @@ class ReaderCurlFold {
   void _initCorner(Offset touch, bool invalid) {
     final width = size.width;
     final height = size.height;
-    final invalid = invalid || width <= 0 || height <= 0;
+    final geometryInvalid = invalid || width <= 0 || height <= 0;
     // 统一在“右下角 f=(w,h)”坐标系里算九点几何，右上角在纵向镜像后再还原。
     final canonicalY = isTopCorner ? height - touch.dy : touch.dy;
     final canonical = math.Point<double>(touch.dx, canonicalY);
@@ -187,15 +187,15 @@ class ReaderCurlFold {
       height,
     );
     f = realCorner;
-    _fullyTurned = !invalid && canonical.dx <= -width;
-    if (invalid ||
+    _fullyTurned = !geometryInvalid && canonical.x <= -width;
+    if (geometryInvalid ||
         !canonical.x.isFinite ||
         !canonical.y.isFinite ||
         _fullyTurned ||
-        canonical.dx >= width - 0.5 ||
-        canonical.dy >= height - 0.5 ||
-        canonical.dy <= 0.5) {
-      final fallbackA = invalid || !canonical.x.isFinite || !canonical.y.isFinite
+        canonical.x >= width - 0.5 ||
+        canonical.y >= height - 0.5 ||
+        canonical.y <= 0.5) {
+      final fallbackA = geometryInvalid || !canonical.x.isFinite || !canonical.y.isFinite
           ? realCorner
           : _mapCanonicalPoint(canonical, height);
       a = _fullyTurned ? fallbackA : realCorner;
@@ -544,9 +544,10 @@ class ReaderCurlFold {
 
   /// 供测试与绘制层读取的弧线采样：返回折痕在纵向 [t] 处的点。
   Offset creasePointAt(double t) {
-    final metrics = creasePath.computeMetrics();
-    if (metrics.isEmpty) return Offset.zero;
-    final curve = metrics.first;
+    // PathMetrics 只能迭代一次，不能先 isEmpty 再 first。
+    final iterator = creasePath.computeMetrics().iterator;
+    if (!iterator.moveNext()) return Offset.zero;
+    final curve = iterator.current;
     final tangent = curve.getTangentForOffset(
       curve.length * t.clamp(0.0, 1.0).toDouble(),
     );
