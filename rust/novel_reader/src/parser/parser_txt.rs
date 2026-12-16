@@ -75,8 +75,31 @@ impl TxtParser {
         Ok(NovelContent { novel_id, chapters })
     }
 
-    /// 自动检测并拆分章节
-    fn detect_chapters(novel_id: &str, content: &str) -> Vec<NovelChapter> {
+    /// 轻量统计 TXT 章节数：只读取/解码一次并匹配标题位置，
+    /// 不构造章节正文，供书库首屏回填章节数使用。
+    pub fn count_chapters<P: AsRef<Path>>(path: P) -> Result<i32> {
+        let path = path.as_ref();
+        let mut file = File::open(path).context("Failed to open txt file")?;
+        let mut buffer = Vec::new();
+        file.read_to_end(&mut buffer)
+            .context("Failed to read txt file")?;
+        let content = Self::robust_decode(&buffer);
+        let chapter_positions = Self::detect_chapter_positions(&content);
+        if chapter_positions.is_empty() {
+            return Ok(1);
+        }
+        let has_prologue = chapter_positions
+            .first()
+            .map(|(pos, _)| {
+                let safe_first_pos = clamp_char_boundary(&content, *pos);
+                safe_first_pos > 0 && !content[..safe_first_pos].trim().is_empty()
+            })
+            .unwrap_or(false);
+        Ok(chapter_positions.len() as i32 + i32::from(has_prologue))
+    }
+
+    /// 识别章节标题位置（解析正文与只统计章节数共用，避免两套规则漂移）。
+    fn detect_chapter_positions(content: &str) -> Vec<(usize, String)> {
         use regex::Regex;
 
         // 常见章节标题模式 - 允许行首空白字符（包括全角空格）
@@ -108,20 +131,6 @@ impl TxtParser {
             }
         }
 
-        // 如果没找到章节，返回整篇文章
-        if chapter_positions.is_empty() {
-            println!(
-                "[TxtParser] No chapters detected, using full text (content length: {} chars)",
-                content.len()
-            );
-            return vec![NovelChapter {
-                id: format!("{}_chapter_0", novel_id),
-                title: "全文".to_string(),
-                index: 0,
-                content: Some(content.to_string()),
-            }];
-        }
-
         // 按位置排序
         chapter_positions.sort_by_key(|k| k.0);
 
@@ -145,8 +154,26 @@ impl TxtParser {
             deduplicated.len(),
             chapter_positions.len()
         );
+        deduplicated
+    }
 
-        let chapter_positions = deduplicated;
+    /// 自动检测并拆分章节
+    fn detect_chapters(novel_id: &str, content: &str) -> Vec<NovelChapter> {
+        let chapter_positions = Self::detect_chapter_positions(content);
+
+        // 如果没找到章节，返回整篇文章
+        if chapter_positions.is_empty() {
+            println!(
+                "[TxtParser] No chapters detected, using full text (content length: {} chars)",
+                content.len()
+            );
+            return vec![NovelChapter {
+                id: format!("{}_chapter_0", novel_id),
+                title: "全文".to_string(),
+                index: 0,
+                content: Some(content.to_string()),
+            }];
+        }
 
         let mut chapters = Vec::new();
 
@@ -525,4 +552,27 @@ mod tests {
         assert!(err.is_err(), "不存在的文件应报错");
         std::fs::remove_dir_all(&dir).ok();
     }
+    #[test]
+    fn test_count_chapters_matches_parse() {
+        // 轻量统计必须与完整解析的章节数一致（含序言/前言）。
+        let dir = make_temp_dir("count_chapters");
+        let path = dir.join("带序言.txt");
+        let text = "简介段落。\n\n第一章 起风\n正文一。\n\n第二章 过客\n正文二。";
+        std::fs::write(&path, text.as_bytes()).unwrap();
+
+        let parsed = TxtParser::parse(&path).expect("完整解析应成功");
+        let counted = TxtParser::count_chapters(&path).expect("章节数统计应成功");
+        assert_eq!(counted as usize, parsed.chapters.len());
+        assert_eq!(counted, 3, "序言 + 2 章应为 3");
+
+        let plain = dir.join("无章节.txt");
+        std::fs::write(&plain, "只有一段正文。".as_bytes()).unwrap();
+        let parsed_plain = TxtParser::parse(&plain).expect("无章节文本应回退全文");
+        let counted_plain = TxtParser::count_chapters(&plain).expect("无章节文本统计应成功");
+        assert_eq!(counted_plain as usize, parsed_plain.chapters.len());
+        assert_eq!(counted_plain, 1);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
 }
