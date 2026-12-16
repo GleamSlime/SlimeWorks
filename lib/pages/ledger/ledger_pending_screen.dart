@@ -11,6 +11,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_pending_viewmodel.dart';
 
@@ -35,6 +36,10 @@ class _LedgerPendingScreenState
 
   @override
   Future<void> fetchData() => viewModel.reload();
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerPendingSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {

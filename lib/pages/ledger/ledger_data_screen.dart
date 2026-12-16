@@ -15,6 +15,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_data_viewmodel.dart';
 
@@ -141,6 +142,10 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
     if (receipt == null || !mounted) return;
     AppFeedback.info(receipt);
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerDataSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
