@@ -3,7 +3,7 @@ use media_collection::api as media_api;
 use std::collections::HashSet;
 use std::convert::Infallible;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
@@ -91,87 +91,9 @@ pub fn spawn_bulk_thumbnail_generation(files: Vec<String>, width: u32) {
     });
 }
 
-/// 媒体路径校验的失败类别。
-///
-/// 只给语义、不绑状态码：两个调用方对状态码的映射不同——
-/// hyper 分支能直接回 400/404，原生 TCP 分支只能返回错误字符串再由
-/// `mod.rs` 拼响应，所以判定逻辑放在这里共用，映射各自处理。
-#[derive(Debug, PartialEq, Eq)]
-pub enum MediaPathError {
-    /// 缺 `path` 参数
-    Missing,
-    /// 含 NUL 或不是绝对路径
-    Invalid,
-    /// 路径不存在，或存在但不是普通文件
-    NotFound,
-    /// 存在，但不在节点登记的库目录之内
-    Denied,
-}
-
-impl MediaPathError {
-    pub fn message(&self) -> String {
-        match self {
-            MediaPathError::Missing => "missing path".to_string(),
-            MediaPathError::Invalid => "path must be absolute without NUL".to_string(),
-            MediaPathError::NotFound => "file not found".to_string(),
-            MediaPathError::Denied => OUTSIDE_ROOTS_MESSAGE.to_string(),
-        }
-    }
-}
-
-/// 「路径落在库外」的错误文案。
-///
-/// 原生 TCP 分支只拿得到错误字符串，`mod.rs` 靠这个常量把它映射成 403：
-/// 越界是**节点主动拒绝**，和「文件不存在」的 404 混成一个码，客户端就会
-/// 对着一堆本可成功的请求做无意义的重试与降级。
-const OUTSIDE_ROOTS_MESSAGE: &str = "path is outside the registered library roots";
-
-/// 错误文案是否属于「路径越界」。
-pub fn is_outside_roots_error(message: &str) -> bool {
-    message == OUTSIDE_ROOTS_MESSAGE
-}
-
-/// 媒体路径的唯一校验口。
-///
-/// **为什么必须共用**：这段逻辑原先只写在 hyper 分支
-/// （`handle_media_request`）里，而生产跑的是原生 TCP 分支
-/// （`handle_media_query_blocking`）——两套实现各写一份的结果就是
-/// 「修在了没人走的路上，真在跑的路径照样不校验」。
-///
-/// 四道检查缺一不可：
-/// 1. NUL——`Path::new` 收 NUL 后到系统调用才报错，报错位置更靠近 IO 层，
-///    不利于回一个干净 400；
-/// 2. 绝对路径——相对路径会按节点进程的 CWD 解析，等于让调用方借节点的工作目录
-///    猜文件位置；
-/// 3. 落在库目录内——授权码只回答「你是谁」，不回答「你能碰哪些路径」。
-///    缺这一条时拿到授权码等于能读走节点机器上的任意文件（`~/.ssh/id_rsa`）；
-/// 4. 存在且是普通文件——目录也能通过 `exists()`，但后续 `fs::read` 会失败，
-///    提前判掉能让错误语义准确（404 而不是 500）。
-///
-/// 返回 canonical 路径：后续 IO 走它，调用方不必再担心 `..`/软链被改写。
-/// `roots` 由调用方从 `path_guard::read_roots()` 取一次快照传入，让同一请求内
-/// 的多次判定口径一致，也让单测能注入目录而不必造全局状态。
-pub fn validate_media_path(raw: &str, roots: &[PathBuf]) -> Result<PathBuf, MediaPathError> {
-    if raw.is_empty() {
-        return Err(MediaPathError::Missing);
-    }
-    if raw.contains('\0') {
-        return Err(MediaPathError::Invalid);
-    }
-    if !Path::new(raw).is_absolute() {
-        return Err(MediaPathError::Invalid);
-    }
-    let real = super::path_guard::resolve_within(raw, roots).map_err(|deny| match deny {
-        super::path_guard::PathDeny::Missing => MediaPathError::Missing,
-        super::path_guard::PathDeny::Invalid => MediaPathError::Invalid,
-        super::path_guard::PathDeny::NotFound => MediaPathError::NotFound,
-        super::path_guard::PathDeny::Outside => MediaPathError::Denied,
-    })?;
-    if !real.is_file() {
-        return Err(MediaPathError::NotFound);
-    }
-    Ok(real)
-}
+#[path = "media_path.rs"]
+mod media_path;
+pub use media_path::*;
 
 /// 处理媒体文件请求 GET /node/media
 pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, Infallible> {
@@ -181,7 +103,18 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
             .into_owned()
             .collect();
 
-    let file_path = params.get("path").cloned().unwrap_or_default();
+    let file_path = match resolve_media_param_path(&params) {
+        Ok(path) => path,
+        Err(e) => {
+            let status = match e {
+                MediaPathError::Missing | MediaPathError::Invalid => StatusCode::BAD_REQUEST,
+                MediaPathError::NotFound => StatusCode::NOT_FOUND,
+                MediaPathError::Denied => StatusCode::FORBIDDEN,
+                MediaPathError::UnsupportedType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            };
+            return Ok(error_plain(status, &e.message()));
+        }
+    };
 
     let roots = super::path_guard::read_roots();
     let path = match validate_media_path(&file_path, &roots) {
@@ -191,6 +124,7 @@ pub async fn handle_media_request(req: Request<Body>) -> Result<Response<Body>, 
                 MediaPathError::Missing | MediaPathError::Invalid => StatusCode::BAD_REQUEST,
                 MediaPathError::NotFound => StatusCode::NOT_FOUND,
                 MediaPathError::Denied => StatusCode::FORBIDDEN,
+                MediaPathError::UnsupportedType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             };
             return Ok(error_plain(status, &e.message()));
         }
@@ -643,11 +577,7 @@ pub async fn handle_media_query(query: &str) -> Result<Vec<u8>, String> {
             .into_owned()
             .collect();
 
-    let file_path = params
-        .get("path")
-        .filter(|p| !p.is_empty())
-        .cloned()
-        .ok_or_else(|| "missing path".to_string())?;
+    let file_path = resolve_media_param_path(&params).map_err(|e| e.message())?;
 
     let requested_width = params.get("width").and_then(|s| s.parse::<u32>().ok());
     let is_cover_mode = params.get("mode").map(|m| m == "cover").unwrap_or(false);
@@ -1121,7 +1051,7 @@ mod tests {
     #[test]
     fn media_query_hit_and_miss() {
         let dir = test_dir("q");
-        let file = dir.join("e.bin");
+        let file = dir.join("e.jpg");
         let payload = b"query-payload-bytes".to_vec();
         fs::write(&file, &payload).unwrap();
 
@@ -1236,7 +1166,7 @@ mod tests {
     #[test]
     fn non_av_large_file_is_capped_not_read_whole() {
         let dir = test_dir("cap");
-        let iso = dir.join("big.iso");
+        let iso = dir.join("big.png");
         // 稀疏文件：只改长度，不真写 60 MiB
         let f = fs::File::create(&iso).unwrap();
         f.set_len(MAX_DIRECT_READ_BYTES + 1).unwrap();
@@ -1268,14 +1198,22 @@ mod tests {
     #[test]
     fn validate_media_path_rejects_missing_relative_nul_and_dir() {
         let dir = test_dir("validate");
-        let file = dir.join("ok.txt");
+        let file = dir.join("ok.jpg");
         fs::write(&file, b"hi").unwrap();
         let roots = vec![dir.canonicalize().unwrap()];
 
-        // 正常绝对路径 + 普通文件
+        // 正常绝对路径 + 普通媒体文件
         assert_eq!(
             validate_media_path(file.to_str().unwrap(), &roots).ok(),
             Some(file.canonicalize().unwrap())
+        );
+
+        // 非媒体扩展名（配置/密钥等）必须按类型白名单拒绝
+        let txt = dir.join("secret.txt");
+        fs::write(&txt, b"secret").unwrap();
+        assert_eq!(
+            validate_media_path(txt.to_str().unwrap(), &roots).unwrap_err(),
+            MediaPathError::UnsupportedType
         );
 
         // 缺参数
@@ -1410,7 +1348,7 @@ mod tests {
     #[test]
     fn oversized_direct_read_reports_payload_too_large() {
         let dir = test_dir("oversize");
-        let file = dir.join("huge.bin");
+        let file = dir.join("huge.jpg");
         // 稀疏文件：只声明长度，不真写 50 MiB，避免测试变慢吃磁盘
         {
             let f = fs::File::create(&file).unwrap();

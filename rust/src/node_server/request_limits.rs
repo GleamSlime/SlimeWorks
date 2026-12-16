@@ -110,9 +110,11 @@ pub(super) fn read_request_head(
     let mut parts = request_line.splitn(3, ' ');
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
-    if method.is_empty() || path.is_empty() {
+    let version = parts.next().unwrap_or("");
+    if method.is_empty() || path.is_empty() || version.is_empty() {
         return Err(HeadError::BadRequest("请求行格式非法"));
     }
+    let requires_host = version.eq_ignore_ascii_case("HTTP/1.1");
     let mut head = RequestHead {
         method: method.to_uppercase(),
         path: path.to_string(),
@@ -157,14 +159,30 @@ pub(super) fn read_request_head(
         } else if lower.starts_with("x-sw-auth:") {
             head.auth_header = Some(line[10..].trim().to_string());
         } else if lower.starts_with("host:") {
+            // 重复 Host 会造成不同解析方各认一份，按畸形请求直接拒绝
+            if head.host_header.is_some() {
+                return Err(HeadError::BadRequest("请求包含多个 Host 头"));
+            }
             head.host_header = Some(line[5..].trim().to_string());
         } else if lower.starts_with("origin:") {
+            if head.origin_header.is_some() {
+                return Err(HeadError::BadRequest("请求包含多个 Origin 头"));
+            }
             head.origin_header = Some(line[7..].trim().to_string());
         } else if lower.starts_with("content-type:") {
             head.content_type = Some(line[13..].trim().to_string());
         } else if lower.starts_with("accept-encoding:") {
             head.accept_gzip = super::accepts_gzip(&line[16..]);
         }
+    }
+    if requires_host
+        && head
+            .host_header
+            .as_deref()
+            .map(|host| host.trim().is_empty())
+            .unwrap_or(true)
+    {
+        return Err(HeadError::BadRequest("HTTP/1.1 缺少 Host 请求头"));
     }
     Ok(head)
 }
