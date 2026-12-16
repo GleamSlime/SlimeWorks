@@ -4,9 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-/// 右下角折角几何与纸背绘制。
+/// 仿真翻页几何与纸背绘制。
 ///
-/// 几何算法移植自 flutter_book_reader 1.5.13 的 SimulationReader：
+/// 几何思路沿用 flutter_book_reader 1.5.13 的 SimulationReader 九点折角算法：
 /// https://pub.dev/packages/flutter_book_reader
 ///
 /// MIT License
@@ -30,58 +30,15 @@ import 'package:material_ui/material_ui.dart';
 /// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 /// SOFTWARE.
 
-class _FoldLine {
-  const _FoldLine(this.a, this.b, this.slope, this.intercept);
+/// 卷曲起手位置：侧边中部、右上角、右下角。
+///
+/// 侧边使用贯穿全高的弧形折痕；书角按起手纵向位置镜像到上/下角，
+/// 并用不同曲率与阴影高度区分上下两种卷曲方向。
+enum ReaderCurlFoldRegion { side, topCorner, bottomCorner }
 
-  final math.Point<double> a;
-  final math.Point<double> b;
-  final double slope;
-  final double intercept;
-}
-
-_FoldLine _lineEquation(math.Point<double> p1, math.Point<double> p2) {
-  double slope;
-  if (p1.x == p2.x) {
-    slope = p1.y == p2.y
-        ? double.nan
-        : (p1.y > p2.y ? double.infinity : double.negativeInfinity);
-  } else {
-    slope = (p1.y - p2.y) / (p1.x - p2.x);
-  }
-  final intercept = (slope.isNaN || slope.isInfinite)
-      ? double.nan
-      : p1.y - slope * p1.x;
-  return _FoldLine(p1, p2, slope, intercept);
-}
-
-math.Point<double> _cross(
-  math.Point<double> a,
-  math.Point<double> b,
-  math.Point<double> m,
-  math.Point<double> n,
-) {
-  final line1 = _lineEquation(a, b);
-  final line2 = _lineEquation(m, n);
-  final x = (line2.intercept - line1.intercept) / (line1.slope - line2.slope);
-  return math.Point<double>(x, x * line1.slope + line1.intercept);
-}
-
-math.Point<double> _project(_FoldLine line, double distance) {
-  final slope = line.slope;
-  if (slope.isNaN) return line.a;
-  if (slope.isInfinite) {
-    final direction = line.b.y >= line.a.y ? 1.0 : -1.0;
-    return math.Point<double>(line.a.x, line.a.y + direction * distance);
-  }
-  final k = math.sqrt(distance * distance / (1 + slope * slope));
-  if (slope > 0 || line.a.y >= line.b.y) {
-    return math.Point<double>(line.a.x - k, line.a.y - k * slope);
-  }
-  return math.Point<double>(line.a.x + k, line.a.y + k * slope);
-}
-
-/// 折角九点几何（含折面阴影投影点）。右下角起手时书角 f 固定在右下角；
-/// 右侧中部起手时使用贯穿全高的侧边折页，避免把右下角一起掀起。
+/// 折角几何与路径缓存。
+///
+/// 一帧内的裁剪、纸背、阴影共用同一组路径，避免重复构造和边缘错位。
 class ReaderCurlFold {
   ReaderCurlFold(Offset touch, Size size) : this._(touch, size, start: null);
 
@@ -92,89 +49,27 @@ class ReaderCurlFold {
   }) => ReaderCurlFold._(touch, size, start: start);
 
   ReaderCurlFold._(Offset touch, this.size, {required Offset? start}) {
-    isSideDrag = start != null && isSideStart(start, size);
-    _sideFromRight = (start?.dx ?? size.width) >= size.width / 2;
     _dragStart = start;
-    a = math.Point<double>(touch.dx, touch.dy);
-    f = math.Point<double>(
-      size.width,
-      isSideDrag ? start!.dy.clamp(0.0, size.height).toDouble() : size.height,
-    );
     final invalidSize = size.width <= 0 || size.height <= 0;
     final invalidTouch = !touch.dx.isFinite || !touch.dy.isFinite;
+    _sideFromRight = (start?.dx ?? size.width) >= size.width / 2;
+    isSideDrag = start != null && isSideStart(start, size);
     if (isSideDrag) {
+      _region = ReaderCurlFoldRegion.side;
       _initSide(touch, invalidSize || invalidTouch);
       return;
     }
-    _fullyTurned = !invalidSize && touch.dx <= -size.width;
-    if (invalidSize ||
-        invalidTouch ||
-        _fullyTurned ||
-        touch.dx >= size.width - 0.5 ||
-        touch.dy >= size.height - 0.5) {
-      a = _fullyTurned ? math.Point<double>(touch.dx, touch.dy) : f;
-      g = f;
-      e = f;
-      c = f;
-      h = f;
-      j = f;
-      b = f;
-      k = f;
-      d = f;
-      i = f;
-      p1 = f;
-      p2 = f;
-      _flat = !_fullyTurned;
-      return;
-    }
-
-    g = math.Point<double>((a.x + f.x) / 2, (a.y + f.y) / 2);
-    e = math.Point<double>(g.x - _square(f.y - g.y) / (f.x - g.x), f.y);
-    var cx = e.x - (f.x - e.x) / 2;
-    // 模拟左侧书封：折角不越过左边界。
-    if (a.x > 0 && cx <= 0) {
-      final fc = f.x - cx;
-      final fa = f.x - a.x;
-      final bb1 = size.width * fa / fc;
-      final fd = bb1 * (f.y - a.y) / fa;
-      a = math.Point<double>(f.x - bb1, f.y - fd);
-      g = math.Point<double>((a.x + f.x) / 2, (a.y + f.y) / 2);
-      e = math.Point<double>(g.x - _square(f.y - g.y) / (f.x - g.x), f.y);
-      cx = 0;
-    }
-    c = math.Point<double>(cx, f.y);
-    h = math.Point<double>(f.x, g.y - _square(f.x - g.x) / (f.y - g.y));
-    j = math.Point<double>(f.x, h.y - (f.y - h.y) / 2);
-    b = _cross(c, j, a, e);
-    k = _cross(c, j, a, h);
-    final tp = math.Point<double>((c.x + b.x) / 2, (c.y + b.y) / 2);
-    final to = math.Point<double>((j.x + k.x) / 2, (j.y + k.y) / 2);
-    d = math.Point<double>((tp.x + e.x) / 2, (tp.y + e.y) / 2);
-    i = math.Point<double>((to.x + h.x) / 2, (to.y + h.y) / 2);
-    p1 = _project(_lineEquation(a, h), elevation);
-    p2 = _project(_lineEquation(a, e), elevation);
-    _flat = false;
-    if (!_allFinite) {
-      a = f;
-      g = f;
-      e = f;
-      c = f;
-      h = f;
-      j = f;
-      b = f;
-      k = f;
-      d = f;
-      i = f;
-      p1 = f;
-      p2 = f;
-      _flat = true;
-    }
+    final topTrigger = start != null ? start.dy < size.height / 2 : touch.dy < size.height / 2;
+    _region = topTrigger
+        ? ReaderCurlFoldRegion.topCorner
+        : ReaderCurlFoldRegion.bottomCorner;
+    _initCorner(touch, invalidSize || invalidTouch);
   }
 
-  /// 手指折点，可能因左边界约束被修正。
+  /// 手指折点，可能因页面边界约束被修正。
   late math.Point<double> a;
   final Size size;
-  late final math.Point<double> f;
+  late math.Point<double> f;
   late math.Point<double> g;
   late math.Point<double> e;
   late math.Point<double> c;
@@ -188,15 +83,38 @@ class ReaderCurlFold {
   late math.Point<double> p2;
 
   static const double elevation = 12;
+
+  /// 右上角卷曲更紧，使用比右下角更小的曲率系数。
+  static const double topCurvature = 0.84;
+  static const double bottomCurvature = 1.0;
+
   bool _flat = true;
   bool _fullyTurned = false;
   late final bool isSideDrag;
+  ReaderCurlFoldRegion _region = ReaderCurlFoldRegion.bottomCorner;
   Offset? _dragStart;
   bool _sideFromRight = true;
   double _sideFoldX = 0;
   double _sideCurlWidth = 0;
 
-  /// 只有左右边缘的纵向中间区域才是侧边横翻；右下角仍走书角算法。
+  Path? _flapCache;
+  Path? _exposedCache;
+  Path? _frontCache;
+  Path? _creaseCache;
+
+  ReaderCurlFoldRegion get region => _region;
+  bool get isTopCorner => _region == ReaderCurlFoldRegion.topCorner;
+  bool get isBottomCorner => _region == ReaderCurlFoldRegion.bottomCorner;
+  double get curvature => isTopCorner ? topCurvature : bottomCurvature;
+  double get shadowElevation => isTopCorner ? 9.0 : elevation;
+
+  /// 无折角时不应执行路径裁剪，避免零面积数值误差。
+  bool get isFlat => _flat;
+
+  /// 完全翻到屏幕另一侧后，当前页不再保留可见区域。
+  bool get pageFullyTurned => _fullyTurned;
+
+  /// 只有左右边缘的纵向中间区域才是侧边横翻；上下角仍走书角算法。
   static bool isSideStart(Offset start, Size size) =>
       size.width > 0 &&
       size.height > 0 &&
@@ -210,6 +128,19 @@ class ReaderCurlFold {
     if (invalid) {
       _flat = true;
       _fullyTurned = false;
+      a = math.Point<double>(0, 0);
+      f = a;
+      g = a;
+      e = a;
+      c = a;
+      h = a;
+      j = a;
+      b = a;
+      k = a;
+      d = a;
+      i = a;
+      p1 = a;
+      p2 = a;
       return;
     }
     final width = size.width;
@@ -230,6 +161,7 @@ class ReaderCurlFold {
         (0.35 + 0.65 * math.sin(progress * math.pi));
     _flat = distance <= 0.5;
     a = math.Point<double>(_sideFoldX, touch.dy);
+    f = math.Point<double>(width, start.dy);
     g = a;
     e = a;
     c = a;
@@ -243,74 +175,176 @@ class ReaderCurlFold {
     p2 = a;
   }
 
-  Path get _sideFrontPath {
-    final x = _sideFoldX;
-    final curl = _sideCurlWidth * 0.18;
-    return Path()
-      ..moveTo(0, 0)
-      ..lineTo(x, 0)
-      ..cubicTo(
-        x + curl,
-        size.height * 0.28,
-        x + curl,
-        size.height * 0.72,
-        x,
-        size.height,
-      )
-      ..lineTo(0, size.height)
-      ..close();
-  }
-
-  Path get _sideFlapPath {
-    final x = _sideFoldX;
-    final curl = _sideCurlWidth;
-    return Path()
-      ..moveTo(x, 0)
-      ..lineTo(x, size.height)
-      ..lineTo(x - curl, size.height)
-      ..cubicTo(
-        x - curl * 0.55,
-        size.height * 0.72,
-        x - curl * 0.55,
-        size.height * 0.28,
-        x - curl,
-        0,
-      )
-      ..close();
-  }
-
-  void _paintSide(
-    Canvas canvas,
-    Size size,
-    Paint paint,
-    bool isDark,
-    Color paperColor,
-  ) {
-    if (_flat || _fullyTurned) return;
-    final flap = _sideFlapPath;
-    final foldX = _sideFoldX;
-    final curl = _sideCurlWidth;
-    final shadow = Colors.black.withValues(alpha: 0.18);
-    final clear = Colors.black.withValues(alpha: 0);
-    canvas.save();
-    canvas.clipPath(flap);
-    canvas.drawPath(flap, paint..color = paperColor);
-    final gradient = ui.Gradient.linear(
-      Offset(foldX - curl, 0),
-      Offset(foldX + curl, 0),
-      <Color>[clear, shadow, clear],
-      <double>[0, 0.52, 1],
+  void _initCorner(Offset touch, bool invalid) {
+    final width = size.width;
+    final height = size.height;
+    final invalid = invalid || width <= 0 || height <= 0;
+    // 统一在“右下角 f=(w,h)”坐标系里算九点几何，右上角在纵向镜像后再还原。
+    final canonicalY = isTopCorner ? height - touch.dy : touch.dy;
+    final canonical = math.Point<double>(touch.dx, canonicalY);
+    final realCorner = _mapCanonicalPoint(
+      math.Point<double>(width, height),
+      height,
     );
-    canvas.drawPath(flap, Paint()..shader = gradient);
-    final crease = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = Colors.black.withValues(alpha: isDark ? 0.28 : 0.16);
-    canvas.drawLine(Offset(foldX, 0), Offset(foldX, size.height), crease);
-    canvas.restore();
+    f = realCorner;
+    _fullyTurned = !invalid && canonical.dx <= -width;
+    if (invalid ||
+        !canonical.x.isFinite ||
+        !canonical.y.isFinite ||
+        _fullyTurned ||
+        canonical.dx >= width - 0.5 ||
+        canonical.dy >= height - 0.5 ||
+        canonical.dy <= 0.5) {
+      final fallbackA = invalid || !canonical.x.isFinite || !canonical.y.isFinite
+          ? realCorner
+          : _mapCanonicalPoint(canonical, height);
+      a = _fullyTurned ? fallbackA : realCorner;
+      g = realCorner;
+      e = realCorner;
+      c = realCorner;
+      h = realCorner;
+      j = realCorner;
+      b = realCorner;
+      k = realCorner;
+      d = realCorner;
+      i = realCorner;
+      p1 = realCorner;
+      p2 = realCorner;
+      _flat = !_fullyTurned;
+      return;
+    }
+
+    final ax = canonical.x.clamp(0.0, width).toDouble();
+    final ay = canonical.y.clamp(0.0, height).toDouble();
+    if (width - ax <= 0.5 || height - ay <= 0.5) {
+      a = realCorner;
+      g = realCorner;
+      e = realCorner;
+      c = realCorner;
+      h = realCorner;
+      j = realCorner;
+      b = realCorner;
+      k = realCorner;
+      d = realCorner;
+      i = realCorner;
+      p1 = realCorner;
+      p2 = realCorner;
+      _flat = true;
+      return;
+    }
+
+    final dx = width - ax;
+    final dy = height - ay;
+    final kCurve = curvature;
+    final gx = (ax + width) / 2;
+    final gy = (ay + height) / 2;
+
+    // 折痕是 a-f 的中垂线，与底边、右边的交点 e/h 决定折起的三角形。
+    var ex = gx - kCurve * (dy * dy) / (2 * dx);
+    var hy = gy - kCurve * (dx * dx) / (2 * dy);
+    // 手指拖到页面左/上方时折痕会出界，按边界截断并保持直线斜率连续。
+    if (ex < 0) {
+      ex = 0;
+      hy = height - (width * dx / dy);
+    }
+    if (hy < 0) {
+      hy = 0;
+      ex = width - (height * dy / dx);
+    }
+    ex = ex.clamp(0.0, width).toDouble();
+    hy = hy.clamp(0.0, height).toDouble();
+
+    final canonicalA = math.Point<double>(ax, ay);
+    final canonicalG = math.Point<double>(gx, gy);
+    final canonicalE = math.Point<double>(ex, height);
+    final canonicalH = math.Point<double>(width, hy);
+    final canonicalC = math.Point<double>(
+      math.max(0.0, ex - (width - ex) * 0.5),
+      height,
+    );
+    final canonicalJ = math.Point<double>(
+      width,
+      math.max(0.0, hy - (height - hy) * 0.5),
+    );
+    final canonicalB = _lerpPoint(canonicalE, canonicalA, 0.5);
+    final canonicalK = _lerpPoint(canonicalA, canonicalH, 0.5);
+    final canonicalCenter = math.Point<double>(
+      (canonicalA.x + canonicalE.x + canonicalH.x) / 3,
+      (canonicalA.y + canonicalE.y + canonicalH.y) / 3,
+    );
+    final canonicalP1 = _projectPoint(
+      canonicalA,
+      canonicalH,
+      shadowElevation,
+    );
+    final canonicalP2 = _projectPoint(
+      canonicalA,
+      canonicalE,
+      shadowElevation,
+    );
+
+    a = _mapCanonicalPoint(canonicalA, height);
+    g = _mapCanonicalPoint(canonicalG, height);
+    e = _mapCanonicalPoint(canonicalE, height);
+    c = _mapCanonicalPoint(canonicalC, height);
+    h = _mapCanonicalPoint(canonicalH, height);
+    j = _mapCanonicalPoint(canonicalJ, height);
+    b = _mapCanonicalPoint(canonicalB, height);
+    k = _mapCanonicalPoint(canonicalK, height);
+    d = _mapCanonicalPoint(canonicalCenter, height);
+    i = _mapCanonicalPoint(canonicalCenter, height);
+    p1 = _mapCanonicalPoint(canonicalP1, height);
+    p2 = _mapCanonicalPoint(canonicalP2, height);
+    _flat = false;
+
+    if (!_allFinite) {
+      a = realCorner;
+      g = realCorner;
+      e = realCorner;
+      c = realCorner;
+      h = realCorner;
+      j = realCorner;
+      b = realCorner;
+      k = realCorner;
+      d = realCorner;
+      i = realCorner;
+      p1 = realCorner;
+      p2 = realCorner;
+      _flat = true;
+    }
   }
 
-  static double _square(double value) => value * value;
+  math.Point<double> _mapCanonicalPoint(
+    math.Point<double> point,
+    double height,
+  ) => isTopCorner
+      ? math.Point<double>(point.x, height - point.y)
+      : point;
+
+  static math.Point<double> _lerpPoint(
+    math.Point<double> from,
+    math.Point<double> to,
+    double t,
+  ) => math.Point<double>(
+    from.x + (to.x - from.x) * t,
+    from.y + (to.y - from.y) * t,
+  );
+
+  static math.Point<double> _projectPoint(
+    math.Point<double> origin,
+    math.Point<double> toward,
+    double distance,
+  ) {
+    final vx = toward.x - origin.x;
+    final vy = toward.y - origin.y;
+    final length = math.sqrt(vx * vx + vy * vy);
+    if (!length.isFinite || length <= 0.001) return origin;
+    // 沿折边法向投影，阴影宽度随卷曲方向同步变化。
+    return math.Point<double>(
+      origin.x - vy / length * distance,
+      origin.y + vx / length * distance,
+    );
+  }
 
   bool get _allFinite => <math.Point<double>>[
     a,
@@ -327,26 +361,200 @@ class ReaderCurlFold {
     p2,
   ].every((point) => point.x.isFinite && point.y.isFinite);
 
-  /// 无折角时不应执行路径差集，避免零面积数值误差。
-  bool get isFlat => _flat;
+  Offset _offset(math.Point<double> point) => Offset(point.x, point.y);
 
-  /// 折起纸片的外轮廓 c→e→b→a→k→h→j→f。
-  Path flapPath() => isSideDrag
-      ? _sideFlapPath
-      : (Path()
-          ..moveTo(c.x, c.y)
-          ..quadraticBezierTo(e.x, e.y, b.x, b.y)
-          ..lineTo(a.x, a.y)
-          ..lineTo(k.x, k.y)
-          ..quadraticBezierTo(h.x, h.y, j.x, j.y)
-          ..lineTo(f.x, f.y)
-          ..close());
+  /// 侧边折痕弧线，裁剪、纸背与阴影共用同一条曲线。
+  Path _buildSideCreasePath() {
+    final x = _sideFoldX;
+    final amp = sideCurlWidth * 0.32;
+    return Path()
+      ..moveTo(x, 0)
+      ..cubicTo(
+        x + amp,
+        size.height * 0.28,
+        x + amp,
+        size.height * 0.72,
+        x,
+        size.height,
+      );
+  }
 
-  /// 完全翻到屏幕左侧后，当前页不再保留可见区域。
-  bool get pageFullyTurned => _fullyTurned;
+  Path _buildSideFrontPath() {
+    final x = _sideFoldX;
+    final left = x - sideCurlWidth;
+    return Path()
+      ..moveTo(0, 0)
+      ..lineTo(left, 0)
+      ..cubicTo(
+        x - sideCurlWidth * 0.55,
+        size.height * 0.28,
+        x - sideCurlWidth * 0.55,
+        size.height * 0.72,
+        left,
+        size.height,
+      )
+      ..lineTo(0, size.height)
+      ..close();
+  }
+
+  Path _buildSideExposedPath() {
+    final x = _sideFoldX;
+    final amp = sideCurlWidth * 0.32;
+    return Path()
+      ..moveTo(x, 0)
+      ..cubicTo(
+        x + amp,
+        size.height * 0.28,
+        x + amp,
+        size.height * 0.72,
+        x,
+        size.height,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(size.width, 0)
+      ..close();
+  }
+
+  Path _buildSideFlapPath() {
+    final x = _sideFoldX;
+    final amp = sideCurlWidth * 0.32;
+    final strip = sideCurlWidth;
+    return Path()
+      ..moveTo(x, 0)
+      ..cubicTo(
+        x + amp,
+        size.height * 0.28,
+        x + amp,
+        size.height * 0.72,
+        x,
+        size.height,
+      )
+      ..lineTo(x - strip, size.height)
+      ..cubicTo(
+        x - strip * 0.55,
+        size.height * 0.72,
+        x - strip * 0.55,
+        size.height * 0.28,
+        x - strip,
+        0,
+      )
+      ..close();
+  }
+
+  Path _buildCornerFlapPath() {
+    if (_flat || _fullyTurned) return Path();
+    final eOff = _offset(e);
+    final aOff = _offset(a);
+    final hOff = _offset(h);
+    final fOff = _offset(f);
+    final bulge = isTopCorner ? 0.10 : 0.16;
+    Offset control(Offset from, Offset to) {
+      final dx = to.dx - from.dx;
+      final dy = to.dy - from.dy;
+      final length = math.sqrt(dx * dx + dy * dy);
+      if (!length.isFinite || length <= 0.001) return from;
+      var normal = Offset(dy / length, -dx / length);
+      final mid = Offset((from.dx + to.dx) / 2, (from.dy + to.dy) / 2);
+      final away = mid - fOff;
+      if (normal.dx * away.dx + normal.dy * away.dy < 0) {
+        normal = Offset(-normal.dx, -normal.dy);
+      }
+      return mid + normal * (length * bulge);
+    }
+
+    final c1 = control(eOff, aOff);
+    final c2 = control(aOff, hOff);
+    return Path()
+      ..moveTo(eOff.dx, eOff.dy)
+      ..quadraticBezierTo(c1.dx, c1.dy, aOff.dx, aOff.dy)
+      ..quadraticBezierTo(c2.dx, c2.dy, hOff.dx, hOff.dy)
+      ..close();
+  }
+
+  Path _buildCornerExposedPath() {
+    if (_flat || _fullyTurned) return Path();
+    return Path()
+      ..moveTo(f.x, f.y)
+      ..lineTo(e.x, e.y)
+      ..lineTo(h.x, h.y)
+      ..close();
+  }
+
+  Path _buildCornerCreasePath() {
+    if (_flat || _fullyTurned) return Path();
+    return Path()
+      ..moveTo(e.x, e.y)
+      ..lineTo(h.x, h.y);
+  }
+
+  /// 折起纸片的纸背轮廓。
+  Path flapPath() {
+    if (_flat || _fullyTurned) return _flapCache ??= Path();
+    return _flapCache ??= isSideDrag
+        ? _buildSideFlapPath()
+        : _buildCornerFlapPath();
+  }
+
+  /// 已翻起、露出下一页的区域。
+  Path exposedPath() {
+    if (_flat || _fullyTurned) return _exposedCache ??= Path();
+    if (_exposedCache != null) return _exposedCache!;
+    return _exposedCache = isSideDrag
+        ? _buildSideExposedPath()
+        : _buildCornerExposedPath();
+  }
+
+  /// 当前页仍可见的未翻部分 = 整页 − 折起纸背 − 已翻开区域。
+  ///
+  /// 三个区域互不重叠：下一页只铺在最底层，纸背不透明覆盖折起区域，
+  /// 当前页只保留未翻部分，避免翻页过程中正文与下一页重叠。
+  Path frontPath() {
+    if (_fullyTurned) return _frontCache ??= Path();
+    if (_frontCache != null) return _frontCache!;
+    if (_flat) {
+      return _frontCache = Path()..addRect(Offset.zero & size);
+    }
+    if (isSideDrag) {
+      return _frontCache = _buildSideFrontPath();
+    }
+    _frontCache = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addPath(flapPath(), Offset.zero)
+      ..addPath(exposedPath(), Offset.zero);
+    return _frontCache!;
+  }
+
+  /// 折痕/卷曲轮廓，阴影沿它绘制。
+  Path get creasePath {
+    if (_flat || _fullyTurned) return _creaseCache ??= Path();
+    if (_creaseCache != null) return _creaseCache!;
+    _creaseCache = isSideDrag
+        ? _buildSideCreasePath()
+        : _buildCornerCreasePath();
+    return _creaseCache!;
+  }
+
+  /// 侧边折页宽度（供绘制层同步阴影/高光范围），折痕贴近左边界时自动收窄。
+  double get sideCurlWidth =>
+      math.min(_sideCurlWidth, math.max(0.0, _sideFoldX));
+
+  /// 侧边折痕横坐标（未镜像的右侧坐标系）。
+  double get sideFoldX => _sideFoldX;
+
+  /// 供测试与绘制层读取的弧线采样：返回折痕在纵向 [t] 处的点。
+  Offset creasePointAt(double t) {
+    final metrics = creasePath.computeMetrics();
+    if (metrics.isEmpty) return Offset.zero;
+    final curve = metrics.first;
+    final tangent = curve.getTangentForOffset(
+      curve.length * t.clamp(0.0, 1.0).toDouble(),
+    );
+    return tangent?.position ?? Offset.zero;
+  }
 }
 
-/// 翻动页可见区域 = 整页 − 折角。
+/// 翻动页可见区域：只保留未翻部分。
 class ReaderCurlFrontClipper extends CustomClipper<Path> {
   const ReaderCurlFrontClipper(this.fold, {required this.mirror});
 
@@ -355,22 +563,15 @@ class ReaderCurlFrontClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    final rect = Path()..addRect(Offset.zero & size);
+    final front = fold.frontPath();
     if (fold.pageFullyTurned) return Path();
-    if (fold.isFlat) return rect;
-    if (fold.isSideDrag) {
-      var front = fold._sideFrontPath;
-      if (mirror) front = _mirrorPath(front, size.width);
-      return front;
-    }
-    var flap = fold.flapPath();
-    if (mirror) flap = _mirrorPath(flap, size.width);
-    return Path.combine(PathOperation.difference, rect, flap);
+    if (fold.isFlat) return front;
+    return mirror ? _mirrorPath(front, size.width) : front;
   }
 
   @override
   bool shouldReclip(ReaderCurlFrontClipper oldClipper) =>
-      oldClipper.fold != fold || oldClipper.mirror != mirror;
+      !identical(oldClipper.fold, fold) || oldClipper.mirror != mirror;
 }
 
 Path _mirrorPath(Path path, double width) {
@@ -384,7 +585,7 @@ Path _mirrorPath(Path path, double width) {
   return path.transform(matrix);
 }
 
-/// 不透明纸背与折痕多层渐变阴影。
+/// 不透明纸背与沿折痕轮廓绘制的多层渐变阴影。
 class ReaderCurlFoldPainter extends CustomPainter {
   ReaderCurlFoldPainter({
     required this.fold,
@@ -398,8 +599,6 @@ class ReaderCurlFoldPainter extends CustomPainter {
   final bool isDark;
   final bool mirror;
 
-  Offset _offset(math.Point<double> point) => Offset(point.x, point.y);
-
   @override
   void paint(Canvas canvas, Size size) {
     if (fold.pageFullyTurned || fold.isFlat) return;
@@ -409,151 +608,153 @@ class ReaderCurlFoldPainter extends CustomPainter {
       canvas.translate(size.width, 0);
       canvas.scale(-1, 1);
     }
-    final paint = Paint()..style = PaintingStyle.fill;
     if (fold.isSideDrag) {
-      fold._paintSide(canvas, size, paint, isDark, paperColor);
-      canvas.restore();
-      return;
+      _paintSide(canvas, size);
+    } else {
+      _paintCorner(canvas, size);
     }
+    canvas.restore();
+  }
 
-    final shadowSoft = Colors.black.withValues(alpha: 0.12);
-    final shadowMid = Colors.black.withValues(alpha: 0.16);
-    final shadowStrong = Colors.black.withValues(alpha: 0.22);
-    final clear = Colors.black.withValues(alpha: 0);
+  /// 用同一条轮廓路径叠多层粗描边形成柔和阴影，保证阴影跟着弧线走。
+  void _paintContourShadow(
+    Canvas canvas,
+    Path contour,
+    Size size, {
+    required double opacity,
+  }) {
+    if (opacity <= 0) return;
+    final unit = math.max(8.0, math.min(size.width, size.height) * 0.03);
+    final baseAlpha = isDark ? 0.34 : 0.20;
+    final widths = <double>[unit * 2.2, unit * 1.3, unit * 0.65, unit * 0.24];
+    final weights = <double>[0.16, 0.28, 0.5, 0.85];
+    for (var index = 0; index < widths.length; index++) {
+      canvas.drawPath(
+        contour,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = widths[index]
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = Colors.black.withValues(
+            alpha: (baseAlpha * opacity * weights[index])
+                .clamp(0.0, 1.0)
+                .toDouble(),
+          ),
+      );
+    }
+  }
+
+  void _paintPaperBackBase(Canvas canvas, Path flap) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    // 先铺满整个折起轮廓，保证纸背不透明，下一页不会从折页里透出。
+    canvas.drawPath(flap, paint..color = paperColor);
+  }
+
+  void _paintSide(Canvas canvas, Size size) {
     final flap = fold.flapPath();
+    final front = fold.frontPath();
+    final exposed = fold.exposedPath();
+    final crease = fold.creasePath;
 
-    // 折痕在当前页上的投影。纸片外区域只裁剪一次，供两片阴影复用。
-    final dx1 = fold.a.x - fold.p1.x;
-    final dy1 = fold.a.y - fold.p1.y;
-    final shadowLeft = Path()
-      ..moveTo(fold.c.x - dx1, fold.c.y)
-      ..quadraticBezierTo(
-        fold.e.x - dx1,
-        fold.e.y - dy1,
-        fold.b.x - dx1,
-        fold.b.y - dy1,
-      )
-      ..lineTo(fold.p1.x, fold.p1.y)
-      ..lineTo(fold.k.x, fold.k.y)
-      ..lineTo(fold.f.x, fold.f.y)
-      ..close();
-
-    final dx2 = fold.a.x - fold.p2.x;
-    final dy2 = fold.a.y - fold.p2.y;
-    final shadowRight = Path()
-      ..moveTo(fold.j.x, fold.j.y - dy2)
-      ..quadraticBezierTo(
-        fold.i.x - dx2,
-        fold.i.y - dy2,
-        fold.k.x - dx2,
-        fold.k.y - dy2,
-      )
-      ..lineTo(fold.p2.x, fold.p2.y)
-      ..lineTo(fold.b.x, fold.b.y)
-      ..lineTo(fold.f.x, fold.f.y)
-      ..close();
-
-    final outsideFlap = Path.combine(
-      PathOperation.difference,
-      Path()..addRect(Offset.zero & size),
-      flap,
-    );
+    // 下一页上的投影：沿卷曲折痕绘制，裁剪到已翻开的露出区域。
     canvas.save();
-    canvas.clipPath(outsideFlap);
-    canvas.drawPath(
-      shadowLeft,
-      paint
-        ..shader = ui.Gradient.linear(
-          _offset(fold.a),
-          _offset(fold.p1),
-          <Color>[shadowSoft, clear],
-        ),
-    );
-    canvas.drawPath(
-      shadowRight,
-      paint
-        ..shader = ui.Gradient.linear(
-          _offset(fold.a),
-          _offset(fold.p2),
-          <Color>[shadowSoft, clear],
-        ),
-    );
+    canvas.clipPath(exposed);
+    _paintContourShadow(canvas, crease, size, opacity: 0.55);
     canvas.restore();
 
-    final apex = _cross(
-      math.Point<double>(fold.b.x - dx1, fold.b.y - dy1),
-      fold.p1,
-      fold.p2,
-      math.Point<double>(fold.k.x - dx2, fold.k.y - dy2),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(fold.a.x, fold.a.y)
-        ..lineTo(apex.x, apex.y)
-        ..lineTo(fold.p1.x, fold.p1.y)
-        ..close(),
-      Paint()
-        ..shader = ui.Gradient.linear(
-          _offset(fold.a),
-          _offset(fold.p1),
-          <Color>[shadowSoft, clear],
-        ),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(fold.a.x, fold.a.y)
-        ..lineTo(apex.x, apex.y)
-        ..lineTo(fold.p2.x, fold.p2.y)
-        ..close(),
-      Paint()
-        ..shader = ui.Gradient.linear(
-          _offset(fold.a),
-          _offset(fold.p2),
-          <Color>[shadowSoft, clear],
-        ),
-    );
+    // 当前未翻页上的投影：沿纸背外轮廓绘制，跟着曲线收窄。
+    canvas.save();
+    canvas.clipPath(front);
+    _paintContourShadow(canvas, flap, size, opacity: 0.7);
+    canvas.restore();
 
-    // 折起的纸背使用不透明底色，避免正文反字透出。
-    final backTriangle = Path()
-      ..moveTo(fold.d.x, fold.d.y)
-      ..lineTo(fold.a.x, fold.a.y)
-      ..lineTo(fold.i.x, fold.i.y)
-      ..close();
+    // 纸背主体与内侧阴影。
     canvas.save();
     canvas.clipPath(flap);
-    // 先铺满整个折起轮廓。原实现只画了纸背三角，其余区域透明，
-    // 下一页文字会从折页里透出来，与当前页残留文字形成重影。
-    canvas.drawPath(flap, Paint()..color = paperColor);
-    canvas.drawPath(backTriangle, Paint()..color = paperColor);
-
-    final backArea = Path()
-      ..moveTo(fold.c.x, fold.c.y)
-      ..lineTo(fold.j.x, fold.j.y)
-      ..lineTo(fold.h.x, fold.h.y)
-      ..lineTo(fold.e.x, fold.e.y)
-      ..close();
-    final backOutsideTriangle = Path.combine(
-      PathOperation.difference,
-      backArea,
-      backTriangle,
-    );
-    final gradientOrigin = _cross(fold.a, fold.f, fold.d, fold.i);
+    _paintPaperBackBase(canvas, flap);
+    final foldX = fold.sideFoldX;
+    final strip = math.max(1.0, fold.sideCurlWidth);
+    final tip = foldX - strip;
+    final clear = Colors.black.withValues(alpha: 0);
+    final shade = Colors.black.withValues(alpha: isDark ? 0.24 : 0.14);
     canvas.drawPath(
-      backOutsideTriangle,
+      flap,
       Paint()
         ..shader = ui.Gradient.linear(
-          _offset(gradientOrigin),
-          _offset(fold.g),
-          <Color>[isDark ? shadowStrong : shadowMid, clear],
+          Offset(tip, 0),
+          Offset(foldX, 0),
+          <Color>[clear, shade],
+          <double>[0.2, 1],
         ),
     );
+    _paintContourShadow(canvas, crease, size, opacity: 0.9);
     canvas.restore();
+
+    // 折痕高光沿同一条曲线绘制，不再画直线。
+    canvas.drawPath(
+      crease,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.black.withValues(alpha: isDark ? 0.28 : 0.16),
+    );
+  }
+
+  void _paintCorner(Canvas canvas, Size size) {
+    final flap = fold.flapPath();
+    final front = fold.frontPath();
+    final exposed = fold.exposedPath();
+    final crease = fold.creasePath;
+
+    // 当前未翻页上的折角投影，沿纸背曲线轮廓。
+    canvas.save();
+    canvas.clipPath(front);
+    _paintContourShadow(canvas, flap, size, opacity: 0.75);
     canvas.restore();
+
+    // 下一页上的折痕投影，裁剪到折角露出的区域。
+    canvas.save();
+    canvas.clipPath(exposed);
+    _paintContourShadow(canvas, crease, size, opacity: 0.5);
+    canvas.restore();
+
+    // 折起纸背：不透明底色 + 从折痕向手指方向的渐变。
+    canvas.save();
+    canvas.clipPath(flap);
+    _paintPaperBackBase(canvas, flap);
+    final creaseMid = Offset((fold.e.x + fold.h.x) / 2, (fold.e.y + fold.h.y) / 2);
+    final touch = Offset(fold.a.x, fold.a.y);
+    final clear = Colors.black.withValues(alpha: 0);
+    final strong = Colors.black.withValues(alpha: isDark ? 0.24 : 0.14);
+    canvas.drawPath(
+      flap,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          creaseMid,
+          touch,
+          <Color>[strong, clear],
+        ),
+    );
+    _paintContourShadow(canvas, flap, size, opacity: 0.8);
+    _paintContourShadow(canvas, crease, size, opacity: 0.7);
+    canvas.restore();
+
+    // 折痕高光。
+    canvas.drawPath(
+      crease,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.black.withValues(alpha: isDark ? 0.26 : 0.14),
+    );
   }
 
   @override
   bool shouldRepaint(ReaderCurlFoldPainter oldDelegate) =>
-      oldDelegate.fold != fold ||
+      !identical(oldDelegate.fold, fold) ||
       oldDelegate.paperColor != paperColor ||
       oldDelegate.isDark != isDark ||
       oldDelegate.mirror != mirror;
