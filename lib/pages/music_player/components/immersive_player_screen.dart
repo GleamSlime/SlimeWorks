@@ -241,7 +241,7 @@ class ImmersivePlayerScreen extends StatelessWidget {
                 style: AppTextStyles.role(
                   context,
                   fontSize: m.fontSize22,
-                  fontWeight: FontWeight.w600,
+                  weight: FontWeight.w600,
                   color: art.primary,
                   height: 1.25,
                 ),
@@ -251,7 +251,7 @@ class ImmersivePlayerScreen extends StatelessWidget {
               if (hasArtist) ...[
                 SizedBox(height: m.kSpace4),
                 Text(
-                  artist!,
+                  artist,
                   key: const ValueKey('immersive-artist'),
                   style: AppTextStyles.role(
                     context,
@@ -675,10 +675,9 @@ class _BlurredBackground extends StatelessWidget {
   }
 }
 
-/// 功能按钮（可带文字标签；沉浸式页面底部入口只用图标）
+/// 功能按钮（沉浸式页面底部入口只用图标）
 class _ActionButton extends StatelessWidget {
   final StrokeIcon icon;
-  final String? label;
   final bool active;
   final VoidCallback? onTap;
   final String? tooltip;
@@ -686,7 +685,6 @@ class _ActionButton extends StatelessWidget {
   const _ActionButton({
     super.key,
     required this.icon,
-    this.label,
     this.tooltip,
     this.active = false,
     this.onTap,
@@ -704,13 +702,6 @@ class _ActionButton extends StatelessWidget {
       onPressed: onTap,
       icon: DrawIcon(icon, size: m.iconSize24, color: color),
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        tooltip == null ? button : Tooltip(message: tooltip!, child: button),
-        if (label != null)
-          Text(label!, style: _artCaption(context).copyWith(color: color)),
-      ],
-    );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
 }

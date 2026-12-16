@@ -13,7 +13,6 @@ import 'package:slime_works/components/window/desktop_layout.dart';
 import 'package:slime_works/components/window/floating_player_bar.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/platform/native_glass.dart';
-import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -164,6 +163,7 @@ void main() {
       tester,
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       NativeGlass.debugSetLiquidGlassContainerAvailable(true);
       final controller = _vmWithTrack();
       await tester.pumpWidget(_wrapHost(controller));
@@ -214,6 +214,7 @@ void main() {
       tester,
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       const channel = MethodChannel('cupertino_native');
@@ -437,6 +438,8 @@ class _FakeMusicPlayerViewModel extends MusicPlayerViewModel {
   int nextCount = 0;
 
   @override
+  // 测试不初始化 media_kit；调用 super 会加载原生 mpv。
+  // ignore: must_call_super
   void onInit() {}
 
   @override

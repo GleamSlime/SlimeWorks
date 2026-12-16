@@ -549,7 +549,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                                   backgroundColor: _readerBgColor,
                                   contentPadding:
                                       ReaderMobileLayout.mobileContentPadding(
-                                        MediaQuery.paddingOf(context),
+                                        MediaQuery.of(context),
                                       ),
                                   paginated: true,
                                   curlPageTurn: _curlPageTurn,

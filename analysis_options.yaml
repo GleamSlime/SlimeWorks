@@ -18,6 +18,8 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # FRB 生成代码由 codegen 维护，不手改也不参与手写代码 lint
+    - packages/slime_rust/lib/rust/**
 
 linter:
   # The lint rules applied to this project can be customized in the
