@@ -42,7 +42,7 @@ jobs:
       build_number: ${{ steps.version.outputs.build_number }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: 提取版本号
@@ -69,13 +69,13 @@ jobs:
     # 加 timeout 是为了不让卡住的 build_runner / codegen 一直占着 runner。
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -175,7 +175,7 @@ jobs:
     # apt 下载最多重试 3 次，单次 install 上限 300s；给最坏情况下的重试和 Rust 测试留足预算。
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -188,12 +188,12 @@ jobs:
         run: sudo apt-get install -y ffmpeg
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -201,6 +201,12 @@ jobs:
             rust/target
           key: ${{ runner.os }}-cargo-test-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-test-
+
+      - name: 生成依赖漏洞报告（OSV，非阻塞）
+        continue-on-error: true
+        env:
+          OSV_REPORT_PATH: ${{ runner.temp }}/cargo-osv-report.json
+        run: python3 scripts/ci/osv_cargo_report.py --lockfile rust/Cargo.lock --output "$OSV_REPORT_PATH"
 
       - name: cargo test --workspace
         working-directory: rust
@@ -217,18 +223,18 @@ jobs:
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-darwin
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -270,7 +276,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-macos --include '*.tar.gz' --github-output "$GITHUB_OUTPUT"
 
       - name: 上传无头节点产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: headless-macos
           path: |
@@ -284,7 +290,7 @@ jobs:
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -292,13 +298,13 @@ jobs:
         run: bash scripts/ci/install_linux_rust_deps.sh
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-unknown-linux-gnu
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -335,7 +341,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-linux --include '*.tar.gz' --github-output "$GITHUB_OUTPUT"
 
       - name: 上传无头节点产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: headless-linux
           path: |
@@ -349,18 +355,18 @@ jobs:
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-pc-windows-msvc
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -400,7 +406,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-windows --include '*.zip' --github-output "$GITHUB_OUTPUT"
 
       - name: 上传无头节点产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: headless-windows
           path: |
@@ -422,14 +428,14 @@ jobs:
     env:
       MACOS_WIDGET_ENABLED: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       # video_player_avfoundation 的 #isolation 需要 Xcode 26+；固定 26.3，
       # 避免 macos-26 镜像默认 Xcode 升级到 26.6 后引入未验证的编译器变化。
       - name: 选择 Xcode 26.3
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: "26.3"
 
@@ -442,13 +448,13 @@ jobs:
         run: swift test --package-path widgets/WidgetCore
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -458,7 +464,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -532,7 +538,7 @@ jobs:
       # 92 字节错误页而本地能正常下到 16MB），有这个缓存就能直接跳过下载。
       # key 里带 Makefile 的版本号+校验和，上游换版本会自动失效重建。
       - name: 缓存 libmpv tarball（macOS）
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/slimeworks-libmpv/macos
           key: libmpv-macos-v0.6.0-84d2ad98
@@ -849,7 +855,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root dist --name macos-dmg --include '*.dmg' --output dist/macos-dmg.sha256.json --github-output "$GITHUB_OUTPUT"
 
       - name: 上传 macOS 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos-dmg
           path: |
@@ -858,7 +864,7 @@ jobs:
           retention-days: 7
 
       - name: 上传 Sparkle 签名
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sparkle-signature
           path: dist/sparkle_ed_signature.txt
@@ -876,20 +882,20 @@ jobs:
           git config --global core.longpaths true
           git config --global core.autocrlf input
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           lfs: true
 
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-pc-windows-msvc
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -903,7 +909,7 @@ jobs:
         run: choco install unzip --no-progress -y
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1004,7 +1010,7 @@ jobs:
         run: python scripts/ci/artifact_manifest.py create --root dist --name windows-exe --include '*.exe' --output dist/windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
 
       - name: 上传 Windows 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-exe
           path: |
@@ -1046,12 +1052,12 @@ jobs:
       # 不读取此输出，避免 build-ios 排队或失败阻塞既有宿主的热修复。
       ota_ready: ${{ steps.ota_baseline.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 选择最新 Xcode（latest-stable；16.4 实验已证伪：exit 65 编译失败，工程依赖 Xcode 26 SDK）
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
 
@@ -1067,13 +1073,13 @@ jobs:
           sudo defaults write /.Spotlight-V100/VolumeConfiguration Exclusions -array "/Users/runner" 2>&1 || true
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-ios
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -1083,7 +1089,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-app-ios-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1308,7 +1314,7 @@ jobs:
 
       # 同 macOS：跨 run 复用 tarball，避免被 GitHub Releases 的降级/限流卡住。
       - name: 缓存 libmpv tarball（iOS）
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/slimeworks-libmpv/ios
           key: libmpv-ios-v0.6.0-a95bc185
@@ -1621,7 +1627,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root build/ios/ipa --name ios-ipa --include '*.ipa' --github-output "$GITHUB_OUTPUT"
 
       - name: 提前上传常规 IPA（供蒲公英发布，不等待 OTA）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-ipa
           path: |
@@ -1858,7 +1864,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           # 生成更新说明要回溯提交范围（与 GitHub Release 正文同源）
@@ -1907,7 +1913,7 @@ jobs:
           exit 1
 
       - name: 下载 iOS IPA
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ios-ipa
           path: ipa/
@@ -1955,12 +1961,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 下载所有待发布产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist/
           merge-multiple: true
@@ -1996,12 +2002,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: 下载已验证的发布产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist/
           merge-multiple: true
@@ -2024,7 +2030,7 @@ jobs:
         run: bash scripts/ci_release_body.sh release_body.md "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}"
 
       - name: 创建或更新 GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.detect-version.outputs.tag }}
           name: "SlimeWorks v${{ needs.detect-version.outputs.version }}"
@@ -2147,7 +2153,7 @@ jobs:
       skip_reason: ${{ steps.decide.outputs.skip_reason }}
       host_commit: ${{ steps.decide.outputs.host_commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
