@@ -148,14 +148,16 @@ jobs:
           HOST_COMMIT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$CONTEXT")
           VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version_code"])' "$CONTEXT")
           FLUTTER_VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("flutter_version", ""))' "$CONTEXT")
-          DEFINES_PROFILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("defines_profile", "picacg_ci_v1"))' "$CONTEXT")
+          DEFINES_PROFILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("defines_profile", ""))' "$CONTEXT")
           if [[ ! "$FLUTTER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::宿主上下文缺少有效 flutter_version，无法保证补丁与宿主引擎一致；请用当前 workflow 重新发布该版本宿主" >&2
             exit 2
           fi
           test "$VERSION" = "$OTA_VERSION_CODE"
+          # picacg_* 旧 profile 的 .env 曾写入真实 Manga 密钥，现已不再复现；
+          # 旧宿主必须用当前 workflow 重新出宿主后再发补丁。
           case "$DEFINES_PROFILE" in
-            picacg_ci_v1|picacg_amap_ci_v2|app_name_ci_v1|app_name_amap_ci_v2) ;;
+            amap_ci_v3|app_name_ci_v1|app_name_amap_ci_v2) ;;
             *) echo "不支持的宿主 defines_profile: $DEFINES_PROFILE" >&2; exit 2 ;;
           esac
           echo "host_commit=$HOST_COMMIT" >> "$GITHUB_OUTPUT"
@@ -179,23 +181,16 @@ jobs:
 
       - name: 安装依赖与代码生成
         env:
-          PICACG_API_KEY: ${{ secrets.PICACG_API_KEY }}
-          PICACG_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
           AMAP_IOS_KEY: ${{ secrets.AMAP_IOS_KEY }}
         run: |
-          # 必须先按宿主 profile 恢复 .env，再跑 build_runner：.env 已声明为
-          # Flutter 资源且 assets.gen.dart 入库；顺序反了会生成掉 Assets.aEnv，
-          # 随后被 release_patch.sh 的脏工作区保护拒绝。文件内容必须与宿主一致，
-          # 不能为了让生成器干净而使用其他占位值。
+          # 必须先按宿主 profile 恢复 .env，再跑 build_runner：assets.gen.dart
+          # 入库，顺序反了会改写受跟踪的生成文件，随后被 release_patch.sh 的
+          # 脏工作区保护拒绝。文件内容必须与宿主一致，不能为了让生成器干净而
+          # 使用其他占位值。.env 只承载可公开的编译参数，Manga 密钥不进这里。
           case "$OTA_DEFINES_PROFILE" in
-            picacg_ci_v1)
-              printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\n' \
-                "$PICACG_API_KEY" "$PICACG_SIGN_KEY" > .env
-              ;;
-            picacg_amap_ci_v2)
+            amap_ci_v3)
               test -n "$AMAP_IOS_KEY"
-              printf 'PICACG_API_KEY=%s\nPICACG_SIGN_KEY=%s\nAMAP_IOS_KEY=%s\n' \
-                "$PICACG_API_KEY" "$PICACG_SIGN_KEY" "$AMAP_IOS_KEY" > .env
+              printf 'AMAP_IOS_KEY=%s\n' "$AMAP_IOS_KEY" > .env
               ;;
             app_name_ci_v1)
               printf 'APP_NAME = 史莱姆工坊\n' > .env

@@ -69,7 +69,7 @@ ws_module = { path = "ws_module" }
 ### 2. 生成 Flutter 绑定
 
 ```bash
-cd /Users/shilaimu/research/Software/slime_works
+cd /Users/example/research/Software/slime_works
 flutter_rust_bridge_codegen generate
 ```
 

@@ -226,15 +226,15 @@ DefaultTextStyle(style: *Text.body)            // 少了这行，无 Material �
 
 ```bash
 # 出图（首次或改了视觉）
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart
 # 复验
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test -t golden test/motion_lab_all_cases_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test -t golden test/motion_lab_all_cases_test.dart
 # 单格
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test --plain-name '4. Metal button'
+/Users/example/fvm/versions/3.41.5/bin/flutter test --plain-name '4. Metal button'
 # 逐帧扫（排除 golden）
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test --exclude-tags golden test/motion_lab_all_cases_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test --exclude-tags golden test/motion_lab_all_cases_test.dart
 # 表面页
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test test/surface_lab_case04_metal_button_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test test/surface_lab_case04_metal_button_test.dart
 ```
 
 审计：`idle` 与 `mid` 的 golden 哈希必须不同——相同就说明这格的动效没被拍到。
