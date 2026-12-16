@@ -15,8 +15,8 @@ tokio = { version = "1.49.0", features = [
   "sync",
 ], default-features = false }
 db_module = { path = "../db_module" }
-sevenz-rust2 = { version = "0.20", features = ["aes256"] }
-zip = { version = "8", default-features = false, features = [
+sevenz-rust2 = { version = "0.28", features = ["aes256"] }
+zip = { version = "9", default-features = false, features = [
   "aes-crypto",
   "deflate",
   "deflate64",
