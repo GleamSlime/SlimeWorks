@@ -4,13 +4,17 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `default_data_dir`
+// These functions are ignored because they are not marked as `pub`: `default_data_dir`, `location_invoke_inner`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `RUNTIME`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `deref`, `initialize`
 
 /// 所有定位能力共用一个 JSON 契约，和 Node `location_*` action 完全一致。
+///
+/// 这里是定位 FFI 的唯一出口：设备会话、usbmuxd 子进程与 SQLite 都在下面，
+/// panic 不能穿过 FRB 胶水层，统一转成错误返回。
 String locationInvoke({required String action, required String params}) =>
     RustLib.instance.api.crateApiLocationLocationInvoke(
       action: action,

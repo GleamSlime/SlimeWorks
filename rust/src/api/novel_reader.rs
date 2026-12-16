@@ -636,3 +636,9 @@ pub fn add_novel_to_folder(
         novel_reader::add_novel_to_folder(file_paths, folder_id).map_err(|e| anyhow::anyhow!(e))?;
     Ok(novels.into_iter().map(convert_metadata).collect())
 }
+
+/// 按需补生成书库文件夹的合成封面（缓存缺失时由客户端触发，异步执行不阻塞 UI）
+pub fn ensure_novel_folder_covers(folder_ids: Vec<String>) -> anyhow::Result<()> {
+    novel_reader::folder_cover::ensure_folder_covers(&folder_ids);
+    Ok(())
+}
