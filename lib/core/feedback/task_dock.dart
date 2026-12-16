@@ -169,16 +169,16 @@ class _TaskDockState extends State<TaskDock> {
     final s = AppSemantic.of(context);
     final center = widget.center;
     final failed = center.hasFailures;
-    final running = center.activeTasks.isNotEmpty;
+    final active = center.activeTasks;
+    final running = active.any((task) => task.status != AppTaskStatus.paused);
+    final paused = active.isNotEmpty && !running;
     final allFinished = center.finishedGroups == center.totalGroups;
     final title = failed
-        ? (running ? '后台任务 · 有失败项' : '任务已结束 · 有待处理失败')
+        ? (active.isNotEmpty ? '后台任务 · 有失败项' : '任务已结束 · 有待处理失败')
         : allFinished
         ? '后台任务已完成'
         : '后台任务';
-    final current = center.activeTasks.isEmpty
-        ? null
-        : center.activeTasks.first;
+    final current = active.isEmpty ? null : active.first;
 
     return Material(
       color: Colors.transparent,
@@ -199,7 +199,7 @@ class _TaskDockState extends State<TaskDock> {
             child: Row(
               mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
               children: [
-                _TaskStatusIcon(running: running, failed: failed),
+                _TaskStatusIcon(running: running, failed: failed, paused: paused),
                 SizedBox(width: m.kSpace8),
                 if (!mobile)
                   Expanded(
@@ -481,12 +481,20 @@ class TaskRow extends StatelessWidget {
                 child: Text(
                   task.failed
                       ? '失败项已保留，可查看日志后处理'
-                      : '${task.doneItems}/${task.totalItems} 项',
+                      : task.totalItems > 0
+                      ? '${task.doneItems}/${task.totalItems} 项'
+                      : '',
                   style: AppTextStyles.caption(
                     context,
                   ).copyWith(color: s.textTertiary),
                 ),
               ),
+              if (task.onTogglePause != null)
+                _TaskAction(
+                  key: ValueKey('task-toggle-pause-${task.id}'),
+                  label: task.status == AppTaskStatus.paused ? '继续' : '暂停',
+                  onTap: task.onTogglePause,
+                ),
               if (task.route != null)
                 _TaskAction(
                   label: '查看',
@@ -511,7 +519,7 @@ class TaskRow extends StatelessWidget {
 }
 
 class _TaskAction extends StatelessWidget {
-  const _TaskAction({required this.label, this.onTap});
+  const _TaskAction({super.key, required this.label, this.onTap});
 
   final String label;
   final VoidCallback? onTap;
@@ -531,10 +539,15 @@ class _TaskAction extends StatelessWidget {
 }
 
 class _TaskStatusIcon extends StatefulWidget {
-  const _TaskStatusIcon({required this.running, required this.failed});
+  const _TaskStatusIcon({
+    required this.running,
+    required this.failed,
+    required this.paused,
+  });
 
   final bool running;
   final bool failed;
+  final bool paused;
 
   @override
   State<_TaskStatusIcon> createState() => _TaskStatusIconState();
@@ -573,6 +586,13 @@ class _TaskStatusIconState extends State<_TaskStatusIcon>
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final color = widget.failed ? s.danger.color : s.accent;
+    if (widget.paused && !widget.running) {
+      return DrawIcon(
+        StrokeIcons.pauseCircleOutline,
+        size: AppTheme.metrics.iconSize16,
+        color: color,
+      );
+    }
     if (!widget.running) {
       return DrawIcon(
         widget.failed ? StrokeIcons.errorOutline : StrokeIcons.checkCircle,

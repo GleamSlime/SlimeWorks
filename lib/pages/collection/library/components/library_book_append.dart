@@ -35,8 +35,8 @@ class _LibraryBookAppendButtonState extends State<LibraryBookAppendButton> {
       final loading =
           widget.viewModel.isScanning.value ||
           widget.viewModel.isDetecting.value;
-      // 进度详情由列表里的 LibraryImportProgressBanner 呈现；
-      // 按钮只留「导入」+ 转圈，别在右上角再复读一份「AI 正在解析…」。
+      // 进度详情由右下角全局任务坞呈现；按钮只留「导入」+ 转圈，
+      // 别在右上角再复读一份「AI 正在解析…」。
       final label = '导入';
 
       return GooeyDropdownShader(
