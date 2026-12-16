@@ -446,11 +446,13 @@ Widget _itemTile({
         media_api.MediaKind.image => 'IMG_2087 巷口剪影',
         media_api.MediaKind.video => 'SUNSET_AERIAL_4K 航拍',
         media_api.MediaKind.audio => 'BGM_lofi_loop',
+        media_api.MediaKind.book => 'BOOK_标题',
       },
       filePath: switch (kind) {
         media_api.MediaKind.image => '/Users/example/Movies/IMG_2087.png',
         media_api.MediaKind.video => '/Users/example/Movies/SUNSET_AERIAL_4K.mp4',
         media_api.MediaKind.audio => '/Users/example/Music/BGM_lofi_loop.flac',
+        media_api.MediaKind.book => '/Users/example/Books/BOOK.epub',
       },
       kind: kind,
       fileSize: BigInt.from(kind == media_api.MediaKind.image ? 6433792 : 2148853760),
