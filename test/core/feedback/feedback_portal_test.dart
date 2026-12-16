@@ -127,6 +127,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('MaterialApp.builder 根层刷新通知时保留页面 State', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(useMaterial3: true),
+        builder: (context, child) =>
+            FeedbackPortal(child: child ?? const SizedBox.shrink()),
+        home: const _StatefulProbe(),
+      ),
+    );
+
+    final state = tester.state<_StatefulProbeState>(
+      find.byType(_StatefulProbe),
+    );
+    expect(state.buildCount, 1);
+
+    center.showToast(const FeedbackToast(title: '第一条'));
+    await tester.pump();
+    center.showToast(const FeedbackToast(title: '第二条'));
+    await tester.pump();
+
+    expect(find.text('第一条'), findsOneWidget);
+    expect(find.text('第二条'), findsOneWidget);
+    expect(
+      tester.state<_StatefulProbeState>(find.byType(_StatefulProbe)),
+      same(state),
+    );
+    expect(state.buildCount, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('局部 Message 只出现在所属作用域', (tester) async {
     final other = Object();
     await tester.pumpWidget(
@@ -170,4 +200,21 @@ void main() {
     expect(center.messagesForOwner(other), isEmpty);
     expect(center.messages, isEmpty);
   });
+}
+
+class _StatefulProbe extends StatefulWidget {
+  const _StatefulProbe();
+
+  @override
+  State<_StatefulProbe> createState() => _StatefulProbeState();
+}
+
+class _StatefulProbeState extends State<_StatefulProbe> {
+  int buildCount = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    buildCount++;
+    return const Scaffold(body: Text('page'));
+  }
 }
