@@ -20,14 +20,19 @@ class MarkdownAttachmentSaver {
     required String fileName,
     void Function(int received, int total)? onProgress,
   }) async {
+    if (!isSafeMarkdownDocumentId(documentId)) {
+      throw ArgumentError.value(documentId, 'documentId', '文档 ID 必须是安全的路径段');
+    }
     final safeName = preferredMarkdownAttachmentName(
       fileName: fileName,
       ref: ref,
     );
     final tempDir = await getTemporaryDirectory();
-    final directory = Directory(
-      p.join(tempDir.path, 'markdown_attachments', documentId),
-    );
+    final attachmentsRoot = p.join(tempDir.path, 'markdown_attachments');
+    final directory = Directory(p.join(attachmentsRoot, documentId));
+    if (!p.isWithin(attachmentsRoot, directory.path)) {
+      throw ArgumentError.value(documentId, 'documentId', '文档 ID 越过了附件临时目录');
+    }
     await directory.create(recursive: true);
     final staged = p.join(
       directory.path,
@@ -60,6 +65,19 @@ class MarkdownAttachmentSaver {
     );
     return file.path;
   }
+}
+
+@visibleForTesting
+bool isSafeMarkdownDocumentId(String documentId) {
+  if (documentId.isEmpty || documentId.length > 160) return false;
+  if (p.isAbsolute(documentId) ||
+      documentId == '.' ||
+      documentId == '..' ||
+      documentId.contains('..') ||
+      documentId.contains('\x00')) {
+    return false;
+  }
+  return RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(documentId);
 }
 
 @visibleForTesting
