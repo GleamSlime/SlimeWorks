@@ -64,6 +64,39 @@ void main() {
       expect(allText, contains('[路径已隐藏]'));
       center.dismissToast(toast.id);
     });
+
+    test('授权头、驼峰字段和中文口令不会进入 Toast 或历史', () {
+      const secrets = [
+        'bearer-fake-token-123',
+        'standalone-fake-token-456',
+        'api-key-fake-789',
+        'client-secret-fake-000',
+        'chinese-password-fake-111',
+        'chinese-token-fake-222',
+      ];
+      AppFeedback.error(
+        '请求失败',
+        body:
+            'Authorization: Bearer ${secrets[0]}\n'
+            'X-Auth: Bearer ${secrets[1]}\n'
+            'apiKey=${secrets[2]}\n'
+            'client_secret: ${secrets[3]}\n'
+            '口令：${secrets[4]}\n'
+            '令牌: ${secrets[5]}',
+        key: 'credentials',
+      );
+
+      final toast = center.toasts.single;
+      final history = center.history.single;
+      final allText =
+          '${toast.title} ${toast.body} ${history.title} ${history.body}';
+      for (final secret in secrets) {
+        expect(allText, isNot(contains(secret)));
+      }
+      expect(allText, contains('Authorization=***'));
+      expect(allText, contains('Bearer ***'));
+      center.dismissToast(toast.id);
+    });
   });
 
   group('Toast 队列', () {
