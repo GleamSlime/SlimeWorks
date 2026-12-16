@@ -6,6 +6,12 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 
+use crate::collection_cleanup::{
+    cleanup_empty_collection_dir, prune_empty_ancestors,
+};
+use crate::media_path_guard::{
+    reject_forbidden_existing_folder, validate_delete_target, validate_media_folder_input,
+};
 use crate::scanner::MediaFolderScanner;
 use crate::types::{
     CoverReadiness, MediaCollection, MediaFolder, MediaItem, MediaKind, SmartFolder,
@@ -430,7 +436,11 @@ pub fn find_collection_config_dir(root_dir: String) -> Option<String> {
                 return None;
             }
             let path = entry.path();
-            if !path.is_dir() {
+            if !entry
+                .file_type()
+                .map(|file_type| file_type.is_dir())
+                .unwrap_or(false)
+            {
                 continue;
             }
             let name = entry.file_name();
@@ -2369,6 +2379,7 @@ fn normalize_folder_path(path: &Path) -> Result<String, String> {
     Ok(normalize_path_string(&canonical.to_string_lossy()))
 }
 
+
 /// 纯字符串层面的路径规范化，**不碰文件系统**。
 ///
 /// 存在的意义是让「同一条路径的不同写法」能相互匹配上：嵌套目录被删掉后
@@ -2832,6 +2843,7 @@ fn upsert_collection_from_folder(
         sw_debug!("[media_scan] {}", err);
         return Err(err);
     }
+    reject_forbidden_existing_folder(folder, "扫描媒体文件夹失败")?;
 
     let normalized_path = normalize_folder_path(folder)?;
     sw_debug!("[media_scan] normalized_path = {:?}", normalized_path);
@@ -3715,7 +3727,8 @@ pub fn check_paths_exist(paths: Vec<String>) -> Vec<bool> {
 }
 
 pub fn import_media_folder(folder_path: String) -> Result<MediaCollection, String> {
-    let normalized = normalize_folder_path(Path::new(&folder_path))?;
+    let safe_folder = validate_media_folder_input(&folder_path, "导入媒体文件夹失败")?;
+    let normalized = normalize_folder_path(&safe_folder)?;
     if is_collection_path_imported(&normalized) {
         sw_debug!(
             "[media_scan] import_media_folder: folder already imported: {:?}",
@@ -3723,7 +3736,7 @@ pub fn import_media_folder(folder_path: String) -> Result<MediaCollection, Strin
         );
         return Err(format!("该文件夹已导入: {}", folder_path));
     }
-    upsert_collection_from_folder(Path::new(&folder_path), true)
+    upsert_collection_from_folder(&safe_folder, true)
 }
 
 /// 找出「包含某路径」的已导入集合：路径前缀匹配、取最长（最深）的那个。
@@ -3913,6 +3926,7 @@ fn purge_missing_paths_from_collections(paths: &[String]) {
 /// 重新扫描已导入集合的物理目录：跳过"已导入"拦截，直接走 upsert 覆盖入库。
 /// 条目按集合整体删旧插新，磁盘新增文件被拾取、已删文件被清理，天然不产生重复。
 pub fn rescan_media_folder(folder_path: String) -> Result<MediaCollection, String> {
+    reject_forbidden_existing_folder(Path::new(&folder_path), "重新扫描媒体文件夹失败")?;
     let normalized = normalize_folder_path(Path::new(&folder_path))?;
     sw_debug!(
         "[media_scan] rescan_media_folder: 重新扫描 {:?}",
@@ -3935,6 +3949,7 @@ pub fn rescan_media_folder(folder_path: String) -> Result<MediaCollection, Strin
 /// 目录**不存在**（还是 0 条媒体，但连目录都没了）与「库里没有这个集合」不走
 /// 这条收口：前者照常透出底层错误，后者说明这个路径压根没导入过，重扫无从谈起。
 pub fn rescan_media_folder_allow_empty(folder_path: String) -> Result<MediaCollection, String> {
+    reject_forbidden_existing_folder(Path::new(&folder_path), "重新扫描媒体文件夹失败")?;
     let normalized = normalize_folder_path(Path::new(&folder_path))?;
     sw_debug!(
         "[media_scan] rescan_media_folder_allow_empty: 重新扫描 {:?}",
@@ -3998,7 +4013,8 @@ pub fn rescan_media_folder_allow_empty(folder_path: String) -> Result<MediaColle
 }
 
 pub fn scan_media_folders(folder_path: String) -> Result<Vec<MediaCollection>, String> {
-    let root = Path::new(&folder_path);
+    let safe_folder = validate_media_folder_input(&folder_path, "扫描媒体文件夹失败")?;
+    let root = safe_folder.as_path();
     sw_debug!("[media_scan] scan_media_folders called: {:?}", root);
     sw_debug!(
         "[media_scan] root.exists()={} root.is_dir()={}",
@@ -4153,8 +4169,20 @@ pub fn delete_media_collection(collection_id: String) -> Result<bool, String> {
 /// 返回「物理文件是否真的被删掉」（文件早已不存在时返回 false）。
 pub fn delete_media_item_file(item_file_path: String) -> Result<bool, String> {
     let path = std::path::Path::new(&item_file_path);
-    let deleted = if path.exists() {
-        std::fs::remove_file(path).map_err(|e| format!("删除文件失败: {}", e))?;
+    // 删除前先定位拥有该条目的集合根，再对目标做 canonical + 非符号链接复核：
+    // 库内软链或 `..` 不能借删除接口删到集合边界之外。
+    let owner = find_owning_collection(&item_file_path);
+    let exists_like = std::fs::symlink_metadata(path).is_ok();
+    let deleted = if exists_like {
+        let collection = owner.as_ref().ok_or_else(|| {
+            format!(
+                "文件不属于任何已导入媒体集合，拒绝删除: {}",
+                item_file_path
+            )
+        })?;
+        let target = validate_delete_target(&collection.folder_path, path)
+            .map_err(|e| format!("删除文件失败: {}", e))?;
+        std::fs::remove_file(&target).map_err(|e| format!("删除文件失败: {}", e))?;
         true
     } else {
         false
@@ -4167,7 +4195,6 @@ pub fn delete_media_item_file(item_file_path: String) -> Result<bool, String> {
     // 而真正拥有它的大集合仍挂着已删条目。
     // 必须走 rescan：`import_media_folder` 对已导入路径直接报「该文件夹已导入」，
     // 条目永远留在库里，集合体积/条数也就一直停在删除前的值。
-    let owner = find_owning_collection(&item_file_path);
     // 重扫撞上真故障（权限/IO）时集合可能还有条目挂着已删路径，
     // 那种情况才值得再付一次逐文件 stat；正常删除不该为它买单（见下）。
     let mut rescan_hard_failed = false;
@@ -4242,13 +4269,37 @@ pub fn delete_media_item_file(item_file_path: String) -> Result<bool, String> {
 /// 条目记录刻意留在库里（集合仍是目录册），但聚合表的 live 体积/条数会重算成
 /// 「磁盘上还剩多少」，读路径据此展示。
 pub fn delete_collection_local_files(collection_id: String) -> Result<usize, String> {
+    let collection = {
+        let collections = get_collections()
+            .lock()
+            .map_err(|error| error.to_string())?;
+        collections
+            .iter()
+            .find(|collection| collection.id == collection_id)
+            .cloned()
+    };
+    let Some(collection) = collection else {
+        return Err(format!("集合不存在: {}", collection_id));
+    };
     let items = get_media_collection_items(collection_id.clone())?;
     let mut deleted_count = 0;
     let mut deleted_paths = Vec::new();
     for item in &items {
         let path = std::path::Path::new(&item.file_path);
-        if path.exists() {
-            match std::fs::remove_file(path) {
+        if std::fs::symlink_metadata(path).is_ok() {
+            // 删除前逐个重新校验：必须不是符号链接且在集合根目录之内
+            let target = match validate_delete_target(&collection.folder_path, path) {
+                Ok(target) => target,
+                Err(error) => {
+                    sw_warn!(
+                        "[delete_collection_local_files] 删除前校验拒绝: {} err={}",
+                        item.file_path,
+                        error
+                    );
+                    continue;
+                }
+            };
+            match std::fs::remove_file(&target) {
                 Ok(_) => {
                     // 物理文件删除成功后同步清理缩略图任务记录（循环外一次性批量清）
                     deleted_paths.push(item.file_path.clone());
@@ -4391,49 +4442,6 @@ fn write_empty_collection_stats(collection_id: &str) {
     );
 }
 
-/// 收集 `root` 目录树内**所有** `.SlimeWorks` 缓存目录（广度优先，限深限条目）。
-///
-/// 与 [find_collection_config_dir] 只取首个命中不同：缓存是按媒体文件的父目录就近
-/// 懒创建的，一个集合树内可能存在多个，清理时必须收全。
-fn collect_collection_config_dirs(root: &Path) -> Vec<std::path::PathBuf> {
-    const MAX_DEPTH: usize = 8;
-    const MAX_ENTRIES: usize = 20000;
-    let mut found = Vec::new();
-    let mut queue = std::collections::VecDeque::new();
-    queue.push_back((root.to_path_buf(), 0usize));
-    let mut visited_entries = 0usize;
-    while let Some((dir, depth)) = queue.pop_front() {
-        if depth >= MAX_DEPTH {
-            continue;
-        }
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            visited_entries += 1;
-            if visited_entries > MAX_ENTRIES {
-                sw_warn!("[delete_collection_local_files] 目录树过大，缓存目录搜索提前结束");
-                return found;
-            }
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name();
-            if name == ".SlimeWorks" {
-                found.push(path);
-                continue;
-            }
-            // 隐藏目录不递归（缓存目录自身已单独处理），命中概率极低且省扫描开销
-            if name.to_string_lossy().starts_with('.') {
-                continue;
-            }
-            queue.push_back((path, depth + 1));
-        }
-    }
-    found
-}
 
 /// 清理集合的物理目录残留：先删掉目录树内的 `.SlimeWorks` 缓存目录，再在集合目录
 /// 已空时删除该目录本身；集合目录被删掉后继续向上收拢空目录。
@@ -4458,6 +4466,9 @@ fn cleanup_collection_physical_dirs(collection_id: &str) {
     drop(collections);
 
     let root = std::path::PathBuf::from(&folder_path);
+    if reject_forbidden_existing_folder(&root, "清理集合本地目录失败").is_err() {
+        return;
+    }
     cleanup_empty_collection_dir(&root);
     // 集合目录自己被删掉后，它的父级可能也空了——用户看到的「文件夹还在」
     // 正是这一层：集合常挂在子目录里（照片/旅行/），删空的是「旅行」，
@@ -4468,139 +4479,8 @@ fn cleanup_collection_physical_dirs(collection_id: &str) {
 }
 
 /// 自底向上删除集合目录的**空**祖先，遇到第一个非空目录或仍被其他集合占用的目录即停。
-///
-/// 三重保险，宁可留着也不误删：
-/// 1. 只删确实为空的目录（`remove_dir` 本身对非空目录也会失败）
-/// 2. 该目录仍被其他集合的 `folder_path` 覆盖（等于或在其下）→ 保留
-/// 3. 该目录里还有任何 `.SlimeWorks` 之外的残留（如隐藏文件）→ 由第 1 条自然挡住
-///
-/// 另外永远不碰这些有特殊意义的目录：磁盘根、当前工作目录、家目录，
-/// 以及它们的直接子级（macOS 的 ~/Desktop 之类）。
-fn prune_empty_ancestors(removed: &Path, sibling_paths: &[std::path::PathBuf]) {
-    let protected: Vec<std::path::PathBuf> = {
-        let mut list = Vec::new();
-        if let Ok(cwd) = std::env::current_dir() {
-            list.push(cwd);
-        }
-        if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
-            list.push(home);
-        }
-        #[cfg(target_os = "windows")]
-        if let Some(profile) = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from) {
-            list.push(profile);
-        }
-        list
-    };
-    let Some(mut current) = removed.parent().map(Path::to_path_buf) else {
-        return;
-    };
-    // 防御异常深的目录链，同时保证不会一路删到卷根
-    for _ in 0..64 {
-        // 盘根（/ 或 C:\）永远不动
-        if current.parent().is_none() {
-            return;
-        }
-        // 受保护目录本身及其一级子目录（~/Desktop、~/Downloads…）一律不动
-        if protected
-            .iter()
-            .any(|p| p == &current || current.parent() == Some(p.as_path()))
-        {
-            return;
-        }
-        // 还有别的集合住在这个目录（或它的子目录）里 → 停
-        if sibling_paths
-            .iter()
-            .any(|sibling| sibling == &current || sibling.starts_with(&current))
-        {
-            return;
-        }
-        if !current.is_dir() {
-            return;
-        }
-        // 目录非空时 remove_dir 会失败，正是我们要的保守行为
-        if std::fs::remove_dir(&current).is_err() {
-            return;
-        }
-        sw_info!(
-            "[delete_collection_local_files] 空父目录一并删除: {}",
-            current.display()
-        );
-        let Some(parent) = current.parent().map(Path::to_path_buf) else {
-            return;
-        };
-        current = parent;
-    }
-}
 
-/// 删除 `root` 目录树内所有 `.SlimeWorks` 缓存目录，并在 `root` 因此变空时删掉它。
-///
-/// 刻意只判断 `root` 自身、只删这一层，绝不向上传播删除父目录——上层的扫描根目录
-/// 可能还挂着其他集合，删错不可恢复。
-fn cleanup_empty_collection_dir(root: &Path) {
-    if !root.is_dir() {
-        return;
-    }
 
-    for config_dir in collect_collection_config_dirs(root) {
-        match std::fs::remove_dir_all(&config_dir) {
-            Ok(_) => sw_info!(
-                "[delete_collection_local_files] 已删除缓存目录: {}",
-                config_dir.display()
-            ),
-            Err(e) => sw_warn!(
-                "[delete_collection_local_files] 缓存目录删除失败: {} err={}",
-                config_dir.display(),
-                e
-            ),
-        }
-    }
-
-    // 媒体文件是按子目录分布的，缓存清完后集合内会剩一串空壳目录，
-    // 不先收掉它们集合根永远判不为空。
-    let root_now_empty = prune_empty_dirs_inside(root, 0);
-    if !root_now_empty {
-        return;
-    }
-    match std::fs::remove_dir(root) {
-        Ok(_) => sw_info!(
-            "[delete_collection_local_files] 集合目录已空，一并删除: {}",
-            root.display()
-        ),
-        Err(e) => sw_warn!(
-            "[delete_collection_local_files] 空集合目录删除失败: {} err={}",
-            root.display(),
-            e
-        ),
-    }
-}
-
-/// 自底向上删除 `dir` 内部已变空的子目录，返回处理完后 `dir` 自身是否为空。
-///
-/// 递归严格以 `dir` 为界，不会删除 `dir` 本身，也就永远不会波及集合目录的上级。
-/// 限深只为防御异常深的目录树导致递归过深；超限的分支直接按"非空"处理，宁可不删。
-fn prune_empty_dirs_inside(dir: &Path, depth: usize) -> bool {
-    const MAX_DEPTH: usize = 32;
-    if depth >= MAX_DEPTH {
-        return false;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    let sub_dirs: Vec<std::path::PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    for sub_dir in sub_dirs {
-        if prune_empty_dirs_inside(&sub_dir, depth + 1) {
-            // 符号链接指向的目录 remove_dir 会失败，失败即保留，保守不误删
-            let _ = std::fs::remove_dir(&sub_dir);
-        }
-    }
-    std::fs::read_dir(dir)
-        .map(|mut entries| entries.next().is_none())
-        .unwrap_or(false)
-}
 
 /// 清空本地媒体库：单事务清空各业务表（保留 media_meta 迁移标记），
 /// 同时清空内存中 MEDIA_COLLECTIONS / MEDIA_ITEMS / MEDIA_FOLDERS / SMART_FOLDERS。
@@ -6157,7 +6037,7 @@ mod tests {
     #[test]
     fn collect_config_dirs_finds_all_nested_cache_dirs() {
         let (root, parent) = make_collection_tree("collect_all");
-        let mut found = collect_collection_config_dirs(&root);
+        let mut found = crate::collection_cleanup::collect_collection_config_dirs(&root);
         found.sort();
         let names: Vec<String> = found
             .iter()
