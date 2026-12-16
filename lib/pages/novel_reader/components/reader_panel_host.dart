@@ -5,6 +5,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/panel_snap_physics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
 
 enum ReaderPanelKind { catalog, notes, settings, more, search }
 
@@ -178,7 +179,9 @@ class ReaderPanelHostState extends State<ReaderPanelHost>
 
   Widget _buildPanelContent(ReaderPanelKind panel, BuildContext context) {
     final semantic = AppSemantic.of(context);
-    final bottomBarHeight = scaleW(60) + MediaQuery.paddingOf(context).bottom;
+    final bottomBarHeight =
+        ReaderMobileLayout.bottomBarHeight +
+        MediaQuery.paddingOf(context).bottom;
     final fullHeight =
         panel == ReaderPanelKind.catalog || panel == ReaderPanelKind.notes;
     final content = widget.builders[panel]!(context);
