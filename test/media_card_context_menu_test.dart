@@ -79,15 +79,17 @@ void main() {
     expect(style.menuShadows, s.elevation(Elevation.floating));
     expect(style.defaultIconSize, m.iconSize20);
 
-    final destructive = buildMediaCardMenuAction(
-      context,
-      const MediaCardMenuAction(
-        id: 'delete',
-        label: '删除集合',
-        destructive: true,
-        onTap: _noop,
-      ),
-    ) as SmartContextMenuSimpleItem;
+    final destructive =
+        buildMediaCardMenuAction(
+              context,
+              const MediaCardMenuAction(
+                id: 'delete',
+                label: '删除集合',
+                destructive: true,
+                onTap: _noop,
+              ),
+            )
+            as SmartContextMenuSimpleItem;
     expect(destructive.isDestructive, isTrue);
     expect(destructive.tintColor, isNull);
     expect(destructive.titleStyle?.color, s.danger.color);
@@ -101,6 +103,7 @@ void main() {
                 id: 'favorite',
                 label: '取消收藏',
                 icon: StrokeIcons.favorite,
+                isFavorited: true,
                 onTap: _noop,
               ),
             )
@@ -112,6 +115,7 @@ void main() {
                 id: 'favorite',
                 label: '收藏',
                 icon: StrokeIcons.favoriteBorder,
+                isFavorited: false,
                 onTap: _noop,
               ),
             )
@@ -129,7 +133,11 @@ void main() {
     var renamed = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -146,8 +154,9 @@ void main() {
     await _mount(tester, card);
 
     expect(find.byType(SmartContextMenu), findsOneWidget);
-    final config =
-        tester.widget<SmartContextMenu>(find.byType(SmartContextMenu)).config!;
+    final config = tester
+        .widget<SmartContextMenu>(find.byType(SmartContextMenu))
+        .config!;
     final m = AppTheme.metrics;
     expect(
       config.screenPadding,
@@ -203,8 +212,7 @@ void main() {
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is Padding &&
-              widget.padding ==
-                  EdgeInsets.only(bottom: kMediaQuickActionGap),
+              widget.padding == EdgeInsets.only(bottom: kMediaQuickActionGap),
         ),
       ),
       findsOneWidget,
@@ -265,11 +273,16 @@ void main() {
           findsOneWidget,
           reason: '收藏气泡在 ${platform.name} 断点 $favorited 态都必须与卡片留白',
         );
-        final s = AppSemantic.of(tester.element(find.byType(MediaCollectionCard)));
+        final s = AppSemantic.of(
+          tester.element(find.byType(MediaCollectionCard)),
+        );
         final icon = tester.widget<Icon>(
           find.descendant(of: quick, matching: find.byType(Icon)),
         );
-        expect(icon.icon, favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart);
+        expect(
+          icon.icon,
+          favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+        );
         expect(icon.color, favorited ? s.accent : s.textPrimary);
       }
 
@@ -313,7 +326,11 @@ void main() {
     var selection = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -329,8 +346,9 @@ void main() {
     );
     await _mount(tester, card);
 
-    final gesture = await tester
-        .startGesture(tester.getCenter(find.byType(MediaFolderCard)));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(MediaFolderCard)),
+    );
     await tester.pump(const Duration(milliseconds: 600));
     await gesture.up();
     await _settleMenuAnimation(tester);
@@ -345,7 +363,11 @@ void main() {
     var opened = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -361,8 +383,9 @@ void main() {
     );
     await _mount(tester, card, platform: TargetPlatform.iOS);
 
-    final gesture = await tester
-        .startGesture(tester.getCenter(find.byType(MediaFolderCard)));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(MediaFolderCard)),
+    );
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pump(const Duration(milliseconds: 500));
     await gesture.up();
@@ -385,8 +408,7 @@ void main() {
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is Padding &&
-              widget.padding ==
-                  EdgeInsets.only(bottom: kMediaQuickActionGap),
+              widget.padding == EdgeInsets.only(bottom: kMediaQuickActionGap),
         ),
       ),
       findsOneWidget,
@@ -404,10 +426,7 @@ void main() {
               decoration.borderRadius == m.radiusPill &&
               decoration.border ==
                   Border.all(color: s.glassBorder, width: m.strokeHairline) &&
-              listEquals(
-                decoration.boxShadow,
-                s.elevation(Elevation.floating),
-              );
+              listEquals(decoration.boxShadow, s.elevation(Elevation.floating));
         }),
       ),
       findsOneWidget,
@@ -422,7 +441,11 @@ void main() {
     var opened = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -544,8 +567,11 @@ void main() {
 
 void _noop() {}
 
-Future<void> _mount(WidgetTester tester, Widget card,
-    {TargetPlatform platform = TargetPlatform.macOS}) async {
+Future<void> _mount(
+  WidgetTester tester,
+  Widget card, {
+  TargetPlatform platform = TargetPlatform.macOS,
+}) async {
   // flutter_test 默认目标平台是 Android；用例显式指定平台。
   // 此 addTearDown 必须注册在 testWidgets body 内：它比框架的 postTest
   // 先执行，才能在 debug 变量校验前恢复。
@@ -563,8 +589,10 @@ Future<void> _mount(WidgetTester tester, Widget card,
 }
 
 Future<void> _openWithSecondaryClick(WidgetTester tester, Finder card) async {
-  final gesture = await tester.startGesture(tester.getCenter(card),
-      buttons: kSecondaryButton);
+  final gesture = await tester.startGesture(
+    tester.getCenter(card),
+    buttons: kSecondaryButton,
+  );
   await tester.pump(const Duration(milliseconds: 50));
   await gesture.up();
   await _settleMenuAnimation(tester);
@@ -603,7 +631,8 @@ Future<void> _settleMenuAnimation(WidgetTester tester) async {
   // 与组件官方测试一致，pump 之间穿插 runAsync。
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 80));
-    await tester
-        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
   }
 }
