@@ -1331,18 +1331,24 @@ async fn dispatch_action_inner(
             // with_cover 默认 true：旧客户端不带该参数时行为完全不变（列表内嵌封面 base64）。
             // 新客户端传 false 时跳过逐本封面读盘 + base64 编码——N 本 × ~40KB 的列表
             // 传输是远程书架首屏卡顿的主因；封面改由 GET /node/novel_cover 按需流式取。
-            let novels =
-                novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-            let folders = novel_api::get_all_folders()
-                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-            let folder_map: std::collections::HashMap<_, _> = folders
-                .into_iter()
-                .map(|f| (f.id.clone(), f.name))
-                .collect();
-            let chapter_counts = load_chapter_count_map();
+            // 读库/组装 JSON 都是同步阻塞操作，移出 async worker，避免首屏并发请求互相排队。
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                let novels =
+                    novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
+                let folders = novel_api::get_all_folders()
+                    .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
+                let folder_map: std::collections::HashMap<_, _> = folders
+                    .into_iter()
+                    .map(|f| (f.id.clone(), f.name))
+                    .collect();
+                let chapter_counts = load_chapter_count_map();
 
-            let result = build_novel_list_json(novels, &folder_map, &chapter_counts, &params);
-            Ok(json!(result))
+                let result = build_novel_list_json(novels, &folder_map, &chapter_counts, &params);
+                Ok::<Value, String>(json!(result))
+            })
+            .await
+            .map_err(|e| format!("获取小说列表任务失败: {}", e))?
         }
 
         // 章节数补齐：节点侧解析书籍并落盘 chapter_counts.json。
@@ -1353,44 +1359,48 @@ async fn dispatch_action_inner(
                 .as_u64()
                 .unwrap_or(10)
                 .clamp(1, 200) as usize;
-            let novels =
-                novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-            let mut counts = load_chapter_count_map();
-            let mut computed = 0usize;
-            let mut remaining = 0usize;
-            let mut fresh = serde_json::Map::new();
-            for novel in novels {
-                if counts.contains_key(&novel.id) {
-                    continue;
-                }
-                if computed >= limit {
-                    remaining += 1;
-                    continue;
-                }
-                match novel_api::get_novel_content(novel.file_path.clone()) {
-                    Ok(content) => {
-                        let count = content.chapters.len() as i32;
-                        counts.insert(novel.id.clone(), count);
-                        fresh.insert(novel.id.clone(), json!(count));
-                        computed += 1;
+            // 逐本解析属于 CPU/IO 重活：放进阻塞线程池，且只统计章节数不产生正文内容。
+            tokio::task::spawn_blocking(move || {
+                let novels = novel_api::get_all_novels()
+                    .map_err(|e| format!("获取小说列表失败: {}", e))?;
+                let mut counts = load_chapter_count_map();
+                let mut computed = 0usize;
+                let mut remaining = 0usize;
+                let mut fresh = serde_json::Map::new();
+                for novel in novels {
+                    if counts.contains_key(&novel.id) {
+                        continue;
                     }
-                    Err(error) => {
-                        crate::api::logger::log_error(&format!(
-                            "解析章节数失败 {}: {}",
-                            novel.file_path, error
-                        ));
+                    if computed >= limit {
                         remaining += 1;
+                        continue;
+                    }
+                    match novel_api::count_novel_chapters(novel.file_path.clone()) {
+                        Ok(count) => {
+                            counts.insert(novel.id.clone(), count);
+                            fresh.insert(novel.id.clone(), json!(count));
+                            computed += 1;
+                        }
+                        Err(error) => {
+                            crate::api::logger::log_error(&format!(
+                                "解析章节数失败 {}: {}",
+                                novel.file_path, error
+                            ));
+                            remaining += 1;
+                        }
                     }
                 }
-            }
-            if computed > 0 {
-                save_chapter_count_map(&counts)?;
-            }
-            Ok(json!({
-                "computed": computed,
-                "remaining": remaining,
-                "counts": fresh,
-            }))
+                if computed > 0 {
+                    save_chapter_count_map(&counts)?;
+                }
+                Ok::<Value, String>(json!({
+                    "computed": computed,
+                    "remaining": remaining,
+                    "counts": fresh,
+                }))
+            })
+            .await
+            .map_err(|e| format!("章节数补齐任务失败: {}", e))?
         }
 
         "search_all_novels" => {
@@ -3533,10 +3543,8 @@ pub fn read_novel_cover_bytes(
     if novel_id.is_empty() {
         return Err(NovelCoverError::MissingId);
     }
-    let novels = novel_api::get_all_novels().map_err(|_| NovelCoverError::NotFound)?;
-    let novel = novels
-        .into_iter()
-        .find(|n| n.id == novel_id)
+    let novel = novel_api::get_novel_by_id(novel_id)
+        .map_err(|_| NovelCoverError::NotFound)?
         .ok_or(NovelCoverError::NotFound)?;
     let cover_path = novel
         .cover_path

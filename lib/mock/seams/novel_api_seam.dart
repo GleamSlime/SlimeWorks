@@ -105,6 +105,15 @@ Future<NovelContent> getNovelContent({required String filePath}) async {
   return rust.getNovelContent(filePath: filePath);
 }
 
+/// 只取章节数，不把整本正文序列化回 Dart。
+Future<int> countNovelChapters({required String filePath}) async {
+  if (MockMode.enabled) {
+    final content = await getNovelContent(filePath: filePath);
+    return content.chapters.length;
+  }
+  return rust.countNovelChapters(filePath: filePath);
+}
+
 Future<NovelDetectionDocument> sampleNovelForDetection({
   required String filePath,
   required String title,

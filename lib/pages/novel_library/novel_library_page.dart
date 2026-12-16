@@ -92,7 +92,18 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
         }
       }
     }
+    final wasInitialized = _controller.isInitialized;
     await _controller.onInitAsync();
+    if (wasInitialized) {
+      // onInitAsync 对已初始化的 VM 会提前返回（不会自己再拉远程），
+      // 这里补一次且仅补一次；未初始化时 onInitAsync 内部已经触发刷新，
+      // 不能在这里重复发起（大库会重复构建一遍全部书籍模型）。
+      unawaited(
+        _controller.refreshRemoteNovels().catchError((Object e) {
+          debugPrint('书籍库远程刷新失败: $e');
+        }),
+      );
+    }
   }
 
   @override
@@ -102,17 +113,8 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     NetworkMonitor.shared.addListener(_onNetworkChanged);
     // Get.put 在 build 里也行，但放这里能保证 initState 与 controller 同一实例
     _controller = Get.put(NovelLibraryViewModel());
-    // 首次初始化在 didChangeDependencies 注册页面状态后启动。
-    // 兜底：`onInitAsync` 内部有 `if (isInitialized) return;` 的提前返回，
-    // 而 VM 是 permanent 单例、可能被别处先初始化过一次（那时节点还没选）。
-    // 此时页面进来不会再走刷新，界面就停在上一次的空结果上。
-    // `refreshRemoteNovels()` 本身幂等且带代际号防覆盖，这里显式再拉一轮，
-    // 保证「选了远程节点进入书库」一定能拿到数据。
-    unawaited(
-      _controller.refreshRemoteNovels().catchError((Object e) {
-        debugPrint('书籍库远程刷新失败: $e');
-      }),
-    );
+    // 首次初始化在 didChangeDependencies 注册页面状态后启动，
+    // 远程刷新也统一由那次初始化触发，避免与 onInitAsync 重复请求双份。
   }
 
   void _onNetworkChanged() {
