@@ -163,14 +163,13 @@ class _DownloadComicCardState extends State<_DownloadComicCard> {
     final entry = widget.entry;
     final metrics = appMetrics;
 
-    return Card(
-      margin: EdgeInsets.only(bottom: metrics.kSpace12),
-      child: InkWell(
+    return Padding(
+      padding: EdgeInsets.only(bottom: metrics.kSpace12),
+      child: AppCard(
         borderRadius: metrics.radius12,
         onTap: widget.onOpenDetail,
-        child: Padding(
-          padding: EdgeInsets.all(metrics.kSpace12),
-          child: Column(
+        padding: EdgeInsets.all(metrics.kSpace12),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -274,8 +273,7 @@ class _DownloadComicCardState extends State<_DownloadComicCard> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

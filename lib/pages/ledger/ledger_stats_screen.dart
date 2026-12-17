@@ -578,7 +578,7 @@ class _CategoryCard extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: ConstrainedBox(
                       // 图例拉到整张卡那么宽，名字和金额之间就只剩一段没人看的空白
-                      constraints: BoxConstraints(maxWidth: scaleW(480)),
+                      constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
                       child: Column(children: legend),
                     ),
                   ),

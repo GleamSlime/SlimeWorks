@@ -807,12 +807,11 @@ class _GameCardState extends State<_GameCard> {
                 ? Border.all(color: s.accent, width: AppTheme.metrics.strokeEmphasis)
                 : null,
           ),
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            margin: EdgeInsets.zero,
-            child: InkWell(
-              onTap: widget.onTap,
-              child: Column(
+          child: AppCard(
+            onTap: widget.onTap,
+            borderRadius: AppTheme.metrics.radius12,
+            padding: EdgeInsets.zero,
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   // 封面图（占卡片上方约65%）
@@ -1053,8 +1052,7 @@ class _GameCardState extends State<_GameCard> {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildCover(BuildContext context) {

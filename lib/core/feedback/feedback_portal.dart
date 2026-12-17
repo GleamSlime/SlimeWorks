@@ -14,6 +14,7 @@ import 'feedback_store.dart';
 import 'feedback_toast_list.dart';
 import 'task_center.dart';
 import 'task_dock.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 
 /// 全局反馈的唯一根级承载层，必须包在 MaterialApp.builder 中。
 ///
@@ -143,7 +144,7 @@ class _TopFeedbackStack extends StatelessWidget {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: scaleW(720)),
+          constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

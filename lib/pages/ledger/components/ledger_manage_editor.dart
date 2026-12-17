@@ -668,7 +668,7 @@ class _FormDialog extends StatelessWidget {
       insetPadding: EdgeInsets.all(m.kSpace16),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: scaleW(520),
+          maxWidth: ContentWidth.narrow.rawMaxWidth,
           maxHeight: MediaQuery.of(context).size.height * 0.86,
         ),
         child: Column(

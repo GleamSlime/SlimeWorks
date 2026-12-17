@@ -10,6 +10,7 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 
 const String _kDefaultCdnIp = '104.18.227.172';
@@ -409,8 +410,9 @@ class _AccountCard extends StatelessWidget {
     final m = AppTheme.metrics;
 
     if (service.isLoggedIn) {
-      return Card(
-        margin: EdgeInsets.zero,
+      return AppCard(
+        hoverable: false,
+        padding: EdgeInsets.zero,
         child: ListTile(
           leading: CircleAvatar(
             backgroundColor: s.accentContainer,
@@ -439,11 +441,10 @@ class _AccountCard extends StatelessWidget {
       );
     }
 
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: EdgeInsets.all(m.kSpace12),
-        child: Row(
+    return AppCard(
+      hoverable: false,
+      padding: EdgeInsets.all(m.kSpace12),
+      child: Row(
           children: [
             Container(
               width: m.iconSize40,
@@ -489,8 +490,7 @@ class _AccountCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 
