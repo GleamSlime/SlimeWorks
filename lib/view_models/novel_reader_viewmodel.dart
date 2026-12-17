@@ -276,7 +276,7 @@ class NovelReaderViewModel extends GetxController {
       final now = DateTime.now();
       final totalDuration = now.millisecondsSinceEpoch - startMs;
       _logger.info(
-        '[Novel UI] ========== Total load time: ${totalDuration}ms ==========',
+        '[Novel UI] ========== Content load total: ${totalDuration}ms (不含 HTML 处理、分页和首屏；见 ReaderLoad) ==========',
       );
     } catch (e, stackTrace) {
       final now = DateTime.now();
