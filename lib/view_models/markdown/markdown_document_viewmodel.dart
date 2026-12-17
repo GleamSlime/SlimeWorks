@@ -14,7 +14,7 @@ enum MarkdownEditorMode { edit, render, source }
 
 enum MarkdownSaveStatus { idle, dirty, saving, saved, failed, conflict }
 
-class MarkdownDocumentViewModel extends BaseViewModel {
+class MarkdownDocumentViewModel extends BaseViewModel with VisibilityPolling {
   MarkdownDocumentViewModel({
     required this.documentId,
     MarkdownLibraryService? service,
@@ -48,7 +48,6 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       Rx<MarkdownDocumentContent?>(null);
 
   Timer? _debounce;
-  Timer? _pollTimer;
   Worker? _nodeWorker;
   StreamSubscription<String>? _richTextSubscription;
   AppLifecycleListener? _appLifecycle;
@@ -67,28 +66,6 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   final Set<String> _uploadTokens = <String>{};
   final Map<String, String> _uploadLeadingBreaks = <String, String>{};
   int _uploadSequence = 0;
-
-  bool _pageVisible = true;
-
-  /// 15 秒外部更新轮询只在页面可见时存在；切走销毁，切回立即补一次检查。
-  @override
-  void onPageVisibilityChanged(bool visible) {
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    _syncPollTimer();
-    if (visible && !_disposed) checkExternalUpdate();
-  }
-
-  void _syncPollTimer() {
-    if (_pageVisible) {
-      _pollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
-        checkExternalUpdate();
-      });
-    } else {
-      _pollTimer?.cancel();
-      _pollTimer = null;
-    }
-  }
 
   bool get isDirty => controller.text != _loadedContent;
   int get baseVersion => _baseVersion;
@@ -113,7 +90,8 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       _invalidateDocumentSession();
       unawaited(loadDocument());
     });
-    _syncPollTimer();
+    // 15 秒外部更新轮询只在页面可见时存在；切走销毁，切回立即补一次检查。
+    startPolling(const Duration(seconds: 15), checkExternalUpdate);
     _appLifecycle = AppLifecycleListener(onResume: refreshNow);
     await loadDocument();
     super.onInitAsync();
@@ -805,7 +783,6 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   void onClose() {
     _disposed = true;
     _debounce?.cancel();
-    _pollTimer?.cancel();
     _appLifecycle?.dispose();
     _nodeWorker?.dispose();
     _richTextSubscription?.cancel();

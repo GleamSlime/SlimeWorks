@@ -41,8 +41,9 @@ class MijiaStatsScreen extends StatefulWidget {
 }
 
 class _MijiaStatsScreenState extends State<MijiaStatsScreen>
-    with SingleTickerProviderStateMixin {
-  late MijiaViewModel _viewModel;
+    with SingleTickerProviderStateMixin, MijiaPageVisibilityMixin {
+  @override
+  late MijiaViewModel viewModel;
 
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
@@ -59,7 +60,6 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   final RxBool _loading = false.obs;
   final RxMap<String, Object> _statsErrors = <String, Object>{}.obs;
   Object? _initError;
-  bool? _pageVisible;
 
   /// 对比区各设备今日电量（did -> kWh）
   final RxMap<String, double> _compareToday = <String, double>{}.obs;
@@ -85,7 +85,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   @override
   void initState() {
     super.initState();
-    _viewModel = MijiaViewModel.acquireForPage();
+    viewModel = MijiaViewModel.acquireForPage();
 
     _entranceController = AnimationController(
       vsync: this,
@@ -104,7 +104,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   }
 
   void _pickInitialDevice() {
-    final supported = _viewModel.cards.where((c) => c.supported).toList();
+    final supported = viewModel.cards.where((c) => c.supported).toList();
     if (supported.isEmpty) return;
     final requested = widget.initialDid ?? '';
     final did = supported.any((c) => c.did == requested)
@@ -117,22 +117,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    _viewModel.pageVisibilityChanged(visible);
-  }
-
-  @override
   void dispose() {
-    if (_pageVisible == true) {
-      _pageVisible = false;
-      _viewModel.pageVisibilityChanged(false);
-    }
     _entranceController.dispose();
-    _viewModel.releaseFromPage();
+    viewModel.releaseFromPage();
     super.dispose();
   }
 
@@ -186,7 +173,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
 
   Future<void> _refreshOverview() async {
     try {
-      await _viewModel.refreshAll(throwOnError: true);
+      await viewModel.refreshAll(throwOnError: true);
       if (mounted) setState(() => _initError = null);
     } catch (error) {
       if (mounted) setState(() => _initError = error);
@@ -236,7 +223,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     final did = _selectedDid;
     if (did.isEmpty) return;
     try {
-      final data = await _viewModel.summary(did);
+      final data = await viewModel.summary(did);
       if (!mounted || did != _selectedDid) return;
       _summary.value = data;
       _statsErrors.remove('summary');
@@ -249,7 +236,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     if (_selectedDid.isEmpty) return;
     final gen = ++_energyGen;
     try {
-      final data = await _viewModel.energyStats(_selectedDid, _preset, _anchorStr);
+      final data = await viewModel.energyStats(_selectedDid, _preset, _anchorStr);
       if (!mounted || gen != _energyGen) return;
       _energy.value = data;
       final list = data['buckets'] as List<dynamic>? ?? [];
@@ -267,7 +254,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     if (_selectedDid.isEmpty) return;
     final gen = ++_trendGen;
     try {
-      final list = await _viewModel.trend(_selectedDid, _trendRange);
+      final list = await viewModel.trend(_selectedDid, _trendRange);
       if (!mounted || gen != _trendGen) return;
       _trend.value = list.map((e) => MjTrendPoint.fromMap(e)).toList();
       _statsErrors.remove('trend');
@@ -278,10 +265,10 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
 
   /// 跨设备今日对比：一次进页面拉齐，失败的那台按 0 显示
   Future<void> _loadCompare() async {
-    final supported = _viewModel.cards.where((c) => c.supported).toList();
+    final supported = viewModel.cards.where((c) => c.supported).toList();
     for (final c in supported) {
       try {
-        final s = await _viewModel.summary(c.did);
+        final s = await viewModel.summary(c.did);
         if (!mounted) return;
         _compareToday[c.did] = (s['today_kwh'] as num?)?.toDouble() ?? 0.0;
       } catch (_) {
@@ -319,7 +306,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
         opacity: _entranceAnimation,
         child: Obx(() {
           // 依赖 cards 以在概览到达后重选设备
-          final cards = _viewModel.cards;
+          final cards = viewModel.cards;
           final supported = cards.where((c) => c.supported).toList();
           if (_selectedDid.isEmpty && supported.isNotEmpty) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -328,9 +315,9 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
           }
           if (supported.isEmpty &&
               (_initError != null ||
-                  (_viewModel.loggedIn.value &&
-                      _viewModel.errorMessage.value.isNotEmpty))) {
-            final error = _initError ?? _viewModel.errorMessage.value;
+                  (viewModel.loggedIn.value &&
+                      viewModel.errorMessage.value.isNotEmpty))) {
+            final error = _initError ?? viewModel.errorMessage.value;
             return AppPullRefresh(
               onRefresh: _refreshPage,
               child: RefreshableEmptyView(
@@ -339,7 +326,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
               ),
             );
           }
-          if (!_viewModel.isLoaded.value && supported.isEmpty) {
+          if (!viewModel.isLoaded.value && supported.isEmpty) {
             return const MijiaStatsSkeleton();
           }
           if (_selectedDid.isNotEmpty && !_hasStatsData && _loading.value) {
@@ -366,7 +353,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                 ErrorBanner(
-                  message: _viewModel.errorMessage.value,
+                  message: viewModel.errorMessage.value,
                   onRetry: _refreshPage,
                 ),
                 if (_statsErrors.isNotEmpty && _hasStatsData)
@@ -374,7 +361,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                     message: '部分统计数据刷新失败，当前保留上次成功结果',
                     onRetry: _loadAll,
                   ),
-                if (!_viewModel.loggedIn.value)
+                if (!viewModel.loggedIn.value)
                   PsGlassCard(
                     child: Center(
                       child: Padding(

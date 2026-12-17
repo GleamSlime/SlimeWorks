@@ -35,8 +35,9 @@ class MijiaDeviceScreen extends StatefulWidget {
 }
 
 class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
-    with SingleTickerProviderStateMixin {
-  late MijiaViewModel _viewModel;
+    with SingleTickerProviderStateMixin, MijiaPageVisibilityMixin {
+  @override
+  late MijiaViewModel viewModel;
 
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
@@ -44,14 +45,13 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   final RxString _trendRange = 'hour'.obs;
   final RxList<MjTrendPoint> _trend = <MjTrendPoint>[].obs;
   Timer? _trendTimer;
-  bool? _pageVisible;
   bool _submittingSwitch = false;
 
   @override
   void initState() {
     super.initState();
     // 深链直达时列表页不在栈里，由 acquireForPage 自建并记录本页持有数。
-    _viewModel = MijiaViewModel.acquireForPage();
+    viewModel = MijiaViewModel.acquireForPage();
 
     _entranceController = AnimationController(
       vsync: this,
@@ -64,26 +64,21 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _viewModel.refreshAll();
+      viewModel.refreshAll();
       _entranceController.forward();
       _syncTrendTimer();
     });
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    _viewModel.pageVisibilityChanged(visible);
+  void onPageVisibilityChanged(bool visible) {
     _syncTrendTimer();
     if (visible) _loadTrend();
   }
 
   /// 详情页分钟级回读只在页面可见时存在，切走立即销毁定时器。
   void _syncTrendTimer() {
-    if (_pageVisible == true && mounted) {
+    if (pageVisible && mounted) {
       _trendTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
         if (mounted) _loadTrend();
       });
@@ -95,19 +90,15 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
 
   @override
   void dispose() {
-    if (_pageVisible == true) {
-      _pageVisible = false;
-      _viewModel.pageVisibilityChanged(false);
-    }
     _trendTimer?.cancel();
     _entranceController.dispose();
-    _viewModel.releaseFromPage();
+    viewModel.releaseFromPage();
     super.dispose();
   }
 
   Future<void> _loadTrend() async {
     try {
-      final list = await _viewModel.trend(widget.did, _trendRange.value);
+      final list = await viewModel.trend(widget.did, _trendRange.value);
       if (!mounted) return;
       _trend.value = list.map((e) => MjTrendPoint.fromMap(e)).toList();
     } catch (e) {
@@ -116,7 +107,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   }
 
   MijiaDeviceCard? get _card {
-    for (final c in _viewModel.cards) {
+    for (final c in viewModel.cards) {
       if (c.did == widget.did) return c;
     }
     return null;
@@ -134,7 +125,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
         mobileBodyHandlesInsets: true,
         actions: [
           Obx(
-            () => _viewModel.isPolling.value
+            () => viewModel.isPolling.value
                 ? Padding(
                     padding: EdgeInsets.only(right: m.kSpace4),
                     child: Row(
@@ -174,8 +165,8 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ErrorBanner(
-                  message: _viewModel.errorMessage.value,
-                  onRetry: () => _viewModel.refreshAll(),
+                  message: viewModel.errorMessage.value,
+                  onRetry: () => viewModel.refreshAll(),
                 ),
                 PsStagger(index: 0, child: _buildHero(m, card, latest, isNarrow)),
                 SizedBox(height: m.kSpace12),
@@ -244,7 +235,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                       : (v) async {
                           setState(() => _submittingSwitch = true);
                           try {
-                            await _viewModel.setSwitch(card.did, v);
+                            await viewModel.setSwitch(card.did, v);
                           } catch (_) {
                             // ErrorBanner 已经说话
                           } finally {
