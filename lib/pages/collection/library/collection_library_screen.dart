@@ -35,6 +35,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 
 class CollectionLibraryScreen extends BasePage<NovelLibraryViewModel> {
@@ -133,24 +134,13 @@ class _CollectionLibraryScreenState
   /// 标题格：根目录显示「书库」；文件夹内只显示当前文件夹名。
   /// 返回统一由 [ScreenChromeData.leading] / 移动 AppBar 提供，避免双返回。
   Widget _buildLibraryTitleWidget(BuildContext context) {
-    final s = AppSemantic.of(context);
     return Obx(() {
       final folderId = viewModel.currentFolderId.value;
       final title = folderId == null ? '书库' : viewModel.currentFolderName;
       // 根目录标题仍是纯文字：包一层拖拽区，Windows 上抓标题拖窗口照旧
       return WindowDragRegion(
         doubleTapToMaximize: true,
-        child: PrivateText(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.role(
-            context,
-            fontSize: AppTheme.metrics.fontSize14,
-            weight: folderId == null ? FontWeight.w500 : FontWeight.w600,
-            color: s.textPrimary,
-          ),
-        ),
+        child: ScreenChromeTitleText(title),
       );
     });
   }

@@ -15,6 +15,7 @@ import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -176,6 +177,42 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('移动外壳标题在纯文字与自定义 titleWidget 下字号一致', (tester) async {
+    const titleStyle = TextStyle(
+      fontSize: 21,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFF112233),
+    );
+
+    TextStyle? resolvedTitleStyle(String text) {
+      final richText = tester.widget<RichText>(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)),
+      );
+      return richText.text.style;
+    }
+
+    Widget buildShell(ScreenChromeData chrome) => MaterialApp(
+      theme: ThemeData(appBarTheme: const AppBarTheme(titleTextStyle: titleStyle)),
+      home: MobileChromeScaffold(
+        location: '/settings',
+        chrome: chrome,
+        child: const SizedBox.shrink(),
+      ),
+    );
+
+    await tester.pumpWidget(buildShell(const ScreenChromeData(title: '设置')));
+    final plainStyle = resolvedTitleStyle('设置');
+    expect(plainStyle?.fontSize, 21);
+
+    await tester.pumpWidget(
+      buildShell(const ScreenChromeData(titleWidget: ScreenChromeTitleText('书库'))),
+    );
+    final customStyle = resolvedTitleStyle('书库');
+    expect(customStyle?.fontSize, plainStyle?.fontSize);
+    expect(customStyle?.fontWeight, plainStyle?.fontWeight);
+    expect(customStyle?.color, plainStyle?.color);
   });
 
   testWidgets('统一外壳只渲染 AppBar 与页面状态条，不再携带全局 tab', (tester) async {

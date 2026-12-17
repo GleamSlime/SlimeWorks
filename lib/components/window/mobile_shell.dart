@@ -103,9 +103,22 @@ class MobileChromeScaffold extends StatelessWidget {
     final semantic = AppSemantic.of(context);
 
     // 移动端不铺整条面包屑：窄屏上"← 当前项"就够了，层级由返回手势承担。
-    final title = data.hasBreadcrumb
+    final rawTitle = data.hasBreadcrumb
         ? Text(data.breadcrumb!.last.label)
         : (data.titleWidget ?? (data.title != null ? Text(data.title!) : null));
+    // 标题统一使用 AppBar 的标题样式：页面传 titleWidget 也必须通过
+    // DefaultTextStyle 拿到同一份字号/字重，不能自己去写 14/15。
+    final titleStyle =
+        Theme.of(context).appBarTheme.titleTextStyle ??
+        DefaultTextStyle.of(context).style;
+    final title = rawTitle == null
+        ? null
+        : DefaultTextStyle(
+            style: titleStyle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            child: rawTitle,
+          );
 
     final router = GoRouter.maybeOf(context) ?? AppRoutes.router;
     final canPop = (router?.canPop() ?? false) || (Navigator.maybeOf(context)?.canPop() ?? false);
