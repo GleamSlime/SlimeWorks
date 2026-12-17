@@ -158,7 +158,7 @@ mod tests {
 
     /// 表号会直接拼进查询串，多余字符就是往第三方接口追加参数
     #[test]
-    fn 表号只允许数字字母横线() {
+    fn meter_id_allows_only_safe_ascii_chars() {
         assert!(is_valid_meter_id("00000000000"));
         assert!(is_valid_meter_id("AB-12_3"));
         for bad in [
@@ -177,7 +177,7 @@ mod tests {
 
     /// 空表号/非法表号在发请求之前就被挡掉
     #[tokio::test]
-    async fn 非法表号不发请求() {
+    async fn invalid_meter_id_does_not_send_request() {
         let err = fetch_meter_reading("12&mid=9").await.unwrap_err();
         assert!(err.contains("电表号"), "错误要说明格式要求: {err}");
     }

@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn 动态库文件名按平台生成() {
+    fn library_file_name_matches_platform() {
         let name = dev_library_name("capture_proxy");
         if cfg!(target_os = "windows") {
             assert_eq!(name, "capture_proxy.dll");
@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn 开发目录必须是绝对路径否则不参与查找() {
+    fn dev_directory_must_be_absolute() {
         let _guard = env_guard().lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("sw_dev_rel_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn 未设置开发目录时只认安装目录() {
+    fn missing_dev_directory_uses_install_dir_only() {
         let _guard = env_guard().lock().unwrap_or_else(|e| e.into_inner());
         clear_dev_dir();
         let dir = std::env::temp_dir().join(format!("sw_dev_none_{}", std::process::id()));
