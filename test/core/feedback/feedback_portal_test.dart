@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
@@ -108,12 +109,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('撤销'));
+    final action = find.text('撤销');
+    final focusNode = Focus.of(tester.element(action));
+    focusNode.requestFocus();
+    await tester.pump();
+    expect(focusNode.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(actionCalls, 1);
 
     // 退场动画仍在进行，但卡片已不属于可操作的活动提示。
-    await tester.tap(find.text('撤销'), warnIfMissed: false);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(actionCalls, 1);
+    await tester.tap(action, warnIfMissed: false);
     await tester.pump();
     expect(actionCalls, 1);
 

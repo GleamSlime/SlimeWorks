@@ -208,28 +208,31 @@ class _AnimatedToastEntryState extends State<_AnimatedToastEntry>
     // 删除提示后业务状态已失效，退场动画期间不能再次点击操作按钮或关闭按钮。
     return IgnorePointer(
       ignoring: widget.leaving,
-      child: ExcludeSemantics(
+      child: ExcludeFocus(
         excluding: widget.leaving,
-        child: SizeTransition(
-          sizeFactor: _animation,
-          alignment: Alignment.topCenter,
-          child: AnimatedBuilder(
-            animation: _animation,
-            builder: (context, child) {
-              final t = _animation.value.clamp(0.0, 1.0);
-              return Opacity(
-                opacity: t,
-                child: Transform.scale(
-                  scale: 0.96 + 0.04 * t,
-                  alignment: Alignment.topCenter,
-                  child: FractionalTranslation(
-                    translation: Offset(0, -0.08 * (1 - t)),
-                    child: child,
+        child: ExcludeSemantics(
+          excluding: widget.leaving,
+          child: SizeTransition(
+            sizeFactor: _animation,
+            alignment: Alignment.topCenter,
+            child: AnimatedBuilder(
+              animation: _animation,
+              builder: (context, child) {
+                final t = _animation.value.clamp(0.0, 1.0);
+                return Opacity(
+                  opacity: t,
+                  child: Transform.scale(
+                    scale: 0.96 + 0.04 * t,
+                    alignment: Alignment.topCenter,
+                    child: FractionalTranslation(
+                      translation: Offset(0, -0.08 * (1 - t)),
+                      child: child,
+                    ),
                   ),
-                ),
-              );
-            },
-            child: widget.child,
+                );
+              },
+              child: widget.child,
+            ),
           ),
         ),
       ),
