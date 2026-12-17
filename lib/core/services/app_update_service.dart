@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
+import 'package:html/parser.dart' as html_parser;
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,7 @@ import 'package:url_launcher/url_launcher.dart';
 class AppUpdateService {
   static const String _repo = 'GleamSlime/SlimeWorks';
   static const String _apiBase = 'https://api.github.com';
+  static const String _githubBase = 'https://github.com';
   static const String _iosDownloadUrl = 'https://www.pgyer.com/SlimeWork';
 
   // 自动更新偏好键
@@ -45,13 +47,32 @@ class AppUpdateService {
   static const Duration _idlePollInterval = Duration(minutes: 1);
 
   final Loggers _logger = Loggers(name: '应用更新');
-  final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 20),
-      headers: {'User-Agent': 'SlimeWorks-Updater'},
-    ),
-  );
+  final Dio _dio;
+  final bool _useSystemProxy;
+
+  AppUpdateService({Dio? dio, bool useSystemProxy = true})
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 20),
+              headers: {
+                'User-Agent': 'SlimeWorks-Updater',
+                'Accept': 'application/vnd.github+json',
+              },
+            ),
+          ),
+      _useSystemProxy = useSystemProxy;
+
+  /// 上次成功响应的 ETag。GitHub 对条件请求返回 304 时不计主 API 额度。
+  String? _releaseEtag;
+
+  /// 304 没有响应体，复用最近一次 Release 继续比较版本与手动检查结果。
+  AppUpdateInfo? _cachedRelease;
+
+  /// 主 API 限流截止时间；此前直接走网页备用通道，避免继续碰撞限流。
+  DateTime? _apiBlockedUntil;
 
   final RxBool isChecking = false.obs;
   final Rx<AppUpdateInfo?> updateInfo = Rx<AppUpdateInfo?>(null);
@@ -286,16 +307,21 @@ class AppUpdateService {
     isChecking.value = true;
     lastCheckHadUpdate = false;
     try {
-      final info = await _fetchLatestRelease();
-      if (info == null) {
+      final result = await _fetchLatestReleaseResult();
+      final info = result.info;
+      if (result.status == LatestReleaseFetchStatus.failed || info == null) {
         _logger.info('[应用更新] 检查：无法获取 Release 信息（网络不可达或解析失败）');
         // 自动检查失败要退避：否则每分钟一次的闲置轮询会把失败请求反复打到 GitHub
         if (autoInstall) registerCheckFailure();
         return;
       }
-      // 拿到应答就清掉退避：失败计数只用于连续失败
+      // 拿到应答（包括 304）就清掉退避：失败计数只用于连续失败
       _checkBackoff = Duration.zero;
       _backoffUntil = null;
+
+      if (result.status == LatestReleaseFetchStatus.notModified) {
+        _logger.info('[应用更新] Release 未变化（ETag 304，不消耗 API 额度）');
+      }
 
       if (!_isNewer(info)) {
         _logger.info(
@@ -329,26 +355,243 @@ class AppUpdateService {
 
   // ───────────────────────── GitHub Release 获取与解析 ─────────────────────────
 
-  /// 通过 GitHub REST API 获取最新 Release，组装各平台所需信息。
-  Future<AppUpdateInfo?> _fetchLatestRelease() async {
-    try {
+  /// 通过 GitHub REST API 获取最新 Release；限流或 API 不可用时回退网页。
+  Future<LatestReleaseFetchResult> _fetchLatestReleaseResult() async {
+    if (_useSystemProxy) {
       // GitHub 在部分网络环境需走代理：每次检查前自适应探测系统代理
       // （env 变量 → macOS scutil → Windows 注册表），带 TTL 缓存，
       // 用户中途开关代理也能在下一次缓存过期后跟上。
       final proxy = SystemProxy.applyToDio(_dio);
       _logger.info('[应用更新] 检查更新，代理: ${proxy ?? '直连'}');
+    }
+
+    final blockedUntil = _apiBlockedUntil;
+    if (blockedUntil == null || !nowProvider().toUtc().isBefore(blockedUntil)) {
+      final apiResult = await _fetchLatestReleaseFromApi();
+      if (apiResult.status != LatestReleaseFetchStatus.failed) {
+        return apiResult;
+      }
+    } else {
+      _logger.info('[应用更新] API 限流等待中，改用 Release 网页检查');
+    }
+    return _fetchLatestReleaseFromHtml();
+  }
+
+  @visibleForTesting
+  Future<LatestReleaseFetchResult> fetchLatestReleaseForTesting() =>
+      _fetchLatestReleaseResult();
+
+  Future<LatestReleaseFetchResult> _fetchLatestReleaseFromApi() async {
+    try {
+      final etag = _releaseEtag;
       final resp = await _dio.get<dynamic>(
         '$_apiBase/repos/$_repo/releases/latest',
-        options: Options(responseType: ResponseType.plain),
+        options: Options(
+          responseType: ResponseType.plain,
+          // 304 是条件请求的正常结果，不能交给 Dio 当异常抛出。
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 500,
+          headers: {'If-None-Match': ?etag},
+        ),
       );
-      if (resp.statusCode != 200 || resp.data == null) return null;
-      return parseRelease(
+      if (resp.statusCode == 304) {
+        final current = _cachedRelease;
+        if (current != null) {
+          return LatestReleaseFetchResult.notModified(current);
+        }
+      }
+      if (resp.statusCode != 200 || resp.data == null) {
+        _recordApiRateLimit(resp.statusCode, resp.headers);
+        return const LatestReleaseFetchResult.failed();
+      }
+      final info = parseRelease(
         jsonDecode(resp.data as String) as Map<String, dynamic>,
       );
+      if (info == null) return const LatestReleaseFetchResult.failed();
+      _cachedRelease = info;
+      final responseEtag = resp.headers.value('etag');
+      if (responseEtag != null && responseEtag.isNotEmpty) {
+        _releaseEtag = responseEtag;
+      }
+      return LatestReleaseFetchResult.success(info);
     } catch (e) {
-      _logger.error('[应用更新] 获取 Release 失败: $e');
-      return null;
+      _logger.error('[应用更新] 获取 Release API 失败: $e');
+      return const LatestReleaseFetchResult.failed();
     }
+  }
+
+  /// 记录主/次限流的最早重试时间。只对 403/429 生效，普通 5xx 不封锁 API。
+  void _recordApiRateLimit(int? statusCode, Headers headers) {
+    if (statusCode != 403 && statusCode != 429) return;
+    final now = nowProvider().toUtc();
+    final remaining = int.tryParse(
+      headers.value('x-ratelimit-remaining') ?? '',
+    );
+    Duration delay = const Duration(minutes: 1);
+
+    final retryAfter = int.tryParse(headers.value('retry-after') ?? '');
+    if (retryAfter != null && retryAfter > 0) {
+      delay = Duration(seconds: retryAfter);
+    } else if (remaining == 0) {
+      final resetSeconds = int.tryParse(
+        headers.value('x-ratelimit-reset') ?? '',
+      );
+      if (resetSeconds != null) {
+        final reset = DateTime.fromMillisecondsSinceEpoch(
+          resetSeconds * 1000,
+          isUtc: true,
+        );
+        final untilReset = reset.difference(now);
+        if (untilReset > Duration.zero) delay = untilReset;
+      }
+    }
+    _apiBlockedUntil = now.add(delay);
+    _logger.info(
+      '[应用更新] GitHub API 限流（HTTP $statusCode），'
+      '${delay.inSeconds} 秒内改用网页通道',
+    );
+  }
+
+  /// API 限流时的公开网页备用通道。
+  ///
+  /// `/releases/latest` 会 302 到具体 tag；资产片段包含 GitHub 生成的
+  /// `sha256:<hex>`，因此仍可沿用原有下载后的摘要校验，不要求用户手选旧包。
+  Future<LatestReleaseFetchResult> _fetchLatestReleaseFromHtml() async {
+    try {
+      final latestResp = await _dio.get<String>(
+        '$_githubBase/$_repo/releases/latest',
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: {'Accept': 'text/html'},
+        ),
+      );
+      final releaseHtml = latestResp.data ?? '';
+      final tag =
+          _releaseTagFromPage(releaseHtml) ??
+          Uri.decodeComponent(
+            latestResp.realUri.pathSegments.isEmpty
+                ? ''
+                : latestResp.realUri.pathSegments.last,
+          );
+      if (!RegExp(r'^v[\w.\-+]+$').hasMatch(tag)) {
+        _logger.info('[应用更新] Release 网页未解析出有效 tag: $tag');
+        return const LatestReleaseFetchResult.failed();
+      }
+
+      final assetsResp = await _dio.get<String>(
+        '$_githubBase/$_repo/releases/expanded_assets/$tag',
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: {'Accept': 'text/html'},
+        ),
+      );
+      final info = parseReleaseHtml(
+        releaseHtml: releaseHtml,
+        assetsHtml: assetsResp.data ?? '',
+        tag: tag,
+        releaseUrl: latestResp.realUri.toString(),
+      );
+      if (info == null) return const LatestReleaseFetchResult.failed();
+      _cachedRelease = info;
+      return LatestReleaseFetchResult.success(info);
+    } catch (e) {
+      _logger.error('[应用更新] 获取 Release 网页失败: $e');
+      return const LatestReleaseFetchResult.failed();
+    }
+  }
+
+  /// 从 Release 页面的 OpenGraph 地址提取 tag，兼容未跟随重定向的测试/代理。
+  static String? _releaseTagFromPage(String html) {
+    final match = RegExp(
+      r'<meta[^>]+property="og:url"[^>]+content="([^"]+)"',
+    ).firstMatch(html);
+    if (match == null) return null;
+    final path = Uri.decodeComponent(match.group(1)!);
+    final segments = Uri.parse(path).pathSegments;
+    final tagIndex = segments.lastIndexOf('tag');
+    if (tagIndex < 0 || tagIndex + 1 >= segments.length) return null;
+    final tag = segments[tagIndex + 1];
+    return RegExp(r'^v[\w.\-+]+$').hasMatch(tag) ? tag : null;
+  }
+
+  /// 将网页资产片段转换成与 REST API 等价的 JSON，再复用 [parseRelease]。
+  /// 只接受本仓库 Release 下载链接和带合法 sha256 的资产，避免把页面上的
+  /// 任意链接或未校验文件送进自动安装流程。
+  @visibleForTesting
+  static AppUpdateInfo? parseReleaseHtml({
+    required String releaseHtml,
+    required String assetsHtml,
+    required String tag,
+    required String releaseUrl,
+  }) {
+    if (!RegExp(r'^v[\w.\-+]+$').hasMatch(tag)) return null;
+    final releaseDoc = html_parser.parse(releaseHtml);
+    final body = releaseDoc
+        .querySelector('[data-test-selector="body-content"]')
+        ?.text
+        .trim();
+    final title = releaseDoc
+        .querySelector('meta[property="og:title"]')
+        ?.attributes['content']
+        ?.trim();
+    final assetsDoc = html_parser.parse(assetsHtml);
+    final assets = <Map<String, dynamic>>[];
+    for (final item in assetsDoc.querySelectorAll('li')) {
+      final link = item.querySelector('a[href*="/releases/download/"]');
+      final href = link?.attributes['href'];
+      if (link == null || href == null) continue;
+      final uri = Uri.tryParse(href);
+      if (uri == null) continue;
+      final absolute = uri.hasScheme
+          ? uri
+          : Uri.parse(_githubBase).resolve(href);
+      if (absolute.scheme != 'https' ||
+          absolute.host != 'github.com' ||
+          absolute.pathSegments.contains('..')) {
+        continue;
+      }
+      // 以下载 URL 的最后一段为真实资产名；Windows 页面显示名可能被改成中文，
+      // 与实际上传文件名不同，不能用可见文本拼路径或参与平台识别。
+      final segments = absolute.pathSegments;
+      if (segments.length != 6 ||
+          segments[0] != 'GleamSlime' ||
+          segments[1] != 'SlimeWorks' ||
+          segments[2] != 'releases' ||
+          segments[3] != 'download' ||
+          segments[4] != tag) {
+        continue;
+      }
+      final name = segments[5];
+      if (name.isEmpty ||
+          name == '.' ||
+          name == '..' ||
+          name.contains('/') ||
+          name.contains('\\')) {
+        continue;
+      }
+      final digest = RegExp(
+        r'sha256:([a-fA-F0-9]{64})',
+      ).firstMatch(item.text)?.group(1);
+      final lowerName = name.toLowerCase();
+      final isStoreOnly =
+          lowerName.endsWith('.ipa') || lowerName.endsWith('.apk');
+      // 桌面安装包没有摘要时不进入网页备用通道的自动安装；IPA/APK 只用于
+      // 判断对应平台是否已发布，实际更新仍跳蒲公英或系统安装器。
+      if (digest == null && !isStoreOnly) continue;
+      assets.add(<String, dynamic>{
+        'name': name,
+        'browser_download_url': absolute.toString(),
+        if (digest != null) 'digest': 'sha256:$digest',
+      });
+    }
+    if (assets.isEmpty) return null;
+    return parseRelease(<String, dynamic>{
+      'tag_name': tag,
+      'name': title,
+      'body': body ?? '',
+      'html_url': releaseUrl,
+      'assets': assets,
+    });
   }
 
   /// 解析 Release JSON：tag 形如 `v1.0.0+20261107.ae4a4a2`；
@@ -799,6 +1042,23 @@ class AppUpdateService {
       },
     );
   }
+}
+
+enum LatestReleaseFetchStatus { success, notModified, failed }
+
+class LatestReleaseFetchResult {
+  final LatestReleaseFetchStatus status;
+  final AppUpdateInfo? info;
+
+  const LatestReleaseFetchResult.success(this.info)
+    : status = LatestReleaseFetchStatus.success;
+
+  const LatestReleaseFetchResult.notModified(this.info)
+    : status = LatestReleaseFetchStatus.notModified;
+
+  const LatestReleaseFetchResult.failed()
+    : status = LatestReleaseFetchStatus.failed,
+      info = null;
 }
 
 class AppUpdateInfo {
