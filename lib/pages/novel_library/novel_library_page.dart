@@ -6,6 +6,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
@@ -678,8 +679,11 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                     final nodeId = controller.getRemoteNodeId(novel.id);
                                     final nodeName = controller.getNovelNodeName(novel.id);
                                     if (nodeId != null) {
-                                      await Navigator.of(context).push(
+                                      await Navigator.of(context, rootNavigator: true).push(
                                         MaterialPageRoute<void>(
+                                          settings: const RouteSettings(
+                                            name: kNovelReaderRoutePath,
+                                          ),
                                           builder: (_) => RemoteNovelReaderPage(
                                             metadata: novel,
                                             nodeId: nodeId,

@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -47,6 +48,7 @@ Future<void> openLibraryNovel(
     await Navigator.of(context, rootNavigator: true)
         .push(
           PageRouteBuilder<void>(
+            settings: const RouteSettings(name: kNovelReaderRoutePath),
             // 页面转场：进场 slow、退场取相邻的 base 一档
             transitionDuration: AppMotion.slow,
             reverseTransitionDuration: AppMotion.base,
@@ -81,7 +83,10 @@ Future<void> openLibraryNovel(
   }
   if (useRootNavigator) {
     await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(builder: (_) => NovelReaderPage(novel: metadata)),
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: kNovelReaderRoutePath),
+        builder: (_) => NovelReaderPage(novel: metadata),
+      ),
     );
     await viewModel.loadNovels();
     return;

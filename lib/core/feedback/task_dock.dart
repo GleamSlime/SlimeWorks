@@ -16,6 +16,7 @@ import 'package:slime_works/core/widgets/glass_surface.dart';
 
 import 'app_sheet.dart';
 import 'task_center.dart';
+import 'task_dock_route_observer.dart';
 
 /// 全局任务坞：N/N 为已结束任务组（含失败）/ 总任务组。
 class TaskDock extends StatefulWidget {
@@ -25,6 +26,7 @@ class TaskDock extends StatefulWidget {
     this.onCancel,
     this.onOpenNotifications,
     this.router,
+    this.routeObserver,
   });
 
   final TaskCenter center;
@@ -33,6 +35,9 @@ class TaskDock extends StatefulWidget {
 
   /// 用于判断阅读器隐藏；为空时取最近 GoRouter，再回退全局路由。
   final GoRouter? router;
+
+  /// 根 Navigator 直接 push 的阅读器观察器。
+  final TaskDockRouteObserver? routeObserver;
 
   @override
   State<TaskDock> createState() => _TaskDockState();
@@ -43,12 +48,14 @@ class _TaskDockState extends State<TaskDock> {
   bool _hovered = false;
   Timer? _closeTimer;
   GoRouter? _router;
+  TaskDockRouteObserver? _routeObserver;
   String _location = '';
 
   @override
   void initState() {
     super.initState();
     widget.center.addListener(_onChanged);
+    _bindRouteObserver(widget.routeObserver ?? TaskDockRouteObserver.shared);
   }
 
   @override
@@ -65,6 +72,13 @@ class _TaskDockState extends State<TaskDock> {
       widget.center.addListener(_onChanged);
     }
     _bindRouter();
+    _bindRouteObserver(widget.routeObserver ?? TaskDockRouteObserver.shared);
+  }
+
+  void _bindRouteObserver(TaskDockRouteObserver next) {
+    if (identical(next, _routeObserver)) return;
+    _routeObserver?.removeListener(_onReaderRoutesChanged);
+    _routeObserver = next..addListener(_onReaderRoutesChanged);
   }
 
   void _bindRouter() {
@@ -90,10 +104,15 @@ class _TaskDockState extends State<TaskDock> {
     setState(() => _location = next);
   }
 
+  void _onReaderRoutesChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _closeTimer?.cancel();
     _router?.routerDelegate.removeListener(_onRouteChanged);
+    _routeObserver?.removeListener(_onReaderRoutesChanged);
     widget.center.removeListener(_onChanged);
     super.dispose();
   }
@@ -142,7 +161,11 @@ class _TaskDockState extends State<TaskDock> {
 
   @override
   Widget build(BuildContext context) {
-    if (!taskDockVisibleForLocation(_location)) {
+    if (!taskDockVisibleForLocation(_location) ||
+        (_routeObserver?.readerIn(
+              _router?.routerDelegate.navigatorKey.currentState,
+            ) ??
+            false)) {
       return const SizedBox.shrink();
     }
     final tasks = widget.center;

@@ -63,12 +63,18 @@ const String kMobileTabNavigationExtra = 'mobile-tab-navigation';
 /// 该标记会随状态分支保存，因此只用于这两个页面，不能据此隐藏其他主 tab。
 const String kSidebarNavigationExtra = 'sidebar-navigation';
 
+/// 书籍阅读器路由前缀；直接 push 的页面也复用这个名字。
+const String kNovelReaderRoutePath = '/novel-reader';
+
+/// 漫画阅读器路由前缀。
+const String kMangaReaderRoutePath = '/manga/read';
+
 /// 全屏阅读器路由：全局底栏与右下角任务坞都要同步隐藏。
 ///
 /// 只登记阅读器；音乐播放页、文档页等仍保留各自的页面级状态条与任务坞。
 const List<String> kReaderImmersiveRoutePrefixes = <String>[
-  '/novel-reader',
-  '/manga/read',
+  kNovelReaderRoutePath,
+  kMangaReaderRoutePath,
 ];
 
 /// 不显示全局底部导航的全屏阅读 / 播放页。
