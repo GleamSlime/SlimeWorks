@@ -2,24 +2,30 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
+import 'package:slime_works/components/window/desktop_scaffold.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
+import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -123,6 +129,54 @@ void main() {
     Get.delete<NovelLibraryViewModel>(force: true);
     await getIt.reset();
   });
+
+  Future<void> pumpLibraryWithSearchRoute(WidgetTester tester) async {
+    registerPageServices();
+    tester.view.physicalSize = kTestWindowSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/collection/library',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) => Column(
+            children: [const DesktopTopBar(), Expanded(child: child)],
+          ),
+          routes: [
+            GoRoute(
+              path: '/collection/library',
+              builder: (context, state) => const CollectionLibraryScreen(),
+              routes: [
+                GoRoute(
+                  path: 'search',
+                  builder: (context, state) => const LibrarySearchScreen(),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    final previousRouter = AppRoutes.router;
+    AppRoutes.router = router;
+    addTearDown(() {
+      AppRoutes.router = previousRouter;
+      router.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        routerConfig: router,
+        builder: (context, child) => Material(
+          color: AppSemantic.of(context).canvas,
+          child: FeedbackPortal(child: child ?? const SizedBox.shrink()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('进入书库文件夹后顶栏返回键出现，退出后消失', (tester) async {
     vm.folders.assignAll([
@@ -322,12 +376,7 @@ void main() {
     await tester.runAsync(() => vm.onInitAsync());
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
-    await pumpAppPage(
-      tester,
-      const CollectionLibraryScreen(),
-      withTopBar: true,
-    );
-    await tester.pumpAndSettle();
+    await pumpLibraryWithSearchRoute(tester);
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
@@ -394,12 +443,7 @@ void main() {
       ),
     );
     await vm.refreshRemoteNovels();
-    await pumpAppPage(
-      tester,
-      const CollectionLibraryScreen(),
-      withTopBar: true,
-    );
-    await tester.pumpAndSettle();
+    await pumpLibraryWithSearchRoute(tester);
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
