@@ -343,7 +343,7 @@ mod tests {
 
     /// 下载的是 chmod 755 后直接执行的文件，明文 HTTP 上任何一跳都能换包
     #[test]
-    fn 下载地址只认_https_环回例外() {
+    fn download_url_requires_https_except_loopback() {
         // https 放行
         assert!(ModuleDownloader::validate_download_url(
             "https://github.com/o/r/releases/download/v/ffmpeg"

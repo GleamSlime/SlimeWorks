@@ -656,32 +656,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 构建号更新的版本算新() {
+    fn newer_build_number_is_newer() {
         assert!(is_newer("1.0.0+20261117.abcdef", "1.0.0+20261116.abcdef"));
         assert!(is_newer("1.0.0+20261117.abcdef", "1.0.0+20261117.abcdee"));
     }
 
     #[test]
-    fn 版本相同或更旧都不该更新() {
+    fn same_or_older_version_is_not_newer() {
         assert!(!is_newer("1.0.0+20261117.abcdef", "1.0.0+20261117.abcdef"));
         assert!(!is_newer("1.0.0+20261116.abcdef", "1.0.0+20261117.abcdef"));
         assert!(!is_newer("0.9.0+20261117.abcdef", "1.0.0+20261116.abcdef"));
     }
 
     #[test]
-    fn tag_的_v_前缀不影响比较() {
+    fn tag_v_prefix_is_ignored() {
         assert!(is_newer("v1.0.0+20261117.abcdef", "1.0.0+20261116.abcdef"));
     }
 
     #[test]
-    fn 构建号版本比裸版本新() {
+    fn build_number_version_is_newer_than_bare_version() {
         // 本地开发的 0.1.0 与线上同语义版本时，带构建号的一方才算更新
         assert!(is_newer("0.1.0+20261117.abcdef", "0.1.0"));
         assert!(!is_newer("0.1.0", "0.1.0+20261117.abcdef"));
     }
 
     #[test]
-    fn 资产后缀与平台匹配() {
+    fn asset_suffix_matches_platform() {
         let suffix = asset_suffix();
         assert!(suffix.starts_with("-"));
         assert!(suffix.ends_with(".tar.gz") || suffix.ends_with(".zip"));
@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn 更新源必须走_https_环回例外() {
+    fn update_source_requires_https_except_loopback() {
         // 明文 HTTP 上「下载哪个二进制」由链路人决定
         assert!(parse_update_url("http://mirror.example.com/api", "更新源").is_err());
         assert!(parse_update_url("ftp://127.0.0.1/api", "更新源").is_err());
@@ -704,7 +704,7 @@ mod tests {
     }
 
     #[test]
-    fn 下载主机只认发布域与显式镜像() {
+    fn download_host_allows_release_domains_and_explicit_mirrors() {
         let api = "https://api.github.com";
         let trusted = |u: &str| {
             is_trusted_download_host(&url::Url::parse(u).unwrap(), api)
@@ -722,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn 自建镜像可以作为资产主机() {
+    fn custom_mirror_can_be_asset_host() {
         let url = url::Url::parse("https://mirror.internal.example/pkg/slime_node.tar.gz").unwrap();
         assert!(is_trusted_download_host(&url, "https://mirror.internal.example/api/v3"));
         // 镜像地址本身不是 HTTPS 时不放行
@@ -730,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn digest_只接受合法的_sha256() {
+    fn digest_accepts_only_valid_sha256() {
         let hex = "a".repeat(64);
         assert_eq!(normalize_digest(&format!("sha256:{hex}")).as_deref(), Some(hex.as_str()));
         assert_eq!(normalize_digest(&hex.to_uppercase()).as_deref(), Some(hex.as_str()));
