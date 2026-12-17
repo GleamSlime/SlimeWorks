@@ -2076,73 +2076,30 @@ jobs:
             echo "::error::缺少 Sparkle 签名文件 dist/sparkle_ed_signature.txt"
             exit 1
           fi
-          # macOS 的 sparkle:version 用纯数字构建号（与 CFBundleVersion 同源）；
-          # Windows 的 WinSparkle 读 exe 的 4 段文件版本，所以补成 1.0.0.N
-          WIN_VERSION="${VERSION}.${BUILD_CODE}"
-
-          # 两个 item 分别用 sparkle:os 标记平台，避免 Windows 端抓到 macOS 的 DMG
-          cat > docs/appcast.xml << EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-            <channel>
-              <title>SlimeWorks</title>
-              <language>zh-CN</language>
-              <link>https://github.com/${REPO}</link>
-              <item>
-                <title>${VERSION}</title>
-                <description>
-                  <![CDATA[Auto build v${VERSION}+${BUILD_NUMBER}]]>
-                </description>
-                <pubDate>${DATE}</pubDate>
-                <sparkle:version>${BUILD_CODE}</sparkle:version>
-                <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
-                <enclosure
-                  url="https://github.com/${REPO}/releases/download/${TAG}/${DMG_FILENAME}"
-                  sparkle:os="macos"
-                  sparkle:edSignature="${ED_SIGNATURE}"
-                  length="${DMG_SIZE}"
-                  type="application/octet-stream" />
-              </item>
-              <item>
-                <title>${VERSION}</title>
-                <pubDate>${DATE}</pubDate>
-                <enclosure
-                  url="https://github.com/${REPO}/releases/download/${TAG}/${EXE_FILENAME}"
-                  sparkle:os="windows"
-                  sparkle:version="${WIN_VERSION}"
-                  sparkle:shortVersionString="${VERSION}"
-                  length="${EXE_SIZE}"
-                  type="application/octet-stream" />
-              </item>
-            </channel>
-          </rss>
-          EOF
+          # Windows 的 WinSparkle 读 exe 的 4 段文件版本，由脚本补成 1.0.0.N。
+          python3 scripts/ci/appcast_update.py render \
+            --repo "$REPO" \
+            --version "$VERSION" \
+            --build-label "$BUILD_NUMBER" \
+            --build-code "$BUILD_CODE" \
+            --tag "$TAG" \
+            --dmg-filename "$DMG_FILENAME" \
+            --exe-filename "$EXE_FILENAME" \
+            --dmg-size "$DMG_SIZE" \
+            --exe-size "$EXE_SIZE" \
+            --ed-signature "$ED_SIGNATURE" \
+            --date "$DATE" \
+            --output "$RUNNER_TEMP/appcast-candidate.xml"
 
       - name: 提交 appcast.xml 到 main 分支
         run: |
-          # 发版运行期间可能有人推送其他提交，直接 commit+push 会被 non-fast-forward
-          # 拒绝，导致整条 Release 判失败、appcast 也不再更新。这里改为提交后
-          # fetch + rebase 重试；只动 docs/appcast.xml，冲突概率极低。
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/appcast.xml
-          if git diff --cached --quiet; then
-            echo "appcast.xml 无变化，跳过提交"
-            exit 0
-          fi
-          git commit -m "docs: 更新 appcast.xml for ${{ needs.detect-version.outputs.tag }}"
-          for attempt in 1 2 3 4 5; do
-            git fetch origin main
-            if git rebase origin/main && git push origin HEAD:main; then
-              echo "✅ appcast.xml 已推送"
-              exit 0
-            fi
-            git rebase --abort 2>/dev/null || true
-            echo "第 ${attempt} 次推送失败，10 秒后重试"
-            sleep 10
-          done
-          echo "::error::appcast.xml 推送多次失败"
-          exit 1
+          python3 scripts/ci/appcast_update.py publish \
+            --repo . \
+            --candidate "$RUNNER_TEMP/appcast-candidate.xml" \
+            --message "docs: 更新 appcast.xml for ${{ needs.detect-version.outputs.tag }}"
 
   # ===== ota-auto-patch：为最近旧宿主自动发布当前累计修复 =====
   # 新宿主 baseline 已在 build-ios 中归档；这里只决定是否给更早宿主补补丁。
