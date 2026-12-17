@@ -2,11 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 
 void main() {
+  tearDown(() async {
+    await getIt.reset();
+  });
+
   testWidgets('书籍搜索结果显示封面、文件大小和醒目的收藏状态', (tester) async {
     final metadata = NovelMetadata(
       id: 'novel-1',
@@ -51,6 +57,45 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('隐私模式不显示收藏标记或标题文字封面', (tester) async {
+    final prefs = MediaPrefsService();
+    if (!getIt.isRegistered<MediaPrefsService>()) {
+      getIt.registerSingleton<MediaPrefsService>(prefs);
+    }
+    prefs.privacyMode.value = true;
+    final metadata = NovelMetadata(
+      id: 'novel-private',
+      title: '不能泄露的书名',
+      filePath: '/books/private.txt',
+      format: NovelFormat.txt,
+      fileSize: BigInt.from(1024),
+      modifiedAt: 0,
+      addedAt: 0,
+      progress: 0,
+      isFavorite: true,
+      tags: const [],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibrarySearchResultTile(metadata: metadata, onTap: () {}),
+        ),
+      ),
+    );
+
+    expect(find.text('已收藏'), findsNothing);
+    expect(find.byKey(const ValueKey('library-search-favorite')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('library-search-cover')),
+        matching: find.byType(Image),
+      ),
+      findsNothing,
+    );
+    expect(find.text('不能泄露的书名'), findsNothing);
   });
 
   testWidgets('没有图片封面的书籍显示标题文字封面', (tester) async {
