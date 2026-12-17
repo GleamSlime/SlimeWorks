@@ -466,22 +466,8 @@ class LibrarySearchResultTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (metadata.isFavorite) ...[
-              SizedBox(width: metrics.kSpace8),
-              DrawIcon(
-                StrokeIcons.favorite,
-                key: const ValueKey('library-search-favorite'),
-                size: metrics.kSpace16,
-                color: semantic.accent,
-              ),
-              SizedBox(width: metrics.kSpace4),
-              Text(
-                '已收藏',
-                style: AppTextStyles.caption(
-                  context,
-                ).copyWith(color: semantic.accent),
-              ),
-            ],
+            if (metadata.isFavorite)
+              _SearchFavoriteStatus(accent: semantic.accent),
             SizedBox(width: metrics.kSpace12),
             DrawIcon(
               StrokeIcons.arrowForward,
@@ -491,6 +477,45 @@ class LibrarySearchResultTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SearchFavoriteStatus extends StatelessWidget {
+  const _SearchFavoriteStatus({required this.accent});
+
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = getIt.isRegistered<MediaPrefsService>()
+        ? getIt<MediaPrefsService>()
+        : null;
+    if (prefs == null) return _buildContent(context);
+    return Obx(() {
+      if (prefs.privacyMode.value) return const SizedBox.shrink();
+      return _buildContent(context);
+    });
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final metrics = AppTheme.metrics;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(width: metrics.kSpace8),
+        DrawIcon(
+          StrokeIcons.favorite,
+          key: const ValueKey('library-search-favorite'),
+          size: metrics.kSpace16,
+          color: accent,
+        ),
+        SizedBox(width: metrics.kSpace4),
+        Text(
+          '已收藏',
+          style: AppTextStyles.caption(context).copyWith(color: accent),
+        ),
+      ],
     );
   }
 }
