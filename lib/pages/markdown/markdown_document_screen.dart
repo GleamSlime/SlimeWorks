@@ -14,6 +14,10 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/page_container.dart';
+import '../../core/widgets/screen_chrome_title.dart';
+import '../../core/provider/screen_chrome.dart';
+import '../../components/window/screen_chrome.dart';
 import '../../components/icons/draw_icon.dart';
 import '../../components/icons/stroke_icons.g.dart';
 import '../../view_models/markdown/markdown_document_viewmodel.dart';
@@ -113,154 +117,208 @@ class _MarkdownDocumentScreenState
         final vm = viewModel;
         final document = vm.document.value;
         final compact = MediaQuery.sizeOf(context).width < 600;
+        final chrome = ScreenChromeData(
+          leading: IconButton(
+            key: const ValueKey('markdown-document-back'),
+            tooltip: '返回文档库',
+            onPressed: _handleBack,
+            icon: const DrawIcon(StrokeIcons.arrowBack),
+          ),
+          titleWidget: InkWell(
+            onTap: _rename,
+            borderRadius: AppTheme.metrics.radiusControl,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: ScreenChromeTitleText(vm.title)),
+                SizedBox(width: AppTheme.metrics.kSpace4),
+                Icon(
+                  Icons.edit_outlined,
+                  size: scaleW(14),
+                  color: AppSemantic.of(context).textTertiary,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (!compact) ...[
+              _SaveStatusLabel(status: vm.saveStatus.value),
+              SizedBox(width: AppTheme.metrics.kSpace8),
+            ],
+            FilledButton.icon(
+              key: const ValueKey('markdown-save'),
+              onPressed: vm.saveStatus.value == MarkdownSaveStatus.saving
+                  ? null
+                  : vm.saveNow,
+              icon: vm.saveStatus.value == MarkdownSaveStatus.saving
+                  ? SizedBox(
+                      width: scaleW(15),
+                      height: scaleW(15),
+                      child: const CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check, size: 18),
+              label: const Text('保存'),
+            ),
+            SizedBox(width: AppTheme.metrics.kSpace8),
+          ],
+        );
         if (document == null && vm.vaultLocked.value) {
-          return _VaultUnlockPanel(
-            error: vm.loadError.value,
-            unlocking: vm.unlocking.value,
-            onBack: _handleBack,
-            onSubmit: vm.unlockForEditing,
+          return ScreenChrome(
+            data: chrome,
+            child: _VaultUnlockPanel(
+              error: vm.loadError.value,
+              unlocking: vm.unlocking.value,
+              onBack: _handleBack,
+              onSubmit: vm.unlockForEditing,
+            ),
           );
         }
         if (document == null) {
           final error = vm.loadError.value;
-          return Padding(
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    error.isEmpty
-                        ? Icon(
-                            Icons.description_outlined,
-                            size: scaleW(40),
-                            color: AppSemantic.of(context).textTertiary,
-                          )
-                        : DrawIcon(
-                            StrokeIcons.warning,
-                            size: scaleW(40),
-                            color: AppSemantic.of(context).textTertiary,
-                          ),
-                    SizedBox(height: AppTheme.metrics.kSpace16),
-                    Text(
-                      error.isEmpty ? '正在打开文档…' : '无法打开文档',
-                      style: Theme.of(context).textTheme.titleMedium,
-                      textAlign: TextAlign.center,
-                    ),
-                    if (error.isNotEmpty) ...[
-                      SizedBox(height: AppTheme.metrics.kSpace8),
-                      Text(
-                        error,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: AppSemantic.of(context).textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: AppTheme.metrics.kSpace20),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: AppTheme.metrics.kSpace12,
-                        runSpacing: AppTheme.metrics.kSpace8,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _handleBack,
-                            icon: const Icon(Icons.arrow_back),
-                            label: const Text('返回文档库'),
-                          ),
-                          FilledButton.icon(
-                            key: const ValueKey('markdown-retry-load'),
-                            onPressed: vm.discardLocalDraftAndReload,
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('重试'),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
+          return ScreenChrome(
+            data: chrome,
+            child: Padding(
+              padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: ContentWidth.narrow.rawMaxWidth,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      error.isEmpty
+                          ? Icon(
+                              Icons.description_outlined,
+                              size: scaleW(40),
+                              color: AppSemantic.of(context).textTertiary,
+                            )
+                          : DrawIcon(
+                              StrokeIcons.warning,
+                              size: scaleW(40),
+                              color: AppSemantic.of(context).textTertiary,
+                            ),
                       SizedBox(height: AppTheme.metrics.kSpace16),
-                      const CircularProgressIndicator(),
+                      Text(
+                        error.isEmpty ? '正在打开文档…' : '无法打开文档',
+                        style: Theme.of(context).textTheme.titleMedium,
+                        textAlign: TextAlign.center,
+                      ),
+                      if (error.isNotEmpty) ...[
+                        SizedBox(height: AppTheme.metrics.kSpace8),
+                        Text(
+                          error,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppSemantic.of(context).textSecondary,
+                          ),
+                        ),
+                        SizedBox(height: AppTheme.metrics.kSpace20),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: AppTheme.metrics.kSpace12,
+                          runSpacing: AppTheme.metrics.kSpace8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: _handleBack,
+                              icon: const Icon(Icons.arrow_back),
+                              label: const Text('返回文档库'),
+                            ),
+                            FilledButton.icon(
+                              key: const ValueKey('markdown-retry-load'),
+                              onPressed: vm.discardLocalDraftAndReload,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('重试'),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        SizedBox(height: AppTheme.metrics.kSpace16),
+                        const CircularProgressIndicator(),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
           );
         }
         final mode = vm.mode.value;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            compact ? AppTheme.metrics.kSpace8 : AppTheme.metrics.kSpace20,
-            AppTheme.metrics.kSpace8 + MediaQuery.paddingOf(context).top,
-            compact ? AppTheme.metrics.kSpace8 : AppTheme.metrics.kSpace20,
-            AppTheme.metrics.kSpace12 + MediaQuery.paddingOf(context).bottom,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _DocumentHeader(
-                title: vm.title,
-                status: vm.saveStatus.value,
-                onBack: _handleBack,
-                onSave: vm.saveNow,
-                onRename: _rename,
-              ),
-              if (vm.nodeChanged.value)
-                _NodeChangedBar(onDiscard: _discardDraftAndReload),
-              if (vm.saveError.value.isNotEmpty)
-                _SaveErrorBar(
-                  message: vm.saveError.value,
-                  conflict: vm.saveStatus.value == MarkdownSaveStatus.conflict,
-                  onRetry: vm.retrySave,
-                  onResolve: _showConflictDialog,
-                ),
-              if (vm.uploadingImage.value)
-                _ImageUploadingBar(fileName: vm.uploadingImageName.value),
-              SizedBox(height: AppTheme.metrics.kSpace12),
-              Expanded(
-                child: AppCard(
-                  hoverable: false,
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      if (mode != MarkdownEditorMode.render)
-                        ListenableBuilder(
-                          listenable: vm.richEditor.historyChanges,
-                          builder: (context, _) => MarkdownToolbar(
-                            canUndo: mode == MarkdownEditorMode.edit
-                                ? vm.richEditor.canUndo
-                                : vm.undoController.value.canUndo,
-                            canRedo: mode == MarkdownEditorMode.edit
-                                ? vm.richEditor.canRedo
-                                : vm.undoController.value.canRedo,
-                            uploading: vm.uploadingImage.value,
-                            onUndo: mode == MarkdownEditorMode.edit
-                                ? vm.richEditor.undo
-                                : vm.undoController.undo,
-                            onRedo: mode == MarkdownEditorMode.edit
-                                ? vm.richEditor.redo
-                                : vm.undoController.redo,
-                            onFormat: _format,
-                            onPickImages: _pickImages,
-                            onPasteImage: _pasteClipboardImage,
+        return ScreenChrome(
+          data: chrome,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              compact ? AppTheme.metrics.kSpace8 : AppTheme.metrics.kSpace20,
+              AppTheme.metrics.kSpace8 + MediaQuery.paddingOf(context).top,
+              compact ? AppTheme.metrics.kSpace8 : AppTheme.metrics.kSpace20,
+              AppTheme.metrics.kSpace12 + MediaQuery.paddingOf(context).bottom,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (vm.nodeChanged.value)
+                  _NodeChangedBar(onDiscard: _discardDraftAndReload),
+                if (vm.saveError.value.isNotEmpty)
+                  _SaveErrorBar(
+                    message: vm.saveError.value,
+                    conflict:
+                        vm.saveStatus.value == MarkdownSaveStatus.conflict,
+                    onRetry: vm.retrySave,
+                    onResolve: _showConflictDialog,
+                  ),
+                if (vm.uploadingImage.value)
+                  _ImageUploadingBar(fileName: vm.uploadingImageName.value),
+                SizedBox(height: AppTheme.metrics.kSpace12),
+                Expanded(
+                  child: ContentContainer(
+                    width: ContentWidth.wide,
+                    padding: EdgeInsets.zero,
+                    child: AppCard(
+                      hoverable: false,
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          if (mode != MarkdownEditorMode.render)
+                            ListenableBuilder(
+                              listenable: vm.richEditor.historyChanges,
+                              builder: (context, _) => MarkdownToolbar(
+                                canUndo: mode == MarkdownEditorMode.edit
+                                    ? vm.richEditor.canUndo
+                                    : vm.undoController.value.canUndo,
+                                canRedo: mode == MarkdownEditorMode.edit
+                                    ? vm.richEditor.canRedo
+                                    : vm.undoController.value.canRedo,
+                                uploading: vm.uploadingImage.value,
+                                onUndo: mode == MarkdownEditorMode.edit
+                                    ? vm.richEditor.undo
+                                    : vm.undoController.undo,
+                                onRedo: mode == MarkdownEditorMode.edit
+                                    ? vm.richEditor.redo
+                                    : vm.undoController.redo,
+                                onFormat: _format,
+                                onPickImages: _pickImages,
+                                onPasteImage: _pasteClipboardImage,
+                              ),
+                            ),
+                          Expanded(
+                            child: MarkdownEditorShortcuts(
+                              onSave: vm.saveNow,
+                              onPaste: _handlePasteShortcut,
+                              child: _buildEditorBody(mode),
+                            ),
                           ),
-                        ),
-                      Expanded(
-                        child: MarkdownEditorShortcuts(
-                          onSave: vm.saveNow,
-                          onPaste: _handlePasteShortcut,
-                          child: _buildEditorBody(mode),
-                        ),
+                          _DocumentFooter(
+                            document: document,
+                            mode: mode,
+                            onCycleMode: _cycleMode,
+                          ),
+                        ],
                       ),
-                      _DocumentFooter(
-                        document: document,
-                        mode: mode,
-                        onCycleMode: _cycleMode,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       }),
@@ -280,7 +338,7 @@ class _MarkdownDocumentScreenState
         ),
         child: Center(
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: scaleW(860)),
+            constraints: BoxConstraints(maxWidth: ContentWidth.regular.rawMaxWidth),
             child: MarkdownRenderer(
               data: vm.controller.text,
               documentId: widget.documentId,
@@ -599,81 +657,6 @@ class _MarkdownDocumentScreenState
   }
 }
 
-class _DocumentHeader extends StatelessWidget {
-  const _DocumentHeader({
-    required this.title,
-    required this.status,
-    required this.onBack,
-    required this.onSave,
-    required this.onRename,
-  });
-
-  final String title;
-  final MarkdownSaveStatus status;
-  final VoidCallback onBack;
-  final Future<void> Function() onSave;
-  final VoidCallback onRename;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return Row(
-      children: [
-        IconButton(
-          key: const ValueKey('markdown-document-back'),
-          tooltip: '返回文档库',
-          onPressed: onBack,
-          icon: const Icon(Icons.arrow_back),
-        ),
-        SizedBox(width: m.kSpace8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              InkWell(
-                onTap: onRename,
-                borderRadius: m.radiusControl,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: scaleW(2)),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                      SizedBox(width: m.kSpace4),
-                      Icon(Icons.edit_outlined, size: scaleW(14)),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(height: scaleW(2)),
-              _SaveStatusLabel(status: status),
-            ],
-          ),
-        ),
-        FilledButton.icon(
-          key: const ValueKey('markdown-save'),
-          onPressed: status == MarkdownSaveStatus.saving ? null : onSave,
-          icon: status == MarkdownSaveStatus.saving
-              ? SizedBox(
-                  width: scaleW(15),
-                  height: scaleW(15),
-                  child: const CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.check, size: 18),
-          label: const Text('保存'),
-        ),
-      ],
-    );
-  }
-}
-
 class _SaveStatusLabel extends StatelessWidget {
   const _SaveStatusLabel({required this.status});
   final MarkdownSaveStatus status;
@@ -747,7 +730,7 @@ class _VaultUnlockPanelState extends State<_VaultUnlockPanel> {
       padding: EdgeInsets.all(m.kSpace24),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

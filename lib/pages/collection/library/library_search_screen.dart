@@ -13,7 +13,10 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
@@ -108,20 +111,14 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    return Scaffold(
-      backgroundColor: semantic.canvas,
-      appBar: AppBar(
-        backgroundColor: semantic.canvas,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
+    return ScreenChrome(
+      data: ScreenChromeData(
         leading: IconButton(
           tooltip: '返回',
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        titleSpacing: 0,
-        title: Padding(
+        titleWidget: Padding(
           padding: EdgeInsets.only(right: metrics.kSpace16),
           child: _buildSearchField(semantic, metrics),
         ),
@@ -130,48 +127,47 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
           SizedBox(width: metrics.kSpace8),
         ],
       ),
-      body: SafeArea(
+      child: SafeArea(
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: scaleW(980)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
-                  child: Row(
-                    children: [
-                      _ScopeChip(
-                        label: '书名',
-                        selected: !_contentSearch.value,
-                        onTap: () => _switchScope(false),
-                      ),
-                      SizedBox(width: metrics.kSpace8),
-                      _ScopeChip(
-                        label: '全文',
-                        selected: _contentSearch.value,
-                        onTap: () => _switchScope(true),
-                      ),
-                      const Spacer(),
-                      Obx(() {
-                        final count = _results.length;
-                        if (_query.value.isEmpty) {
-                          return const SizedBox.shrink();
-                        }
-                        return Text(
-                          '找到 $count 本书籍',
-                          style: AppTextStyles.caption(context),
-                        );
-                      }),
-                    ],
-                  ),
+        child: ContentContainer(
+          width: ContentWidth.regular,
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
+                child: Row(
+                  children: [
+                    _ScopeChip(
+                      label: '书名',
+                      selected: !_contentSearch.value,
+                      onTap: () => _switchScope(false),
+                    ),
+                    SizedBox(width: metrics.kSpace8),
+                    _ScopeChip(
+                      label: '全文',
+                      selected: _contentSearch.value,
+                      onTap: () => _switchScope(true),
+                    ),
+                    const Spacer(),
+                    Obx(() {
+                      final count = _results.length;
+                      if (_query.value.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        '找到 $count 本书籍',
+                        style: AppTextStyles.caption(context),
+                      );
+                    }),
+                  ],
                 ),
-                SizedBox(height: metrics.kSpace8),
-                Divider(height: 1, color: semantic.border),
-                Expanded(child: _buildBody(semantic, metrics)),
-              ],
-            ),
+              ),
+              SizedBox(height: metrics.kSpace8),
+              Divider(height: 1, color: semantic.border),
+              Expanded(child: _buildBody(semantic, metrics)),
+            ],
           ),
         ),
       ),
