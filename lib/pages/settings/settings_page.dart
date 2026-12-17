@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -7,6 +8,7 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -252,20 +254,36 @@ class _SettingsTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tabController = controller ?? DefaultTabController.of(context);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
-        // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
-        padding: EdgeInsets.symmetric(
-          horizontal: AppTheme.metrics.kSpace12,
-          vertical: AppTheme.metrics.kSpace4,
-        ),
-        child: Row(
-          children: List.generate(tabs.length, (index) {
-            return _SettingsTabItem(label: tabs[index], index: index, controller: tabController);
-          }),
+    final s = AppSemantic.of(context);
+    final tabTint = AppTheme.mobileChromeColor(
+      s.isDark,
+    ).withValues(alpha: s.isDark ? AppGlass.panelTintDark : AppGlass.panelTintLight);
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: s.glassBlur, sigmaY: s.glassBlur),
+        child: ColoredBox(
+          color: tabTint.withAlpha(70),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
+              // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
+              padding: EdgeInsets.symmetric(
+                horizontal: AppTheme.metrics.kSpace12,
+                vertical: AppTheme.metrics.kSpace4,
+              ),
+              child: Row(
+                children: List.generate(tabs.length, (index) {
+                  return _SettingsTabItem(
+                    label: tabs[index],
+                    index: index,
+                    controller: tabController,
+                  );
+                }),
+              ),
+            ),
+          ),
         ),
       ),
     );
