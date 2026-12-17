@@ -384,44 +384,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final anim = _cardAnimations[0];
-    return AnimatedBuilder(
-      animation: anim,
-      builder: (context, _) {
-        return Opacity(
-          opacity: anim.value.clamp(0.0, 1.0),
-          child: Transform.translate(
-            offset: Offset(0, scaleW(20) * (1 - anim.value)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(height: AppTheme.metrics.kSpace12),
-                // 标题不再做渐变：主色换成近黑之后渐变两端同色，ShaderMask 只剩
-                // 一层无意义的蒙版开销，直接落到主文字色。
-                Text(
-                  '工坊系统',
-                  style: AppTextStyles.role(
-                    context,
-                    fontSize: AppTheme.metrics.fontSize32,
-                    weight: FontWeight.w600,
-                    color: s.textPrimary,
-                    height: 1.25,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                SizedBox(height: AppTheme.metrics.kSpace6),
-                // 中文不做正向字距：拉丁字母拉开是排版惯例，CJK 拉开只会散。
-                Text('实时监控 · 模块管理 · 一站式工具', style: AppTextStyles.body(context)),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildHeaderActions(BuildContext context) {
     final s = AppSemantic.of(context);
     final compact = MediaQuery.sizeOf(context).width <= 600;

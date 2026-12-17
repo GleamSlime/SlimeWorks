@@ -213,7 +213,6 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
 
