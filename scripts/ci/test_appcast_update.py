@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -106,6 +107,8 @@ class AppcastPublishTest(unittest.TestCase):
             hook = clone_a / ".git/hooks/pre-push"
             hook.write_text(
                 "#!/bin/sh\n"
+                "set -e\n"
+                f"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
                 f"if [ ! -f {shlex.quote(str(marker))} ]; then\n"
                 f"  touch {shlex.quote(str(marker))}\n"
                 f"  git -C {shlex.quote(str(clone_b))} push origin HEAD:main\n"
@@ -116,13 +119,21 @@ class AppcastPublishTest(unittest.TestCase):
 
             candidate = root / "candidate.xml"
             candidate.write_text(render(556), encoding="utf-8")
-            appcast.publish_appcast(
-                repo=clone_a,
-                candidate=candidate,
-                message="docs: appcast 556",
-                attempts=3,
-                delay=0,
-            )
+            previous_git_dir = os.environ.get("GIT_DIR")
+            os.environ["GIT_DIR"] = str(clone_a / ".git")
+            try:
+                appcast.publish_appcast(
+                    repo=clone_a,
+                    candidate=candidate,
+                    message="docs: appcast 556",
+                    attempts=3,
+                    delay=0,
+                )
+            finally:
+                if previous_git_dir is None:
+                    os.environ.pop("GIT_DIR", None)
+                else:
+                    os.environ["GIT_DIR"] = previous_git_dir
 
             self.assertEqual(appcast.build_code(self._read_appcast(clone_a)), 557)
             self._git(["fetch", "origin", "main"], cwd=clone_a)
