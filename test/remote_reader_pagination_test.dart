@@ -1794,6 +1794,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required String filePath,
     required int chapterIndex,
+    bool inlineImages = false,
   }) async {
     chapterRequests.add(chapterIndex);
     final pending = chapterOverrides[chapterIndex];

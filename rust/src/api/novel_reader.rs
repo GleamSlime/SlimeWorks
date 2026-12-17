@@ -477,11 +477,13 @@ pub fn cancel_search() -> anyhow::Result<()> {
 }
 
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
+/// `folder_id` 为空表示全书库搜索；指定文件夹时仅搜索该文件夹及子文件夹。
 pub fn search_in_all_novels_batched(
     keyword: String,
     batch_size: usize,
+    folder_id: Option<String>,
 ) -> anyhow::Result<Vec<SearchBatchResult>> {
-    let results = novel_reader::search_in_all_novels_batched(keyword, batch_size)
+    let results = novel_reader::search_in_all_novels_batched(keyword, batch_size, folder_id)
         .map_err(|e| anyhow::anyhow!(e))?;
     Ok(results
         .into_iter()
@@ -490,8 +492,12 @@ pub fn search_in_all_novels_batched(
 }
 
 /// 在所有书籍中搜索关键词（批量搜索，性能优化）
-pub fn search_in_all_novels(keyword: String) -> anyhow::Result<Vec<NovelSearchResult>> {
-    let results = novel_reader::search_in_all_novels(keyword).map_err(|e| anyhow::anyhow!(e))?;
+pub fn search_in_all_novels(
+    keyword: String,
+    folder_id: Option<String>,
+) -> anyhow::Result<Vec<NovelSearchResult>> {
+    let results = novel_reader::search_in_all_novels(keyword, folder_id)
+        .map_err(|e| anyhow::anyhow!(e))?;
     Ok(results.into_iter().map(convert_search_result).collect())
 }
 

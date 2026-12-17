@@ -171,9 +171,9 @@ RxString searchKeyword;                   // 搜索关键词
 | Action | 参数 | 说明 |
 |--------|------|------|
 | `list_novels` | — | 返回所有书籍元数据（含章节数、文件夹名） |
-| `search_all_novels` | `keyword` | 关键词搜索 |
+| `search_all_novels` | `keyword, folder_id?` | 关键词搜索；`folder_id` 为空搜全书库，指定时只搜该文件夹子树 |
 | `get_novel_content` | `file_path` | 获取章节列表（不含正文） |
-| `get_chapter_content` | `file_path, chapter_index` | 获取指定章节正文 |
+| `get_chapter_content` | `file_path, chapter_index, inline_images?` | 获取指定章节正文；EPUB `inline_images=false` 时只返回资源路径，图片走 `GET /node/novel_epub_image` |
 | `delete_novel` | `novel_id` | 删除书籍 |
 | `update_novel_info` | `novel_id, title?, author?, notes?, tags?` | 更新元数据 |
 | `set_novel_favorite` | `novel_id, is_favorite` | 收藏/取消收藏 |
@@ -193,6 +193,10 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 ## 全文搜索
 
 本地搜索通过 `rust_api.searchNovels(keyword)` 调用，Rust 侧在内存中对已加载的书籍元数据（标题、作者）进行匹配。远程搜索通过节点的 `search_all_novels` action 执行。
+
+- **文件夹范围**：在文件夹内搜索时只搜索当前文件夹及子文件夹，根目录搜索全书库；本机文件夹只搜本机，远程文件夹只请求对应节点。节点 `search_all_novels` 支持可选 `folder_id`，客户端在旧节点忽略该参数时按目录子树兜底过滤。
+- **结果缓存**：阅读器内搜索按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），重复搜索不再重复解压 EPUB 或克隆整本内容。
+- **远程 EPUB 图片**：`get_chapter_content` 传 `inline_images=false` 时只返回 epub 内部资源路径，客户端改写为 `GET /node/novel_epub_image?novel_id=&resource=&sw_auth=` 按需加载并进入图片缓存；旧节点仍返回 base64 时客户端保持兼容。
 
 ## 阅读器功能
 

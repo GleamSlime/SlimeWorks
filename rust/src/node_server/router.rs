@@ -80,6 +80,7 @@ pub async fn route_request_from(
         // 小说封面按需流（生产路径在 mod.rs 原生 TCP 分支，这里保持双路由一致）
         (Method::GET, "/node/novel_cover") => handle_novel_cover_request(req, false).await,
         (Method::GET, "/node/novel_folder_cover") => handle_novel_cover_request(req, true).await,
+        (Method::GET, "/node/novel_epub_image") => handle_novel_epub_image_request(req).await,
 
         // 文件上传
         (Method::POST, "/node/upload") => super::handlers::handle_upload(req).await,
@@ -173,7 +174,47 @@ async fn handle_novel_cover_request(
             .unwrap()),
         Err(e) => {
             let status = match e {
-                super::handlers::NovelCoverError::MissingId => StatusCode::BAD_REQUEST,
+                super::handlers::NovelCoverError::MissingId
+                | super::handlers::NovelCoverError::BadRequest => StatusCode::BAD_REQUEST,
+                _ => StatusCode::NOT_FOUND,
+            };
+            Ok(Response::builder()
+                .status(status)
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .body(Body::from(e.message()))
+                .unwrap())
+        }
+    }
+}
+
+/// 处理 GET /node/novel_epub_image（hyper 分支；生产路径为 mod.rs 的裸 TCP 路由）。
+async fn handle_novel_epub_image_request(
+    req: Request<Body>,
+) -> Result<Response<Body>, Infallible> {
+    let query = req.uri().query().unwrap_or("");
+    let params: std::collections::HashMap<String, String> =
+        url::form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .collect();
+    let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+    let resource = params.get("resource").cloned().unwrap_or_default();
+    let result = tokio::task::spawn_blocking(move || {
+        super::handlers::read_novel_epub_image_bytes(&novel_id, &resource)
+    })
+    .await
+    .unwrap_or(Err(super::handlers::NovelCoverError::NotFound));
+    match result {
+        Ok((bytes, content_type)) => Ok(Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", content_type)
+            .header("Content-Length", bytes.len().to_string())
+            .header("Cache-Control", "private, max-age=86400")
+            .body(Body::from(bytes))
+            .unwrap()),
+        Err(e) => {
+            let status = match e {
+                super::handlers::NovelCoverError::MissingId
+                | super::handlers::NovelCoverError::BadRequest => StatusCode::BAD_REQUEST,
                 _ => StatusCode::NOT_FOUND,
             };
             Ok(Response::builder()

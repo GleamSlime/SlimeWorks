@@ -698,6 +698,15 @@ pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
 
 /// 获取书籍章节内容（按需加载）
 pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<String, String> {
+    get_chapter_content_with_options(file_path, chapter_index, true)
+}
+
+/// 获取章节内容；EPUB 可通过 `embed_images=false` 返回资源路径而非内嵌 base64。
+pub fn get_chapter_content_with_options(
+    file_path: String,
+    chapter_index: usize,
+    embed_images: bool,
+) -> Result<String, String> {
     use std::path::PathBuf;
 
     println!(
@@ -731,11 +740,15 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
                 "[Novel] Loading EPUB chapter {} (spine {}) on-demand",
                 chapter_index, spine_index
             );
-            let result = crate::parser::EpubParser::get_chapter_content(&path, spine_index)
-                .map_err(|e| {
-                    println!("[Novel] Failed to load EPUB chapter: {}", e);
-                    e.to_string()
-                })?;
+            let result = crate::parser::EpubParser::get_chapter_content_with_options(
+                &path,
+                spine_index,
+                embed_images,
+            )
+            .map_err(|e| {
+                println!("[Novel] Failed to load EPUB chapter: {}", e);
+                e.to_string()
+            })?;
 
             println!(
                 "[Novel] EPUB chapter {} loaded, length: {} chars",

@@ -1453,11 +1453,13 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<NovelSearchResult>> crateApiNovelReaderSearchInAllNovels({
     required String keyword,
+    String? folderId,
   });
 
   Future<List<SearchBatchResult>> crateApiNovelReaderSearchInAllNovelsBatched({
     required String keyword,
     required BigInt batchSize,
+    String? folderId,
   });
 
   Future<List<SearchMatch>> crateApiNovelReaderSearchInNovel({
@@ -14177,12 +14179,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<List<NovelSearchResult>> crateApiNovelReaderSearchInAllNovels({
     required String keyword,
+    String? folderId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(keyword, serializer);
+          sse_encode_opt_String(folderId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -14195,7 +14199,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNovelReaderSearchInAllNovelsConstMeta,
-        argValues: [keyword],
+        argValues: [keyword, folderId],
         apiImpl: this,
       ),
     );
@@ -14204,13 +14208,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNovelReaderSearchInAllNovelsConstMeta =>
       const TaskConstMeta(
         debugName: "search_in_all_novels",
-        argNames: ["keyword"],
+        argNames: ["keyword", "folderId"],
       );
 
   @override
   Future<List<SearchBatchResult>> crateApiNovelReaderSearchInAllNovelsBatched({
     required String keyword,
     required BigInt batchSize,
+    String? folderId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -14218,6 +14223,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(keyword, serializer);
           sse_encode_usize(batchSize, serializer);
+          sse_encode_opt_String(folderId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -14230,7 +14236,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNovelReaderSearchInAllNovelsBatchedConstMeta,
-        argValues: [keyword, batchSize],
+        argValues: [keyword, batchSize, folderId],
         apiImpl: this,
       ),
     );
@@ -14239,7 +14245,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNovelReaderSearchInAllNovelsBatchedConstMeta =>
       const TaskConstMeta(
         debugName: "search_in_all_novels_batched",
-        argNames: ["keyword", "batchSize"],
+        argNames: ["keyword", "batchSize", "folderId"],
       );
 
   @override

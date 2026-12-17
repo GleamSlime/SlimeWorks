@@ -139,7 +139,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
       // 旧请求晚回来：丢掉，不能把新章正文覆盖成上一章。
       if (!mounted || requestId != _chapterRequestId) return;
       setState(() {
-        _chapterText = content;
+        _chapterText = _rewriteChapterImages(content);
         _chapterLoading = false;
       });
       _lastSuccessfulIndex = index;
@@ -198,6 +198,23 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
     final rest = id.substring(prefix.length);
     final sep = rest.indexOf(':');
     return sep < 0 ? rest : rest.substring(sep + 1);
+  }
+
+  /// 章节里的相对图片地址改走节点按需图片接口（新节点返回资源路径时生效）。
+  String _rewriteChapterImages(String html) {
+    final novelId = _rawNovelIdFor(widget.metadata.id);
+    final version = int.tryParse('${widget.metadata.modifiedAt}');
+    return rewriteRemoteChapterImageUrls(
+      html,
+      (src) =>
+          _service.buildNodeNovelEpubImageUrl(
+            nodeId: widget.nodeId,
+            novelId: novelId,
+            resource: src,
+            cacheBuster: version,
+          ) ??
+          '',
+    );
   }
 
   @override
@@ -1552,6 +1569,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     return sep < 0 ? rest : rest.substring(sep + 1);
   }
 
+  /// 章节里的相对图片地址改走节点按需图片接口（新节点返回资源路径时生效）。
+  String _rewriteChapterImages(String html) {
+    final novelId = _rawNovelIdFor(widget.metadata.id);
+    final version = int.tryParse('${widget.metadata.modifiedAt}');
+    return rewriteRemoteChapterImageUrls(
+      html,
+      (src) =>
+          _service.buildNodeNovelEpubImageUrl(
+            nodeId: widget.nodeId,
+            novelId: novelId,
+            resource: src,
+            cacheBuster: version,
+          ) ??
+          '',
+    );
+  }
+
   /// 切换收藏：先本地乐观更新（按钮立刻响应），再落节点。
   /// 失败则回滚并提示，避免"看起来收藏了其实没存"。
   Future<void> _toggleFavorite() async {
@@ -1691,7 +1725,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       );
       if (!mounted || requestId != _chapterRequestId) return false;
       setState(() {
-        _chapterText = content;
+        _chapterText = _rewriteChapterImages(content);
         _chapterLoading = false;
       });
       return true;

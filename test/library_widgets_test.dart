@@ -73,6 +73,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required String filePath,
     required int chapterIndex,
+    bool inlineImages = false,
   }) async {
     return chapterIndex == 0 ? '合成科幻正文第一段。' : '合成科幻正文第二段。';
   }

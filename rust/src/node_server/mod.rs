@@ -124,7 +124,7 @@ fn is_authorized(
     // 与 GET 同为只读语义，必须走同一套鉴权口径，否则 iOS 会判定媒体不可用。
     let query_auth_allowed = (method.eq_ignore_ascii_case("GET")
         || method.eq_ignore_ascii_case("HEAD"))
-        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/manga/img");
+        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/node/novel_epub_image" | "/manga/img");
     let provided = header_value.or_else(|| {
         if query_auth_allowed {
             query_value(path, AUTH_QUERY_PARAM)
@@ -874,10 +874,58 @@ fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServer
                 }
                 Err(e) => {
                     let status_line = match e {
-                        handlers::NovelCoverError::MissingId => "400 Bad Request",
+                        handlers::NovelCoverError::MissingId
+                        | handlers::NovelCoverError::BadRequest => "400 Bad Request",
                         _ => "404 Not Found",
                     };
                     let err_body = format!("novel cover error: {}", e.message());
+                    let header = format!(
+                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        status_line,
+                        err_body.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(err_body.as_bytes());
+                }
+            }
+            return;
+        }
+
+        // ── EPUB 章节图片按需接口 ─────────────────────────────────────────────
+        // 远程阅读章节内容不再内嵌 base64，只返回 epub 内部资源路径，图片由客户端
+        // 走这里按需加载并进入 Flutter 图片缓存，避免整章 JSON 被图片撑大。
+        ("GET", "/node/novel_epub_image") => {
+            let query = path.splitn(2, '?').nth(1).unwrap_or("");
+            let params: std::collections::HashMap<String, String> =
+                url::form_urlencoded::parse(query.as_bytes())
+                    .into_owned()
+                    .collect();
+            let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+            let resource = params.get("resource").cloned().unwrap_or_default();
+            let result = shared_runtime().block_on(async move {
+                tokio::task::spawn_blocking(move || {
+                    handlers::read_novel_epub_image_bytes(&novel_id, &resource)
+                })
+                .await
+                .map_err(|_| handlers::NovelCoverError::NotFound)?
+            });
+            match result {
+                Ok((bytes, content_type)) => {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: private, max-age=86400\r\nConnection: close\r\n\r\n",
+                        content_type,
+                        bytes.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&bytes);
+                }
+                Err(e) => {
+                    let status_line = match e {
+                        handlers::NovelCoverError::MissingId
+                        | handlers::NovelCoverError::BadRequest => "400 Bad Request",
+                        _ => "404 Not Found",
+                    };
+                    let err_body = format!("novel image error: {}", e.message());
                     let header = format!(
                         "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         status_line,
