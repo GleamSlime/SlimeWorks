@@ -248,6 +248,15 @@ abstract final class NodeActionTimeouts {
         receiveTimeout: const Duration(minutes: 2),
       );
     }
+    // 打开书籍取章节目录、按章取正文：节点首次打开要整本解析 TXT/EPUB
+    // （网文常见数 MB～数十 MB），慢盘/大书上解析耗时远超默认 12 秒；
+    // 响应已裁掉正文体积，这里放宽的是节点解析时间。
+    if (action == 'get_novel_content' || action == 'get_chapter_content') {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 2),
+      );
+    }
     if (action.startsWith('manga_')) {
       return Options(
         sendTimeout: const Duration(seconds: 20),
