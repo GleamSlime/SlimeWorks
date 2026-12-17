@@ -98,6 +98,8 @@ class AppcastPublishTest(unittest.TestCase):
             self._git(["clone", str(remote), str(clone_b)], cwd=root)
             self._configure(clone_a)
             self._configure(clone_b)
+            # 只保留 FETCH_HEAD，验证每轮读取的是刚 fetch 的提交而非旧跟踪引用。
+            self._git(["config", "--unset-all", "remote.origin.fetch"], cwd=clone_a)
 
             # B 先准备更新的 557。用 PATH 包装器在 A 第一次 push 前推送 B，
             # 不依赖 CI 的 hooksPath 或 Git 钩子环境。
@@ -145,7 +147,7 @@ class AppcastPublishTest(unittest.TestCase):
 
             self.assertEqual(appcast.build_code(self._read_appcast(clone_a)), 557)
             self._git(["fetch", "origin", "main"], cwd=clone_a)
-            remote_text = self._git(["show", "origin/main:docs/appcast.xml"], cwd=clone_a)
+            remote_text = self._git(["show", "FETCH_HEAD:docs/appcast.xml"], cwd=clone_a)
             self.assertEqual(appcast.build_code(remote_text), 557)
 
             candidate.write_text(render(558), encoding="utf-8")
@@ -157,7 +159,7 @@ class AppcastPublishTest(unittest.TestCase):
                 delay=0,
             )
             self._git(["fetch", "origin", "main"], cwd=clone_a)
-            remote_text = self._git(["show", "origin/main:docs/appcast.xml"], cwd=clone_a)
+            remote_text = self._git(["show", "FETCH_HEAD:docs/appcast.xml"], cwd=clone_a)
             self.assertEqual(appcast.build_code(remote_text), 558)
 
     @staticmethod

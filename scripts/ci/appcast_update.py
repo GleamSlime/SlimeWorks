@@ -136,11 +136,11 @@ def _run_git(repo: Path, args: list[str], *, check: bool = True) -> subprocess.C
 
 def _read_origin_appcast(repo: Path) -> str | None:
     exists = _run_git(
-        repo, ["cat-file", "-e", f"origin/main:{APPCAST_RELATIVE_PATH}"], check=False
+        repo, ["cat-file", "-e", f"FETCH_HEAD:{APPCAST_RELATIVE_PATH}"], check=False
     )
     if exists.returncode != 0:
         return None
-    return _run_git(repo, ["show", f"origin/main:{APPCAST_RELATIVE_PATH}"]).stdout
+    return _run_git(repo, ["show", f"FETCH_HEAD:{APPCAST_RELATIVE_PATH}"]).stdout
 
 
 def publish_appcast(
@@ -160,7 +160,7 @@ def publish_appcast(
         try:
             _run_git(repo, ["fetch", "origin", "main"])
             # 不在旧提交上 rebase：直接以最新远端为基底，冲突由构建号比较处理。
-            _run_git(repo, ["switch", "-C", "appcast-bot", "origin/main"])
+            _run_git(repo, ["switch", "-C", "appcast-bot", "FETCH_HEAD"])
             merged, changed = merge_appcast(_read_origin_appcast(repo), candidate_xml)
             target = repo / APPCAST_RELATIVE_PATH
             target.parent.mkdir(parents=True, exist_ok=True)
