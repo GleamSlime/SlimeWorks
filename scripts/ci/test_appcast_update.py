@@ -7,6 +7,7 @@ import importlib.util
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -98,28 +99,34 @@ class AppcastPublishTest(unittest.TestCase):
             self._configure(clone_a)
             self._configure(clone_b)
 
-            # B 先准备好更新的 557，在 A 第一次 push 前由 pre-push 钩子推入远端，
-            # 真实制造 non-fast-forward，而不是直接 mock git。
+            # B 先准备更新的 557。用 PATH 包装器在 A 第一次 push 前推送 B，
+            # 不依赖 CI 的 hooksPath 或 Git 钩子环境。
             self._write_appcast(clone_b, 557)
             self._git(["add", "docs/appcast.xml"], cwd=clone_b)
             self._git(["commit", "-m", "newer release"], cwd=clone_b)
+            real_git = shutil.which("git")
+            assert real_git
+            wrapper_dir = root / "bin"
+            wrapper_dir.mkdir()
             marker = root / "race-triggered"
-            hook = clone_a / ".git/hooks/pre-push"
-            hook.write_text(
+            wrapper = wrapper_dir / "git"
+            wrapper.write_text(
                 "#!/bin/sh\n"
-                "set -e\n"
-                f"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
-                f"if [ ! -f {shlex.quote(str(marker))} ]; then\n"
+                f"if [ \"$1\" = push ] && [ ! -f {shlex.quote(str(marker))} ]; then\n"
                 f"  touch {shlex.quote(str(marker))}\n"
-                f"  git -C {shlex.quote(str(clone_b))} push origin HEAD:main\n"
-                "fi\n",
+                "  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
+                f"  {shlex.quote(real_git)} -C {shlex.quote(str(clone_b))} push origin HEAD:main || exit 1\n"
+                "fi\n"
+                f"exec {shlex.quote(real_git)} \"$@\"\n",
                 encoding="utf-8",
             )
-            hook.chmod(0o755)
+            wrapper.chmod(0o755)
 
             candidate = root / "candidate.xml"
             candidate.write_text(render(556), encoding="utf-8")
+            previous_path = os.environ.get("PATH", "")
             previous_git_dir = os.environ.get("GIT_DIR")
+            os.environ["PATH"] = f"{wrapper_dir}{os.pathsep}{previous_path}"
             os.environ["GIT_DIR"] = str(clone_a / ".git")
             try:
                 appcast.publish_appcast(
@@ -130,6 +137,7 @@ class AppcastPublishTest(unittest.TestCase):
                     delay=0,
                 )
             finally:
+                os.environ["PATH"] = previous_path
                 if previous_git_dir is None:
                     os.environ.pop("GIT_DIR", None)
                 else:
