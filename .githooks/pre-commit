@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 提交前门禁：必须通过 flutter analyze --no-pub 才能提交。
+# 提交前门禁：必须通过 flutter analyze --no-pub 与 flutter test --no-pub --exclude-tags golden 才能提交。
 # 启用方式：git config core.hooksPath .githooks
 set -euo pipefail
 
@@ -26,5 +26,11 @@ fi
 echo "pre-commit: flutter analyze --no-pub"
 if ! "$FLUTTER_BIN" analyze --no-pub; then
   echo "pre-commit: flutter analyze --no-pub 未通过，提交已阻止" >&2
+  exit 1
+fi
+
+echo "pre-commit: flutter test --no-pub --exclude-tags golden"
+if ! "$FLUTTER_BIN" test --no-pub --exclude-tags golden --reporter compact; then
+  echo "pre-commit: flutter 单元测试未通过，提交已阻止" >&2
   exit 1
 fi

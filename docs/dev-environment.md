@@ -24,7 +24,7 @@ export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 \
 ```
 
 - `flutter test` 一律加 `--no-pub`；任何不带 `--no-pub` 的 flutter 命令都会按当前 `PUB_HOSTED_URL` 重写 `pubspec.lock`。`pubspec.yaml` 未改时 HEAD 那份 lock 就是对的，`git checkout -- pubspec.lock` 可回退。
-- 本地提交门禁：`git config core.hooksPath .githooks` 启用 `.githooks/pre-commit`，提交前必须通过 `flutter analyze --no-pub`，失败会阻止提交。
+- 本地提交门禁：`git config core.hooksPath .githooks` 启用 `.githooks/pre-commit`，提交前必须通过 `flutter analyze --no-pub` 与 `flutter test --no-pub --exclude-tags golden`，失败会阻止提交。
 - 缺镜像 env 时 `flutter build` / `precache` **不报错，静默卡在下载引擎产物**，出包命令同样要带两个镜像变量。
 - cargo 需要 `LIBCLANG_PATH`（bindgen），否则 `Unable to find libclang`。
   **装了完整 Xcode 之后不要再设 `CXXFLAGS` / `CFLAGS`**：那套

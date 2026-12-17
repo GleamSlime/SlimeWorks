@@ -79,14 +79,14 @@ class _LedgerSettingsScreenState
           SizedBox(width: m.kSpace12),
         ],
       ),
-      child: Obx(() => _buildBody(context)),
+      child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
     );
   }
 
   Widget _buildBody(BuildContext context) {
     final m = AppTheme.metrics;
-    return Builder(builder: (bodyContext) => ListView(
-      padding: mobileContentPadding(bodyContext, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
+    return ListView(
+      padding: mobileContentPadding(context, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
       children: <Widget>[
         _SchedulerCard(vm: viewModel),
         SizedBox(height: m.kSpace20),
@@ -156,7 +156,7 @@ class _LedgerSettingsScreenState
         SizedBox(height: m.kSpace20),
         _LogSection(vm: viewModel),
       ],
-    ));
+    );
   }
 }
 

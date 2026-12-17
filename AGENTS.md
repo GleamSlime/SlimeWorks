@@ -153,7 +153,7 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 ## 校验与提交（硬性门槛）
 
-默认工作流是：完成必要的代码自查后直接提交、推送，再由 **GitHub Actions** 编译、测试、打包并作最终验收。提交前由 `.githooks/pre-commit` 强制执行 `flutter analyze --no-pub`（仓库启用方式：`git config core.hooksPath .githooks`），未通过不得提交。**不要求在本地 macOS 先行执行 `flutter build`、`cargo build`、Xcode 构建或 `fastforge` 打包，也不要求跑完整测试套件作为提交前置**；不得因等待本地 macOS 编译或打包而阻塞提交，也不得用本地构建成功替代 Actions 结论。除 analyze 外的本地定向测试和脚本只用于复现、快速反馈与排查；涉及下面明确列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`，依赖/锁文件校验仍按下文执行。本地 `scripts/precommit_gate.sh` 和全量 golden 基线比对同样不是提交前置条件。
+默认工作流是：完成必要的代码自查后直接提交、推送，再由 **GitHub Actions** 编译、测试、打包并作最终验收。提交前由 `.githooks/pre-commit` 强制执行 `flutter analyze --no-pub` 与 `flutter test --no-pub --exclude-tags golden`（仓库启用方式：`git config core.hooksPath .githooks`），未通过不得提交。**不要求在本地 macOS 先行执行 `flutter build`、`cargo build`、Xcode 构建或 `fastforge` 打包，也不要求跑完整测试套件作为提交前置**；不得因等待本地 macOS 编译或打包而阻塞提交，也不得用本地构建成功替代 Actions 结论。除 analyze 外的本地定向测试和脚本只用于复现、快速反馈与排查；涉及下面明确列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`，依赖/锁文件校验仍按下文执行。本地 `scripts/precommit_gate.sh` 和全量 golden 基线比对同样不是提交前置条件。
 
 **只提交本次改动（硬性）**：工作区经常同时存在并行任务和用户尚未提交的改动。提交前先按下面步骤收窄范围，**不要因为文件"看起来相关"或"反正要提交"就整批带上**：
 

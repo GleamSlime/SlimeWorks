@@ -109,7 +109,7 @@ class _LedgerPendingScreenState
           ),
         ],
       ),
-      child: Obx(() => _buildBody(context)),
+      child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
     );
   }
 
@@ -127,8 +127,8 @@ class _LedgerPendingScreenState
         icon: DrawIcon(StrokeIcons.settings, size: m.iconSize16),
         label: const Text('去设置邮箱账单'),
       ),
-      child: Builder(builder: (bodyContext) => ListView(
-        padding: mobileContentPadding(bodyContext, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
+      child: ListView(
+        padding: mobileContentPadding(context, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
         children: <Widget>[
           Row(
             children: <Widget>[
@@ -155,7 +155,7 @@ class _LedgerPendingScreenState
             _AppliedSection(vm: viewModel),
           ],
         ],
-      )),
+      ),
     );
   }
 }

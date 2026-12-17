@@ -197,9 +197,8 @@ SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
   final s = AppSemantic.of(context);
   final m = AppTheme.metrics;
   return SmartContextMenuStyle(
-    // 菜单本体使用不透明浮层色，避免封面和底层文字穿过滚动选项；
-    // 背景仍保留组件的预览模糊与 iOS 交互结构。
-    menuColor: s.surfaceRaised.withAlpha(150),
+    // 菜单面板透明，只靠背景模糊、hairline 描边与阴影区分层级。
+    menuColor: Colors.transparent,
     borderColor: s.hairline,
     borderRadius: m.radiusOverlay,
     menuShadows: s.elevation(Elevation.floating),
