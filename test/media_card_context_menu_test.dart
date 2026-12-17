@@ -423,10 +423,10 @@ void main() {
           if (widget is! Container) return false;
           final decoration = widget.decoration;
           return decoration is BoxDecoration &&
-              decoration.color == s.glassPanelTint &&
+              decoration.color == s.glassPanelTint.withAlpha(100) &&
               decoration.borderRadius == m.radiusPill &&
               decoration.border ==
-                  Border.all(color: s.glassBorder, width: m.strokeHairline) &&
+                  Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline) &&
               listEquals(decoration.boxShadow, s.elevation(Elevation.floating));
         }),
       ),
