@@ -23,6 +23,21 @@ class CollectionLibraryRoute extends AppRouteData with $CollectionLibraryRoute {
   }
 }
 
+class CollectionLibrarySearchRoute extends AppRouteData
+    with $CollectionLibrarySearchRoute {
+  const CollectionLibrarySearchRoute();
+
+  @override
+  String get title => '搜索书籍';
+
+  static const Permission routePermission = Permission.accessCollection;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const LibrarySearchScreen());
+  }
+}
+
 class CollectionPictureRoute extends AppRouteData with $CollectionPictureRoute {
   const CollectionPictureRoute();
 

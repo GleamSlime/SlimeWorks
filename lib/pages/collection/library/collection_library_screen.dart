@@ -116,6 +116,13 @@ class _CollectionLibraryScreenState
 
   /// 打开独立搜索页（书名/全文范围都在搜索页内切换）。
   Future<void> _openLibrarySearchPage() async {
+    // 搜索页依赖 ScreenChrome 的全局顶栏：必须走外壳内路由，
+    // 直接 push 到根 Navigator 会盖住 DesktopLayout，桌面端就看不到搜索框和返回键。
+    final router = AppRoutes.router;
+    if (router != null) {
+      await router.push<void>('/collection/library/search');
+      return;
+    }
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(builder: (_) => const LibrarySearchScreen(), fullscreenDialog: false),
     );
