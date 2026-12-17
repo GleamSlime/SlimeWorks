@@ -318,10 +318,10 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
     final currentPath = Uri.parse(widget.router.state.uri.toString()).path;
     if (snapshotPath != currentPath) return;
     final target = restoredMainOffset;
-    final position = context == null
-        ? null
-        : Scrollable.maybeOf(context)?.position;
+    final scrollable = context == null ? null : Scrollable.maybeOf(context);
+    final position = scrollable?.position;
     if (target == null ||
+        scrollable == null ||
         position == null ||
         !position.hasContentDimensions ||
         position.axisDirection != AxisDirection.down) {
@@ -337,7 +337,12 @@ class PageStateLifecycleState extends State<PageStateLifecycle>
     final clamped = target.clamp(0.0, max);
     if ((position.pixels - clamped).abs() > 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!position.hasPixels) return;
+        if (!mounted ||
+            !scrollable.mounted ||
+            scrollable.position != position ||
+            !position.hasPixels) {
+          return;
+        }
         position.jumpTo(clamped);
       });
     }
