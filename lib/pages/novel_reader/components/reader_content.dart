@@ -1799,13 +1799,10 @@ class ReaderContentState extends State<ReaderContent> {
       // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
       if (!identical(content, _paginationSourceHtml) &&
           content != _paginationSourceHtml) {
-        final watch = Stopwatch()..start();
-        _paginationSourceText = readerHtmlVisibleText(content);
-        ReaderLoadTiming.htmlText(
+        _paginationSourceText = ReaderLoadTiming.measureHtmlText(
           chapter: chapterIndex,
           inputChars: content.length,
-          outputChars: _paginationSourceText.length,
-          elapsed: watch.elapsed,
+          run: () => readerHtmlVisibleText(content),
         );
         _paginationSourceHtml = content;
       }
