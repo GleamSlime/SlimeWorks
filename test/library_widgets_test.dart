@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -416,6 +417,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     final reader = find.byType(RemoteNovelReaderPage);
     expect(reader, findsOneWidget);
+    final readerRoute = ModalRoute.of(tester.element(reader));
+    expect(readerRoute?.settings.name, kNovelReaderRoutePath);
+    expect(
+      readerRoute?.navigator,
+      Navigator.of(tester.element(reader), rootNavigator: true),
+    );
     final enterFade = tester.widget<FadeTransition>(
       find.ancestor(of: reader, matching: find.byType(FadeTransition)).first,
     );
