@@ -55,6 +55,7 @@ class _MijiaScreenState extends State<MijiaScreen>
 
   /// 扫码状态轮询定时器（2 秒一次，终态即停）
   Timer? _qrTimer;
+  bool? _pageVisible;
 
   StreamSubscription? _nodeListSub;
   StreamSubscription? _nodeConnectivitySub;
@@ -94,7 +95,20 @@ class _MijiaScreenState extends State<MijiaScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _viewModel.pageVisibilityChanged(visible);
+  }
+
+  @override
   void dispose() {
+    if (_pageVisible == true) {
+      _pageVisible = false;
+      _viewModel.pageVisibilityChanged(false);
+    }
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
     _currentNodeSub?.cancel();

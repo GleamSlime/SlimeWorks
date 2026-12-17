@@ -89,6 +89,28 @@ class MarkdownLibraryViewModel extends BaseViewModel {
       ..sort((a, b) => a.name.compareTo(b.name));
   }
 
+  bool _pageVisible = true;
+
+  /// 15 秒文档库同步轮询只在页面可见时存在；切走销毁，切回立即刷新一次。
+  @override
+  void onPageVisibilityChanged(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _syncPollTimer();
+    if (visible) unawaited(reload(silent: true));
+  }
+
+  void _syncPollTimer() {
+    if (_pageVisible) {
+      _pollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!busy.value) reload(silent: true);
+      });
+    } else {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
+  }
+
   @override
   Future<void> onInitAsync() async {
     final nodes = GetIt.instance<NodeSettingsService>();
@@ -97,9 +119,7 @@ class MarkdownLibraryViewModel extends BaseViewModel {
       currentFolderId.value = '';
       reload();
     });
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (!busy.value) reload(silent: true);
-    });
+    _syncPollTimer();
     _appLifecycle = AppLifecycleListener(onResume: () => reload(silent: true));
     await reload();
     super.onInitAsync();

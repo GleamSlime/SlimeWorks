@@ -98,14 +98,12 @@ void main() {
   });
 
   DashboardLayoutService createService({
-    Duration pollInterval = const Duration(milliseconds: 20),
     SharedPreferences? preferences,
   }) {
     final service = DashboardLayoutService(
       remote: remote,
       activeNodeIdReader: () => activeNodeId,
       prefs: preferences ?? prefs,
-      pollInterval: pollInterval,
     );
     services.add(service);
     return service;
@@ -323,7 +321,7 @@ void main() {
     expect(service.widgetIds, contains(DashboardWidgets.cpu));
   });
 
-  test('两台客户端通过同一节点轮询收敛组件新增与尺寸修改', () async {
+  test('两台客户端通过进入页面/切回前台触发同步收敛组件新增与尺寸修改', () async {
     activeNodeId = 'shared';
     remote.documents['shared'] = layoutDocument([
       DashboardWidgets.cpu,
@@ -337,11 +335,15 @@ void main() {
 
     await deviceA.add(DashboardWidgets.clock);
     await deviceA.flushPendingSaves();
+    // 设备 B 不靠周期轮询，停留在概览页不会自动同步；从其它页面切回概览时拉取一次。
+    expect(idsOf(deviceB), isNot(contains(DashboardWidgets.clock)));
+    await deviceB.startSync();
     await waitUntil(() => idsOf(deviceB).contains(DashboardWidgets.clock));
     expect(deviceB.document!.revision, greaterThan(1));
 
     await deviceB.resizeWidget(DashboardWidgets.cpu, DashboardWidgetSize.large);
     await deviceB.flushPendingSaves();
+    await deviceA.startSync();
     await waitUntil(
       () =>
           deviceA.document?.itemById(DashboardWidgets.cpu)?.size ==
@@ -503,7 +505,7 @@ void main() {
     expect(prefs.getString(DashboardLayoutService.layoutV2Key), isNotNull);
   });
 
-  test('初始化等待期间 stopSync 后，恢复的 startSync 不会再启动轮询', () async {
+  test('初始化等待期间 stopSync 后，恢复的 startSync 不会再补发请求', () async {
     activeNodeId = 'A';
     final initialFetch = Completer<DashboardLayoutDocument>();
     remote.fetchHook = (_) => initialFetch.future;
@@ -518,32 +520,28 @@ void main() {
     await starting;
     remote.fetchHook = null;
 
-    // stop 使本次启动失效：除初始化自身的一次拉取外，不应再立即刷新或定时轮询。
+    // stop 使本次启动失效：除初始化自身的一次拉取外，不应再立即刷新。
     expect(remote.fetchCounts['A'], 1);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(remote.fetchCounts['A'], 1);
   });
 
-  test('startSync 周期轮询，stopSync 后不再发起请求', () async {
+  test('startSync 只立即刷新一次，不周期轮询；stopSync 后不再请求', () async {
     remote.documents['A'] = layoutDocument([DashboardWidgets.cpu], revision: 1);
     activeNodeId = 'A';
     final service = createService();
     await service.ensureInitialized();
 
-    final thirdFetch = Completer<void>();
-    remote.fetchHook = (nodeId) async {
-      final count = remote.fetchCounts[nodeId] ?? 0;
-      if (count >= 3 && !thirdFetch.isCompleted) thirdFetch.complete();
-      return remote.documents[nodeId]!;
-    };
-
     await service.startSync();
-    await thirdFetch.future.timeout(const Duration(seconds: 2));
-    service.stopSync();
-    final stoppedCount = remote.fetchCounts['A']!;
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final fetchedOnce = remote.fetchCounts['A']!;
+    expect(fetchedOnce, 2);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(remote.fetchCounts['A'], fetchedOnce);
 
-    expect(remote.fetchCounts['A'], stoppedCount);
+    service.stopSync();
+    await service.startSync();
+    expect(remote.fetchCounts['A'], fetchedOnce + 1);
+    service.stopSync();
   });
 
   test('保存严格串行，保存中的连续编辑会继续保存最新草稿', () async {

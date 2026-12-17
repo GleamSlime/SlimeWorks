@@ -52,10 +52,12 @@ class SentryLogScreen extends StatefulWidget {
 }
 
 class _SentryLogScreenState extends State<SentryLogScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   SentryLogViewModel? _viewModel;
   AppLogViewModel? _appLogViewModel;
   late DeviceLogViewModel _deviceLogViewModel;
+  bool _pageVisible = true;
+  bool _appActive = true;
   TabController? _tabController;
   SentrySettingsService? _sentrySettings;
   NodeSettingsService? _nodeService;
@@ -75,6 +77,9 @@ class _SentryLogScreenState extends State<SentryLogScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _appActive = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     if (!widget.deviceOnly) {
       _viewModel = Get.put(SentryLogViewModel());
       _appLogViewModel = Get.put(AppLogViewModel());
@@ -118,7 +123,35 @@ class _SentryLogScreenState extends State<SentryLogScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pageVisible = TickerMode.valuesOf(context).enabled;
+    _syncPollingActivity();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _appActive = true;
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      _appActive = false;
+    } else {
+      return;
+    }
+    _syncPollingActivity();
+  }
+
+  void _syncPollingActivity() {
+    final active = _pageVisible && _appActive;
+    _deviceLogViewModel.setPageActive(active);
+    _appLogViewModel?.setPageActive(active);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
     _currentNodeSub?.cancel();

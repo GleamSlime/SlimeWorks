@@ -189,6 +189,10 @@ class MijiaViewModel extends GetxController {
 
   /// 列表、详情、统计可能同时位于路由栈中，按页面持有数共享同一个实例。
   int _pageReferences = 0;
+
+  /// 当前可见（TickerMode 开启）的页面持有数；为 0 时销毁 30 秒轮询。
+  int _visiblePageReferences = 0;
+  bool _serviceBound = false;
   bool _closed = false;
 
   /// 页面进入时获取共享实例；深链直达且尚未注册时才自行创建。
@@ -221,17 +225,39 @@ class MijiaViewModel extends GetxController {
   }
 
   void _onServiceInitialized() {
-    if (isLoaded.value || _autoRefreshTimer != null) return;
+    if (_serviceBound || isLoaded.value) return;
+    _serviceBound = true;
     _bindService();
     _loadFromService();
     currentNodeId.value = _service.selectedNodeId.value;
-    // 唯一的 30 秒调度源：状态 + 设备概览。页面侧不要再建定时器。
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (!isFetching.value) {
-        refreshStatus();
-        refreshOverviews();
-      }
-    });
+    // 唯一的 30 秒调度源：状态 + 设备概览；没有可见页面时销毁。
+    _syncAutoRefresh();
+  }
+
+  /// 页面可见性变化时由页面调用；多个页面共享实例，可见页面为 0 时停止轮询。
+  void pageVisibilityChanged(bool visible) {
+    final next = (_visiblePageReferences + (visible ? 1 : -1)).clamp(0, 999);
+    if (next == _visiblePageReferences) return;
+    _visiblePageReferences = next;
+    _syncAutoRefresh();
+    if (visible && _visiblePageReferences > 0 && isLoaded.value && !isFetching.value) {
+      refreshStatus();
+      refreshOverviews();
+    }
+  }
+
+  void _syncAutoRefresh() {
+    if (_visiblePageReferences > 0) {
+      _autoRefreshTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (!isFetching.value) {
+          refreshStatus();
+          refreshOverviews();
+        }
+      });
+    } else {
+      _autoRefreshTimer?.cancel();
+      _autoRefreshTimer = null;
+    }
   }
 
   void _bindService() {
@@ -449,6 +475,7 @@ class MijiaViewModel extends GetxController {
   void onClose() {
     _closed = true;
     _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
     _enabledSub?.cancel();
     _intervalSub?.cancel();
     _selectedNodeSub?.cancel();

@@ -47,7 +47,7 @@ class IosQuickActionsService {
 
   Worker? _wakeDevicesWorker;
   Worker? _activeNodeWorker;
-  Timer? _favoriteRefreshTimer;
+  AppLifecycleListener? _lifecycleListener;
   bool _initialized = false;
   bool _syncing = false;
   bool _syncQueued = false;
@@ -74,10 +74,9 @@ class IosQuickActionsService {
       _favoriteNodeId = null;
       unawaited(syncShortcuts());
     });
-    // 节点可能稍后才连接成功；低频补拉收藏，避免菜单一直缺少快捷定位。
-    _favoriteRefreshTimer = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => unawaited(syncShortcuts()),
+    // 不再按分钟轮询收藏；节点连接成功由启动首轮/节点切换/回前台触发同步。
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () => unawaited(syncShortcuts()),
     );
 
     // 等首帧后再和原生通信：此时 Flutter 引擎与路由都已就绪
@@ -89,7 +88,8 @@ class IosQuickActionsService {
   void dispose() {
     _wakeDevicesWorker?.dispose();
     _activeNodeWorker?.dispose();
-    _favoriteRefreshTimer?.cancel();
+    _lifecycleListener?.dispose();
+    _lifecycleListener = null;
     _channel.setMethodCallHandler(null);
   }
 

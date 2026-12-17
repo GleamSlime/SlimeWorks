@@ -44,6 +44,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   final RxString _trendRange = 'hour'.obs;
   final RxList<MjTrendPoint> _trend = <MjTrendPoint>[].obs;
   Timer? _trendTimer;
+  bool? _pageVisible;
   bool _submittingSwitch = false;
 
   @override
@@ -64,17 +65,40 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _viewModel.refreshAll();
-      _loadTrend();
       _entranceController.forward();
-      // 详情页看的是"现在"，挂一个轻量的分钟级回读
-      _trendTimer = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (mounted) _loadTrend();
-      });
+      _syncTrendTimer();
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _viewModel.pageVisibilityChanged(visible);
+    _syncTrendTimer();
+    if (visible) _loadTrend();
+  }
+
+  /// 详情页分钟级回读只在页面可见时存在，切走立即销毁定时器。
+  void _syncTrendTimer() {
+    if (_pageVisible == true && mounted) {
+      _trendTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+        if (mounted) _loadTrend();
+      });
+    } else {
+      _trendTimer?.cancel();
+      _trendTimer = null;
+    }
+  }
+
+  @override
   void dispose() {
+    if (_pageVisible == true) {
+      _pageVisible = false;
+      _viewModel.pageVisibilityChanged(false);
+    }
     _trendTimer?.cancel();
     _entranceController.dispose();
     _viewModel.releaseFromPage();

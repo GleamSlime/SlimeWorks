@@ -55,6 +55,7 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
   bool _autoRetrying = false;
   Timer? _slowLoadTimer;
   bool _slowLoad = false;
+  bool? _pageVisible;
   int _initGeneration = 0;
 
   /// 当前页面标题（支持动态更新）
@@ -341,10 +342,19 @@ abstract class BasePageState<VM extends BaseViewModel, T extends BasePage<VM>>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (pageStateKey != null) _registerPageState();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible != visible) {
+      _pageVisible = visible;
+      viewModel.onPageVisibilityChanged(visible);
+    }
   }
 
   @override
   void dispose() {
+    if (_pageVisible == true) {
+      _pageVisible = false;
+      viewModel.onPageVisibilityChanged(false);
+    }
     if (pageStateKey != null) {
       _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
     }

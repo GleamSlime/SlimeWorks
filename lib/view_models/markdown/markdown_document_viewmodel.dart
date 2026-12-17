@@ -68,6 +68,28 @@ class MarkdownDocumentViewModel extends BaseViewModel {
   final Map<String, String> _uploadLeadingBreaks = <String, String>{};
   int _uploadSequence = 0;
 
+  bool _pageVisible = true;
+
+  /// 15 秒外部更新轮询只在页面可见时存在；切走销毁，切回立即补一次检查。
+  @override
+  void onPageVisibilityChanged(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _syncPollTimer();
+    if (visible && !_disposed) checkExternalUpdate();
+  }
+
+  void _syncPollTimer() {
+    if (_pageVisible) {
+      _pollTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+        checkExternalUpdate();
+      });
+    } else {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
+  }
+
   bool get isDirty => controller.text != _loadedContent;
   int get baseVersion => _baseVersion;
   String get title => document.value?.displayTitle ?? '备忘录';
@@ -91,9 +113,7 @@ class MarkdownDocumentViewModel extends BaseViewModel {
       _invalidateDocumentSession();
       unawaited(loadDocument());
     });
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      checkExternalUpdate();
-    });
+    _syncPollTimer();
     _appLifecycle = AppLifecycleListener(onResume: refreshNow);
     await loadDocument();
     super.onInitAsync();

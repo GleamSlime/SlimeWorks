@@ -62,6 +62,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
   StreamSubscription? _lastFetchSub;
 
   Object? _initError;
+  bool? _pageVisible;
 
   /// 抓取事件：只有真的拿到一条新读数才推一个自增 id，动画跟着数据走。
   /// 组件按 id 变化起钟，同 id 的重复 rebuild 不会重播。
@@ -125,6 +126,15 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       _viewModel.buckets.isNotEmpty ||
       _viewModel.logs.isNotEmpty ||
       _viewModel.sampleCount.value > 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _viewModel.setPageVisible(visible);
+  }
 
   @override
   void dispose() {
