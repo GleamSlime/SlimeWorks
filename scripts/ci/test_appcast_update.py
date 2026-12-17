@@ -87,6 +87,9 @@ class AppcastPublishTest(unittest.TestCase):
             clone_a = root / "clone-a"
             clone_b = root / "clone-b"
             subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+            # 不同平台的 init.defaultBranch 可能是 master；固定远端 HEAD，
+            # 否则 clone_b 会在无父提交的 master 上准备“竞争版本”。
+            self._git(["symbolic-ref", "HEAD", "refs/heads/main"], cwd=remote)
             self._git(["init", "-b", "main", str(seed)], cwd=root)
             self._configure(seed)
             self._write_appcast(seed, 553)
@@ -145,6 +148,7 @@ class AppcastPublishTest(unittest.TestCase):
                 else:
                     os.environ["GIT_DIR"] = previous_git_dir
 
+            # A 重试时读到竞争方更高的 557，不再提交较旧的 556。
             self.assertEqual(appcast.build_code(self._read_appcast(clone_a)), 557)
             self._git(["fetch", "origin", "main"], cwd=clone_a)
             remote_text = self._git(["show", "FETCH_HEAD:docs/appcast.xml"], cwd=clone_a)
