@@ -335,6 +335,11 @@ class RemoteNovelReaderPage extends StatefulWidget {
   final VoidCallback? onCloseFloatingWindow;
   final VoidCallback? onEscapeFloatingWindow;
 
+  /// 从书库全文搜索概览点入时的初始定位。
+  final int? initialChapterIndex;
+  final String? searchKeyword;
+  final int? searchPosition;
+
   const RemoteNovelReaderPage({
     super.key,
     required this.metadata,
@@ -344,6 +349,9 @@ class RemoteNovelReaderPage extends StatefulWidget {
     this.floatingWindow = false,
     this.onCloseFloatingWindow,
     this.onEscapeFloatingWindow,
+    this.initialChapterIndex,
+    this.searchKeyword,
+    this.searchPosition,
   });
 
   @override
@@ -1658,12 +1666,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         filePath: widget.metadata.filePath,
       );
       if (!mounted) return;
-      // 恢复到上次读到的章节。此前这里硬编码 _selected = 0，
-      // 于是每次打开都从头开始（用户报的「没有阅读历史」）。
-      final resume = _chapterIndexForProgress(
-        chapters.length,
-        widget.metadata.progress,
-      );
+      // 恢复到上次读到的章节；从全文搜索概览点入则直达命中章节。
+      // 此前这里硬编码 _selected = 0，于是每次打开都从头开始（用户报的「没有阅读历史」）。
+      final initialChapter = widget.initialChapterIndex;
+      final resume = initialChapter == null
+          ? _chapterIndexForProgress(chapters.length, widget.metadata.progress)
+          : initialChapter.clamp(0, chapters.length - 1);
       setState(() {
         _chapters = chapters;
         _loading = false;
@@ -1673,11 +1681,13 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       if (chapters.isNotEmpty) {
         final rawPosition =
             widget.metadata.progress.clamp(0.0, 1.0) * chapters.length;
-        final pageFraction =
-            resume == chapters.length - 1 && rawPosition >= chapters.length
+        final pageFraction = initialChapter != null
+            ? 0.0
+            : resume == chapters.length - 1 && rawPosition >= chapters.length
             ? 1.0
             : rawPosition - resume;
         await _loadChapter(resume, pageFraction: pageFraction.clamp(0.0, 1.0));
+        await _applyInitialSearchJump(resume);
       }
     } catch (e) {
       if (!mounted) return;
@@ -1686,6 +1696,35 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         _loading = false;
       });
     }
+  }
+
+  /// 从书库全文搜索概览点入：记录单条命中并滚动到对应位置。
+  Future<void> _applyInitialSearchJump(int chapterIndex) async {
+    if (!mounted || chapterIndex < 0 || chapterIndex >= _chapters.length) {
+      return;
+    }
+    final keyword = widget.searchKeyword?.trim() ?? '';
+    if (keyword.isEmpty) return;
+    final position = widget.searchPosition ?? 0;
+    final title = '${_chapters[chapterIndex]['title'] ?? ''}'.trim();
+    setState(() {
+      _searchQuery = keyword;
+      _searchResults = [
+        <String, dynamic>{
+          'chapter_index': chapterIndex,
+          'chapter_title': title,
+          'snippet': '',
+          'position': position,
+          'result_index': 0,
+        },
+      ];
+      _activeSearchIndex = 0;
+    });
+    if (position <= 0 || _selected != chapterIndex) return;
+    final searchText = _readerSearchText(_chapterText);
+    if (searchText.isEmpty) return;
+    _pendingPageFraction = (position / searchText.runes.length).clamp(0.0, 1.0);
+    _scheduleProgressSave();
   }
 
   Future<bool> _loadChapter(

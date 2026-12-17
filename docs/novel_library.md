@@ -196,6 +196,8 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 
 - **文件夹范围**：在文件夹内搜索时只搜索当前文件夹及子文件夹，根目录搜索全书库；本机文件夹只搜本机，远程文件夹只请求对应节点。节点 `search_all_novels` 支持可选 `folder_id`，客户端在旧节点忽略该参数时按目录子树兜底过滤。
 - **结果缓存**：阅读器内搜索按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），重复搜索不再重复解压 EPUB 或克隆整本内容。
+- **单本书磁盘缓存**：打开/阅读单本书时，后台把 EPUB 安全解压到应用数据目录的 `novel_book_cache/<md5(path#mtime#len)>`，保留 `.ok` 标记、`spine_paths.tsv`、合并 `styles.css` 与 `entries/`。本机 FFI 与节点服务共用该实现；章节 HTML、搜索文本 JSON、图片字节优先读缓存，缺失时回退 zip 并回填。缓存按 `.access` 刷新访问时间，最后一次访问后 10 分钟（滑动 TTL）由访问/预热触发的节流清理回收。
+- **搜索概览展开**：书库全文搜索结果每本书右侧有展开按钮，加载并显示该书命中的章节标题和摘要（关键词高亮）；标题旁提供「全部展开 / 全部收起」。点击概览直接打开本机或远程阅读器并定位到命中章节与位置。
 - **远程 EPUB 图片**：`get_chapter_content` 传 `inline_images=false` 时只返回 epub 内部资源路径，客户端改写为 `GET /node/novel_epub_image?novel_id=&resource=&sw_auth=` 按需加载并进入图片缓存；旧节点仍返回 base64 时客户端保持兼容。
 
 ## 阅读器功能

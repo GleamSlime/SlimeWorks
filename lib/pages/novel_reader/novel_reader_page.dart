@@ -55,12 +55,20 @@ class NovelReaderPage extends StatefulWidget {
   /// 悬浮窗中按 Esc：隐藏整个应用，而不是只关闭当前阅读窗。
   final VoidCallback? onEscapeFloatingWindow;
 
+  /// 从书库全文搜索概览点入时的初始定位。
+  final int? initialChapterIndex;
+  final String? searchKeyword;
+  final int? searchPosition;
+
   const NovelReaderPage({
     super.key,
     this.novel,
     this.floatingWindow = false,
     this.onCloseFloatingWindow,
     this.onEscapeFloatingWindow,
+    this.initialChapterIndex,
+    this.searchKeyword,
+    this.searchPosition,
   });
 
   @override
@@ -98,7 +106,15 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     // 优先使用传入的 novel，如果没有则尝试从 Get.arguments 获取（兼容旧代码）
     novel = widget.novel ?? Get.arguments as NovelMetadata;
     _enterReaderImmersiveShell();
-    controller = Get.put(NovelReaderViewModel(novel), tag: novel.id);
+    controller = Get.put(
+      NovelReaderViewModel(
+        novel,
+        initialChapterIndex: widget.initialChapterIndex,
+        initialSearchKeyword: widget.searchKeyword,
+        initialSearchPosition: widget.searchPosition,
+      ),
+      tag: novel.id,
+    );
     annotationController = NovelAnnotationController(
       repository: LocalNovelAnnotationRepository(),
       novelId: novel.id,
