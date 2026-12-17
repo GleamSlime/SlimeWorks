@@ -21,7 +21,12 @@ void main() {
   group('几何', () {
     test('映射表里每个图标都能解析出可用笔画', () {
       final seen = <String>{};
-      for (final (alias, icon) in kAllStrokeIcons) {
+      final entries = <(String, StrokeIcon)>[
+        ...kAllStrokeIcons,
+        for (final entry in kCupertinoStrokeIcons.entries)
+          ('cupertino:${entry.key}', entry.value),
+      ];
+      for (final (alias, icon) in entries) {
         if (!seen.add(icon.name)) continue;
         final geometry = geometryOf(icon);
         expect(geometry.paths, isNotEmpty, reason: alias);
@@ -30,7 +35,11 @@ void main() {
           greaterThan(0),
           reason: '$alias（${icon.name}）解析后没有弧长，d 字符串没被正确吃进去',
         );
-        expect(geometry.lengths.every((l) => l.isFinite), isTrue, reason: alias);
+        expect(
+          geometry.lengths.every((l) => l.isFinite),
+          isTrue,
+          reason: alias,
+        );
         expect(
           geometry.lengths.length,
           geometry.paths.length,
@@ -362,21 +371,19 @@ Future<void> _pumpGallery(WidgetTester tester, {required bool dark}) async {
   await pumpAppPage(
     tester,
     SingleChildScrollView(
-        child: Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final icon in icons)
-              SizedBox(
-                width: 40,
-                height: 40,
-                child: Center(
-                  child: DrawIcon(icon, trigger: StrokeTrigger.none),
-                ),
-              ),
-          ],
-        ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          for (final icon in icons)
+            SizedBox(
+              width: 40,
+              height: 40,
+              child: Center(child: DrawIcon(icon, trigger: StrokeTrigger.none)),
+            ),
+        ],
       ),
+    ),
     dark: dark,
     size: const Size(640, 900),
   );
