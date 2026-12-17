@@ -155,6 +155,23 @@ pub(crate) fn guess_image_mime(name_lower: &str) -> &'static str {
     }
 }
 
+/// 缓存大图压缩后可能改变实际编码（PNG 条目被压成 JPEG），优先按文件魔数判定 MIME。
+pub(crate) fn sniff_image_mime(name_lower: &str, bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return "image/jpeg";
+    }
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return "image/png";
+    }
+    if bytes.starts_with(b"GIF8") {
+        return "image/gif";
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return "image/webp";
+    }
+    guess_image_mime(name_lower)
+}
+
 pub(super) fn is_image_entry(name_lower: &str) -> bool {
     name_lower.ends_with(".jpg")
         || name_lower.ends_with(".jpeg")
@@ -450,7 +467,11 @@ fn load_data_url_from_cache(
         return None;
     }
     let base64_data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
-    let url = format!("data:{};base64,{}", guess_image_mime(&name_lower), base64_data);
+    let url = format!(
+        "data:{};base64,{}",
+        sniff_image_mime(&name_lower, &bytes),
+        base64_data
+    );
     cache_put(epub_key, entry_name, url.clone());
     Some(url)
 }
@@ -487,4 +508,19 @@ pub(super) fn get_chapter_content_from_cache(
         });
     }
     Some(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sniff_image_mime_prefers_magic_bytes_over_extension() {
+        // 缓存压缩后 .png 条目里可能是 JPEG 数据
+        assert_eq!(sniff_image_mime("cover.png", &[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
+        assert_eq!(sniff_image_mime("cover.jpg", b"\x89PNG\r\n\x1a\nrest"), "image/png");
+        // 测试占位/无法识别时回退扩展名
+        assert_eq!(sniff_image_mime("cover.png", b"PNG-PAYLOAD"), "image/png");
+        assert_eq!(sniff_image_mime("cover.gif", b"GIF89a..."), "image/gif");
+    }
 }

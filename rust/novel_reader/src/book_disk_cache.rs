@@ -18,6 +18,13 @@ const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_EXTRACT_BYTES: u64 = 1024 * 1024 * 1024;
 const KEY_LOCK_SHARDS: usize = 32;
 
+/// 缓存目录格式版本：升级后旧的未压缩缓存会重新解压生成。
+const CACHE_FORMAT_VERSION: &str = "2";
+/// 超过 1MB 的缓存图片会重新压缩，减少远程按需取图流量与内存解码开销。
+const IMAGE_COMPRESS_THRESHOLD_BYTES: usize = 1024 * 1024;
+const IMAGE_COMPRESS_MAX_EDGE: u32 = 2048;
+const IMAGE_COMPRESS_JPEG_QUALITY: u8 = 82;
+
 static EXTRACT_IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static KEY_LOCKS: OnceLock<Vec<Mutex<()>>> = OnceLock::new();
 static LAST_CLEANUP: OnceLock<Mutex<Option<std::time::Instant>>> = OnceLock::new();
@@ -116,10 +123,17 @@ pub(crate) fn cache_dir_for_path(path: &Path) -> Option<PathBuf> {
     Some(dir)
 }
 
-/// 仅在完整解压重写就绪（`.ok` 存在）时返回缓存目录并刷新访问时间。
+fn is_cache_complete(dir: &Path) -> bool {
+    dir.join(".ok").is_file()
+        && fs::read_to_string(dir.join(".format"))
+            .map(|value| value.trim() == CACHE_FORMAT_VERSION)
+            .unwrap_or(false)
+}
+
+/// 仅在完整解压重写就绪（`.ok` 与当前格式版本存在）时返回缓存目录并刷新访问时间。
 pub(crate) fn ready_cache_dir(path: &Path) -> Option<PathBuf> {
     let dir = cache_dir_for_path(path)?;
-    if dir.join(".ok").is_file() {
+    if is_cache_complete(&dir) {
         touch_dir(&dir);
         Some(dir)
     } else {
@@ -161,15 +175,84 @@ pub(crate) fn read_cached_entry(dir: &Path, entry: &str) -> Option<Vec<u8>> {
     fs::read(entry_path(dir, entry)?).ok()
 }
 
-/// 把字节写入已解压条目（图片按需缓存等场景）。
+/// 把字节写入已解压条目（图片按需缓存等场景）；大于阈值的图片顺手压缩。
 pub(crate) fn write_cached_entry(dir: &Path, entry: &str, bytes: &[u8]) -> Option<PathBuf> {
     let path = entry_path(dir, entry)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).ok()?;
     }
-    fs::write(&path, bytes).ok()?;
+    let compressed = compress_image_entry_bytes(entry, bytes);
+    fs::write(&path, compressed.as_deref().unwrap_or(bytes)).ok()?;
     touch_dir(dir);
     Some(path)
+}
+
+/// 压缩单张大于 1MB 的缓存图片；保持原条目名，由读取端按文件魔数嗅探 MIME。
+///
+/// JPEG 与不透明 PNG 统一转为限制长边后的 JPEG；带透明通道的 PNG 走无损重编码；
+/// 解码失败、动图/WebP/SVG 或压缩后没有变小时保留原图，避免损坏章节插图。
+fn compress_image_entry_bytes(entry: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() <= IMAGE_COMPRESS_THRESHOLD_BYTES {
+        return None;
+    }
+    let lower = entry.to_lowercase();
+    let is_jpeg = lower.ends_with(".jpg") || lower.ends_with(".jpeg");
+    let is_png = lower.ends_with(".png");
+    if !is_jpeg && !is_png {
+        return None;
+    }
+    let image = image::load_from_memory(bytes).ok()?;
+    let width = image.width();
+    let height = image.height();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let resized = if width > IMAGE_COMPRESS_MAX_EDGE || height > IMAGE_COMPRESS_MAX_EDGE {
+        image.resize(
+            IMAGE_COMPRESS_MAX_EDGE,
+            IMAGE_COMPRESS_MAX_EDGE,
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        image
+    };
+    let encoded = if is_jpeg || !resized.color().has_alpha() {
+        let rgb = resized.to_rgb8();
+        let mut out = Vec::new();
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut out,
+            IMAGE_COMPRESS_JPEG_QUALITY,
+        );
+        encoder
+            .encode_image(&image::DynamicImage::ImageRgb8(rgb))
+            .ok()?;
+        out
+    } else {
+        use image::ImageEncoder;
+        let mut out = Vec::new();
+        {
+            let mut cursor = std::io::Cursor::new(&mut out);
+            let encoder = image::codecs::png::PngEncoder::new_with_quality(
+                &mut cursor,
+                image::codecs::png::CompressionType::Best,
+                image::codecs::png::FilterType::Adaptive,
+            );
+            encoder
+                .write_image(
+                    resized.as_bytes(),
+                    resized.width(),
+                    resized.height(),
+                    resized.color().into(),
+                )
+                .ok()?;
+        }
+        out
+    };
+    if encoded.is_empty() || encoded.len() >= bytes.len() {
+        None
+    } else {
+        Some(encoded)
+    }
 }
 
 /// 合并后的 CSS 文本。
@@ -229,7 +312,7 @@ pub(crate) fn prewarm_epub_cache_async(file_path: &str) {
         return;
     };
     let dir = cache_root().join(&key);
-    if dir.join(".ok").is_file() {
+    if is_cache_complete(&dir) {
         touch_dir(&dir);
         return;
     }
@@ -262,7 +345,7 @@ pub(crate) fn build_epub_cache(path: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     cleanup_expired();
     let dir = root.join(&key);
-    if dir.join(".ok").is_file() {
+    if is_cache_complete(&dir) {
         touch_dir(&dir);
         return Ok(dir);
     }
@@ -328,7 +411,10 @@ pub(crate) fn build_epub_cache(path: &Path) -> Result<PathBuf, String> {
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            fs::write(&dest, &buffer).map_err(|e| e.to_string())?;
+            // 大于 1MB 的插图在缓存目录内压缩，后续章节/按需图片都直接读压缩结果
+            let to_write = compress_image_entry_bytes(&name, &buffer);
+            fs::write(&dest, to_write.as_deref().unwrap_or(&buffer))
+                .map_err(|e| e.to_string())?;
             names.push(name);
         }
 
@@ -362,6 +448,7 @@ pub(crate) fn build_epub_cache(path: &Path) -> Result<PathBuf, String> {
         let _ = fs::remove_dir_all(&tmp);
         return Err(err);
     }
+    fs::write(tmp.join(".format"), CACHE_FORMAT_VERSION).map_err(|e| e.to_string())?;
     fs::write(tmp.join(".ok"), b"").map_err(|e| e.to_string())?;
     touch_dir(&tmp);
     if dir.exists() {
@@ -422,6 +509,60 @@ mod tests {
         dir.join(name)
     }
 
+    fn noisy_image_bytes(width: u32, height: u32, format: image::ImageFormat) -> Vec<u8> {
+        let mut state = 0x1234_5678u32;
+        let image = image::RgbImage::from_fn(width, height, |_, _| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            image::Rgb([
+                (state & 0xFF) as u8,
+                ((state >> 8) & 0xFF) as u8,
+                ((state >> 16) & 0xFF) as u8,
+            ])
+        });
+        let mut out = Vec::new();
+        if format == image::ImageFormat::Jpeg {
+            use image::ImageEncoder;
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100)
+                .write_image(
+                    image.as_raw(),
+                    width,
+                    height,
+                    image::ExtendedColorType::Rgb8,
+                )
+                .unwrap();
+        } else {
+            image
+                .write_to(&mut std::io::Cursor::new(&mut out), format)
+                .unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn compresses_only_large_cache_images_and_keeps_format_valid() {
+        // 小图与绘图格式不处理
+        assert!(compress_image_entry_bytes("img/small.jpg", &[0u8; 1024]).is_none());
+        assert!(compress_image_entry_bytes("img/a.svg", &vec![b'x'; 2 * 1024 * 1024]).is_none());
+
+        // 大 JPEG：重编码后更小，仍是合法 JPEG
+        let jpeg = noisy_image_bytes(1200, 1200, image::ImageFormat::Jpeg);
+        assert!(jpeg.len() > IMAGE_COMPRESS_THRESHOLD_BYTES);
+        let compressed = compress_image_entry_bytes("OEBPS/img/big.jpg", &jpeg)
+            .expect("大 JPEG 应被压缩");
+        assert!(compressed.len() < jpeg.len());
+        assert!(compressed.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        // 大不透明 PNG：转为 JPEG 写入缓存，由读取端魔数嗅探 MIME
+        let png = noisy_image_bytes(800, 800, image::ImageFormat::Png);
+        assert!(png.len() > IMAGE_COMPRESS_THRESHOLD_BYTES);
+        let compressed_png = compress_image_entry_bytes("OEBPS/img/big.png", &png)
+            .expect("大 PNG 应被压缩");
+        assert!(compressed_png.len() < png.len());
+        assert!(compressed_png.starts_with(&[0xFF, 0xD8, 0xFF]));
+    }
+
     #[test]
     fn build_epub_cache_extracts_entries_safely_and_cleans_expired() {
         let dir = std::env::temp_dir().join(format!(
@@ -434,6 +575,10 @@ mod tests {
 
         let cache_dir = build_epub_cache(&path).expect("应成功构建缓存");
         assert!(cache_dir.join(".ok").is_file());
+        assert_eq!(
+            fs::read_to_string(cache_dir.join(".format")).unwrap().trim(),
+            CACHE_FORMAT_VERSION
+        );
         assert_eq!(
             read_spine_paths(&cache_dir).unwrap().get(&0).map(String::as_str),
             Some("OEBPS/ch1.xhtml")
