@@ -8,6 +8,39 @@ import 'package:slime_works/core/utils/reader_html_block_style.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
+/// 把远程章节 HTML 中的相对图片地址改写成节点按需取图 URL。
+///
+/// 已是 `data:` / `http(s)://` / 协议相对地址的 src 保持原样（兼容旧节点内嵌
+/// base64 的章节产物）；返回空字符串表示保持原 src。
+String rewriteRemoteChapterImageUrls(
+  String html,
+  String Function(String src) buildUrl,
+) {
+  if (!html.contains('<img')) return html;
+  final imgTagRegex = RegExp(r'<img\b[^>]*>', caseSensitive: false);
+  final srcRegex = RegExp(
+    r'''(\bsrc\s*=\s*)(["'])([^"']*)\2''',
+    caseSensitive: false,
+  );
+  return html.replaceAllMapped(imgTagRegex, (tagMatch) {
+    final tag = tagMatch[0]!;
+    return tag.replaceAllMapped(srcRegex, (attrMatch) {
+      final src = attrMatch[3] ?? '';
+      if (src.isEmpty ||
+          src.startsWith('data:') ||
+          src.startsWith('http://') ||
+          src.startsWith('https://') ||
+          src.startsWith('//')) {
+        return attrMatch[0]!;
+      }
+      final url = buildUrl(src);
+      if (url.isEmpty) return attrMatch[0]!;
+      final escaped = url.replaceAll('&', '&amp;');
+      return '${attrMatch[1]}${attrMatch[2]}$escaped${attrMatch[2]}';
+    });
+  });
+}
+
 List<ContextMenuButtonItem> _readerMenuItems(
   List<ContextMenuButtonItem> items,
 ) {

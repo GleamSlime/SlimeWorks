@@ -177,6 +177,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   Widget _buildSearchField(AppSemantic semantic, ThemeMetrics metrics) {
     return Obx(() {
       final privacyHidden = privacyModeEnabled();
+      final folderName = _viewModel.currentFolderName;
       return AppTextField(
         controller: _controller,
         focusNode: _focusNode,
@@ -186,7 +187,9 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
         onSubmitted: (_) => _submit(),
         obscureText: privacyHidden,
         decoration: InputDecoration(
-          hintText: _contentSearch.value ? '搜索正文，回车开始' : '搜索书名',
+          hintText: folderName.isEmpty
+              ? (_contentSearch.value ? '搜索正文，回车开始' : '搜索书名')
+              : '搜索「$folderName」${_contentSearch.value ? '正文' : '书名'}',
           prefixIcon: Padding(
             padding: EdgeInsets.all(metrics.kSpace10),
             child: DrawIcon(StrokeIcons.search, size: metrics.kSpace18),

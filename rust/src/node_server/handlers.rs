@@ -1404,62 +1404,76 @@ async fn dispatch_action_inner(
         }
 
         "search_all_novels" => {
-            let keyword = params["keyword"].as_str().unwrap_or("");
+            let keyword = params["keyword"].as_str().unwrap_or("").to_string();
             if keyword.is_empty() {
                 return Ok(json!([]));
             }
-            let results = novel_api::search_in_all_novels(keyword.to_string())
-                .map_err(|e| format!("搜索小说失败: {}", e))?;
-            let folders = novel_api::get_all_folders()
-                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-            let folder_map: std::collections::HashMap<_, _> = folders
-                .into_iter()
-                .map(|f| (f.id.clone(), f.name))
-                .collect();
-            let chapter_counts = load_chapter_count_map();
+            let folder_id = params["folder_id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            // 全书库搜索会解压 EPUB、读封面并编码 base64，必须移出 tokio worker
+            tokio::task::spawn_blocking(move || {
+                let results = novel_api::search_in_all_novels(keyword, folder_id)
+                    .map_err(|e| format!("搜索小说失败: {}", e))?;
+                let folders = novel_api::get_all_folders()
+                    .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
+                let folder_map: std::collections::HashMap<_, _> = folders
+                    .into_iter()
+                    .map(|f| (f.id.clone(), f.name))
+                    .collect();
+                let chapter_counts = load_chapter_count_map();
 
-            let result: Vec<Value> = results
-                .into_iter()
-                .map(|r| {
-                    let n = r.novel;
-                    let cover_base64 = encode_cover_base64(&n.cover_path);
-                    let cover_ext =
-                        extract_image_ext(n.cover_path.as_deref().unwrap_or("")).to_string();
-                    json!({
-                        "id": n.id,
-                        "title": n.title,
-                        "author": n.author,
-                        "file_path": n.file_path,
-                        "format": n.format.as_str(),
-                        "file_size": n.file_size.to_string(),
-                        "modified_at": n.modified_at.to_string(),
-                        "added_at": n.added_at.to_string(),
-                        "progress": n.progress,
-                        // 与 FRB 本机口径一致：epoch 秒。早期直接 to_string()
-                        // 的 RFC 文本客户端解析不了，远程「上次阅读」永远为空。
-                        "last_read_at": n.last_read_at.map(|t| t.timestamp()),
-                        "cover_path": n.cover_path,
-                        "cover_base64": cover_base64,
-                        "cover_ext": cover_ext,
-                        "folder_id": n.folder_id,
-                        "folder_name": n.folder_id.as_ref().and_then(|fid| folder_map.get(fid).cloned()),
-                        "chapter_count": chapter_counts.get(n.id.as_str()).copied(),
-                        "custom_order": n.custom_order,
-                        "is_favorite": n.is_favorite,
-                        "tags": n.tags,
-                        "notes": n.notes,
+                let result: Vec<Value> = results
+                    .into_iter()
+                    .map(|r| {
+                        let n = r.novel;
+                        let cover_base64 = encode_cover_base64(&n.cover_path);
+                        let cover_ext =
+                            extract_image_ext(n.cover_path.as_deref().unwrap_or("")).to_string();
+                        json!({
+                            "id": n.id,
+                            "title": n.title,
+                            "author": n.author,
+                            "file_path": n.file_path,
+                            "format": n.format.as_str(),
+                            "file_size": n.file_size.to_string(),
+                            "modified_at": n.modified_at.to_string(),
+                            "added_at": n.added_at.to_string(),
+                            "progress": n.progress,
+                            // 与 FRB 本机口径一致：epoch 秒。早期直接 to_string()
+                            // 的 RFC 文本客户端解析不了，远程「上次阅读」永远为空。
+                            "last_read_at": n.last_read_at.map(|t| t.timestamp()),
+                            "cover_path": n.cover_path,
+                            "cover_base64": cover_base64,
+                            "cover_ext": cover_ext,
+                            "folder_id": n.folder_id,
+                            "folder_name": n.folder_id.as_ref().and_then(|fid| folder_map.get(fid).cloned()),
+                            "chapter_count": chapter_counts.get(n.id.as_str()).copied(),
+                            "custom_order": n.custom_order,
+                            "is_favorite": n.is_favorite,
+                            "tags": n.tags,
+                            "notes": n.notes,
+                        })
                     })
-                })
-                .collect();
-            Ok(json!(result))
+                    .collect();
+                Ok::<Value, String>(json!(result))
+            })
+            .await
+            .map_err(|e| format!("搜索小说后台任务失败: {}", e))?
         }
 
         "search_in_novel" => {
             let raw_path = params["file_path"].as_str().unwrap_or("");
             let file_path = validate_novel_file_path(raw_path, "搜索小说内容失败", true)?;
             let keyword = params["keyword"].as_str().unwrap_or("").to_string();
-            let matches = novel_api::search_in_novel(file_path, keyword)
-                .map_err(|e| format!("搜索小说内容失败: {}", e))?;
+            let matches = tokio::task::spawn_blocking(move || {
+                novel_api::search_in_novel(file_path, keyword)
+            })
+            .await
+            .map_err(|e| format!("搜索小说内容后台任务失败: {}", e))?
+            .map_err(|e| format!("搜索小说内容失败: {}", e))?;
             let result: Vec<Value> = matches
                 .into_iter()
                 .map(|m| {
@@ -1570,8 +1584,12 @@ async fn dispatch_action_inner(
         "get_novel_content" => {
             let raw_path = params["file_path"].as_str().unwrap_or("");
             let file_path = validate_novel_file_path(raw_path, "获取小说内容失败", true)?;
-            let content = novel_api::get_novel_content(file_path)
-                .map_err(|e| format!("获取小说内容失败: {}", e))?;
+            let content = tokio::task::spawn_blocking(move || {
+                novel_api::get_novel_content(file_path)
+            })
+            .await
+            .map_err(|e| format!("获取小说内容后台任务失败: {}", e))?
+            .map_err(|e| format!("获取小说内容失败: {}", e))?;
             // ★ 默认**不下发正文**，只给章节骨架（id/title/index）。
             // 正文一律由 `get_chapter_content` 按章取。
             //
@@ -1598,8 +1616,19 @@ async fn dispatch_action_inner(
             let raw_path = params["file_path"].as_str().unwrap_or("");
             let file_path = validate_novel_file_path(raw_path, "获取章节内容失败", true)?;
             let chapter_index = params["chapter_index"].as_u64().unwrap_or(0) as usize;
-            let content = novel_api::get_chapter_content(file_path, chapter_index)
-                .map_err(|e| format!("获取章节内容失败: {}", e))?;
+            // 默认保持内嵌图片（兼容旧客户端）；远程阅读新客户端传 false，
+            // EPUB 只返回图片资源路径，由 /node/novel_epub_image 按需取图。
+            let inline_images = params["inline_images"].as_bool().unwrap_or(true);
+            let content = tokio::task::spawn_blocking(move || {
+                novel_api::get_chapter_content_with_options(
+                    file_path,
+                    chapter_index,
+                    inline_images,
+                )
+            })
+            .await
+            .map_err(|e| format!("获取章节内容后台任务失败: {}", e))?
+            .map_err(|e| format!("获取章节内容失败: {}", e))?;
             Ok(json!(content))
         }
 
@@ -3549,6 +3578,8 @@ pub fn build_novel_list_json(
 pub enum NovelCoverError {
     /// 缺 novel_id 参数 → 400
     MissingId,
+    /// 请求参数非法（如 EPUB 图片资源为空）→ 400
+    BadRequest,
     /// 库中无此书 → 404
     NotFound,
     /// 书存在但没有封面（字段为空/文件缺失）→ 404
@@ -3559,10 +3590,40 @@ impl NovelCoverError {
     pub fn message(&self) -> String {
         match self {
             NovelCoverError::MissingId => "missing novel_id".to_string(),
+            NovelCoverError::BadRequest => "invalid request".to_string(),
             NovelCoverError::NotFound => "novel not found".to_string(),
             NovelCoverError::NoCover => "no cover available".to_string(),
         }
     }
+}
+
+/// 读取 EPUB 章节图片字节（GET /node/novel_epub_image 的实现体）。
+///
+/// 只按 novel_id 反查已入库 EPUB，`resource` 作为 zip 条目名精确查找，不透传到
+/// 文件系统，避免路径穿越；返回原始图片字节供客户端按需渲染/缓存。
+pub fn read_novel_epub_image_bytes(
+    novel_id: &str,
+    resource: &str,
+) -> Result<(Vec<u8>, String), NovelCoverError> {
+    if novel_id.is_empty() {
+        return Err(NovelCoverError::MissingId);
+    }
+    if resource.is_empty() {
+        return Err(NovelCoverError::BadRequest);
+    }
+    let novel = novel_api::get_novel_by_id(novel_id)
+        .map_err(|_| NovelCoverError::NotFound)?
+        .ok_or(NovelCoverError::NotFound)?;
+    let is_epub = Path::new(&novel.file_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("epub"))
+        .unwrap_or(false);
+    if !is_epub {
+        return Err(NovelCoverError::NotFound);
+    }
+    novel_reader::parser::EpubParser::read_image_resource_bytes(&novel.file_path, resource)
+        .map_err(|_| NovelCoverError::NotFound)
 }
 
 /// 按需读取小说封面字节（GET /node/novel_cover 的实现体）。

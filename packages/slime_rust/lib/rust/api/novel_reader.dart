@@ -197,17 +197,25 @@ void deleteFolderWithNovels({required String folderId}) => RustLib.instance.api
 void cancelSearch() => RustLib.instance.api.crateApiNovelReaderCancelSearch();
 
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
+/// `folder_id` 为空表示全书库搜索；指定文件夹时仅搜索该文件夹及子文件夹。
 Future<List<SearchBatchResult>> searchInAllNovelsBatched({
   required String keyword,
   required BigInt batchSize,
+  String? folderId,
 }) => RustLib.instance.api.crateApiNovelReaderSearchInAllNovelsBatched(
   keyword: keyword,
   batchSize: batchSize,
+  folderId: folderId,
 );
 
 /// 在所有书籍中搜索关键词（批量搜索，性能优化）
-Future<List<NovelSearchResult>> searchInAllNovels({required String keyword}) =>
-    RustLib.instance.api.crateApiNovelReaderSearchInAllNovels(keyword: keyword);
+Future<List<NovelSearchResult>> searchInAllNovels({
+  required String keyword,
+  String? folderId,
+}) => RustLib.instance.api.crateApiNovelReaderSearchInAllNovels(
+  keyword: keyword,
+  folderId: folderId,
+);
 
 /// 批量扫描文件夹（分批返回结果，避免阻塞）
 Future<List<ScanBatchResult>> scanNovelsFolderBatched({

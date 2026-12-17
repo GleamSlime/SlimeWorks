@@ -1615,6 +1615,38 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     return uri.toString();
   }
 
+  /// 构造远程 EPUB 章节图片的按需 URL（GET /node/novel_epub_image）。
+  ///
+  /// 与封面接口同一鉴权口径（`?sw_auth` 摘要），节点按 novel_id 反查书库，
+  /// `resource` 是 EPUB 内部图片条目名；`cacheBuster` 取书籍 modified_at，
+  /// 避免换书后命中旧图缓存。
+  String? buildNodeNovelEpubImageUrl({
+    required String nodeId,
+    required String novelId,
+    required String resource,
+    int? cacheBuster,
+  }) {
+    if (novelId.isEmpty || resource.isEmpty) return null;
+    final node = getNodeById(nodeId);
+    if (node == null) return null;
+    final normalized = _normalizeBaseUrl(_baseUrlFor(node));
+    final params = <String, String>{
+      'novel_id': novelId,
+      'resource': resource,
+    };
+    if (cacheBuster != null && cacheBuster > 0) {
+      params['v'] = cacheBuster.toString();
+    }
+    final digest = _authDigestForUrl(normalized);
+    if (digest != null) {
+      params[_authQueryParamName] = digest;
+    }
+    final uri = Uri.parse(
+      '$normalized/node/novel_epub_image',
+    ).replace(queryParameters: params);
+    return uri.toString();
+  }
+
   Future<List<Map<String, dynamic>>> fetchNodeMediaCollections(
     NodeEndpoint node,
   ) async {
@@ -2343,12 +2375,16 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
 
   Future<List<Map<String, dynamic>>> searchNodeNovels(
     NodeEndpoint node,
-    String keyword,
-  ) async {
+    String keyword, {
+    String? folderId,
+  }) async {
     final response = await _callNode(
       node: node,
       action: 'search_all_novels',
-      params: <String, dynamic>{'keyword': keyword},
+      params: <String, dynamic>{
+        'keyword': keyword,
+        if (folderId != null && folderId.isNotEmpty) 'folder_id': folderId,
+      },
     );
 
     final data = response['data'];
@@ -2630,6 +2666,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     required String nodeId,
     required String filePath,
     required int chapterIndex,
+    bool inlineImages = false,
   }) async {
     final node = getNodeById(nodeId);
     if (node == null) {
@@ -2642,6 +2679,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       params: <String, dynamic>{
         'file_path': filePath,
         'chapter_index': chapterIndex,
+        // EPUB 远程阅读默认只取资源路径，图片走 /node/novel_epub_image 按需加载；
+        // 旧节点会忽略该参数并继续内嵌 base64，客户端两条路径都兼容。
+        'inline_images': inlineImages,
       },
     );
 

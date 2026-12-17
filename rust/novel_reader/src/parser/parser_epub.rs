@@ -367,6 +367,51 @@ impl EpubParser {
         Ok(chapters)
     }
 
+    /// 按 spine 顺序逐章回调原始 HTML，避免搜索/抽取时把整本 HTML 同时留在内存。
+    pub fn for_each_chapter_raw<P, F>(path: P, mut visitor: F) -> Result<()>
+    where
+        P: AsRef<Path>,
+        F: FnMut(usize, String),
+    {
+        let mut doc = epub::doc::EpubDoc::new(path.as_ref())
+            .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
+        for index in 0..doc.spine.len() {
+            doc.set_current_chapter(index);
+            let (content_bytes, _mime) = doc
+                .get_current()
+                .ok_or_else(|| anyhow::anyhow!("Chapter {} not found", index))?;
+            visitor(index, Self::decode_chapter_bytes(&content_bytes));
+        }
+        Ok(())
+    }
+
+    /// 读取 epub 内单张图片的原始字节（远程节点按需取图接口使用）。
+    pub fn read_image_resource_bytes<P: AsRef<Path>>(
+        path: P,
+        resource: &str,
+    ) -> Result<(Vec<u8>, String)> {
+        const MAX_IMAGE_RESOURCE_BYTES: usize = 32 * 1024 * 1024;
+        let lower = resource.to_lowercase();
+        if resource.is_empty() || !is_image_entry(&lower) {
+            return Err(anyhow::anyhow!("Unsupported image resource"));
+        }
+        let file = File::open(path.as_ref())?;
+        let mut archive = ZipArchive::new(file)?;
+        let mut entry = archive
+            .by_name(resource)
+            .map_err(|_| anyhow::anyhow!("Image resource not found"))?;
+        if entry.is_dir() {
+            return Err(anyhow::anyhow!("Image resource not found"));
+        }
+        let mut buffer = Vec::new();
+        let mut limited = (&mut entry).take((MAX_IMAGE_RESOURCE_BYTES + 1) as u64);
+        limited.read_to_end(&mut buffer)?;
+        if buffer.is_empty() || buffer.len() > MAX_IMAGE_RESOURCE_BYTES {
+            return Err(anyhow::anyhow!("Image resource too large or empty"));
+        }
+        Ok((buffer, guess_image_mime(&lower).to_string()))
+    }
+
     /// 章节字节 → 字符串，遇到替换字符时按常见中文/日文编码回退。
     fn decode_chapter_bytes(content_bytes: &[u8]) -> String {
         let content = String::from_utf8_lossy(content_bytes).to_string();
@@ -402,6 +447,16 @@ impl EpubParser {
     /// 公共 API 的可见章节下标转换在 `api::get_chapter_content` 完成；
     /// 这里和 AI 原始 HTML 抽样都直接使用 spine 位置。
     pub fn get_chapter_content<P: AsRef<Path>>(path: P, chapter_index: usize) -> Result<String> {
+        Self::get_chapter_content_with_options(path, chapter_index, true)
+    }
+
+    /// 获取指定 spine 章节的内容；`embed_images=false` 时不内嵌 base64，
+    /// 改为把 `<img src>` 重写成 epub 内部资源路径，供远程节点按需单独取图。
+    pub fn get_chapter_content_with_options<P: AsRef<Path>>(
+        path: P,
+        chapter_index: usize,
+        embed_images: bool,
+    ) -> Result<String> {
         let path = path.as_ref();
         let mut doc = epub::doc::EpubDoc::new(path)
             .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
@@ -440,13 +495,22 @@ impl EpubParser {
         let mut archive = ZipArchive::new(file)?;
         let cache_key = epub_cache_key(path);
 
-        // 将图片转为base64内嵌（不写本地，只处理本章真正引用到的图）
-        content = Self::embed_images_as_base64(
-            &mut archive,
-            &cache_key,
-            chapter_path.as_deref(),
-            &content,
-        )?;
+        // 将图片转为base64内嵌（不写本地，只处理本章真正引用到的图）；
+        // 远程按需取图模式只解析/重写资源路径，不读图片字节。
+        if embed_images {
+            content = Self::embed_images_as_base64(
+                &mut archive,
+                &cache_key,
+                chapter_path.as_deref(),
+                &content,
+            )?;
+        } else {
+            content = Self::rewrite_images_to_resource_paths(
+                &mut archive,
+                chapter_path.as_deref(),
+                &content,
+            )?;
+        }
 
         // 提取CSS（如果还没有）
         let css_content = match Self::extract_css(&mut archive, &css_dir) {
@@ -546,6 +610,67 @@ impl EpubParser {
                 )
             } else {
                 println!("EpubParser: Unusual img tag format: {}", full_tag);
+                full_tag.to_string()
+            }
+        });
+
+        Ok(result.to_string())
+    }
+
+    /// 把本章 `<img src>` 重写成 epub 内部资源条目名（不读取图片字节）。
+    ///
+    /// 远程阅读时客户端据此拼 `/node/novel_epub_image` 按需取图，章节响应不再
+    /// 塞入数 MB 的 base64；老/缺失的图片保持原 src 不变。
+    fn rewrite_images_to_resource_paths(
+        archive: &mut ZipArchive<File>,
+        chapter_path: Option<&Path>,
+        html: &str,
+    ) -> Result<String> {
+        use regex::Regex;
+
+        let img_regex = Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#)?;
+        let mut wanted: Vec<String> = Vec::new();
+        for caps in img_regex.captures_iter(html) {
+            let src = caps[1].to_string();
+            if !wanted.contains(&src) {
+                wanted.push(src);
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(html.to_string());
+        }
+
+        let mut name_map: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut basename_index: Option<BasenameIndex> = None;
+        for src in &wanted {
+            if let Some(entry_name) =
+                resolve_image_entry_name(archive, chapter_path, src, &mut basename_index)
+            {
+                name_map.insert(src.clone(), entry_name);
+            }
+        }
+        if name_map.is_empty() {
+            return Ok(html.to_string());
+        }
+
+        let result = img_regex.replace_all(html, |caps: &regex::Captures| {
+            let full_tag = &caps[0];
+            let original_src = &caps[1];
+            let Some(entry_name) = name_map.get(original_src) else {
+                return full_tag.to_string();
+            };
+            if full_tag.contains(&format!("src=\"{}\"", original_src)) {
+                full_tag.replace(
+                    &format!("src=\"{}\"", original_src),
+                    &format!("src=\"{}\"", entry_name),
+                )
+            } else if full_tag.contains(&format!("src='{}'", original_src)) {
+                full_tag.replace(
+                    &format!("src='{}'", original_src),
+                    &format!("src='{}'", entry_name),
+                )
+            } else {
                 full_tag.to_string()
             }
         });
@@ -1173,6 +1298,36 @@ fn load_candidate_data_url(
     let url = format!("data:{};base64,{}", guess_image_mime(&name_lower), base64_data);
     cache_put(epub_key, candidate, url.clone());
     Some(url)
+}
+
+/// 解析 src 对应的 epub 内部图片条目名，不读图片字节。
+fn resolve_image_entry_name(
+    archive: &mut ZipArchive<File>,
+    chapter_path: Option<&Path>,
+    src: &str,
+    basename_index: &mut Option<BasenameIndex>,
+) -> Option<String> {
+    for candidate in resource_candidates(chapter_path, src) {
+        let candidate_lower = candidate.to_lowercase();
+        if !is_image_entry(&candidate_lower) {
+            continue;
+        }
+        if let Ok(entry) = archive.by_name(&candidate) {
+            if !entry.is_dir() {
+                return Some(candidate);
+            }
+        }
+    }
+    let plain = src.split('#').next().unwrap_or(src);
+    let plain = plain.split('?').next().unwrap_or(plain);
+    let basename = plain.rsplit(['/', '\\']).next()?.to_lowercase();
+    if basename.is_empty() {
+        return None;
+    }
+    if basename_index.is_none() {
+        *basename_index = Some(build_basename_index(archive));
+    }
+    basename_index.as_ref()?.get(&basename).cloned()
 }
 
 /// 读取 src 对应图片并编码成 data URL；找不到返回 None。
@@ -2113,6 +2268,33 @@ mod tests {
         let html = r#"<div><p>正文</p><img src="../img/a.png"/></div>"#;
         let text = EpubParser::strip_html_tags(html);
         assert!(text.contains("<img"), "img 标签应保留供给搜索前的标签剥离");
+    }
+
+    #[test]
+    fn test_remote_image_mode_returns_resource_paths_and_reads_bytes() {
+        let dir = make_temp_dir("remoteimg");
+        let path = build_illustrated_epub(&dir, "illus.epub", 2);
+
+        let html =
+            EpubParser::get_chapter_content_with_options(&path, 1, false).expect("读取第 1 章失败");
+        assert!(!html.contains("data:image"), "远程模式不得内嵌 base64: {html}");
+        assert!(
+            html.contains(r#"src="OEBPS/img/ch1.png""#),
+            "应把 img src 重写成 epub 内部资源路径: {html}"
+        );
+        assert!(html.contains("正文1"), "正文不应丢失");
+
+        let (bytes, mime) =
+            EpubParser::read_image_resource_bytes(&path, "OEBPS/img/ch1.png").expect("应读到图片字节");
+        assert_eq!(bytes, b"PNG-PAYLOAD-CH1");
+        assert_eq!(mime, "image/png");
+
+        // 非图片条目与越界名称一律拒绝，防止被当作任意文件读取
+        assert!(EpubParser::read_image_resource_bytes(&path, "OEBPS/content.opf").is_err());
+        assert!(EpubParser::read_image_resource_bytes(&path, "../etc/passwd.png").is_err());
+
+        delete_css_cache_and_assert_zero(&path);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

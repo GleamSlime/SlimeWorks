@@ -997,6 +997,53 @@ void main() {
       expect(vm.isLibrarySearchActive.value, isFalse);
       expect(vm.selectedLibrarySearchId.value, isNull);
     });
+
+    test('文件夹内搜索只匹配当前夹及子夹，根目录仍覆盖全书库', () async {
+      vm.folders.assignAll([
+        dir('local-top', name: '本地夹'),
+        dir('local-child', name: '本地子夹', parentId: 'local-top'),
+      ]);
+      vm.novels.assignAll([
+        novel('local-top-book', title: '星 本地夹内', folderId: 'local-top'),
+        novel('local-child-book', title: '星 本地子夹', folderId: 'local-child'),
+        novel('local-other', title: '星 本地夹外', folderId: 'local-other'),
+        novel('local-root', title: '星 本地根'),
+      ]);
+      await mountNodeAndRefresh(
+        novels: [
+          payload('rn-top', title: '星 远程夹内', folderId: 'rtop'),
+          payload('rn-child', title: '星 远程子夹', folderId: 'rchild'),
+          payload('rn-other', title: '星 远程夹外', folderId: 'rother'),
+          payload('rn-root', title: '星 远程根'),
+        ],
+        folders: [
+          folderRow('rtop', name: '远程夹'),
+          folderRow('rchild', name: '远程子夹', parentId: 'rtop'),
+          folderRow('rother', name: '远程夹外'),
+        ],
+      );
+
+      vm.currentFolderId.value = 'local-top';
+      expect(
+        vm.searchNovelsByTitle('星').map((n) => n.id).toSet(),
+        {'local-top-book', 'local-child-book'},
+        reason: '本地文件夹搜索只含当前夹子树，不混入根目录/其他夹/远程书',
+      );
+
+      vm.currentFolderId.value = 'remote-folder:node-a:rtop';
+      expect(
+        vm.searchNovelsByTitle('星').map((n) => n.id).toSet(),
+        {'remote:node-a:rn-top', 'remote:node-a:rn-child'},
+        reason: '远程文件夹搜索按节点目录子树过滤',
+      );
+
+      vm.currentFolderId.value = null;
+      expect(
+        vm.searchNovelsByTitle('星').length,
+        8,
+        reason: '根目录搜索覆盖全书库（本机 + 远程）',
+      );
+    });
   });
 
   group('书库全文搜索模式', () {
