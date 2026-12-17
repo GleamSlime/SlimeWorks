@@ -690,7 +690,7 @@ fn image_tag(
     }
     let mut bytes = Vec::new();
     entry.read_to_end(&mut bytes).ok()?;
-    let mime = super::parser_epub::guess_image_mime(&lower);
+    let mime = super::parser_epub_images::guess_image_mime(&lower);
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     let tag = format!("<img src=\"data:{};base64,{}\"/>", mime, encoded);
     if tag.len() > *image_budget {

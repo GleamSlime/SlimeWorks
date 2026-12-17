@@ -1,5 +1,6 @@
 ﻿pub(crate) mod parser_docx;
 mod parser_epub;
+mod parser_epub_images;
 pub(crate) mod parser_pdf;
 mod parser_txt;
 
