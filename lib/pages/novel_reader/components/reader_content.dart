@@ -21,10 +21,12 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/reader_load_timing.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_pagination_loading.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_translated_paragraph.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
@@ -1789,6 +1791,7 @@ class ReaderContentState extends State<ReaderContent> {
     int columns = 1,
   }) {
     final paginateHtml = shouldRenderHtml && _hasImages;
+    final chapterIndex = widget.controller.currentChapterIndex.value;
     final m = AppTheme.metrics;
     final gutter = m.kSpace40;
     final String source;
@@ -1796,7 +1799,14 @@ class ReaderContentState extends State<ReaderContent> {
       // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
       if (!identical(content, _paginationSourceHtml) &&
           content != _paginationSourceHtml) {
+        final watch = Stopwatch()..start();
         _paginationSourceText = readerHtmlVisibleText(content);
+        ReaderLoadTiming.htmlText(
+          chapter: chapterIndex,
+          inputChars: content.length,
+          outputChars: _paginationSourceText.length,
+          elapsed: watch.elapsed,
+        );
         _paginationSourceHtml = content;
       }
       source = _paginationSourceText;
@@ -1817,7 +1827,6 @@ class ReaderContentState extends State<ReaderContent> {
       columnWidth,
       constraints.maxHeight - padding.vertical,
     );
-    final chapterIndex = widget.controller.currentChapterIndex.value;
     final key = (
       chapter: chapterIndex,
       content,
@@ -1847,25 +1856,32 @@ class ReaderContentState extends State<ReaderContent> {
         }
         return _buildPaginationLoading(context);
       }
-      final pages = paginateHtml
-          ? ReaderPaginator.paginateHtmlWithOffsets(
-              html: source,
-              size: pageSize,
-              style: style,
-              scaler: scaler,
-            )
-          : ReaderPaginator.paginateWithOffsets(
-              text: source,
-              size: pageSize,
-              style: style,
-              scaler: scaler,
-            );
+      final pages = ReaderLoadTiming.measurePagination(
+        chapter: chapterIndex,
+        sourceLength: source.length,
+        html: paginateHtml,
+        async: false,
+        run: () => paginateHtml
+            ? ReaderPaginator.paginateHtmlWithOffsets(
+                html: source,
+                size: pageSize,
+                style: style,
+                scaler: scaler,
+              )
+            : ReaderPaginator.paginateWithOffsets(
+                text: source,
+                size: pageSize,
+                style: style,
+                scaler: scaler,
+              ),
+      );
       _applyPagination(
         key,
         pages,
         paginateHtml: paginateHtml,
         chapterIndex: chapterIndex,
         columns: columns,
+        async: false,
       );
     }
     return NotificationListener<ReaderAnnotationPointerNotification>(
@@ -1964,6 +1980,7 @@ class ReaderContentState extends State<ReaderContent> {
     required bool paginateHtml,
     required int chapterIndex,
     required int columns,
+    required bool async,
   }) {
     _paginationGeneration++;
     _paginationInProgress = false;
@@ -2005,10 +2022,24 @@ class ReaderContentState extends State<ReaderContent> {
     _paginationChapter = chapterIndex;
     widget.onPageCountChanged?.call(screenCount);
     if (screenCount == 1) widget.onProgressChanged?.call(0.0);
+    final firstPageIndex = _pageIndex;
+    final frameWatch = Stopwatch()..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _pageController.hasClients) {
+      if (!mounted) return;
+      if (_pageController.hasClients) {
         _pageController.jumpToPage(_pageIndex);
       }
+      // 再等一帧，确保 jumpToPage 后的首屏正文也完成构建。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _paginationKey != key) return;
+        ReaderLoadTiming.firstFrame(
+          chapter: chapterIndex,
+          pages: pages.length,
+          pageIndex: firstPageIndex,
+          async: async,
+          elapsed: frameWatch.elapsed,
+        );
+      });
     });
   }
 
@@ -2037,73 +2068,46 @@ class ReaderContentState extends State<ReaderContent> {
     report(0);
 
     final future =
-        (paginateHtml
-                ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
-                    html: source,
-                    size: pageSize,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  )
-                : ReaderPaginator.paginateWithOffsetsAsync(
-                    text: source,
-                    size: pageSize,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  ))
-            .then((pages) {
-              if (cancelled() || pages.isEmpty) return;
-              setState(() {
-                _applyPagination(
-                  key,
-                  pages,
-                  paginateHtml: paginateHtml,
-                  chapterIndex: chapterIndex,
-                  columns: columns,
-                );
-              });
-            });
+        ReaderLoadTiming.measurePaginationAsync(
+          chapter: chapterIndex,
+          sourceLength: source.length,
+          html: paginateHtml,
+          run: () => paginateHtml
+              ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                  html: source,
+                  size: pageSize,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                )
+              : ReaderPaginator.paginateWithOffsetsAsync(
+                  text: source,
+                  size: pageSize,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                ),
+        ).then((pages) {
+          if (cancelled() || pages.isEmpty) return;
+          setState(() {
+            _applyPagination(
+              key,
+              pages,
+              paginateHtml: paginateHtml,
+              chapterIndex: chapterIndex,
+              columns: columns,
+              async: true,
+            );
+          });
+        });
     // 分页进程由 generation 控制生命周期，不需要外部等待
     unawaited(future);
   }
 
-  Widget _buildPaginationLoading(BuildContext context) {
-    final semantic = AppSemantic.of(context);
-    return Center(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _paginationProgress,
-        builder: (context, progress, _) {
-          final percent = (progress * 100).clamp(0, 100).round();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: semantic.accent,
-                  value: percent >= 100 ? 1 : null,
-                ),
-              ),
-              SizedBox(height: AppTheme.metrics.kSpace12),
-              Text(
-                '正在分页 $percent%',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: 13,
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildPaginationLoading(BuildContext context) =>
+      ReaderPaginationLoading(progress: _paginationProgress, fontSize: 13);
 
   Widget _buildPagedHtml(
     String html, {

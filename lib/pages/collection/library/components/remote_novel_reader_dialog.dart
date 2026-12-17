@@ -18,6 +18,7 @@ import 'package:slime_works/core/services/reader_window_launcher.dart';
 import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/reader_load_timing.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/core/utils/reader_immersive_controller.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
@@ -29,6 +30,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_annotation_pane
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_pagination_loading.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
@@ -741,7 +743,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final hasImages =
         _looksLikeReaderHtml(trimmed) &&
         RegExp(r'<img\b', caseSensitive: false).hasMatch(trimmed);
+    final watch = Stopwatch()..start();
     final source = hasImages ? trimmed : _readerMobileSource(trimmed);
+    if (!hasImages && _looksLikeReaderHtml(trimmed)) {
+      ReaderLoadTiming.htmlText(
+        chapter: _selected,
+        inputChars: trimmed.length,
+        outputChars: source.length,
+        elapsed: watch.elapsed,
+      );
+    }
     _mobileSourceChapter = chapterText;
     _mobileSourceContent = source;
     _mobileSourceHasImages = hasImages;
@@ -781,77 +792,53 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
     report(0);
     final future =
-        (hasImages
-                ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
-                    html: source,
-                    size: viewport,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  )
-                : ReaderPaginator.paginateWithOffsetsAsync(
-                    text: source,
-                    size: viewport,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  ))
-            .then((pages) {
-              if (cancelled() || pages.isEmpty) return;
-              setState(() {
-                _syncPagination(
-                  key,
-                  pages,
-                  htmlPages: hasImages,
-                  columns: columns,
-                );
-              });
-            });
+        ReaderLoadTiming.measurePaginationAsync(
+          chapter: _selected,
+          sourceLength: source.length,
+          html: hasImages,
+          run: () => hasImages
+              ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                  html: source,
+                  size: viewport,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                )
+              : ReaderPaginator.paginateWithOffsetsAsync(
+                  text: source,
+                  size: viewport,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                ),
+        ).then((pages) {
+          if (cancelled() || pages.isEmpty) return;
+          setState(() {
+            _syncPagination(
+              key,
+              pages,
+              htmlPages: hasImages,
+              columns: columns,
+              async: true,
+            );
+          });
+        });
     unawaited(future);
   }
 
-  Widget _buildPaginationLoading(BuildContext context) {
-    final semantic = AppSemantic.of(context);
-    return Center(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _paginationProgress,
-        builder: (context, progress, _) {
-          final percent = (progress * 100).clamp(0, 100).round();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: semantic.accent,
-                  value: percent >= 100 ? 1 : null,
-                ),
-              ),
-              SizedBox(height: appMetrics.kSpace12),
-              Text(
-                '正在分页 $percent%',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: appMetrics.fontSize12,
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildPaginationLoading(BuildContext context) => ReaderPaginationLoading(
+    progress: _paginationProgress,
+    fontSize: appMetrics.fontSize12,
+  );
 
   void _syncPagination(
     Object key,
     List<({String text, int startOffset})> nextPages, {
     required bool htmlPages,
     required int columns,
+    required bool async,
   }) {
     if (_paginationKey == key) return;
     _paginationGeneration++;
@@ -946,6 +933,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _pageIndex = targetScreen;
       _schedulePageJump(targetScreen);
     }
+    final frameWatch = Stopwatch()..start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _paginationKey != key) return;
+        ReaderLoadTiming.firstFrame(
+          chapter: _selected,
+          pages: nextPages.length,
+          pageIndex: targetColumn,
+          async: async,
+          elapsed: frameWatch.elapsed,
+        );
+      });
+    });
     if (pageCountChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
@@ -1766,24 +1767,31 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         }
         return _buildPaginationLoading(context);
       }
-      final pages = hasImages
-          ? ReaderPaginator.paginateHtmlWithOffsets(
-              html: source,
-              size: viewport,
-              style: textStyle,
-              scaler: textScaler,
-            )
-          : ReaderPaginator.paginateWithOffsets(
-              text: source,
-              size: viewport,
-              style: textStyle,
-              scaler: textScaler,
-            );
+      final pages = ReaderLoadTiming.measurePagination(
+        chapter: _selected,
+        sourceLength: source.length,
+        html: hasImages,
+        async: false,
+        run: () => hasImages
+            ? ReaderPaginator.paginateHtmlWithOffsets(
+                html: source,
+                size: viewport,
+                style: textStyle,
+                scaler: textScaler,
+              )
+            : ReaderPaginator.paginateWithOffsets(
+                text: source,
+                size: viewport,
+                style: textStyle,
+                scaler: textScaler,
+              ),
+      );
       _syncPagination(
         paginationKey,
         pages,
         htmlPages: hasImages,
         columns: columns,
+        async: false,
       );
     } else if (_paginationInProgress) {
       return _buildPaginationLoading(context);
