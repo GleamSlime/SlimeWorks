@@ -206,6 +206,81 @@ void main() {
     expect(await restoration.read(), isNull);
   });
 
+  testWidgets('恢复回调执行前滚动实例销毁时不再操作旧位置', (tester) async {
+    final restoration = PageStateRestoration();
+    await restoration.save(
+      PageStateSnapshot(
+        location: '/b',
+        scrollOffsets: const {'/b#main': 300},
+        savedAt: DateTime.now(),
+      ),
+    );
+    final showList = ValueNotifier(false);
+    addTearDown(showList.dispose);
+    late StateSetter setLifecycleState;
+    var lifecycleEnabled = true;
+    final router = GoRouter(
+      initialLocation: '/b',
+      routes: [
+        GoRoute(path: '/dashboard', builder: (_, _) => const SizedBox()),
+        GoRoute(
+          path: '/b',
+          builder: (_, _) => ValueListenableBuilder<bool>(
+            valueListenable: showList,
+            builder: (_, visible, _) =>
+                visible ? const _ScrollPage(label: 'B') : const SizedBox(),
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            setLifecycleState = setState;
+            return PageStateLifecycle(
+              router: router,
+              restoration: restoration,
+              enabled: lifecycleEnabled,
+              isRouteSupported: (_) => true,
+              child: Router.withConfig(config: router),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final lifecycle = tester.state<PageStateLifecycleState>(
+      find.byType(PageStateLifecycle),
+    );
+    expect(lifecycle.coldStartSnapshot, isNotNull);
+
+    // 列表出现时先关闭恢复监听，避免布局阶段立即消费这次偏移。
+    lifecycleEnabled = false;
+    setLifecycleState(() {});
+    showList.value = true;
+    await tester.pump();
+    lifecycleEnabled = true;
+    setLifecycleState(() {});
+    await tester.pump();
+    expect(lifecycle.restoredMainOffset, isNotNull);
+
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    final notificationContext = position.context.notificationContext!;
+    ScrollMetricsNotification(
+      metrics: position,
+      context: notificationContext,
+    ).dispatch(notificationContext);
+
+    showList.value = false;
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('嵌套纵向列表不抢占主滚动恢复位置', (tester) async {
     final restoration = PageStateRestoration();
     await restoration.save(
