@@ -1053,17 +1053,42 @@ class LanTransferViewModel extends BaseViewModel {
 
 
 
-  /// 启动自动刷新
-  void _startAutoRefresh() {
-    _stopAutoRefresh();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
+  bool _pageVisible = true;
+  bool _autoRefreshDesired = false;
+
+  @override
+  void onPageVisibilityChanged(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _syncAutoRefresh();
+    // 切回页面时补一次刷新，而不是等下一个周期。
+    if (visible && _autoRefreshDesired) {
       if (isScanning.value) refreshDevices();
       loadTransferHistory();
-    });
+    }
+  }
+
+  /// 启动自动刷新（页面不可见时只记录需求，不创建 Timer）
+  void _startAutoRefresh() {
+    _autoRefreshDesired = true;
+    _syncAutoRefresh();
+  }
+
+  void _syncAutoRefresh() {
+    if (_autoRefreshDesired && _pageVisible) {
+      _refreshTimer ??= Timer.periodic(const Duration(seconds: 3), (timer) {
+        if (isScanning.value) refreshDevices();
+        loadTransferHistory();
+      });
+    } else {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+    }
   }
 
   /// 停止自动刷新
   void _stopAutoRefresh() {
+    _autoRefreshDesired = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
   }

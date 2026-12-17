@@ -51,6 +51,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   final DashboardRefreshController _refreshController = DashboardRefreshController();
   final ScrollController _scrollController = ScrollController();
   Object? _layoutInitError;
+  bool _layoutInitializing = false;
 
   /// 拖拽到视口边缘时自动滚动；指针离开边缘或松手即取消。
   Timer? _edgeScrollTimer;
@@ -65,6 +66,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _appActive = true;
   bool _routeVisible = true;
   bool _visibilityFrameScheduled = false;
+
+  /// 当前在屏（已挂载）的指标组件数量；为 0 时概览不需要请求 get_system_metrics。
+  int _mountedMetricCards = 0;
+  bool _metricsDemandScheduled = false;
 
   /// 拖拽期间只保存目标，不修改服务文档；松手时才提交一次。
   String? _draggedWidgetId;
@@ -90,7 +95,19 @@ class _DashboardScreenState extends State<DashboardScreen>
       );
     });
 
-    unawaited(_initializeLayoutAndSync());
+    // 初始是否要拉取布局要等 TickerMode / 生命周期就绪后判断，避免保活路由在
+    // 非概览页面提前请求 get_dashboard_layout。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _routeVisible = TickerMode.valuesOf(context).enabled;
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      _appActive = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+      if (_appActive && _routeVisible) {
+        unawaited(_initializeLayoutAndSync());
+      } else {
+        _syncLayoutVisibility();
+      }
+    });
 
     // 系统指标由 SystemMetricsService 按秒采集并 notifyListeners，
     // 这里不再用每秒全页 setState 重建整棵 dashboard 树（避免每秒一次全量 rebuild 拖住主线程）。
@@ -102,18 +119,30 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _initializeLayoutAndSync() async {
+    if (_layoutInitializing) return;
+    _layoutInitializing = true;
+    final requestNodeId = getIt<NodeSettingsService>().activeNodeId.value;
     try {
+      // ensureInitialized 内部已完成首次节点拉取，这里不重复触发 startSync。
       await _layout.ensureInitialized();
+      _layoutInitializing = false;
       if (!mounted) return;
       setState(() => _layoutInitError = null);
       _activeNodeId = getIt<NodeSettingsService>().activeNodeId.value;
-      _syncLayoutVisibility();
+      if (_activeNodeId != requestNodeId) {
+        _syncLayoutVisibility();
+      } else {
+        _syncMetricsDemand();
+      }
     } catch (error) {
+      _layoutInitializing = false;
       if (mounted) setState(() => _layoutInitError = error);
     }
   }
 
   Future<void> _refresh() async {
+    // 下拉刷新同样只在概览页可见且应用在前台时允许触发请求。
+    if (!mounted || !_appActive || !_routeVisible) return;
     if (!_layout.isReady.value) {
       await _initializeLayoutAndSync();
       return;
@@ -137,10 +166,39 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _syncLayoutVisibility() {
     if (!mounted) return;
     if (_appActive && _routeVisible) {
-      unawaited(_layout.startSync());
+      if (!_layout.isReady.value) {
+        _activeNodeId ??= getIt<NodeSettingsService>().activeNodeId.value;
+        unawaited(_initializeLayoutAndSync());
+      } else {
+        unawaited(_layout.startSync());
+      }
     } else {
       _layout.stopSync();
     }
+    _syncMetricsDemand();
+  }
+
+  void _handleMetricCardActiveChanged(bool active) {
+    _mountedMetricCards += active ? 1 : -1;
+    if (_mountedMetricCards < 0) _mountedMetricCards = 0;
+    _scheduleMetricsDemandSync();
+  }
+
+  void _scheduleMetricsDemandSync() {
+    if (_metricsDemandScheduled) return;
+    _metricsDemandScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _metricsDemandScheduled = false;
+      _syncMetricsDemand();
+    });
+  }
+
+  /// get_system_metrics 只在概览页可见、应用在前台，并且确实有指标组件显示时请求。
+  void _syncMetricsDemand() {
+    if (!mounted) return;
+    _metricsService.setDashboardDemand(
+      _appActive && _routeVisible && _mountedMetricCards > 0,
+    );
   }
 
   @override
@@ -152,12 +210,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.inactive) {
       _appActive = false;
-      _layout.stopSync();
+      _syncLayoutVisibility();
     }
   }
 
   void _syncActiveNodeIfNeeded() {
-    if (!_layout.isReady.value) return;
+    if (!_layout.isReady.value || _layoutInitializing) return;
     final nodeId = getIt<NodeSettingsService>().activeNodeId.value;
     if (_activeNodeId == nodeId) return;
     _activeNodeId = nodeId;
@@ -169,6 +227,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _layout.stopSync();
+    _metricsService.setDashboardDemand(false);
     _stopEdgeAutoScroll();
     _scrollController.dispose();
     _entranceController.dispose();
@@ -262,6 +321,17 @@ class _DashboardScreenState extends State<DashboardScreen>
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(child: SizedBox(height: topInset)),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppTheme.metrics.kSpace12,
+                    AppTheme.metrics.kSpace8,
+                    AppTheme.metrics.kSpace12,
+                    0,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: DashboardSyncStatusView(layout: _layout),
+                  ),
+                ),
                 if (_editing)
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
@@ -870,12 +940,15 @@ class _DashboardScreenState extends State<DashboardScreen>
       );
     } else {
       child = switch (definition.kind) {
-        DashboardWidgetKind.metric => ListenableBuilder(
-          listenable: _metricsService,
-          builder: (context, _) => _MetricCardWidget(
-            width: placement.width,
-            data: _buildMetricData(context)[item.widgetId]!,
-            placement: placement,
+        DashboardWidgetKind.metric => _MetricDemandScope(
+          onActiveChanged: _handleMetricCardActiveChanged,
+          child: ListenableBuilder(
+            listenable: _metricsService,
+            builder: (context, _) => _MetricCardWidget(
+              width: placement.width,
+              data: _buildMetricData(context)[item.widgetId]!,
+              placement: placement,
+            ),
           ),
         ),
         DashboardWidgetKind.feature => _FeatureCardWidget(
@@ -1385,6 +1458,34 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
       ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
     );
   }
+}
+
+/// 指标卡片显示/移除（滚动离开或被删掉）时通知概览页更新 get_system_metrics 需求。
+class _MetricDemandScope extends StatefulWidget {
+  const _MetricDemandScope({required this.onActiveChanged, required this.child});
+
+  final ValueChanged<bool> onActiveChanged;
+  final Widget child;
+
+  @override
+  State<_MetricDemandScope> createState() => _MetricDemandScopeState();
+}
+
+class _MetricDemandScopeState extends State<_MetricDemandScope> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onActiveChanged(true);
+  }
+
+  @override
+  void dispose() {
+    widget.onActiveChanged(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _FeatureCardWidget extends StatefulWidget {

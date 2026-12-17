@@ -98,23 +98,19 @@ class DashboardLayoutService extends GetxService {
   /// 兼容可能的调用方命名，语义与 [nodeCacheKey] 相同。
   static String remoteCacheKey(String nodeId) => nodeCacheKey(nodeId);
 
-  static const Duration defaultPollInterval = Duration(seconds: 5);
   static const Duration _saveDebounce = Duration(milliseconds: 400);
 
   DashboardLayoutService({
     DashboardLayoutRemoteDataSource? remote,
     String Function()? activeNodeIdReader,
     SharedPreferences? prefs,
-    Duration pollInterval = defaultPollInterval,
   }) : _injectedRemote = remote,
        _activeNodeIdReader = activeNodeIdReader,
-       _injectedPrefs = prefs,
-       _pollInterval = pollInterval;
+       _injectedPrefs = prefs;
 
   final DashboardLayoutRemoteDataSource? _injectedRemote;
   final String Function()? _activeNodeIdReader;
   final SharedPreferences? _injectedPrefs;
-  final Duration _pollInterval;
 
   final Rx<DashboardLayoutDocument?> documentRx = Rx<DashboardLayoutDocument?>(
     null,
@@ -145,10 +141,7 @@ class DashboardLayoutService extends GetxService {
   final Map<String, int> _fetchSequences = <String, int>{};
   int _interactionCount = 0;
 
-  Timer? _pollTimer;
-  bool _pollTickRunning = false;
-
-  /// 每次 start/stop 都递增；await 后序号过期的启动不得重新注册轮询。
+  /// 每次 start/stop 都递增；await 后序号过期的启动不得继续发请求。
   int _syncStartSequence = 0;
 
   final Map<String, Timer> _saveTimers = <String, Timer>{};
@@ -825,31 +818,21 @@ class DashboardLayoutService extends GetxService {
     }
   }
 
-  /// 进入页面调用：立即刷新并按注入间隔轮询，默认 5 秒。
+  /// 进入/回到概览页调用：只立即拉取一次，不注册周期轮询。
+  ///
+  /// get_dashboard_layout 只在应用回前台、切换到概览页、节点切换或用户下拉刷新
+  /// 时请求；离开概览后由 [stopSync] 让正在进行的启动序列失效。
   Future<void> startSync() async {
     final sequence = ++_syncStartSequence;
     await ensureInitialized();
     if (sequence != _syncStartSequence) return;
     await _prepareActiveNode();
     if (sequence != _syncStartSequence) return;
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(_pollInterval, (_) {
-      if (_pollTickRunning) return;
-      _pollTickRunning = true;
-      unawaited(
-        refreshFromRemote().whenComplete(() {
-          _pollTickRunning = false;
-        }),
-      );
-    });
     await refreshFromRemote();
   }
 
   void stopSync() {
     _syncStartSequence++;
-    _pollTimer?.cancel();
-    _pollTimer = null;
-    _pollTickRunning = false;
   }
 
   void beginInteraction() {

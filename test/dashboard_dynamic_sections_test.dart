@@ -102,14 +102,13 @@ void main() {
     await unmountPage(tester);
   });
 
-  testWidgets('页面后台/离开停止布局轮询，回前台立即刷新', (tester) async {
+  testWidgets('页面后台/离开停止布局同步，回前台立即刷新', (tester) async {
     final remote = FakeDashboardLayoutRemote();
     final prefs = await SharedPreferences.getInstance();
     final service = DashboardLayoutService(
       remote: remote,
       activeNodeIdReader: () => 'node-a',
       prefs: prefs,
-      pollInterval: const Duration(seconds: 5),
     );
     await getIt.unregister<DashboardLayoutService>();
     getIt.registerSingleton<DashboardLayoutService>(service);
@@ -137,14 +136,13 @@ void main() {
     service.stopSync();
   });
 
-  testWidgets('保活分支切走时停止轮询，切回概览立即恢复同步', (tester) async {
+  testWidgets('保活分支切走时停止同步，切回概览立即恢复同步', (tester) async {
     final remote = FakeDashboardLayoutRemote();
     final prefs = await SharedPreferences.getInstance();
     final service = DashboardLayoutService(
       remote: remote,
       activeNodeIdReader: () => 'node-a',
       prefs: prefs,
-      pollInterval: const Duration(milliseconds: 100),
     );
     await getIt.unregister<DashboardLayoutService>();
     getIt.registerSingleton<DashboardLayoutService>(service);

@@ -231,4 +231,49 @@ void main() {
     expect(metrics.txHistory, isEmpty);
     expect(metrics.reqHistory, isEmpty);
   });
+
+  test('没有概览指标需求时不请求，需求出现才轮询，后台与卸载需求后停止', () async {
+    var requests = 0;
+    final server = await _startNode(
+      0,
+      data: () {
+        requests++;
+        return _metrics(cpu: 33, requests: requests);
+      },
+    );
+    addTearDown(() => server.close(force: true));
+
+    final settings = NodeSettingsService();
+    settings.remoteNodes.add(_endpoint('live', server.port));
+    settings.activeNodeId.value = 'live';
+    final metrics = SystemMetricsService(nodeSettingsService: settings);
+    addTearDown(metrics.dispose);
+
+    // 没有指标卡片挂载时，即使有节点也不发请求。
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(requests, 0);
+
+    metrics.setDashboardDemand(true);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(requests, greaterThanOrEqualTo(1));
+
+    // 应用进入后台后轮询销毁。
+    metrics.setBackground(true);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final pausedCount = requests;
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(requests, pausedCount);
+
+    // 回到前台恢复轮询。
+    metrics.setBackground(false);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(requests, greaterThan(pausedCount));
+
+    // 指标组件卸载后轮询销毁。
+    metrics.setDashboardDemand(false);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final stoppedCount = requests;
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(requests, stoppedCount);
+  });
 }

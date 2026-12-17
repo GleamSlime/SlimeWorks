@@ -34,6 +34,12 @@ abstract class BaseViewModel extends GetxController {
   /// 是否已初始化
   bool get isInitialized => _isInitialized;
 
+  /// 页面路由可见性变化（TickerMode 开关）。
+  ///
+  /// 带定时轮询的 ViewModel 覆写此方法，在页面切走时销毁轮询、切回时按需恢复，
+  /// 避免 StatefulShellRoute 保活分支在后台继续请求接口。
+  void onPageVisibilityChanged(bool visible) {}
+
   /// 异步初始化（供页面在需要时 await）
   Future<void> onInitAsync() async {
     _isInitialized = true;

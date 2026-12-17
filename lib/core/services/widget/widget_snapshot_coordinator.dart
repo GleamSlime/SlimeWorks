@@ -99,6 +99,7 @@ class WidgetSnapshotCoordinator {
   bool _started = false;
   bool _disposed = false;
   bool _privacyHidden = false;
+  bool _appForeground = true;
 
   String _resolvedNodeId(String kind) {
     // 与 NodeSettingsService.resolveNodeSelection 同口径：全局远程节点优先，
@@ -114,10 +115,8 @@ class WidgetSnapshotCoordinator {
     if (_started || _disposed) return;
     _started = true;
     _privacyHidden = _prefs.privacyHidden;
-    // 监听由生产适配器接入；这里只维护 30 秒轮询。
-    _pollTimer = Timer.periodic(pollInterval, (_) {
-      unawaited(refreshAll());
-    });
+    // 只在应用前台且未隐藏隐私时维持轮询；后台/隐私态销毁定时器。
+    _syncPollTimer();
     for (final kind in kinds) {
       _lastNodeByKind[kind] = _resolvedNodeId(kind);
     }
@@ -196,15 +195,37 @@ class WidgetSnapshotCoordinator {
   Future<void> handlePrivacyChanged() async {
     if (_disposed) return;
     _privacyHidden = _prefs.privacyHidden;
+    _syncPollTimer();
     // 不重新拉取：隐私切换必须立即遮盖已有缓存，且不得在后台网络被禁止时卡住。
     await _pushSnapshots();
     await _bridge.reloadKind(null);
   }
 
+  /// 应用进入后台/隐藏时暂停轮询，避免桌面端窗口隐藏后仍定时请求节点。
+  void handleAppPaused() {
+    if (_disposed || !_started) return;
+    _appForeground = false;
+    _syncPollTimer();
+  }
+
   Future<void> handleAppResumed() async {
     // 非 iOS/macOS 平台未 start，不能因生命周期回调产生额外快照请求。
     if (_disposed || !_started) return;
+    _appForeground = true;
+    _syncPollTimer();
     await refreshAll(immediate: true);
+  }
+
+  void _syncPollTimer() {
+    final shouldRun = _started && !_disposed && _appForeground && !_privacyHidden;
+    if (shouldRun) {
+      _pollTimer ??= Timer.periodic(pollInterval, (_) {
+        unawaited(refreshAll());
+      });
+    } else {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
   }
 
   Future<void> refreshAll({bool immediate = false}) async {
@@ -425,6 +446,7 @@ class WidgetSnapshotCoordinator {
     if (_disposed) return;
     _disposed = true;
     _pollTimer?.cancel();
+    _pollTimer = null;
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

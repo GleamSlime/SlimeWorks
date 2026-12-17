@@ -59,6 +59,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   final RxBool _loading = false.obs;
   final RxMap<String, Object> _statsErrors = <String, Object>{}.obs;
   Object? _initError;
+  bool? _pageVisible;
 
   /// 对比区各设备今日电量（did -> kWh）
   final RxMap<String, double> _compareToday = <String, double>{}.obs;
@@ -116,7 +117,20 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _viewModel.pageVisibilityChanged(visible);
+  }
+
+  @override
   void dispose() {
+    if (_pageVisible == true) {
+      _pageVisible = false;
+      _viewModel.pageVisibilityChanged(false);
+    }
     _entranceController.dispose();
     _viewModel.releaseFromPage();
     super.dispose();

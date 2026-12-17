@@ -41,7 +41,6 @@ import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
@@ -405,7 +404,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   configLoading();
 
   // 启动系统资源监控（持续采集，不依赖 Dashboard 页面是否打开）
-  getIt<SystemMetricsService>().start();
+  // SystemMetricsService 由概览页按需启停，不在应用启动时常驻轮询。
 
   // 流水账：打开数据库并把邮箱口令预热进 Rust 内存，
   // 否则"每日到点自动收账单"要等用户先进记账页面才开始生效。
@@ -619,6 +618,10 @@ class _MyAppState extends State<MyApp>
     );
     if (state == AppLifecycleState.resumed) {
       _markdownBackupScheduler?.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      _markdownBackupScheduler?.pause();
     }
     // 转发给 AppUpdateService 更新闲置时间戳（仅桌面端自动更新生效）
     if (Platform.isMacOS || Platform.isWindows) {
@@ -631,6 +634,12 @@ class _MyAppState extends State<MyApp>
           (Object _) {},
         ),
       );
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      if (getIt.isRegistered<WidgetSnapshotCoordinator>()) {
+        getIt<WidgetSnapshotCoordinator>().handleAppPaused();
+      }
     }
   }
 
