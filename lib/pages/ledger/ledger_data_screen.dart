@@ -10,6 +10,7 @@ import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -153,6 +154,7 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
     return ScreenChrome(
       data: ScreenChromeData(
         title: '导入与导出',
+        mobileBodyHandlesInsets: true,
         leading: appBarBackButton(context, prevRoutePath: '/ledger/settings'),
         actions: <Widget>[
           ToolIconButton(
@@ -169,8 +171,8 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
 
   Widget _buildBody(BuildContext context) {
     final m = AppTheme.metrics;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+    return Builder(builder: (bodyContext) => ListView(
+      padding: mobileContentPadding(bodyContext, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
       children: <Widget>[
         _Feedback(vm: viewModel),
         _ExportCard(vm: viewModel, onExport: _export, onPickDate: _pickDate),
@@ -181,7 +183,7 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
           onImport: _confirmImport,
         ),
       ],
-    );
+    ));
   }
 }
 

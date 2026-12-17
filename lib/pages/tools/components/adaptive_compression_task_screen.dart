@@ -7,6 +7,7 @@ import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/compression/compression_status.dart';
@@ -96,6 +97,7 @@ class _AdaptiveCompressionTaskScreenState
     return ScreenChrome(
       data: ScreenChromeData(
         title: '自适应压缩',
+        mobileBodyHandlesInsets: true,
         actions: [
           OutlinedButton.icon(
             key: const ValueKey('compression-add-directory'),
@@ -110,8 +112,8 @@ class _AdaptiveCompressionTaskScreenState
           ),
         ],
       ),
-      child: ListView(
-        padding: EdgeInsets.all(m.kSpace24),
+      child: Builder(builder: (bodyContext) => ListView(
+        padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace24)),
         children: [
           // 只有状态区跟随 1 秒轮询重建；文件列表由自身 VM 状态驱动，
           // 避免每秒把上百行文件任务整页重刷。
@@ -173,7 +175,7 @@ class _AdaptiveCompressionTaskScreenState
             );
           }),
         ],
-      ),
+      )),
     );
   }
 

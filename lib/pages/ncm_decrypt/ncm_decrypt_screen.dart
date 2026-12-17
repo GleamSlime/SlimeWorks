@@ -8,6 +8,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/ncm_decrypt/components/ncm_folder_picker_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 
@@ -25,18 +26,20 @@ class _NcmDecryptScreenState extends State<NcmDecryptScreen> {
     final service = getIt.get<NcmDecryptService>();
 
     return ScreenChrome(
-      data: const ScreenChromeData(title: 'NCM 解密'),
-      child: SingleChildScrollView(
-        padding: EdgeInsets.all(m.kSpace24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 顶部操作栏
-            _buildActionBar(context, service),
-            SizedBox(height: m.kSpace20),
-            // 任务队列/进度区域
-            _buildTaskArea(context, service),
-          ],
+      data: const ScreenChromeData(title: 'NCM 解密', mobileBodyHandlesInsets: true),
+      child: Builder(
+        builder: (bodyContext) => SingleChildScrollView(
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace24)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 顶部操作栏
+              _buildActionBar(context, service),
+              SizedBox(height: m.kSpace20),
+              // 任务队列/进度区域
+              _buildTaskArea(context, service),
+            ],
+          ),
         ),
       ),
     );

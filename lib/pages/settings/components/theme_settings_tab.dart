@@ -124,10 +124,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
         decoration: BoxDecoration(
           color: isSelected ? s.accent.withAlpha(25) : s.surface,
           borderRadius: m.radius12,
-          border: Border.all(
-            color: isSelected ? s.accent : s.border,
-            width: isSelected ? 1.5 : 1,
-          ),
+          border: Border.all(color: isSelected ? s.accent : s.border, width: isSelected ? 1.5 : 1),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -176,17 +173,11 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
           child: AnimatedContainer(
             duration: AppMotion.base,
             curve: AppMotion.standardCurve,
-            padding: EdgeInsets.symmetric(
-              horizontal: m.kSpace12,
-              vertical: m.kSpace10,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace10),
             decoration: BoxDecoration(
               color: selected ? s.accentContainer : s.surface,
               borderRadius: m.radius12,
-              border: Border.all(
-                color: selected ? s.accent : s.border,
-                width: selected ? 1.5 : 1,
-              ),
+              border: Border.all(color: selected ? s.accent : s.border, width: selected ? 1.5 : 1),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -197,18 +188,9 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
                   decoration: BoxDecoration(
                     color: swatch,
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: s.glassBorder,
-                      width: m.strokeHairline,
-                    ),
+                    border: Border.all(color: s.glassBorder, width: m.strokeHairline),
                   ),
-                  child: selected
-                      ? Icon(
-                          Icons.check,
-                          size: m.iconSize12,
-                          color: s.accentOn,
-                        )
-                      : null,
+                  child: selected ? Icon(Icons.check, size: m.iconSize12, color: s.accentOn) : null,
                 ),
                 SizedBox(width: m.kSpace8),
                 Text(
@@ -248,10 +230,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
           Container(
             width: double.infinity,
             padding: EdgeInsets.all(m.kSpace16),
-            decoration: AppCard.glassDecoration(
-              context,
-              borderRadius: m.radius12,
-            ),
+            decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
             child: Wrap(
               spacing: m.kSpace12,
               runSpacing: m.kSpace8,
@@ -274,10 +253,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
           Container(
             width: double.infinity,
             padding: EdgeInsets.all(m.kSpace16),
-            decoration: AppCard.glassDecoration(
-              context,
-              borderRadius: m.radius12,
-            ),
+            decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
             child: Wrap(
               spacing: m.kSpace12,
               runSpacing: m.kSpace8,
@@ -300,10 +276,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
           Container(
             width: double.infinity,
             padding: EdgeInsets.all(m.kSpace16),
-            decoration: AppCard.glassDecoration(
-              context,
-              borderRadius: m.radius12,
-            ),
+            decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -359,10 +332,7 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
             Container(
               width: double.infinity,
               padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace8),
-              decoration: AppCard.glassDecoration(
-                context,
-                borderRadius: m.radius12,
-              ),
+              decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
               child: Row(
                 children: [
                   Expanded(
@@ -375,43 +345,12 @@ class _ThemeSettingsTabState extends State<ThemeSettingsTab> {
                       ),
                     ),
                   ),
-                  AppSwitch(
-                    value: _liveTranslucent,
-                    onChanged: _onLiveTranslucentChanged,
-                  ),
+                  AppSwitch(value: _liveTranslucent, onChanged: _onLiveTranslucentChanged),
                 ],
               ),
             ),
             SizedBox(height: m.kSpace32),
           ],
-          SectionBadgeTitle('预览样式', icon: StrokeIcons.preview),
-          SizedBox(height: m.kSpace12),
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.all(m.kSpace20),
-            decoration: AppCard.glassDecoration(
-              context,
-              borderRadius: m.radius12,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('标题文本', style: theme.textTheme.headlineSmall),
-                SizedBox(height: m.kSpace8),
-                Text('正文示例：当前主题配色和字号大小将影响全局文本。', style: theme.textTheme.bodyMedium),
-                SizedBox(height: m.kSpace16),
-                Row(
-                  children: [
-                    ElevatedButton(onPressed: () {}, child: const Text('操作按钮')),
-                    SizedBox(width: m.kSpace12),
-                    OutlinedButton(onPressed: () {}, child: const Text('次要按钮')),
-                    SizedBox(width: m.kSpace12),
-                    TextButton(onPressed: () {}, child: const Text('文字按钮')),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
-
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
@@ -37,7 +37,7 @@ class _LedgerStatsScreenState
     final m = AppTheme.metrics;
     return ScreenChrome(
       data: ScreenChromeData(
-        title: '记账统计',
+        title: '记账统计', mobileBodyHandlesInsets: true,
         toolbar: ledgerBottomNavMode(context)
             ? null
             : const LedgerTabs(current: '/ledger/stats'),
@@ -65,8 +65,8 @@ class _LedgerStatsScreenState
 
   Widget _buildBody(BuildContext context) {
     final m = AppTheme.metrics;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+    return Builder(builder: (bodyContext) => ListView(
+      padding: mobileContentPadding(bodyContext, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
       children: <Widget>[
         _RangeBar(vm: viewModel),
         SizedBox(height: m.kSpace12),
@@ -104,7 +104,7 @@ class _LedgerStatsScreenState
           ),
         ),
       ],
-    );
+    ));
   }
 }
 

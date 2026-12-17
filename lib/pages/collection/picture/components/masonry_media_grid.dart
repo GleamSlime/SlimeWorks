@@ -8,6 +8,7 @@ import 'package:gal/gal.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/asr/subtitle_action.dart';
@@ -511,7 +512,7 @@ class MasonryMediaGridState extends State<MasonryMediaGrid> {
           onNotification: _onScrollNotification,
           child: SingleChildScrollView(
             controller: _scrollController,
-            padding: EdgeInsets.all(padding),
+            padding: mobileContentPadding(context, EdgeInsets.all(padding)),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

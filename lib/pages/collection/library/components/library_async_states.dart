@@ -223,13 +223,17 @@ class LibraryLoadErrorBanner extends StatelessWidget {
           (message.isEmpty && localError == null && initError == null)) {
         return const SizedBox.shrink();
       }
-      return ErrorBanner(
-        message: initError != null
-            ? AppError.from(initError).message
-            : message.isNotEmpty
-            ? AppError.from(StateError(message)).message
-            : AppError.from(localError).message,
-        onRetry: onRetry,
+      return Padding(
+        // 正文延伸到顶栏背后时，错误条同样要让开顶栏高度。
+        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+        child: ErrorBanner(
+          message: initError != null
+              ? AppError.from(initError).message
+              : message.isNotEmpty
+              ? AppError.from(StateError(message)).message
+              : AppError.from(localError).message,
+          onRetry: onRetry,
+        ),
       );
     });
   }

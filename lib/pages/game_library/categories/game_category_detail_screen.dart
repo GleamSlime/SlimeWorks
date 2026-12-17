@@ -39,6 +39,7 @@ class _GameCategoryDetailScreenState
   ScreenChromeData _buildChromeData() {
     return ScreenChromeData(
       title: '分类详情',
+      mobileBodyHandlesInsets: true,
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
         onPressed: () => goBackOrDashboard(context),
@@ -67,7 +68,7 @@ class _GameCategoryDetailScreenState
           }
 
           return ListView.separated(
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+            padding: mobileContentPadding(ctx, EdgeInsets.all(AppTheme.metrics.kSpace16)),
             itemCount: display.length,
             separatorBuilder: (_, _) => SizedBox(height: AppTheme.metrics.kSpace8),
             itemBuilder: (BuildContext context, int index) {

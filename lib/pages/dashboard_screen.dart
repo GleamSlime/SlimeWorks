@@ -48,8 +48,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final SystemMetricsService _metricsService = getIt<SystemMetricsService>();
   final DashboardLayoutService _layout = getIt<DashboardLayoutService>();
-  final DashboardRefreshController _refreshController =
-      DashboardRefreshController();
+  final DashboardRefreshController _refreshController = DashboardRefreshController();
   final ScrollController _scrollController = ScrollController();
   Object? _layoutInitError;
 
@@ -81,22 +80,13 @@ class _DashboardScreenState extends State<DashboardScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _entranceController = AnimationController(
-      vsync: this,
-      duration: AppMotion.cascade,
-    );
+    _entranceController = AnimationController(vsync: this, duration: AppMotion.cascade);
 
-    _cardAnimations = List.generate(DashboardWidgetCatalog.all.length + 5, (
-      index,
-    ) {
+    _cardAnimations = List.generate(DashboardWidgetCatalog.all.length + 5, (index) {
       final start = (index * 0.06).clamp(0.0, 0.7);
       return CurvedAnimation(
         parent: _entranceController,
-        curve: Interval(
-          start,
-          (start + 0.3).clamp(0.0, 1.0),
-          curve: AppMotion.decelerate,
-        ),
+        curve: Interval(start, (start + 0.3).clamp(0.0, 1.0), curve: AppMotion.decelerate),
       );
     });
 
@@ -128,10 +118,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       await _initializeLayoutAndSync();
       return;
     }
-    await Future.wait([
-      _layout.refreshFromRemote(),
-      _refreshController.refreshAll(),
-    ]);
+    await Future.wait([_layout.refreshFromRemote(), _refreshController.refreshAll()]);
   }
 
   void _scheduleRouteVisibilityCheck() {
@@ -210,10 +197,14 @@ class _DashboardScreenState extends State<DashboardScreen>
       data: ScreenChromeData(
         title: '概览',
         actions: [_buildHeaderActions(context)],
+        mobileBodyHandlesInsets: true,
       ),
-      child: SafeArea(
-        bottom: false,
-        child: Obx(() {
+      child: Builder(
+        builder: (bodyContext) {
+          // 顶栏高度由外壳写入 MediaQuery，作为首个 sliver 滚动离开后，正文卡片
+          // 会从模糊顶栏下方经过。
+          final topInset = MediaQuery.paddingOf(bodyContext).top;
+          return Obx(() {
           final nodeService = getIt<NodeSettingsService>();
           // 读取 activeNodeId/localNodeEnabled 以订阅节点切换和本机服务状态。
           nodeService.activeNodeId.value;
@@ -221,22 +212,28 @@ class _DashboardScreenState extends State<DashboardScreen>
           _syncActiveNodeIfNeeded();
           if (!_layout.isReady.value) {
             if (_layoutInitError case final error?) {
-              return DashboardInitError(
-                error: error,
-                onRetry: _initializeLayoutAndSync,
+              return Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: DashboardInitError(error: error, onRetry: _initializeLayoutAndSync),
               );
             }
-            return const DashboardSkeleton();
+            return Padding(
+              padding: EdgeInsets.only(top: topInset),
+              child: const DashboardSkeleton(),
+            );
           }
           final document = _layout.document;
           if (document == null) {
             if (_layoutInitError case final error?) {
-              return DashboardInitError(
-                error: error,
-                onRetry: _initializeLayoutAndSync,
+              return Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: DashboardInitError(error: error, onRetry: _initializeLayoutAndSync),
               );
             }
-            return const DashboardSkeleton();
+            return Padding(
+              padding: EdgeInsets.only(top: topInset),
+              child: const DashboardSkeleton(),
+            );
           }
           final remoteMode = nodeService.isRemoteMode;
           final localNodeEnabled = nodeService.localNodeEnabled.value;
@@ -245,8 +242,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           for (final section in document.sections) {
             final visible = [
               for (final item in section.items)
-                if (DashboardWidgetCatalog.byId[item.widgetId]
-                    case final definition?
+                if (DashboardWidgetCatalog.byId[item.widgetId] case final definition?
                     when DashboardLayoutService.isRenderable(
                       definition,
                       remoteMode: remoteMode,
@@ -265,81 +261,55 @@ class _DashboardScreenState extends State<DashboardScreen>
               controller: _scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-              SliverPadding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppTheme.metrics.kSpace12,
-                  vertical: AppTheme.metrics.kSpace16,
-                ),
-                sliver: SliverToBoxAdapter(child: _buildHeader(context)),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: AppTheme.metrics.kSpace12,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: DashboardSyncStatusView(layout: _layout),
-                ),
-              ),
-              if (_editing)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    AppTheme.metrics.kSpace12,
-                    AppTheme.metrics.kSpace8,
-                    AppTheme.metrics.kSpace12,
-                    AppTheme.metrics.kSpace12,
+                SliverToBoxAdapter(child: SizedBox(height: topInset)),
+                if (_editing)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppTheme.metrics.kSpace12,
+                      AppTheme.metrics.kSpace8,
+                      AppTheme.metrics.kSpace12,
+                      AppTheme.metrics.kSpace12,
+                    ),
+                    sliver: SliverToBoxAdapter(child: _buildEditHint(context)),
                   ),
-                  sliver: SliverToBoxAdapter(child: _buildEditHint(context)),
-                ),
-              if (visibleCount == 0)
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.metrics.kSpace12,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: DashboardEmptyLayout(
-                      configured: configured,
-                      onOpenCatalog: _openCatalog,
-                      onEnableEditing: () => setState(() => _editing = true),
+                if (visibleCount == 0)
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+                    sliver: SliverToBoxAdapter(
+                      child: DashboardEmptyLayout(
+                        configured: configured,
+                        onOpenCatalog: _openCatalog,
+                        onEnableEditing: () => setState(() => _editing = true),
+                      ),
                     ),
                   ),
-                ),
-              for (final section in document.sections) ...[
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    AppTheme.metrics.kSpace12,
-                    AppTheme.metrics.kSpace24,
-                    AppTheme.metrics.kSpace12,
-                    AppTheme.metrics.kSpace12,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: _buildSectionHeader(
-                      context,
-                      section,
-                      document.sections.length,
+                for (final section in document.sections) ...[
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppTheme.metrics.kSpace12,
+                      AppTheme.metrics.kSpace24,
+                      AppTheme.metrics.kSpace12,
+                      AppTheme.metrics.kSpace12,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: _buildSectionHeader(context, section, document.sections.length),
                     ),
                   ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.metrics.kSpace12,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    // 指标监听位于每张指标卡内部；这里保持静态，避免每秒
-                    // 重建同分区的功能、天气、时钟卡片和拖拽目标。
-                    child: _buildSectionGrid(
-                      section,
-                      visibleBySection[section.id] ?? const [],
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+                    sliver: SliverToBoxAdapter(
+                      // 指标监听位于每张指标卡内部；这里保持静态，避免每秒
+                      // 重建同分区的功能、天气、时钟卡片和拖拽目标。
+                      child: _buildSectionGrid(section, visibleBySection[section.id] ?? const []),
                     ),
                   ),
-                ),
-              ],
-              SliverToBoxAdapter(
-                child: SizedBox(height: AppTheme.metrics.kSpace40),
-              ),
+                ],
+                SliverToBoxAdapter(child: SizedBox(height: AppTheme.metrics.kSpace40)),
               ],
             ),
           );
-        }),
+        });
+        },
       ),
     );
   }
@@ -402,11 +372,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         else
           TextButton.icon(
             onPressed: () => _openCatalog(),
-            icon: DrawIcon(
-              StrokeIcons.add,
-              size: AppTheme.metrics.iconSize16,
-              color: s.accentText,
-            ),
+            icon: DrawIcon(StrokeIcons.add, size: AppTheme.metrics.iconSize16, color: s.accentText),
             label: const Text('添加组件'),
           ),
         if (_editing) ...[
@@ -443,9 +409,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           Expanded(
             child: Text(
               '长按卡片整体拖动排序，点右上角 ··· 调整尺寸或移除；配置会自动保存。',
-              style: AppTextStyles.caption(
-                context,
-              ).copyWith(color: s.accentText),
+              style: AppTextStyles.caption(context).copyWith(color: s.accentText),
             ),
           ),
           TextButton(onPressed: _resetLayout, child: const Text('恢复默认')),
@@ -459,8 +423,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (!mounted) return;
     final document = _layout.document;
     if (document == null || document.sections.isEmpty) return;
-    final targetSectionId =
-        document.sectionById(sectionId ?? '')?.id ?? document.sections.first.id;
+    final targetSectionId = document.sectionById(sectionId ?? '')?.id ?? document.sections.first.id;
     await showDashboardWidgetCatalog(
       context: context,
       layout: _layout,
@@ -478,17 +441,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     unawaited(_layout.remove(id));
   }
 
-  Widget _buildSectionHeader(
-    BuildContext context,
-    DashboardSection section,
-    int sectionCount,
-  ) {
+  Widget _buildSectionHeader(BuildContext context, DashboardSection section, int sectionCount) {
     final s = AppSemantic.of(context);
     final index =
-        _layout.document?.sections.indexWhere(
-          (candidate) => candidate.id == section.id,
-        ) ??
-        0;
+        _layout.document?.sections.indexWhere((candidate) => candidate.id == section.id) ?? 0;
     return Row(
       children: [
         Container(
@@ -520,11 +476,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             onSelected: (value) => _onSectionAction(value, section, index),
             itemBuilder: (context) => [
               const PopupMenuItem(value: 'rename', child: Text('重命名')),
-              PopupMenuItem(
-                value: 'up',
-                enabled: index > 0,
-                child: const Text('上移'),
-              ),
+              PopupMenuItem(value: 'up', enabled: index > 0, child: const Text('上移')),
               PopupMenuItem(
                 value: 'down',
                 enabled: index >= 0 && index < sectionCount - 1,
@@ -538,11 +490,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Future<void> _onSectionAction(
-    String action,
-    DashboardSection section,
-    int index,
-  ) async {
+  Future<void> _onSectionAction(String action, DashboardSection section, int index) async {
     final document = _layout.document;
     final source = _layout.mutationContext;
     if (document == null || source == null || !mounted) return;
@@ -554,10 +502,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           confirmLabel: '保存',
         );
         if (title == null) return;
-        await _commitDocument(
-          document.renameSection(section.id, title),
-          source: source,
-        );
+        await _commitDocument(document.renameSection(section.id, title), source: source);
       case 'up':
       case 'down':
         final nextIndex = action == 'up' ? index - 1 : index + 1;
@@ -575,10 +520,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final document = _layout.document;
     final source = _layout.mutationContext;
     if (document == null || source == null) return;
-    final title = await _showSectionNameDialog(
-      title: '新建分区',
-      confirmLabel: '创建',
-    );
+    final title = await _showSectionNameDialog(title: '新建分区', confirmLabel: '创建');
     if (title == null) return;
     try {
       await _commitDocument(document.addSection(title), source: source);
@@ -606,10 +548,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               controller: controller,
               autofocus: true,
               maxLength: 30,
-              decoration: const InputDecoration(
-                labelText: '分区名称',
-                hintText: '1..30 个字符',
-              ),
+              decoration: const InputDecoration(labelText: '分区名称', hintText: '1..30 个字符'),
               validator: (value) {
                 final length = value?.trim().runes.length ?? 0;
                 if (length < 1 || length > 30) return '名称需为 1..30 个字符';
@@ -623,10 +562,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('取消'),
-            ),
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('取消')),
             FilledButton(
               onPressed: () {
                 if (formKey.currentState?.validate() ?? false) {
@@ -652,9 +588,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       return;
     }
 
-    final targets = document.sections
-        .where((candidate) => candidate.id != section.id)
-        .toList();
+    final targets = document.sections.where((candidate) => candidate.id != section.id).toList();
     var moveItems = section.items.isNotEmpty;
     var targetId = targets.first.id;
     final confirmed = await showDialog<bool>(
@@ -687,15 +621,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                           if (moveItems)
                             AppDropdownFormField<String>(
                               initialValue: targetId,
-                              decoration: const InputDecoration(
-                                labelText: '目标分区',
-                              ),
+                              decoration: const InputDecoration(labelText: '目标分区'),
                               items: [
                                 for (final target in targets)
-                                  DropdownMenuItem(
-                                    value: target.id,
-                                    child: Text(target.title),
-                                  ),
+                                  DropdownMenuItem(value: target.id, child: Text(target.title)),
                               ],
                               onChanged: (value) {
                                 if (value != null) targetId = value;
@@ -821,10 +750,8 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     final nodeSettings = getIt<NodeSettingsService>();
-    final showNodeRequests =
-        nodeSettings.isRemoteMode || nodeSettings.localNodeEnabled.value;
-    final nodeStatsUnavailable =
-        showNodeRequests && !_metricsService.nodeStatsSupported;
+    final showNodeRequests = nodeSettings.isRemoteMode || nodeSettings.localNodeEnabled.value;
+    final nodeStatsUnavailable = showNodeRequests && !_metricsService.nodeStatsSupported;
     final metricsById = <String, _MetricData>{
       DashboardWidgets.cpu: _MetricData(
         id: DashboardWidgets.cpu,
@@ -843,9 +770,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         id: DashboardWidgets.memory,
         icon: StrokeIcons.storage,
         title: '内存',
-        value: snapshot == null || _metricsService.hasError
-            ? '--'
-            : _formatMemory(snapshot),
+        value: snapshot == null || _metricsService.hasError ? '--' : _formatMemory(snapshot),
         history: List<double>.from(_metricsService.memHistory),
         viz: viz.amber,
         peak: fmtMemPeak(_metricsService.memHistory),
@@ -856,8 +781,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         id: DashboardWidgets.rx,
         icon: StrokeIcons.download,
         title: '下行',
-        value:
-            snapshot == null || _metricsService.hasError || nodeStatsUnavailable
+        value: snapshot == null || _metricsService.hasError || nodeStatsUnavailable
             ? '--'
             : _formatSpeed(_metricsService.appRxKbps),
         history: List<double>.from(_metricsService.rxHistory),
@@ -870,8 +794,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         id: DashboardWidgets.tx,
         icon: StrokeIcons.upload,
         title: '上行',
-        value:
-            snapshot == null || _metricsService.hasError || nodeStatsUnavailable
+        value: snapshot == null || _metricsService.hasError || nodeStatsUnavailable
             ? '--'
             : _formatSpeed(_metricsService.appTxKbps),
         history: List<double>.from(_metricsService.txHistory),
@@ -895,10 +818,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     return metricsById;
   }
 
-  Widget _buildSectionGrid(
-    DashboardSection section,
-    List<DashboardWidgetItem> items,
-  ) {
+  Widget _buildSectionGrid(DashboardSection section, List<DashboardWidgetItem> items) {
     return DashboardSectionGrid(
       section: section,
       items: items,
@@ -939,16 +859,14 @@ class _DashboardScreenState extends State<DashboardScreen>
         config: item.config,
         compact: placement.minimal,
         refreshController: _refreshController,
-        onLocationChanged: (location) =>
-            _persistWeatherLocation(item, location, source: source),
+        onLocationChanged: (location) => _persistWeatherLocation(item, location, source: source),
       );
     } else if (item.widgetId == DashboardWidgets.temperature) {
       child = DashboardTemperatureCard(
         config: item.config,
         compact: placement.minimal,
         refreshController: _refreshController,
-        onLocationChanged: (location) =>
-            _persistWeatherLocation(item, location, source: source),
+        onLocationChanged: (location) => _persistWeatherLocation(item, location, source: source),
       );
     } else {
       child = switch (definition.kind) {
@@ -989,10 +907,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  List<SmartContextMenuItem> _buildCardMenuItems(
-    DashboardWidgetItem item,
-    String sectionId,
-  ) {
+  List<SmartContextMenuItem> _buildCardMenuItems(DashboardWidgetItem item, String sectionId) {
     final document = _layout.document;
     if (document == null) return const [];
     return [
@@ -1049,10 +964,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final document = _layout.document;
     final source = _layout.mutationContext;
     if (document == null || source == null) return;
-    await _commitDocument(
-      document.resizeWidget(widgetId, size),
-      source: source,
-    );
+    await _commitDocument(document.resizeWidget(widgetId, size), source: source);
   }
 
   Future<void> _moveWidgetToSection(String widgetId, String sectionId) async {
@@ -1062,11 +974,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final target = document.sectionById(sectionId);
     if (target == null) return;
     await _commitDocument(
-      document.moveWidget(
-        widgetId,
-        toSectionId: sectionId,
-        targetIndex: target.items.length,
-      ),
+      document.moveWidget(widgetId, toSectionId: sectionId, targetIndex: target.items.length),
       source: source,
     );
   }
@@ -1151,12 +1059,8 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (draggedId == null) return;
     final section = _layout.document?.sectionById(hover.sectionId);
     if (section == null) return;
-    final remaining = section.items
-        .where((item) => item.widgetId != draggedId)
-        .toList();
-    final targetIndex = remaining.indexWhere(
-      (item) => item.widgetId == hover.widgetId,
-    );
+    final remaining = section.items.where((item) => item.widgetId != draggedId).toList();
+    final targetIndex = remaining.indexWhere((item) => item.widgetId == hover.widgetId);
     if (targetIndex < 0) {
       _clearDragTarget();
       return;
@@ -1200,10 +1104,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   void _clearDragTarget() {
-    if (!mounted ||
-        (_hoverSectionId == null &&
-            _hoverIndex == null &&
-            _hoverCardId == null)) {
+    if (!mounted || (_hoverSectionId == null && _hoverIndex == null && _hoverCardId == null)) {
       return;
     }
     setState(() {
@@ -1229,26 +1130,17 @@ class _DashboardScreenState extends State<DashboardScreen>
       _hoverCardId = null;
     });
     try {
-      if (!accepted ||
-          draggedId == null ||
-          sectionId == null ||
-          index == null) {
+      if (!accepted || draggedId == null || sectionId == null || index == null) {
         return;
       }
       if (document == null) return;
       final currentSection = document.sectionById(sectionId);
-      final currentIndex = currentSection?.items.indexWhere(
-        (item) => item.widgetId == draggedId,
-      );
+      final currentIndex = currentSection?.items.indexWhere((item) => item.widgetId == draggedId);
       if (currentIndex == index) return;
       try {
         if (source == null) return;
         await _commitDocument(
-          document.moveWidget(
-            draggedId,
-            toSectionId: sectionId,
-            targetIndex: index,
-          ),
+          document.moveWidget(draggedId, toSectionId: sectionId, targetIndex: index),
           source: source,
         );
       } catch (_) {
@@ -1270,10 +1162,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     };
   }
 
-  _FeatureData _featureData(
-    BuildContext context,
-    DashboardWidgetDefinition definition,
-  ) {
+  _FeatureData _featureData(BuildContext context, DashboardWidgetDefinition definition) {
     final viz = AppVizSet.of(context);
     final identity = switch (definition.id) {
       DashboardWidgets.capture => viz.sky,
@@ -1347,15 +1236,10 @@ class _FeatureData {
 /// 概览指标卡列数：宽窗四张并排，窄窗保持两列。
 ///
 /// 只按可用内容宽度分档，不看窗口像素，避免侧栏展开后同一窗口误判。
-int dashboardMetricColumns(double availableWidth) =>
-    availableWidth >= 960 ? 4 : 2;
+int dashboardMetricColumns(double availableWidth) => availableWidth >= 960 ? 4 : 2;
 
 /// 指标卡宽度：平分本行，不再用 300px 封顶把宽窗右侧留空。
-double dashboardMetricCardWidth(
-  double availableWidth,
-  int columns,
-  double spacing,
-) {
+double dashboardMetricCardWidth(double availableWidth, int columns, double spacing) {
   final usable = availableWidth - spacing * (columns - 1);
   return usable / columns;
 }
@@ -1365,11 +1249,7 @@ class _MetricCardWidget extends StatefulWidget {
   final _MetricData data;
   final DashboardCardPlacement placement;
 
-  const _MetricCardWidget({
-    required this.width,
-    required this.data,
-    required this.placement,
-  });
+  const _MetricCardWidget({required this.width, required this.data, required this.placement});
 
   @override
   State<_MetricCardWidget> createState() => _MetricCardWidgetState();
@@ -1418,11 +1298,7 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                     borderRadius: m.radiusControl,
                   ),
                   child: Center(
-                    child: DrawIcon(
-                      widget.data.icon,
-                      size: scaleW(16),
-                      color: viz.base,
-                    ),
+                    child: DrawIcon(widget.data.icon, size: scaleW(16), color: viz.base),
                   ),
                 ),
                 SizedBox(width: m.kSpace10),
@@ -1444,17 +1320,12 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                       SizedBox(height: m.kSpace2),
                       Text(
                         widget.data.value,
-                        style:
-                            AppTextStyles.role(
-                              context,
-                              fontSize: m.fontSize13,
-                              weight: FontWeight.w600,
-                              color: s.textSecondary,
-                            ).copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                        style: AppTextStyles.role(
+                          context,
+                          fontSize: m.fontSize13,
+                          weight: FontWeight.w600,
+                          color: s.textSecondary,
+                        ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
@@ -1471,8 +1342,7 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        if (widget.data.peak != null)
-                          _statLine(context, '↑ ${widget.data.peak}'),
+                        if (widget.data.peak != null) _statLine(context, '↑ ${widget.data.peak}'),
                         if (widget.data.valley != null)
                           _statLine(context, '↓ ${widget.data.valley}'),
                         if (widget.data.average != null)
@@ -1488,13 +1358,8 @@ class _MetricCardWidgetState extends State<_MetricCardWidget> {
                 child: Align(
                   alignment: Alignment.bottomCenter,
                   child: SizedBox(
-                    height: widget.placement.height >= 300
-                        ? 104
-                        : scaleW(40).clamp(32.0, 52.0),
-                    child: _SparklineChart(
-                      data: List<double>.from(widget.data.history),
-                      viz: viz,
-                    ),
+                    height: widget.placement.height >= 300 ? 104 : scaleW(40).clamp(32.0, 52.0),
+                    child: _SparklineChart(data: List<double>.from(widget.data.history), viz: viz),
                   ),
                 ),
               ),
@@ -1555,9 +1420,7 @@ class _FeatureCardWidgetState extends State<_FeatureCardWidget> {
           transform: Matrix4.translationValues(0, _hovered ? -2.0 : 0, 0),
           width: widget.placement.width,
           height: widget.placement.height,
-          padding: EdgeInsets.all(
-            dense ? m.kSpace12 : m.kSpace16,
-          ),
+          padding: EdgeInsets.all(dense ? m.kSpace12 : m.kSpace16),
           decoration: AppCard.glassDecoration(
             context,
             borderRadius: m.radiusCard,
@@ -1578,16 +1441,10 @@ class _FeatureCardWidgetState extends State<_FeatureCardWidget> {
                   borderRadius: m.radiusControl,
                 ),
                 child: Center(
-                  child: DrawIcon(
-                    widget.feature.icon,
-                    size: scaleW(24),
-                    color: viz.base,
-                  ),
+                  child: DrawIcon(widget.feature.icon, size: scaleW(24), color: viz.base),
                 ),
               ),
-              SizedBox(
-                height: dense ? m.kSpace8 : m.kSpace12,
-              ),
+              SizedBox(height: dense ? m.kSpace8 : m.kSpace12),
               Text(
                 widget.feature.title,
                 style: AppTextStyles.sectionTitle(context),
@@ -1700,10 +1557,7 @@ class _SparklinePainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          viz.base.withValues(alpha: 0.25),
-          viz.to.withValues(alpha: 0.02),
-        ],
+        colors: [viz.base.withValues(alpha: 0.25), viz.to.withValues(alpha: 0.02)],
       ).createShader(Offset.zero & size)
       ..style = PaintingStyle.fill;
 

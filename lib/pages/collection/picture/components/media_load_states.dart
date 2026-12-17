@@ -97,7 +97,7 @@ class MediaCollectionLoadingSkeleton extends StatelessWidget {
               key: const ValueKey('media-collection-masonry-skeleton'),
               child: SingleChildScrollView(
                 physics: const NeverScrollableScrollPhysics(),
-                padding: EdgeInsets.all(spacing),
+                padding: mobileContentPadding(context, EdgeInsets.all(spacing)),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -128,7 +128,7 @@ class MediaCollectionLoadingSkeleton extends StatelessWidget {
           return GridView.builder(
             key: const ValueKey('media-collection-grid-skeleton'),
             physics: const NeverScrollableScrollPhysics(),
-            padding: EdgeInsets.all(spacing),
+            padding: mobileContentPadding(context, EdgeInsets.all(spacing)),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: count,
               mainAxisSpacing: spacing,
@@ -308,7 +308,8 @@ class MediaBrowseInlineError extends StatelessWidget {
       onRetry: onRetry,
       margin: EdgeInsets.fromLTRB(
         AppTheme.metrics.kSpace12,
-        0,
+        // 正文铺到顶栏背后时，错误条让开顶栏高度。
+        MediaQuery.paddingOf(context).top,
         AppTheme.metrics.kSpace12,
         AppTheme.metrics.kSpace8,
       ),

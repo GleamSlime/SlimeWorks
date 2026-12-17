@@ -52,8 +52,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
   bool _isDraggingFiles = false;
 
   // 已经注册过就复用，避免每次进页面都多造一份播放队列与监听
-  late final MusicPlayerViewModel _persistentViewModel =
-      Get.isRegistered<MusicPlayerViewModel>()
+  late final MusicPlayerViewModel _persistentViewModel = Get.isRegistered<MusicPlayerViewModel>()
       ? Get.find<MusicPlayerViewModel>()
       : Get.put(MusicPlayerViewModel(), permanent: true);
 
@@ -102,13 +101,14 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                       ),
                     ),
                     // 底部悬浮播放栏
-                    BottomPlayerBar(viewModel: viewModel, onTapExpand: viewModel.enterImmersiveMode),
+                    BottomPlayerBar(
+                      viewModel: viewModel,
+                      onTapExpand: viewModel.enterImmersiveMode,
+                    ),
                   ],
                 ),
                 if (_isDraggingFiles)
-                  Positioned.fill(
-                    child: IgnorePointer(child: const MusicDragOverlay()),
-                  ),
+                  Positioned.fill(child: IgnorePointer(child: const MusicDragOverlay())),
               ],
             ),
           );
@@ -135,7 +135,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
 
     return ScreenChromeData(
       title: '音乐播放器',
-      toolbarHeight: AppTheme.metrics.kSpace48,
+      toolbarHeight: AppTheme.metrics.kSpace32,
       toolbar: toolbar,
     );
   }
@@ -167,9 +167,12 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
       // 决定展示主体：优先当前播放列表，否则当前目录
       final name = currentPlaylist?.name ?? currentFolder?.name ?? '全部音乐';
       // 封面：优先播放列表/文件夹封面，否则取第一首有封面的歌曲
-      final coverPath = currentPlaylist?.coverPath
-          ?? currentFolder?.coverPath
-          ?? viewModel.currentItems.firstWhereOrNull((i) => i.coverPath != null && i.coverPath!.isNotEmpty)?.coverPath;
+      final coverPath =
+          currentPlaylist?.coverPath ??
+          currentFolder?.coverPath ??
+          viewModel.currentItems
+              .firstWhereOrNull((i) => i.coverPath != null && i.coverPath!.isNotEmpty)
+              ?.coverPath;
       final songCount = currentPlaylist?.itemCount.toInt() ?? viewModel.currentItems.length;
       final playCount = currentFolder?.playCount ?? 0;
       final author = currentFolder?.author;
@@ -247,11 +250,9 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
         // 列表
         Expanded(
           child: Obx(() {
-            final error = viewModel.playlistError.value ??
-                viewModel.playlistsError.value;
+            final error = viewModel.playlistError.value ?? viewModel.playlistsError.value;
             final isDifferentPlaylist =
-                viewModel.loadedPlaylistId.value !=
-                viewModel.currentPlaylistId.value;
+                viewModel.loadedPlaylistId.value != viewModel.currentPlaylistId.value;
             if (viewModel.isInitialPlaylistLoading ||
                 (items.isEmpty &&
                     viewModel.currentPlaylistId.value == null &&
@@ -263,19 +264,13 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                 onRefresh: viewModel.refreshPlaylistView,
                 child: RefreshableEmptyView(
                   onRefresh: viewModel.refreshPlaylistView,
-                  child: AsyncErrorView(
-                    error: error,
-                    onRetry: viewModel.refreshPlaylistView,
-                  ),
+                  child: AsyncErrorView(error: error, onRetry: viewModel.refreshPlaylistView),
                 ),
               );
             }
             return Column(
               children: [
-                if (error != null)
-                  MusicRefreshErrorBanner(
-                    onRetry: viewModel.refreshPlaylistView,
-                  ),
+                if (error != null) MusicRefreshErrorBanner(onRetry: viewModel.refreshPlaylistView),
                 Expanded(
                   child: AppPullRefresh(
                     onRefresh: viewModel.refreshPlaylistView,
@@ -283,13 +278,10 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                         ? RefreshableEmptyView(
                             onRefresh: viewModel.refreshPlaylistView,
                             child: MusicSongsEmpty(
-                              searching: viewModel.searchQuery.value
-                                  .trim()
-                                  .isNotEmpty,
+                              searching: viewModel.searchQuery.value.trim().isNotEmpty,
                               onPickFiles: viewModel.pickAndImportFiles,
                               onPickFolder: viewModel.pickAndImportFolder,
-                              onImportAsmr: () =>
-                                  _showAsmrImportDialog(context),
+                              onImportAsmr: () => _showAsmrImportDialog(context),
                             ),
                           )
                         : ListView.builder(
@@ -392,7 +384,10 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
               // 危险项整行染色：混在一列普通操作里最容易被顺手点到。
               ListTile(
                 leading: DrawIcon(StrokeIcons.deleteOutline, color: s.danger.color),
-                title: Text('删除播放列表', style: AppTextStyles.rowTitle(ctx).copyWith(color: s.danger.color)),
+                title: Text(
+                  '删除播放列表',
+                  style: AppTextStyles.rowTitle(ctx).copyWith(color: s.danger.color),
+                ),
                 onTap: () => Navigator.pop(ctx),
               ),
             ],
@@ -533,22 +528,13 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                 // 下载格式（本地下载模式可选）
                 if (downloadLocal) ...[
                   AppDivider(spacing: AppTheme.metrics.kSpace16),
-                  Text(
-                    '下载格式',
-                    style: AppTextStyles.caption(ctx),
-                  ),
+                  Text('下载格式', style: AppTextStyles.caption(ctx)),
                   Row(
                     children: [
-                      Checkbox(
-                        value: mp3,
-                        onChanged: (v) => setState(() => mp3 = v ?? false),
-                      ),
+                      Checkbox(value: mp3, onChanged: (v) => setState(() => mp3 = v ?? false)),
                       const Text('mp3'),
                       SizedBox(width: AppTheme.metrics.kSpace16),
-                      Checkbox(
-                        value: wav,
-                        onChanged: (v) => setState(() => wav = v ?? false),
-                      ),
+                      Checkbox(value: wav, onChanged: (v) => setState(() => wav = v ?? false)),
                       const Text('wav'),
                     ],
                   ),
@@ -558,10 +544,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
           ElevatedButton.icon(
             onPressed: submit,
             icon: DrawIcon(StrokeIcons.link, size: AppTheme.metrics.iconSize18),
@@ -574,11 +557,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
 
   /// 显示均衡器
   void _showEqPanel(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => const EqPanel(),
-    );
+    showModalBottomSheet(context: context, showDragHandle: true, builder: (ctx) => const EqPanel());
   }
 
   /// 收藏 / 最近播放共用的底部抽屉
@@ -677,9 +656,7 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
       emptyTitle: '暂无播放记录',
       items: () => viewModel.recentRecords,
       tileBuilder: (ctx, record) {
-        final musicItem = viewModel.currentItems.firstWhereOrNull(
-          (i) => i.id == record.musicId,
-        );
+        final musicItem = viewModel.currentItems.firstWhereOrNull((i) => i.id == record.musicId);
         return _TrackTile(
           title: musicItem?.title ?? '未知歌曲',
           artist: musicItem?.artist,
@@ -771,11 +748,14 @@ class _FolderInfoHeader extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [s.surface, s.surfaceSunken]
-              .map((color) => color.withAlpha(WindowGlass.panelAlpha))
-              .toList(),
+          colors: [
+            s.surface,
+            s.surfaceSunken,
+          ].map((color) => color.withAlpha(WindowGlass.panelAlpha)).toList(),
         ),
-        border: Border(bottom: BorderSide(color: s.hairline, width: AppTheme.metrics.strokeHairline)),
+        border: Border(
+          bottom: BorderSide(color: s.hairline, width: AppTheme.metrics.strokeHairline),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -831,7 +811,8 @@ class _FolderInfoHeader extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           // 装饰性音符
-          DrawIcon(StrokeIcons.musicNote,
+          DrawIcon(
+            StrokeIcons.musicNote,
             size: size * 0.35,
             color: s.accent.withValues(alpha: 0.4),
           ),
@@ -839,7 +820,8 @@ class _FolderInfoHeader extends StatelessWidget {
           Positioned(
             right: m.kSpace4,
             bottom: m.kSpace4,
-            child: DrawIcon(StrokeIcons.settings,
+            child: DrawIcon(
+              StrokeIcons.settings,
               size: m.iconSize14,
               color: s.textTertiary.withValues(alpha: 0.6),
             ),
@@ -907,10 +889,7 @@ class _FolderInfoHeader extends StatelessWidget {
                     icon: DrawIcon(StrokeIcons.playArrow, size: m.iconSize20),
                     label: const Text('全部播放'),
                     style: ElevatedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace16,
-                        vertical: m.kSpace6,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace6),
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -920,10 +899,7 @@ class _FolderInfoHeader extends StatelessWidget {
                     icon: DrawIcon(StrokeIcons.fileOpen, size: m.iconSize18),
                     label: const Text('导入文件'),
                     style: OutlinedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace12,
-                        vertical: m.kSpace6,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace6),
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -933,10 +909,7 @@ class _FolderInfoHeader extends StatelessWidget {
                     icon: DrawIcon(StrokeIcons.folderOpen, size: m.iconSize18),
                     label: const Text('导入文件夹'),
                     style: OutlinedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace12,
-                        vertical: m.kSpace6,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace6),
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
@@ -946,10 +919,7 @@ class _FolderInfoHeader extends StatelessWidget {
                     icon: DrawIcon(StrokeIcons.link, size: m.iconSize18),
                     label: const Text('ASMR链接'),
                     style: OutlinedButton.styleFrom(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace12,
-                        vertical: m.kSpace6,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace6),
                       visualDensity: VisualDensity.compact,
                     ),
                   ),

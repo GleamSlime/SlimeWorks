@@ -100,3 +100,5 @@ docs/ota/**/*.json
 !docs/ota/ios/*-release.json
 
 **/.trae/attachments/**
+# Widget Preview related
+.widget_preview/

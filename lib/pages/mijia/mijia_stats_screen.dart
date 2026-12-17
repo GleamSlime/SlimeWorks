@@ -286,6 +286,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
     return ScreenChrome(
       data: ScreenChromeData(
         title: '用电统计',
+        mobileBodyHandlesInsets: true,
         actions: [
           Padding(
             padding: EdgeInsets.only(right: m.kSpace8),
@@ -299,7 +300,8 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
           ),
         ],
       ),
-      child: FadeTransition(
+      child: Builder(
+        builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
           // 依赖 cards 以在概览到达后重选设备
@@ -345,7 +347,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
             onRefresh: _refreshPage,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+              padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -423,6 +425,7 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
             ),
           );
         }),
+      ),
       ),
     );
   }

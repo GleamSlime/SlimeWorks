@@ -74,6 +74,7 @@ class _CollectionPictureScreenState
     _lastCoverRescanAt = now;
     viewModel.rescanFolderCovers(force: force).ignore();
   }
+
   // 同样每次导航时重建，避免 AnimatedSwitcher 过渡期间两个 GridView 同时 attach 同一个 controller
   late ScrollController _scrollController;
 
@@ -95,8 +96,7 @@ class _CollectionPictureScreenState
 
   // 已经注册过就复用：Get.put 对已存在的 key 不会替换实例，
   // 再 new 一个只会多出一份没人用的队列与监听（每次进页面都会漏）。
-  late final MediaLibraryViewModel _persistentViewModel =
-      Get.isRegistered<MediaLibraryViewModel>()
+  late final MediaLibraryViewModel _persistentViewModel = Get.isRegistered<MediaLibraryViewModel>()
       ? Get.find<MediaLibraryViewModel>()
       : Get.put(MediaLibraryViewModel(), permanent: true);
 
@@ -331,7 +331,9 @@ class _CollectionPictureScreenState
       viewModel.exitSelection();
       return KeyEventResult.handled;
     }
-    if (_viewerActiveFlag.value || viewModel.isInDetail || viewModel.currentFolderId.value != null) {
+    if (_viewerActiveFlag.value ||
+        viewModel.isInDetail ||
+        viewModel.currentFolderId.value != null) {
       _handleBack();
       return KeyEventResult.handled;
     }
@@ -339,9 +341,8 @@ class _CollectionPictureScreenState
   }
 
   /// 给顶部 chrome 控件套 ESC 拦截层；不抢焦点，null 原样返回。
-  Widget? _escLayer(Widget? child) => child == null
-      ? null
-      : Focus(canRequestFocus: false, onKeyEvent: _onEscapeKey, child: child);
+  Widget? _escLayer(Widget? child) =>
+      child == null ? null : Focus(canRequestFocus: false, onKeyEvent: _onEscapeKey, child: child);
 
   ScreenChromeData _buildScreenChromeData(BuildContext context) {
     final isMobile = PlatformUtil.isMobile || getIt<DesktopScreenProvider>().isMobile.value;
@@ -378,7 +379,8 @@ class _CollectionPictureScreenState
     final location = router == null ? '' : GoRouterState.of(context).uri.path;
     final fromSidebar =
         router != null && GoRouterState.of(context).extra == kSidebarNavigationExtra;
-    final showRootRouteBack = location.isNotEmpty &&
+    final showRootRouteBack =
+        location.isNotEmpty &&
         shouldShowSharedBackButton(
           location: location,
           canPop: canPopRoute,
@@ -389,9 +391,9 @@ class _CollectionPictureScreenState
       // 移动端：AppBar 第一行显示当前位置，操作控件放 toolbar 第二行。
       // 浏览态根目录也保留「媒体库」标题，不能把整行都让给搜索和排序。
       final inDetail = viewModel.isInDetail;
-      final showBack =
-          inDetail || viewModel.currentFolderId.value != null || showRootRouteBack;
+      final showBack = inDetail || viewModel.currentFolderId.value != null || showRootRouteBack;
       return ScreenChromeData(
+        mobileBodyHandlesInsets: true,
         titleWidget: Obx(
           () => PrivateText(
             inDetail ? viewModel.currentCollectionTitle : viewModel.currentBrowseTitle,
@@ -418,7 +420,7 @@ class _CollectionPictureScreenState
               : null,
         ),
         toolbar: _escLayer(toolbar),
-        toolbarHeight: AppTheme.metrics.kSpace48,
+        toolbarHeight: AppTheme.metrics.kSpace32,
       );
     }
 
@@ -453,7 +455,7 @@ class _CollectionPictureScreenState
           showRootRouteBack: showRootRouteBack,
         ),
       ),
-      toolbarHeight: AppTheme.metrics.kSpace48,
+      toolbarHeight: AppTheme.metrics.kSpace32,
       toolbar: _escLayer(toolbar),
     );
   }
@@ -578,13 +580,12 @@ class _CollectionPictureScreenState
                   ? _buildBrowseGridWidget(context)
                   : _buildCollectionDetailWidget(context);
               final inlineError = viewModel.browseInlineError ?? initializationError;
-              final showInlineError = viewModel.showBrowseInlineError ||
+              final showInlineError =
+                  viewModel.showBrowseInlineError ||
                   (initializationError != null && viewModel.hasBrowseData);
               final body = Column(
                 children: [
-                  if (!viewModel.isInDetail &&
-                      showInlineError &&
-                      inlineError != null)
+                  if (!viewModel.isInDetail && showInlineError && inlineError != null)
                     MediaBrowseInlineError(
                       error: inlineError,
                       onRetry: () => unawaited(fetchData()),
@@ -672,10 +673,7 @@ class _CollectionPictureScreenState
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: s.accent.withAlpha(40),
-                                border: Border.all(
-                                  color: s.accent,
-                                  width: 2,
-                                ),
+                                border: Border.all(color: s.accent, width: 2),
                               ),
                               child: Center(
                                 child: Column(
@@ -742,8 +740,7 @@ class _CollectionPictureScreenState
       onDeleteNodeLocalFilesForCollection: _confirmDeleteNodeLocalFilesForCollection,
       onOpenConfigDir: _openCollectionConfigDir,
     );
-    final isMobile =
-        PlatformUtil.isMobile || getIt<DesktopScreenProvider>().isMobile.value;
+    final isMobile = PlatformUtil.isMobile || getIt<DesktopScreenProvider>().isMobile.value;
     if (isMobile) return grid;
     return SelectionMarquee(
       viewModel: viewModel,

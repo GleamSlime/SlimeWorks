@@ -6,6 +6,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
@@ -47,6 +48,7 @@ class _LedgerPendingScreenState
     return ScreenChrome(
       data: ScreenChromeData(
         title: '待确认账单',
+        mobileBodyHandlesInsets: true,
         toolbar: ledgerBottomNavMode(context)
             ? null
             : const LedgerTabs(current: '/ledger/pending'),
@@ -125,8 +127,8 @@ class _LedgerPendingScreenState
         icon: DrawIcon(StrokeIcons.settings, size: m.iconSize16),
         label: const Text('去设置邮箱账单'),
       ),
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+      child: Builder(builder: (bodyContext) => ListView(
+        padding: mobileContentPadding(bodyContext, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
         children: <Widget>[
           Row(
             children: <Widget>[
@@ -153,7 +155,7 @@ class _LedgerPendingScreenState
             _AppliedSection(vm: viewModel),
           ],
         ],
-      ),
+      )),
     );
   }
 }
