@@ -13,7 +13,7 @@ import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 /// 局域网传输页面 ViewModel
-class LanTransferViewModel extends BaseViewModel {
+class LanTransferViewModel extends BaseViewModel with VisibilityPolling {
   final LanTransferService _service = GetIt.instance.get<LanTransferService>();
   final Loggers _logger = const Loggers(name: '局域网互传');
 
@@ -48,9 +48,6 @@ class LanTransferViewModel extends BaseViewModel {
 
   // 信任设备
   final RxList<TrustedDevice> trustedDevices = <TrustedDevice>[].obs;
-
-  // 定时器
-  Timer? _refreshTimer;
 
   // 已弹窗的 transferId，避免同一请求重复弹窗
   final Set<String> _shownRequestIds = {};
@@ -1053,45 +1050,20 @@ class LanTransferViewModel extends BaseViewModel {
 
 
 
-  bool _pageVisible = true;
-  bool _autoRefreshDesired = false;
-
-  @override
-  void onPageVisibilityChanged(bool visible) {
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    _syncAutoRefresh();
-    // 切回页面时补一次刷新，而不是等下一个周期。
-    if (visible && _autoRefreshDesired) {
-      if (isScanning.value) refreshDevices();
-      loadTransferHistory();
-    }
-  }
-
   /// 启动自动刷新（页面不可见时只记录需求，不创建 Timer）
   void _startAutoRefresh() {
-    _autoRefreshDesired = true;
-    _syncAutoRefresh();
-  }
-
-  void _syncAutoRefresh() {
-    if (_autoRefreshDesired && _pageVisible) {
-      _refreshTimer ??= Timer.periodic(const Duration(seconds: 3), (timer) {
+    stopPolling();
+    startPolling(
+      const Duration(seconds: 3),
+      () {
         if (isScanning.value) refreshDevices();
         loadTransferHistory();
-      });
-    } else {
-      _refreshTimer?.cancel();
-      _refreshTimer = null;
-    }
+      },
+    );
   }
 
   /// 停止自动刷新
-  void _stopAutoRefresh() {
-    _autoRefreshDesired = false;
-    _refreshTimer?.cancel();
-    _refreshTimer = null;
-  }
+  void _stopAutoRefresh() => stopPolling();
 
   /// 错误处理辅助方法
   void handleError(dynamic error, String message) {

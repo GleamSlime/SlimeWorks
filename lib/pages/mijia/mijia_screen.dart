@@ -39,8 +39,9 @@ class MijiaScreen extends StatefulWidget {
 }
 
 class _MijiaScreenState extends State<MijiaScreen>
-    with SingleTickerProviderStateMixin {
-  late MijiaViewModel _viewModel;
+    with SingleTickerProviderStateMixin, MijiaPageVisibilityMixin {
+  @override
+  late MijiaViewModel viewModel;
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
   NodeSettingsService? _nodeService;
@@ -55,7 +56,6 @@ class _MijiaScreenState extends State<MijiaScreen>
 
   /// 扫码状态轮询定时器（2 秒一次，终态即停）
   Timer? _qrTimer;
-  bool? _pageVisible;
 
   StreamSubscription? _nodeListSub;
   StreamSubscription? _nodeConnectivitySub;
@@ -64,7 +64,7 @@ class _MijiaScreenState extends State<MijiaScreen>
   @override
   void initState() {
     super.initState();
-    _viewModel = MijiaViewModel.acquireForPage();
+    viewModel = MijiaViewModel.acquireForPage();
     _nodeService = GetIt.instance.get<NodeSettingsService>();
 
     _entranceController = AnimationController(
@@ -82,47 +82,34 @@ class _MijiaScreenState extends State<MijiaScreen>
     _nodeConnectivitySub = _nodeService!.nodeConnectivity.listen((_) {
       if (mounted) setState(() {});
     });
-    _currentNodeSub = _viewModel.currentNodeId.listen((_) {
+    _currentNodeSub = viewModel.currentNodeId.listen((_) {
       if (mounted) setState(() {});
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _viewModel.refreshAll();
+      viewModel.refreshAll();
       _entranceController.forward();
-      _usernameController.text = _viewModel.username.value;
+      _usernameController.text = viewModel.username.value;
     });
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    _viewModel.pageVisibilityChanged(visible);
-  }
-
-  @override
   void dispose() {
-    if (_pageVisible == true) {
-      _pageVisible = false;
-      _viewModel.pageVisibilityChanged(false);
-    }
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
     _currentNodeSub?.cancel();
     _qrTimer?.cancel();
     // 离开页面时在途扫码作废，避免 Rust 后台任务白轮询
     final qrInFlight = _qrMode &&
-        (_viewModel.qrStatus.value == 'pending' || _viewModel.qrStatus.value == 'scanned');
+        (viewModel.qrStatus.value == 'pending' || viewModel.qrStatus.value == 'scanned');
     if (qrInFlight) {
-      unawaited(_viewModel.qrCancel());
+      unawaited(viewModel.qrCancel());
     }
     _entranceController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
-    _viewModel.releaseFromPage();
+    viewModel.releaseFromPage();
     super.dispose();
   }
 
@@ -144,7 +131,7 @@ class _MijiaScreenState extends State<MijiaScreen>
       child: Builder(builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
-          if (!_viewModel.isLoaded.value) {
+          if (!viewModel.isLoaded.value) {
             return const Center(child: CircularProgressIndicator());
           }
           return SingleChildScrollView(
@@ -153,10 +140,10 @@ class _MijiaScreenState extends State<MijiaScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ErrorBanner(
-                  message: _viewModel.errorMessage.value,
-                  onRetry: () => _viewModel.refreshAll(),
+                  message: viewModel.errorMessage.value,
+                  onRetry: () => viewModel.refreshAll(),
                 ),
-                if (_viewModel.needsRelogin)
+                if (viewModel.needsRelogin)
                   PsStagger(index: 0, child: _buildLoginCard(context, m))
                 else ...[
                   PsStagger(index: 0, child: _buildStatusStrip(m, isNarrow)),
@@ -186,9 +173,9 @@ class _MijiaScreenState extends State<MijiaScreen>
       if (_nodeService!.isRemoteMode) return const SizedBox.shrink();
       return NodeSwitcherButton(
         nodeService: _nodeService!,
-        currentNodeId: _viewModel.displayNodeId,
-        availabilityChecker: _viewModel.checkNodeMijiaAvailable,
-        onNodeSelected: (nodeId) => _viewModel.switchNode(nodeId),
+        currentNodeId: viewModel.displayNodeId,
+        availabilityChecker: viewModel.checkNodeMijiaAvailable,
+        onNodeSelected: (nodeId) => viewModel.switchNode(nodeId),
       );
     });
   }
@@ -201,9 +188,9 @@ class _MijiaScreenState extends State<MijiaScreen>
         color: Colors.transparent,
         child: InkWell(
           borderRadius: m.radius20,
-          onTap: _viewModel.needsRelogin || _viewModel.isFetching.value
+          onTap: viewModel.needsRelogin || viewModel.isFetching.value
               ? null
-              : () => _viewModel.fetchOnce(),
+              : () => viewModel.fetchOnce(),
           child: Container(
             height: m.kSpace32,
             padding: EdgeInsets.symmetric(horizontal: m.kSpace12),
@@ -218,7 +205,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _viewModel.isFetching.value
+                viewModel.isFetching.value
                     ? SizedBox(
                         width: m.iconSize14,
                         height: m.iconSize14,
@@ -258,7 +245,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               DrawIcon(StrokeIcons.home, size: m.iconSize16, color: p.accentDeep),
               SizedBox(width: m.kSpace8),
               Text(
-                _viewModel.hasSessionExpired ? '重新登录小米云' : '登录小米云',
+                viewModel.hasSessionExpired ? '重新登录小米云' : '登录小米云',
                 style: TextStyle(
                   fontSize: m.fontSize15,
                   fontWeight: FontWeight.w600,
@@ -324,17 +311,17 @@ class _MijiaScreenState extends State<MijiaScreen>
                     label: Text(_submitting ? '登录中…' : '登录'),
                   ),
                 ),
-                if (_viewModel.isLocal && _viewModel.username.value.isNotEmpty && !_viewModel.loggedIn.value) ...[
+                if (viewModel.isLocal && viewModel.username.value.isNotEmpty && !viewModel.loggedIn.value) ...[
                   SizedBox(width: m.kSpace8),
                   OutlinedButton(
-                    onPressed: _submitting ? null : () => _viewModel.reloginWithSavedPassword(),
+                    onPressed: _submitting ? null : () => viewModel.reloginWithSavedPassword(),
                     child: const Text('用已存口令重登'),
                   ),
                 ],
               ],
             ),
             // 会话过期是常态（小米侧会踢），给一句人话解释而不是静默空列表
-            if (_viewModel.hasSessionExpired)
+            if (viewModel.hasSessionExpired)
               Padding(
                 padding: EdgeInsets.only(top: m.kSpace8),
                 child: Text(
@@ -389,9 +376,9 @@ class _MijiaScreenState extends State<MijiaScreen>
   /// 扫码面板：二维码本地渲染（qr_flutter），状态由服务层 2 秒轮询驱动
   Widget _buildQrPanel(ThemeMetrics m, PowerStatsPalette p, AppSemantic s) {
     return Obx(() {
-      final status = _viewModel.qrStatus.value;
-      final url = _viewModel.qrLoginUrl.value;
-      final message = _viewModel.qrMessage.value;
+      final status = viewModel.qrStatus.value;
+      final url = viewModel.qrLoginUrl.value;
+      final message = viewModel.qrMessage.value;
       final qrSize = scaleW(200);
       final failed = status == 'expired' || status == 'error';
       return Column(
@@ -489,18 +476,18 @@ class _MijiaScreenState extends State<MijiaScreen>
       _startQrLogin();
     } else {
       // 切回密码登录要把在途扫码停掉，别让后台任务继续挂轮询
-      _viewModel.qrCancel();
+      viewModel.qrCancel();
     }
   }
 
   Future<void> _startQrLogin() async {
     _qrTimer?.cancel();
-    await _viewModel.qrStart();
+    await viewModel.qrStart();
     if (!mounted) return;
     _qrTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
-      await _viewModel.qrPollStatus();
+      await viewModel.qrPollStatus();
       if (!mounted) return;
-      final status = _viewModel.qrStatus.value;
+      final status = viewModel.qrStatus.value;
       if (status == 'success' || status == 'expired' || status == 'error') {
         _qrTimer?.cancel();
         _qrTimer = null;
@@ -513,12 +500,12 @@ class _MijiaScreenState extends State<MijiaScreen>
     final user = _usernameController.text.trim();
     final pass = _passwordController.text;
     if (user.isEmpty || pass.isEmpty) {
-      setState(() => _viewModel.errorMessage.value = '请输入账号和密码');
+      setState(() => viewModel.errorMessage.value = '请输入账号和密码');
       return;
     }
     setState(() => _submitting = true);
     try {
-      await _viewModel.login(user, pass);
+      await viewModel.login(user, pass);
       _passwordController.clear();
     } catch (_) {
       // 失败原因已进 errorMessage，由 ErrorBanner 呈现
@@ -533,11 +520,11 @@ class _MijiaScreenState extends State<MijiaScreen>
     final viz = AppVizSet.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {
-      final desc = _viewModel.enabled.value
-          ? '定时采集 · 每${_viewModel.intervalSecs.value}秒抓一轮'
+      final desc = viewModel.enabled.value
+          ? '定时采集 · 每${viewModel.intervalSecs.value}秒抓一轮'
           : '采集开关未开，可手动抓取';
       var latestSampleAt = 0;
-      for (final card in _viewModel.cards) {
+      for (final card in viewModel.cards) {
         final timestamp = card.latest?.timestamp ?? 0;
         if (timestamp > latestSampleAt) latestSampleAt = timestamp;
       }
@@ -548,8 +535,8 @@ class _MijiaScreenState extends State<MijiaScreen>
             )
           : '暂无';
       final items = <Widget>[
-        _miniStat(m, StrokeIcons.devices, '设备', _viewModel.deviceCount.toDouble(), '台', viz.sky.base),
-        _miniStat(m, StrokeIcons.bolt, '可采电量', _viewModel.supportedCount.toDouble(), '台', viz.amber.base),
+        _miniStat(m, StrokeIcons.devices, '设备', viewModel.deviceCount.toDouble(), '台', viz.sky.base),
+        _miniStat(m, StrokeIcons.bolt, '可采电量', viewModel.supportedCount.toDouble(), '台', viz.amber.base),
         _miniStat(
           m,
           StrokeIcons.timer,
@@ -632,7 +619,7 @@ class _MijiaScreenState extends State<MijiaScreen>
 
   Widget _buildDeviceList(ThemeMetrics m) {
     return Obx(() {
-      final cards = _viewModel.cards;
+      final cards = viewModel.cards;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -660,7 +647,7 @@ class _MijiaScreenState extends State<MijiaScreen>
               MijiaDeviceTile(
                 key: ValueKey(card.did),
                 card: card,
-                viewModel: _viewModel,
+                viewModel: viewModel,
                 onTap: () => MijiaDeviceRoute(did: card.did).push<void>(context),
               ),
               SizedBox(height: m.kSpace10),
@@ -676,7 +663,7 @@ class _MijiaScreenState extends State<MijiaScreen>
     final s = AppSemantic.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {
-      final enabled = _viewModel.enabled.value;
+      final enabled = viewModel.enabled.value;
       return PsGlassCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -708,7 +695,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                 const Spacer(),
                 AppSwitch(
                   value: enabled,
-                  onChanged: (v) => _viewModel.toggleEnabled(v),
+                  onChanged: (v) => viewModel.toggleEnabled(v),
                 ),
               ],
             ),
@@ -728,19 +715,19 @@ class _MijiaScreenState extends State<MijiaScreen>
                   SizedBox(width: m.kSpace12),
                   Expanded(
                     child: Slider(
-                      value: _viewModel.intervalSecs.value.toDouble().clamp(60, 1800),
+                      value: viewModel.intervalSecs.value.toDouble().clamp(60, 1800),
                       min: 60,
                       max: 1800,
                       divisions: 29,
-                      label: '${_viewModel.intervalSecs.value}s',
-                      onChanged: (v) => _viewModel.intervalSecs.value = v.round(),
-                      onChangeEnd: (v) => _viewModel.saveIntervalSecs(v.round()),
+                      label: '${viewModel.intervalSecs.value}s',
+                      onChanged: (v) => viewModel.intervalSecs.value = v.round(),
+                      onChangeEnd: (v) => viewModel.saveIntervalSecs(v.round()),
                     ),
                   ),
                   SizedBox(
                     width: m.kSpace48,
                     child: Text(
-                      '${_viewModel.intervalSecs.value}s',
+                      '${viewModel.intervalSecs.value}s',
                       style: TextStyle(
                         fontSize: m.fontSize12,
                         fontWeight: FontWeight.w600,
@@ -761,21 +748,21 @@ class _MijiaScreenState extends State<MijiaScreen>
                 final expanded = constraints.maxWidth >= scaleW(520);
                 final buttons = <Widget>[
                   OutlinedButton.icon(
-                    onPressed: () => _viewModel.isPolling.value
-                        ? _viewModel.stopPolling()
-                        : _viewModel.startPolling(),
+                    onPressed: () => viewModel.isPolling.value
+                        ? viewModel.stopPolling()
+                        : viewModel.startPolling(),
                     icon: DrawIcon(
-                      _viewModel.isPolling.value
+                      viewModel.isPolling.value
                           ? StrokeIcons.stopCircle
                           : StrokeIcons.playCircleOutline,
                       size: m.iconSize14,
                     ),
-                    label: Text(_viewModel.isPolling.value ? '停止轮询' : '启动轮询'),
+                    label: Text(viewModel.isPolling.value ? '停止轮询' : '启动轮询'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       try {
-                        await _viewModel.refreshDevices();
+                        await viewModel.refreshDevices();
                       } catch (_) {
                         // 失败原因已写入 errorMessage，由顶部 ErrorBanner 展示。
                       }
@@ -784,7 +771,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                     label: const Text('重拉设备'),
                   ),
                   OutlinedButton.icon(
-                    onPressed: () => confirmAndLogout(context, _viewModel),
+                    onPressed: () => confirmAndLogout(context, viewModel),
                     icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize14),
                     label: const Text('退出登录'),
                   ),
@@ -824,7 +811,7 @@ class _MijiaScreenState extends State<MijiaScreen>
     final s = AppSemantic.of(context);
     final p = PowerStatsPalette.of(context);
     return Obx(() {
-      final logs = _viewModel.logs;
+      final logs = viewModel.logs;
       return PsGlassCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -843,7 +830,7 @@ class _MijiaScreenState extends State<MijiaScreen>
                 ),
                 const Spacer(),
                 TextButton(
-                  onPressed: logs.isEmpty ? null : () => _viewModel.clearLogs(),
+                  onPressed: logs.isEmpty ? null : () => viewModel.clearLogs(),
                   child: const Text('清空'),
                 ),
               ],

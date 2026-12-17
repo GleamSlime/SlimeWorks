@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
@@ -489,5 +490,39 @@ class MijiaViewModel extends GetxController {
     _overviewsSub?.cancel();
     _logsSub?.cancel();
     super.onClose();
+  }
+}
+
+/// 米家页面共享的可见性跟踪：TickerMode 变化时通知 [MijiaViewModel]。
+mixin MijiaPageVisibilityMixin<T extends StatefulWidget> on State<T> {
+  /// 页面持有的共享 ViewModel。
+  MijiaViewModel get viewModel;
+
+  bool? _pageVisible;
+
+  /// 当前页面是否可见。
+  bool get pageVisible => _pageVisible == true;
+
+  /// 可见性变化后供页面追加处理。
+  void onPageVisibilityChanged(bool visible) {}
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    viewModel.pageVisibilityChanged(visible);
+    onPageVisibilityChanged(visible);
+  }
+
+  @override
+  void dispose() {
+    if (_pageVisible == true) {
+      _pageVisible = false;
+      viewModel.pageVisibilityChanged(false);
+      onPageVisibilityChanged(false);
+    }
+    super.dispose();
   }
 }
