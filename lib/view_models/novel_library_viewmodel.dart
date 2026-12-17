@@ -409,19 +409,6 @@ class NovelLibraryViewModel extends BaseViewModel
   String? getRemoteFolderRawId(String folderId) =>
       parseRemoteFolderSyntheticId(folderId)?.$2;
 
-  /// 把书籍列表收窄到当前文件夹及其子树；根目录（null）保持全书库。
-  /// 用于书名/全文搜索：在夹内搜索不返回夹外书籍。
-  List<NovelMetadata> scopeNovelsToCurrentFolder(List<NovelMetadata> source) {
-    final fid = currentFolderId.value;
-    if (fid == null) return source;
-    _ensureFolderBooksCache();
-    final scope = _folderScopeIds(fid).toSet();
-    return source.where((n) {
-      final folderKey = _novelScopeFolderId(n);
-      return folderKey != null && scope.contains(folderKey);
-    }).toList();
-  }
-
   List<NovelMetadata> _getBooksInFolder(String folderId) {
     _ensureFolderBooksCache();
     final cached = _folderBooksCache[folderId];
@@ -432,18 +419,6 @@ class NovelLibraryViewModel extends BaseViewModel
     // 索引在 novels/remoteNovels 下一次变更时整体重建
     return <NovelMetadata>[];
   }
-
-  /// 书籍所属文件夹的「范围键」：远程书用合成 id（与 _folderSubtreeCache 同口径），
-  /// 本地书直接用本地 folderId；用于按当前文件夹过滤搜索结果。
-  String? _novelScopeFolderId(NovelMetadata novel) {
-    final folderId = novel.folderId;
-    if (folderId == null || folderId.isEmpty) return null;
-    if (!isRemoteNovel(novel.id)) return folderId;
-    final nodeId = remoteNovelNodeId[novel.id];
-    if (nodeId == null) return null;
-    return _buildRemoteFolderSyntheticId(nodeId, folderId);
-  }
-
   // ── 文件夹→书籍 派生缓存（审计 #5） ────────────────────────────────────────
   // 原实现每张文件夹卡 build 期间做 O(全部书籍) 过滤 + 逐封面 existsSync，
   // SMB/外置卷上每次重建近百次网络 stat。改为：novels/remoteNovels/映射表变更

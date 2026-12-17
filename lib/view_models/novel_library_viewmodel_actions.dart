@@ -566,4 +566,29 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       isCancelling.value = false;
     }
   }
+
+  /// 把书籍列表收窄到当前文件夹及其子树；根目录（null）保持全书库。
+  /// 用于书名/全文搜索：在夹内搜索不返回夹外书籍。
+  List<NovelMetadata> scopeNovelsToCurrentFolder(List<NovelMetadata> source) {
+    final fid = currentFolderId.value;
+    if (fid == null) return source;
+    _ensureFolderBooksCache();
+    final scope = _folderScopeIds(fid).toSet();
+    return source.where((n) {
+      final folderKey = _novelScopeFolderId(n);
+      return folderKey != null && scope.contains(folderKey);
+    }).toList();
+  }
+
+  /// 书籍所属文件夹的「范围键」：远程书用合成 id（与 _folderSubtreeCache 同口径），
+  /// 本地书直接用本地 folderId；用于按当前文件夹过滤搜索结果。
+  String? _novelScopeFolderId(NovelMetadata novel) {
+    final folderId = novel.folderId;
+    if (folderId == null || folderId.isEmpty) return null;
+    if (!isRemoteNovel(novel.id)) return folderId;
+    final nodeId = remoteNovelNodeId[novel.id];
+    if (nodeId == null) return null;
+    return _buildRemoteFolderSyntheticId(nodeId, folderId);
+  }
+
 }

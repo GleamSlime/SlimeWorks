@@ -2,6 +2,7 @@ use slime_logger::{sw_info, sw_warn};
 mod api_annotations;
 mod api_metadata;
 mod api_search;
+mod api_search_cache;
 mod folders;
 
 pub use api_annotations::*;
