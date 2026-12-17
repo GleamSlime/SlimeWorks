@@ -118,6 +118,8 @@ def merge_appcast(existing: str | None, candidate: str) -> tuple[str, bool]:
 def _run_git(repo: Path, args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
     result = subprocess.run(
         ["git", *args],
         cwd=repo,
