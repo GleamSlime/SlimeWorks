@@ -612,8 +612,22 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// 获取书籍内容（带缓存）
+/// 获取书籍内容（带缓存）；打开/阅读书籍时同时后台预热磁盘缓存。
 pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
+    get_novel_content_impl(file_path, true)
+}
+
+/// 批量搜索/标签扫描等场景只读内容缓存，不为每本书触发磁盘解压预热。
+pub(super) fn get_novel_content_without_prewarm(
+    file_path: String,
+) -> Result<NovelContent, String> {
+    get_novel_content_impl(file_path, false)
+}
+
+fn get_novel_content_impl(
+    file_path: String,
+    prewarm_disk: bool,
+) -> Result<NovelContent, String> {
     use std::fs;
     use std::time::Instant;
     let start_time = Instant::now();
@@ -647,7 +661,13 @@ pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
                     elapsed,
                     entry.content.chapters.len(),
                 );
-                return Ok(entry.content.clone());
+                let cached_content = entry.content.clone();
+                drop(cache);
+                if prewarm_disk {
+                    crate::book_disk_cache::prewarm_epub_cache_async(&file_path);
+                    api_search_cache::prewarm_search_cache_async(file_path.clone());
+                }
+                return Ok(cached_content);
             } else {
                 println!("[Novel] Cache expired (file modified), will re-parse");
             }
@@ -690,6 +710,12 @@ pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
             "[Novel] Cache updated, total cached novels: {}",
             cache.len(),
         );
+    }
+
+    // 打开/阅读单本书时后台解压到缓存目录并预生成搜索文本（10 分钟 TTL）
+    if prewarm_disk {
+        crate::book_disk_cache::prewarm_epub_cache_async(&file_path);
+        api_search_cache::prewarm_search_cache_async(file_path.clone());
     }
 
     let total_elapsed = start_time.elapsed();
@@ -970,7 +996,7 @@ pub fn apply_keyword_rules_to_all_novels_batch(
     let updates: Vec<(String, Vec<String>)> = snapshot[begin..end]
         .par_iter()
         .filter_map(|novel| {
-            let content = match get_novel_content(novel.file_path.clone()) {
+            let content = match get_novel_content_without_prewarm(novel.file_path.clone()) {
                 Ok(c) => c,
                 Err(_) => return None,
             };

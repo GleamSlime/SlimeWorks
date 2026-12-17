@@ -3,6 +3,8 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
+use crate::book_disk_cache;
+
 // ─── epub 图片资源查找与跨章缓存 ────────────────────────────────────────
 //
 // 三个目标：① 只读本章引用到的图片（不再整本扫描）；② 同名变体只存一份
@@ -324,4 +326,165 @@ pub(super) fn load_image_data_url(
     }
     let entry_name = basename_index.as_ref()?.get(&basename)?;
     load_candidate_data_url(archive, epub_key, entry_name)
+}
+
+// ─── 单本书磁盘缓存读取（10 分钟 TTL） ─────────────────────────────────────
+
+fn cache_basename_index(names: &[String]) -> BasenameIndex {
+    let mut index = BasenameIndex::new();
+    for name in names {
+        if !is_image_entry(&name.to_lowercase()) {
+            continue;
+        }
+        if let Some(base) = name.rsplit(['/', '\\']).next() {
+            let key = base.to_lowercase();
+            let better = match index.get(&key) {
+                Some(prev) => {
+                    (name.matches('/').count(), name.as_str())
+                        < (prev.matches('/').count(), prev.as_str())
+                }
+                None => true,
+            };
+            if better {
+                index.insert(key, name.clone());
+            }
+        }
+    }
+    index
+}
+
+fn resolve_entry_from_cache(
+    cache_dir: &Path,
+    names: &std::collections::HashSet<String>,
+    chapter_path: Option<&Path>,
+    src: &str,
+    basename_index: &mut Option<BasenameIndex>,
+) -> Option<String> {
+    for candidate in resource_candidates(chapter_path, src) {
+        if is_image_entry(&candidate.to_lowercase()) && names.contains(&candidate) {
+            return Some(candidate);
+        }
+    }
+    let plain = src.split('#').next().unwrap_or(src);
+    let plain = plain.split('?').next().unwrap_or(plain);
+    let basename = plain.rsplit(['/', '\\']).next()?.to_lowercase();
+    if basename.is_empty() {
+        return None;
+    }
+    if basename_index.is_none() {
+        let name_list: Vec<String> = names.iter().cloned().collect();
+        *basename_index = Some(cache_basename_index(&name_list));
+    }
+    let entry = basename_index.as_ref()?.get(&basename)?.clone();
+    if book_disk_cache::read_cached_entry(cache_dir, &entry).is_some() {
+        Some(entry)
+    } else {
+        None
+    }
+}
+
+fn replace_img_srcs_with_resolver<F>(html: &str, mut resolve: F) -> String
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    let Ok(img_regex) = regex::Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#) else {
+        return html.to_string();
+    };
+    let mut wanted: Vec<String> = Vec::new();
+    for caps in img_regex.captures_iter(html) {
+        let src = caps[1].to_string();
+        if !wanted.contains(&src) {
+            wanted.push(src);
+        }
+    }
+    if wanted.is_empty() {
+        return html.to_string();
+    }
+    let mut resolved: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for src in &wanted {
+        if let Some(value) = resolve(src) {
+            resolved.insert(src.clone(), value);
+        }
+    }
+    if resolved.is_empty() {
+        return html.to_string();
+    }
+    img_regex
+        .replace_all(html, |caps: &regex::Captures| {
+            let full_tag = &caps[0];
+            let original_src = &caps[1];
+            let Some(value) = resolved.get(original_src) else {
+                return full_tag.to_string();
+            };
+            if full_tag.contains(&format!("src=\"{}\"", original_src)) {
+                full_tag.replace(
+                    &format!("src=\"{}\"", original_src),
+                    &format!("src=\"{}\"", value),
+                )
+            } else if full_tag.contains(&format!("src='{}'", original_src)) {
+                full_tag.replace(
+                    &format!("src='{}'", original_src),
+                    &format!("src='{}'", value),
+                )
+            } else {
+                full_tag.to_string()
+            }
+        })
+        .to_string()
+}
+
+fn load_data_url_from_cache(
+    cache_dir: &Path,
+    epub_key: &str,
+    entry_name: &str,
+) -> Option<String> {
+    if let Some(url) = cache_get(epub_key, entry_name) {
+        return Some(url);
+    }
+    let bytes = book_disk_cache::read_cached_entry(cache_dir, entry_name)?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let name_lower = entry_name.to_lowercase();
+    if !is_image_entry(&name_lower) {
+        return None;
+    }
+    let base64_data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+    let url = format!("data:{};base64,{}", guess_image_mime(&name_lower), base64_data);
+    cache_put(epub_key, entry_name, url.clone());
+    Some(url)
+}
+
+/// 从单本书磁盘缓存组装章节：读已解压章节 HTML/CSS，并按模式处理图片。
+pub(super) fn get_chapter_content_from_cache(
+    cache_dir: &Path,
+    epub_key: &str,
+    spine_index: usize,
+    embed_images: bool,
+) -> Option<String> {
+    let spine_paths = book_disk_cache::read_spine_paths(cache_dir)?;
+    let chapter_path = spine_paths.get(&spine_index)?.clone();
+    let raw_bytes = book_disk_cache::read_cached_entry(cache_dir, &chapter_path)?;
+    let mut content = super::parser_epub::EpubParser::decode_chapter_bytes(&raw_bytes);
+    let css = book_disk_cache::read_cached_styles(cache_dir);
+    if !css.is_empty() {
+        content = super::parser_epub::EpubParser::inline_css_styles(&content, &css);
+    }
+    let names: std::collections::HashSet<String> =
+        book_disk_cache::read_entry_names(cache_dir).into_iter().collect();
+    let chapter_path_buf = std::path::PathBuf::from(&chapter_path);
+    let chapter_path = Some(chapter_path_buf.as_path());
+    let mut basename_index: Option<BasenameIndex> = None;
+    if embed_images {
+        content = replace_img_srcs_with_resolver(&content, |src| {
+            let entry =
+                resolve_entry_from_cache(cache_dir, &names, chapter_path, src, &mut basename_index)?;
+            load_data_url_from_cache(cache_dir, epub_key, &entry)
+        });
+    } else {
+        content = replace_img_srcs_with_resolver(&content, |src| {
+            resolve_entry_from_cache(cache_dir, &names, chapter_path, src, &mut basename_index)
+        });
+    }
+    Some(content)
 }

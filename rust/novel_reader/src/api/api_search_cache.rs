@@ -1,15 +1,18 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use serde::{Deserialize, Serialize};
+
+use crate::book_disk_cache;
 use crate::folder_cover::collect_subtree_folder_ids;
 use crate::types::{NovelContent, NovelMetadata};
 
 use super::api_search::strip_all_html_tags;
-use super::get_novel_content;
+use super::get_novel_content_without_prewarm;
 
 /// 搜索用纯文本章节：已去掉 HTML 标签，供重复搜索/关键词打标签复用。
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct SearchChapterText {
     pub(super) index: usize,
     pub(super) title: String,
@@ -131,6 +134,34 @@ pub(super) fn build_search_chapters(
     }
     let mut slots: Vec<Option<SearchChapterText>> =
         (0..content.chapters.len()).map(|_| None).collect();
+    // 单本书磁盘缓存已完成解压时直接从磁盘章节 HTML 提取文本，避免再次解压 zip
+    if let Some(cache_dir) = book_disk_cache::ready_cache_dir(path) {
+        if let Some(spine_paths) = book_disk_cache::read_spine_paths(&cache_dir) {
+            let mut complete = true;
+            for (spine_index, visible) in &visible_by_spine {
+                let Some(resource_path) = spine_paths.get(spine_index) else {
+                    complete = false;
+                    break;
+                };
+                let Some(bytes) = book_disk_cache::read_cached_entry(&cache_dir, resource_path)
+                else {
+                    complete = false;
+                    break;
+                };
+                let chapter = &content.chapters[*visible];
+                let html = crate::parser::EpubParser::decode_chapter_bytes(&bytes);
+                slots[*visible] = Some(SearchChapterText {
+                    index: chapter.index,
+                    title: chapter.title.clone(),
+                    text: strip_all_html_tags(&html),
+                });
+            }
+            if complete {
+                return Ok(slots.into_iter().flatten().collect());
+            }
+            slots.iter_mut().for_each(|slot| *slot = None);
+        }
+    }
     crate::parser::EpubParser::for_each_chapter_raw(path, |spine_index, html| {
         let Some(&visible) = visible_by_spine.get(&spine_index) else {
             return;
@@ -146,24 +177,105 @@ pub(super) fn build_search_chapters(
     Ok(slots.into_iter().flatten().collect())
 }
 
+fn search_disk_file(file_path: &str) -> Option<PathBuf> {
+    let dir = book_disk_cache::cache_dir_for_path(Path::new(file_path))?;
+    Some(dir.join("search_text.json"))
+}
+
+fn load_search_chapters_from_disk(file_path: &str) -> Option<Vec<SearchChapterText>> {
+    let path = search_disk_file(file_path)?;
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn save_search_chapters_to_disk(file_path: &str, chapters: &[SearchChapterText]) {
+    let Some(path) = search_disk_file(file_path) else {
+        return;
+    };
+    let Ok(json) = serde_json::to_string(chapters) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+/// 阅读单本书时后台把去标签正文写入磁盘缓存，后续书内搜索直接读磁盘。
+pub(crate) fn prewarm_search_cache_async(file_path: String) {
+    let Ok(key) = search_cache_key(Path::new(&file_path)) else {
+        return;
+    };
+    let Some(dir) = book_disk_cache::cache_dir_for_path(Path::new(&file_path)) else {
+        return;
+    };
+    if dir.join("search_text.json").is_file() {
+        return;
+    }
+    static IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let in_flight = IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
+    {
+        let mut guard = in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        if !guard.insert(key.clone()) {
+            return;
+        }
+    }
+    let thread_key = key.clone();
+    let spawned = std::thread::Builder::new()
+        .name("novel-search-prewarm".to_string())
+        .spawn(move || {
+            // 先等待/复用 EPUB 解压缓存，避免与解压线程并发重复解压 zip。
+            let path = Path::new(&file_path);
+            let is_epub = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.eq_ignore_ascii_case("epub"))
+                .unwrap_or(false);
+            if is_epub {
+                // 解压失败仍允许后续旧路径兜底搜索，只是不落搜索磁盘缓存。
+                let _ = book_disk_cache::build_epub_cache(path);
+            }
+            if let Ok(content) = get_novel_content_without_prewarm(file_path.clone()) {
+                if let Ok(chapters) = build_search_chapters(&file_path, &content) {
+                    save_search_chapters_to_disk(&file_path, &chapters);
+                }
+            }
+            let mut guard = in_flight.lock().unwrap_or_else(|e| e.into_inner());
+            guard.remove(&thread_key);
+        });
+    if spawned.is_err() {
+        let mut guard = in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        guard.remove(&key);
+    }
+}
+
 pub(super) fn get_search_chapters(
     file_path: &str,
     content: Option<&NovelContent>,
+    persist_disk: bool,
 ) -> Result<Arc<Vec<SearchChapterText>>, String> {
     let key = search_cache_key(Path::new(file_path))?;
     if let Some(cached) = search_text_cache_get(&key) {
         return Ok(cached);
     }
+    if let Some(chapters) = load_search_chapters_from_disk(file_path) {
+        let arc = Arc::new(chapters);
+        search_text_cache_put(key, arc.clone());
+        return Ok(arc);
+    }
     let owned_content;
     let content_ref = match content {
         Some(content) => content,
         None => {
-            owned_content = get_novel_content(file_path.to_string())?;
+            owned_content = get_novel_content_without_prewarm(file_path.to_string())?;
             &owned_content
         }
     };
     let chapters = Arc::new(build_search_chapters(file_path, content_ref)?);
     search_text_cache_put(key, chapters.clone());
+    if persist_disk {
+        save_search_chapters_to_disk(file_path, &chapters);
+    }
     Ok(chapters)
 }
 

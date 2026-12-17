@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,8 +21,11 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_seam;
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
+import 'package:slime_works/pages/collection/library/components/library_search_book_matches.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
@@ -49,6 +53,13 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   final RxBool _contentSearch = false.obs;
   final RxBool _contentScanned = false.obs;
 
+  // 展开的书籍正文匹配概览；按关键词缓存，换词/重搜时清空。
+  final Map<String, List<LibrarySearchBookMatch>> _bookMatches = {};
+  final Map<String, String> _matchKeywords = {};
+  final Set<String> _expandedBooks = {};
+  final Set<String> _loadingBooks = {};
+  final Map<String, String> _bookMatchErrors = {};
+
   @override
   void initState() {
     super.initState();
@@ -69,7 +80,16 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     if (_contentSearch.value) {
       // 全文搜索需要显式提交，输入过程中只回到未搜索状态。
       _contentScanned.value = false;
+      _resetExpansion();
     }
+  }
+
+  void _resetExpansion() {
+    _bookMatches.clear();
+    _matchKeywords.clear();
+    _expandedBooks.clear();
+    _loadingBooks.clear();
+    _bookMatchErrors.clear();
   }
 
   Future<void> _submit() async {
@@ -78,6 +98,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     _focusNode.unfocus();
     _viewModel.recordLibrarySearchHistory(keyword);
     if (!_contentSearch.value) return;
+    _resetExpansion();
     _contentScanned.value = true;
     await _viewModel.searchInContent(keyword);
   }
@@ -87,7 +108,109 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     setState(() {
       _contentSearch.value = content;
       _contentScanned.value = false;
+      _resetExpansion();
     });
+  }
+
+  Future<List<LibrarySearchBookMatch>> _fetchBookMatches(
+    NovelMetadata metadata,
+    String keyword,
+  ) async {
+    if (_viewModel.isRemoteNovel(metadata.id)) {
+      final nodeId = _viewModel.getRemoteNodeId(metadata.id);
+      if (nodeId == null) throw StateError('远程节点信息缺失');
+      final raw = await getIt<NodeSettingsService>().searchInNodeNovel(
+        nodeId: nodeId,
+        filePath: metadata.filePath,
+        keyword: keyword,
+      );
+      return raw.map(LibrarySearchBookMatch.fromNodePayload).toList();
+    }
+    final matches = await novel_seam.searchInNovel(
+      filePath: metadata.filePath,
+      keyword: keyword,
+    );
+    return matches
+        .map(
+          (m) => LibrarySearchBookMatch(
+            chapterIndex: m.chapterIndex.toInt(),
+            chapterTitle: m.chapterTitle,
+            position: m.position.toInt(),
+            snippet: m.snippet.trim(),
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> _loadBookMatches(NovelMetadata metadata) async {
+    final keyword = _query.value;
+    if (keyword.isEmpty || _matchKeywords[metadata.id] == keyword) return;
+    if (_loadingBooks.contains(metadata.id)) return;
+    setState(() {
+      _loadingBooks.add(metadata.id);
+      _bookMatchErrors.remove(metadata.id);
+    });
+    try {
+      final matches = await _fetchBookMatches(metadata, keyword);
+      if (!mounted || _query.value != keyword) return;
+      setState(() {
+        _bookMatches[metadata.id] = matches;
+        _matchKeywords[metadata.id] = keyword;
+      });
+    } catch (e) {
+      if (!mounted || _query.value != keyword) return;
+      setState(() => _bookMatchErrors[metadata.id] = '$e');
+    } finally {
+      if (mounted && _query.value == keyword) {
+        setState(() => _loadingBooks.remove(metadata.id));
+      }
+    }
+  }
+
+  void _toggleBookExpanded(NovelMetadata metadata) {
+    final id = metadata.id;
+    final willExpand = !_expandedBooks.contains(id);
+    setState(() {
+      if (willExpand) {
+        _expandedBooks.add(id);
+      } else {
+        _expandedBooks.remove(id);
+      }
+    });
+    if (willExpand) unawaited(_loadBookMatches(metadata));
+  }
+
+  void _toggleAllExpanded(List<NovelMetadata> results) {
+    final allExpanded =
+        results.isNotEmpty && results.every((m) => _expandedBooks.contains(m.id));
+    setState(() {
+      if (allExpanded) {
+        _expandedBooks.clear();
+      } else {
+        _expandedBooks.addAll(results.map((m) => m.id));
+      }
+    });
+    if (!allExpanded) {
+      for (final metadata in results) {
+        unawaited(_loadBookMatches(metadata));
+      }
+    }
+  }
+
+  Future<void> _openMatch(
+    NovelMetadata metadata,
+    LibrarySearchBookMatch match,
+  ) async {
+    _viewModel.recordLibrarySearchHistory(_query.value);
+    await openLibraryNovel(
+      context,
+      _viewModel,
+      metadata,
+      useRootNavigator: true,
+      initialChapterIndex: match.chapterIndex,
+      searchKeyword: _query.value,
+      searchPosition: match.position,
+    );
   }
 
   void _useHistory(String keyword) {
@@ -152,13 +275,31 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
                     ),
                     const Spacer(),
                     Obx(() {
-                      final count = _results.length;
+                      final results = _results;
+                      final count = results.length;
                       if (_query.value.isEmpty) {
                         return const SizedBox.shrink();
                       }
-                      return Text(
-                        '找到 $count 本书籍',
-                        style: AppTextStyles.caption(context),
+                      final showExpand = _contentSearch.value &&
+                          _contentScanned.value &&
+                          !_viewModel.isSearching.value &&
+                          results.isNotEmpty;
+                      final allExpanded = showExpand &&
+                          results.every((m) => _expandedBooks.contains(m.id));
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '找到 $count 本书籍',
+                            style: AppTextStyles.caption(context),
+                          ),
+                          if (showExpand)
+                            TextButton(
+                              key: const ValueKey('library-search-expand-all'),
+                              onPressed: () => _toggleAllExpanded(results),
+                              child: Text(allExpanded ? '全部收起' : '全部展开'),
+                            ),
+                        ],
                       );
                     }),
                   ],
@@ -255,10 +396,34 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
           endIndent: metrics.kSpace16,
           color: semantic.border.withValues(alpha: 0.5),
         ),
-        itemBuilder: (_, index) => LibrarySearchResultTile(
-          metadata: results[index],
-          onTap: () => _openNovel(results[index]),
-        ),
+        itemBuilder: (_, index) {
+          final metadata = results[index];
+          final contentMode = _contentSearch.value;
+          final expanded =
+              contentMode && _expandedBooks.contains(metadata.id);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LibrarySearchResultTile(
+                metadata: metadata,
+                onTap: () => _openNovel(metadata),
+                expandable: contentMode,
+                expanded: expanded,
+                onToggleExpand: contentMode
+                    ? () => _toggleBookExpanded(metadata)
+                    : null,
+              ),
+              if (expanded)
+                LibrarySearchExpandedPanel(
+                  keyword: _query.value,
+                  loading: _loadingBooks.contains(metadata.id),
+                  matches: _bookMatches[metadata.id] ?? const [],
+                  error: _bookMatchErrors[metadata.id],
+                  onTapMatch: (match) => _openMatch(metadata, match),
+                ),
+            ],
+          );
+        },
       );
     });
   }
@@ -411,10 +576,16 @@ class LibrarySearchResultTile extends StatelessWidget {
     super.key,
     required this.metadata,
     required this.onTap,
+    this.expandable = false,
+    this.expanded = false,
+    this.onToggleExpand,
   });
 
   final NovelMetadata metadata;
   final VoidCallback onTap;
+  final bool expandable;
+  final bool expanded;
+  final VoidCallback? onToggleExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -467,6 +638,19 @@ class LibrarySearchResultTile extends StatelessWidget {
             ),
             if (metadata.isFavorite)
               _SearchFavoriteStatus(accent: semantic.accent),
+            if (expandable) ...[
+              SizedBox(width: metrics.kSpace4),
+              IconButton(
+                key: ValueKey('library-search-toggle-${metadata.id}'),
+                tooltip: expanded ? '收起正文结果' : '展开正文结果',
+                onPressed: onToggleExpand,
+                icon: DrawIcon(
+                  expanded ? StrokeIcons.expandLess : StrokeIcons.expandMore,
+                  size: metrics.kSpace18,
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ],
             SizedBox(width: metrics.kSpace12),
             DrawIcon(
               StrokeIcons.arrowForward,

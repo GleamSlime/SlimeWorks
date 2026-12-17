@@ -400,6 +400,14 @@ impl EpubParser {
         if resource.is_empty() || !is_image_entry(&lower) {
             return Err(anyhow::anyhow!("Unsupported image resource"));
         }
+        // 单本书阅读缓存已解压完成时直接读磁盘条目，避免每张图重新解析 zip 中央目录
+        if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
+            if let Some(bytes) = crate::book_disk_cache::read_cached_entry(&cache_dir, resource) {
+                if !bytes.is_empty() && bytes.len() <= MAX_IMAGE_RESOURCE_BYTES {
+                    return Ok((bytes, guess_image_mime(&lower).to_string()));
+                }
+            }
+        }
         let file = File::open(path.as_ref())?;
         let mut archive = ZipArchive::new(file)?;
         let mut entry = archive
@@ -414,11 +422,15 @@ impl EpubParser {
         if buffer.is_empty() || buffer.len() > MAX_IMAGE_RESOURCE_BYTES {
             return Err(anyhow::anyhow!("Image resource too large or empty"));
         }
+        // 缓存目录存在时顺手把这张图落盘，后续同图不再解压 zip
+        if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
+            let _ = crate::book_disk_cache::write_cached_entry(&cache_dir, resource, &buffer);
+        }
         Ok((buffer, guess_image_mime(&lower).to_string()))
     }
 
     /// 章节字节 → 字符串，遇到替换字符时按常见中文/日文编码回退。
-    fn decode_chapter_bytes(content_bytes: &[u8]) -> String {
+    pub(crate) fn decode_chapter_bytes(content_bytes: &[u8]) -> String {
         let content = String::from_utf8_lossy(content_bytes).to_string();
         if content.contains('\u{FFFD}') {
             let fallbacks: [&'static encoding_rs::Encoding; 4] = [
@@ -463,6 +475,23 @@ impl EpubParser {
         embed_images: bool,
     ) -> Result<String> {
         let path = path.as_ref();
+        // 命中单本书磁盘缓存时直接读章节 HTML/CSS 与已解压图片，不再重开 zip/EpubDoc
+        if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path) {
+            let cache_key = epub_cache_key(path);
+            if let Some(cached) = super::parser_epub_images::get_chapter_content_from_cache(
+                &cache_dir,
+                &cache_key,
+                chapter_index,
+                embed_images,
+            ) {
+                println!(
+                    "[Novel] EPUB chapter spine {} served from book cache, length: {} chars",
+                    chapter_index,
+                    cached.len()
+                );
+                return Ok(cached);
+            }
+        }
         let mut doc = epub::doc::EpubDoc::new(path)
             .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
 
@@ -720,7 +749,7 @@ impl EpubParser {
     }
 
     /// 将CSS样式内联到HTML元素中
-    fn inline_css_styles(html: &str, css: &str) -> String {
+    pub(crate) fn inline_css_styles(html: &str, css: &str) -> String {
         use regex::Regex;
         use std::collections::HashMap;
 

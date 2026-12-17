@@ -5,6 +5,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
+import 'package:slime_works/pages/collection/library/components/library_search_book_matches.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 
@@ -96,6 +97,79 @@ void main() {
       findsNothing,
     );
     expect(find.text('不能泄露的书名'), findsNothing);
+  });
+
+  testWidgets('全文搜索卡片右侧提供展开按钮且不触发打开书籍', (tester) async {
+    var opened = 0;
+    var toggled = 0;
+    final metadata = NovelMetadata(
+      id: 'novel-expand',
+      title: '可展开结果',
+      filePath: '/books/expand.epub',
+      format: NovelFormat.epub,
+      fileSize: BigInt.from(1024),
+      modifiedAt: 0,
+      addedAt: 0,
+      progress: 0,
+      isFavorite: false,
+      tags: const [],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibrarySearchResultTile(
+            metadata: metadata,
+            onTap: () => opened++,
+            expandable: true,
+            onToggleExpand: () => toggled++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('library-search-toggle-novel-expand')),
+    );
+    expect(toggled, 1);
+    expect(opened, 0);
+  });
+
+  testWidgets('展开后的正文概览显示章节、摘要并高亮关键词', (tester) async {
+    final match = LibrarySearchBookMatch.fromNodePayload(<String, dynamic>{
+      'chapter_index': 2,
+      'chapter_title': '第三章 风起',
+      'position': 42,
+      'snippet': '这是包含关键词的正文摘要',
+    });
+    var tapped = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibrarySearchExpandedPanel(
+            keyword: '关键词',
+            loading: false,
+            matches: [match],
+            error: null,
+            onTapMatch: (_) => tapped++,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('第三章 风起'), findsOneWidget);
+    expect(find.textContaining('关键词', findRichText: true), findsWidgets);
+    final richTexts = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .where((w) => w.text.toPlainText().contains('关键词'));
+    expect(richTexts, isNotEmpty);
+    final span = richTexts.first.text as TextSpan;
+    final highlighted = (span.children ?? const <InlineSpan>[])
+        .whereType<TextSpan>()
+        .where((s) => s.text == '关键词');
+    expect(highlighted, isNotEmpty);
+
+    await tester.tap(find.text('第三章 风起'));
+    expect(tapped, 1);
   });
 
   testWidgets('没有图片封面的书籍显示标题文字封面', (tester) async {

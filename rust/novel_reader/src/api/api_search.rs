@@ -1,14 +1,12 @@
 use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::folder_cover::collect_subtree_folder_ids;
-use crate::types::{NovelContent, NovelMetadata};
+use crate::types::NovelMetadata;
 
 use super::api_search_cache::*;
-use super::{get_library, get_novel_content};
+use super::get_library;
 
 /// 搜索匹配结果
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,7 +97,7 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
     }
 
     // 命中纯文本缓存时无需再载入整本内容/解压 EPUB
-    let chapters = get_search_chapters(&file_path, None)?;
+    let chapters = get_search_chapters(&file_path, None, true)?;
     let mut matches = Vec::new();
     for chapter in chapters.iter() {
         if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
@@ -265,7 +263,7 @@ pub fn search_in_all_novels_batched(
             }
 
             // 命中去标签纯文本缓存则无需再次解压/克隆整本书
-            match get_search_chapters(&novel.file_path, None) {
+            match get_search_chapters(&novel.file_path, None, false) {
                 Ok(chapters) => {
                     let match_count = count_matches_in_chapters(&chapters, &keyword_lower);
                     if match_count > 0 {
@@ -325,7 +323,7 @@ pub fn search_in_all_novels(
     let search_results: Vec<_> = novels
         .par_iter()
         .filter_map(|novel| {
-            match get_search_chapters(&novel.file_path, None) {
+            match get_search_chapters(&novel.file_path, None, false) {
                 Ok(chapters) => {
                     let match_count = count_matches_in_chapters(&chapters, &keyword_lower);
                     if match_count > 0 {

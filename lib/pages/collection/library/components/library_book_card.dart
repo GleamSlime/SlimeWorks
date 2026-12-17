@@ -36,6 +36,11 @@ Future<void> openLibraryNovel(
   /// 搜索页等不在 ShellRoute 内容区里的页面会传 true：
   /// 这类页面本身挂在根 Navigator 上，本机阅读器也必须压到它上面才看得见。
   bool useRootNavigator = false,
+
+  /// 从全文搜索概览点入时：直接打开对应章节并定位/高亮关键词。
+  int? initialChapterIndex,
+  String? searchKeyword,
+  int? searchPosition,
 }) async {
   if (viewModel.isRemoteNovel(metadata.id)) {
     // 桌面端与移动端统一走**全屏页面**。
@@ -58,6 +63,9 @@ Future<void> openLibraryNovel(
               nodeId: nodeId,
               nodeName: nodeName,
               onFavoriteChanged: viewModel.refreshRemoteNovels,
+              initialChapterIndex: initialChapterIndex,
+              searchKeyword: searchKeyword,
+              searchPosition: searchPosition,
             ),
             transitionsBuilder: (_, animation, _, child) {
               final curved = CurvedAnimation(parent: animation, curve: AppMotion.decelerate);
@@ -83,7 +91,12 @@ Future<void> openLibraryNovel(
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: kNovelReaderRoutePath),
-        builder: (_) => NovelReaderPage(novel: metadata),
+        builder: (_) => NovelReaderPage(
+          novel: metadata,
+          initialChapterIndex: initialChapterIndex,
+          searchKeyword: searchKeyword,
+          searchPosition: searchPosition,
+        ),
       ),
     );
     await viewModel.loadNovels();

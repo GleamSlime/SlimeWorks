@@ -25,6 +25,9 @@ const Loggers _logger = Loggers(name: '书籍');
 /// 书籍阅读器 ViewModel
 class NovelReaderViewModel extends GetxController {
   final NovelMetadata novel;
+  final int? initialChapterIndex;
+  final String? initialSearchKeyword;
+  final int? initialSearchPosition;
 
   final chapters = <NovelChapter>[].obs;
   final currentChapterIndex = 0.obs;
@@ -69,7 +72,12 @@ class NovelReaderViewModel extends GetxController {
   BuildContext? _pageContext;
   void setContext(BuildContext ctx) => _pageContext = ctx;
 
-  NovelReaderViewModel(this.novel);
+  NovelReaderViewModel(
+    this.novel, {
+    this.initialChapterIndex,
+    this.initialSearchKeyword,
+    this.initialSearchPosition,
+  });
 
   @override
   void onInit() {
@@ -239,23 +247,30 @@ class NovelReaderViewModel extends GetxController {
       // }
 
       if (chapters.isNotEmpty) {
-        // 根据上次阅读进度恢复到对应章节
+        // 根据上次阅读进度恢复到对应章节；从全文搜索概览点入则直达命中章节
         final len = chapters.length;
         int startIndex = 0;
-        try {
-          final p = novel.progress;
-          if (p > 0) {
-            startIndex = (p * len).floor();
-            if (startIndex < 0) startIndex = 0;
-            if (startIndex >= len) startIndex = len - 1;
-            currentChapterFraction = (p * len - startIndex).clamp(0.0, 1.0);
+        if (initialChapterIndex != null) {
+          startIndex = initialChapterIndex!.clamp(0, len - 1);
+          currentChapterFraction = 0;
+        } else {
+          try {
+            final p = novel.progress;
+            if (p > 0) {
+              startIndex = (p * len).floor();
+              if (startIndex < 0) startIndex = 0;
+              if (startIndex >= len) startIndex = len - 1;
+              currentChapterFraction = (p * len - startIndex).clamp(0.0, 1.0);
+            }
+          } catch (_) {
+            startIndex = 0;
           }
-        } catch (_) {
-          startIndex = 0;
         }
         _logger.info(
           '[Novel UI] Restoring chapter index $startIndex (progress=${(novel.progress * 100).toStringAsFixed(1)}%)',
         );
+        final keyword = initialSearchKeyword?.trim() ?? '';
+        if (keyword.isNotEmpty) lastSearchQuery.value = keyword;
         // 先设置索引以更新 UI 选中状态，再加载章节内容
         currentChapterIndex.value = startIndex;
         _logger.info(
@@ -271,6 +286,7 @@ class NovelReaderViewModel extends GetxController {
             .difference(beforeChapter)
             .inMilliseconds;
         _logger.info('[Novel UI] Initial chapter load took ${chapterLoadMs}ms');
+        if (keyword.isNotEmpty) await _applyInitialSearchJump(startIndex);
       }
 
       final now = DateTime.now();
@@ -290,6 +306,29 @@ class NovelReaderViewModel extends GetxController {
       if (isAutoTranslateEnabled.value && translationModel.value != null) {
         translateCurrentChapter();
       }
+    }
+  }
+
+  /// 从全文搜索概览打开时，为命中章节植入单条搜索匹配并滚动到该位置。
+  Future<void> _applyInitialSearchJump(int chapterIndex) async {
+    if (isClosed || chapterIndex < 0 || chapterIndex >= chapters.length) return;
+    final keyword = initialSearchKeyword?.trim() ?? '';
+    if (keyword.isEmpty) return;
+    final position = initialSearchPosition ?? 0;
+    final title = chapters[chapterIndex].title;
+    searchMatches.value = [
+      SearchMatch(
+        chapterIndex: BigInt.from(chapterIndex),
+        chapterTitle: title,
+        position: BigInt.from(position),
+        snippet: '',
+      ),
+    ];
+    selectedSearchIndex.value = 0;
+    if (position <= 0) return;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!isClosed && currentChapterIndex.value == chapterIndex) {
+      searchScrollTrigger.value++;
     }
   }
 
