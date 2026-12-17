@@ -9,8 +9,7 @@ use std::fs;
 use zip::ZipArchive;
 
 use super::parser_epub_images::{
-    epub_cache_key, guess_image_mime, is_image_entry, load_image_data_url, resolve_image_entry_name,
-    BasenameIndex,
+    epub_cache_key, is_image_entry, load_image_data_url, resolve_image_entry_name, BasenameIndex,
 };
 
 /// epub 文件解析器
@@ -404,7 +403,8 @@ impl EpubParser {
         if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
             if let Some(bytes) = crate::book_disk_cache::read_cached_entry(&cache_dir, resource) {
                 if !bytes.is_empty() && bytes.len() <= MAX_IMAGE_RESOURCE_BYTES {
-                    return Ok((bytes, guess_image_mime(&lower).to_string()));
+                    let mime = super::parser_epub_images::sniff_image_mime(&lower, &bytes);
+                    return Ok((bytes, mime.to_string()));
                 }
             }
         }
@@ -426,7 +426,8 @@ impl EpubParser {
         if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
             let _ = crate::book_disk_cache::write_cached_entry(&cache_dir, resource, &buffer);
         }
-        Ok((buffer, guess_image_mime(&lower).to_string()))
+        let mime = super::parser_epub_images::sniff_image_mime(&lower, &buffer);
+        Ok((buffer, mime.to_string()))
     }
 
     /// 章节字节 → 字符串，遇到替换字符时按常见中文/日文编码回退。
