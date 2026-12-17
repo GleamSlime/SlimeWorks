@@ -93,6 +93,33 @@ void main() {
     expect(find.textContaining('已保存'), findsNothing);
   });
 
+  testWidgets('Toast 开始退场后立即禁止重复操作', (tester) async {
+    var actionCalls = 0;
+    await tester.pumpWidget(buildApp());
+    center.showToast(
+      FeedbackToast(
+        title: '已移入回收站',
+        action: FeedbackAction(
+          id: 'undo',
+          label: '撤销',
+          onPressed: () async => actionCalls++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('撤销'));
+    await tester.pump();
+    expect(actionCalls, 1);
+
+    // 退场动画仍在进行，但卡片已不属于可操作的活动提示。
+    await tester.tap(find.text('撤销'), warnIfMissed: false);
+    await tester.pump();
+    expect(actionCalls, 1);
+
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Toast 相对窗口水平居中，新增条目推动旧条目下移', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
