@@ -72,9 +72,8 @@ void main() {
     );
     expect(style.separatorThickness, m.kSpace8);
     expect(style.separatorColor, Colors.transparent);
-    // 右键菜单已统一为不透明浮层：surfaceRaised + hairline 描边，
-    // 不再使用玻璃面板的半透明 tint。
-    expect(style.menuColor, s.surfaceRaised);
+    // 菜单面板透明，只靠背景模糊、hairline 描边与阴影区分层级。
+    expect(style.menuColor, Colors.transparent);
     expect(style.borderColor, s.hairline);
     expect(style.menuShadows, s.elevation(Elevation.floating));
     expect(style.defaultIconSize, m.iconSize20);
@@ -90,8 +89,10 @@ void main() {
               ),
             )
             as SmartContextMenuSimpleItem;
-    expect(destructive.isDestructive, isTrue);
+    // 危险项不再让 simple 自带着色（会叠加淡红底），改由 customBuilder 自绘透明背景。
+    expect(destructive.isDestructive, isFalse);
     expect(destructive.tintColor, isNull);
+    expect(destructive.customBuilder, isNotNull);
     expect(destructive.titleStyle?.color, s.danger.color);
     expect(item.leading, isA<Icon>());
 

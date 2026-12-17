@@ -32,8 +32,7 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage>
-    with SingleTickerProviderStateMixin {
+class _SettingsPageState extends State<SettingsPage> with SingleTickerProviderStateMixin {
   late final List<_SettingsTab> _tabs;
   late final TabController _controller;
 
@@ -50,8 +49,7 @@ class _SettingsPageState extends State<SettingsPage>
       ),
       const _SettingsTab(label: '通知设置', content: NotificationSettingsTab()),
       // 移动端隐藏工具设置（解压、阿里云均不可用）
-      if (!isMobile)
-        const _SettingsTab(label: '工具设置', content: _ToolsSettingsWrapper()),
+      if (!isMobile) const _SettingsTab(label: '工具设置', content: _ToolsSettingsWrapper()),
       const _SettingsTab(label: '其他设置', content: _OtherSettingsWrapper()),
     ];
     _controller = TabController(length: _tabs.length, vsync: this);
@@ -68,7 +66,8 @@ class _SettingsPageState extends State<SettingsPage>
     return ScreenChrome(
       data: ScreenChromeData(
         title: '设置',
-        toolbarHeight: AppTheme.metrics.kSpace48,
+        mobileBodyHandlesInsets: true,
+        toolbarHeight: AppTheme.metrics.kSpace24,
         toolbar: _SettingsTabBar(
           controller: _controller,
           tabs: _tabs.map((tab) => tab.label).toList(),
@@ -82,34 +81,48 @@ class _SettingsPageState extends State<SettingsPage>
   }
 }
 
+/// 把带固定二级 tab 的设置子页整体让到 AppBar 下方。
+///
+/// 正文铺到 AppBar 背后后，子页顶部的固定 tab 行会顶到系统状态栏后面；这里先
+/// 让出顶栏高度，再把子树的 MediaQuery 顶部 Insets 清零，避免子页滚动 padding
+/// 重复叠加一次顶栏高度。
+Widget _belowAppBar(BuildContext context, Widget child) {
+  final media = MediaQuery.of(context);
+  final top = media.padding.top;
+  if (top <= 0) return child;
+  return Padding(
+    padding: EdgeInsets.only(top: top),
+    child: MediaQuery(
+      data: media.copyWith(padding: media.padding.copyWith(top: 0)),
+      child: child,
+    ),
+  );
+}
+
 class _NodeSettingsWrapper extends StatelessWidget {
   const _NodeSettingsWrapper();
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final controller = DefaultTabController.of(context);
-          return SizedBox(
-            height: constraints.maxHeight,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _SettingsTabBar(
-                  controller: controller,
-                  tabs: const ['设置', 'Ollama 设置'],
-                ),
-                Expanded(
-                  child: TabBarView(
-                    children: [NodeSettingsTab(), OllamaSettingsTab()],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+    return _belowAppBar(
+      context,
+      DefaultTabController(
+        length: 2,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final controller = DefaultTabController.of(context);
+            return SizedBox(
+              height: constraints.maxHeight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _SettingsTabBar(controller: controller, tabs: const ['设置', 'Ollama 设置']),
+                  Expanded(child: TabBarView(children: [NodeSettingsTab(), OllamaSettingsTab()])),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -144,22 +157,25 @@ class _OtherSettingsWrapper extends StatelessWidget {
         if (kDebugMode && !remoteMode) const MockModeTab(),
       ];
 
-      return DefaultTabController(
-        length: tabLabels.length,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final controller = DefaultTabController.of(context);
-            return SizedBox(
-              height: constraints.maxHeight,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _SettingsTabBar(controller: controller, tabs: tabLabels),
-                  Expanded(child: TabBarView(children: children)),
-                ],
-              ),
-            );
-          },
+      return _belowAppBar(
+        context,
+        DefaultTabController(
+          length: tabLabels.length,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final controller = DefaultTabController.of(context);
+              return SizedBox(
+                height: constraints.maxHeight,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _SettingsTabBar(controller: controller, tabs: tabLabels),
+                    Expanded(child: TabBarView(children: children)),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       );
     });
@@ -175,10 +191,7 @@ class _ToolsSettingsWrapper extends StatelessWidget {
     // 远程模式下解压工具入口已隐藏，这里不再给它的设置
     return Obx(() {
       final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
-      final tabLabels = <String>[
-        if (!isMobile && !remoteMode) '解压设置',
-        if (!isMobile) '阿里云',
-      ];
+      final tabLabels = <String>[if (!isMobile && !remoteMode) '解压设置', if (!isMobile) '阿里云'];
       final children = <Widget>[
         if (!isMobile && !remoteMode) const ExtractSettingsTab(),
         if (!isMobile) const AliyunSettingsTab(),
@@ -188,22 +201,25 @@ class _ToolsSettingsWrapper extends StatelessWidget {
         return const Center(child: Text('当前平台无可用工具设置'));
       }
 
-      return DefaultTabController(
-        length: tabLabels.length,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final controller = DefaultTabController.of(context);
-            return SizedBox(
-              height: constraints.maxHeight,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _SettingsTabBar(controller: controller, tabs: tabLabels),
-                  Expanded(child: TabBarView(children: children)),
-                ],
-              ),
-            );
-          },
+      return _belowAppBar(
+        context,
+        DefaultTabController(
+          length: tabLabels.length,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final controller = DefaultTabController.of(context);
+              return SizedBox(
+                height: constraints.maxHeight,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _SettingsTabBar(controller: controller, tabs: tabLabels),
+                    Expanded(child: TabBarView(children: children)),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       );
     });
@@ -242,14 +258,13 @@ class _SettingsTabBar extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         // 长标签行可以横向滚动，但首尾不能贴着窗口边缘；padding 属于滚动内容，
         // 滚到最右端时最后一项同样保留间距（节点/其他/工具子页共用此组件）。
-        padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
+        padding: EdgeInsets.symmetric(
+          horizontal: AppTheme.metrics.kSpace12,
+          vertical: AppTheme.metrics.kSpace4,
+        ),
         child: Row(
           children: List.generate(tabs.length, (index) {
-            return _SettingsTabItem(
-              label: tabs[index],
-              index: index,
-              controller: tabController,
-            );
+            return _SettingsTabItem(label: tabs[index], index: index, controller: tabController);
           }),
         ),
       ),
@@ -262,11 +277,7 @@ class _SettingsTabItem extends StatefulWidget {
   final int index;
   final TabController controller;
 
-  const _SettingsTabItem({
-    required this.label,
-    required this.index,
-    required this.controller,
-  });
+  const _SettingsTabItem({required this.label, required this.index, required this.controller});
 
   @override
   State<_SettingsTabItem> createState() => _SettingsTabItemState();
@@ -340,19 +351,13 @@ class _SettingsTabItemState extends State<_SettingsTabItem> {
           duration: AppMotion.base,
           curve: AppMotion.standard,
           margin: EdgeInsets.only(right: m.kSpace6),
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace14,
-            vertical: m.kSpace8,
-          ),
+          padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace8),
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: m.radius10,
             border: borderColor == null
                 ? null
-                : Border.all(
-                    color: borderColor,
-                    width: AppTheme.metrics.strokeHairline,
-                  ),
+                : Border.all(color: borderColor, width: AppTheme.metrics.strokeHairline),
             boxShadow: shadows,
           ),
           child: Text(

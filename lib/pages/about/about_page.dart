@@ -39,12 +39,13 @@ class AboutPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ScreenChrome(
-      data: const ScreenChromeData(title: '关于'),
+      data: const ScreenChromeData(title: '关于', mobileBodyHandlesInsets: true),
       child: Scaffold(
         body: Center(
-          child: SingleChildScrollView(
+          child: Builder(
+            builder: (bodyContext) => SingleChildScrollView(
             padding: mobileContentPadding(
-              context,
+              bodyContext,
               EdgeInsets.symmetric(
                 horizontal: AppTheme.metrics.kSpace40,
                 vertical: AppTheme.metrics.kSpace32,
@@ -71,6 +72,7 @@ class AboutPage extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),

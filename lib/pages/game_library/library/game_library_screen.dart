@@ -56,8 +56,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
   Map<String, Object?> exportPageState() => viewModel.exportPageState();
 
   @override
-  void restorePageState(Map<String, Object?> filters) =>
-      viewModel.restorePageState(filters);
+  void restorePageState(Map<String, Object?> filters) => viewModel.restorePageState(filters);
 
   @override
   GameLibraryViewModel createViewModel() => GameLibraryViewModel();
@@ -87,7 +86,11 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
           icon: DrawIcon(StrokeIcons.driveFolderUpload),
           label: const Text('批量导入'),
         ),
-        FilledButton.icon(onPressed: _showAddDialog, icon: DrawIcon(StrokeIcons.add), label: const Text('添加游戏')),
+        FilledButton.icon(
+          onPressed: _showAddDialog,
+          icon: DrawIcon(StrokeIcons.add),
+          label: const Text('添加游戏'),
+        ),
         IconButton(
           onPressed: () => const GameCategoriesRoute().go(context),
           icon: DrawIcon(StrokeIcons.folderCopy),
@@ -99,7 +102,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
           tooltip: '统计',
         ),
       ],
-      toolbarHeight: AppTheme.metrics.kSpace48,
+      toolbarHeight: AppTheme.metrics.kSpace32,
       toolbar: GameLibraryFilterBar(viewModel: viewModel),
     );
   }
@@ -111,7 +114,8 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
       final List<GameItem> items = viewModel.filteredGames;
       final Object? loadError = viewModel.loadError.value;
       if (items.isEmpty) {
-        final bool hasFilter = viewModel.searchQuery.value.trim().isNotEmpty ||
+        final bool hasFilter =
+            viewModel.searchQuery.value.trim().isNotEmpty ||
             viewModel.selectedStatus.value != null ||
             viewModel.selectedTag.value.trim().isNotEmpty;
         return GameLibraryEmptyState(
@@ -124,8 +128,7 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
 
       return Column(
         children: <Widget>[
-          if (loadError != null)
-            GameLoadErrorBanner(error: loadError, onRetry: _retryLoad),
+          if (loadError != null) GameLoadErrorBanner(error: loadError, onRetry: _retryLoad),
           // 多选工具栏（选中时才显示）
           GameSelectionBar(
             viewModel: viewModel,
@@ -296,7 +299,8 @@ class _GameLibraryScreenState extends BasePageState<GameLibraryViewModel, GameLi
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              DrawIcon(StrokeIcons.inventory2,
+                              DrawIcon(
+                                StrokeIcons.inventory2,
                                 size: AppTheme.metrics.iconSize64,
                                 color: s.accent,
                               ),
@@ -721,16 +725,10 @@ class _GameCardState extends State<_GameCard> {
         GlassMenuItem<String>(
           value: 'select',
           label: widget.isSelected ? '取消选择' : '选择',
-          icon: widget.isSelected
-              ? StrokeIcons.checkBox
-              : StrokeIcons.checkBoxOutlineBlank,
+          icon: widget.isSelected ? StrokeIcons.checkBox : StrokeIcons.checkBoxOutlineBlank,
         ),
         const PopupMenuDivider(),
-        GlassMenuItem<String>(
-          value: 'launch',
-          label: '启动游戏',
-          icon: StrokeIcons.playCircleOutline,
-        ),
+        GlassMenuItem<String>(value: 'launch', label: '启动游戏', icon: StrokeIcons.playCircleOutline),
         const PopupMenuDivider(),
         GlassMenuItem<String>(
           value: 'favorite',
@@ -742,11 +740,7 @@ class _GameCardState extends State<_GameCard> {
           label: '刷新元数据',
           icon: StrokeIcons.cloudDownload,
         ),
-        GlassMenuItem<String>(
-          value: 'open_folder',
-          label: '打开所在文件夹',
-          icon: StrokeIcons.folderOpen,
-        ),
+        GlassMenuItem<String>(value: 'open_folder', label: '打开所在文件夹', icon: StrokeIcons.folderOpen),
         const PopupMenuDivider(),
         GlassMenuItem<String>(
           value: 'delete',
@@ -842,7 +836,11 @@ class _GameCardState extends State<_GameCard> {
                                 color: s.accentSolid,
                                 shape: BoxShape.circle,
                               ),
-                              child: DrawIcon(StrokeIcons.check, color: s.accentOn, size: AppTheme.metrics.iconSize16),
+                              child: DrawIcon(
+                                StrokeIcons.check,
+                                color: s.accentOn,
+                                size: AppTheme.metrics.iconSize16,
+                              ),
                             ),
                           ),
                         // 右上角收藏/菜单
@@ -856,7 +854,11 @@ class _GameCardState extends State<_GameCard> {
                                 color: s.mediaStage.withValues(alpha: .38),
                                 shape: BoxShape.circle,
                               ),
-                              child: DrawIcon(StrokeIcons.moreVert, color: s.onMedia, size: AppTheme.metrics.iconSize18),
+                              child: DrawIcon(
+                                StrokeIcons.moreVert,
+                                color: s.onMedia,
+                                size: AppTheme.metrics.iconSize18,
+                              ),
                             ),
                             onSelected: (String value) {
                               switch (value) {
@@ -906,7 +908,10 @@ class _GameCardState extends State<_GameCard> {
                           left: AppTheme.metrics.kSpace6,
                           bottom: AppTheme.metrics.kSpace6,
                           child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace6, vertical: AppTheme.metrics.kSpace2),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: AppTheme.metrics.kSpace6,
+                              vertical: AppTheme.metrics.kSpace2,
+                            ),
                             decoration: BoxDecoration(
                               color: s.mediaScrimMedium,
                               borderRadius: AppTheme.metrics.radius4,
@@ -997,7 +1002,11 @@ class _GameCardState extends State<_GameCard> {
                           Row(
                             children: <Widget>[
                               if (widget.game.rating > 0) ...<Widget>[
-                                DrawIcon(StrokeIcons.star, size: AppTheme.metrics.iconSize12, color: s.warning.color),
+                                DrawIcon(
+                                  StrokeIcons.star,
+                                  size: AppTheme.metrics.iconSize12,
+                                  color: s.warning.color,
+                                ),
                                 SizedBox(width: AppTheme.metrics.kSpace2),
                                 Text(
                                   widget.game.rating.toStringAsFixed(1),
@@ -1028,7 +1037,11 @@ class _GameCardState extends State<_GameCard> {
                               ),
                               // 收藏属于"选中"状态，按规范用 accent 而非红/粉
                               if (widget.isFavorite)
-                                DrawIcon(StrokeIcons.favorite, size: AppTheme.metrics.iconSize12, color: s.accent),
+                                DrawIcon(
+                                  StrokeIcons.favorite,
+                                  size: AppTheme.metrics.iconSize12,
+                                  color: s.accent,
+                                ),
                             ],
                           ),
                         ],
@@ -1082,10 +1095,7 @@ class _GameCardState extends State<_GameCard> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            DrawIcon(StrokeIcons.sportsEsports,
-              size: AppTheme.metrics.iconSize32,
-              color: s.accent,
-            ),
+            DrawIcon(StrokeIcons.sportsEsports, size: AppTheme.metrics.iconSize32, color: s.accent),
             SizedBox(height: AppTheme.metrics.kSpace4),
             Text(
               widget.game.name.isNotEmpty ? widget.game.name[0].toUpperCase() : '?',

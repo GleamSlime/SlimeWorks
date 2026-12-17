@@ -18,6 +18,7 @@ import 'package:slime_works/pages/collection/picture/components/media_viewer_pag
 import 'package:slime_works/view_models/media_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 
 /// 媒体集合详情视图（集合内的媒体列表）
 ///
@@ -244,7 +245,7 @@ class MediaCollectionDetailView extends StatelessWidget {
                 final textScale = MediaCutoutGeometry.textScaleOf(context);
                 return GridView.builder(
                   key: ValueKey('grid_$collectionId'),
-                  padding: EdgeInsets.all(spacing),
+                  padding: mobileContentPadding(context, EdgeInsets.all(spacing)),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columnCount,
                     mainAxisSpacing: spacing,

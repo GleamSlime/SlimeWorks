@@ -9,6 +9,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 
 class NotificationSettingsTab extends StatefulWidget {
@@ -72,9 +73,9 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
     }
 
     return SingleChildScrollView(
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace12,
-        vertical: m.kSpace20,
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace20),
       ),
       child: Center(
         child: ConstrainedBox(

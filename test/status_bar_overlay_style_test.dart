@@ -31,7 +31,7 @@ void main() {
     expect(style.statusBarBrightness, Brightness.dark);
   });
 
-  testWidgets('移动端顶栏与底栏使用比书库底色稍亮的纯色且无投影', (tester) async {
+  testWidgets('移动端顶栏为半透明高斯模糊、底栏为纯色且均无投影', (tester) async {
     final light = AppTheme.mobileChromeColor(false);
     final dark = AppTheme.mobileChromeColor(true);
     expect(
@@ -55,6 +55,8 @@ void main() {
     );
     expect(chrome.contains('shadowColor: Colors.transparent'), isTrue);
     expect(chrome.contains('elevation: 0'), isTrue);
+    expect(chrome.contains('backgroundColor: Colors.transparent'), isTrue);
+    expect(chrome.contains('BackdropFilter'), isTrue);
     final nav = File(
       'lib/components/window/mobile_navigation.dart',
     ).readAsStringSync();

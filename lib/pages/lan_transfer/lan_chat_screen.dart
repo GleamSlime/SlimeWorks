@@ -51,14 +51,11 @@ class _LanChatScreenState extends State<LanChatScreen> {
     return ScreenChrome(
       data: ScreenChromeData(
         titleWidget: _buildChatTitleWidget(context),
-        toolbarHeight: AppTheme.metrics.kSpace48,
+        toolbarHeight: AppTheme.metrics.kSpace32,
         leading: IconButton(
           padding: EdgeInsets.zero,
           constraints: BoxConstraints(minWidth: scaleW(32), minHeight: scaleW(32)),
-          icon: DrawIcon(StrokeIcons.arrowBackIosNew,
-            size: scaleW(18),
-            color: s.textSecondary,
-          ),
+          icon: DrawIcon(StrokeIcons.arrowBackIosNew, size: scaleW(18), color: s.textSecondary),
           // GoRouter 返回，支持 iOS 左滑还原
           onPressed: () => goBackOrDashboard(context),
         ),

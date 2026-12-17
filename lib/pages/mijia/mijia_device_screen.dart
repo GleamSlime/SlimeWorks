@@ -107,6 +107,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
     return ScreenChrome(
       data: ScreenChromeData(
         title: _card?.name ?? '设备详情',
+        mobileBodyHandlesInsets: true,
         actions: [
           Obx(
             () => _viewModel.isPolling.value
@@ -137,13 +138,14 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           ),
         ],
       ),
-      child: FadeTransition(
+      child: Builder(
+        builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
           final card = _card;
           final latest = card?.latest;
           return SingleChildScrollView(
-            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+            padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -163,6 +165,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
             ),
           );
         }),
+      ),
       ),
     );
   }

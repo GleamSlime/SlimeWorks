@@ -1,7 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoButton, CupertinoIcons;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoButton, CupertinoIcons;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
@@ -132,10 +132,7 @@ class MediaCardMenuAction {
 ///
 /// 字幕语言这类二级菜单直接使用 [SmartContextMenuItem.submenu]，
 /// 由调用方在构建菜单时提供 children。
-SmartContextMenuItem buildMediaCardMenuAction(
-  BuildContext context,
-  MediaCardMenuAction action,
-) {
+SmartContextMenuItem buildMediaCardMenuAction(BuildContext context, MediaCardMenuAction action) {
   final s = AppSemantic.of(context);
   final m = AppTheme.metrics;
   final foreground = action.destructive
@@ -144,29 +141,48 @@ SmartContextMenuItem buildMediaCardMenuAction(
       ? s.accentText
       : s.textPrimary;
   // 已收藏是“选中态”而不是普通操作项，实心爱心统一走主题强调色。
-  final favorited =
-      action.isFavorited ?? (action.id == 'favorite' && action.selected);
+  final favorited = action.isFavorited ?? (action.id == 'favorite' && action.selected);
   final leadingColor = favorited ? s.accent : foreground;
   final titleStyle = buildMediaCardMenuTitleStyle(context, color: foreground);
+  final leading = action.selected
+      ? buildMediaCardMenuLeading(StrokeIcons.check, color: foreground)
+      : action.icon == null
+      ? null
+      : action.id == 'favorite'
+      ? Icon(
+          favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+          size: m.iconSize20,
+          color: leadingColor,
+        )
+      : buildMediaCardMenuLeading(action.icon!, color: leadingColor);
   return SmartContextMenuItem.simple(
     id: action.id,
     title: action.label,
-    // 与参考一致：删除组由包统一绘制红色文字和淡红底，按压时加深。
-    isDestructive: action.destructive,
-    leading: action.selected
-        ? buildMediaCardMenuLeading(StrokeIcons.check, color: foreground)
-        : action.icon == null
-        ? null
-        : action.id == 'favorite'
-        ? Icon(
-            favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-            size: m.iconSize20,
-            color: leadingColor,
-          )
-        : buildMediaCardMenuLeading(action.icon!, color: leadingColor),
+    // 危险项前景色已由 titleStyle/leading 计算；关闭 simple 自带着色，
+    // 避免组件自动叠加淡红底，改由 customBuilder 使用透明背景。
+    isDestructive: false,
+    leading: leading,
     titleStyle: titleStyle,
     padding: kMediaCardMenuItemPadding,
     childrenGap: kMediaCardMenuItemChildrenGap,
+    customBuilder: (context, state) {
+      return ColoredBox(
+        color: Colors.transparent,
+        child: Row(
+          children: [
+            if (leading != null) ...[leading, SizedBox(width: kMediaCardMenuItemChildrenGap)],
+            Expanded(
+              child: Text(
+                action.label,
+                style: titleStyle,
+                maxLines: SmartContextMenuDefaults.titleMaxLines,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+    },
     onTap: action.onTap,
   );
 }
@@ -183,16 +199,14 @@ SmartContextMenuStyle buildMediaCardMenuStyle(BuildContext context) {
   return SmartContextMenuStyle(
     // 菜单本体使用不透明浮层色，避免封面和底层文字穿过滚动选项；
     // 背景仍保留组件的预览模糊与 iOS 交互结构。
-    menuColor: s.surfaceRaised,
+    menuColor: s.surfaceRaised.withAlpha(150),
     borderColor: s.hairline,
     borderRadius: m.radiusOverlay,
     menuShadows: s.elevation(Elevation.floating),
     menuBlur: SmartContextMenuBlur.small,
     backgroundBlur: SmartContextMenuBlur.medium,
     backButtonStyle: SmartContextMenuBackButtonStyle(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(m.radiusOverlay.topLeft.x),
-      ),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(m.radiusOverlay.topLeft.x)),
       foregroundColor: s.textPrimary,
       titleStyle: buildMediaCardMenuTitleStyle(
         context,
@@ -295,12 +309,7 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
       menuHeightFactor: SmartContextMenuDefaults.menuHeightFactor,
       menuGap: m.kSpace12,
       // 顶部多留一段呼吸空间，避免贴近窗口/状态栏；左右和底部保持 16。
-      screenPadding: EdgeInsets.fromLTRB(
-        m.kSpace16,
-        m.kSpace32,
-        m.kSpace16,
-        m.kSpace16,
-      ),
+      screenPadding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace32, m.kSpace16, m.kSpace16),
       labels: const SmartContextMenuLabels(
         back: '返回',
         retry: '重试',
@@ -333,9 +342,7 @@ class MediaCardContextMenuState extends State<MediaCardContextMenu> {
                     child: Align(
                       alignment: header.alignment,
                       child: ScaleTransition(
-                        scale: header.animation.drive(
-                          CurveTween(curve: AppMotion.springCurve),
-                        ),
+                        scale: header.animation.drive(CurveTween(curve: AppMotion.springCurve)),
                         alignment: Alignment(header.alignment.x, 1),
                         child: _MediaQuickActionBar(
                           items: quickItems,
@@ -368,51 +375,50 @@ class _MediaQuickActionBar extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final iconSize = m.iconSize22;
-    return Container(
-      width: math.min(
-        kMediaCardMenuWidth,
-        m.kSpace8 + items.length * m.kSpace56,
-      ),
-      alignment: Alignment.center,
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace3),
-      decoration: BoxDecoration(
-        color: s.glassPanelTint,
-        borderRadius: m.radiusPill,
-        border: Border.all(color: s.glassBorder, width: m.strokeHairline),
-        boxShadow: s.elevation(Elevation.floating),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final item in items)
-              Tooltip(
-                message: item.title,
-                waitDuration: const Duration(milliseconds: 350),
-                child: Semantics(
-                  button: true,
-                  label: item.title,
-                  child: CupertinoButton(
-                    key: ValueKey('media-menu-quick-${item.id}'),
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size(m.kSpace44, m.kSpace40),
-                    onPressed: () => onSelected(item),
-                    child: IconTheme.merge(
-                      data: IconThemeData(
-                        size: iconSize,
-                        color: item.isDestructive
-                            ? s.danger.color
-                            : s.textPrimary,
+    return ClipRRect(
+      borderRadius: m.radiusPill,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: AppGlass.blurSoft, sigmaY: AppGlass.blurSoft),
+        child: Container(
+          width: math.min(kMediaCardMenuWidth, m.kSpace8 + items.length * m.kSpace56),
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(horizontal: m.kSpace4, vertical: m.kSpace3),
+          decoration: BoxDecoration(
+            color: s.glassPanelTint.withAlpha(100),
+            borderRadius: m.radiusPill,
+            border: Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline),
+            boxShadow: s.elevation(Elevation.floating),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in items)
+                  Tooltip(
+                    message: item.title,
+                    waitDuration: const Duration(milliseconds: 350),
+                    child: Semantics(
+                      button: true,
+                      label: item.title,
+                      child: CupertinoButton(
+                        key: ValueKey('media-menu-quick-${item.id}'),
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size(m.kSpace44, m.kSpace40),
+                        onPressed: () => onSelected(item),
+                        child: IconTheme.merge(
+                          data: IconThemeData(
+                            size: iconSize,
+                            color: item.isDestructive ? s.danger.color : s.textPrimary,
+                          ),
+                          child: item.leading ?? SizedBox(width: iconSize, height: iconSize),
+                        ),
                       ),
-                      child:
-                          item.leading ??
-                          SizedBox(width: iconSize, height: iconSize),
                     ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

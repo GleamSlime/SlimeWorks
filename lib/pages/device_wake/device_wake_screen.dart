@@ -4,6 +4,7 @@ import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -100,6 +101,7 @@ class _DeviceWakeScreenState extends State<DeviceWakeScreen> {
     return ScreenChrome(
       data: ScreenChromeData(
         title: '设备唤醒',
+        mobileBodyHandlesInsets: true,
         actions: [
           IconButton(
             onPressed: () => _showEditor(),
@@ -110,10 +112,11 @@ class _DeviceWakeScreenState extends State<DeviceWakeScreen> {
           SizedBox(width: m.kSpace8),
         ],
       ),
-      child: Obx(() {
+      child: Builder(
+        builder: (bodyContext) => Obx(() {
         final devices = _service.wakeDevices.toList();
         return SingleChildScrollView(
-          padding: EdgeInsets.all(m.kSpace16),
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -127,6 +130,7 @@ class _DeviceWakeScreenState extends State<DeviceWakeScreen> {
           ),
         );
       }),
+      ),
     );
   }
 

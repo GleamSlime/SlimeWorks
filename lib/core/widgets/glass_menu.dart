@@ -84,20 +84,13 @@ class _GlassMenuRow extends StatelessWidget {
       // 按下不重播——那一下菜单已经关掉了，播了也看不见。
       broadcastPress: false,
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: m.kSpace6,
-          vertical: m.kSpace4,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: m.kSpace6, vertical: m.kSpace4),
         child: Row(
           children: [
             SizedBox(
               width: slot,
               child: selected
-                  ? DrawIcon(
-                      StrokeIcons.check,
-                      size: m.iconSize16,
-                      color: s.accent,
-                    )
+                  ? DrawIcon(StrokeIcons.check, size: m.iconSize16, color: s.accent)
                   : icon == null
                   ? null
                   : DrawIcon(icon!, size: m.iconSize16, color: iconColor),

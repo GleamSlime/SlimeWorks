@@ -62,8 +62,7 @@ class MangaReaderScreen extends BasePage<MangaReaderViewModel> {
   State<MangaReaderScreen> createState() => _MangaReaderScreenState();
 }
 
-class _MangaReaderScreenState
-    extends BasePageState<MangaReaderViewModel, MangaReaderScreen> {
+class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaReaderScreen> {
   final ScrollController _scrollController = ScrollController();
 
   /// 本地沉浸模式状态（替代全局 DesktopScreenProvider.mobileImmersiveMode）
@@ -202,8 +201,7 @@ class _MangaReaderScreenState
         // 向下
         _scrollUpAccum = 0;
         _scrollDownAccum += delta;
-        if (_scrollDownAccum >= _kImmersiveScrollThreshold &&
-            !_isImmersive.value) {
+        if (_scrollDownAccum >= _kImmersiveScrollThreshold && !_isImmersive.value) {
           _scrollDownAccum = 0;
           _isImmersive.value = true;
         }
@@ -222,16 +220,12 @@ class _MangaReaderScreenState
 
   @override
   Widget buildLoadingSkeleton(BuildContext context) => MangaReaderSkeleton(
-    epsTitle: widget.epsTitle.isNotEmpty
-        ? widget.epsTitle
-        : '第 ${widget.epsOrder} 话',
+    epsTitle: widget.epsTitle.isNotEmpty ? widget.epsTitle : '第 ${widget.epsOrder} 话',
   );
 
   @override
   Widget buildContent(BuildContext context) {
-    final String epsTitle = widget.epsTitle.isNotEmpty
-        ? widget.epsTitle
-        : '第 ${widget.epsOrder} 话';
+    final String epsTitle = widget.epsTitle.isNotEmpty ? widget.epsTitle : '第 ${widget.epsOrder} 话';
     // 阅读舞台与顶底栏是恒深/恒白的媒体 chrome，不随明暗反转
     final s = AppSemantic.of(context);
     final useLocalChrome = useLocalScreenChrome();
@@ -346,10 +340,7 @@ class _MangaReaderScreenState
             offset: isImmersive ? const Offset(0, -1) : Offset.zero,
             child: ClipRect(
               child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: AppGlass.blurMedium,
-                  sigmaY: AppGlass.blurMedium,
-                ),
+                filter: ImageFilter.blur(sigmaX: AppGlass.blurMedium, sigmaY: AppGlass.blurMedium),
                 child: Container(
                   decoration: BoxDecoration(
                     // 覆盖层压在漫画画面之上：白色磨砂 + 深色字是固定搭配，
@@ -368,14 +359,15 @@ class _MangaReaderScreenState
                       height: AppTheme.metrics.kSpace48,
                       child: AppBar(
                         primary: false,
-                        toolbarHeight: AppTheme.metrics.kSpace48,
+                        toolbarHeight: AppTheme.metrics.kSpace32,
                         backgroundColor: Colors.transparent,
                         elevation: 0,
                         foregroundColor: s.onMediaInk.withValues(alpha: .87),
                         leading: IconButton(
                           key: const ValueKey('manga-reader-local-back'),
                           tooltip: '返回',
-                          icon: DrawIcon(StrokeIcons.arrowBackIosNew,
+                          icon: DrawIcon(
+                            StrokeIcons.arrowBackIosNew,
                             size: AppTheme.metrics.iconSize20,
                           ),
                           onPressed: _handleBack,
@@ -398,7 +390,8 @@ class _MangaReaderScreenState
                           IconButton(
                             key: const ValueKey('manga-reader-local-more'),
                             tooltip: '更多',
-                            icon: DrawIcon(StrokeIcons.moreHoriz,
+                            icon: DrawIcon(
+                              StrokeIcons.moreHoriz,
                               size: AppTheme.metrics.iconSize22,
                             ),
                             onPressed: () => _showMoreMenu(context),
@@ -426,9 +419,7 @@ class _MangaReaderScreenState
       useRootNavigator: true,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: AppTheme.metrics.radius16.topLeft,
-        ),
+        borderRadius: BorderRadius.vertical(top: AppTheme.metrics.radius16.topLeft),
       ),
       builder: (ctx) => SafeArea(
         child: Column(
@@ -437,10 +428,7 @@ class _MangaReaderScreenState
             ListTile(
               leading: DrawIcon(StrokeIcons.download),
               title: const Text('下载'),
-              subtitle: Text(
-                '选择章节下载',
-                style: AppTextStyles.caption(ctx),
-              ),
+              subtitle: Text('选择章节下载', style: AppTextStyles.caption(ctx)),
               onTap: () {
                 Navigator.of(ctx).pop();
                 // 释放菜单弹层占用的标志位，否则下载弹层会被同一把锁拦住
@@ -452,10 +440,7 @@ class _MangaReaderScreenState
               ListTile(
                 leading: DrawIcon(StrokeIcons.saveAlt),
                 title: const Text('离线保存到媒体库'),
-                subtitle: Text(
-                  '保存所有已加载图片',
-                  style: AppTextStyles.caption(ctx),
-                ),
+                subtitle: Text('保存所有已加载图片', style: AppTextStyles.caption(ctx)),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   AppFeedback.info('待实现：保存到媒体库');
@@ -518,9 +503,7 @@ class _MangaReaderScreenState
         useRootNavigator: true,
         isScrollControlled: true,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: AppTheme.metrics.radius16.topLeft,
-          ),
+          borderRadius: BorderRadius.vertical(top: AppTheme.metrics.radius16.topLeft),
         ),
         builder: (ctx) {
           return StatefulBuilder(
@@ -547,10 +530,7 @@ class _MangaReaderScreenState
                             m.kSpace16,
                             m.kSpace8,
                           ),
-                          child: Text(
-                            '选择节点',
-                            style: AppTextStyles.sectionTitle(sheetCtx),
-                          ),
+                          child: Text('选择节点', style: AppTextStyles.sectionTitle(sheetCtx)),
                         ),
                         if (nodes.enabledRemoteNodes.isEmpty)
                           const ListTile(title: Text('暂无已启用的节点'))
@@ -558,8 +538,7 @@ class _MangaReaderScreenState
                           // 节点多时内部滚动，避免超出弹层高度溢出
                           ConstrainedBox(
                             constraints: BoxConstraints(
-                              maxHeight:
-                                  MediaQuery.of(sheetCtx).size.height * 0.6,
+                              maxHeight: MediaQuery.of(sheetCtx).size.height * 0.6,
                             ),
                             child: ListView(
                               shrinkWrap: true,
@@ -585,8 +564,7 @@ class _MangaReaderScreenState
                                             color: s.accent,
                                           )
                                         : null,
-                                    onTap: () =>
-                                        Navigator.of(sheetCtx).pop(n),
+                                    onTap: () => Navigator.of(sheetCtx).pop(n),
                                   ),
                                 ),
                               ],
@@ -615,10 +593,7 @@ class _MangaReaderScreenState
                 // 尽量从媒体库根目录开始浏览，解析失败则从节点根开始
                 String initial = '/';
                 try {
-                  final root = await nodes.resolveNodeUploadTarget(
-                    nodeId: node.id,
-                    folderId: '',
-                  );
+                  final root = await nodes.resolveNodeUploadTarget(nodeId: node.id, folderId: '');
                   if (root.targetDir.isNotEmpty) {
                     initial = root.targetDir;
                   } else if (root.candidates.isNotEmpty) {
@@ -649,10 +624,8 @@ class _MangaReaderScreenState
                 // ignore: use_build_context_synchronously
                 final folder = await showDialog<(String, String)>(
                   context: ctx2,
-                  builder: (_) => NodeMediaFolderPicker(
-                    nodeId: pickedNode!.id,
-                    nodeSettingsService: nodes,
-                  ),
+                  builder: (_) =>
+                      NodeMediaFolderPicker(nodeId: pickedNode!.id, nodeSettingsService: nodes),
                 );
                 if (folder == null) return;
                 setSheetState(() {
@@ -661,7 +634,7 @@ class _MangaReaderScreenState
                 });
               }
 
-            return DraggableScrollableSheet(
+              return DraggableScrollableSheet(
                 expand: false,
                 initialChildSize: 0.6,
                 maxChildSize: 0.9,
@@ -669,36 +642,23 @@ class _MangaReaderScreenState
                   return Column(
                     children: [
                       Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          m.kSpace16,
-                          m.kSpace12,
-                          m.kSpace16,
-                          0,
-                        ),
+                        padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace12, m.kSpace16, 0),
                         child: Row(
                           children: [
-                            Text(
-                              '选择下载章节',
-                              style: AppTextStyles.sectionTitle(ctx2),
-                            ),
+                            Text('选择下载章节', style: AppTextStyles.sectionTitle(ctx2)),
                             const Spacer(),
                             TextButton(
                               onPressed: () {
                                 setSheetState(() {
-                                  if (selected.length ==
-                                      viewModel.epsList.length) {
+                                  if (selected.length == viewModel.epsList.length) {
                                     selected.clear();
                                   } else {
-                                    selected.addAll(
-                                      viewModel.epsList.map((e) => e.order),
-                                    );
+                                    selected.addAll(viewModel.epsList.map((e) => e.order));
                                   }
                                 });
                               },
                               child: Text(
-                                selected.length == viewModel.epsList.length
-                                    ? '取消全选'
-                                    : '全选',
+                                selected.length == viewModel.epsList.length ? '取消全选' : '全选',
                               ),
                             ),
                           ],
@@ -706,12 +666,7 @@ class _MangaReaderScreenState
                       ),
                       // 下载目标：本机 / 节点
                       Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          m.kSpace16,
-                          m.kSpace8,
-                          m.kSpace16,
-                          0,
-                        ),
+                        padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, 0),
                         child: Row(
                           children: [
                             Text(
@@ -727,16 +682,14 @@ class _MangaReaderScreenState
                               label: const Text('本机'),
                               visualDensity: VisualDensity.compact,
                               selected: destMode == 'local',
-                              onSelected: (_) =>
-                                  setSheetState(() => destMode = 'local'),
+                              onSelected: (_) => setSheetState(() => destMode = 'local'),
                             ),
                             SizedBox(width: m.kSpace8),
                             ChoiceChip(
                               label: const Text('节点'),
                               visualDensity: VisualDensity.compact,
                               selected: destMode == 'node',
-                              onSelected: (_) =>
-                                  setSheetState(() => destMode = 'node'),
+                              onSelected: (_) => setSheetState(() => destMode = 'node'),
                             ),
                           ],
                         ),
@@ -744,12 +697,7 @@ class _MangaReaderScreenState
                       if (destMode == 'node') ...[
                         // 节点选择行
                         Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            m.kSpace16,
-                            m.kSpace8,
-                            m.kSpace16,
-                            0,
-                          ),
+                          padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, 0),
                           child: InkWell(
                             borderRadius: m.radius8,
                             onTap: pickNode,
@@ -777,9 +725,7 @@ class _MangaReaderScreenState
                                       style: AppTextStyles.role(
                                         ctx2,
                                         fontSize: m.fontSize13,
-                                        color: pickedNode == null
-                                            ? s.accentText
-                                            : s.textPrimary,
+                                        color: pickedNode == null ? s.accentText : s.textPrimary,
                                       ),
                                     ),
                                   ),
@@ -795,12 +741,7 @@ class _MangaReaderScreenState
                         ),
                         // 目标目录行
                         Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            m.kSpace16,
-                            m.kSpace4,
-                            m.kSpace16,
-                            0,
-                          ),
+                          padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace4, m.kSpace16, 0),
                           child: InkWell(
                             borderRadius: m.radius8,
                             onTap: pickFolder,
@@ -828,9 +769,7 @@ class _MangaReaderScreenState
                                       style: AppTextStyles.role(
                                         ctx2,
                                         fontSize: m.fontSize13,
-                                        color: nodeTargetDir == null
-                                            ? s.accentText
-                                            : s.textPrimary,
+                                        color: nodeTargetDir == null ? s.accentText : s.textPrimary,
                                       ),
                                     ),
                                   ),
@@ -846,12 +785,7 @@ class _MangaReaderScreenState
                         ),
                         // 归入的媒体库文件夹行（可选）
                         Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            m.kSpace16,
-                            m.kSpace4,
-                            m.kSpace16,
-                            0,
-                          ),
+                          padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace4, m.kSpace16, 0),
                           child: InkWell(
                             borderRadius: m.radius8,
                             onTap: pickMediaFolder,
@@ -900,18 +834,16 @@ class _MangaReaderScreenState
                         child: GridView.builder(
                           controller: controller,
                           padding: EdgeInsets.all(m.kSpace12),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 4,
-                                mainAxisSpacing: m.kSpace8,
-                                crossAxisSpacing: m.kSpace8,
-                                childAspectRatio: 2.5,
-                              ),
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 4,
+                            mainAxisSpacing: m.kSpace8,
+                            crossAxisSpacing: m.kSpace8,
+                            childAspectRatio: 2.5,
+                          ),
                           itemCount: viewModel.epsList.length,
                           itemBuilder: (_, i) {
                             final ep = viewModel.epsList[i];
-                            final info =
-                                dl.entries[comic.id]?.episodes[ep.order];
+                            final info = dl.entries[comic.id]?.episodes[ep.order];
                             final isDownloaded = info?.isCompleted == true;
                             final isSelected = selected.contains(ep.order);
                             return GestureDetector(
@@ -933,10 +865,7 @@ class _MangaReaderScreenState
                                       : s.surfaceSunken,
                                   borderRadius: m.radius6,
                                   border: isSelected
-                                      ? Border.all(
-                                          color: s.accent,
-                                          width: scaleW(1.5),
-                                        )
+                                      ? Border.all(color: s.accent, width: scaleW(1.5))
                                       : null,
                                 ),
                                 // 格子高宽比固定，字号滑杆拉高时靠 scaleDown 收进去，
@@ -949,9 +878,7 @@ class _MangaReaderScreenState
                                     style: AppTextStyles.role(
                                       ctx2,
                                       fontSize: m.fontSize11,
-                                      color: isDownloaded
-                                          ? s.success.color
-                                          : s.textPrimary,
+                                      color: isDownloaded ? s.success.color : s.textPrimary,
                                     ),
                                   ),
                                 ),
@@ -961,12 +888,7 @@ class _MangaReaderScreenState
                         ),
                       ),
                       Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          m.kSpace16,
-                          m.kSpace8,
-                          m.kSpace16,
-                          m.kSpace16,
-                        ),
+                        padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace16),
                         child: SafeArea(
                           top: false,
                           child: SizedBox(
@@ -975,15 +897,12 @@ class _MangaReaderScreenState
                               onPressed:
                                   selected.isEmpty ||
                                       (destMode == 'node' &&
-                                          (pickedNode == null ||
-                                              nodeTargetDir == null))
+                                          (pickedNode == null || nodeTargetDir == null))
                                   ? null
                                   : () {
                                       Navigator.of(ctx).pop();
                                       final eps = viewModel.epsList
-                                          .where(
-                                            (e) => selected.contains(e.order),
-                                          )
+                                          .where((e) => selected.contains(e.order))
                                           .toList();
                                       if (destMode == 'node') {
                                         _startNodePush(
@@ -1043,17 +962,13 @@ class _MangaReaderScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                dl.nodePushStage.value.isEmpty
-                    ? '准备中...'
-                    : dl.nodePushStage.value,
+                dl.nodePushStage.value.isEmpty ? '准备中...' : dl.nodePushStage.value,
                 style: AppTextStyles.body(dialogCtx),
               ),
               SizedBox(height: m.kSpace12),
               LinearProgressIndicator(
                 value: dl.nodePushTotal.value > 0
-                    ? (dl.nodePushDone.value / dl.nodePushTotal.value)
-                        .clamp(0.0, 1.0)
-                        .toDouble()
+                    ? (dl.nodePushDone.value / dl.nodePushTotal.value).clamp(0.0, 1.0).toDouble()
                     : null,
               ),
               SizedBox(height: m.kSpace8),
@@ -1097,9 +1012,7 @@ class _MangaReaderScreenState
       isScrollControlled: true,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: AppTheme.metrics.radius16.topLeft,
-        ),
+        borderRadius: BorderRadius.vertical(top: AppTheme.metrics.radius16.topLeft),
       ),
       builder: (ctx) => _ReaderSettingsSheet(viewModel: viewModel),
     ).whenComplete(() => _isBottomSheetOpen = false);
@@ -1113,9 +1026,7 @@ class _MangaReaderScreenState
       context: context,
       useRootNavigator: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: AppTheme.metrics.radius16.topLeft,
-        ),
+        borderRadius: BorderRadius.vertical(top: AppTheme.metrics.radius16.topLeft),
       ),
       builder: (ctx) {
         final s = AppSemantic.of(ctx);
@@ -1131,13 +1042,12 @@ class _MangaReaderScreenState
                 child: Obx(
                   () => GridView.builder(
                     padding: EdgeInsets.all(m.kSpace12),
-                    gridDelegate:
-                        SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: m.kSpace8,
-                          crossAxisSpacing: m.kSpace8,
-                          childAspectRatio: 2.5,
-                        ),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 4,
+                      mainAxisSpacing: m.kSpace8,
+                      crossAxisSpacing: m.kSpace8,
+                      childAspectRatio: 2.5,
+                    ),
                     itemCount: viewModel.epsList.length,
                     itemBuilder: (_, i) {
                       final eps = viewModel.epsList[i];
@@ -1154,9 +1064,7 @@ class _MangaReaderScreenState
                         child: Container(
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: isCurrent
-                                ? s.accentSolid
-                                : s.surfaceSunken,
+                            color: isCurrent ? s.accentSolid : s.surfaceSunken,
                             borderRadius: m.radius6,
                           ),
                           // 同下载弹层：固定格高里用 scaleDown 兜住字号放大
@@ -1168,9 +1076,7 @@ class _MangaReaderScreenState
                               style: AppTextStyles.role(
                                 ctx,
                                 fontSize: m.fontSize11,
-                                color: isCurrent
-                                    ? s.accentOn
-                                    : s.textPrimary,
+                                color: isCurrent ? s.accentOn : s.textPrimary,
                               ),
                             ),
                           ),
@@ -1197,7 +1103,8 @@ class _MangaReaderScreenState
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DrawIcon(StrokeIcons.errorOutline,
+            DrawIcon(
+              StrokeIcons.errorOutline,
               color: s.onMediaSecondary,
               size: AppTheme.metrics.iconSize48,
             ),
@@ -1214,8 +1121,7 @@ class _MangaReaderScreenState
             ),
             SizedBox(height: AppTheme.metrics.kSpace16),
             FilledButton(
-              onPressed: () =>
-                  viewModel.loadPages(widget.comicId, widget.epsOrder),
+              onPressed: () => viewModel.loadPages(widget.comicId, widget.epsOrder),
               child: const Text('重试'),
             ),
           ],
@@ -1239,8 +1145,10 @@ class _MangaReaderScreenState
       transitionsBuilder: (_, animation, _, child) => FadeTransition(
         opacity: CurvedAnimation(parent: animation, curve: AppMotion.accelerate),
         child: ScaleTransition(
-          scale: Tween(begin: AppMotion.scaleStage, end: 1.0)
-              .animate(CurvedAnimation(parent: animation, curve: AppMotion.decelerate)),
+          scale: Tween(
+            begin: AppMotion.scaleStage,
+            end: 1.0,
+          ).animate(CurvedAnimation(parent: animation, curve: AppMotion.decelerate)),
           child: child,
         ),
       ),
@@ -1253,9 +1161,7 @@ class _MangaReaderScreenState
   /// [Fix] 使用 ClampingScrollPhysics，去掉 Bouncing 弹性边界减少位置重算
   Widget _buildReaderView(BuildContext context) {
     return Obx(() {
-      final extraCount = viewModel.hasMore
-          ? 1
-          : (viewModel.nextEps != null ? 1 : 0);
+      final extraCount = viewModel.hasMore ? 1 : (viewModel.nextEps != null ? 1 : 0);
       return ListView.builder(
         controller: _scrollController,
         scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
@@ -1268,9 +1174,7 @@ class _MangaReaderScreenState
                 padding: EdgeInsets.all(AppTheme.metrics.kSpace32),
                 child: Center(
                   // 加载圈在黑舞台上，属媒体 chrome
-                  child: CircularProgressIndicator(
-                    color: AppSemantic.of(ctx).onMedia,
-                  ),
+                  child: CircularProgressIndicator(color: AppSemantic.of(ctx).onMedia),
                 ),
               );
             }

@@ -5,6 +5,7 @@ import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
@@ -76,6 +77,7 @@ class _LedgerAccountsScreenState
     return ScreenChrome(
       data: ScreenChromeData(
         title: '账户',
+        mobileBodyHandlesInsets: true,
         leading: appBarBackButton(context, prevRoutePath: '/ledger/settings'),
         actions: <Widget>[
           ToolIconButton(
@@ -94,8 +96,8 @@ class _LedgerAccountsScreenState
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final vm = viewModel;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+    return Builder(builder: (bodyContext) => ListView(
+      padding: mobileContentPadding(bodyContext, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
       children: <Widget>[
         if (vm.errorMessage != null && vm.accounts.isEmpty)
           _Notice(text: vm.errorMessage!, danger: true)
@@ -157,7 +159,7 @@ class _LedgerAccountsScreenState
           onForget: _forgetMerchant,
         ),
       ],
-    );
+    ));
   }
 }
 

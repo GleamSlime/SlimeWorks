@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -37,13 +38,18 @@ class _ToolsScreenState extends State<ToolsScreen> {
       ];
 
       return ScreenChrome(
-        data: ScreenChromeData(title: '工具'),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
-          child: Wrap(
-            spacing: AppTheme.metrics.kSpace16,
-            runSpacing: AppTheme.metrics.kSpace16,
-            children: cards,
+        data: const ScreenChromeData(title: '工具', mobileBodyHandlesInsets: true),
+        child: Builder(
+          builder: (bodyContext) => SingleChildScrollView(
+            padding: mobileContentPadding(
+              bodyContext,
+              EdgeInsets.all(AppTheme.metrics.kSpace24),
+            ),
+            child: Wrap(
+              spacing: AppTheme.metrics.kSpace16,
+              runSpacing: AppTheme.metrics.kSpace16,
+              children: cards,
+            ),
           ),
         ),
       );

@@ -197,6 +197,41 @@ void main() {
     expect(find.text('页面正文'), findsOneWidget);
     expect(find.text('附近设备'), findsOneWidget);
     expect(find.byType(MobileBottomNav), findsNothing);
+
+    // 顶栏改为透明底 + 半透明着色 + 高斯模糊。
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.backgroundColor, Colors.transparent);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    // 模糊层必须撑满 AppBar，否则透明底会变成没有模糊也没有着色。
+    expect(tester.getSize(find.byType(BackdropFilter)).height, kToolbarHeight);
+  });
+
+  testWidgets('声明自行处理 Insets 的页面正文延伸到顶栏背后并取得顶栏高度', (tester) async {
+    double? bodyTopInset;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileChromeScaffold(
+          location: '/collection/library',
+          chrome: const ScreenChromeData(
+            title: '书库',
+            mobileBodyHandlesInsets: true,
+          ),
+          child: Builder(
+            builder: (context) {
+              bodyTopInset = MediaQuery.paddingOf(context).top;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.extendBodyBehindAppBar, isTrue);
+    expect(bodyTopInset, kToolbarHeight);
   });
 
   testWidgets('可返回的子页使用统一的描边返回按钮', (tester) async {

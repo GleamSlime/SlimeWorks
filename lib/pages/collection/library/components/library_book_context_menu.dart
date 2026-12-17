@@ -7,15 +7,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 
 /// 书籍卡菜单动作；[name] 同时作为菜单与快捷按钮的稳定测试 id。
-enum LibraryBookMenuAction {
-  info,
-  rename,
-  cover,
-  favorite,
-  select,
-  move,
-  delete,
-}
+enum LibraryBookMenuAction { info, rename, cover, favorite, select, move, delete }
 
 /// 书籍卡统一悬浮菜单。
 ///
@@ -60,45 +52,20 @@ class LibraryBookContextMenu extends StatelessWidget {
     return MediaCardContextMenu(
       enabled: enabled,
       onPreviewTap: onPreviewTap,
-      quickActionIds: const {
-        'info',
-        'rename',
-        'cover',
-        'favorite',
-        'select',
-      },
+      quickActionIds: const {'info', 'rename', 'cover', 'favorite', 'select'},
       items: [
-        item(
-          LibraryBookMenuAction.info,
-          '书籍信息',
-          StrokeIcons.infoOutline,
-        ),
+        item(LibraryBookMenuAction.info, '书籍信息', StrokeIcons.infoOutline),
         item(LibraryBookMenuAction.rename, '重命名', StrokeIcons.edit),
         item(LibraryBookMenuAction.cover, '更换封面', StrokeIcons.photoLibrary),
         item(
           LibraryBookMenuAction.favorite,
           metadata.isFavorite ? '取消收藏' : '加入收藏',
-          metadata.isFavorite
-              ? StrokeIcons.favorite
-              : StrokeIcons.favoriteBorder,
+          metadata.isFavorite ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
         ),
-        item(
-          LibraryBookMenuAction.select,
-          '进入多选',
-          StrokeIcons.checklist,
-        ),
-        item(
-          LibraryBookMenuAction.move,
-          '移动到文件夹',
-          StrokeIcons.driveFileMove,
-        ),
+        item(LibraryBookMenuAction.select, '进入多选', StrokeIcons.checklist),
+        item(LibraryBookMenuAction.move, '移动到文件夹', StrokeIcons.driveFileMove),
         mediaCardMenuDivider('destructive_group'),
-        item(
-          LibraryBookMenuAction.delete,
-          '删除',
-          StrokeIcons.deleteOutline,
-          destructive: true,
-        ),
+        item(LibraryBookMenuAction.delete, '删除', StrokeIcons.deleteOutline, destructive: true),
       ],
       child: child,
     );

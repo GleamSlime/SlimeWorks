@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -30,6 +31,7 @@ class _GameCategoriesScreenState
   ScreenChromeData _buildChromeData() {
     return ScreenChromeData(
       title: '分类管理',
+      mobileBodyHandlesInsets: true,
       actions: <Widget>[
         FilledButton.icon(
           onPressed: _showCreateDialog,
@@ -48,13 +50,12 @@ class _GameCategoriesScreenState
           onChanged: (String value) => viewModel.searchQuery.value = value,
         ),
       ),
-      toolbarHeight: AppTheme.metrics.kSpace48,
+      toolbarHeight: AppTheme.metrics.kSpace32,
     );
   }
 
   @override
-  Widget buildLoadingSkeleton(BuildContext context) =>
-      const GameCategoriesSkeleton();
+  Widget buildLoadingSkeleton(BuildContext context) => const GameCategoriesSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
@@ -66,8 +67,8 @@ class _GameCategoriesScreenState
           return const Center(child: Text('暂无分类，先创建一个吧'));
         }
 
-        return ListView.separated(
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+        return Builder(builder: (bodyContext) => ListView.separated(
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(AppTheme.metrics.kSpace16)),
           itemCount: list.length,
           separatorBuilder: (_, _) => SizedBox(height: AppTheme.metrics.kSpace8),
           itemBuilder: (BuildContext context, int index) {
@@ -100,11 +101,7 @@ class _GameCategoriesScreenState
                           }
                         },
                         itemBuilder: (_) => <PopupMenuEntry<String>>[
-                          GlassMenuItem<String>(
-                            value: 'edit',
-                            label: '编辑',
-                            icon: StrokeIcons.edit,
-                          ),
+                          GlassMenuItem<String>(value: 'edit', label: '编辑', icon: StrokeIcons.edit),
                           GlassMenuItem<String>(
                             value: 'delete',
                             label: '删除',
@@ -116,7 +113,7 @@ class _GameCategoriesScreenState
               ),
             );
           },
-        );
+        ));
       }),
     );
   }

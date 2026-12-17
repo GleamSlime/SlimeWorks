@@ -119,9 +119,7 @@ class _MijiaScreenState extends State<MijiaScreen>
         PlatformUtil.isMobile || MediaQuery.of(context).size.width < 720;
 
     return ScreenChrome(
-      data: ScreenChromeData(
-        title: '米家',
-        actions: [
+      data: ScreenChromeData(title: '米家', mobileBodyHandlesInsets: true, actions: [
           _buildNodeSwitcher(context),
           SizedBox(width: m.kSpace8),
           _buildFetchButton(context),
@@ -129,14 +127,14 @@ class _MijiaScreenState extends State<MijiaScreen>
         ],
       ),
       // 氛围底由外壳统一铺，页面不再自铺（同电力统计）
-      child: FadeTransition(
+      child: Builder(builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
           if (!_viewModel.isLoaded.value) {
             return const Center(child: CircularProgressIndicator());
           }
           return SingleChildScrollView(
-            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+            padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -160,6 +158,7 @@ class _MijiaScreenState extends State<MijiaScreen>
             ),
           );
         }),
+      ),
       ),
     );
   }

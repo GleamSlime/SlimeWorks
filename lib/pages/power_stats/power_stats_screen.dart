@@ -148,6 +148,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
     return ScreenChrome(
       data: ScreenChromeData(
         title: '电力统计',
+        mobileBodyHandlesInsets: true,
         actions: [
           _buildNodeSwitcher(context),
           SizedBox(width: m.kSpace8),
@@ -157,7 +158,8 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       ),
       // 氛围底由外壳（_ContentSurface → AtmosphereBackdrop）统一铺，页面不再自铺，
       // 否则滚动时两张渐变叠着色差会漂。
-      child: FadeTransition(
+      child: Builder(
+        builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
           if (!_hasData) {
@@ -182,7 +184,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             onRefresh: _refresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+              padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -220,6 +222,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             ),
           );
         }),
+      ),
       ),
     );
   }
