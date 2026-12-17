@@ -36,6 +36,7 @@ import 'package:slime_works/pages/collection/picture/components/picture_action_b
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/navigation_back_button.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 
 part 'picture_screen_dialogs.dart';
 
@@ -395,15 +396,8 @@ class _CollectionPictureScreenState
       return ScreenChromeData(
         mobileBodyHandlesInsets: true,
         titleWidget: Obx(
-          () => PrivateText(
+          () => ScreenChromeTitleText(
             inDetail ? viewModel.currentCollectionTitle : viewModel.currentBrowseTitle,
-            maxLines: 1,
-            style: AppTextStyles.role(
-              context,
-              fontSize: AppTheme.metrics.fontSize15,
-              weight: FontWeight.w600,
-              color: AppSemantic.of(context).textPrimary,
-            ),
           ),
         ),
         leading: _escLayer(
@@ -430,16 +424,7 @@ class _CollectionPictureScreenState
       // 这里留空，避免同一行出现两份当前位置。
       titleWidget: Obx(
         () => viewModel.isInDetail
-            ? PrivateText(
-                viewModel.currentCollectionTitle,
-                maxLines: 1,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: AppTheme.metrics.fontSize14,
-                  weight: FontWeight.w500,
-                  color: AppSemantic.of(context).textPrimary,
-                ),
-              )
+            ? ScreenChromeTitleText(viewModel.currentCollectionTitle)
             : const SizedBox.shrink(),
       ),
       leading: _escLayer(

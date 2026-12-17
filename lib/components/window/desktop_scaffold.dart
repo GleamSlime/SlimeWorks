@@ -363,28 +363,30 @@ class DesktopTopBar extends StatelessWidget {
           sidebar.isHidden.value &&
           !sidebar.following.value;
 
+      // 标题字号跟着用户字体比例走，长标题只截断不换行：
+      // 这一栏高度是定值，换行就是把整条顶破。页面传 titleWidget 时
+      // 通过 DefaultTextStyle 继承同一份样式，避免各页自写字号。
+      final titleStyle = AppTextStyles.role(
+        context,
+        fontSize: AppTheme.metrics.fontSize14,
+        weight: FontWeight.w500,
+        color: AppSemantic.of(context).textPrimary,
+      );
       // 标题格的内容。页面给了自定义标题位（输入框、聊天标题这类真控件）时
       // 不包拖拽区：整格盖上去会把「在标题里拖字 / 拖选」误判成拖窗口。
       final Widget titleCell = Align(
         alignment: Alignment.centerLeft,
-        child: trail != null
-            ? Breadcrumb(entries: trail)
-            : (chrome.titleWidget ??
-                  (chrome.title != null
-                      ? Text(
-                          chrome.title!,
-                          // 标题字号跟着用户字体比例走，长标题只截断不换行：
-                          // 这一栏高度是定值，换行就是把整条顶破
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: AppTheme.metrics.fontSize14,
-                            weight: FontWeight.w500,
-                            color: AppSemantic.of(context).textPrimary,
-                          ),
-                        )
-                      : const SizedBox.shrink())),
+        child: DefaultTextStyle(
+          style: titleStyle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          child: trail != null
+              ? Breadcrumb(entries: trail)
+              : (chrome.titleWidget ??
+                    (chrome.title != null
+                        ? Text(chrome.title!, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle)
+                        : const SizedBox.shrink())),
+        ),
       );
 
       // 标题格里的面包屑有没有可点的一级。有的话不能开双击最大化：双击识别器
