@@ -10,10 +10,12 @@ import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
@@ -254,7 +256,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
           endIndent: metrics.kSpace16,
           color: semantic.border.withValues(alpha: 0.5),
         ),
-        itemBuilder: (_, index) => _SearchResultTile(
+        itemBuilder: (_, index) => LibrarySearchResultTile(
           metadata: results[index],
           onTap: () => _openNovel(results[index]),
         ),
@@ -405,8 +407,12 @@ class _ScopeChip extends StatelessWidget {
   }
 }
 
-class _SearchResultTile extends StatelessWidget {
-  const _SearchResultTile({required this.metadata, required this.onTap});
+class LibrarySearchResultTile extends StatelessWidget {
+  const LibrarySearchResultTile({
+    super.key,
+    required this.metadata,
+    required this.onTap,
+  });
 
   final NovelMetadata metadata;
   final VoidCallback onTap;
@@ -442,7 +448,7 @@ class _SearchResultTile extends StatelessWidget {
                       if ((metadata.author ?? '').trim().isNotEmpty)
                         metadata.author!.trim(),
                       metadata.format.name.toUpperCase(),
-                      if (metadata.isFavorite) '已收藏',
+                      formatFileSize(metadata.fileSize),
                     ].join(' · '),
                     maxLines: 1,
                     style: AppTextStyles.caption(context),
@@ -460,6 +466,22 @@ class _SearchResultTile extends StatelessWidget {
                 ],
               ),
             ),
+            if (metadata.isFavorite) ...[
+              SizedBox(width: metrics.kSpace8),
+              DrawIcon(
+                StrokeIcons.favorite,
+                key: const ValueKey('library-search-favorite'),
+                size: metrics.kSpace16,
+                color: semantic.accent,
+              ),
+              SizedBox(width: metrics.kSpace4),
+              Text(
+                '已收藏',
+                style: AppTextStyles.caption(
+                  context,
+                ).copyWith(color: semantic.accent),
+              ),
+            ],
             SizedBox(width: metrics.kSpace12),
             DrawIcon(
               StrokeIcons.arrowForward,
@@ -480,23 +502,13 @@ class _SearchCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    final width = scaleW(42);
-    final height = scaleW(58);
     final radius = BorderRadius.circular(metrics.kSpace6);
 
-    Widget fallback() => Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(color: semantic.surface, borderRadius: radius),
-      child: Center(
-        child: DrawIcon(
-          StrokeIcons.menuBook,
-          size: metrics.kSpace20,
-          color: semantic.textTertiary,
-        ),
-      ),
+    Widget fallback([bool privacy = false]) => NovelTextCover(
+      title: privacy ? '' : metadata.title,
+      fontSize: metrics.kSpace20,
+      borderRadius: radius,
     );
 
     final prefs = getIt.isRegistered<MediaPrefsService>()
@@ -505,7 +517,7 @@ class _SearchCover extends StatelessWidget {
     if (prefs == null) return _buildCoverImage(context, fallback);
     return Obx(() {
       // 隐私态不创建 ImageProvider，避免封面在列表里重新发起请求。
-      if (prefs.privacyMode.value) return fallback();
+      if (prefs.privacyMode.value) return fallback(true);
       return _buildCoverImage(context, fallback);
     });
   }
@@ -563,6 +575,7 @@ class _SearchCover extends StatelessWidget {
     }
 
     return ClipRRect(
+      key: const ValueKey('library-search-cover'),
       borderRadius: radius,
       child: SizedBox(width: width, height: height, child: cover ?? fallback()),
     );
