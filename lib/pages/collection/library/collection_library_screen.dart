@@ -34,7 +34,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 
