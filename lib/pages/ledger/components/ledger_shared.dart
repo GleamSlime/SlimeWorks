@@ -877,7 +877,7 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
       backgroundColor: s.surface,
       shape: RoundedRectangleBorder(borderRadius: m.radiusOverlay, side: BorderSide(color: s.hairline)),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: scaleW(420)),
+        constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
         child: Padding(
           padding: EdgeInsets.all(m.kSpace20),
           child: Column(

@@ -284,7 +284,7 @@ class _RuleEditorDialogState extends State<_RuleEditorDialog> {
       insetPadding: EdgeInsets.all(m.kSpace16),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: scaleW(720),
+          maxWidth: ContentWidth.medium.rawMaxWidth,
           maxHeight: MediaQuery.of(context).size.height * 0.86,
         ),
         child: Column(

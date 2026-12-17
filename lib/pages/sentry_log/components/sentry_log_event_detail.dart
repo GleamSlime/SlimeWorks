@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -28,7 +30,7 @@ class SentryLogEventDetail extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: scaleW(680),
+          maxWidth: ContentWidth.medium.rawMaxWidth,
           maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
         child: Column(
@@ -44,96 +46,104 @@ class SentryLogEventDetail extends StatelessWidget {
                     _buildInfoGrid(context, theme, m, s),
                     if (_hasExceptions()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.bugReport,
-                        '异常信息',
-                        s.danger.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.bugReport,
+                        title: '异常信息',
+                        titleColor: s.danger.color,
+                        iconColor: s.danger.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildExceptions(context, m, s),
                     ],
                     if (_hasBreadcrumbs()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.timeline,
-                        '面包屑',
-                        s.info.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.timeline,
+                        title: '面包屑',
+                        titleColor: s.info.color,
+                        iconColor: s.info.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildBreadcrumbs(context, theme, m, s),
                     ],
                     if (_hasTags()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.label,
-                        '标签',
-                        s.warning.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.label,
+                        title: '标签',
+                        titleColor: s.warning.color,
+                        iconColor: s.warning.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildTags(theme, m, s),
                     ],
                     if (_hasExtra()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.dataObject,
-                        '额外数据',
-                        s.success.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.dataObject,
+                        title: '额外数据',
+                        titleColor: s.success.color,
+                        iconColor: s.success.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildExtra(context, theme, m, s),
                     ],
                     if (_hasUser()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.person,
-                        '用户信息',
-                        s.info.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.person,
+                        title: '用户信息',
+                        titleColor: s.info.color,
+                        iconColor: s.info.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildUser(context, theme, m, s),
                     ],
                     if (_hasRequest()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.http,
-                        '请求信息',
-                        s.info.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.http,
+                        title: '请求信息',
+                        titleColor: s.info.color,
+                        iconColor: s.info.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildRequest(context, theme, m, s),
                     ],
                     if (_hasContexts()) ...[
                       SizedBox(height: m.kSpace16),
-                      _buildSectionTitle(
-                        theme,
-                        m,
-                        StrokeIcons.devices,
-                        '上下文',
-                        s.neutral.color,
+                      SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.devices,
+                        title: '上下文',
+                        titleColor: s.neutral.color,
+                        iconColor: s.neutral.color,
+                        padding: EdgeInsets.zero,
                       ),
                       SizedBox(height: m.kSpace8),
                       _buildContexts(context, theme, m, s),
                     ],
                     SizedBox(height: m.kSpace16),
-                    _buildSectionTitle(
-                      theme,
-                      m,
-                      StrokeIcons.code,
-                      '原始数据',
-                      s.accent,
-                    ),
+                    SectionHeader(
+                        dense: true,
+                        icon: StrokeIcons.code,
+                        title: '原始数据',
+                        titleColor: s.accent,
+                        iconColor: s.accent,
+                        padding: EdgeInsets.zero,
+                      ),
                     SizedBox(height: m.kSpace8),
                     _buildRawJson(context, theme, m, s),
                   ],
@@ -225,25 +235,6 @@ class SentryLogEventDetail extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSectionTitle(
-    ThemeData theme,
-    ThemeMetrics m,
-    StrokeIcon icon,
-    String title,
-    Color color,
-  ) {
-    return Row(
-      children: [
-        DrawIcon(icon, size: m.iconSize14, color: color),
-        SizedBox(width: m.kSpace6),
-        Text(
-          title,
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: color),
-        ),
-      ],
     );
   }
 

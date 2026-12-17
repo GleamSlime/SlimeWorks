@@ -55,7 +55,7 @@ class AboutPage extends StatelessWidget {
             // 内容宽度仍由 ConstrainedBox 限制并居中。
             child: Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: scaleW(560)),
+                constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
                 child: Column(
                   children: [
                     _buildHeader(context),
@@ -157,7 +157,10 @@ class AboutPage extends StatelessWidget {
 
   Widget _buildVersionInfo(BuildContext context) {
     final s = AppSemantic.of(context);
-    return _AboutCard(
+    return AppCard(
+      fullWidth: true,
+      hoverable: false,
+      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
       child: Column(
         children: [
           _InfoRow(
@@ -193,7 +196,10 @@ class AboutPage extends StatelessWidget {
         ),
         if (!_supportsAutoUpdate)
           // 极少数未覆盖平台（如 Linux）：没有检查通道，给一个直达 GitHub 的说明
-          _AboutCard(
+          AppCard(
+      fullWidth: true,
+      hoverable: false,
+      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -230,7 +236,10 @@ class AboutPage extends StatelessWidget {
             ),
           )
         else
-          _AboutCard(
+          AppCard(
+      fullWidth: true,
+      hoverable: false,
+      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -423,25 +432,6 @@ class AboutPage extends StatelessWidget {
     if (Platform.isAndroid) return 'Android';
     if (Platform.isIOS) return 'iOS';
     return 'Unknown';
-  }
-}
-
-class _AboutCard extends StatelessWidget {
-  final Widget child;
-
-  const _AboutCard({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
-      decoration: AppCard.glassDecoration(
-        context,
-        borderRadius: AppTheme.metrics.radius12,
-      ),
-      child: child,
-    );
   }
 }
 

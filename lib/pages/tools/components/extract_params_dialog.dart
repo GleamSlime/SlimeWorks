@@ -13,6 +13,7 @@ import 'package:slime_works/pages/tools/components/extract_card.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 
 class ExtractParamsDialog extends StatefulWidget {
   const ExtractParamsDialog({super.key});
@@ -67,7 +68,7 @@ class _ExtractParamsDialogState extends State<ExtractParamsDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildSectionLabel('解压目录'),
+              SectionHeader(title: '解压目录', dense: true, padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildDirectoryPicker(
                 value: _sourceDir,
@@ -82,7 +83,7 @@ class _ExtractParamsDialogState extends State<ExtractParamsDialog> {
               ),
               SizedBox(height: m.kSpace16),
 
-              _buildSectionLabel('解压到哪里'),
+              SectionHeader(title: '解压到哪里', dense: true, padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildOutputModeSelector(),
               if (_outputMode != ExtractOutputMode.sameDirectory) ...[
@@ -98,17 +99,17 @@ class _ExtractParamsDialogState extends State<ExtractParamsDialog> {
               ],
               SizedBox(height: m.kSpace16),
 
-              _buildSectionLabel('解压密码'),
+              SectionHeader(title: '解压密码', dense: true, padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildPasswordInput(),
               SizedBox(height: m.kSpace16),
 
-              _buildSectionLabel('解压后文件夹创建方式'),
+              SectionHeader(title: '解压后文件夹创建方式', dense: true, padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildFolderModeSelector(),
               SizedBox(height: m.kSpace16),
 
-              _buildSectionLabel('并行解压数'),
+              SectionHeader(title: '并行解压数', dense: true, padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildParallelCountSelector(),
               SizedBox(height: m.kSpace16),
@@ -151,10 +152,6 @@ class _ExtractParamsDialogState extends State<ExtractParamsDialog> {
         ElevatedButton(onPressed: _canStart() ? _onStart : null, child: const Text('开始解压')),
       ],
     );
-  }
-
-  Widget _buildSectionLabel(String label) {
-    return Text(label, style: AppTextStyles.cardTitle(context));
   }
 
   Widget _buildDirectoryPicker({

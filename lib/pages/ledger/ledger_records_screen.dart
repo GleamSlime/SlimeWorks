@@ -222,7 +222,7 @@ class _LedgerRecordsScreenState
       ),
       child: ConstrainedBox(
         // 宽屏不铺满：日历拉成 1400 宽的一格一天就没法看了
-        constraints: BoxConstraints(maxWidth: scaleW(560)),
+        constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
         child: Center(
           child: LedgerCalendarMonth(
             month: viewModel.calendarMonth.value,

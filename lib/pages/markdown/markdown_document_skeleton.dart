@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 
 /// Markdown 文档打开中的首屏骨架：与 `buildContent` 里 document 为空时的
 /// 居中提示区同结构，避免 BasePage 默认列表骨架在编辑器页闪一下。
@@ -17,7 +18,7 @@ class MarkdownDocumentSkeleton extends StatelessWidget {
         padding: EdgeInsets.all(m.kSpace24),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

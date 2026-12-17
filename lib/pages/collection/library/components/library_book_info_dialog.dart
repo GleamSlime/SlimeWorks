@@ -17,6 +17,7 @@ import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 
 class LibraryBookInfoDialog extends StatefulWidget {
   final NovelMetadata metadata;
@@ -315,7 +316,7 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
       shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius16),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: scaleW(520),
+          maxWidth: ContentWidth.narrow.rawMaxWidth,
           maxHeight: scaleH(680),
         ),
         child: Column(
