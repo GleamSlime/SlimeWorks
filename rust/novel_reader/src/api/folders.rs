@@ -20,6 +20,7 @@ pub(super) fn add_novel_core(file_paths: Vec<String>) -> Result<Vec<NovelMetadat
     let scanner = DirectoryScanner::new("novels".to_string());
 
     let mut added = Vec::new();
+    let mut changed_ids: Vec<String> = Vec::new();
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
 
     for path in file_paths.iter() {
@@ -30,6 +31,9 @@ pub(super) fn add_novel_core(file_paths: Vec<String>) -> Result<Vec<NovelMetadat
 
                 if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
                     let previous = existing.clone();
+                    let content_changed = existing.file_path != novel.file_path
+                        || existing.file_size != novel.file_size
+                        || existing.modified_at != novel.modified_at;
                     let merged = merge_parsed_novel(existing, novel);
                     *existing = merged.clone();
                     let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
@@ -40,12 +44,16 @@ pub(super) fn add_novel_core(file_paths: Vec<String>) -> Result<Vec<NovelMetadat
                         }
                         return Err(format!("保存小说失败({}): {}", merged.id, e));
                     }
+                    if content_changed {
+                        changed_ids.push(merged.id.clone());
+                    }
                     added.push(merged);
                 } else {
                     let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
                     db_module::db_set("novels".to_string(), novel.id.clone(), json)
                         .map_err(|e| format!("保存小说失败({}): {}", novel.id, e))?;
                     library.push(novel.clone());
+                    changed_ids.push(novel.id.clone());
                     added.push(novel);
                 }
             }
@@ -59,6 +67,8 @@ pub(super) fn add_novel_core(file_paths: Vec<String>) -> Result<Vec<NovelMetadat
     if !added.is_empty() {
         note_library_structure_mutation();
     }
+    drop(library);
+    crate::search_index::notify_books_changed(changed_ids);
 
     Ok(added)
 }
@@ -87,6 +97,8 @@ pub(super) fn remove_novel_core(novel_id: &str) -> Result<(bool, Option<String>)
         (true, cover, folder_id)
     };
     if removed {
+        // 从侧车全文索引中移除（后台增量同步删除对应行）
+        crate::search_index::notify_books_removed(vec![novel_id.to_string()]);
         if let Some(path) = cover_path {
             let _ = std::fs::remove_file(&path);
         }

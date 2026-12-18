@@ -16,6 +16,7 @@ import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/node/novel_search_node_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
@@ -24,6 +25,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as rust_api;
+import 'package:slime_works/mock/seams/novel_search_seam.dart';
 import 'package:slime_works/view_models/novel_library_folder_cover_mixin.dart';
 
 part 'novel_library_viewmodel_novel.dart';
@@ -141,6 +143,9 @@ class NovelLibraryViewModel extends BaseViewModel
   final searchTotal = 0.obs;
   final searchCompleted = 0.obs;
   final contentSearchResults = <NovelMetadata>[].obs;
+  // 侧车索引每会话只请求构建一次，避免每次搜索都触发节点写状态
+  bool _localSearchIndexEnsured = false;
+  final Set<String> _searchIndexEnsuredNodes = <String>{};
   final isLibrarySearchActive = false.obs;
   final librarySearchHistory = <String>[].obs;
   final selectedLibrarySearchId = RxnString();

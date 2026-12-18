@@ -154,6 +154,18 @@ def validate_warmup_payload(endpoint: Endpoint, body: bytes) -> None:
         data = payload.get("data") or []
         if not isinstance(data, list) or not data:
             raise RuntimeError("novel_search warmup 没有命中任何书籍，请检查 seed 关键词")
+    if endpoint.name == "novel_search_page":
+        payload = json.loads(body)
+        data = payload.get("data") or {}
+        if data.get("mode") not in ("index", "scan"):
+            raise RuntimeError(f"novel_search_page warmup mode 异常: {data}")
+        if not isinstance(data.get("items"), list) or not isinstance(data.get("index"), dict):
+            raise RuntimeError(f"novel_search_page warmup 缺少 items/index: {data}")
+    if endpoint.name == "novel_search_index_status":
+        payload = json.loads(body)
+        data = payload.get("data") or {}
+        if not isinstance(data.get("state"), str):
+            raise RuntimeError(f"novel_search_index_status warmup 状态异常: {data}")
     if endpoint.expected_kind == "raw_json":
         payload = json.loads(body)
         if isinstance(payload, dict) and payload.get("error"):
@@ -468,6 +480,27 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
             warmup=1,
             isolate_levels=True,
             allow_warmup_timeout=True,
+        ),
+        call(
+            "novel_search_page",
+            f"search_all_novels_page（关键词 {keyword}，索引就绪时走 FTS5，否则有界扫描）",
+            "search_all_novels_page",
+            {"keyword": keyword, "with_cover": False, "limit": 50},
+            timeout=20.0,
+            duration=3.0,
+            max_requests=400,
+            warmup=1,
+            isolate_levels=True,
+        ),
+        call(
+            "novel_search_index_status",
+            "get_novel_search_index_status 侧车索引状态",
+            "get_novel_search_index_status",
+            {},
+            timeout=10.0,
+            duration=2.0,
+            max_requests=1200,
+            warmup=1,
         ),
         call(
             "novel_folders",
@@ -1387,6 +1420,548 @@ def build_comparison(
     return comparison
 
 
+# ── 搜索侧车索引基准模式 ──────────────────────────────────────────────
+
+
+# 1~3 字基准查询词，与 seed_100k.py 的确定性注入词频一一对应。
+SEARCH_INDEX_BENCHMARK_QUERIES: list[tuple[str, int]] = [
+    ("剑", 1),
+    ("星", 1),
+    ("星辰", 2),
+    ("星辰大", 3),
+]
+
+
+# 调用节点 action 并返回 (data, 客户端耗时ms, 服务端 took_ms)。
+def benchmark_node_call(
+    host: str,
+    port: int,
+    auth_digest: str,
+    action: str,
+    params: dict,
+    timeout: float = 180.0,
+) -> tuple[dict, float, float | None]:
+    headers = {
+        "Content-Type": "application/json",
+        "X-SW-Auth": auth_digest,
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+    body = json.dumps(
+        {"action": action, "params": params},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    spec = RequestSpec("POST", "/node/call", headers, body)
+    started = time.perf_counter()
+    status, response_body, body_len, error = http_request(host, port, spec, timeout)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    if error is not None:
+        raise RuntimeError(f"搜索索引基准调用失败 {action}: error={error}")
+    if not response_ok(status, response_body, "json", body_len):
+        raise RuntimeError(
+            f"搜索索引基准调用失败 {action}: status={status} body={response_body[:300]!r}"
+        )
+    payload = json.loads(response_body)
+    if payload.get("success") is not True:
+        raise RuntimeError(f"搜索索引基准 action 返回失败 {action}: {payload}")
+    data = payload.get("data")
+    if not isinstance(data, dict):
+        raise RuntimeError(f"搜索索引基准 action 返回非对象 {action}: {data!r}")
+    server_took = data.get("took_ms")
+    return data, elapsed_ms, float(server_took) if isinstance(server_took, (int, float)) else None
+
+
+# 轮询等待索引进入 ready；返回最终状态与构建期采集的进度快照数。
+def wait_search_index_ready(
+    host: str,
+    port: int,
+    auth_digest: str,
+    timeout: float = 600.0,
+) -> tuple[dict, int]:
+    deadline = time.monotonic() + timeout
+    progress_seen = 0
+    last_done = -1
+    while True:
+        data, _, _ = benchmark_node_call(
+            host, port, auth_digest, "get_novel_search_index_status", {}, timeout=30.0
+        )
+        state = data.get("state")
+        if state == "ready":
+            return data, progress_seen
+        if state in ("failed", "disabled"):
+            raise RuntimeError(f"索引构建进入异常状态: {data}")
+        progress = data.get("progress") or {}
+        done = progress.get("done")
+        if isinstance(done, int) and done != last_done:
+            last_done = done
+            progress_seen += 1
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"等待索引构建超时：{data}")
+        time.sleep(0.1)
+
+
+# 定位当前 generation 的索引文件与体积信息（严格限制在隔离 data-dir 内）。
+def locate_index_files(data_dir: Path, generation: int) -> dict:
+    data_dir_resolved = data_dir.resolve()
+    root_matches = sorted(
+        data_dir_resolved.glob("**/.SlimeWorks/novel_search"), key=lambda p: len(str(p))
+    )
+    root = root_matches[0] if root_matches else None
+    result = {
+        "index_root": str(root) if root else None,
+        "generation": generation,
+        "index_file": None,
+        "index_file_bytes": 0,
+        "gen_dir_bytes": 0,
+        "manifest_bytes": 0,
+    }
+    if root is None:
+        return result
+    gen_dir = root / f"gen-{generation:08d}"
+    index_file = gen_dir / "index.sqlite"
+    if not index_file.is_file():
+        candidates = sorted(root.glob("gen-*/index.sqlite"))
+        if candidates:
+            index_file = candidates[-1]
+            gen_dir = index_file.parent
+    if gen_dir.is_dir():
+        result["gen_dir_bytes"] = sum(
+            p.stat().st_size for p in gen_dir.rglob("*") if p.is_file()
+        )
+    if index_file.is_file():
+        result["index_file"] = str(index_file)
+        result["index_file_bytes"] = index_file.stat().st_size
+    manifest = root / "manifest.json"
+    if manifest.is_file():
+        result["manifest_bytes"] = manifest.stat().st_size
+    return result
+
+
+# 校验一页返回的书确实在正文中命中关键词（读原始 TXT，防假命中）。
+def verify_page_items(data: dict, keyword: str, limit: int = 30) -> dict:
+    items = data.get("items") or []
+    checked = 0
+    matched = 0
+    missing_files = 0
+    false_positives: list[str] = []
+    for item in items[:limit]:
+        if not isinstance(item, dict):
+            continue
+        file_path = item.get("file_path")
+        if not isinstance(file_path, str) or not file_path:
+            continue
+        checked += 1
+        try:
+            text = Path(file_path).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            missing_files += 1
+            continue
+        if keyword in text:
+            matched += 1
+        else:
+            false_positives.append(file_path)
+    return {
+        "checked_items": checked,
+        "verified_hits": matched,
+        "missing_files": missing_files,
+        "false_positive_paths": false_positives[:5],
+        "false_positive_count": len(false_positives),
+    }
+
+
+# 对单个关键词执行冷/热查询采样，全部请求都校验 mode/total/降级。
+def benchmark_query(
+    host: str,
+    port: int,
+    auth_digest: str,
+    node: NodeProcess,
+    keyword: str,
+    length: int,
+    expected_hits: int,
+    cold_samples: int,
+    hot_samples: int,
+) -> dict:
+    cold_latencies: list[float] = []
+    hot_latencies: list[float] = []
+    cold_server: list[float] = []
+    hot_server: list[float] = []
+    mode_counts = {"index": 0, "scan": 0}
+    degraded_count = 0
+    degraded_reasons: dict[str, int] = {}
+    mismatched_totals: list[int] = []
+    verification: dict | None = None
+    failures: list[str] = []
+
+    def record(data: dict, elapsed_ms: float, server_ms: float | None) -> None:
+        nonlocal degraded_count, verification
+        mode = str(data.get("mode"))
+        mode_counts[mode] = mode_counts.get(mode, 0) + 1
+        if data.get("degraded") is True:
+            degraded_count += 1
+            reason = str(data.get("degraded_reason"))
+            degraded_reasons[reason] = degraded_reasons.get(reason, 0) + 1
+            failures.append(f"就绪后请求发生降级: {keyword} reason={reason}")
+        if mode != "index":
+            failures.append(f"就绪后请求未走索引: {keyword} mode={mode}")
+        total = data.get("total")
+        if total != expected_hits:
+            mismatched_totals.append(total if isinstance(total, int) else -1)
+            failures.append(f"命中总数不一致: {keyword} got={total} expected={expected_hits}")
+        if verification is None:
+            verification = verify_page_items(data, keyword)
+
+    # 冷查询：每个样本重启节点进程后发首个请求，计入进程冷启动与索引打开开销
+    for sample in range(cold_samples):
+        node.restart()
+        data, elapsed_ms, server_ms = benchmark_node_call(
+            host,
+            port,
+            auth_digest,
+            "search_all_novels_page",
+            {"keyword": keyword, "with_cover": False, "limit": 200},
+        )
+        record(data, elapsed_ms, server_ms)
+        cold_latencies.append(elapsed_ms)
+        if server_ms is not None:
+            cold_server.append(server_ms)
+
+    # 热查询：同一进程内预热 2 次后连续采样
+    for _ in range(2):
+        benchmark_node_call(
+            host,
+            port,
+            auth_digest,
+            "search_all_novels_page",
+            {"keyword": keyword, "with_cover": False, "limit": 200},
+        )
+    for _ in range(hot_samples):
+        data, elapsed_ms, server_ms = benchmark_node_call(
+            host,
+            port,
+            auth_digest,
+            "search_all_novels_page",
+            {"keyword": keyword, "with_cover": False, "limit": 200},
+        )
+        record(data, elapsed_ms, server_ms)
+        hot_latencies.append(elapsed_ms)
+        if server_ms is not None:
+            hot_server.append(server_ms)
+
+    def summarize(values: list[float]) -> dict:
+        if not values:
+            return {"samples": 0}
+        ordered = sorted(values)
+        return {
+            "samples": len(values),
+            "p50_ms": round(percentile(ordered, 50), 3),
+            "p95_ms": round(percentile(ordered, 95), 3),
+            "min_ms": round(ordered[0], 3),
+            "max_ms": round(ordered[-1], 3),
+            "avg_ms": round(sum(ordered) / len(ordered), 3),
+        }
+
+    verified_ratio = None
+    if verification and verification["checked_items"] > 0:
+        verified_ratio = round(
+            verification["verified_hits"] / verification["checked_items"], 4
+        )
+    return {
+        "keyword": keyword,
+        "length": length,
+        "expected_hits": expected_hits,
+        "returned_total_matches_expected": not mismatched_totals,
+        "mismatched_totals": mismatched_totals[:10],
+        "mode_counts": mode_counts,
+        "degraded_count": degraded_count,
+        "degraded_reasons": degraded_reasons,
+        "verification": verification,
+        "verified_hit_ratio": verified_ratio,
+        "cold": summarize(cold_latencies),
+        "cold_server_took_ms": summarize(cold_server),
+        "hot": summarize(hot_latencies),
+        "hot_server_took_ms": summarize(hot_server),
+        "failures": failures[:20],
+    }
+
+
+# 执行搜索索引基准：缺失/构建中降级采样 → 强制构建 → 体积/构建耗时 → 冷/热查询。
+def run_search_index_benchmark(
+    args,
+    state: dict,
+    node: NodeProcess,
+    host: str,
+    port: int,
+    auth_digest: str,
+    data_dir: Path,
+) -> tuple[dict, bool]:
+    expectations = state.get("search_expectations")
+    if not isinstance(expectations, dict):
+        raise RuntimeError(
+            "seed-state.json 缺少 search_expectations，请用更新后的 seed_100k.py 重新生成数据"
+        )
+    dataset_books = int(state.get("counts", {}).get("books", state.get("book_count", 0)))
+    failures: list[str] = []
+
+    # 1) 构建前：索引缺失时应自动降级有界扫描
+    pre_data, pre_ms, _ = benchmark_node_call(
+        host,
+        port,
+        auth_digest,
+        "search_all_novels_page",
+        {"keyword": "剑", "with_cover": False, "limit": 50},
+    )
+    pre_build = {
+        "mode": pre_data.get("mode"),
+        "degraded": pre_data.get("degraded"),
+        "reason": pre_data.get("degraded_reason"),
+        "took_ms": round(pre_ms, 3),
+    }
+    if pre_build["mode"] != "scan" or pre_build["degraded"] is not True:
+        failures.append(f"构建前未按预期降级扫描: {pre_build}")
+
+    # 2) 强制构建并测量耗时、进度
+    build_started = time.monotonic()
+    ensure_data, ensure_ms, _ = benchmark_node_call(
+        host,
+        port,
+        auth_digest,
+        "ensure_novel_search_index",
+        {"force": True},
+        timeout=60.0,
+    )
+    # 构建中立刻发一页请求，验证不阻塞且返回 building 降级
+    during_data, during_ms, _ = benchmark_node_call(
+        host,
+        port,
+        auth_digest,
+        "search_all_novels_page",
+        {"keyword": "剑", "with_cover": False, "limit": 50},
+    )
+    during_build = {
+        "ensure_state": ensure_data.get("state"),
+        "mode": during_data.get("mode"),
+        "degraded": during_data.get("degraded"),
+        "reason": during_data.get("degraded_reason"),
+        "index_state": (during_data.get("index") or {}).get("state"),
+        "took_ms": round(during_ms, 3),
+    }
+    build_status, progress_seen = wait_search_index_ready(host, port, auth_digest)
+    build_ms = (time.monotonic() - build_started) * 1000.0
+    generation = build_status.get("generation")
+    index_files = (
+        locate_index_files(data_dir, int(generation))
+        if isinstance(generation, int)
+        else locate_index_files(data_dir, 0)
+    )
+    indexed_books = build_status.get("indexed_books")
+    if build_status.get("state") != "ready":
+        failures.append(f"索引构建未就绪: {build_status}")
+    if dataset_books and indexed_books != dataset_books:
+        failures.append(f"索引书籍数不一致: indexed={indexed_books} dataset={dataset_books}")
+    if index_files["index_file_bytes"] <= 0:
+        failures.append(f"未找到非空索引文件: {index_files}")
+
+    # 3) 就绪后验证不可索引关键词（标点）仍走字面扫描
+    punct_data, punct_ms, _ = benchmark_node_call(
+        host,
+        port,
+        auth_digest,
+        "search_all_novels_page",
+        {"keyword": "剑，", "with_cover": False, "limit": 50},
+    )
+    post_ready_unindexable = {
+        "mode": punct_data.get("mode"),
+        "degraded": punct_data.get("degraded"),
+        "reason": punct_data.get("degraded_reason"),
+        "total": punct_data.get("total"),
+        "took_ms": round(punct_ms, 3),
+    }
+    if punct_data.get("mode") != "scan" or punct_data.get("degraded") is not True:
+        failures.append(f"不可索引关键词未按预期降级扫描: {post_ready_unindexable}")
+
+    # 4) 冷却/热基准查询（1~3 字）
+    per_query: list[dict] = []
+    ready_requests = 0
+    ready_fallbacks = 0
+    for keyword, length in SEARCH_INDEX_BENCHMARK_QUERIES:
+        expected = expectations.get(keyword)
+        if not isinstance(expected, int):
+            failures.append(f"缺少关键词期望命中数: {keyword}")
+            expected = 0
+        row = benchmark_query(
+            host,
+            port,
+            auth_digest,
+            node,
+            keyword,
+            length,
+            expected,
+            args.cold_samples,
+            args.hot_samples,
+        )
+        per_query.append(row)
+        ready_requests += row["cold"]["samples"] + row["hot"]["samples"]
+        ready_fallbacks += row["degraded_count"]
+        if row["verification"] is None or row["verification"]["checked_items"] <= 0:
+            failures.append(f"关键词验证页为空: {keyword}")
+        elif row["verification"]["false_positive_count"] > 0:
+            failures.append(f"关键词存在假命中: {keyword} {row['verification']}")
+        elif row["verification"]["verified_hits"] != row["verification"]["checked_items"]:
+            failures.append(f"关键词验证命中不完整: {keyword} {row['verification']}")
+        failures.extend(row["failures"])
+
+    index_requests = sum(row["mode_counts"].get("index", 0) for row in per_query)
+    total_mode_counts = {"index": 0, "scan": 0}
+    for row in per_query:
+        for key, value in row["mode_counts"].items():
+            total_mode_counts[key] = total_mode_counts.get(key, 0) + value
+    total_degraded = (
+        (1 if pre_build["degraded"] is True else 0)
+        + (1 if during_build["degraded"] is True else 0)
+        + (1 if post_ready_unindexable["degraded"] is True else 0)
+        + ready_fallbacks
+    )
+    if ready_requests > 0 and ready_fallbacks > 0:
+        failures.append(f"就绪后出现 {ready_fallbacks} 次回退扫描")
+
+    report = {
+        "mode": "search-index-benchmark",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "label": args.label,
+        "dataset": {
+            "books": dataset_books,
+            "expectations": expectations,
+        },
+        "build": {
+            "build_ms": round(build_ms, 1),
+            "ensure_call_ms": round(ensure_ms, 3),
+            "progress_updates_observed": progress_seen,
+            "status": build_status,
+            "indexed_books": indexed_books,
+            "index_files": index_files,
+            "index_size_kb": round(index_files["index_file_bytes"] / 1024.0, 1),
+        },
+        "degradation": {
+            "pre_build": pre_build,
+            "during_build": during_build,
+            "post_ready_unindexable_keyword": post_ready_unindexable,
+            "ready_unexpected_fallbacks": ready_fallbacks,
+            "total_observed_fallback_requests": total_degraded,
+        },
+        "queries": per_query,
+        "summary": {
+            "ready_measured_requests": ready_requests,
+            "index_served_requests": index_requests,
+            "index_hit_rate": round(index_requests / ready_requests, 4)
+            if ready_requests
+            else 0.0,
+            "mode_counts": total_mode_counts,
+            "ready_unexpected_fallbacks": ready_fallbacks,
+            "total_observed_fallback_requests": total_degraded,
+            "cold_samples_per_query": args.cold_samples,
+            "hot_samples_per_query": args.hot_samples,
+            "cold_definition": "重启 slime_node 进程后的首个 HTTP 查询（含进程启动后首次打开索引/书库）",
+            "hot_definition": "同一节点进程预热 2 次后连续顺序查询的客户端耗时",
+        },
+        "failures": failures,
+        "passed": len(failures) == 0,
+    }
+    return report, len(failures) == 0
+
+
+# 生成搜索索引基准 Markdown 摘要。
+def format_search_benchmark_markdown(report: dict) -> str:
+    lines = [
+        f"# 搜索侧车索引基准（{report['label']}）",
+        "",
+        f"- 生成时间: {report['generated_at']}",
+        f"- 数据集书籍数: {report['dataset']['books']}",
+        f"- 构建耗时: {report['build']['build_ms']} ms，索引入库 {report['build']['indexed_books']} 本",
+        f"- 索引体积: {report['build']['index_size_kb']} KB（{report['build']['index_file_bytes'] if 'index_file_bytes' in report['build'] else report['build']['index_files']['index_file_bytes']} bytes），generation={report['build']['status'].get('generation')}",
+        f"- 就绪后实测请求: {report['summary']['ready_measured_requests']}，走索引 {report['summary']['index_served_requests']}（命中率 {report['summary']['index_hit_rate']:.2%}）",
+        f"- 就绪后意外降级: {report['summary']['ready_unexpected_fallbacks']}；总观测降级请求: {report['summary']['total_observed_fallback_requests']}",
+        f"- 结论: {'PASS' if report['passed'] else 'FAIL'}",
+        "",
+    ]
+    for name in ("pre_build", "during_build", "post_ready_unindexable_keyword"):
+        item = report["degradation"][name]
+        lines.append(
+            f"- 降级采样 {name}: mode={item.get('mode')} degraded={item.get('degraded')} "
+            f"reason={item.get('reason')} took_ms={item.get('took_ms')}"
+        )
+    lines += [
+        "",
+        "| 查询词 | 字数 | 期望命中 | 返回一致 | 冷 p50(ms) | 冷 p95(ms) | 热 p50(ms) | 热 p95(ms) | 索引请求 | 降级 | 校验命中率 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for row in report["queries"]:
+        verify = row.get("verification") or {}
+        verified = row.get("verified_hit_ratio")
+        lines.append(
+            f"| {row['keyword']} | {row['length']} | {row['expected_hits']} | "
+            f"{row['returned_total_matches_expected']} | {row['cold'].get('p50_ms')} | "
+            f"{row['cold'].get('p95_ms')} | {row['hot'].get('p50_ms')} | {row['hot'].get('p95_ms')} | "
+            f"{row['mode_counts'].get('index', 0)} | {row['degraded_count']} | "
+            f"{verified if verified is not None else 0} ({verify.get('verified_hits', 0)}/{verify.get('checked_items', 0)}) |"
+        )
+    if report["failures"]:
+        lines += ["", "## 失败项", ""]
+        lines.extend(f"- {item}" for item in report["failures"])
+    return "\n".join(lines) + "\n"
+
+
+# 基准模式入口：起停隔离节点并落盘报告。
+def run_search_index_benchmark_mode(
+    args,
+    state: dict,
+    binary: Path,
+    data_dir: Path,
+    config_path: Path,
+    isolation_root: Path,
+    repo_root: Path,
+    env: dict[str, str],
+    report_dir: Path,
+    before_production: dict,
+) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = int(sock.getsockname()[1])
+    host = "127.0.0.1"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    auth_digest = hashlib.sha256(config["auth"].encode("utf-8")).hexdigest()
+    node = NodeProcess(binary, data_dir, config_path, isolation_root, port, env)
+    report: dict
+    passed = False
+    try:
+        node.start()
+        report, passed = run_search_index_benchmark(
+            args, state, node, host, port, auth_digest, data_dir
+        )
+        report["isolation_root"] = str(isolation_root)
+        report["data_dir"] = str(data_dir)
+        report["binary"] = {"path": str(binary), "size_bytes": binary.stat().st_size, "sha256": sha256_file(binary)}
+        report["host"] = collect_host_info()
+        report["git_commit"] = git_commit(repo_root)
+    finally:
+        node.stop()
+    after_production = snapshot_production_state(env)
+    production_unchanged = before_production == after_production
+    report["production_guard"] = {"unchanged": production_unchanged}
+    if not production_unchanged:
+        print("错误：检测到生产目录状态发生变化！", file=sys.stderr)
+        passed = False
+    json_path = report_dir / f"search-index-{args.label}.json"
+    markdown_path = report_dir / f"search-index-{args.label}.md"
+    json_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    markdown_path.write_text(format_search_benchmark_markdown(report), encoding="utf-8")
+    print(format_search_benchmark_markdown(report))
+    print(f"报告已写入: {markdown_path} , {json_path}")
+    if not production_unchanged:
+        return 3
+    return 0 if passed else 1
+
+
 # 解析参数、校验隔离配置并执行压测与报告输出。
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1405,6 +1980,13 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=0, help="节点监听端口（默认自动选空闲端口）")
     parser.add_argument("--warmup-scale", type=float, default=1.0, help="warmup 次数缩放（调试用）")
     parser.add_argument("--compare-json", help="与基线 JSON 对比生成对比表")
+    parser.add_argument(
+        "--search-index-benchmark",
+        action="store_true",
+        help="运行书库搜索侧车索引基准（构建耗时/体积、缺失与构建中降级、1~3 字冷/热 p50/p95 与命中率）",
+    )
+    parser.add_argument("--cold-samples", type=int, default=5, help="每个查询冷启动采样次数")
+    parser.add_argument("--hot-samples", type=int, default=20, help="每个查询热查询采样次数")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[2]
@@ -1447,6 +2029,21 @@ def main() -> int:
         return 2
     report_dir = Path(args.report_dir).resolve() if args.report_dir else repo_root / "loadtest-reports"
     report_dir.mkdir(parents=True, exist_ok=True)
+    if args.search_index_benchmark:
+        if args.cold_samples < 1 or args.hot_samples < 1:
+            parser.error("--cold-samples/--hot-samples 必须大于 0")
+        return run_search_index_benchmark_mode(
+            args,
+            state,
+            binary,
+            data_dir,
+            config_path,
+            isolation_root,
+            repo_root,
+            env,
+            report_dir,
+            before_production,
+        )
     levels = [int(item.strip()) for item in args.concurrency.split(",") if item.strip()]
     if not levels or any(level < 1 for level in levels):
         parser.error("--concurrency 必须是正整数列表")
