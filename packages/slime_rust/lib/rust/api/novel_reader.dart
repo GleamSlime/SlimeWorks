@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `convert_chapter`, `convert_content`, `convert_folder`, `convert_keyword_apply_batch_result`, `convert_keyword_rule_input`, `convert_metadata`, `convert_scan_batch_result`, `convert_search_batch_result`, `convert_search_match`, `convert_search_result`
+// These functions are ignored because they are not marked as `pub`: `convert_chapter`, `convert_content`, `convert_folder`, `convert_keyword_apply_batch_result`, `convert_keyword_rule_input`, `convert_metadata`, `convert_scan_batch_result`, `convert_search_batch_result`, `convert_search_match`, `convert_search_result`, `cover_thumbnail_semaphore`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// 获取书籍详情 JSON（字数、章节、阅读时长、EPUB 扩展元数据）。
@@ -338,6 +338,38 @@ Future<void> ensureNovelFolderCovers({required List<String> folderIds}) =>
     RustLib.instance.api.crateApiNovelReaderEnsureNovelFolderCovers(
       folderIds: folderIds,
     );
+
+/// 同步探测书籍本地封面缩略图是否就绪（只读 stat，不触发解码/生成）。
+///
+/// 返回当前源封面版本对应的缓存文件路径；缺失/版本过期/无封面返回 None。
+/// 路径完全由 Rust 根据书库元数据派生，不接受客户端传路径。
+String? readyNovelCoverThumbnailPath({
+  required String novelId,
+  required int width,
+}) => RustLib.instance.api.crateApiNovelReaderReadyNovelCoverThumbnailPath(
+  novelId: novelId,
+  width: width,
+);
+
+/// 按需生成单本书的本地封面缩略图（解码/缩放放 spawn_blocking，限制并发）。
+///
+/// 返回生成后的缓存路径；无封面/源文件非法/生成失败返回 None（失败会负缓存）。
+Future<String?> ensureNovelCoverThumbnail({
+  required String novelId,
+  required int width,
+}) => RustLib.instance.api.crateApiNovelReaderEnsureNovelCoverThumbnail(
+  novelId: novelId,
+  width: width,
+);
+
+/// 批量按需生成封面缩略图（与单本同口径，整批在 spawn_blocking 中执行）。
+Future<List<String?>> ensureNovelCoverThumbnails({
+  required List<String> novelIds,
+  required int width,
+}) => RustLib.instance.api.crateApiNovelReaderEnsureNovelCoverThumbnails(
+  novelIds: novelIds,
+  width: width,
+);
 
 class KeywordApplyBatchResult {
   final BigInt completed;

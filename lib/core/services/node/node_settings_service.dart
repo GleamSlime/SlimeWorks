@@ -16,6 +16,7 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
 import 'package:slime_works/core/utils/single_flight.dart';
 import 'package:slime_works/core/utils/timing_trace.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 
 import 'node_actions.dart';
@@ -487,6 +488,10 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       return;
     }
     activeNodeId.value = nodeId;
+    // 节点切换：清理其它节点的远程封面磁盘缓存，并让在途下载失效
+    NovelCoverDiskCache.instance.retainNodeCache(
+      nodeId.isEmpty ? null : nodeId,
+    );
     await _save();
     // 数据源整体换了一个，已打开的资源库/概览需重新取数
     _emitLibraryMutation();
@@ -505,6 +510,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
         final fallback = enabledRemoteNodes.firstOrNull;
         if (fallback != null) {
           activeNodeId.value = fallback.id;
+          NovelCoverDiskCache.instance.retainNodeCache(fallback.id);
           _emitLibraryMutation();
         }
       }
@@ -515,6 +521,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       // 节点失效：桌面端回落到本机（仍有本机数据）；移动端落到另一个启用节点
       final fallback = mobile ? enabledRemoteNodes.firstOrNull : null;
       activeNodeId.value = fallback?.id ?? '';
+      NovelCoverDiskCache.instance.retainNodeCache(fallback?.id);
       _emitLibraryMutation();
     }
   }
@@ -594,6 +601,8 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     NodeFeedback.clearUnavailable(nodeId);
     invalidateNodeMediaMetadataCache(nodeId: nodeId);
     _nodeAnsweredBase.remove(nodeId);
+    // 节点删除：同步清理该节点的远程封面磁盘缓存，避免残留占空间/串图
+    NovelCoverDiskCache.instance.removeNodeCache(nodeId);
     _validateActiveNode();
     await _save();
     // 节点删了还留着授权码，等于在钥匙串里存了一张没人用的通行证
@@ -3147,6 +3156,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     if (raw == null || raw.isEmpty) {
       remoteNodes.clear();
       _validateActiveNode();
+      NovelCoverDiskCache.instance.retainNodeCache(
+        activeNodeId.value.isEmpty ? null : activeNodeId.value,
+      );
       return;
     }
 
@@ -3180,6 +3192,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       remoteNodes.assignAll(migrated);
       await _save();
       _validateActiveNode();
+      NovelCoverDiskCache.instance.retainNodeCache(
+        activeNodeId.value.isEmpty ? null : activeNodeId.value,
+      );
     } catch (e, st) {
       _logger.error('读取节点设置失败', error: e, stackTrace: st);
       remoteNodes.clear();

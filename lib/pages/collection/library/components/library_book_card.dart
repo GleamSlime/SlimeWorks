@@ -1,8 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui';
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -15,10 +12,11 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/format.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_context_menu.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
-import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
@@ -145,25 +143,6 @@ class LibraryBookCard extends StatefulWidget {
 
 class _LibraryBookCardState extends State<LibraryBookCard> {
   bool _hovering = false;
-
-  /// data:image 解码缓存：父级重建/悬停切换时避免重复 base64 解码；
-  /// 复用同一份字节才能让 Flutter 图片缓存命中（否则每次都是新 key 重解码）。
-  String? _dataImagePath;
-  Uint8List? _dataImageBytes;
-
-  Uint8List? _decodeDataImage(String coverPath) {
-    if (_dataImagePath == coverPath) return _dataImageBytes;
-    final commaIndex = coverPath.indexOf(',');
-    if (commaIndex <= 0 || commaIndex >= coverPath.length - 1) return null;
-    try {
-      final bytes = base64Decode(coverPath.substring(commaIndex + 1));
-      _dataImagePath = coverPath;
-      _dataImageBytes = bytes;
-      return bytes;
-    } catch (_) {
-      return null;
-    }
-  }
 
   void _onTagTap(String tag) {
     widget.viewModel.filterBySingleTag(tag);
@@ -764,8 +743,7 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     final fakeOn = prefs?.fakeCover.value ?? false;
     final privacyOn = prefs?.privacyMode.value ?? false;
     final blurSigma = prefs?.privacyBlurSigma.value ?? 15.0;
-    // 预览宽度是解码上限，实际宽度再按卡片尺寸和 DPR 收敛。
-    final previewWidth = prefs?.localPreviewWidth.value ?? 480;
+    // 统一使用列表 240 档位缩略图与 cacheWidth，不再按卡片宽度各自解码原图
     if (widget.isLost && widget.metadata.coverPath != null) {
       return Positioned.fill(
         child: Stack(
@@ -791,54 +769,23 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       return Positioned.fill(child: _buildDefaultCover(privacyOn: true));
     }
     return Positioned.fill(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final cacheWidth = libraryCoverDecodeWidth(
-            logicalWidth: constraints.maxWidth,
-            devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-            previewWidth: previewWidth,
-          );
-          return _buildCoverContent(
-            context,
-            cacheWidth,
-            privacyOn: privacyOn,
-            blurSigma: blurSigma,
-          );
-        },
+      child: _buildCoverContent(
+        context,
+        privacyOn: privacyOn,
+        blurSigma: blurSigma,
       ),
     );
   }
 
   Widget _buildCoverContent(
-    BuildContext context,
-    int? cacheWidth, {
+    BuildContext context, {
     required bool privacyOn,
     required double blurSigma,
   }) {
     try {
       final coverPath = widget.metadata.coverPath;
       Widget coverWidget;
-      if (coverPath != null && coverPath.startsWith('data:image/')) {
-        final bytes = _decodeDataImage(coverPath);
-        if (bytes != null) {
-          coverWidget = ClipRect(
-            child: AnimatedScale(
-              scale: _hovering ? 1.08 : 1.0,
-              duration: AppMotion.fast,
-              curve: AppMotion.decelerate,
-              child: Hero(
-                tag: 'book_cover_${widget.metadata.id}',
-                child: Image.memory(bytes, fit: BoxFit.cover, cacheWidth: cacheWidth),
-              ),
-            ),
-          );
-        } else {
-          coverWidget = _buildDefaultCover();
-        }
-      } else if (coverPath != null &&
-          (coverPath.startsWith('http://') || coverPath.startsWith('https://'))) {
-        // 远程封面按需 URL（with_cover=false 后不再内嵌 base64）：
-        // 流式加载，首见闪占位可接受；失败回退默认封面
+      if (coverPath != null && coverPath.trim().isNotEmpty) {
         coverWidget = ClipRect(
           child: AnimatedScale(
             scale: _hovering ? 1.08 : 1.0,
@@ -846,33 +793,11 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
             curve: AppMotion.decelerate,
             child: Hero(
               tag: 'book_cover_${widget.metadata.id}',
-              child: Image.network(
-                coverPath,
+              child: NovelCoverImage(
+                novel: widget.metadata,
+                coverWidth: kNovelCoverListWidth,
                 fit: BoxFit.cover,
-                cacheWidth: cacheWidth,
-                errorBuilder: (_, _, _) => _buildDefaultCover(),
-              ),
-            ),
-          ),
-        );
-      } else if (widget.metadata.coverPath != null) {
-        final file = File(widget.metadata.coverPath!);
-        // 不再在 build 里同步 existsSync/stat：大目录滚动时每张卡每次重建都做
-        // 一次文件系统调用，SMB/iCloud 路径上会直接卡住 UI 线程。
-        // 缺失文件交给 errorBuilder 兜底。
-        coverWidget = ClipRect(
-          child: AnimatedScale(
-            scale: _hovering ? 1.08 : 1.0,
-            duration: AppMotion.fast,
-            curve: AppMotion.decelerate,
-            child: Hero(
-              tag: 'book_cover_${widget.metadata.id}',
-              child: Image.file(
-                file,
-                key: ValueKey(file.path),
-                fit: BoxFit.cover,
-                cacheWidth: cacheWidth,
-                errorBuilder: (_, _, _) => _buildDefaultCover(),
+                fallbackBuilder: (_) => _buildCoverFallback(),
               ),
             ),
           ),
@@ -915,10 +840,17 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
     return _buildDefaultCover();
   }
 
+  Widget _buildCoverFallback({bool privacyOn = false}) {
+    return NovelTextCover(
+      title: privacyOn ? '' : widget.metadata.title,
+      fontSize: scaleW(64),
+    );
+  }
+
   Widget _buildDefaultCover({bool privacyOn = false}) {
     return Hero(
       tag: 'book_cover_${widget.metadata.id}',
-      child: NovelTextCover(title: privacyOn ? '' : widget.metadata.title, fontSize: scaleW(64)),
+      child: _buildCoverFallback(privacyOn: privacyOn),
     );
   }
 }
