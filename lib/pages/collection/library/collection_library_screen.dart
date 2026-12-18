@@ -33,6 +33,7 @@ import 'package:slime_works/pages/collection/library/components/library_reading_
 import 'package:slime_works/pages/collection/library/components/library_selection_painter.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/components/library_tag_filter_menu.dart';
+import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/library_tag_management_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -1323,6 +1324,11 @@ class _CollectionLibraryScreenState
         onTap: () {
           if (isSelecting) {
             viewModel.toggleSelection(item.id);
+            return;
+          }
+          final singleBook = viewModel.getSingleFolderBook(item.folder.id);
+          if (singleBook != null) {
+            openLibraryBookDetail(ctx, singleBook);
           } else {
             viewModel.enterFolder(item.folder.id);
           }
