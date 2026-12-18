@@ -265,6 +265,20 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     return source..sort((a, b) => a.order.compareTo(b.order));
   }
 
+  /// 获取根目录下可选文件夹（本机 + 远程虚拟夹），供移动目标选择使用。
+  List<NovelFolder> getRootFolders() {
+    final local = folders.where((f) => f.parentId == null).toList()
+      ..sort((a, b) {
+        final cmp = a.order.compareTo(b.order);
+        if (cmp != 0) return cmp;
+        return b.createdAt.compareTo(a.createdAt);
+      });
+    final remote = _buildRemoteVirtualFolders()
+        .where((f) => f.parentId == null)
+        .toList();
+    return [...local, ...remote];
+  }
+
   // ─────────────────────────────────────────
   // 书籍操作
   // ─────────────────────────────────────────
