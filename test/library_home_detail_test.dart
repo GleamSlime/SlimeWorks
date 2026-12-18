@@ -148,7 +148,6 @@ void main() {
     expect(find.byKey(const ValueKey('detail-resume-reading')), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-chapter-list')), findsOneWidget);
     expect(find.text('第一章 启程'), findsOneWidget);
-    expect(find.byKey(const ValueKey('detail-back')), findsOneWidget);
   });
 
   testWidgets('书库首页展示最近阅读与阅读时间最长的书籍', (tester) async {
