@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""检查 Git 新增行中的个人目录、tailnet 域名和常见凭据。"""
+"""检查 Git 新增行中的个人目录、tailnet 域名和常见凭据。
+
+除通用凭据外还覆盖本仓库实际踩过的几类：蒲公英（Pgyer）上传密钥/uKey、
+裸露的长 hex（疑似被固化的 API Key/摘要）、中文住宅地址与电表号。
+"""
 
 from __future__ import annotations
 
@@ -12,13 +16,48 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 
-RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("personal-home", re.compile(r"/" + r"Users/(?!<|\$|your|example|username|user\b|xxx|shared\b|guest\b)[A-Za-z0-9._-]+|C:\\Users\\(?!<|%|your|example|username|user\b|xxx|Public\b)[A-Za-z0-9._-]+", re.IGNORECASE)),
-    ("tailnet-domain", re.compile(r"\b[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.ts\.net\b", re.IGNORECASE)),
-    ("github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,})\b")),
-    ("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
-    ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
-    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+# 仓库约定的脱敏写法：示例住址、全零表号等占位值不报错。
+PLACEHOLDER = re.compile(r"示例|范例|placeholder|(?<![0-9A-Za-z])0{9,}(?![0-9A-Za-z])")
+
+
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    pattern: re.Pattern[str]
+    # 命中该正则的行豁免本条规则，只用于有明确占位/摘要语义的规则。
+    suppress: re.Pattern[str] | None = None
+
+
+RULES: tuple[Rule, ...] = (
+    Rule("personal-home", re.compile(r"/" + r"Users/(?!<|\$|your|example|username|user\b|xxx|shared\b|guest\b)[A-Za-z0-9._-]+|C:\\Users\\(?!<|%|your|example|username|user\b|xxx|Public\b)[A-Za-z0-9._-]+", re.IGNORECASE)),
+    Rule("tailnet-domain", re.compile(r"\b[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.ts\.net\b", re.IGNORECASE)),
+    Rule("github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,})\b")),
+    Rule("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
+    Rule("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
+    Rule("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+    # 蒲公英上传密钥/UKey 是 32 位 hex，常以 api_key=/ukey: 形式出现。
+    Rule("pgyer-ukey", re.compile(r"(?i)(?:pgyer[_-]?)?(?:api[_-]?key|ukey)\s*[:=]\s*[\"']?[0-9A-Fa-f]{16,}")),
+    # 裸露的长 hex：疑似被写死的 API Key/盐值；带摘要关键字或全零的行豁免。
+    Rule(
+        "long-hex",
+        re.compile(r"(?<![0-9A-Za-z])[0-9A-Fa-f]{32,}(?![0-9A-Za-z])"),
+        suppress=re.compile(
+            r"(?i)sha(?:1|256|384|512)|md5|integrity|checksum|digest|fingerprint|hash|commit"
+            r"|(?<![0-9A-Za-z])0{32,}(?![0-9A-Za-z])"
+        ),
+    ),
+    # 中文住宅地址：小区/花园/苑 等后缀后跟至少三段门牌号（如 示例小区1-1-101）。
+    Rule(
+        "cn-address",
+        re.compile(r"(?:小区|花园|花苑|新村|家园|公寓|雅苑|号院|苑|园)\s*[0-9A-Za-z]{1,4}(?:[-－][0-9A-Za-z]{1,4}){2,}"),
+        suppress=PLACEHOLDER,
+    ),
+    # 电表号：表号上下文 + 9~12 位数字；全零占位按 PLACEHOLDER 豁免。
+    Rule(
+        "meter-id",
+        re.compile(r"(?i)(?:电表号?|表号|meter[_-]?id)[^\n]{0,12}?\b\d{9,12}\b"),
+        suppress=PLACEHOLDER,
+    ),
 )
 
 
@@ -30,7 +69,11 @@ class Finding:
 
 
 def scan_line(line: str) -> list[str]:
-    return [name for name, pattern in RULES if pattern.search(line)]
+    return [
+        rule.name
+        for rule in RULES
+        if not (rule.suppress and rule.suppress.search(line)) and rule.pattern.search(line)
+    ]
 
 
 def parse_diff(diff: str) -> list[tuple[str, int, str]]:

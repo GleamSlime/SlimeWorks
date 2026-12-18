@@ -26,11 +26,11 @@ tokio = { version = "1.49.0", features = [
 reqwest = { version = "0.12", features = ["json"] }
 
 # epub 解析
-epub = "2.0"
+epub = "2.1.6"
 
 # zip 用于从 epub（zip）中提取封面图像
 # 禁用默认特性以避免引入 bzip2 本地依赖（macOS 链接报错）
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 # base64 编码用于图片转换
 base64 = "0.22"
@@ -55,7 +55,6 @@ md5 = "0.7"
 
 # 工具
 anyhow = "1.0"
-thiserror = "1.0"
 slime_logger = { path = "../slime_logger" }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.10", features = ["v4", "serde"] }

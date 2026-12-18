@@ -59,6 +59,9 @@ TMP_BASE="${TMPDIR:-/tmp}"; TMP_BASE="${TMP_BASE%/}"
 LOG_DIR="$TMP_BASE/slime_works_regress/$STAMP"
 WORK_DIR="$TMP_BASE/slime_works_regress/$STAMP/work"
 mkdir -p "$LOG_DIR" "$WORK_DIR" || exit 2
+# 节点安全加固后回环也必须鉴权：回归脚本统一使用固定授权码并携带 sha256 摘要
+NODE_AUTH="slime-regression-auth"
+NODE_AUTH_DIGEST="$(printf '%s' "$NODE_AUTH" | python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
 
 PASS=0; FAIL=0; SKIP=0
 declare -a FAILED_NAMES=()
@@ -149,6 +152,7 @@ want() { # want <节名>：--only 未指定则全跑
 call() { # call <action> <params-json>
   curl -s --max-time 120 -X POST "$BASE/node/call" \
     -H 'Content-Type: application/json' \
+    -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
     -d "{\"action\":\"$1\",\"params\":${2:-{\}}}" 2>/dev/null
 }
 jget() { # jget <json> <python-expr over d>  例: jget "$J" "d['data']['item_count']"
@@ -277,6 +281,7 @@ start_node() {
   # 日志目录也必须隔离：诊断日志访问开关与设备归档是持久化状态，不能读到
   # 开发者本机此前开启的设置，否则 Q 小节的「默认关闭」会产生假失败。
   "$NODE_BIN" --host 127.0.0.1 --port "$PORT" --data-dir "$nd" --log-dir "$ld" --name 回归节点 \
+    --auth "$NODE_AUTH" --media-root "$WORK_DIR" \
     >"$LOG_DIR/node.log" 2>&1 &
   NODE_PID=$!
   local i=0
@@ -305,6 +310,7 @@ start_ai_node() {
     touch "$WORK_DIR/ai-node-started"
   fi
   "$NODE_BIN" --host 127.0.0.1 --port "$AI_PORT" --data-dir "$nd" --name AI回归节点 \
+    --auth "$NODE_AUTH" --media-root "$WORK_DIR" \
     >"$log" 2>&1 &
   AI_NODE_PID=$!
   local i=0
@@ -381,8 +387,8 @@ if want C; then
     done
 
     # Sentry 走独立 HTTP 路由，不在 /node/call 里
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/sentry/stats" 2>/dev/null)"
-    stats="$(curl -s --max-time 10 "$BASE/sentry/stats" 2>/dev/null)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/sentry/stats" 2>/dev/null)"
+    stats="$(curl -s --max-time 10 -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/sentry/stats" 2>/dev/null)"
     if [ "$code" = "200" ] && [ "$(jget "$stats" "'total_events' in d")" = "true" ]; then
       ok "Sentry 日志存储已初始化"
     else
@@ -589,6 +595,7 @@ if want H; then
       sz=$(wc -c < "$up" | tr -d ' ')
       resp="$(curl -s --max-time 60 -X POST \
         "$BASE/node/upload?dest=$d&filename=new.png&collection_id=$COL" \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -H 'Content-Type: application/octet-stream' \
         --data-binary @"$up" 2>/dev/null)"
       if is_ok "$resp" && [ -f "$d/new.png" ]; then
@@ -600,6 +607,7 @@ if want H; then
       # 同名必须唯一化，绝不覆盖用户文件
       resp="$(curl -s --max-time 60 -X POST \
         "$BASE/node/upload?dest=$d&filename=new.png" \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
       if [ -f "$d/new (2).png" ]; then
         ok "同名上传唯一化为「new (2).png」（不覆盖）"
@@ -610,6 +618,7 @@ if want H; then
       # 路径穿越必须被压平到目标目录内
       resp="$(curl -s --max-time 60 -X POST \
         "$BASE/node/upload?dest=$d&filename=../../evil.png" \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
       if [ ! -f "$WORK_DIR/evil.png" ] && [ ! -f "$(dirname "$WORK_DIR")/evil.png" ]; then
         ok "路径穿越 ../../evil.png 未逃出目标目录"
@@ -618,10 +627,12 @@ if want H; then
       fi
 
       resp="$(curl -s --max-time 30 -X POST "$BASE/node/upload?dest=/no/such/dir&filename=x.png" \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
       is_ok "$resp" && bad "不存在的 dest 却上传成功" || ok "不存在的 dest 被拒绝"
 
       resp="$(curl -s --max-time 30 -X POST "$BASE/node/upload?dest=$d&filename=" \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
       is_ok "$resp" && bad "空 filename 却上传成功" || ok "空 filename 被拒绝"
 
@@ -629,6 +640,7 @@ if want H; then
       # 就能往 ~/.ssh、~/Library/LaunchAgents 落文件（授权码 = 节点机任意写）。
       code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -X POST \
         "$BASE/node/upload?dest=/tmp&filename=sw_outside_dest.png" \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -H 'Content-Type: application/octet-stream' --data-binary @"$up" 2>/dev/null)"
       [ "$code" = "403" ] && ok "库外 dest 上传被拒（HTTP 403）" \
         || bad "库外 dest 上传未被拒（HTTP ${code}）"
@@ -641,16 +653,16 @@ if want H; then
 
       # 读取侧同理：库外文件必须 403，且库内文件不能被白名单误伤
       if [ -f /etc/hosts ]; then
-        code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/node/media?path=/etc/hosts" 2>/dev/null)"
+        code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/node/media?path=/etc/hosts" 2>/dev/null)"
         [ "$code" = "403" ] && ok "库外文件读取被拒（HTTP 403）" \
           || bad "库外文件读取未被拒（HTTP ${code}）"
       else
         note "跳过库外读取用例：/etc/hosts 不存在"
       fi
-      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/node/media?path=$d/base.png" 2>/dev/null)"
+      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/node/media?path=$d/base.png" 2>/dev/null)"
       [ "$code" = "200" ] && ok "库内文件仍可正常读取（HTTP 200）" \
         || bad "库内文件读取被误伤（HTTP ${code}）"
-      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$BASE/node/media?path=$d" 2>/dev/null)"
+      code="$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/node/media?path=$d" 2>/dev/null)"
       [ "$code" = "404" ] && ok "库内目录仍按「不是文件」回 404" \
         || bad "库内目录读取状态异常（HTTP ${code}）"
 
@@ -1028,6 +1040,7 @@ if want O; then
     aicall() {
       curl -s --max-time 120 -X POST "$AI_BASE/node/call" \
         -H 'Content-Type: application/json' \
+        -H "X-SW-Auth: $NODE_AUTH_DIGEST" \
         -d "{\"action\":\"$1\",\"params\":${2:-{\}}}" 2>/dev/null
     }
     odir="$WORK_DIR/o-ai-books"; mkdir -p "$odir"
@@ -1193,16 +1206,16 @@ if want J; then
     pid="回归项目"
     ep="$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$pid")"
     for i in 1 2; do
-      curl -s --max-time 10 -X POST "$BASE/api/$ep/store/" -H 'Content-Type: application/json' \
+      curl -s --max-time 10 -X POST "$BASE/api/$ep/store/" -H "X-SW-Auth: $NODE_AUTH_DIGEST" -H 'Content-Type: application/json' \
         -d "{\"event_id\":\"e$i\",\"level\":\"error\",\"message\":\"回归事件$i\",\"timestamp\":\"2026-11-19T08:00:0$i\"}" \
         >/dev/null 2>&1
     done
-    n0="$(curl -s --max-time 10 "$BASE/sentry/logs" 2>/dev/null \
+    n0="$(curl -s --max-time 10 -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/sentry/logs" 2>/dev/null \
       | python3 -c 'import json,sys;print(json.load(sys.stdin).get("total",-1))' 2>/dev/null)"
     if [ "$n0" = "2" ]; then
       ok "写入 2 条事件"
-      resp="$(curl -s --max-time 15 -X DELETE "$BASE/sentry/projects/$ep/events" 2>/dev/null)"
-      n1="$(curl -s --max-time 10 "$BASE/sentry/logs" 2>/dev/null \
+      resp="$(curl -s --max-time 15 -X DELETE -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/sentry/projects/$ep/events" 2>/dev/null)"
+      n1="$(curl -s --max-time 10 -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/sentry/logs" 2>/dev/null \
         | python3 -c 'import json,sys;print(json.load(sys.stdin).get("total",-1))' 2>/dev/null)"
       del="$(jget "$resp" "d.get('deleted')")"
       if [ "$n1" = "0" ]; then
@@ -1243,10 +1256,10 @@ if want Q; then
     j="$(call create_debug_log_read_token '{}')"
     must_fail_with "$j" "未开启" && ok "关闭时不能签发临时只读链接" || bad "关闭时仍可签发临时链接"
 
-    code="$(curl -s -o "$LOG_DIR/Q-closed.json" -w '%{http_code}' --max-time 10 "$BASE/logs/api/devices")"
+    code="$(curl -s -o "$LOG_DIR/Q-closed.json" -w '%{http_code}' --max-time 10 -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/logs/api/devices")"
     [ "$code" = "403" ] && ok "关闭时 HTTP 设备 API=403" || bad "关闭时 HTTP 设备 API=$code（应为 403）"
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/logs/api/devices?sw_auth=invalid")"
-    [ "$code" = "403" ] && ok "query 鉴权参数不能绕过访问开关" || bad "query 鉴权路径返回 $code"
+    [ "$code" = "401" ] && ok "缺节点授权且 query 非法时 HTTP 401" || bad "未授权 query 鉴权路径返回 $code"
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/logs")"
     [ "$code" = "200" ] && ok "日志页面壳可公开加载且不含日志数据" || bad "日志页面壳 HTTP $code"
 
@@ -1296,7 +1309,7 @@ if want Q; then
 
     j="$(call set_debug_log_access '{"enabled":false}')"
     is_ok "$j" || bad "关闭日志访问失败: $j"
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$BASE/logs/api/events")"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "X-SW-Auth: $NODE_AUTH_DIGEST" "$BASE/logs/api/events")"
     [ "$code" = "403" ] && ok "关闭后 HTTP 查询立即失效" || bad "关闭后 HTTP 查询仍开放: $code"
   fi
 fi

@@ -81,11 +81,21 @@ class DebugLogService {
     targetName.value = _describeTarget();
     nodeSettings.activeNodeId.listen((_) => _refreshTarget());
     nodeSettings.remoteNodes.listen((_) => _refreshTarget());
-    _statusTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _onSettingsChanged();
+  }
+
+  /// 日志状态轮询只在采集开启时存在，关闭/后台直接销毁。
+  void _ensureStatusTimer() {
+    if (!settings.enabled) {
+      _statusTimer?.cancel();
+      _statusTimer = null;
       pending.value = queue.pendingCount;
-      if (!settings.enabled) {
-        lastStatus.value = '未开启';
-      } else if (sending.value) {
+      lastStatus.value = '未开启';
+      return;
+    }
+    _statusTimer ??= Timer.periodic(const Duration(seconds: 2), (_) {
+      pending.value = queue.pendingCount;
+      if (sending.value) {
         lastStatus.value = '正在发送…';
       } else if (queue.lastError.isNotEmpty) {
         lastStatus.value = '节点暂不可达，待重试（${queue.consecutiveFailures}）';
@@ -97,7 +107,6 @@ class DebugLogService {
         lastStatus.value = '采集中，等待批次';
       }
     });
-    _onSettingsChanged();
   }
 
   Future<void> setEnabled(bool value) => settings.setEnabled(value);
@@ -113,6 +122,7 @@ class DebugLogService {
       unawaited(queue.flush(force: true));
       lastStatus.value = '未开启';
     }
+    _ensureStatusTimer();
     _refreshTarget();
   }
 

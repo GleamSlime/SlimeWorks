@@ -16,15 +16,17 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_append.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
+import 'package:get_it/get_it.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
 import 'package:slime_works/pages/collection/library/components/library_async_states.dart';
-import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
 import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_painter.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
@@ -35,21 +37,23 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 import 'package:slime_works/core/widgets/horizontal_toolbar_fade.dart';
 
 class CollectionLibraryScreen extends BasePage<NovelLibraryViewModel> {
   const CollectionLibraryScreen({super.key});
 
   @override
-  State<CollectionLibraryScreen> createState() =>
-      _CollectionLibraryScreenState();
+  State<CollectionLibraryScreen> createState() => _CollectionLibraryScreenState();
 }
 
 class _CollectionLibraryScreenState
     extends BasePageState<NovelLibraryViewModel, CollectionLibraryScreen> {
   /// 外部文件拖拽悬停状态
   bool _isExternalDropHovering = false;
+
+  /// 书库根页签：0 首页（默认），1 全部书籍
+  int _libraryTabIndex = 0;
 
   /// 框选相关状态
   Offset? _selectionBoxStart;
@@ -77,9 +81,7 @@ class _CollectionLibraryScreenState
   final Map<String, GlobalKey> _libraryItemKeys = <String, GlobalKey>{};
   late final LibraryPerfMonitor _perfMonitor = LibraryPerfMonitor(
     totalItems: () =>
-        viewModel.novels.length +
-        viewModel.remoteNovels.length +
-        viewModel.folders.length,
+        viewModel.novels.length + viewModel.remoteNovels.length + viewModel.folders.length,
     displayedItems: () => viewModel.displayedItemCount.value,
   );
 
@@ -93,23 +95,18 @@ class _CollectionLibraryScreenState
       viewModel.displayedItemCount.value = 200; // 预加载足够的项目
     }
 
-    _scrollController = ScrollController(
-      initialScrollOffset: viewModel.savedScrollOffset.value,
-    );
+    _scrollController = ScrollController(initialScrollOffset: viewModel.savedScrollOffset.value);
 
     // 触底加载统一由 AppLoadMore 监听滚动通知。
 
     // currentFolderId 是 Rx，进入/退出文件夹不一定触发整页 GetBuilder。
     // 只在层级变化时重建顶栏配置，避免返回键停留在旧状态。
     var lastFolderId = viewModel.currentFolderId.value;
-    _folderNavigationWorker = ever<String?>(
-      viewModel.currentFolderId,
-      (folderId) {
-        if (!mounted || folderId == lastFolderId) return;
-        lastFolderId = folderId;
-        setState(() {});
-      },
-    );
+    _folderNavigationWorker = ever<String?>(viewModel.currentFolderId, (folderId) {
+      if (!mounted || folderId == lastFolderId) return;
+      lastFolderId = folderId;
+      setState(() {});
+    });
   }
 
   Widget _buildLibrarySearchToolbar() {
@@ -125,11 +122,15 @@ class _CollectionLibraryScreenState
 
   /// 打开独立搜索页（书名/全文范围都在搜索页内切换）。
   Future<void> _openLibrarySearchPage() async {
+    // 搜索页依赖 ScreenChrome 的全局顶栏：必须走外壳内路由，
+    // 直接 push 到根 Navigator 会盖住 DesktopLayout，桌面端就看不到搜索框和返回键。
+    final router = AppRoutes.router;
+    if (router != null) {
+      await router.push<void>('/collection/library/search');
+      return;
+    }
     await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => const LibrarySearchScreen(),
-        fullscreenDialog: false,
-      ),
+      MaterialPageRoute<void>(builder: (_) => const LibrarySearchScreen(), fullscreenDialog: false),
     );
   }
 
@@ -145,24 +146,13 @@ class _CollectionLibraryScreenState
   /// 标题格：根目录显示「书库」；文件夹内只显示当前文件夹名。
   /// 返回统一由 [ScreenChromeData.leading] / 移动 AppBar 提供，避免双返回。
   Widget _buildLibraryTitleWidget(BuildContext context) {
-    final s = AppSemantic.of(context);
     return Obx(() {
       final folderId = viewModel.currentFolderId.value;
       final title = folderId == null ? '书库' : viewModel.currentFolderName;
       // 根目录标题仍是纯文字：包一层拖拽区，Windows 上抓标题拖窗口照旧
       return WindowDragRegion(
         doubleTapToMaximize: true,
-        child: PrivateText(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.role(
-            context,
-            fontSize: AppTheme.metrics.fontSize14,
-            weight: folderId == null ? FontWeight.w500 : FontWeight.w600,
-            color: s.textPrimary,
-          ),
-        ),
+        child: ScreenChromeTitleText(title),
       );
     });
   }
@@ -228,6 +218,7 @@ class _CollectionLibraryScreenState
     final inFolder = viewModel.currentFolderId.value != null;
     return ScreenChromeData(
       title: '书库',
+      mobileBodyHandlesInsets: true,
       leading: inFolder
           ? IconButton(
               key: const ValueKey('library-folder-back'),
@@ -237,132 +228,132 @@ class _CollectionLibraryScreenState
             )
           : null,
       titleWidget: _buildLibraryTitleWidget(context),
-      toolbarHeight: AppTheme.metrics.kSpace48,
+      toolbarHeight: AppTheme.metrics.kSpace32,
+      actions: [
+        Obx(() {
+          final currentBookCount = viewModel.filteredItems.whereType<LibraryBookItem>().length;
+          return Text(
+            '当前书籍：$currentBookCount 本',
+            style: AppTextStyles.role(
+              context,
+              fontSize: appMetrics.fontSize12,
+              color: s.textTertiary,
+            ),
+          );
+        }),
+        SizedBox(width: AppTheme.metrics.kSpace16),
+      ],
       toolbar: Obx(() {
         final activeTagCount = viewModel.selectedFilterTags.length;
         final isFavoritesOnly = viewModel.showFavoritesOnly.value;
-        final currentBookCount = viewModel.filteredItems
-            .whereType<LibraryBookItem>()
-            .length;
         return Align(
           alignment: Alignment.centerRight,
           child: HorizontalToolbarFade(
             builder: (context, scrollController) => SingleChildScrollView(
               controller: scrollController,
+              padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace2),
               scrollDirection: Axis.horizontal,
-              reverse: true,
+              // reverse: true,
               child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: AppTheme.metrics.kSpace8,
-              children: [
-                Text(
-                  '当前书籍：$currentBookCount 本',
-                  style: AppTextStyles.role(
-                    context,
-                    fontSize: appMetrics.fontSize12,
-                    color: s.textTertiary,
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppTheme.metrics.kSpace8,
+                children: [
+                  _buildReadingHistoryButton(),
+                  _buildLibrarySearchToolbar(),
+                  DesktopHeadToolsButton(
+                    key: const ValueKey('clear-library-button'),
+                    icon: DrawIcon(StrokeIcons.deleteSweep),
+                    tooltip: '清空书库',
+                    size: AppTheme.metrics.kSpace40,
+                    onTap: () => _confirmClearAll(context),
                   ),
-                ),
-                SizedBox(width: AppTheme.metrics.kSpace4),
-                _buildReadingHistoryButton(),
-                _buildLibrarySearchToolbar(),
-                DesktopHeadToolsButton(
-                  key: const ValueKey('clear-library-button'),
-                  icon: DrawIcon(StrokeIcons.deleteSweep),
-                  tooltip: '清空书库',
-                  size: AppTheme.metrics.kSpace40,
-                  onTap: () => _confirmClearAll(context),
-                ),
-                DesktopHeadToolsButton(
-                  icon: DrawIcon(StrokeIcons.createNewFolder),
-                  size: AppTheme.metrics.kSpace40,
-                  onTap: () => _showCreateFolderDialog(context),
-                ),
-                DesktopHeadToolsButton(
-                  icon: DrawIcon(
-                    isFavoritesOnly
-                        ? StrokeIcons.favorite
-                        : StrokeIcons.favoriteBorder,
-                    // 收藏是"选中"状态，按口径走强调色而不是 danger 红（见 DESIGN §2.5）。
-                    color: isFavoritesOnly ? s.accent : null,
+                  DesktopHeadToolsButton(
+                    icon: DrawIcon(StrokeIcons.createNewFolder),
+                    size: AppTheme.metrics.kSpace40,
+                    onTap: () => _showCreateFolderDialog(context),
                   ),
-                  size: AppTheme.metrics.kSpace40,
-                  onTap: () {
-                    viewModel.showFavoritesOnly.value =
-                        !viewModel.showFavoritesOnly.value;
-                  },
-                ),
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Builder(
-                      builder: (tagBtnCtx) => DesktopHeadToolsButton(
-                        icon: DrawIcon(
-                          StrokeIcons.labelOutline,
-                          color: activeTagCount > 0 ? s.accent : null,
-                        ),
-                        size: AppTheme.metrics.kSpace40,
-                        onTap: () => _showTagFilterMenu(tagBtnCtx),
-                      ),
+                  DesktopHeadToolsButton(
+                    icon: DrawIcon(
+                      isFavoritesOnly ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
+                      // 收藏是"选中"状态，按口径走强调色而不是 danger 红（见 DESIGN §2.5）。
+                      color: isFavoritesOnly ? s.accent : null,
                     ),
-                    if (activeTagCount > 0)
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        child: IgnorePointer(
-                          child: Container(
-                            padding: EdgeInsets.all(AppTheme.metrics.kSpace3),
-                            decoration: BoxDecoration(
-                              color: s.accentSolid,
-                              borderRadius: AppTheme.metrics.radius10,
-                            ),
-                            constraints: BoxConstraints(
-                              minWidth: AppTheme.metrics.kSpace16,
-                              minHeight: AppTheme.metrics.kSpace16,
-                            ),
-                            child: Text(
-                              '$activeTagCount',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: AppTheme.metrics.fontSize10,
-                                weight: FontWeight.bold,
-                                color: s.accentOn,
+                    size: AppTheme.metrics.kSpace40,
+                    onTap: () {
+                      viewModel.showFavoritesOnly.value = !viewModel.showFavoritesOnly.value;
+                    },
+                  ),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Builder(
+                        builder: (tagBtnCtx) => DesktopHeadToolsButton(
+                          icon: DrawIcon(
+                            StrokeIcons.labelOutline,
+                            color: activeTagCount > 0 ? s.accent : null,
+                          ),
+                          size: AppTheme.metrics.kSpace40,
+                          onTap: () => _showTagFilterMenu(tagBtnCtx),
+                        ),
+                      ),
+                      if (activeTagCount > 0)
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: EdgeInsets.all(AppTheme.metrics.kSpace3),
+                              decoration: BoxDecoration(
+                                color: s.accentSolid,
+                                borderRadius: AppTheme.metrics.radius10,
                               ),
-                              textAlign: TextAlign.center,
+                              constraints: BoxConstraints(
+                                minWidth: AppTheme.metrics.kSpace16,
+                                minHeight: AppTheme.metrics.kSpace16,
+                              ),
+                              child: Text(
+                                '$activeTagCount',
+                                style: AppTextStyles.role(
+                                  context,
+                                  fontSize: AppTheme.metrics.fontSize10,
+                                  weight: FontWeight.bold,
+                                  color: s.accentOn,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                Builder(
-                  builder: (sortBtnCtx) => DesktopHeadToolsButton(
-                    icon: DrawIcon(StrokeIcons.sort),
-                    size: AppTheme.metrics.kSpace40,
-                    onTap: () => _showSortMenu(sortBtnCtx),
+                    ],
                   ),
-                ),
-                DesktopHeadToolsButton(
-                  icon: DrawIcon(StrokeIcons.autoAwesome),
-                  size: AppTheme.metrics.kSpace40,
-                  onTap: () => _showKeywordRulesDialog(),
-                ),
-                // 互传依赖本机设备与临时目录，远程节点模式没有对应实现；
-                // 隐藏入口，避免点击后被路由策略送回概览。
-                if (!viewModel.nodeSettingsService.isRemoteMode)
+                  Builder(
+                    builder: (sortBtnCtx) => DesktopHeadToolsButton(
+                      icon: DrawIcon(StrokeIcons.sort),
+                      size: AppTheme.metrics.kSpace40,
+                      onTap: () => _showSortMenu(sortBtnCtx),
+                    ),
+                  ),
                   DesktopHeadToolsButton(
-                    icon: DrawIcon(StrokeIcons.deviceHub),
+                    icon: DrawIcon(StrokeIcons.autoAwesome),
                     size: AppTheme.metrics.kSpace40,
-                    onTap: () => context.go('/lan-transfer'),
+                    onTap: () => _showKeywordRulesDialog(),
                   ),
-                DesktopHeadToolsButton(
-                  icon: DrawIcon(StrokeIcons.cloudSync),
-                  size: AppTheme.metrics.kSpace40,
-                  onTap: () => viewModel.refreshRemoteNovels(),
-                ),
-                LibraryBookAppendButton(viewModel: viewModel),
-              ],
-            ),
+                  // 互传依赖本机设备与临时目录，远程节点模式没有对应实现；
+                  // 隐藏入口，避免点击后被路由策略送回概览。
+                  if (!viewModel.nodeSettingsService.isRemoteMode)
+                    DesktopHeadToolsButton(
+                      icon: DrawIcon(StrokeIcons.deviceHub),
+                      size: AppTheme.metrics.kSpace40,
+                      onTap: () => context.go('/lan-transfer'),
+                    ),
+                  DesktopHeadToolsButton(
+                    icon: DrawIcon(StrokeIcons.cloudSync),
+                    size: AppTheme.metrics.kSpace40,
+                    onTap: () => viewModel.refreshRemoteNovels(),
+                  ),
+                  LibraryBookAppendButton(viewModel: viewModel),
+                ],
+              ),
             ),
           ),
         );
@@ -379,17 +370,11 @@ class _CollectionLibraryScreenState
 
     final RenderBox button = btnCtx.findRenderObject()! as RenderBox;
     final RenderBox overlay =
-        Overlay.of(
-              navigatorContext,
-              rootOverlay: true,
-            ).context.findRenderObject()!
-            as RenderBox;
+        Overlay.of(navigatorContext, rootOverlay: true).context.findRenderObject()! as RenderBox;
 
     final Offset overlayTopLeft = overlay.localToGlobal(Offset.zero);
     final Offset buttonTopLeft = button.localToGlobal(Offset.zero);
-    final Offset buttonBottomRight = button.localToGlobal(
-      button.size.bottomRight(Offset.zero),
-    );
+    final Offset buttonBottomRight = button.localToGlobal(button.size.bottomRight(Offset.zero));
 
     final Offset topLeft = buttonTopLeft - overlayTopLeft;
     final Offset bottomRight = buttonBottomRight - overlayTopLeft;
@@ -441,9 +426,7 @@ class _CollectionLibraryScreenState
                           ),
                           if (viewModel.selectedFilterTags.isNotEmpty)
                             TextButton(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                              ),
+                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                               onPressed: () {
                                 viewModel.selectedFilterTags.clear();
                                 setMenuState(() {});
@@ -475,16 +458,12 @@ class _CollectionLibraryScreenState
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: allTags.map((tag) {
-                              final isSelected = viewModel.selectedFilterTags
-                                  .contains(tag);
+                              final isSelected = viewModel.selectedFilterTags.contains(tag);
                               final count = tagCounts[tag] ?? 0;
                               return CheckboxListTile(
                                 value: isSelected,
                                 dense: true,
-                                title: Text(
-                                  '$tag ($count)',
-                                  style: AppTextStyles.body(context),
-                                ),
+                                title: Text('$tag ($count)', style: AppTextStyles.body(context)),
                                 onChanged: (_) {
                                   if (isSelected) {
                                     viewModel.selectedFilterTags.remove(tag);
@@ -518,17 +497,11 @@ class _CollectionLibraryScreenState
 
     final RenderBox button = btnCtx.findRenderObject()! as RenderBox;
     final RenderBox overlay =
-        Overlay.of(
-              navigatorContext,
-              rootOverlay: true,
-            ).context.findRenderObject()!
-            as RenderBox;
+        Overlay.of(navigatorContext, rootOverlay: true).context.findRenderObject()! as RenderBox;
 
     final Offset overlayTopLeft = overlay.localToGlobal(Offset.zero);
     final Offset buttonTopLeft = button.localToGlobal(Offset.zero);
-    final Offset buttonBottomRight = button.localToGlobal(
-      button.size.bottomRight(Offset.zero),
-    );
+    final Offset buttonBottomRight = button.localToGlobal(button.size.bottomRight(Offset.zero));
 
     final Offset topLeft = buttonTopLeft - overlayTopLeft;
     final Offset bottomRight = buttonBottomRight - overlayTopLeft;
@@ -584,10 +557,8 @@ class _CollectionLibraryScreenState
                     final field = option['field']!;
                     final label = option['label']!;
                     final isCurrentField = currentField == field;
-                    final isAscendingActive =
-                        isCurrentField && currentAscending;
-                    final isDescendingActive =
-                        isCurrentField && !currentAscending;
+                    final isAscendingActive = isCurrentField && currentAscending;
+                    final isDescendingActive = isCurrentField && !currentAscending;
 
                     return Column(
                       mainAxisSize: MainAxisSize.min,
@@ -605,12 +576,8 @@ class _CollectionLibraryScreenState
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize13,
-                              weight: isAscendingActive
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              color: isAscendingActive
-                                  ? s.accent
-                                  : s.textPrimary,
+                              weight: isAscendingActive ? FontWeight.w600 : FontWeight.normal,
+                              color: isAscendingActive ? s.accent : s.textPrimary,
                             ),
                           ),
                           trailing: isAscendingActive
@@ -622,10 +589,7 @@ class _CollectionLibraryScreenState
                               : null,
                           onTap: () {
                             viewModel.setSortOption(field, true);
-                            Navigator.of(
-                              navigatorContext,
-                              rootNavigator: true,
-                            ).pop();
+                            Navigator.of(navigatorContext, rootNavigator: true).pop();
                           },
                         ),
                         // 降序选项
@@ -641,12 +605,8 @@ class _CollectionLibraryScreenState
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize13,
-                              weight: isDescendingActive
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              color: isDescendingActive
-                                  ? s.accent
-                                  : s.textPrimary,
+                              weight: isDescendingActive ? FontWeight.w600 : FontWeight.normal,
+                              color: isDescendingActive ? s.accent : s.textPrimary,
                             ),
                           ),
                           trailing: isDescendingActive
@@ -658,14 +618,10 @@ class _CollectionLibraryScreenState
                               : null,
                           onTap: () {
                             viewModel.setSortOption(field, false);
-                            Navigator.of(
-                              navigatorContext,
-                              rootNavigator: true,
-                            ).pop();
+                            Navigator.of(navigatorContext, rootNavigator: true).pop();
                           },
                         ),
-                        if (option != sortOptions.last)
-                          const Divider(height: 1),
+                        if (option != sortOptions.last) const Divider(height: 1),
                       ],
                     );
                   }),
@@ -736,9 +692,7 @@ class _CollectionLibraryScreenState
                     )
                   else
                     Padding(
-                      padding: EdgeInsets.symmetric(
-                        vertical: AppTheme.metrics.kSpace8,
-                      ),
+                      padding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace8),
                       child: Text(
                         '暂无规则',
                         style: AppTextStyles.role(
@@ -780,9 +734,7 @@ class _CollectionLibraryScreenState
                           if (kw.isEmpty) return;
                           await viewModel.addKeywordRule(
                             kw,
-                            tagCtrl.text.trim().isEmpty
-                                ? kw
-                                : tagCtrl.text.trim(),
+                            tagCtrl.text.trim().isEmpty ? kw : tagCtrl.text.trim(),
                           );
                           // 等待期间弹窗可能已被关闭，Controller 也已 dispose。
                           if (!dlgCtx.mounted) return;
@@ -800,9 +752,7 @@ class _CollectionLibraryScreenState
               Obx(
                 () => viewModel.isScanning.value
                     ? Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: AppTheme.metrics.kSpace12,
-                        ),
+                        padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace12),
                         child: SizedBox(
                           width: AppTheme.metrics.kSpace18,
                           height: AppTheme.metrics.kSpace18,
@@ -812,10 +762,7 @@ class _CollectionLibraryScreenState
                         ),
                       )
                     : TextButton.icon(
-                        icon: DrawIcon(
-                          StrokeIcons.autoAwesome,
-                          size: AppTheme.metrics.iconSize16,
-                        ),
+                        icon: DrawIcon(StrokeIcons.autoAwesome, size: AppTheme.metrics.iconSize16),
                         label: const Text('应用到所有书籍'),
                         onPressed: () async {
                           final pendingKeyword = keywordCtrl.text.trim();
@@ -842,9 +789,7 @@ class _CollectionLibraryScreenState
                 }
                 final completed = viewModel.keywordApplyCompleted.value;
                 return Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.metrics.kSpace4,
-                  ),
+                  padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace4),
                   child: Text(
                     '$completed/$total',
                     style: AppTextStyles.role(
@@ -857,8 +802,7 @@ class _CollectionLibraryScreenState
                 );
               }),
               FilledButton(
-                onPressed: () =>
-                    Navigator.of(dlgCtx, rootNavigator: true).pop(),
+                onPressed: () => Navigator.of(dlgCtx, rootNavigator: true).pop(),
                 child: const Text('关闭'),
               ),
             ],
@@ -936,8 +880,7 @@ class _CollectionLibraryScreenState
   }
 
   // 已经注册过就复用，避免每次进页面都多造一份 ViewModel
-  late final NovelLibraryViewModel _persistentViewModel =
-      Get.isRegistered<NovelLibraryViewModel>()
+  late final NovelLibraryViewModel _persistentViewModel = Get.isRegistered<NovelLibraryViewModel>()
       ? Get.find<NovelLibraryViewModel>()
       : Get.put(NovelLibraryViewModel(), permanent: true);
 
@@ -955,13 +898,26 @@ class _CollectionLibraryScreenState
     return const LibraryGridSkeleton();
   }
 
+  Future<void> _refreshReadingStats() async {
+    if (!GetIt.I.isRegistered<NovelReadingStatsService>()) return;
+    await GetIt.I<NovelReadingStatsService>().refreshFromLibrary([
+      ...viewModel.novels,
+      ...viewModel.remoteNovels,
+    ]);
+  }
+
+  Future<void> _refreshAll() async {
+    await viewModel.refreshLibrary();
+    await _refreshReadingStats();
+  }
+
   @override
-  Future<void> fetchData() => viewModel.refreshLibrary();
+  Future<void> fetchData() => _refreshAll();
 
   @override
   Future<void> retryInitialization() async {
     // permanent VM 的初始化有幂等标记，失败页重试必须真正重拉数据。
-    await viewModel.refreshLibrary();
+    await _refreshAll();
     if (mounted) await super.retryInitialization();
   }
 
@@ -990,100 +946,142 @@ class _CollectionLibraryScreenState
                   return KeyEventResult.handled;
                 }
               } else if (event.logicalKey.keyLabel.toLowerCase() == 'f' &&
-                (HardwareKeyboard.instance.isControlPressed ||
-                    HardwareKeyboard.instance.isMetaPressed)) {
-              unawaited(_openLibrarySearchPage());
-              return KeyEventResult.handled;
-            } else if (event.logicalKey.keyLabel == 'A' &&
-                (HardwareKeyboard.instance.isControlPressed ||
-                    HardwareKeyboard.instance.isMetaPressed)) {
-              if (!viewModel.isSelecting.value) {
-                viewModel.isSelecting.value = true;
-              }
-              viewModel.toggleSelectAll();
-              return KeyEventResult.handled;
-            } else if (event.logicalKey.keyLabel == 'Delete') {
-              if (viewModel.isSelecting.value &&
-                  viewModel.selectedIds.isNotEmpty) {
-                _showDeleteNotImplemented(context);
+                  (HardwareKeyboard.instance.isControlPressed ||
+                      HardwareKeyboard.instance.isMetaPressed)) {
+                unawaited(_openLibrarySearchPage());
                 return KeyEventResult.handled;
+              } else if (event.logicalKey.keyLabel == 'A' &&
+                  (HardwareKeyboard.instance.isControlPressed ||
+                      HardwareKeyboard.instance.isMetaPressed)) {
+                if (!viewModel.isSelecting.value) {
+                  viewModel.isSelecting.value = true;
+                }
+                viewModel.toggleSelectAll();
+                return KeyEventResult.handled;
+              } else if (event.logicalKey.keyLabel == 'Delete') {
+                if (viewModel.isSelecting.value && viewModel.selectedIds.isNotEmpty) {
+                  _showDeleteNotImplemented(context);
+                  return KeyEventResult.handled;
+                }
               }
             }
-          }
-          return KeyEventResult.ignored;
-        },
-        child: DropTarget(
-          onDragDone: (details) {
-            viewModel.addDroppedFiles(
-              details.files.map((f) => f.path).toList(),
-            );
-            setState(() => _isExternalDropHovering = false);
+            return KeyEventResult.ignored;
           },
-          onDragEntered: (_) => setState(() => _isExternalDropHovering = true),
-          onDragExited: (_) => setState(() => _isExternalDropHovering = false),
-          child: Stack(
-            children: [
-              Obx(() {
-                final isSelecting = viewModel.isSelecting.value;
-                final inFolder = viewModel.currentFolderId.value != null;
+          child: DropTarget(
+            onDragDone: (details) {
+              viewModel.addDroppedFiles(details.files.map((f) => f.path).toList());
+              setState(() => _isExternalDropHovering = false);
+            },
+            onDragEntered: (_) => setState(() => _isExternalDropHovering = true),
+            onDragExited: (_) => setState(() => _isExternalDropHovering = false),
+            child: Stack(
+              children: [
+                Builder(
+                  builder: (bodyContext) {
+                    final topInset = mobileTopInset(bodyContext);
+                    return Obx(() {
+                      final isSelecting = viewModel.isSelecting.value;
+                      final inFolder = viewModel.currentFolderId.value != null;
+                      final showRootTabs = !inFolder;
+                      final content = showRootTabs && _libraryTabIndex == 0
+                          ? LibraryHomeView(
+                              viewModel: viewModel,
+                              onBrowseAll: () =>
+                                  setState(() => _libraryTabIndex = 1),
+                              onRefresh: _refreshAll,
+                            )
+                          : _buildGrid(isSelecting, inFolder);
 
-                return Column(
-                  children: [
-                    LibraryImportProgressBanner(viewModel: viewModel),
-                    LibraryLoadErrorBanner(
-                      viewModel: viewModel,
-                      initializationError: initializationError,
-                      onRetry: () => unawaited(viewModel.refreshLibrary()),
-                    ),
-                    // 书籍数量与阅读历史入口都搬去了顶栏，这里只留一条呼吸间距
-                    SizedBox(height: appMetrics.kSpace8),
-                    Expanded(child: _buildGrid(isSelecting, inFolder)),
-                    if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
-                  ],
-                );
-              }),
-              if (_isExternalDropHovering)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Container(
-                      color: s.accent.withAlpha(30),
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            DrawIcon(
-                              StrokeIcons.fileDownload,
-                              size: scaleW(64),
-                              color: s.accent,
-                            ),
-                            SizedBox(height: appMetrics.kSpace16),
-                            Text(
-                              '松开以导入书籍',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: appMetrics.fontSize18,
-                                weight: FontWeight.w600,
-                                color: s.accent,
+                      return Column(
+                        children: [
+                          if (showRootTabs)
+                            Padding(
+                              // 根页签是固定头部：顶栏/安全区高度只在此处让一次，
+                              // 下方滚动内容不再重复补顶栏 inset。
+                              padding: EdgeInsets.only(top: topInset),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  LibraryLoadErrorBanner(
+                                    viewModel: viewModel,
+                                    initializationError: initializationError,
+                                    onRetry: () => unawaited(_refreshAll()),
+                                    includeTopInset: false,
+                                  ),
+                                  LibraryRootTabs(
+                                    index: _libraryTabIndex,
+                                    onChanged: (index) {
+                                      setState(() => _libraryTabIndex = index);
+                                      if (index == 0) {
+                                        unawaited(_refreshReadingStats());
+                                      }
+                                    },
+                                  ),
+                                ],
                               ),
+                            )
+                          else ...[
+                            LibraryLoadErrorBanner(
+                              viewModel: viewModel,
+                              initializationError: initializationError,
+                              onRetry: () => unawaited(_refreshAll()),
                             ),
+                            // 文件夹内仍保留一条呼吸间距，顶栏返回键负责回到根目录
                             SizedBox(height: appMetrics.kSpace8),
-                            Text(
-                              '支持 .txt / .epub / .docx / .pdf 格式',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: appMetrics.fontSize13,
-                                color: s.textSecondary,
-                              ),
-                            ),
                           ],
+                          Expanded(
+                            child: showRootTabs && topInset > 0
+                                ? MediaQuery.removePadding(
+                                    context: bodyContext,
+                                    removeTop: true,
+                                    child: content,
+                                  )
+                                : content,
+                          ),
+                          if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
+                        ],
+                      );
+                    });
+                  },
+                ),
+                if (_isExternalDropHovering)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Container(
+                        color: s.accent.withAlpha(30),
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              DrawIcon(StrokeIcons.fileDownload, size: scaleW(64), color: s.accent),
+                              SizedBox(height: appMetrics.kSpace16),
+                              Text(
+                                '松开以导入书籍',
+                                style: AppTextStyles.role(
+                                  context,
+                                  fontSize: appMetrics.fontSize18,
+                                  weight: FontWeight.w600,
+                                  color: s.accent,
+                                ),
+                              ),
+                              SizedBox(height: appMetrics.kSpace8),
+                              Text(
+                                '支持 .txt / .epub / .docx / .pdf 格式',
+                                style: AppTextStyles.role(
+                                  context,
+                                  fontSize: appMetrics.fontSize13,
+                                  color: s.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -1107,6 +1105,14 @@ class _CollectionLibraryScreenState
   }
 
   Widget _buildGrid(bool isSelecting, bool inFolder) {
+    // Builder 取到外壳写入的顶栏 MediaQuery 高度，网格首行避开模糊顶栏，滚动项
+    // 再从顶栏下方经过。
+    return Builder(
+      builder: (context) => _buildGridContent(context, isSelecting, inFolder),
+    );
+  }
+
+  Widget _buildGridContent(BuildContext context, bool isSelecting, bool inFolder) {
     return Obx(() {
       final s = AppSemantic.of(context);
       // 后台封面存在性检查完成的通知：丢失角标据此刷新（只在 Obx 内读）
@@ -1117,14 +1123,10 @@ class _CollectionLibraryScreenState
       // 在 DragTarget.builder 里逐个重算，书籍上千时是 O(n²)）。
       final allItems = viewModel.filteredItems;
       final maxCount = viewModel.displayedItemCount.value;
-      final items = allItems.length <= maxCount
-          ? allItems
-          : allItems.sublist(0, maxCount);
+      final items = allItems.length <= maxCount ? allItems : allItems.sublist(0, maxCount);
       // 只给本次真正显示的条目建索引：全量数万条建 Map 每帧都在白做，
       // 而拖拽源/目标必然都在可见集合内（items 是 allItems 的前缀）。
-      final itemIndexById = <String, int>{
-        for (var i = 0; i < items.length; i++) items[i].id: i,
-      };
+      final itemIndexById = <String, int>{for (var i = 0; i < items.length; i++) items[i].id: i};
 
       if (items.isEmpty) {
         final error = viewModel.libraryLoadError;
@@ -1132,11 +1134,10 @@ class _CollectionLibraryScreenState
         if (viewModel.isLoadingRemoteNovels.value && !viewModel.hasLibraryData) {
           return buildLoadingSkeleton(context);
         }
-        if (!viewModel.hasLibraryData &&
-            (error != null || remoteError.isNotEmpty)) {
+        if (!viewModel.hasLibraryData && (error != null || remoteError.isNotEmpty)) {
           return LibraryInitialErrorView(
             error: error ?? StateError(remoteError),
-            onRefresh: viewModel.refreshLibrary,
+            onRefresh: _refreshAll,
           );
         }
         return LibraryEmptyView(
@@ -1150,10 +1151,7 @@ class _CollectionLibraryScreenState
       final gridView = GridView.custom(
         key: _gridKey,
         controller: _scrollController,
-        padding: mobileContentPadding(
-          context,
-          EdgeInsets.all(AppTheme.metrics.kSpace12),
-        ),
+        padding: mobileContentPadding(context, EdgeInsets.all(AppTheme.metrics.kSpace12)),
         // cacheExtent 已迁移 scrollCacheExtent（Flutter 3.41 起废弃旧参数）
         scrollCacheExtent: const ScrollCacheExtent.pixels(500),
         physics: const BouncingScrollPhysics(),
@@ -1277,13 +1275,7 @@ class _CollectionLibraryScreenState
             ),
             borderRadius: appMetrics.radius8,
           ),
-          child: _buildItemCard(
-            ctx,
-            item,
-            isSelected,
-            isSelecting,
-            isBookHover,
-          ),
+          child: _buildItemCard(ctx, item, isSelected, isSelecting, isBookHover),
         );
       }
       return _buildItemCard(ctx, item, isSelected, isSelecting, isBookHover);
@@ -1325,12 +1317,8 @@ class _CollectionLibraryScreenState
         }
       },
       builder: (ctx, candidateData, rejectedData) {
-        final candidateId = candidateData.isNotEmpty
-            ? candidateData.first
-            : null;
-        final candidateIndex = candidateId == null
-            ? null
-            : itemIndexById[candidateId];
+        final candidateId = candidateData.isNotEmpty ? candidateData.first : null;
+        final candidateIndex = candidateId == null ? null : itemIndexById[candidateId];
         final isBookHover =
             candidateId != null &&
             item is LibraryFolderItem &&
@@ -1340,12 +1328,8 @@ class _CollectionLibraryScreenState
         final movedId = candidateData.isNotEmpty ? candidateData.first : null;
         final movedIndex = movedId == null ? null : itemIndexById[movedId];
         final movedItem = movedIndex == null ? null : visibleItems[movedIndex];
-        final isReorderTarget =
-            movedItem != null && movedItem.runtimeType == item.runtimeType;
-        final child = buildCard(
-          isBookHover: isBookHover,
-          isReorderTarget: isReorderTarget,
-        );
+        final isReorderTarget = movedItem != null && movedItem.runtimeType == item.runtimeType;
+        final child = buildCard(isBookHover: isBookHover, isReorderTarget: isReorderTarget);
 
         if (_isDesktop) {
           return RepaintBoundary(
@@ -1433,8 +1417,7 @@ class _CollectionLibraryScreenState
         // 伪封面：拖拽浮影是最容易被旁人看到的一处，同样不能带出真实封面
         cover = const FakeCover();
       } else if (dragCoverPath != null &&
-          (dragCoverPath.startsWith('http://') ||
-              dragCoverPath.startsWith('https://'))) {
+          (dragCoverPath.startsWith('http://') || dragCoverPath.startsWith('https://'))) {
         // 远程封面按需 URL：浮影同样流式取，失败回退占位
         cover = Image.network(
           dragCoverPath,
@@ -1443,11 +1426,7 @@ class _CollectionLibraryScreenState
           errorBuilder: (_, _, _) => Container(
             color: s.border,
             child: Center(
-              child: DrawIcon(
-                StrokeIcons.book,
-                size: scaleW(28),
-                color: s.onMediaSecondary,
-              ),
+              child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
             ),
           ),
         );
@@ -1459,11 +1438,7 @@ class _CollectionLibraryScreenState
             ? getIt<MediaPrefsService>().privacyBlurSigma.value
             : 15.0;
         // 拖拽反馈只有 100px 宽，按显示尺寸解码避免整张封面进内存
-        final rawCover = Image.file(
-          File(meta.coverPath!),
-          fit: BoxFit.cover,
-          cacheWidth: 200,
-        );
+        final rawCover = Image.file(File(meta.coverPath!), fit: BoxFit.cover, cacheWidth: 200);
         cover = privacyOn
             ? ClipRRect(
                 child: Stack(
@@ -1471,10 +1446,7 @@ class _CollectionLibraryScreenState
                   children: [
                     rawCover,
                     BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: blurSigma,
-                        sigmaY: blurSigma,
-                      ),
+                      filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
                       child: Container(color: Colors.transparent),
                     ),
                   ],
@@ -1486,11 +1458,7 @@ class _CollectionLibraryScreenState
         cover = Container(
           color: s.border,
           child: Center(
-            child: DrawIcon(
-              StrokeIcons.book,
-              size: scaleW(28),
-              color: s.onMediaSecondary,
-            ),
+            child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
           ),
         );
       }
@@ -1517,10 +1485,7 @@ class _CollectionLibraryScreenState
                     right: 0,
                     bottom: 0,
                     child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: scaleW(4),
-                        vertical: scaleW(4),
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: scaleW(4), vertical: scaleW(4)),
                       // 封面底图上的压暗层恒为深色，白字不随主题反转
                       color: s.scrim.withAlpha(140),
                       child: Text(
@@ -1566,10 +1531,7 @@ class _CollectionLibraryScreenState
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     // 文件夹这一路的身份色统一走 info，浮影与卡片同档
-                    colors: [
-                      s.info.color.withAlpha(60),
-                      s.info.color.withAlpha(30),
-                    ],
+                    colors: [s.info.color.withAlpha(60), s.info.color.withAlpha(30)],
                   ),
                 ),
                 child: Column(
@@ -1613,14 +1575,10 @@ class _CollectionLibraryScreenState
     if (_selectionBoxStart == null || _selectionBoxEnd == null) return;
 
     // 计算选择框的矩形区域
-    final selectionRect = Rect.fromPoints(
-      _selectionBoxStart!,
-      _selectionBoxEnd!,
-    );
+    final selectionRect = Rect.fromPoints(_selectionBoxStart!, _selectionBoxEnd!);
 
     // 获取GridView的RenderBox
-    final gridRenderBox =
-        _gridKey.currentContext?.findRenderObject() as RenderBox?;
+    final gridRenderBox = _gridKey.currentContext?.findRenderObject() as RenderBox?;
     if (gridRenderBox == null) return;
 
     // 遍历所有items,检查是否与选择框相交
@@ -1635,12 +1593,10 @@ class _CollectionLibraryScreenState
 
     // 计算每行的列数
     final gridWidth = gridRenderBox.size.width - 2 * padding;
-    final crossAxisCount = (gridWidth / (maxCrossAxisExtent + crossAxisSpacing))
-        .floor();
+    final crossAxisCount = (gridWidth / (maxCrossAxisExtent + crossAxisSpacing)).floor();
     if (crossAxisCount <= 0) return;
 
-    final itemWidth =
-        (gridWidth - (crossAxisCount - 1) * crossAxisSpacing) / crossAxisCount;
+    final itemWidth = (gridWidth - (crossAxisCount - 1) * crossAxisSpacing) / crossAxisCount;
     final itemHeight = itemWidth / 0.65; // childAspectRatio
 
     // 遍历items计算位置

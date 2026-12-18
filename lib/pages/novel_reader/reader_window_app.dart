@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
@@ -11,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/build_env.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/reader_window_launcher.dart';
@@ -47,7 +47,8 @@ Future<void> readerWindowMain(List<String> args) async {
 
   await configureMacOSSecureStorage();
   await AppInfoService.init();
-  await dotenv.load(fileName: '.env', isOptional: true);
+  // 第二个引擎同样是正式构建产物：.env 不在资源里，构建参数只能走编译期桥接。
+  await loadBuildEnv();
   await RustLib.init();
   final nodes = NodeSettingsService();
   await nodes.init(startLocalServer: false);

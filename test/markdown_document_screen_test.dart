@@ -1,8 +1,11 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -20,8 +23,12 @@ void main() {
   final getIt = GetIt.instance;
 
   setUp(() async {
+    dotenv.loadFromString(
+      envString: 'APP_SIZE_WIDTH=1440\nAPP_SIZE_HEIGHT=900',
+    );
     await getIt.reset();
     getIt.registerSingleton<NodeSettingsService>(NodeSettingsService());
+    getIt.registerSingleton<DesktopScreenProvider>(DesktopScreenProviderImpl());
   });
 
   tearDown(() async {

@@ -20,6 +20,8 @@ class SectionHeader extends StatelessWidget {
     this.trailing,
     this.leading,
     this.icon,
+    this.titleColor,
+    this.iconColor,
     this.dense = false,
     this.padding,
     this.collapsible = false,
@@ -34,6 +36,10 @@ class SectionHeader extends StatelessWidget {
   final Widget? trailing;
   final Widget? leading;
   final StrokeIcon? icon;
+
+  /// 语义色标题（如错误级别区分）；默认走主题字色
+  final Color? titleColor;
+  final Color? iconColor;
 
   /// dense 用于卡片内部的小标题，regular 用于页面分节
   final bool dense;
@@ -62,7 +68,7 @@ class SectionHeader extends StatelessWidget {
           DrawIcon(
             icon!,
             size: dense ? m.iconSize14 : m.iconSize16,
-            color: s.textTertiary,
+            color: iconColor ?? s.textTertiary,
             // 小节标题在页面上成排出现，只播入场；跟着点击重播会满屏乱闪
             trigger: StrokeTrigger.appear,
           ),
@@ -76,9 +82,10 @@ class SectionHeader extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: dense
-                    ? AppTextStyles.cardTitle(context)
-                    : AppTextStyles.sectionTitle(context),
+                style: (dense
+                        ? AppTextStyles.cardTitle(context)
+                        : AppTextStyles.sectionTitle(context))
+                    .copyWith(color: titleColor),
               ),
               if (subtitle != null) ...[
                 SizedBox(height: m.kSpace3),

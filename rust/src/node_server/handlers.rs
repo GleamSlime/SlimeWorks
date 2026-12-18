@@ -9,6 +9,11 @@ use serde_json::{json, Value};
 use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[path = "handlers_path_validation.rs"]
+mod path_validation;
+use path_validation::*;
+
+pub use super::novel_image::{read_novel_epub_image_bytes, NovelCoverError};
 
 // ── 流水账（ledger）动作的公共收口 ────────────────────────────────────────────
 
@@ -381,7 +386,7 @@ fn ledger_void(raw: Result<(), String>, what: &str) -> Result<Value, String> {
 // 翻成带具体 id 的中文错误，避免再逐个漏掉。
 
 /// 必填 ID 参数校验：空 id 直接报错，别让错误文案里留一个空 id
-fn require_id(id: &str, subject: &str) -> Result<(), String> {
+pub(crate) fn require_id(id: &str, subject: &str) -> Result<(), String> {
     if id.trim().is_empty() {
         return Err(format!("{} ID 不能为空", subject));
     }
@@ -441,6 +446,8 @@ fn novel_folder_json(folder: novel_reader::types::NovelFolder) -> Value {
         "created_at": folder.created_at.timestamp(),
         "order": folder.order,
         "parent_id": folder.parent_id,
+        // 合成封面缓存版本（mtime 纳秒）；缺缓存为 null，客户端回退按需拼图
+        "cover_version": novel_reader::folder_cover::folder_cover_cache_version(&folder.id),
     })
 }
 
@@ -458,8 +465,32 @@ fn ensure_media_collection_exists(collection_id: &str, what: &str) -> Result<(),
     Ok(())
 }
 
-/// 分发动作到对应的处理函数
+/// 分发动作到对应的处理函数。
+///
+/// 这里是节点动作的统一 panic 边界：单个 action 内部的 panic 只回错误，不能让
+/// 常驻节点进程/连接任务跟着一起垮（客户端那边表现为连接被重置，比错误码难查）。
+/// 真正的分发逻辑在 [`dispatch_action_inner`]。
 pub async fn dispatch_action(
+    action: &str,
+    params: Value,
+    config: &NodeServerConfig,
+    context: RequestContext,
+) -> Result<Value, String> {
+    // 动作名先落成 String：panic 文案里要带上它，客户端日志才能直接定位。
+    let label = format!("节点动作 {}", action);
+    let guarded = crate::panic_boundary::guard_future(
+        &label,
+        dispatch_action_inner(action, params, config, context),
+    )
+    .await;
+    // panic 已转成错误文案（含动作名与原因），这里只把两层 Result 摊平。
+    match guarded {
+        Ok(result) => result,
+        Err(message) => Err(message),
+    }
+}
+
+async fn dispatch_action_inner(
     action: &str,
     params: Value,
     config: &NodeServerConfig,
@@ -515,6 +546,9 @@ pub async fn dispatch_action(
         novel_reader::resume_novel_ai_tasks()
             .map_err(|error| format!("恢复小说 AI 检测任务失败: {}", error))?;
     }
+    if let Some(result) = super::novel_details::try_handle(action, &params).await {
+        return result;
+    }
     // 动作分发完成后统一收尾：会改变库目录的动作必须让路径白名单立刻重算。
     // 不失效的话，刚导入的集合在 TTL 内会被判成「越界」，客户端封面一片空白。
     let result = match action {
@@ -568,7 +602,37 @@ pub async fn dispatch_action(
         // 这里只负责把阻塞的数据库/进程操作挪出 async worker。
         action if action.starts_with("compression_") => {
             let action = action.to_string();
-            let params = params.clone();
+            let mut params = params.clone();
+            // 节点侧数据目录由服务启动时初始化，不能让远程 action 改写到任意目录
+            if action == "compression_init" {
+                return Err(
+                    "压缩模块已由节点初始化，不允许远程修改压缩数据目录".to_string()
+                );
+            }
+            // 新增/修改压缩目录必须落在显式配置的媒体库根下，拒绝任意目录
+            if matches!(action.as_str(), "compression_add_directory" | "compression_update_directory")
+            {
+                let raw_path = params
+                    .get("path")
+                    .or_else(|| params.get("directory"))
+                    .or_else(|| params.get("rootPath"))
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string);
+                if let Some(raw_path) = raw_path.filter(|path| !path.trim().is_empty()) {
+                    let real_path =
+                        validate_node_media_folder(&raw_path, "压缩目录校验失败")?;
+                    let target = params
+                        .as_object_mut()
+                        .ok_or_else(|| "压缩参数必须是 JSON 对象".to_string())?;
+                    for key in ["path", "directory", "rootPath"] {
+                        if target.contains_key(key) {
+                            target.insert(key.to_string(), json!(real_path));
+                        }
+                    }
+                } else if action == "compression_add_directory" {
+                    return Err("压缩目录校验失败: 缺少目录路径".to_string());
+                }
+            }
             tokio::task::spawn_blocking(move || {
                 compression_module::api::dispatch(&action, params)
             })
@@ -617,11 +681,24 @@ pub async fn dispatch_action(
         // 把整段视频拉过去自己跑 ffmpeg。
         // read=只读缓存（没有就回 null，不触发计算）；ensure=没有则生成并落盘。
         "read_media_waveform" | "ensure_media_waveform" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
-            if file_path.is_empty() {
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            if raw_path.is_empty() {
                 return Err("missing file_path".to_string());
             }
-            let bins = params["bins"].as_u64().unwrap_or(1200) as u32;
+            let roots = super::path_guard::read_roots();
+            let real = super::path_guard::resolve_file_within(raw_path, &roots, true)
+                .map_err(|_| "生成振幅失败: 文件不存在、为符号链接或不在已配置的媒体库根目录内".to_string())?;
+            let is_av = real
+                .extension()
+                .and_then(|value| value.to_str())
+                .and_then(media_collection::MediaKind::from_extension)
+                .map(|kind| matches!(kind, media_collection::MediaKind::Video | media_collection::MediaKind::Audio))
+                .unwrap_or(false);
+            if !is_av {
+                return Err("生成振幅失败: 仅支持音视频媒体文件".to_string());
+            }
+            let file_path = real.to_string_lossy().to_string();
+            let bins = (params["bins"].as_u64().unwrap_or(1200) as u32).clamp(64, 4096);
             let data = if action == "read_media_waveform" {
                 crate::api::media_collection::read_video_waveform(file_path, bins)
             } else {
@@ -851,7 +928,8 @@ pub async fn dispatch_action(
         }
 
         "scan_media_folders" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let folder_path = validate_node_media_folder(&raw_path, "扫描媒体文件夹失败")?;
             let collections = media_api::scan_media_folders(folder_path)
                 .map_err(|e| format!("扫描媒体文件夹失败: {}", e))?;
             let result: Vec<Value> = collections
@@ -874,7 +952,8 @@ pub async fn dispatch_action(
         }
 
         "import_media_folder" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let folder_path = validate_node_media_folder(&raw_folder_path, "导入媒体文件夹失败")?;
             let generate_thumbnails = params["generate_thumbnails"].as_bool().unwrap_or(false);
             let preserve_structure = params["preserve_structure"].as_bool().unwrap_or(false);
             // 缩略图预生成宽度：客户端按自己的封面请求宽度传入，
@@ -976,8 +1055,9 @@ pub async fn dispatch_action(
         // item_count=0」并让聚合值/条目写实归零，既不能报成失败（那会让人以为
         // 重扫没生效），也不能假成功（留着旧条目和旧体积）。
         "rescan_media_folder" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
-            require_id(&folder_path, "媒体文件夹路径")?;
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            require_id(&raw_folder_path, "媒体文件夹路径")?;
+            let folder_path = validate_node_media_folder(&raw_folder_path, "重新扫描媒体文件夹失败")?;
             // 缩略图预生成：盘上新增的文件必然没有旁路缓存，不预热的话客户端
             // 点进去才开始出图。宽度必须与客户端封面请求一致（缓存 key 含宽度）。
             let generate_thumbnails = params["generate_thumbnails"].as_bool().unwrap_or(false);
@@ -1156,12 +1236,45 @@ pub async fn dispatch_action(
         // 空 folder_id 表示「媒体库根目录」：所有集合的父目录即库根候选。
         "resolve_folder_upload_target" => {
             let folder_id = params["folder_id"].as_str().unwrap_or("").to_string();
-            let (target_dir, candidates) = resolve_folder_target_dir(&folder_id)?;
+            let (target_dir, candidates) =
+                filter_upload_target_candidates(resolve_folder_target_dir(&folder_id)?);
             Ok(json!({
                 "target_dir": target_dir,
                 // 候选父目录：target_dir 为空时（空文件夹/歧义）供客户端走目录浏览器兜底
                 "candidates": candidates,
             }))
+        }
+
+        // 显式配置媒体库根：导入/扫描/压缩/媒体读取只允许落在这些根之下。
+        // 只能由已授权管理端显式设置，且逐条拒绝根目录/家目录/系统目录。
+        "get_media_library_roots" => {
+            let roots: Vec<String> = super::path_guard::media_library_roots()
+                .iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect();
+            Ok(json!({ "roots": roots }))
+        }
+
+        "set_media_library_roots" => {
+            let raw_roots = params
+                .get("roots")
+                .or_else(|| params.get("paths"))
+                .and_then(|value| value.as_array())
+                .ok_or_else(|| "设置媒体库根目录失败: roots 必须是字符串数组".to_string())?;
+            if raw_roots.len() > 64 {
+                return Err("设置媒体库根目录失败: 根目录数量超过上限 64".to_string());
+            }
+            let roots: Vec<String> = raw_roots
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| "设置媒体库根目录失败: roots 只能包含字符串".to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let saved = super::path_guard::save_media_library_roots(&roots)?;
+            Ok(json!({ "roots": saved }))
         }
 
         "list_directories" => {
@@ -1170,11 +1283,18 @@ pub async fn dispatch_action(
             if !dir_path.exists() {
                 return Err(format!("目录不存在: {}", path));
             }
+            if !dir_path.is_dir() {
+                return Err(format!("不是目录: {}", path));
+            }
             let rd = fs::read_dir(dir_path)
                 .map_err(|e| format!("读取目录失败 {}: {}", path, e))?;
             let mut entries: Vec<String> = rd
                 .filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
+                .filter(|e| {
+                    e.file_type()
+                        .map(|file_type| file_type.is_dir())
+                        .unwrap_or(false)
+                })
                 .map(|e| e.path().to_string_lossy().to_string())
                 .collect();
             entries.sort();
@@ -1186,7 +1306,8 @@ pub async fn dispatch_action(
             if path.is_empty() {
                 return Ok(json!(false));
             }
-            fs::create_dir_all(Path::new(path)).map_err(|e| format!("创建目录失败: {}", e))?;
+            let target = validate_new_directory_under_upload_roots(path, "创建目录失败")?;
+            fs::create_dir_all(&target).map_err(|e| format!("创建目录失败: {}", e))?;
             Ok(json!(true))
         }
 
@@ -1196,7 +1317,16 @@ pub async fn dispatch_action(
             if old_path.is_empty() || new_path.is_empty() {
                 return Ok(json!(false));
             }
-            fs::rename(Path::new(old_path), Path::new(new_path))
+            let old_target = super::path_guard::validate_upload_dest_dir(old_path)
+                .map_err(|_| "重命名目录失败: 源目录不在已配置的媒体库根目录内".to_string())?;
+            let new_target = validate_new_directory_under_upload_roots(new_path, "重命名目录失败")?;
+            // 目标若已存在必须是普通目录（不能借 rename 覆盖/替换软链）
+            if let Ok(meta) = fs::symlink_metadata(&new_target) {
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err("重命名目录失败: 目标已存在且不是普通目录".to_string());
+                }
+            }
+            fs::rename(&old_target, &new_target)
                 .map_err(|e| format!("重命名目录失败: {}", e))?;
             Ok(json!(true))
         }
@@ -1204,126 +1334,55 @@ pub async fn dispatch_action(
         // ── 小说操作 ─────────────────────────────────────────────────────────
         "list_novels" => {
             // with_cover 默认 true：旧客户端不带该参数时行为完全不变（列表内嵌封面 base64）。
-            // 新客户端传 false 时跳过逐本封面读盘 + base64 编码——N 本 × ~40KB 的列表
-            // 传输是远程书架首屏卡顿的主因；封面改由 GET /node/novel_cover 按需流式取。
-            let novels =
-                novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-            let folders = novel_api::get_all_folders()
-                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-            let folder_map: std::collections::HashMap<_, _> = folders
-                .into_iter()
-                .map(|f| (f.id.clone(), f.name))
-                .collect();
-            let chapter_counts = load_chapter_count_map();
-
-            let result = build_novel_list_json(novels, &folder_map, &chapter_counts, &params);
-            Ok(json!(result))
+            // 新客户端传 false 时跳过逐本封面读盘 + base64 编码；另支持可选 limit/offset 分页
+            // （不传 limit 仍返回全量，保持旧契约）。读库/组装 JSON 全部在阻塞线程池执行。
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::list_novels_blocking(params)
+            })
+            .await
+            .map_err(|e| format!("获取小说列表任务失败: {}", e))?
         }
 
         // 章节数补齐：节点侧解析书籍并落盘 chapter_counts.json。
         // 客户端在远程模式下按批调用（每批 limit 本），逐批回填卡片上的「章节 N」。
         // 只补没有记录的 id；解析失败的也不写伪值，让卡片继续显示「--」留待下次重试。
         "compute_chapter_counts" => {
-            let limit = params["limit"]
-                .as_u64()
-                .unwrap_or(10)
-                .clamp(1, 200) as usize;
-            let novels =
-                novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-            let mut counts = load_chapter_count_map();
-            let mut computed = 0usize;
-            let mut remaining = 0usize;
-            let mut fresh = serde_json::Map::new();
-            for novel in novels {
-                if counts.contains_key(&novel.id) {
-                    continue;
-                }
-                if computed >= limit {
-                    remaining += 1;
-                    continue;
-                }
-                match novel_api::get_novel_content(novel.file_path.clone()) {
-                    Ok(content) => {
-                        let count = content.chapters.len() as i32;
-                        counts.insert(novel.id.clone(), count);
-                        fresh.insert(novel.id.clone(), json!(count));
-                        computed += 1;
-                    }
-                    Err(error) => {
-                        crate::api::logger::log_error(&format!(
-                            "解析章节数失败 {}: {}",
-                            novel.file_path, error
-                        ));
-                        remaining += 1;
-                    }
-                }
-            }
-            if computed > 0 {
-                save_chapter_count_map(&counts)?;
-            }
-            Ok(json!({
-                "computed": computed,
-                "remaining": remaining,
-                "counts": fresh,
-            }))
+            // 逐本解析属于 CPU/IO 重活：放进阻塞线程池，且只统计章节数不产生正文内容。
+            // 全量已命中时只扫一遍 id 并立即返回，不再每批克隆 10 万条元数据/读盘解析 JSON。
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::compute_chapter_counts_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("章节数补齐任务失败: {}", e))?
         }
 
         "search_all_novels" => {
-            let keyword = params["keyword"].as_str().unwrap_or("");
+            let keyword = params["keyword"].as_str().unwrap_or("").to_string();
             if keyword.is_empty() {
                 return Ok(json!([]));
             }
-            let results = novel_api::search_in_all_novels(keyword.to_string())
-                .map_err(|e| format!("搜索小说失败: {}", e))?;
-            let folders = novel_api::get_all_folders()
-                .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-            let folder_map: std::collections::HashMap<_, _> = folders
-                .into_iter()
-                .map(|f| (f.id.clone(), f.name))
-                .collect();
-            let chapter_counts = load_chapter_count_map();
-
-            let result: Vec<Value> = results
-                .into_iter()
-                .map(|r| {
-                    let n = r.novel;
-                    let cover_base64 = encode_cover_base64(&n.cover_path);
-                    let cover_ext =
-                        extract_image_ext(n.cover_path.as_deref().unwrap_or("")).to_string();
-                    json!({
-                        "id": n.id,
-                        "title": n.title,
-                        "author": n.author,
-                        "file_path": n.file_path,
-                        "format": n.format.as_str(),
-                        "file_size": n.file_size.to_string(),
-                        "modified_at": n.modified_at.to_string(),
-                        "added_at": n.added_at.to_string(),
-                        "progress": n.progress,
-                        // 与 FRB 本机口径一致：epoch 秒。早期直接 to_string()
-                        // 的 RFC 文本客户端解析不了，远程「上次阅读」永远为空。
-                        "last_read_at": n.last_read_at.map(|t| t.timestamp()),
-                        "cover_path": n.cover_path,
-                        "cover_base64": cover_base64,
-                        "cover_ext": cover_ext,
-                        "folder_id": n.folder_id,
-                        "folder_name": n.folder_id.as_ref().and_then(|fid| folder_map.get(fid).cloned()),
-                        "chapter_count": chapter_counts.get(n.id.as_str()).copied(),
-                        "custom_order": n.custom_order,
-                        "is_favorite": n.is_favorite,
-                        "tags": n.tags,
-                        "notes": n.notes,
-                    })
-                })
-                .collect();
-            Ok(json!(result))
+            // 全库扫描本身是重 CPU/IO，且旧实现直接跑在 async 分发线程上；
+            // 这里统一进阻塞线程池，并支持 folder_id 与 with_cover=false 跳过命中书封面读盘/编码。
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::search_all_novels_blocking(keyword, &params)
+            })
+            .await
+            .map_err(|e| format!("搜索小说任务失败: {}", e))?
         }
 
         "search_in_novel" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path = validate_novel_file_path(raw_path, "搜索小说内容失败", true)?;
             let keyword = params["keyword"].as_str().unwrap_or("").to_string();
-            let matches = novel_api::search_in_novel(file_path, keyword)
-                .map_err(|e| format!("搜索小说内容失败: {}", e))?;
+            let matches = tokio::task::spawn_blocking(move || {
+                novel_api::search_in_novel(file_path, keyword)
+            })
+            .await
+            .map_err(|e| format!("搜索小说内容后台任务失败: {}", e))?
+            .map_err(|e| format!("搜索小说内容失败: {}", e))?;
             let result: Vec<Value> = matches
                 .into_iter()
                 .map(|m| {
@@ -1432,9 +1491,14 @@ pub async fn dispatch_action(
         }
 
         "get_novel_content" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
-            let content = novel_api::get_novel_content(file_path)
-                .map_err(|e| format!("获取小说内容失败: {}", e))?;
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path = validate_novel_file_path(raw_path, "获取小说内容失败", true)?;
+            let content = tokio::task::spawn_blocking(move || {
+                novel_api::get_novel_content(file_path)
+            })
+            .await
+            .map_err(|e| format!("获取小说内容后台任务失败: {}", e))?
+            .map_err(|e| format!("获取小说内容失败: {}", e))?;
             // ★ 默认**不下发正文**，只给章节骨架（id/title/index）。
             // 正文一律由 `get_chapter_content` 按章取。
             //
@@ -1458,18 +1522,29 @@ pub async fn dispatch_action(
         }
 
         "get_chapter_content" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path = validate_novel_file_path(raw_path, "获取章节内容失败", true)?;
             let chapter_index = params["chapter_index"].as_u64().unwrap_or(0) as usize;
-            let content = novel_api::get_chapter_content(file_path, chapter_index)
-                .map_err(|e| format!("获取章节内容失败: {}", e))?;
+            // 默认保持内嵌图片（兼容旧客户端）；远程阅读新客户端传 false，
+            // EPUB 只返回图片资源路径，由 /node/novel_epub_image 按需取图。
+            let inline_images = params["inline_images"].as_bool().unwrap_or(true);
+            let content = tokio::task::spawn_blocking(move || {
+                novel_api::get_chapter_content_with_options(
+                    file_path,
+                    chapter_index,
+                    inline_images,
+                )
+            })
+            .await
+            .map_err(|e| format!("获取章节内容后台任务失败: {}", e))?
+            .map_err(|e| format!("获取章节内容失败: {}", e))?;
             Ok(json!(content))
         }
 
         "sample_novel_for_detection" => {
-            let file_path = params["file_path"].as_str().unwrap_or("").to_string();
-            if file_path.trim().is_empty() {
-                return Err("提取小说检测样本失败: file_path 不能为空".to_string());
-            }
+            let raw_path = params["file_path"].as_str().unwrap_or("");
+            let file_path =
+                validate_novel_file_path(raw_path, "提取小说检测样本失败", true)?;
             let title = params["title"].as_str().unwrap_or("").to_string();
             let author = params["author"].as_str().map(|value| value.to_string());
             let max_sample_chars = params["max_sample_chars"].as_u64().unwrap_or(1200) as usize;
@@ -1590,6 +1665,19 @@ pub async fn dispatch_action(
                 .into_iter()
                 .map(novel_folder_json)
                 .collect::<Vec<_>>()))
+        }
+
+        // 缓存缺失时客户端按需触发补生成（批量一次请求，不按书逐本发）。
+        // 只刷新请求的文件夹自身，祖先链失效重生成仍由内容变更写路径负责。
+        "ensure_novel_folder_covers" => {
+            // 旧实现逐个文件夹重新克隆 10 万条元数据且在 async 线程同步生成；
+            // 现在整批只取一次快照并移入阻塞线程池。
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::ensure_folder_covers_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("生成小说文件夹封面任务失败: {}", e))?
         }
 
         "create_novel_folder" => {
@@ -1740,7 +1828,9 @@ pub async fn dispatch_action(
         // FFI：远程模式下点「扫描」会把书导进**本机库**（远程模式不可见），
         // 提示「已导入 N 本」但书库里没有——典型的假成功。
         "scan_novel_folder" => {
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("");
+            let folder_path =
+                validate_novel_folder_path(raw_folder_path, "扫描小说文件夹失败")?;
             let target_folder_id = params["target_folder_id"]
                 .as_str()
                 .map(|value| value.to_string())
@@ -1804,20 +1894,16 @@ pub async fn dispatch_action(
                 )
                 .map_err(|error| format!("按原目录整理小说失败: {}", error))?;
             }
-            let mut fresh_ids = Vec::with_capacity(fresh_novels.len());
-            for novel in fresh_novels {
-                if let Some(folder_id) = target_folder_id.as_deref().filter(|_| !preserve_structure)
-                {
-                    require_changed(
-                        novel_api::move_novel_to_folder(
-                            novel.id.clone(),
-                            Some(folder_id.to_string()),
-                        ),
-                        "移动小说到文件夹",
-                        format!("小说不存在 {}", novel.id),
-                    )?;
+            let fresh_ids: Vec<String> = fresh_novels.iter().map(|n| n.id.clone()).collect();
+            if let Some(folder_id) = target_folder_id.as_deref().filter(|_| !preserve_structure) {
+                let results = novel_api::move_novels_to_folder_batch(
+                    fresh_ids.clone(),
+                    Some(folder_id.to_string()),
+                )
+                .map_err(|e| format!("移动小说到文件夹失败: {}", e))?;
+                if results.iter().any(|moved| !moved) {
+                    return Err("移动小说到文件夹失败: 小说不存在".to_string());
                 }
-                fresh_ids.push(novel.id);
             }
             let fresh = fresh_ids.len();
             Ok(json!({
@@ -1855,6 +1941,10 @@ pub async fn dispatch_action(
             if paths.is_empty() {
                 return Err("导入小说失败: file_paths 不能为空".to_string());
             }
+            let paths: Vec<String> = paths
+                .iter()
+                .map(|path| validate_novel_file_path(path, "导入小说失败", false))
+                .collect::<Result<Vec<_>, _>>()?;
             let target_folder_id = params["target_folder_id"]
                 .as_str()
                 .map(|value| value.to_string())
@@ -1862,20 +1952,14 @@ pub async fn dispatch_action(
             if let Some(folder_id) = target_folder_id.as_deref() {
                 ensure_novel_folder_exists(folder_id, "导入小说")?;
             }
-            let novels =
-                novel_api::add_novel(paths.clone()).map_err(|e| format!("导入小说失败: {}", e))?;
-            if let Some(folder_id) = target_folder_id.as_deref() {
-                for novel in &novels {
-                    require_changed(
-                        novel_api::move_novel_to_folder(
-                            novel.id.clone(),
-                            Some(folder_id.to_string()),
-                        ),
-                        "移动小说到文件夹",
-                        format!("小说不存在 {}", novel.id),
-                    )?;
+            let novels = match target_folder_id.as_deref() {
+                Some(folder_id) => {
+                    novel_api::add_novel_to_folder(paths, folder_id.to_string())
+                        .map_err(|e| format!("导入小说失败: {}", e))?
                 }
-            }
+                None => novel_api::add_novel(paths)
+                    .map_err(|e| format!("导入小说失败: {}", e))?,
+            };
             Ok(json!({
                 "imported": novels.len().to_string(),
                 "ids": novels.iter().map(|n| n.id.clone()).collect::<Vec<_>>(),
@@ -2487,7 +2571,8 @@ pub async fn dispatch_action(
 
         "music_import_folder" => {
             let playlist_id = params["playlist_id"].as_str().unwrap_or("").to_string();
-            let folder_path = params["folder_path"].as_str().unwrap_or("").to_string();
+            let raw_folder_path = params["folder_path"].as_str().unwrap_or("");
+            let folder_path = validate_node_media_folder(raw_folder_path, "导入音乐文件夹失败")?;
             let items = music_api::import_music_folder(playlist_id, folder_path)
                 .map_err(|e| format!("导入音乐文件夹失败: {}", e))?;
             let result: Vec<Value> = items
@@ -3183,15 +3268,9 @@ pub async fn handle_upload(_req: Request<Body>) -> Result<Response<Body>, Infall
 
 // ── 工具函数 ─────────────────────────────────────────────────────────────────
 
-/// 读取章节计数缓存
-pub fn load_chapter_count_map() -> std::collections::HashMap<String, i32> {
-    let path = get_app_data_path("chapter_counts.json");
-    if let Ok(content) = fs::read_to_string(&path) {
-        if let Ok(map) = serde_json::from_str(&content) {
-            return map;
-        }
-    }
-    std::collections::HashMap::new()
+/// 读取章节计数缓存（进程内按路径+长度+mtime 缓存，避免每次列表都重读 10 万条 JSON）
+pub fn load_chapter_count_map() -> std::sync::Arc<std::collections::HashMap<String, i32>> {
+    super::novel_read::load_chapter_count_map_shared()
 }
 
 /// 写回章节计数缓存（与客户端本机 chapter_counts.json 同一口径：id → 章节数）
@@ -3203,7 +3282,10 @@ pub fn save_chapter_count_map(
         fs::create_dir_all(parent).map_err(|e| format!("创建章节数据目录失败: {}", e))?;
     }
     let content = serde_json::to_string(map).map_err(|e| format!("序列化章节数失败: {}", e))?;
-    fs::write(&path, content).map_err(|e| format!("写入章节数失败: {}", e))
+    fs::write(&path, content).map_err(|e| format!("写入章节数失败: {}", e))?;
+    // 写入后立刻失效缓存，下一次读取必须看到新内容。
+    super::novel_read::invalidate_chapter_count_cache();
+    Ok(())
 }
 
 /// 获取应用数据路径
@@ -3239,21 +3321,62 @@ pub fn novel_upload_dir() -> PathBuf {
     get_app_data_path("node_uploads")
 }
 
+/// 校验小说封面文件：图片扩展名、非符号链接、canonical 后位于允许的库根
+/// （媒体库根 / 应用数据封面缓存 / 已入库小说所在目录），并限制体积上限。
+fn validate_novel_cover_path(raw: &str, max_bytes: u64) -> Option<PathBuf> {
+    if raw.trim().is_empty() {
+        return None;
+    }
+    if fs::symlink_metadata(Path::new(raw))
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let real = super::path_guard::canonical_existing_file(raw).ok()?;
+    let ext = real
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "avif"
+    ) {
+        return None;
+    }
+    let metadata = fs::metadata(&real).ok()?;
+    if metadata.len() > max_bytes {
+        return None;
+    }
+    let read_roots = super::path_guard::read_roots();
+    if is_under_any_root(&real, &read_roots) {
+        return Some(real);
+    }
+    // 旧数据兼容：封面与已入库小说同目录（如书籍旁同名图片）
+    let registered_parent = novel_api::get_all_novels()
+        .map(|novels| {
+            novels.iter().any(|novel| {
+                Path::new(&novel.file_path)
+                    .parent()
+                    .and_then(|parent| parent.canonicalize().ok())
+                    .map(|parent| real.starts_with(&parent))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false);
+    if registered_parent {
+        Some(real)
+    } else {
+        None
+    }
+}
+
 /// 编码封面图片到 Base64（仅限小于 256KB 的图片）
 pub fn encode_cover_base64(cover_path: &Option<String>) -> Option<String> {
-    let path = cover_path.as_ref()?;
-    if path.is_empty() {
-        return None;
-    }
-    let file_path = Path::new(path);
-    if !file_path.exists() {
-        return None;
-    }
-    let metadata = fs::metadata(file_path).ok()?;
-    if metadata.len() > 256 * 1024 {
-        return None;
-    }
-    let bytes = fs::read(file_path).ok()?;
+    let raw = cover_path.as_ref()?;
+    let file_path = validate_novel_cover_path(raw, 256 * 1024)?;
+    let bytes = fs::read(&file_path).ok()?;
     Some(base64::Engine::encode(
         &base64::engine::general_purpose::STANDARD,
         &bytes,
@@ -3334,27 +3457,6 @@ pub fn build_novel_list_json(
         .collect()
 }
 
-/// 封面读取失败类别（语义与 media_handler::MediaPathError 同一套路，映射各自处理）。
-#[derive(Debug, PartialEq, Eq)]
-pub enum NovelCoverError {
-    /// 缺 novel_id 参数 → 400
-    MissingId,
-    /// 库中无此书 → 404
-    NotFound,
-    /// 书存在但没有封面（字段为空/文件缺失）→ 404
-    NoCover,
-}
-
-impl NovelCoverError {
-    pub fn message(&self) -> String {
-        match self {
-            NovelCoverError::MissingId => "missing novel_id".to_string(),
-            NovelCoverError::NotFound => "novel not found".to_string(),
-            NovelCoverError::NoCover => "no cover available".to_string(),
-        }
-    }
-}
-
 /// 按需读取小说封面字节（GET /node/novel_cover 的实现体）。
 ///
 /// 路径只从书库元数据反查，绝不接受客户端直接传文件路径——授权语义与 /node/media
@@ -3368,28 +3470,50 @@ pub fn read_novel_cover_bytes(
     if novel_id.is_empty() {
         return Err(NovelCoverError::MissingId);
     }
-    let novels = novel_api::get_all_novels().map_err(|_| NovelCoverError::NotFound)?;
-    let novel = novels
-        .into_iter()
-        .find(|n| n.id == novel_id)
+    let novel = novel_api::get_novel_by_id(novel_id)
+        .map_err(|_| NovelCoverError::NotFound)?
         .ok_or(NovelCoverError::NotFound)?;
     let cover_path = novel
         .cover_path
         .filter(|p| !p.is_empty())
         .ok_or(NovelCoverError::NoCover)?;
-    // 封面文件可能已被外部删除：与「无封面」同一语义，客户端显示占位即可
-    let path = Path::new(&cover_path);
-    if !path.is_file() {
+    // 封面文件可能已被外部删除或路径越界：与「无封面」同一语义，客户端显示占位即可
+    let Some(validated_path) = validate_novel_cover_path(&cover_path, 20 * 1024 * 1024) else {
         return Err(NovelCoverError::NoCover);
-    }
+    };
+    let canonical_cover = validated_path.to_string_lossy().to_string();
     if width > 0 {
-        if let Some(bytes) = media_api::generate_thumbnail_bytes(cover_path.clone(), width) {
+        if let Some(bytes) =
+            media_api::generate_thumbnail_bytes(canonical_cover.clone(), width)
+        {
             return Ok((bytes, "image/jpeg".to_string()));
         }
     }
-    let bytes = fs::read(path).map_err(|_| NovelCoverError::NoCover)?;
-    let content_type = super::media_handler::guess_media_content_type(&cover_path);
+    let bytes = fs::read(&validated_path).map_err(|_| NovelCoverError::NoCover)?;
+    let content_type = super::media_handler::guess_media_content_type(&canonical_cover);
     Ok((bytes, content_type))
+}
+
+/// 读取文件夹合成封面缓存（GET /node/novel_folder_cover 的实现体）。
+///
+/// 只接受 folder_id 并经 `folder_cover_cache_path` 的 ID 白名单映射到缓存文件，
+/// 不接受任意路径；缓存缺失返回 404，由客户端退回原有六宫格按需拼图。
+pub fn read_novel_folder_cover_bytes(
+    folder_id: &str,
+) -> Result<(Vec<u8>, String), NovelCoverError> {
+    if folder_id.is_empty() {
+        return Err(NovelCoverError::MissingId);
+    }
+    let path = novel_reader::folder_cover::folder_cover_cache_path(folder_id)
+        .ok_or(NovelCoverError::NotFound)?;
+    if !path.is_file() {
+        return Err(NovelCoverError::NoCover);
+    }
+    let bytes = fs::read(&path).map_err(|_| NovelCoverError::NoCover)?;
+    if bytes.is_empty() {
+        return Err(NovelCoverError::NoCover);
+    }
+    Ok((bytes, "image/jpeg".to_string()))
 }
 
 /// 写入临时图片文件
@@ -3403,7 +3527,8 @@ fn write_temp_image(bytes: &[u8], ext: &str) -> Result<String, String> {
         "bmp" => "bmp",
         _ => "png",
     };
-    let temp_dir = std::env::temp_dir().join("slime_node_cover");
+    // 使用节点应用数据目录而不是世界可写的系统临时目录，避免被预置软链劫持
+    let temp_dir = get_app_data_path("node_cover_tmp");
     fs::create_dir_all(&temp_dir).map_err(|e| format!("创建临时目录失败: {}", e))?;
     // 文件名必须唯一：固定 cover.ext 会让并发封面上传互相覆盖，
     // 结果是小说 A 配上小说 B 的封面
@@ -3417,7 +3542,13 @@ fn write_temp_image(bytes: &[u8], ext: &str) -> Result<String, String> {
         safe_ext
     );
     let file_path = temp_dir.join(unique);
-    fs::write(&file_path, bytes).map_err(|e| format!("写入临时文件失败: {}", e))?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file_path)
+        .map_err(|e| format!("写入临时文件失败: {}", e))?;
+    std::io::Write::write_all(&mut file, bytes)
+        .map_err(|e| format!("写入临时文件失败: {}", e))?;
     Ok(file_path.to_string_lossy().to_string())
 }
 

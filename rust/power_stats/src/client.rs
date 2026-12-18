@@ -126,11 +126,11 @@ mod tests {
     const SAMPLE_HTML: &str = r#"
     <div style="margin:5px 0">
         <span>表&ensp;名&ensp;称:</span>
-        <label style="margin-left:5px;font-weight:bold;color: #0063F7;">佳丰南苑5-1-501-1</label>
+        <label style="margin-left:5px;font-weight:bold;color: #0063F7;">示例小区1-1-101</label>
     </div>
     <div style="margin:5px 0">
         <span>表&ensp;&ensp;&ensp;&ensp;号:</span>
-        <label id="metid" style="margin-left:5px;">19501609994</label>
+        <label id="metid" style="margin-left:5px;">00000000000</label>
     </div>
     <div style="margin:5px 0">
         <span>剩余电量:</span>
@@ -148,9 +148,9 @@ mod tests {
 
     #[test]
     fn test_parse_html() {
-        let reading = parse_html(SAMPLE_HTML, "19501609994").unwrap();
-        assert_eq!(reading.meter_id, "19501609994");
-        assert_eq!(reading.meter_name, "佳丰南苑5-1-501-1");
+        let reading = parse_html(SAMPLE_HTML, "00000000000").unwrap();
+        assert_eq!(reading.meter_id, "00000000000");
+        assert_eq!(reading.meter_name, "示例小区1-1-101");
         assert!((reading.remaining_kwh - 213.15).abs() < 0.001);
         assert!((reading.remaining_yuan - 213.15).abs() < 0.001);
         assert!((reading.price - 1.0).abs() < 0.001);
@@ -158,8 +158,8 @@ mod tests {
 
     /// 表号会直接拼进查询串，多余字符就是往第三方接口追加参数
     #[test]
-    fn 表号只允许数字字母横线() {
-        assert!(is_valid_meter_id("19501609994"));
+    fn meter_id_allows_only_safe_ascii_chars() {
+        assert!(is_valid_meter_id("00000000000"));
         assert!(is_valid_meter_id("AB-12_3"));
         for bad in [
             "",
@@ -177,7 +177,7 @@ mod tests {
 
     /// 空表号/非法表号在发请求之前就被挡掉
     #[tokio::test]
-    async fn 非法表号不发请求() {
+    async fn invalid_meter_id_does_not_send_request() {
         let err = fetch_meter_reading("12&mid=9").await.unwrap_err();
         assert!(err.contains("电表号"), "错误要说明格式要求: {err}");
     }

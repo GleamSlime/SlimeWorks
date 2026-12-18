@@ -28,7 +28,7 @@ class LibraryReadingHistoryDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: appMetrics.radius16),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: scaleW(460),
+          maxWidth: ContentWidth.narrow.rawMaxWidth,
           maxHeight: scaleH(620),
         ),
         child: Column(

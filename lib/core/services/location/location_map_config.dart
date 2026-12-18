@@ -10,15 +10,12 @@ class LocationMapConfig {
 
   bool get hasIosKey => iosKey.trim().isNotEmpty;
 
-  /// CI 使用编译期 dart define；本地直接运行时允许从已加载的 .env 兜底。
-  /// [runtimeEnv] 由调用方传入，便于测试且避免读取或记录真实密钥。
+  /// 只认构建期 dart define：`.env` 已不是 Flutter 资源，运行期从它兜底只会拿到空串。
+  /// [compileTimeKey] 由调用方传入以便测试，避免测试环境依赖真实编译参数。
   static String resolveIosKey({
     String compileTimeKey = const String.fromEnvironment('AMAP_IOS_KEY'),
-    Map<String, String> runtimeEnv = const {},
   }) {
-    final defined = compileTimeKey.trim();
-    if (defined.isNotEmpty) return defined;
-    return runtimeEnv['AMAP_IOS_KEY']?.trim() ?? '';
+    return compileTimeKey.trim();
   }
 
   // 高德栅格瓦片使用 GCJ-02；subdomains 与 flutter_map 的 {s} 占位符对应。

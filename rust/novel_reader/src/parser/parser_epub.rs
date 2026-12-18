@@ -8,6 +8,10 @@ use crate::types::{NovelChapter, NovelContent, NovelFormat, NovelMetadata};
 use std::fs;
 use zip::ZipArchive;
 
+use super::parser_epub_images::{
+    epub_cache_key, is_image_entry, load_image_data_url, resolve_image_entry_name, BasenameIndex,
+};
+
 /// epub 文件解析器
 pub struct EpubParser;
 
@@ -367,8 +371,71 @@ impl EpubParser {
         Ok(chapters)
     }
 
+    /// 按 spine 顺序逐章回调原始 HTML，避免搜索/抽取时把整本 HTML 同时留在内存。
+    pub fn for_each_chapter_raw<P, F>(path: P, mut visitor: F) -> Result<()>
+    where
+        P: AsRef<Path>,
+        F: FnMut(usize, String),
+    {
+        let mut doc = epub::doc::EpubDoc::new(path.as_ref())
+            .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
+        for index in 0..doc.spine.len() {
+            doc.set_current_chapter(index);
+            let (content_bytes, _mime) = doc
+                .get_current()
+                .ok_or_else(|| anyhow::anyhow!("Chapter {} not found", index))?;
+            visitor(index, Self::decode_chapter_bytes(&content_bytes));
+        }
+        Ok(())
+    }
+
+    /// 读取 epub 内单张图片的原始字节（远程节点按需取图接口使用）。
+    pub fn read_image_resource_bytes<P: AsRef<Path>>(
+        path: P,
+        resource: &str,
+    ) -> Result<(Vec<u8>, String)> {
+        const MAX_IMAGE_RESOURCE_BYTES: usize = 32 * 1024 * 1024;
+        let lower = resource.to_lowercase();
+        if resource.is_empty() || !is_image_entry(&lower) {
+            return Err(anyhow::anyhow!("Unsupported image resource"));
+        }
+        // 单本书阅读缓存已解压完成时直接读磁盘条目，避免每张图重新解析 zip 中央目录
+        if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
+            if let Some(bytes) = crate::book_disk_cache::read_cached_entry(&cache_dir, resource) {
+                if !bytes.is_empty() && bytes.len() <= MAX_IMAGE_RESOURCE_BYTES {
+                    let mime = super::parser_epub_images::sniff_image_mime(&lower, &bytes);
+                    return Ok((bytes, mime.to_string()));
+                }
+            }
+        }
+        let file = File::open(path.as_ref())?;
+        let mut archive = ZipArchive::new(file)?;
+        let mut entry = archive
+            .by_name(resource)
+            .map_err(|_| anyhow::anyhow!("Image resource not found"))?;
+        if entry.is_dir() {
+            return Err(anyhow::anyhow!("Image resource not found"));
+        }
+        let mut buffer = Vec::new();
+        let mut limited = (&mut entry).take((MAX_IMAGE_RESOURCE_BYTES + 1) as u64);
+        limited.read_to_end(&mut buffer)?;
+        if buffer.is_empty() || buffer.len() > MAX_IMAGE_RESOURCE_BYTES {
+            return Err(anyhow::anyhow!("Image resource too large or empty"));
+        }
+        // 缓存目录存在时顺手把这张图落盘，后续同图不再解压 zip
+        if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
+            let _ = crate::book_disk_cache::write_cached_entry(&cache_dir, resource, &buffer);
+        }
+        // 解压缓存尚未就绪/条目缺失时，远程按需取图也先压缩再返回，
+        // 避免首次打开带图章节时把数 MB 原图直接发给客户端。
+        let response_bytes = crate::book_disk_cache::compress_image_entry_bytes(resource, &buffer)
+            .unwrap_or(buffer);
+        let mime = super::parser_epub_images::sniff_image_mime(&lower, &response_bytes);
+        Ok((response_bytes, mime.to_string()))
+    }
+
     /// 章节字节 → 字符串，遇到替换字符时按常见中文/日文编码回退。
-    fn decode_chapter_bytes(content_bytes: &[u8]) -> String {
+    pub(crate) fn decode_chapter_bytes(content_bytes: &[u8]) -> String {
         let content = String::from_utf8_lossy(content_bytes).to_string();
         if content.contains('\u{FFFD}') {
             let fallbacks: [&'static encoding_rs::Encoding; 4] = [
@@ -402,7 +469,34 @@ impl EpubParser {
     /// 公共 API 的可见章节下标转换在 `api::get_chapter_content` 完成；
     /// 这里和 AI 原始 HTML 抽样都直接使用 spine 位置。
     pub fn get_chapter_content<P: AsRef<Path>>(path: P, chapter_index: usize) -> Result<String> {
+        Self::get_chapter_content_with_options(path, chapter_index, true)
+    }
+
+    /// 获取指定 spine 章节的内容；`embed_images=false` 时不内嵌 base64，
+    /// 改为把 `<img src>` 重写成 epub 内部资源路径，供远程节点按需单独取图。
+    pub fn get_chapter_content_with_options<P: AsRef<Path>>(
+        path: P,
+        chapter_index: usize,
+        embed_images: bool,
+    ) -> Result<String> {
         let path = path.as_ref();
+        // 命中单本书磁盘缓存时直接读章节 HTML/CSS 与已解压图片，不再重开 zip/EpubDoc
+        if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path) {
+            let cache_key = epub_cache_key(path);
+            if let Some(cached) = super::parser_epub_images::get_chapter_content_from_cache(
+                &cache_dir,
+                &cache_key,
+                chapter_index,
+                embed_images,
+            ) {
+                println!(
+                    "[Novel] EPUB chapter spine {} served from book cache, length: {} chars",
+                    chapter_index,
+                    cached.len()
+                );
+                return Ok(cached);
+            }
+        }
         let mut doc = epub::doc::EpubDoc::new(path)
             .map_err(|e| anyhow::anyhow!("Failed to open epub: {:?}", e))?;
 
@@ -440,13 +534,22 @@ impl EpubParser {
         let mut archive = ZipArchive::new(file)?;
         let cache_key = epub_cache_key(path);
 
-        // 将图片转为base64内嵌（不写本地，只处理本章真正引用到的图）
-        content = Self::embed_images_as_base64(
-            &mut archive,
-            &cache_key,
-            chapter_path.as_deref(),
-            &content,
-        )?;
+        // 将图片转为base64内嵌（不写本地，只处理本章真正引用到的图）；
+        // 远程按需取图模式只解析/重写资源路径，不读图片字节。
+        if embed_images {
+            content = Self::embed_images_as_base64(
+                &mut archive,
+                &cache_key,
+                chapter_path.as_deref(),
+                &content,
+            )?;
+        } else {
+            content = Self::rewrite_images_to_resource_paths(
+                &mut archive,
+                chapter_path.as_deref(),
+                &content,
+            )?;
+        }
 
         // 提取CSS（如果还没有）
         let css_content = match Self::extract_css(&mut archive, &css_dir) {
@@ -553,6 +656,67 @@ impl EpubParser {
         Ok(result.to_string())
     }
 
+    /// 把本章 `<img src>` 重写成 epub 内部资源条目名（不读取图片字节）。
+    ///
+    /// 远程阅读时客户端据此拼 `/node/novel_epub_image` 按需取图，章节响应不再
+    /// 塞入数 MB 的 base64；老/缺失的图片保持原 src 不变。
+    fn rewrite_images_to_resource_paths(
+        archive: &mut ZipArchive<File>,
+        chapter_path: Option<&Path>,
+        html: &str,
+    ) -> Result<String> {
+        use regex::Regex;
+
+        let img_regex = Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#)?;
+        let mut wanted: Vec<String> = Vec::new();
+        for caps in img_regex.captures_iter(html) {
+            let src = caps[1].to_string();
+            if !wanted.contains(&src) {
+                wanted.push(src);
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(html.to_string());
+        }
+
+        let mut name_map: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut basename_index: Option<BasenameIndex> = None;
+        for src in &wanted {
+            if let Some(entry_name) =
+                resolve_image_entry_name(archive, chapter_path, src, &mut basename_index)
+            {
+                name_map.insert(src.clone(), entry_name);
+            }
+        }
+        if name_map.is_empty() {
+            return Ok(html.to_string());
+        }
+
+        let result = img_regex.replace_all(html, |caps: &regex::Captures| {
+            let full_tag = &caps[0];
+            let original_src = &caps[1];
+            let Some(entry_name) = name_map.get(original_src) else {
+                return full_tag.to_string();
+            };
+            if full_tag.contains(&format!("src=\"{}\"", original_src)) {
+                full_tag.replace(
+                    &format!("src=\"{}\"", original_src),
+                    &format!("src=\"{}\"", entry_name),
+                )
+            } else if full_tag.contains(&format!("src='{}'", original_src)) {
+                full_tag.replace(
+                    &format!("src='{}'", original_src),
+                    &format!("src='{}'", entry_name),
+                )
+            } else {
+                full_tag.to_string()
+            }
+        });
+
+        Ok(result.to_string())
+    }
+
 
     // ─── 图片资源查找（含跨章缓存）──────────────────────────────────────
 
@@ -566,11 +730,8 @@ impl EpubParser {
         let mut all_css = String::new();
 
         // 先收名字再逐个读：ZipArchive 同一时刻只能借用出一个条目，不能边遍历边嵌套打开
-        let names: Vec<String> = archive
-            .file_names()
-            .filter(|n| n.ends_with(".css"))
-            .map(|n| n.to_string())
-            .collect();
+        let names: Vec<String> = archive.file_names().filter_map(|n| n.ok())
+            .map(|n| n.into_owned()).filter(|n| n.ends_with(".css")).collect();
 
         for name in names {
             let mut file = archive.by_name(&name)?;
@@ -593,7 +754,7 @@ impl EpubParser {
     }
 
     /// 将CSS样式内联到HTML元素中
-    fn inline_css_styles(html: &str, css: &str) -> String {
+    pub(crate) fn inline_css_styles(html: &str, css: &str) -> String {
         use regex::Regex;
         use std::collections::HashMap;
 
@@ -796,7 +957,9 @@ impl EpubParser {
                 let mut found_index: Option<usize> = None;
                 for i in 0..archive.len() {
                     if let Ok(file) = archive.by_index(i) {
-                        let name = file.name().to_lowercase();
+                        let Ok(name) = file.name().map(|n| n.to_lowercase()) else {
+                            continue;
+                        };
                         if name.ends_with(".jpg")
                             || name.ends_with(".jpeg")
                             || name.ends_with(".png")
@@ -817,7 +980,9 @@ impl EpubParser {
                 if found_index.is_none() {
                     for i in 0..archive.len() {
                         if let Ok(file) = archive.by_index(i) {
-                            let name = file.name().to_lowercase();
+                            let Ok(name) = file.name().map(|n| n.to_lowercase()) else {
+                                continue;
+                            };
                             if name.ends_with(".jpg")
                                 || name.ends_with(".jpeg")
                                 || name.ends_with(".png")
@@ -911,307 +1076,13 @@ impl EpubParser {
 }
 
 
-// ─── epub 图片资源查找与跨章缓存 ────────────────────────────────────────
-//
-// 三个目标：① 只读本章引用到的图片（不再整本扫描）；② 同名变体只存一份
-// （旧实现每张图往 image_map 塞 4 个路径别名，等于把内存放大 4 倍）；
-// ③ 跨章复用已编码的 base64，避免翻页时反复读 zip + 反复编码。
-
-/// 跨章 base64 缓存的**全局**字节预算：所有书共享同一上界（不是每书各 32MiB），
-/// 超出后按全局 LRU 跨书逐出最久未用条目，读 N 本书内存也不会超过该值。
-const IMAGE_CACHE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
-
-/// 同时保留的缓存键（书）数量上限：键含 mtime，书被替换/重导出即产生新键，
-/// 超限时整队回收最久未用的书（含同一书的旧 mtime 版本），避免旧键永久滞留。
-const IMAGE_CACHE_MAX_KEYS: usize = 8;
-
-/// 全局图片缓存。缓存键：epub 路径#mtime；books 每书一个队列（资源名, data URL），
-/// order 记录跨书的全局 LRU 次序，total_bytes 增量维护总字节，逐出依据全局次序。
-#[derive(Default)]
-struct ImageCache {
-    books: std::collections::HashMap<String, std::collections::VecDeque<(String, String)>>,
-    order: std::collections::VecDeque<(String, String)>,
-    total_bytes: usize,
-}
-
-impl ImageCache {
-    /// 把 (书, 资源) 提到全局队首：命中与写入都刷新全局 LRU，跨书逐出才不误杀刚用过的图
-    fn touch(&mut self, epub_key: &str, resource: &str) {
-        if let Some(pos) = self
-            .order
-            .iter()
-            .position(|(k, r)| k == epub_key && r == resource)
-        {
-            self.order.remove(pos);
-        }
-        self.order
-            .push_front((epub_key.to_string(), resource.to_string()));
-    }
-
-    /// 整队回收一本书：旧 mtime 版本必须连键带图一起清掉，否则键集合只增不减
-    fn drop_book(&mut self, epub_key: &str) {
-        if let Some(queue) = self.books.remove(epub_key) {
-            for (_, url) in &queue {
-                self.total_bytes = self.total_bytes.saturating_sub(url.len());
-            }
-        }
-        self.order.retain(|(k, _)| k != epub_key);
-    }
-
-    /// 全局总字节超预算时跨书逐出全局最久未用条目；队列空了的书连键一起移除
-    fn evict_over_budget(&mut self) {
-        while self.total_bytes > IMAGE_CACHE_BUDGET_BYTES {
-            let Some((key, resource)) = self.order.pop_back() else {
-                break;
-            };
-            if let Some(queue) = self.books.get_mut(&key) {
-                if let Some(pos) = queue.iter().position(|(k, _)| k == &resource) {
-                    if let Some((_, url)) = queue.remove(pos) {
-                        self.total_bytes = self.total_bytes.saturating_sub(url.len());
-                    }
-                }
-                if queue.is_empty() {
-                    self.books.remove(&key);
-                }
-            }
-        }
-    }
-
-    /// 键数超限时整队逐出最久未用的书（全局队尾条目所属的书）
-    fn evict_overflow_keys(&mut self) {
-        while self.books.len() > IMAGE_CACHE_MAX_KEYS {
-            let Some((key, _)) = self.order.back().cloned() else {
-                break;
-            };
-            self.drop_book(&key);
-        }
-    }
-}
-
-fn image_cache() -> &'static std::sync::Mutex<ImageCache> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<ImageCache>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(ImageCache::default()))
-}
-
-/// 缓存键 = 路径 + mtime：同一路径的 epub 被替换/重导出后，
-/// 旧 base64 就不能再用了，否则会把上一版书的图当成本版的图显示。
-fn epub_cache_key(path: &Path) -> String {
-    let mtime = std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    format!("{}#{}", path.to_string_lossy(), mtime)
-}
-
-/// 取缓存里的 data URL（命中即提到全局队首，淘汰发生在插入时）。
-fn cache_get(epub_key: &str, resource: &str) -> Option<String> {
-    let mut cache = image_cache().lock().ok()?;
-    let queue = cache.books.get_mut(epub_key)?;
-    let pos = queue.iter().position(|(k, _)| k == resource)?;
-    let entry = queue.remove(pos)?;
-    let url = entry.1.clone();
-    queue.push_front(entry);
-    // 书内队首之外还要刷新全局次序，否则跨书逐出会把刚命中的图当最久未用杀掉
-    cache.touch(epub_key, resource);
-    Some(url)
-}
-
-/// 写入缓存并按**全局**预算跨书淘汰队尾；单张超出预算的图不缓存（仍会正常返回）。
-fn cache_put(epub_key: &str, resource: &str, url: String) {
-    let size = url.len();
-    if size > IMAGE_CACHE_BUDGET_BYTES {
-        return;
-    }
-    let Ok(mut cache) = image_cache().lock() else {
-        return;
-    };
-    // 同键同资源重复写入先摘旧值，避免总字节被重复计数
-    if let Some(queue) = cache.books.get_mut(epub_key) {
-        if let Some(pos) = queue.iter().position(|(k, _)| k == resource) {
-            if let Some((_, old)) = queue.remove(pos) {
-                cache.total_bytes = cache.total_bytes.saturating_sub(old.len());
-            }
-        }
-    }
-    cache
-        .books
-        .entry(epub_key.to_string())
-        .or_default()
-        .push_front((resource.to_string(), url));
-    cache.total_bytes = cache.total_bytes.saturating_add(size);
-    cache.touch(epub_key, resource);
-    cache.evict_over_budget();
-    cache.evict_overflow_keys();
-}
-
-/// 按 zip 条目名猜测图片 MIME。
-pub(crate) fn guess_image_mime(name_lower: &str) -> &'static str {
-    if name_lower.ends_with(".png") {
-        "image/png"
-    } else if name_lower.ends_with(".gif") {
-        "image/gif"
-    } else if name_lower.ends_with(".svg") {
-        "image/svg+xml"
-    } else if name_lower.ends_with(".webp") {
-        "image/webp"
-    } else {
-        "image/jpeg"
-    }
-}
-
-fn is_image_entry(name_lower: &str) -> bool {
-    name_lower.ends_with(".jpg")
-        || name_lower.ends_with(".jpeg")
-        || name_lower.ends_with(".png")
-        || name_lower.ends_with(".gif")
-        || name_lower.ends_with(".svg")
-        || name_lower.ends_with(".webp")
-}
-
-/// 把 HTML 里的 src 解析成 epub 内部的条目名候选（按优先级排列）。
-///
-/// src 相对**章节文件所在目录**；旧实现只按裸文件名匹配，遇到 A/ch1.xhtml 引用
-/// ../images/a.png 这种布局会全靠「全书图片同名别名」蒙对，也可能张冠李戴。
-fn resource_candidates(chapter_path: Option<&Path>, src: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let src = src.split('#').next().unwrap_or(src);
-    let src = src.split('?').next().unwrap_or(src);
-
-    if let Some(base) = chapter_path.and_then(|p| p.parent()) {
-        // 逐段手工消解 "." 与 ".."，不依赖文件系统（条目名是 zip 内部虚拟路径）
-        let mut parts: Vec<String> = base
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .filter(|s| !s.is_empty() && s != ".")
-            .collect();
-        let mut ok = true;
-        for seg in src.split('/') {
-            match seg {
-                "" | "." => continue,
-                ".." => {
-                    // 越过 epub 根目录说明引用了包外资源，直接放弃这条候选
-                    if parts.pop().is_none() {
-                        ok = false;
-                        break;
-                    }
-                }
-                other => parts.push(other.to_string()),
-            }
-        }
-        if ok && !parts.is_empty() {
-            out.push(parts.join("/"));
-        }
-    }
-
-    // 裸 src（去掉前导 ./ ../）
-    out.push(src.trim_start_matches("./").trim_start_matches("../").to_string());
-    // 仅文件名兜底
-    if let Some(name) = src.rsplit(['/', '\\']).next() {
-        out.push(name.to_string());
-    }
-    // 保序去重：候选是按优先级排的，排序会打乱「先精确路径、后裸文件名」的次序
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|c| !c.is_empty() && seen.insert(c.clone()));
-    out
-}
-
-/// basename（小写）→ zip 条目名 的兜底索引：只存名字不存数据，
-/// 避免旧实现「全书图片 base64 + 4 个路径别名」的内存放大。
-type BasenameIndex = std::collections::HashMap<String, String>;
-
-/// 一次性扫中央目录建 basename 索引（仅图片条目）；file_names 来自 HashMap 无序，
-/// 同名条目按「路径更浅、再字典序更小」确定性择优，避免兜底命中随迭代顺序漂移而张冠李戴。
-fn build_basename_index(archive: &ZipArchive<File>) -> BasenameIndex {
-    let mut index = BasenameIndex::new();
-    for name in archive.file_names() {
-        if !is_image_entry(&name.to_lowercase()) {
-            continue;
-        }
-        // 条目名也可能含反斜杠（不规范打包），与 src 一样按两种分隔符取 basename
-        if let Some(base) = name.rsplit(['/', '\\']).next() {
-            let key = base.to_lowercase();
-            let better = match index.get(&key) {
-                Some(prev) => {
-                    (name.matches('/').count(), name) < (prev.matches('/').count(), prev.as_str())
-                }
-                None => true,
-            };
-            if better {
-                index.insert(key, name.to_string());
-            }
-        }
-    }
-    index
-}
-
-/// 按单个候选名取图：先查缓存，再精确查中央目录，命中即编码并写缓存
-fn load_candidate_data_url(
-    archive: &mut ZipArchive<File>,
-    epub_key: &str,
-    candidate: &str,
-) -> Option<String> {
-    if let Some(url) = cache_get(epub_key, candidate) {
-        return Some(url);
-    }
-    // 中央目录里按名字精确查一次即可，不再遍历全部条目
-    let Ok(mut entry) = archive.by_name(candidate) else {
-        return None;
-    };
-    if entry.is_dir() {
-        return None;
-    }
-    let name_lower = entry.name().to_lowercase();
-    if !is_image_entry(&name_lower) {
-        return None;
-    }
-    let mut buffer = Vec::new();
-    if entry.read_to_end(&mut buffer).is_err() || buffer.is_empty() {
-        return None;
-    }
-    let base64_data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &buffer);
-    let url = format!("data:{};base64,{}", guess_image_mime(&name_lower), base64_data);
-    cache_put(epub_key, candidate, url.clone());
-    Some(url)
-}
-
-/// 读取 src 对应图片并编码成 data URL；找不到返回 None。
-/// basename_index 由调用方按章持有：精确候选全 miss 时才建一次，供同章多张图复用。
-fn load_image_data_url(
-    archive: &mut ZipArchive<File>,
-    epub_key: &str,
-    chapter_path: Option<&Path>,
-    src: &str,
-    basename_index: &mut Option<BasenameIndex>,
-) -> Option<String> {
-    // 候选优先级不变：先按章节路径精确解析，再裸 src / 文件名
-    for candidate in resource_candidates(chapter_path, src) {
-        if let Some(url) = load_candidate_data_url(archive, epub_key, &candidate) {
-            return Some(url);
-        }
-    }
-    // 精确候选全 miss（chapter_path 缺失、../ 越界、反斜杠 src）且图在子目录时，
-    // 按 basename 查索引兜底命中任意目录下的同名条目，否则这些插图本会静默丢图
-    let plain = src.split('#').next().unwrap_or(src);
-    let plain = plain.split('?').next().unwrap_or(plain);
-    let basename = plain.rsplit(['/', '\\']).next()?.to_lowercase();
-    if basename.is_empty() {
-        return None;
-    }
-    if basename_index.is_none() {
-        *basename_index = Some(build_basename_index(archive));
-    }
-    let entry_name = basename_index.as_ref()?.get(&basename)?;
-    load_candidate_data_url(archive, epub_key, entry_name)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::parser_epub_images::*;
     use std::io::Write;
     use std::path::PathBuf;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
     use zip::CompressionMethod;
 
     /// 构造测试用最小 epub 的选项
@@ -1245,7 +1116,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         // mimetype（规范要求为首个条目）
         writer.start_file("mimetype", stored).unwrap();
@@ -1398,7 +1269,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         writer.start_file("mimetype", stored).unwrap();
         writer.write_all(b"application/epub+zip").unwrap();
@@ -1477,7 +1348,7 @@ mod tests {
         let path = dir.join(file_name);
         let file = File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         writer.start_file("mimetype", stored).unwrap();
         writer.write_all(b"application/epub+zip").unwrap();
@@ -2114,6 +1985,33 @@ mod tests {
         let html = r#"<div><p>正文</p><img src="../img/a.png"/></div>"#;
         let text = EpubParser::strip_html_tags(html);
         assert!(text.contains("<img"), "img 标签应保留供给搜索前的标签剥离");
+    }
+
+    #[test]
+    fn test_remote_image_mode_returns_resource_paths_and_reads_bytes() {
+        let dir = make_temp_dir("remoteimg");
+        let path = build_illustrated_epub(&dir, "illus.epub", 2);
+
+        let html =
+            EpubParser::get_chapter_content_with_options(&path, 1, false).expect("读取第 1 章失败");
+        assert!(!html.contains("data:image"), "远程模式不得内嵌 base64: {html}");
+        assert!(
+            html.contains(r#"src="OEBPS/img/ch1.png""#),
+            "应把 img src 重写成 epub 内部资源路径: {html}"
+        );
+        assert!(html.contains("正文1"), "正文不应丢失");
+
+        let (bytes, mime) =
+            EpubParser::read_image_resource_bytes(&path, "OEBPS/img/ch1.png").expect("应读到图片字节");
+        assert_eq!(bytes, b"PNG-PAYLOAD-CH1");
+        assert_eq!(mime, "image/png");
+
+        // 非图片条目与越界名称一律拒绝，防止被当作任意文件读取
+        assert!(EpubParser::read_image_resource_bytes(&path, "OEBPS/content.opf").is_err());
+        assert!(EpubParser::read_image_resource_bytes(&path, "../etc/passwd.png").is_err());
+
+        delete_css_cache_and_assert_zero(&path);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

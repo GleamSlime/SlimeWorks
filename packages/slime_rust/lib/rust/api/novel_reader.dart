@@ -9,6 +9,32 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `convert_chapter`, `convert_content`, `convert_folder`, `convert_keyword_apply_batch_result`, `convert_keyword_rule_input`, `convert_metadata`, `convert_scan_batch_result`, `convert_search_batch_result`, `convert_search_match`, `convert_search_result`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
+/// 获取书籍详情 JSON（字数、章节、阅读时长、EPUB 扩展元数据）。
+Future<String> getNovelDetails({required String novelId}) =>
+    RustLib.instance.api.crateApiNovelReaderGetNovelDetails(novelId: novelId);
+
+/// 累加书籍阅读时长（秒），返回累计秒数。
+Future<BigInt> addNovelReadingSeconds({
+  required String novelId,
+  required BigInt seconds,
+}) => RustLib.instance.api.crateApiNovelReaderAddNovelReadingSeconds(
+  novelId: novelId,
+  seconds: seconds,
+);
+
+/// 获取全部书籍阅读时长 JSON（novelId → seconds）。
+Future<String> getNovelReadingStats() =>
+    RustLib.instance.api.crateApiNovelReaderGetNovelReadingStats();
+
+/// 获取书籍推荐分页 JSON（异步执行，避免 10 万级书库排序阻塞 UI）。
+Future<String> getNovelRecommendations({
+  required BigInt offset,
+  required BigInt limit,
+}) => RustLib.instance.api.crateApiNovelReaderGetNovelRecommendations(
+  offset: offset,
+  limit: limit,
+);
+
 /// 扫描文件夹获取书籍列表
 List<NovelMetadata> scanNovelsFolder({required String folderPath}) => RustLib
     .instance
@@ -54,6 +80,12 @@ bool deleteNovelAnnotation({required String annotationId}) => RustLib
 /// 获取书籍的完整内容（包含所有章节）
 Future<NovelContent> getNovelContent({required String filePath}) =>
     RustLib.instance.api.crateApiNovelReaderGetNovelContent(filePath: filePath);
+
+/// 只统计书籍章节数（不返回章节正文，避免首屏加载整本内容）。
+Future<int> countNovelChapters({required String filePath}) => RustLib
+    .instance
+    .api
+    .crateApiNovelReaderCountNovelChapters(filePath: filePath);
 
 /// 获取特定章节的内容
 Future<String> getChapterContent({
@@ -191,17 +223,25 @@ void deleteFolderWithNovels({required String folderId}) => RustLib.instance.api
 void cancelSearch() => RustLib.instance.api.crateApiNovelReaderCancelSearch();
 
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
+/// `folder_id` 为空表示全书库搜索；指定文件夹时仅搜索该文件夹及子文件夹。
 Future<List<SearchBatchResult>> searchInAllNovelsBatched({
   required String keyword,
   required BigInt batchSize,
+  String? folderId,
 }) => RustLib.instance.api.crateApiNovelReaderSearchInAllNovelsBatched(
   keyword: keyword,
   batchSize: batchSize,
+  folderId: folderId,
 );
 
 /// 在所有书籍中搜索关键词（批量搜索，性能优化）
-Future<List<NovelSearchResult>> searchInAllNovels({required String keyword}) =>
-    RustLib.instance.api.crateApiNovelReaderSearchInAllNovels(keyword: keyword);
+Future<List<NovelSearchResult>> searchInAllNovels({
+  required String keyword,
+  String? folderId,
+}) => RustLib.instance.api.crateApiNovelReaderSearchInAllNovels(
+  keyword: keyword,
+  folderId: folderId,
+);
 
 /// 批量扫描文件夹（分批返回结果，避免阻塞）
 Future<List<ScanBatchResult>> scanNovelsFolderBatched({
@@ -292,6 +332,12 @@ List<NovelMetadata> addNovelToFolder({
   filePaths: filePaths,
   folderId: folderId,
 );
+
+/// 按需补生成书库文件夹的合成封面（缓存缺失时由客户端触发，异步执行不阻塞 UI）
+Future<void> ensureNovelFolderCovers({required List<String> folderIds}) =>
+    RustLib.instance.api.crateApiNovelReaderEnsureNovelFolderCovers(
+      folderIds: folderIds,
+    );
 
 class KeywordApplyBatchResult {
   final BigInt completed;

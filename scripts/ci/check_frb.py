@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import difflib
 from pathlib import Path
 import re
 import subprocess
@@ -68,16 +68,43 @@ def check_metadata() -> str:
     return version
 
 
+def normalize_generated_text(text: str) -> str:
+    """剔除 FRB 输出的“忽略了哪些私有项”提示注释。
+
+    这些清单只用于诊断，会随 rustc/cargo expand 的解析结果变化：
+    同一版本也曾出现私有函数是否列入清单的差异。它们不参与编译，
+    也不代表 Dart/Rust API 契约；一致性检查应比较其余生成代码。
+    """
+    diagnostic = re.compile(
+        r"^// These (?:functions?|types?) are ignored (?:because|\(category:)"
+    )
+    lines = [line for line in text.splitlines() if not diagnostic.match(line)]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def generated_snapshot() -> dict[str, str]:
     paths = [ROOT / GENERATED_RUST, *sorted((ROOT / GENERATED_DART).rglob("*"))]
     snapshot = {}
     for path in paths:
         if path.is_file():
-            snapshot[path.relative_to(ROOT).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+            text = path.read_text(encoding="utf-8")
+            snapshot[path.relative_to(ROOT).as_posix()] = normalize_generated_text(text)
     return snapshot
 
 
 def check_codegen(version: str) -> None:
+    # codegen 会调用 dart format；缺少 package_config.json 时格式化器读不到
+    # slime_rust 的语言版本，会按最新语法版本重排 import，造成全量假漂移。
+    if not (ROOT / ".dart_tool" / "package_config.json").is_file():
+        raise ValueError("FRB 一致性检查前请先执行 `flutter pub get --enforce-lockfile`")
+
+    # 缺少 rustfmt 时 FRB 会静默跳过 Rust 格式化，产生整文件假漂移。
+    rustfmt = subprocess.run(
+        ["rustfmt", "--version"], text=True, capture_output=True, check=False
+    )
+    if rustfmt.returncode != 0:
+        raise ValueError("FRB 一致性检查前请先安装 rustfmt：`rustup component add rustfmt`")
+
     executable = "flutter_rust_bridge_codegen"
     try:
         result = subprocess.run(
@@ -85,8 +112,8 @@ def check_codegen(version: str) -> None:
         )
     except FileNotFoundError as error:
         raise ValueError(
-            "未找到 flutter_rust_bridge_codegen；可执行 "
-            f"`dart pub global activate flutter_rust_bridge_codegen {version}`"
+            "未找到 flutter_rust_bridge_codegen；可从 FRB 官方 Release 下载，"
+            f"或执行 `cargo install flutter_rust_bridge_codegen --version {version} --locked`"
         ) from error
     except subprocess.CalledProcessError as error:
         raise ValueError(f"无法获取 FRB codegen 版本: {error.stderr.strip()}") from error
@@ -107,8 +134,29 @@ def check_codegen(version: str) -> None:
         path for path in set(before) | set(after) if before.get(path) != after.get(path)
     )
     if changed:
+        details = []
+        for path in changed[:3]:
+            before_lines = before.get(path, "").splitlines()
+            after_lines = after.get(path, "").splitlines()
+            diff = list(
+                difflib.unified_diff(
+                    before_lines,
+                    after_lines,
+                    fromfile=f"生成前/{path}",
+                    tofile=f"重新生成/{path}",
+                    n=2,
+                )
+            )
+            # 只打印前 60 行，避免全量漂移时日志爆炸。
+            details.append("\n".join(diff[:60]))
+        omitted = len(changed) - len(details)
+        suffix = f"\n……另有 {omitted} 个文件未展开" if omitted > 0 else ""
         raise ValueError(
-            "FRB 生成代码与 API 不一致，请重新生成并提交：\n  " + "\n  ".join(changed)
+            "FRB 生成代码与 API 不一致，请重新生成并提交：\n  "
+            + "\n  ".join(changed)
+            + "\n\n关键差异：\n"
+            + "\n".join(details)
+            + suffix
         )
     print("FRB 重新生成后无额外差异")
 

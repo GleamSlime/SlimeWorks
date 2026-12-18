@@ -106,7 +106,10 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
       }
 
       return ListView(
-        padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+        padding: mobileContentPadding(
+          context,
+          EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace16),
+        ),
         children: <Widget>[
           SectionBadgeTitle('功能开关', icon: StrokeIcons.toggleOn),
           SizedBox(height: m.kSpace12),

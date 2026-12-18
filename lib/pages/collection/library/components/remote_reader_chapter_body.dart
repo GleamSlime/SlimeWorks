@@ -8,6 +8,39 @@ import 'package:slime_works/core/utils/reader_html_block_style.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
+/// 把远程章节 HTML 中的相对图片地址改写成节点按需取图 URL。
+///
+/// 已是 `data:` / `http(s)://` / 协议相对地址的 src 保持原样（兼容旧节点内嵌
+/// base64 的章节产物）；返回空字符串表示保持原 src。
+String rewriteRemoteChapterImageUrls(
+  String html,
+  String Function(String src) buildUrl,
+) {
+  if (!html.contains('<img')) return html;
+  final imgTagRegex = RegExp(r'<img\b[^>]*>', caseSensitive: false);
+  final srcRegex = RegExp(
+    r'''(\bsrc\s*=\s*)(["'])([^"']*)\2''',
+    caseSensitive: false,
+  );
+  return html.replaceAllMapped(imgTagRegex, (tagMatch) {
+    final tag = tagMatch[0]!;
+    return tag.replaceAllMapped(srcRegex, (attrMatch) {
+      final src = attrMatch[3] ?? '';
+      if (src.isEmpty ||
+          src.startsWith('data:') ||
+          src.startsWith('http://') ||
+          src.startsWith('https://') ||
+          src.startsWith('//')) {
+        return attrMatch[0]!;
+      }
+      final url = buildUrl(src);
+      if (url.isEmpty) return attrMatch[0]!;
+      final escaped = url.replaceAll('&', '&amp;');
+      return '${attrMatch[1]}${attrMatch[2]}$escaped${attrMatch[2]}';
+    });
+  });
+}
+
 List<ContextMenuButtonItem> _readerMenuItems(
   List<ContextMenuButtonItem> items,
 ) {
@@ -292,31 +325,56 @@ Widget buildRemoteChapterBody(
       final pageText = analyzeReaderHtml(bodySource);
       final visibleText = pageText.visibleText;
       final visibleLength = pageText.map.text.length;
-      final localAnnotations = annotations
+      final chapterAnnotations = annotations
           .where(
             (annotation) =>
                 annotation.end > baseOffset &&
                 annotation.start < baseOffset + visibleLength,
           )
-          .map(
-            (annotation) => annotation.copyWith(
-              start: (annotation.start - baseOffset).clamp(0, visibleLength),
-              end: (annotation.end - baseOffset).clamp(0, visibleLength),
-            ),
-          )
           .toList();
       // 没有批注时别解析整章：readerHtmlSourceAnnotations 会为换算坐标
-      // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源
-      final annotatedHtml = localAnnotations.isEmpty
+      // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源。
+      // 返回的是相对当前页 HTML 节点的偏移，必须用整章坐标传入
+      // visibleBaseOffset 换算，不能先减 baseOffset（会二次偏移导致批注消失）。
+      final sourceAnnotations = chapterAnnotations.isEmpty
+          ? const <NovelAnnotation>[]
+          : fullContent == null
+          ? readerHtmlSourceAnnotations(
+              html: source,
+              annotations: chapterAnnotations
+                  .map(
+                    (annotation) => annotation.copyWith(
+                      start: (annotation.start - baseOffset).clamp(
+                        0,
+                        visibleLength,
+                      ),
+                      end: (annotation.end - baseOffset).clamp(
+                        0,
+                        visibleLength,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              visibleBaseOffset: 0,
+            )
+          : readerHtmlSourceAnnotations(
+              html: fullContent,
+              textMap: fullContentMap?.call(),
+              annotations: chapterAnnotations,
+              visibleBaseOffset: baseOffset,
+            );
+      final annotatedHtml = sourceAnnotations.isEmpty
           ? bodySource
           : applyReaderAnnotationsToHtml(
               bodySource,
-              readerHtmlSourceAnnotations(
-                html: fullContent ?? source,
-                textMap: fullContentMap?.call(),
-                annotations: localAnnotations,
-                visibleBaseOffset: baseOffset,
-              ),
+              sourceAnnotations
+                  .map(
+                    (annotation) => annotation.copyWith(
+                      start: annotation.start.clamp(0, visibleText.length),
+                      end: annotation.end.clamp(0, visibleText.length),
+                    ),
+                  )
+                  .toList(),
             );
       if (annotationController != null && selectionNotifier != null) {
         body = ReaderAnnotatedHtmlBody(

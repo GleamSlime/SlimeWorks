@@ -17,6 +17,7 @@ import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 
 class LibraryBookInfoDialog extends StatefulWidget {
   final NovelMetadata metadata;
@@ -215,8 +216,9 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 封面是恒深的 art，压在它上面的白不参与明暗反转
-                    DrawIcon(StrokeIcons.edit, color: s.onMedia, size: AppTheme.metrics.iconSize28),
+                    // 封面是恒深的 art，压在它上面的白不参与明暗反转；
+                    // 相册图标比编辑笔更明确表达「更换封面」。
+                    DrawIcon(StrokeIcons.photoLibrary, color: s.onMedia, size: AppTheme.metrics.iconSize28),
                     SizedBox(height: AppTheme.metrics.kSpace4),
                     Text(
                       '更换封面',
@@ -314,7 +316,7 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
       shape: RoundedRectangleBorder(borderRadius: AppTheme.metrics.radius16),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: scaleW(520),
+          maxWidth: ContentWidth.narrow.rawMaxWidth,
           maxHeight: scaleH(680),
         ),
         child: Column(

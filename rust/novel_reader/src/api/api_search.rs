@@ -1,10 +1,12 @@
 use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::types::NovelMetadata;
 
-use super::{get_library, get_novel_content};
+use super::api_search_cache::*;
+use super::get_library;
 
 /// 搜索匹配结果
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +31,13 @@ pub struct SearchBatchResult {
     pub completed: usize,
     pub total: usize,
     pub is_finished: bool,
+}
+
+fn count_matches_in_chapters(chapters: &[SearchChapterText], keyword_lower: &str) -> usize {
+    chapters
+        .iter()
+        .map(|chapter| count_matches(&chapter.text, keyword_lower))
+        .sum()
 }
 
 // 全局搜索取消标志
@@ -60,6 +69,11 @@ pub(crate) fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
 
+    // 纯文本 TXT 占绝大多数：没有标签/实体时直接返回，避免每本书 1 次正则 + 6 次 replace 分配。
+    if !html.contains('<') && !html.contains('&') {
+        return html.to_string();
+    }
+
     static TAG_REGEX: OnceLock<Regex> = OnceLock::new();
     let tag_regex = TAG_REGEX.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
     let result = tag_regex.replace_all(html, "");
@@ -77,72 +91,47 @@ pub(crate) fn strip_all_html_tags(html: &str) -> String {
 
 /// 搜索书籍内容中的关键词（支持EPUB按需加载）
 pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchMatch>, String> {
-    use std::path::PathBuf;
+    let path = Path::new(&file_path);
+    if path.extension().and_then(|e| e.to_str()).is_none() {
+        return Err("Invalid file extension".to_string());
+    }
 
-    let path = PathBuf::from(&file_path);
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .ok_or_else(|| "Invalid file extension".to_string())?;
-
-    let content = get_novel_content(file_path.clone())?;
-    let mut matches = Vec::new();
     // 每次新搜索都清掉上一次的取消标志，避免一次取消把所有后续搜索都拦掉。
     if let Ok(mut flag) = get_search_cancelled().lock() {
         *flag = false;
     }
 
-    match ext.to_lowercase().as_str() {
-        "epub" => {
-            // EPUB: 整本一次性读出原始 HTML，避免每章重开一次 zip
-            println!(
-                "[Search] Searching in EPUB, {} chapters",
-                content.chapters.len()
-            );
-            let raw_chapters = crate::parser::EpubParser::read_all_chapters_raw(&path)
-                .map_err(|e| format!("读取 EPUB 章节失败: {}", e))?;
-
-            for chapter in &content.chapters {
-                if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
-                    break;
-                }
-                let Some(spine_index) =
-                    crate::parser::EpubParser::source_spine_index(&chapter.id)
-                else {
-                    continue;
-                };
-                let Some(text) = raw_chapters.get(spine_index) else {
-                    continue;
-                };
-                // chapter.index 已是可见列表下标，搜索结果可直接用于跳章。
-                // 搜索只要文本：走 raw 路径，完全不碰图片 base64
-                let clean_text = strip_all_html_tags(text);
-                search_in_text(&clean_text, &keyword, chapter, &mut matches);
-            }
+    // 命中纯文本缓存时无需再载入整本内容/解压 EPUB
+    let chapters = get_search_chapters(&file_path, None, true)?;
+    let mut matches = Vec::new();
+    for chapter in chapters.iter() {
+        if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
+            break;
         }
-        "txt" | "docx" | "pdf" => {
-            // 整本载入型格式：正文已随 parse 全部进入缓存
-            println!(
-                "[Search] Searching in {}, {} chapters",
-                ext.to_uppercase(),
-                content.chapters.len()
-            );
-
-            for chapter in &content.chapters {
-                if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
-                    break;
-                }
-                if let Some(text) = &chapter.content {
-                    // 去除HTML标签后再搜索
-                    let clean_text = strip_all_html_tags(text);
-                    search_in_text(&clean_text, &keyword, chapter, &mut matches);
-                }
-            }
-        }
-        _ => return Err(format!("Unsupported file format: {}", ext)),
+        // chapter.index 已是可见列表下标，搜索结果可直接用于跳章。
+        search_in_text(&chapter.text, &keyword, chapter.index, &chapter.title, &mut matches);
     }
 
     Ok(matches)
+}
+
+/// 关键词是否不含任何大小写映射字符（如纯 CJK/数字/符号）。
+///
+/// 这类关键词大小写不敏感匹配等价于原文精确匹配，可直接借用原文，
+/// 省掉每章整段 `to_lowercase()` 的分配与拷贝。
+fn is_caseless_keyword(keyword_lower: &str) -> bool {
+    !keyword_lower.chars().any(|c| {
+        !c.to_lowercase().eq(std::iter::once(c))
+            || !c.to_uppercase().eq(std::iter::once(c))
+    })
+}
+
+fn lowercase_cow(text: &str, caseless_keyword: bool) -> std::borrow::Cow<'_, str> {
+    if caseless_keyword {
+        std::borrow::Cow::Borrowed(text)
+    } else {
+        std::borrow::Cow::Owned(text.to_lowercase())
+    }
 }
 
 /// 在文本中搜索关键词并添加到匹配列表
@@ -153,20 +142,21 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
 fn search_in_text(
     clean_text: &str,
     keyword: &str,
-    chapter: &crate::types::NovelChapter,
+    chapter_index: usize,
+    chapter_title: &str,
     matches: &mut Vec<SearchMatch>,
 ) {
     let keyword_lower = keyword.to_lowercase();
     if keyword_lower.is_empty() {
         return;
     }
-    let text_lower = clean_text.to_lowercase();
+    let text_lower = lowercase_cow(clean_text, is_caseless_keyword(&keyword_lower));
     if text_lower.len() < keyword_lower.len() {
         return;
     }
 
-    // 片段要按原文字符切，整章只展开一次
-    let text_chars: Vec<char> = clean_text.chars().collect();
+    // 片段要按原文字符切；整章只在首次命中时才展开，未命中章节省掉 4 倍内存分配
+    let mut text_chars: Option<Vec<char>> = None;
     let kw_chars = keyword_lower.chars().count();
     let chapter_start = matches.len();
     let mut search_from = 0usize;
@@ -190,13 +180,14 @@ fn search_in_text(
         let match_start = search_from + found;
         char_offset += text_lower[search_from..match_start].chars().count();
         let char_start = char_offset;
+        let chars = text_chars.get_or_insert_with(|| clean_text.chars().collect());
         let start_char = char_start.saturating_sub(50);
-        let end_char = (char_start + kw_chars + 50).min(text_chars.len());
-        let snippet: String = text_chars[start_char..end_char].iter().collect();
+        let end_char = (char_start + kw_chars + 50).min(chars.len());
+        let snippet: String = chars[start_char..end_char].iter().collect();
 
         matches.push(SearchMatch {
-            chapter_index: chapter.index,
-            chapter_title: chapter.title.clone(),
+            chapter_index,
+            chapter_title: chapter_title.to_string(),
             position: char_start, // 以字符为单位的位置
             snippet,
         });
@@ -214,8 +205,9 @@ fn count_matches(clean_text: &str, keyword_lower: &str) -> usize {
     if keyword_lower.is_empty() {
         return 0;
     }
-    let text_lower = clean_text.to_lowercase();
-    text_lower.match_indices(keyword_lower).count()
+    lowercase_cow(clean_text, is_caseless_keyword(keyword_lower))
+        .match_indices(keyword_lower)
+        .count()
 }
 
 /// 取消搜索
@@ -228,43 +220,21 @@ pub fn cancel_search() -> Result<(), String> {
     Ok(())
 }
 
-/// 统计一本书里关键词命中次数（书库全文搜索只关心「有没有/多少次」）。
-fn count_matches_in_novel(
-    file_path: &str,
-    content: &crate::types::NovelContent,
-    keyword_lower: &str,
-) -> usize {
-    let path = std::path::PathBuf::from(file_path);
-    let is_epub = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("epub"))
-        .unwrap_or(false);
-
-    if is_epub {
-        // EPUB: 整本一次读出，避免逐章重开 zip
-        let Ok(raw_chapters) = crate::parser::EpubParser::read_all_chapters_raw(&path) else {
-            return 0;
-        };
-        raw_chapters
-            .iter()
-            .map(|text| count_matches(&strip_all_html_tags(text), keyword_lower))
-            .sum()
-    } else {
-        content
-            .chapters
-            .iter()
-            .filter_map(|chapter| chapter.content.as_deref())
-            .map(|text| count_matches(&strip_all_html_tags(text), keyword_lower))
-            .sum()
+/// 全库搜索单本命中统计：优先复用搜索章节的内存/磁盘缓存（未命中会构建并落盘
+/// `search_text.json`），避免 10 万本书搜索及后续展开概览时重复解压/解析整本书。
+/// 压测侧新增的无标签纯文本直读、去日志与不写内容 LRU 优化也保留在这条路径上。
+fn count_matches_for_file(file_path: &str, keyword_lower: &str) -> usize {
+    match get_search_chapters(file_path, None, true) {
+        Ok(chapters) => count_matches_in_chapters(&chapters, keyword_lower),
+        Err(_) => 0,
     }
 }
-
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
-/// 分批返回搜索结果，每批处理若干本书籍
+/// `folder_id` 为空时搜索全书库；指定文件夹时仅搜索该文件夹及其子文件夹。
 pub fn search_in_all_novels_batched(
     keyword: String,
     batch_size: usize,
+    folder_id: Option<String>,
 ) -> Result<Vec<SearchBatchResult>, String> {
     if keyword.is_empty() {
         return Ok(Vec::new());
@@ -278,17 +248,21 @@ pub fn search_in_all_novels_batched(
         }
     }
 
-    let library = get_library().lock().map_err(|e| e.to_string())?;
-    let novels = library.clone();
-    drop(library); // 释放锁
-
     let keyword_lower = keyword.to_lowercase();
     if keyword_lower.is_empty() {
         return Ok(Vec::new());
     }
 
+    let scope = folder_scope_ids(&folder_id)?;
+    let library = get_library().lock().map_err(|e| e.to_string())?;
+    let novels = filter_novels_by_folder(library.clone(), &scope);
+    drop(library); // 释放锁
+
     let total = novels.len();
     let mut all_batches: Vec<SearchBatchResult> = Vec::new();
+    if total == 0 {
+        return Ok(Vec::new());
+    }
 
     // 分批处理
     for (batch_idx, chunk) in novels.chunks(batch_size).enumerate() {
@@ -322,20 +296,12 @@ pub fn search_in_all_novels_batched(
                 }
             }
 
-            // 尝试获取书籍内容并搜索
-            match get_novel_content(novel.file_path.clone()) {
-                Ok(content) => {
-                    let match_count =
-                        count_matches_in_novel(&novel.file_path, &content, &keyword_lower);
-
-                    if match_count > 0 {
-                        batch_results.push(NovelSearchResult {
-                            novel: novel.clone(),
-                            match_count,
-                        });
-                    }
-                }
-                Err(_) => continue,
+            let match_count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if match_count > 0 {
+                batch_results.push(NovelSearchResult {
+                    novel: novel.clone(),
+                    match_count,
+                });
             }
         }
 
@@ -357,21 +323,25 @@ pub fn search_in_all_novels_batched(
 }
 
 /// 在所有书籍中搜索关键词（批量搜索，性能优化）
-/// 返回包含关键词的书籍列表及其匹配数
+/// 返回包含关键词的书籍列表及其匹配数；`folder_id` 与批处理版本语义一致。
 /// 注意：此函数不支持取消和进度反馈，建议使用 search_in_all_novels_batched
-pub fn search_in_all_novels(keyword: String) -> Result<Vec<NovelSearchResult>, String> {
+pub fn search_in_all_novels(
+    keyword: String,
+    folder_id: Option<String>,
+) -> Result<Vec<NovelSearchResult>, String> {
     if keyword.is_empty() {
         return Ok(Vec::new());
     }
-
-    let library = get_library().lock().map_err(|e| e.to_string())?;
-    let novels = library.clone();
-    drop(library); // 释放锁以允许并发处理
 
     let keyword_lower = keyword.to_lowercase();
     if keyword_lower.is_empty() {
         return Ok(Vec::new());
     }
+
+    let scope = folder_scope_ids(&folder_id)?;
+    let library = get_library().lock().map_err(|e| e.to_string())?;
+    let novels = filter_novels_by_folder(library.clone(), &scope);
+    drop(library); // 释放锁以允许并发处理
 
     let mut results = Vec::new();
 
@@ -381,22 +351,14 @@ pub fn search_in_all_novels(keyword: String) -> Result<Vec<NovelSearchResult>, S
     let search_results: Vec<_> = novels
         .par_iter()
         .filter_map(|novel| {
-            // 尝试获取书籍内容并搜索
-            match get_novel_content(novel.file_path.clone()) {
-                Ok(content) => {
-                    let match_count =
-                        count_matches_in_novel(&novel.file_path, &content, &keyword_lower);
-
-                    if match_count > 0 {
-                        Some(NovelSearchResult {
-                            novel: novel.clone(),
-                            match_count,
-                        })
-                    } else {
-                        None
-                    }
-                }
-                Err(_) => None,
+            let match_count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if match_count > 0 {
+                Some(NovelSearchResult {
+                    novel: novel.clone(),
+                    match_count,
+                })
+            } else {
+                None
             }
         })
         .collect();
@@ -540,17 +502,29 @@ mod tests {
         let nb = add_single_novel(&broken);
         std::fs::remove_file(&broken).unwrap();
 
-        let results = search_in_all_novels("潮水".to_string()).unwrap();
+        let results = search_in_all_novels("潮水".to_string(), None).unwrap();
         assert_eq!(results.len(), 2, "解析失败的条目应被跳过而不是中断搜索");
         assert_eq!(results[0].novel.id, nm.id, "命中数多的必须排在前");
         assert!(results[0].match_count > results[1].match_count);
         assert_eq!(results[1].novel.id, no.id);
         assert_eq!(results[0].novel.file_path, many.to_string_lossy());
         assert!(!results.iter().any(|r| r.novel.id == nb.id));
+        // 整库搜索也必须落盘去标签文本缓存，否则下次搜索/展开概览仍要逐本重新解析
+        for path in [&many, &one] {
+            let cache_dir = crate::book_disk_cache::cache_dir_for_path(path)
+                .expect("应创建单本书缓存目录");
+            assert!(
+                cache_dir.join(crate::book_disk_cache::SEARCH_TEXT_FILE).is_file(),
+                "整库搜索后应生成 search_text.json: {}",
+                cache_dir.display()
+            );
+        }
 
         // 空关键词 / 全库无命中 → 空结果
-        assert!(search_in_all_novels(String::new()).unwrap().is_empty());
-        assert!(search_in_all_novels("全库都不会有的词".to_string()).unwrap().is_empty());
+        assert!(search_in_all_novels(String::new(), None).unwrap().is_empty());
+        assert!(search_in_all_novels("全库都不会有的词".to_string(), None)
+            .unwrap()
+            .is_empty());
         assert_eq!(get_all_novels().unwrap().len(), 3, "搜索不应改变库内容");
     }
 
@@ -566,7 +540,7 @@ mod tests {
         add_single_novel(&a);
         add_single_novel(&b);
 
-        let batches = search_in_all_novels_batched("灯塔".to_string(), 1).unwrap();
+        let batches = search_in_all_novels_batched("灯塔".to_string(), 1, None).unwrap();
         assert_eq!(batches.len(), 2, "两本书按批大小 1 应分两批");
         assert_eq!(batches[0].total, 2);
         assert_eq!(batches[0].completed, 1);
@@ -578,19 +552,61 @@ mod tests {
         assert_eq!(batches[1].results[0].match_count, 1);
 
         // 批大小大于总数 → 单批完成
-        let single = search_in_all_novels_batched("灯塔".to_string(), 50).unwrap();
+        let single = search_in_all_novels_batched("灯塔".to_string(), 50, None).unwrap();
         assert_eq!(single.len(), 1);
         assert!(single[0].is_finished);
         assert_eq!(single[0].completed, 2);
 
         // 空关键词 → 不产生任何批次
-        assert!(search_in_all_novels_batched(String::new(), 1).unwrap().is_empty());
+        assert!(search_in_all_novels_batched(String::new(), 1, None)
+            .unwrap()
+            .is_empty());
 
         // 未命中的关键词 → 有批次但结果为空
-        let none = search_in_all_novels_batched("不可能存在的词".to_string(), 50).unwrap();
+        let none =
+            search_in_all_novels_batched("不可能存在的词".to_string(), 50, None).unwrap();
         assert_eq!(none.len(), 1);
         assert!(none[0].results.is_empty());
         assert!(none[0].is_finished);
+    }
+
+    #[test]
+    fn search_by_folder_only_scans_folder_and_root_searches_all() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        let dir = case_dir("search_folder");
+        let in_folder = write_novel_txt(&dir, "夹内", "灯塔在夹内。", "无。");
+        let root = write_novel_txt(&dir, "根目录", "灯塔在根目录。", "无。");
+        let n_in = add_single_novel(&in_folder);
+        let n_root = add_single_novel(&root);
+        let folder = crate::api::create_folder("专题".to_string()).unwrap();
+        assert!(crate::api::move_novel_to_folder(n_in.id.clone(), Some(folder.id.clone())).unwrap());
+
+        let root_results = search_in_all_novels("灯塔".to_string(), None).unwrap();
+        assert_eq!(root_results.len(), 2, "根目录搜索应覆盖全书库");
+
+        let scoped = search_in_all_novels("灯塔".to_string(), Some(folder.id.clone())).unwrap();
+        assert_eq!(scoped.len(), 1, "按文件夹搜索只返回夹内书籍");
+        assert_eq!(scoped[0].novel.id, n_in.id);
+
+        let scoped_batches =
+            search_in_all_novels_batched("灯塔".to_string(), 1, Some(folder.id.clone())).unwrap();
+        assert_eq!(scoped_batches.len(), 1);
+        assert_eq!(scoped_batches[0].total, 1);
+        assert!(scoped_batches[0].is_finished);
+        assert_eq!(scoped_batches[0].results.len(), 1);
+        assert_eq!(scoped_batches[0].results[0].novel.id, n_in.id);
+        assert_ne!(scoped_batches[0].results[0].novel.id, n_root.id);
+
+        // 不存在的文件夹 → 空结果，不退化成全库搜索
+        let missing = search_in_all_novels("灯塔".to_string(), Some("folder_missing".to_string()))
+            .unwrap();
+        assert!(missing.is_empty());
+        assert!(search_in_all_novels_batched("灯塔".to_string(), 1, Some("folder_missing".to_string()))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -608,7 +624,7 @@ mod tests {
         assert!(*get_search_cancelled().lock().unwrap(), "cancel_search 应置位取消标志");
 
         // 批量搜索入口会先复位标志，因此仍能完整跑完
-        let batches = search_in_all_novels_batched("灯塔".to_string(), 1).unwrap();
+        let batches = search_in_all_novels_batched("灯塔".to_string(), 1, None).unwrap();
         assert_eq!(batches.len(), 1);
         assert!(batches[0].is_finished);
         assert_eq!(batches[0].results.len(), 1);

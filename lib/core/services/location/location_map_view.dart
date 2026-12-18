@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -55,9 +54,7 @@ class LocationMapView extends StatelessWidget {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       final resolvedIosKey = iosKey.isNotEmpty
           ? iosKey
-          : LocationMapConfig.resolveIosKey(
-              runtimeEnv: dotenv.isInitialized ? dotenv.env : const {},
-            );
+          : LocationMapConfig.resolveIosKey();
       if (resolvedIosKey.isEmpty) {
         return const ColoredBox(
           color: Color(0xFFE9EDF2),

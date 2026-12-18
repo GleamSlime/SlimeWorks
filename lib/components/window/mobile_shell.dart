@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,17 +8,47 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+
+/// 标记正文已延伸到 AppBar 背后，由页面自己通过 [mobileContentPadding] 处理顶部 Insets。
+///
+/// 页面里要在 [ScreenChrome] 的 child 子树内取 `BuildContext`（如包一层 `Builder`）
+/// 才能读到这份标记与 AppBar 高度写入的 MediaQuery。
+class _MobileBodyBehindAppBarScope extends InheritedWidget {
+  const _MobileBodyBehindAppBarScope({required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MobileBodyBehindAppBarScope>() != null;
+
+  @override
+  bool updateShouldNotify(_MobileBodyBehindAppBarScope oldWidget) => false;
+}
+
+/// 正文铺到 AppBar 背后时需要补的顶部高度（含状态栏与工具栏）。
+///
+/// 非局部顶栏页面（桌面宽屏）没有这层遮挡，返回 0。
+double mobileTopInset(BuildContext context) {
+  return _MobileBodyBehindAppBarScope.of(context)
+      ? MediaQuery.paddingOf(context).top
+      : 0;
+}
 
 /// 给页面自己的滚动 padding 补上 Shell 全局导航 / 安全区高度。
 ///
 /// `ScrollView.padding` 一旦非空，Flutter 就不会再自动合并 MediaQuery 底部
 /// 安全区；所有显式设置 padding 的纵向滚动视图都应经过这里，否则最后一项会
 /// 被悬浮全局导航永久盖住。桌面宽屏没有这份 Shell inset，追加值为 0。
+///
+/// 当页面声明 [ScreenChromeData.mobileBodyHandlesInsets] 且正文铺到 AppBar 背后时，
+/// 同时补上顶栏高度，让首屏内容避开顶栏、滚动时再从模糊顶栏下方经过。
 EdgeInsets mobileContentPadding(BuildContext context, EdgeInsets padding) {
+  final media = MediaQuery.paddingOf(context);
   return padding.copyWith(
-    bottom: padding.bottom + MediaQuery.paddingOf(context).bottom,
+    top: padding.top + mobileTopInset(context),
+    bottom: padding.bottom + media.bottom,
   );
 }
 
@@ -37,13 +69,9 @@ void goBackOrDashboard(BuildContext context, {String? location}) {
   // 因此不能调用 GoRouterState.of(context)。优先使用当前路由实例；显式传入
   // 的 location 来自页面注册信息，也适用于测试夹具和无 GoRouterState 的页面。
   final currentLocation =
-      location ??
-      router?.state.uri.path ??
-      AppRoutes.router?.state.uri.path ??
-      '';
+      location ?? router?.state.uri.path ?? AppRoutes.router?.state.uri.path ?? '';
   final parent = AppRoutes.parentLocationFor(currentLocation);
-  final destination =
-      parent != null && parent != currentLocation ? parent : '/dashboard';
+  final destination = parent != null && parent != currentLocation ? parent : '/dashboard';
   final targetRouter = router ?? AppRoutes.router;
   if (targetRouter != null) {
     targetRouter.go(destination);
@@ -83,25 +111,33 @@ class MobileChromeScaffold extends StatelessWidget {
     final semantic = AppSemantic.of(context);
 
     // 移动端不铺整条面包屑：窄屏上"← 当前项"就够了，层级由返回手势承担。
-    final title = data.hasBreadcrumb
+    final rawTitle = data.hasBreadcrumb
         ? Text(data.breadcrumb!.last.label)
         : (data.titleWidget ?? (data.title != null ? Text(data.title!) : null));
+    // 标题统一使用 AppBar 的标题样式：页面传 titleWidget 也必须通过
+    // DefaultTextStyle 拿到同一份字号/字重，不能自己去写 14/15。
+    final titleStyle =
+        Theme.of(context).appBarTheme.titleTextStyle ??
+        DefaultTextStyle.of(context).style;
+    final title = rawTitle == null
+        ? null
+        : DefaultTextStyle(
+            style: titleStyle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            child: rawTitle,
+          );
 
     final router = GoRouter.maybeOf(context) ?? AppRoutes.router;
-    final canPop =
-        (router?.canPop() ?? false) ||
-        (Navigator.maybeOf(context)?.canPop() ?? false);
+    final canPop = (router?.canPop() ?? false) || (Navigator.maybeOf(context)?.canPop() ?? false);
     // 同 goBackOrDashboard：手动 push 的预览页没有 GoRouterState，
     // 侧栏来源只用于隐藏全局底栏，直接读取全局 state.extra。
     final extra = router?.state.extra;
-    final isRootDestination = kMobileNavDestinations.any(
-      (d) => location == d.location,
-    );
+    final isRootDestination = kMobileNavDestinations.any((d) => location == d.location);
     // 底部导航仍在时，主 tab 根页不需要返回；导航按二级页隐藏时则必须保留
     // 返回入口。可见性只使用 mobile_navigation.dart 这一份规则。
     final showFallbackBack =
-        !isRootDestination ||
-        !mobileBottomNavVisibleForLocation(location, extra: extra);
+        !isRootDestination || !mobileBottomNavVisibleForLocation(location, extra: extra);
     final parent = AppRoutes.parentLocationFor(location);
     final fallbackTooltip = parent != null && parent != location ? '返回上级模块' : '返回概览';
     final leading = data.hasLeading
@@ -119,20 +155,33 @@ class MobileChromeScaffold extends StatelessWidget {
     // 阅读器等沉浸页自己绘制可隐藏的顶栏，并自行处理安全区。即使当前
     // Navigator 可 pop，也不能再补一条外壳 AppBar，否则会出现双标题/双返回。
     if (!data.enableMobileImmersiveMode && (_hasAppBar || leading != null)) {
+      final appBarColor = data.mobileAppBarColor ?? AppTheme.mobileChromeColor(semantic.isDark);
+      final appBarTint = appBarColor.withValues(
+        alpha: semantic.isDark ? AppGlass.panelTintDark : AppGlass.panelTintLight,
+      );
       appBar = AppBar(
-        backgroundColor:
-            data.mobileAppBarColor ??
-            AppTheme.mobileChromeColor(semantic.isDark),
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         scrolledUnderElevation: 0,
+        // 顶栏内容滚到下方时透出高斯模糊，只保留半透明着色层。
+        // flexibleSpace 拿到的是宽松约束，必须显式撑满，否则 ClipRect/ColoredBox
+        // 会缩成 0 高度，看起来就像完全透明且没有任何模糊。
+        flexibleSpace: SizedBox.expand(
+          child: ClipRect(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: semantic.glassBlur, sigmaY: semantic.glassBlur),
+              child: ColoredBox(color: appBarTint.withAlpha(70)),
+            ),
+          ),
+        ),
         leading: leading,
         automaticallyImplyLeading: false,
         title: title,
         actions: data.hasActions ? data.actions : null,
         bottom: data.hasToolbar
             ? PreferredSize(
-                preferredSize: Size.fromHeight(data.toolbarHeight ?? 48.0),
+                preferredSize: Size.fromHeight(data.toolbarHeight ?? scaleH(24.0)),
                 child: data.toolbar!,
               )
             : null,
@@ -152,22 +201,25 @@ class MobileChromeScaffold extends StatelessWidget {
           color: AppTheme.mobileChromeColor(semantic.isDark),
           elevation: 0,
           shadowColor: Colors.transparent,
-          child: h != null && h > 0
-              ? SizedBox(height: h, child: data.bottomBar)
-              : data.bottomBar,
+          child: h != null && h > 0 ? SizedBox(height: h, child: data.bottomBar) : data.bottomBar,
         ),
       );
     }
 
+    // 页面声明自行处理顶部 Insets 时，正文铺到 AppBar 背后，滚动内容才能从
+    // 半透明顶栏下方经过并被高斯模糊透出；未声明的页面保持旧布局，避免内容
+    // 顶栏高度未知时被顶栏盖住。
+    final behindAppBar = appBar != null && data.mobileBodyHandlesInsets;
     return Scaffold(
       appBar: appBar,
       // 始终保留 Shell 写入的底部 MediaQuery。否则即使本页没有 bottomNavigationBar，
       // 内层 Scaffold 也会消费并移除它，导致滚动视图无法给悬浮 tab 留末项空间。
       // 有页面底栏时，Scaffold 会把“页面底栏 + 全局 tab”的总高度继续传下去。
       extendBody: true,
+      extendBodyBehindAppBar: behindAppBar,
       // 沉浸阅读页不挂全局 tab，但页面自己的播放 / 阅读控制条仍要保留。
       bottomNavigationBar: pageBottomBar,
-      body: child,
+      body: behindAppBar ? _MobileBodyBehindAppBarScope(child: child) : child,
     );
   }
 }

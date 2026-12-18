@@ -10,6 +10,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_rust/rust/api/whisper.dart' as whisper_api;
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 
 /// 播放器设置标签页（Whisper 模型管理）
 class MusicPlayerSettingsTab extends StatefulWidget {
@@ -174,7 +175,10 @@ class _MusicPlayerSettingsTabState extends State<MusicPlayerSettingsTab> {
     final m = AppTheme.metrics;
 
     return ListView(
-      padding: EdgeInsets.all(m.kSpace24),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace24),
+      ),
       children: [
         Row(
           children: [

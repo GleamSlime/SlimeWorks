@@ -226,10 +226,7 @@ class MediaKitPlaybackSession implements VideoPlaybackSession {
       onReport: (kind, message) {
         if (kind == 'AUDIO_STALL') {
           // 异常快照立即刷盘，避免进程随后崩溃丢失唯一现场。
-          unawaited(_playbackLogger.error(
-            '[$kind] $message',
-            reportToLoki: false,
-          ));
+          unawaited(_playbackLogger.error('[$kind] $message'));
         } else {
           _playbackLogger.log('[$kind] $message', name: 'PLAYER');
         }

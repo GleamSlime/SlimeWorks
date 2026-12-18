@@ -78,6 +78,12 @@ Rust 与 Dart 两端同构，通过 JSON 在 FFI 边界传递。
 
 文件夹卡片的「N 本」与六宫格封面按**整棵子树**统计（含全部子孙夹），否则「夹里全是夹」的父夹恒显示 0 本；进入文件夹后的列表仍只显示直属书籍 + 子夹，不跟着合并。远程节点的虚拟目录树同口径。
 
+文件夹封面由 Rust 在导入/扫描和内容增删改（含换封面）时预合成缓存，不再每次加载都拉最多 6 张书封：
+- 逻辑文件夹无独立磁盘路径，每个文件夹的数据目录为 `<app_data>/novel_folders/<folder_id>/`，缓存固定写入其 `.SlimeWorks/folder_cover.jpg`，不进入媒体扫描列表。
+- 取子树前 18 个候选中的最多 6 张可解码封面，按 0.65 卡片比例合成 3×2 网格，输出 520×800 JPEG（最长边 800px，质量 82）；不足 6 张或坏图/缺失用占位底色，全部无效时删除缓存。
+- 采用同目录临时文件 + rename 原子写入；批量操作合并去重受影响的文件夹及全部父级，只重算一次。
+- 缓存缺失或解码失败时，客户端回退原有六宫格按需拼图。远程节点在 `list_novel_folders` 返回 `cover_version`（缓存 mtime），并提供 `GET /node/novel_folder_cover?folder_id=...` 单请求返回合成图。
+
 ## 支持的书籍格式
 
 ### TXT（`TxtParser`）
@@ -165,14 +171,15 @@ RxString searchKeyword;                   // 搜索关键词
 | Action | 参数 | 说明 |
 |--------|------|------|
 | `list_novels` | — | 返回所有书籍元数据（含章节数、文件夹名） |
-| `search_all_novels` | `keyword` | 关键词搜索 |
+| `search_all_novels` | `keyword, folder_id?` | 关键词搜索；`folder_id` 为空搜全书库，指定时只搜该文件夹子树 |
 | `get_novel_content` | `file_path` | 获取章节列表（不含正文） |
-| `get_chapter_content` | `file_path, chapter_index` | 获取指定章节正文 |
+| `get_chapter_content` | `file_path, chapter_index, inline_images?` | 获取指定章节正文；EPUB `inline_images=false` 时只返回资源路径，图片走 `GET /node/novel_epub_image` |
 | `delete_novel` | `novel_id` | 删除书籍 |
 | `update_novel_info` | `novel_id, title?, author?, notes?, tags?` | 更新元数据 |
 | `set_novel_favorite` | `novel_id, is_favorite` | 收藏/取消收藏 |
 | `move_novel_to_folder` | `novel_id, folder_id?` | 移至文件夹 |
 | `update_novel_cover_base64` | `novel_id, image_base64, image_ext` | 更新封面（Base64） |
+| `recommend_novels` | `offset, limit` | 按最近阅读返回分页推荐（`items: [{novel_id, score, reason}]`、`total`、`has_more`）；旧节点不支持时客户端置空，不回退本机 |
 
 ### 数据合并流程
 
@@ -187,6 +194,12 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 ## 全文搜索
 
 本地搜索通过 `rust_api.searchNovels(keyword)` 调用，Rust 侧在内存中对已加载的书籍元数据（标题、作者）进行匹配。远程搜索通过节点的 `search_all_novels` action 执行。
+
+- **文件夹范围**：在文件夹内搜索时只搜索当前文件夹及子文件夹，根目录搜索全书库；本机文件夹只搜本机，远程文件夹只请求对应节点。节点 `search_all_novels` 支持可选 `folder_id`，客户端在旧节点忽略该参数时按目录子树兜底过滤。
+- **结果缓存**：阅读器内搜索/整库搜索/展开概览按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），未命中时写入书目录下的 `search_text.json`，后续搜索直接读盘；同一本书并发搜索按 key 分片去重，避免重复解压与临时文件竞争。搜索只读不写内容 LRU，不会把正在阅读的书从 5 本内容缓存中挤掉。节点 `search_all_novels` 与 `list_novels` 复用同一套 `with_cover` 约定，新客户端传 `with_cover=false` 跳过逐本封面 base64，封面改走 `/node/novel_cover` 按需加载（旧客户端不带参数仍内嵌封面）。
+- **单本书磁盘缓存**：打开/阅读单本书时，后台把 EPUB 安全解压到应用数据目录的 `novel_book_cache/<md5(path#mtime#len)>`，保留 `.ok` 标记、格式版本 `.format`、`spine_paths.tsv`、合并 `styles.css` 与 `entries/`，并持久化 `content_meta.json`（章节元数据，缓存完整时重开/翻页免整本解析）与 `search_text.json`。本机 FFI 与节点服务共用该实现；章节 HTML、搜索文本 JSON、图片字节优先读缓存，缺失时回退 zip 并回填。大于 1MB 的缓存图片在解压写入缓存时自动压缩：JPEG 与不透明 PNG 转为长边不超过 2048 的 JPEG（质量 82），带透明通道 PNG 走无损重编码；解压缓存尚未就绪时按需取图也先压缩再返回；读取端按文件魔数嗅探真实 MIME，避免压缩后扩展名与实际格式不一致。缓存按 `.access` 刷新访问时间，最后一次访问后 30 分钟（滑动 TTL）由访问/预热触发的节流清理回收；10 分钟过短会导致用户隔十几分钟再整库搜索时逐本缓存被清理、退回全量解压。
+- **搜索概览展开**：书库全文搜索结果每本书右侧有展开按钮，加载并显示该书命中的章节标题和摘要（关键词高亮）；标题旁提供「全部展开 / 全部收起」。点击概览直接打开本机或远程阅读器并定位到命中章节与位置。
+- **远程 EPUB 图片**：`get_chapter_content` 传 `inline_images=false` 时只返回 epub 内部资源路径，客户端改写为 `GET /node/novel_epub_image?novel_id=&resource=&sw_auth=` 按需加载并进入图片缓存；旧节点仍返回 base64 时客户端保持兼容。
 
 ## 阅读器功能
 
@@ -208,3 +221,12 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 | DOCX 解析 | ✅ | ✅ | ✅ |
 | PDF 文字层解析 | ✅ | ✅ | ✅ |
 | 远程节点访问 | ✅ | ✅ | ✅ |
+
+## 书库首页与书籍详情
+
+- **根页面页签**：`CollectionLibraryScreen` 根目录提供「首页 / 全部书籍」两个页签，默认进入首页；进入文件夹后隐藏页签并沿用原列表视图。
+- **首页**：展示总览（藏书、已开始阅读、累计阅读时长）、最近阅读（按 `lastReadAt` 倒序）、阅读时间最长（按累计阅读时长倒序）与底部「为你推荐」纵向列表；推荐列表滚动到底部自动加载下一页，带加载中、没有更多、空状态与失败重试；点击卡片进入书籍详情页。旧节点不支持 `recommend_novels` 时该节点推荐置空，不静默回退本机。
+- **推荐核心**：本机 FFI `get_novel_recommendations` 与节点 action `recommend_novels` 共用 Rust `api_recommend`：取最近阅读前 20 本作种子，按标签 IDF 加权 Jaccard + 同作者 + 同文件夹（按夹大小降权）+ 标题字符 bigram Dice 打分；排除种子书、已读完降权并返回中文理由。倒排索引懒构建，仅随标签/作者/文件夹/标题/增删书等结构性变更重建；排序结果按「库 revision + 种子签名」缓存（单条），分页 offset/limit 复用同一排序结果保证不重复不遗漏。客户端按代际号丢弃过期请求，远程模式按已启用节点并行分页归并去重。
+- **书籍详情页**：`LibraryBookDetailScreen`（路由 `/collection/library/book-detail`，`$extra` 传入 `NovelMetadata`）。有封面时以封面高斯模糊 + 暗色渐变作为全屏背景，前景采用 `BackdropFilter` 磨砂卡片；展示封面、标题、作者、格式/标签、阅读状态/进度、阅读时长、字数、文件大小、路径、添加/最后阅读时间、EPUB 扩展元数据（出版社、语言、出版日期、系列、标识/ISBN、主题、内容简介）以及章节目录；提供「开始阅读」「阅读 当前章节」与章节点击入口，均跳转到对应阅读器章节。
+- **详情数据接口**：新增 Rust `get_novel_details(novel_id)` 与本机/节点共用的 `get_novel_details` action，返回 JSON：`reading_seconds`、`word_count`、`chapter_count`、`chapters`（最多 500 条）、`epub`（出版社/语言/出版日期/标识/简介/系列/主题）。字数基于统一搜索文本统计（非空白字符数）；结果按 `novel_id` + 修改时间 + 文件大小缓存在 `novel_details_cache` 表，文件变化自动失效。
+- **阅读时长统计**：`add_novel_reading_seconds` / `get_novel_reading_stats`（本机 FFI 与节点 action 同名），数据按 `novel_id` 存入 `novel_reading_stats` 表；删除书籍、清空书库时同步清理。客户端在 `openLibraryNovel` 包装一次阅读会话的停留秒数并在返回后上报；本地与远程节点分别持久化，失败时保留乐观缓存不影响阅读。

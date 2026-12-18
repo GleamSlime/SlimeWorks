@@ -1,11 +1,18 @@
 mod dashboard_layout;
 pub mod debug_logs;
 pub mod handlers;
+mod novel_read;
 mod node_stats;
 mod node_action_log;
 mod media_handler;
-mod path_guard;
+pub mod novel_image;
+pub mod novel_details;
+pub mod path_guard;
+mod request_source;
+use request_source::request_source_allowed;
 mod request_context;
+mod request_limits;
+mod log_redaction;
 /// 节点服务器模块
 ///
 /// 提供本地节点 HTTP 服务，支持以下路由：
@@ -15,7 +22,7 @@ mod request_context;
 /// - POST /node/upload - 文件上传
 /// - GET  /health - 健康检查
 ///
-/// 除 `/health` 与 CORS 预检外，所有路由都要求授权码摘要（见 `AUTH_HEADER`）。
+/// 除 `/health` 与日志外壳外，所有路由都要求授权码摘要（见 `AUTH_HEADER`）。
 mod router;
 mod types;
 mod upload_handler;
@@ -27,7 +34,7 @@ pub use request_context::RequestContext;
 pub use router::*;
 pub use types::*;
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -101,8 +108,9 @@ fn query_value<'a>(path: &'a str, key: &str) -> Option<&'a str> {
 
 /// 请求是否通过授权校验。
 ///
-/// 两条刻意放行：`/health`（客户端要靠它区分"节点不在线"和"授权码不对"，
-/// 锁死就没法给出可操作的错误提示）、`OPTIONS`（CORS 预检，真正的请求随后仍会被拒）。
+/// 只刻意放行 `/health`（客户端要靠它区分“节点不在线”和“授权码不对”，
+/// 锁死就没法给出可操作的错误提示）和 `/logs` 静态外壳。未配置授权码、
+/// 缺少授权头一律拒绝，不再对回环监听开“免鉴权”的口子。
 fn is_authorized(
     config: &NodeServerConfig,
     header_value: Option<&str>,
@@ -110,11 +118,7 @@ fn is_authorized(
     path: &str,
 ) -> bool {
     let route = path.split('?').next().unwrap_or(path);
-    if route == "/health"
-        || route == "/logs"
-        || route == "/logs/"
-        || method.eq_ignore_ascii_case("OPTIONS")
-    {
+    if route == "/health" || route == "/logs" || route == "/logs/" {
         return true;
     }
     // 只有图片/视频这类由 <img>/播放器直接发起的 GET/HEAD 才允许 query 鉴权：
@@ -123,7 +127,7 @@ fn is_authorized(
     // 与 GET 同为只读语义，必须走同一套鉴权口径，否则 iOS 会判定媒体不可用。
     let query_auth_allowed = (method.eq_ignore_ascii_case("GET")
         || method.eq_ignore_ascii_case("HEAD"))
-        && matches!(route, "/node/media" | "/node/novel_cover" | "/manga/img");
+        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/node/novel_epub_image" | "/manga/img");
     let provided = header_value.or_else(|| {
         if query_auth_allowed {
             query_value(path, AUTH_QUERY_PARAM)
@@ -143,9 +147,9 @@ fn is_authorized(
         }
     }
     match (&config.auth_code_hash, provided) {
-        // 节点未配置授权码：保持旧行为，不校验。对外裸监听由
-        // [start_node_server] 的 host/授权码组合守卫挡在前面。
-        (None, _) => true,
+        // 未配置授权码也必须 fail-closed：启动守卫虽然已经拒绝无码启动，
+        // 但直接构造配置/旧调用点也不能因此绕过鉴权。
+        (None, _) => false,
         (Some(expected), Some(provided)) => {
             let provided = provided.trim().to_ascii_lowercase();
             fixed_time_eq(provided.as_bytes(), expected.as_bytes())
@@ -164,67 +168,6 @@ fn fixed_time_eq(a: &[u8], b: &[u8]) -> bool {
         diff |= x ^ y;
     }
     diff == 0
-}
-
-/// 响应是否需要对浏览器开放跨域读取（`Access-Control-Allow-Origin: *`）。
-///
-/// 原生客户端（Dio / reqwest）根本不做 CORS 校验，带这个头对它们毫无意义，
-/// 只等于把「任意网页 fetch 一次就能读走响应」的权限发给全网。因此默认不发，
-/// 仅保留 Sentry 上报这类可能由网页 SDK 发起的路由。
-fn allows_browser_cors(route: &str) -> bool {
-    route.starts_with("/sentry/")
-        || (route.starts_with("/api/")
-            && (route.contains("/store") || route.contains("/envelope")))
-}
-
-/// 去掉端口，返回用于比较的主机名（小写）。IPv6 的 `[::1]:17888` 返回 `[::1]`。
-fn host_name_of(host: &str) -> String {
-    let host = host.trim().to_ascii_lowercase();
-    if host.starts_with('[') {
-        return match host.find(']') {
-            Some(idx) => host[..=idx].to_string(),
-            None => host,
-        };
-    }
-    host.split(':').next().unwrap_or("").to_string()
-}
-
-/// `Origin: http://evil.com:8080` → `evil.com`；解析不出来时返回 None（放行，
-/// 交给调用方按「非浏览器请求」处理）。
-fn origin_host_of(origin: &str) -> Option<String> {
-    url::Url::parse(origin.trim())
-        .ok()?
-        .host_str()
-        .map(|h| h.to_ascii_lowercase())
-}
-
-/// 请求来源校验：挡掉「用户访问恶意网页时被驱动着打本机节点」这条路。
-///
-/// 两道判定，都不需要客户端配合、也不改协议：
-/// 1. 带 `Origin` 的请求一律要求与 `Host` 同主机。原生客户端不发 `Origin`；
-///    浏览器发。跨站网页只能带着用户的 ambient 权限打进来，卡住它即可。
-/// 2. 只监听回环时 `Host` 必须是回环名。把域名解析到 127.0.0.1 的 DNS rebinding
-///    能让第 1 条自洽（Origin 与 Host 同源），但正常客户端不会用域名访问回环节点。
-fn request_source_allowed(
-    config: &NodeServerConfig,
-    host_header: Option<&str>,
-    origin: Option<&str>,
-) -> bool {
-    let host = match host_header {
-        Some(h) if !h.trim().is_empty() => h,
-        // 没有 Host 头（HTTP/1.0 或畸形请求）：无从判定，交给下游按缺省处理
-        _ => return true,
-    };
-    let host_name = host_name_of(host);
-    if let Some(origin_host) = origin.and_then(origin_host_of) {
-        if origin_host != host_name {
-            return false;
-        }
-    }
-    if is_loopback_host(&config.host) {
-        return matches!(host_name.as_str(), "127.0.0.1" | "localhost" | "::1" | "[::1]");
-    }
-    true
 }
 
 /// 监听地址是否是回环。与 `slime_node` 的启动守卫同一口径。
@@ -415,6 +358,24 @@ fn trace_elapsed(started: std::time::Instant, label: &str) {
     crate::api::logger::log_info(&format!("[耗时][节点] {label}(+{secs:.3}s)"));
 }
 
+/// 媒体路由的纯文本错误响应（与原有错误体格式一致）。
+fn write_media_plain_error(
+    stream: &mut TcpStream,
+    is_head: bool,
+    status_line: &str,
+    body: &str,
+) {
+    let header = format!(
+        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        status_line,
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    if !is_head {
+        let _ = stream.write_all(body.as_bytes());
+    }
+}
+
 /// 处理单个连接：解析请求行 → 调用路由 → 写回响应
 ///
 /// 所有响应都显式带 `Connection: close`：一个连接只服务一个请求就 return
@@ -422,7 +383,12 @@ fn trace_elapsed(started: std::time::Instant, label: &str) {
 /// 已经收到 FIN 的 socket 放回空闲池复用，下一个请求发进死连接后收不到任何
 /// 响应，只能干等到 Dio 的 receiveTimeout（12s）才失败重试 —— 这正是
 /// 「远程节点取数要卡 10 秒以上」的根因。
-fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
+fn handle_connection(stream: TcpStream, config: Arc<NodeServerConfig>) {
+    let deadline = std::time::Instant::now() + request_limits::REQUEST_DEADLINE;
+    handle_connection_with_deadline(stream, config, deadline);
+}
+
+fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServerConfig>, request_deadline: std::time::Instant) {
     let conn_started = std::time::Instant::now();
     // 关闭 Nagle：一屏封面是几十个几十 KB 的小响应，Nagle 会把它们攒着等 ACK，
     // 叠加对端延迟确认后每条连接要多等一个 RTT。表现是上行长期跑不满、
@@ -452,59 +418,29 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
     };
     let mut reader = BufReader::new(cloned);
 
-    // 读请求行
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
-        return;
-    }
-    let request_line = request_line.trim().to_string();
-    // e.g. "GET /health HTTP/1.1"
-    let parts: Vec<&str> = request_line.splitn(3, ' ').collect();
-    if parts.len() < 2 {
-        return;
-    }
-    let method = parts[0].to_uppercase();
-    let path = parts[1].to_string();
-
-    // 读 headers
-    let mut content_length: usize = 0;
-    let mut range_header: Option<String> = None;
-    let mut auth_header: Option<String> = None;
-    let mut host_header: Option<String> = None;
-    let mut origin_header: Option<String> = None;
-    let mut content_type: Option<String> = None;
-    let mut accept_gzip = false;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).is_err() {
-            break;
+    // 请求行/请求头解析与限流（请求行 8KB、头 64KB、100 个头、总 deadline 15s）
+    let request_limits::RequestHead {
+        method,
+        path,
+        content_length,
+        range_header,
+        auth_header,
+        host_header,
+        origin_header,
+        content_type,
+        accept_gzip,
+    } = match request_limits::read_request_head(&mut reader, request_deadline) {
+        Ok(head) => head,
+        Err(err) => {
+            request_limits::write_head_error(&mut stream, &err);
+            return;
         }
-        let line = line.trim();
-        if line.is_empty() {
-            break;
-        }
-        let lower = line.to_lowercase();
-        if lower.starts_with("content-length:") {
-            content_length = line[15..].trim().parse().unwrap_or(0);
-        } else if lower.starts_with("range:") {
-            range_header = Some(line[6..].trim().to_string());
-        } else if lower.starts_with("x-sw-auth:") {
-            auth_header = Some(line[10..].trim().to_string());
-        } else if lower.starts_with("host:") {
-            host_header = Some(line[5..].trim().to_string());
-        } else if lower.starts_with("origin:") {
-            origin_header = Some(line[7..].trim().to_string());
-        } else if lower.starts_with("content-type:") {
-            content_type = Some(line[13..].trim().to_string());
-        } else if lower.starts_with("accept-encoding:") {
-            accept_gzip = accepts_gzip(&line[16..]);
-        }
-    }
+    };
 
     // ── 来源校验 ─────────────────────────────────────────────────────────────
     // 授权码挡的是「不知道码的人」，这一道挡的是「浏览器里的任意网页」：
-    // 用户访问恶意网页时，页面可以对 127.0.0.1 发起带用户 ambient 权限的请求，
-    // 而 `Access-Control-Allow-Origin: *` 让它连响应都能读走。
+    // 用户访问恶意网页时，页面可以对节点发起带用户 ambient 权限的请求；
+    // 这里对 Origin/Host 做 fail-closed 同源校验，即使没有 CORS 也挡住跨站写入。
     if !request_source_allowed(&config, host_header.as_deref(), origin_header.as_deref()) {
         let deny =
             types::NodeResponse::error("拒绝：请求来源与节点地址不一致".to_string()).to_json();
@@ -519,13 +455,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         return;
     }
 
-    // 响应是否对浏览器开放跨域读取，在进路由前算一次，所有写回点共用同一口径
-    let cors_open = allows_browser_cors(path.split('?').next().unwrap_or(&path));
-    let cors_header = if cors_open {
-        "Access-Control-Allow-Origin: *\r\n"
-    } else {
-        ""
-    };
+    // 所有路由都不再发送 `Access-Control-Allow-Origin: *`：原生客户端不需要 CORS，
+    // 放开只会让任意网页跨域读走响应。响应头里不再拼接 CORS 字段。
 
     // ── 授权校验 ─────────────────────────────────────────────────────────────
     // 刻意放在读 body 之前：未授权的请求连 body 都不必进内存，顺带堵掉
@@ -536,9 +467,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             .to_json();
         let _ = stream.write_all(
             format!(
-                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 deny.len(),
-                cors_header,
                 deny
             )
             .as_bytes(),
@@ -586,12 +516,11 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                 _ => "Internal Server Error",
             };
             let header = format!(
-                "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{}{}{}Connection: close\r\n\r\n",
+                "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{}{}Connection: close\r\n\r\n",
                 log_response.status,
                 status_text,
                 log_response.content_type,
                 log_response.body.len(),
-                cors_header,
                 security,
                 disposition,
             );
@@ -614,9 +543,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         .to_json();
         let _ = stream.write_all(
             format!(
-                "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{}",
+                "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body_str.len(),
-                cors_header,
                 body_str
             )
             .as_bytes(),
@@ -625,8 +553,12 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
     }
     let mut body = vec![0u8; content_length];
     if content_length > 0 {
-        use std::io::Read;
-        let _ = reader.read_exact(&mut body);
+        if let Err(err) =
+            request_limits::read_exact_with_deadline(&mut reader, &mut body, request_deadline)
+        {
+            request_limits::write_head_error(&mut stream, &err);
+            return;
+        }
     }
 
     // ── 路由分发 ─────────────────────────────────────────────────────────────
@@ -646,9 +578,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         if let Err(e) = handlers::ensure_sentry_ready() {
             let body = serde_json::json!({"error": e}).to_string();
             let header = format!(
-                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n",
-                body.len(),
-                cors_header
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
             );
             let _ = stream.write_all(header.as_bytes());
             let _ = stream.write_all(body.as_bytes());
@@ -725,16 +656,51 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             let is_head = method == "HEAD";
             // 提取 query string（不依赖 hyper）
             let query = path.splitn(2, '?').nth(1).unwrap_or("").to_string();
-            let file_path = query
-                .split('&')
-                .find_map(|p| p.strip_prefix("path="))
-                .map(|p| {
-                    url::form_urlencoded::parse(format!("path={}", p).as_bytes())
-                        .find(|(k, _)| k == "path")
-                        .map(|(_, v)| v.into_owned())
-                        .unwrap_or_else(|| p.to_string())
-                })
-                .unwrap_or_default();
+            let query_params: std::collections::HashMap<String, String> =
+                url::form_urlencoded::parse(query.as_bytes())
+                    .into_owned()
+                    .collect();
+            let requested_path = match media_handler::resolve_media_param_path(&query_params) {
+                Ok(value) => value,
+                Err(e) => {
+                    let status_line = if e.message().starts_with("unsupported") {
+                        "415 Unsupported Media Type"
+                    } else if e.message() == "file not found" {
+                        "404 Not Found"
+                    } else {
+                        "400 Bad Request"
+                    };
+                    return write_media_plain_error(
+                        &mut stream,
+                        is_head,
+                        status_line,
+                        &format!("media error: {}", e.message()),
+                    );
+                }
+            };
+            // 在任何 ffmpeg / 缓存写入之前先收口并 canonicalize，
+            // 后续内容类型判断和流式读取都只使用 canonical 路径。
+            let roots = path_guard::read_roots();
+            let file_path = match media_handler::validate_media_path(&requested_path, &roots) {
+                Ok(real) => real.to_string_lossy().to_string(),
+                Err(e) => {
+                    let status_line = if media_handler::is_outside_roots_error(&e.message()) {
+                        "403 Forbidden"
+                    } else if media_handler::is_unsupported_media_type_error(&e.message()) {
+                        "415 Unsupported Media Type"
+                    } else if e.message().starts_with("path must be absolute") {
+                        "400 Bad Request"
+                    } else {
+                        "404 Not Found"
+                    };
+                    return write_media_plain_error(
+                        &mut stream,
+                        is_head,
+                        status_line,
+                        &format!("media error: {}", e.message()),
+                    );
+                }
+            };
             let is_cover = query.split('&').any(|p| p == "mode=cover");
             let has_width = query
                 .split('&')
@@ -775,6 +741,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                             "413 Payload Too Large"
                         } else if media_handler::is_outside_roots_error(&e) {
                             "403 Forbidden"
+                        } else if media_handler::is_unsupported_media_type_error(&e) {
+                            "415 Unsupported Media Type"
                         } else if e.starts_with("path must be absolute") || e == "missing path" {
                             "400 Bad Request"
                         } else {
@@ -855,6 +823,8 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                         "404 Not Found"
                     } else if media_handler::is_outside_roots_error(&e) {
                         "403 Forbidden"
+                    } else if media_handler::is_unsupported_media_type_error(&e) {
+                        "415 Unsupported Media Type"
                     } else {
                         "500 Internal Server Error"
                     };
@@ -877,22 +847,21 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
         // 与 /node/media 同一授权口径：上方 is_authorized 已统一校验
         // X-SW-Auth 头或 ?sw_auth=<sha256> 查询参数（Image.network 注不了头，走后者）。
         // 只按 novel_id 反查库内封面路径，不接受任意文件路径。
-        ("GET", "/node/novel_cover") => {
+        ("GET", "/node/novel_cover" | "/node/novel_folder_cover") => {
             let query = path.splitn(2, '?').nth(1).unwrap_or("");
             let params: std::collections::HashMap<String, String> =
                 url::form_urlencoded::parse(query.as_bytes())
                     .into_owned()
                     .collect();
-            let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+            let is_folder_cover = path.starts_with("/node/novel_folder_cover");
+            let novel_id = params.get(if is_folder_cover { "folder_id" } else { "novel_id" }).cloned().unwrap_or_default();
             let width = params
                 .get("width")
                 .and_then(|s| s.parse::<u32>().ok())
                 .unwrap_or(0);
             // 查库 + 读盘/缩略图生成都是阻塞操作，移入共享 runtime 的 blocking 池
             let result = shared_runtime().block_on(async move {
-                tokio::task::spawn_blocking(move || {
-                    handlers::read_novel_cover_bytes(&novel_id, width)
-                })
+                tokio::task::spawn_blocking(move || if is_folder_cover { handlers::read_novel_folder_cover_bytes(&novel_id) } else { handlers::read_novel_cover_bytes(&novel_id, width) })
                 .await
                 .map_err(|_| handlers::NovelCoverError::NotFound)?
             });
@@ -908,10 +877,58 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
                 }
                 Err(e) => {
                     let status_line = match e {
-                        handlers::NovelCoverError::MissingId => "400 Bad Request",
+                        handlers::NovelCoverError::MissingId
+                        | handlers::NovelCoverError::BadRequest => "400 Bad Request",
                         _ => "404 Not Found",
                     };
                     let err_body = format!("novel cover error: {}", e.message());
+                    let header = format!(
+                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        status_line,
+                        err_body.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(err_body.as_bytes());
+                }
+            }
+            return;
+        }
+
+        // ── EPUB 章节图片按需接口 ─────────────────────────────────────────────
+        // 远程阅读章节内容不再内嵌 base64，只返回 epub 内部资源路径，图片由客户端
+        // 走这里按需加载并进入 Flutter 图片缓存，避免整章 JSON 被图片撑大。
+        ("GET", "/node/novel_epub_image") => {
+            let query = path.splitn(2, '?').nth(1).unwrap_or("");
+            let params: std::collections::HashMap<String, String> =
+                url::form_urlencoded::parse(query.as_bytes())
+                    .into_owned()
+                    .collect();
+            let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+            let resource = params.get("resource").cloned().unwrap_or_default();
+            let result = shared_runtime().block_on(async move {
+                tokio::task::spawn_blocking(move || {
+                    handlers::read_novel_epub_image_bytes(&novel_id, &resource)
+                })
+                .await
+                .map_err(|_| handlers::NovelCoverError::NotFound)?
+            });
+            match result {
+                Ok((bytes, content_type)) => {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: private, max-age=86400\r\nConnection: close\r\n\r\n",
+                        content_type,
+                        bytes.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&bytes);
+                }
+                Err(e) => {
+                    let status_line = match e {
+                        handlers::NovelCoverError::MissingId
+                        | handlers::NovelCoverError::BadRequest => "400 Bad Request",
+                        _ => "404 Not Found",
+                    };
+                    let err_body = format!("novel image error: {}", e.message());
                     let header = format!(
                         "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         status_line,
@@ -1218,24 +1235,13 @@ fn handle_connection(mut stream: TcpStream, config: Arc<NodeServerConfig>) {
             }
         }
 
-        // OPTIONS 预检请求（CORS）
-        ("OPTIONS", _) if cors_open => {
-            // 只有本来就要给浏览器开放的路由（Sentry 上报）才回答预检；
-            // 其它路由的预检落到下面的 404，浏览器跨站请求在预检阶段就断了。
-            let header = format!(
-                "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Sentry-Auth\r\nAccess-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-            let _ = stream.write_all(header.as_bytes());
-            return;
-        }
-
         _ => (
             404,
             types::NodeResponse::error("Not Found".to_string()).to_json(),
         ),
     };
 
-    write_json_response(&mut stream, status, &body_str, accept_gzip, cors_header).ok();
+    write_json_response(&mut stream, status, &body_str, accept_gzip).ok();
     // 【临时埋点】从 accept 到写完响应的整段占用时间（含读请求体）
     trace_elapsed(
         conn_started,
@@ -1288,7 +1294,6 @@ fn write_json_response(
     status: u16,
     body_str: &str,
     accept_gzip: bool,
-    cors_header: &str,
 ) -> std::io::Result<()> {
     let mut head = String::with_capacity(256);
     head.push_str(&format!(
@@ -1315,9 +1320,8 @@ fn write_json_response(
         head.push_str("Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n");
     }
     head.push_str(&format!(
-        "Content-Length: {}\r\n{}Connection: close\r\n\r\n",
-        payload.len(),
-        cors_header
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
     ));
 
     stream.write_all(head.as_bytes())?;
@@ -1394,8 +1398,8 @@ fn parse_sentry_log_filter(query: &str) -> sentry_log::types::SentryLogFilter {
 
 /// 启动节点服务器。
 ///
-/// `auth_code` 为空串时不启用授权校验（兼容未配置的旧部署）；非空时除 `/health`
-/// 与 CORS 预检外的所有路由都要求 `X-SW-Auth` 头等于该授权码的 SHA-256 摘要。
+/// 无论回环还是对外监听都必须提供非空 `auth_code`；除 `/health` 与日志外壳外的
+/// 所有路由都要求 `X-SW-Auth` 头（或只读媒体 GET 的 `?sw_auth=`）等于授权码的 SHA-256 摘要。
 pub fn start_node_server(
     host: String,
     port: u16,
@@ -1419,14 +1423,14 @@ pub fn start_node_server_with_options(
     auth_code: String,
     options: NodeServerOptions,
 ) -> Result<(), String> {
-    // 与 `slime_node` 的启动守卫同一口径：非回环 + 无授权码 = 「局域网里任何人都能
-    // 读写这台机器的库」。此前这条判定只写在 Dart 调用侧，服务端对被绕过毫无抵抗力，
-    // 新增一个调用点忘记传码就静默裸监听。
-    if !is_loopback_host(&host) && auth_code_hash(&auth_code).is_none() {
-        return Err(format!(
-            "拒绝启动：监听地址 {} 不是回环地址，但未配置授权码。请改用 127.0.0.1，或为对外监听配置授权码。",
-            host
-        ));
+    // 与 `slime_node` 的启动守卫同一口径：无论回环还是对外监听都必须配置授权码。
+    // 回环节点同样会被浏览器里的任意网页/DNS rebinding 打到，不能靠“只监听 127.0.0.1”
+    // 当作鉴权替代；本机客户端已统一携带 X-SW-Auth 摘要。
+    if auth_code_hash(&auth_code).is_none() {
+        return Err(
+            "拒绝启动：未配置授权码。回环与对外监听都必须设置授权码（本机客户端会自动生成并携带）。"
+                .to_string(),
+        );
     }
     let mut guard = NODE_SERVER
         .lock()
@@ -1456,15 +1460,8 @@ pub fn start_node_server_with_options(
         auth_code_hash: auth_code_hash.clone(),
         trusted_tls_termination: options.trusted_tls_termination,
     });
-    // 只报"是否启用"，绝不打印摘要本身：日志里的摘要等价于口令
-    println!(
-        "[node-server] auth check {}",
-        if auth_code_hash.is_some() {
-            "enabled (sha256 header)"
-        } else {
-            "disabled (no auth code configured)"
-        }
-    );
+    // 只报状态，绝不打印摘要本身：日志里的摘要等价于口令
+    println!("[node-server] auth check enabled (sha256 header)");
 
     {
         let running = Arc::clone(&running);
@@ -1619,15 +1616,22 @@ mod tests {
     }
 
     #[test]
-    fn blank_auth_code_disables_check() {
-        // 配置留空必须是"不校验"，而不是"只接受空摘要"
+    fn blank_auth_code_fails_closed() {
+        // 空授权码不再是“免校验”，而是拒绝一切受保护路由
         assert_eq!(auth_code_hash(""), None);
         assert_eq!(auth_code_hash("   "), None);
-        assert!(is_authorized(
+        assert!(!is_authorized(
             &NodeServerConfig::default(),
             None,
             "POST",
             "/node/call"
+        ));
+        // /health 仍开放，供客户端区分失联与鉴权失败
+        assert!(is_authorized(
+            &NodeServerConfig::default(),
+            None,
+            "GET",
+            "/health"
         ));
     }
 
@@ -1676,10 +1680,11 @@ mod tests {
     }
 
     #[test]
-    fn health_and_preflight_stay_open() {
+    fn health_stays_open_and_options_requires_auth() {
         let config = config_with_code("slime-node");
         assert!(is_authorized(&config, None, "GET", "/health"));
-        assert!(is_authorized(&config, None, "OPTIONS", "/node/call"));
+        // CORS 已关闭，不再对 OPTIONS 预检免鉴权
+        assert!(!is_authorized(&config, None, "OPTIONS", "/node/call"));
     }
 
     #[test]
@@ -1699,71 +1704,7 @@ mod tests {
         assert!(fixed_time_eq(b"", b""));
     }
 
-    #[test]
-    fn host_and_origin_parsing() {
-        assert_eq!(host_name_of("127.0.0.1:17888"), "127.0.0.1");
-        assert_eq!(host_name_of("LocalHost"), "localhost");
-        assert_eq!(host_name_of("[::1]:17888"), "[::1]");
-        assert_eq!(host_name_of("192.168.1.10"), "192.168.1.10");
-        assert_eq!(origin_host_of("http://evil.com:8080/x").as_deref(), Some("evil.com"));
-        assert_eq!(
-            origin_host_of("https://localhost:17888").as_deref(),
-            Some("localhost")
-        );
-        // 非 URL 的 Origin（"null"）解析不出主机，按「非浏览器请求」放行给下游判定
-        assert_eq!(origin_host_of("null"), None);
-    }
 
-    /// 来源校验：只挡浏览器，不动原生客户端。
-    #[test]
-    fn request_source_guard_blocks_cross_site_and_rebinding() {
-        let loopback = NodeServerConfig::default();
-        let lan = NodeServerConfig {
-            host: "0.0.0.0".to_string(),
-            ..Default::default()
-        };
-
-        // 原生客户端（Dio/reqwest）不发 Origin，Host 合法即放行
-        assert!(request_source_allowed(&loopback, Some("127.0.0.1:17888"), None));
-        // 同源网页也放行
-        assert!(request_source_allowed(
-            &loopback,
-            Some("127.0.0.1:17888"),
-            Some("http://127.0.0.1:17888")
-        ));
-        // 跨站网页：Origin 与 Host 不同 → 拒
-        assert!(!request_source_allowed(
-            &loopback,
-            Some("127.0.0.1:17888"),
-            Some("http://evil.com")
-        ));
-        // DNS rebinding：evil.com 解析到 127.0.0.1，Host 带着外域域名打回环端口 → 拒
-        assert!(!request_source_allowed(
-            &loopback,
-            Some("evil.com:17888"),
-            Some("http://evil.com:17888")
-        ));
-        // 对外监听（0.0.0.0）时不做回环名限制，但仍要求 Origin 与 Host 同源
-        assert!(request_source_allowed(&lan, Some("192.168.1.10:17888"), None));
-        assert!(!request_source_allowed(
-            &lan,
-            Some("192.168.1.10:17888"),
-            Some("http://evil.com")
-        ));
-        // 缺 Host（HTTP/1.0）：无从判定，交给下游鉴权而不是在这里误伤
-        assert!(request_source_allowed(&loopback, None, Some("http://evil.com")));
-    }
-
-    #[test]
-    fn browser_cors_only_opened_for_sentry_routes() {
-        // Sentry 网页控制台需要跨域读，其余路由一律不给 ACAO，避免任意网页 fetch 读走响应
-        assert!(allows_browser_cors("/sentry/stats"));
-        assert!(allows_browser_cors("/api/1/store"));
-        assert!(allows_browser_cors("/api/1/envelope"));
-        assert!(!allows_browser_cors("/node/call"));
-        assert!(!allows_browser_cors("/node/media"));
-        assert!(!allows_browser_cors("/health"));
-    }
 
     /// 写口的 Content-Type 门禁：浏览器的 form/text/plain 简单请求不发预检，
     /// 必须先被 415 挡掉；原生客户端本来就发 application/json。
@@ -1859,6 +1800,19 @@ mod tests {
         assert!(send("GET /node/nope HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".to_string())
             .starts_with("HTTP/1.1 401"));
     }
+
+    #[test]
+    fn start_rejects_empty_auth_even_on_loopback() {
+        let err = start_node_server(
+            "127.0.0.1".to_string(),
+            0,
+            "测试节点".to_string(),
+            String::new(),
+        )
+        .expect_err("回环节点未配置授权码也必须拒绝启动");
+        assert!(err.contains("未配置授权码"), "实际: {err}");
+    }
+
 
     #[test]
     fn media_url_may_carry_digest_as_query_param() {
@@ -2337,7 +2291,7 @@ mod tests {
         let body_owned = body.to_string();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept");
-            write_json_response(&mut stream, 200, &body_owned, accept_gzip, "").expect("write");
+            write_json_response(&mut stream, 200, &body_owned, accept_gzip).expect("write");
         });
 
         let mut client = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");

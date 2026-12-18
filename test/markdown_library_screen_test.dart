@@ -1,8 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -11,6 +16,33 @@ import 'package:slime_works/pages/markdown/models/markdown_backup_models.dart';
 import 'package:slime_works/pages/markdown/models/markdown_models.dart';
 
 import 'markdown_document_viewmodel_test.dart';
+
+/// 以桌面顶栏的渲染方式呈现 [ScreenChrome] 注册的标题与操作，便于在无外壳测试里断言。
+class _ChromeHost extends StatelessWidget {
+  const _ChromeHost({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = getIt<DesktopScreenProvider>();
+    return Obx(() {
+      final data = provider.screenChrome.value.data;
+      final hasBar =
+          data.title != null || data.titleWidget != null || data.actions.isNotEmpty;
+      return Scaffold(
+        appBar: hasBar
+            ? AppBar(
+                leading: data.leading,
+                title: data.titleWidget ?? (data.title != null ? Text(data.title!) : null),
+                actions: data.actions,
+              )
+            : null,
+        body: child,
+      );
+    });
+  }
+}
 
 class _FakeLibraryService extends FakeDocumentService {
   @override
@@ -26,8 +58,12 @@ void main() {
   final getIt = GetIt.instance;
 
   setUp(() async {
+    dotenv.loadFromString(
+      envString: 'APP_SIZE_WIDTH=1440\nAPP_SIZE_HEIGHT=900',
+    );
     await getIt.reset();
     getIt.registerSingleton<NodeSettingsService>(NodeSettingsService());
+    getIt.registerSingleton<DesktopScreenProvider>(DesktopScreenProviderImpl());
   });
 
   tearDown(() async {
@@ -52,11 +88,11 @@ void main() {
       routes: [
         GoRoute(
           path: '/',
-          builder: (context, state) => const MarkdownLibraryScreen(),
+          builder: (context, state) => const _ChromeHost(child: MarkdownLibraryScreen()),
         ),
         GoRoute(
           path: '/sub',
-          builder: (context, state) => const MarkdownLibraryScreen(),
+          builder: (context, state) => const _ChromeHost(child: MarkdownLibraryScreen()),
         ),
       ],
     );

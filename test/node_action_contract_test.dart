@@ -100,6 +100,17 @@ void main() {
     );
   });
 
+  test('打开书籍与章节正文不设接收超时上限', () {
+    final nodes = NodeSettingsService();
+    for (final action in ['get_novel_content', 'get_chapter_content']) {
+      final options = nodes.nodeCallOptionsForActionForTest(action);
+      expect(options, isNotNull, reason: '$action 不应回落 12 秒默认超时');
+      // Dio 以 Duration.zero（<= 0）表示关闭接收超时，避免大章节加载被误杀。
+      expect(options!.receiveTimeout, Duration.zero);
+    }
+    expect(nodes.nodeCallOptionsForActionForTest('get_node_info'), isNull);
+  });
+
   test('NodeActions 不重复登记', () {
     expect(NodeActions.mediaPilot.toSet(), hasLength(NodeActions.mediaPilot.length));
   });

@@ -263,6 +263,7 @@ class _MediaItemTileState extends State<MediaItemTile> {
   bool get _isVideo => widget.item.kind == media_api.MediaKind.video;
   bool get _isAudio => widget.item.kind == media_api.MediaKind.audio;
   bool get _isImage => widget.item.kind == media_api.MediaKind.image;
+  bool get _isBook => widget.item.kind == media_api.MediaKind.book;
 
   /// 封面是否正在生成（视频抽帧 / 音频提取 / 本地图片缩略图）：此时 source 为空应显示加载态。
   /// 图片这一档优先用宿主传入的 [MediaItemTile.coverLoading]（与 VM 的缩略图判定同源）。
@@ -272,13 +273,19 @@ class _MediaItemTileState extends State<MediaItemTile> {
       (_isImage && widget.coverLoading);
 
   /// 左下镂空标签用的类型名
-  String get _kindLabel => _isAudio
-      ? '音频'
-      : _isVideo
-          ? '视频'
-          : '图片';
+  String get _kindLabel => _isBook
+      ? '书籍'
+      : _isAudio
+          ? '音频'
+          : _isVideo
+              ? '视频'
+              : '图片';
 
   String? get _displaySource {
+    if (_isBook) {
+      // 原始 TXT/EPUB/PDF 不是图片；媒体源构建也不会为书籍返回可解码封面。
+      return null;
+    }
     if (_isVideo) {
       // 未提供 scrub 帧处理器时，仅远程（节点 URL）的 source 可能是服务端生成的封面缩略图；
       // 本地视频的 source 是原始文件（如 .mp4），Image 无法解码，必须返回空占位而非原文件，
@@ -553,8 +560,11 @@ class _MediaItemTileState extends State<MediaItemTile> {
             body: meta.join(' · '),
             media: MediaCardCover(
               source: src,
-              placeholderIcon:
-                  _isAudio ? StrokeIcons.musicNote : StrokeIcons.smartDisplay,
+              placeholderIcon: _isBook
+                  ? StrokeIcons.book
+                  : _isAudio
+                      ? StrokeIcons.musicNote
+                      : StrokeIcons.smartDisplay,
               lostIcon: StrokeIcons.brokenImage,
               isLost: widget.isLost,
               loading: _coverLoading,

@@ -67,10 +67,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
 
   /// 选一张本地图片当作伪封面
   Future<void> _pickFakeCoverImage() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      allowMultiple: false,
-    );
+    final result = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: false);
     final path = result?.files.single.path;
     if (path == null) return;
     await _prefs.setFakeCoverPath(path);
@@ -115,7 +112,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
     }
 
     return ListView(
-      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace24)),
+      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace12)),
       children: [
         // ── 隐私模式 ────────────────────────────────────────────────────────
         SectionBadgeTitle('隐私'),
@@ -161,14 +158,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Expanded(
-                        child: Text('模糊强度', style: AppTextStyles.cardTitle(context)),
-                      ),
+                      Expanded(child: Text('模糊强度', style: AppTextStyles.cardTitle(context))),
                       Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: m.kSpace10,
-                          vertical: m.kSpace3,
-                        ),
+                        padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace3),
                         decoration: BoxDecoration(
                           color: s.accentContainer,
                           borderRadius: m.radius999,
@@ -268,10 +260,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                         ),
                       ),
                       SizedBox(width: m.kSpace8),
-                      OutlinedButton(
-                        onPressed: _pickFakeCoverImage,
-                        child: const Text('更换图片'),
-                      ),
+                      OutlinedButton(onPressed: _pickFakeCoverImage, child: const Text('更换图片')),
                     ],
                   ),
                   SizedBox(height: m.kSpace4),
@@ -370,10 +359,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                   children: [
                     Expanded(child: Text('视频清晰度', style: AppTextStyles.cardTitle(context))),
                     Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace10,
-                        vertical: m.kSpace3,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace3),
                       decoration: BoxDecoration(
                         color: s.accentContainer,
                         borderRadius: m.radius999,
@@ -440,14 +426,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text('节点可用图片清晰度', style: AppTextStyles.cardTitle(context)),
-                    ),
+                    Expanded(child: Text('节点可用图片清晰度', style: AppTextStyles.cardTitle(context))),
                     Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace10,
-                        vertical: m.kSpace3,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace3),
                       decoration: BoxDecoration(
                         color: s.accentContainer,
                         borderRadius: m.radius999,
@@ -512,14 +493,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text('拉取远程图片清晰度', style: AppTextStyles.cardTitle(context)),
-                    ),
+                    Expanded(child: Text('拉取远程图片清晰度', style: AppTextStyles.cardTitle(context))),
                     Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace10,
-                        vertical: m.kSpace3,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace3),
                       decoration: BoxDecoration(
                         color: s.accentContainer,
                         borderRadius: m.radius999,
@@ -585,10 +561,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                   children: [
                     Expanded(child: Text('本地缩略图质量', style: AppTextStyles.cardTitle(context))),
                     Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace10,
-                        vertical: m.kSpace3,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace3),
                       decoration: BoxDecoration(
                         color: s.accentContainer,
                         borderRadius: m.radius999,
@@ -687,14 +660,9 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text('预览封面解析并发量', style: AppTextStyles.cardTitle(context)),
-                    ),
+                    Expanded(child: Text('预览封面解析并发量', style: AppTextStyles.cardTitle(context))),
                     Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: m.kSpace10,
-                        vertical: m.kSpace3,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace3),
                       decoration: BoxDecoration(
                         color: s.accentContainer,
                         borderRadius: m.radius999,
@@ -780,10 +748,7 @@ class _MediaSettingsTabState extends State<MediaSettingsTab> {
                         onTap: _openCachePath,
                         child: Row(
                           children: [
-                            DrawIcon(StrokeIcons.folder,
-                              size: m.iconSize13,
-                              color: s.accent,
-                            ),
+                            DrawIcon(StrokeIcons.folder, size: m.iconSize13, color: s.accent),
                             SizedBox(width: m.kSpace4),
                             Expanded(
                               child: Text(

@@ -4,6 +4,7 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 import 'package:slime_works/pages/lan_transfer/components/transfer_actions.dart';
 import 'package:slime_works/pages/lan_transfer/components/transfer_chat.dart';
 import 'package:slime_works/view_models/lan_transfer_viewmodel.dart';
@@ -51,14 +52,11 @@ class _LanChatScreenState extends State<LanChatScreen> {
     return ScreenChrome(
       data: ScreenChromeData(
         titleWidget: _buildChatTitleWidget(context),
-        toolbarHeight: AppTheme.metrics.kSpace48,
+        toolbarHeight: AppTheme.metrics.kSpace32,
         leading: IconButton(
           padding: EdgeInsets.zero,
           constraints: BoxConstraints(minWidth: scaleW(32), minHeight: scaleW(32)),
-          icon: DrawIcon(StrokeIcons.arrowBackIosNew,
-            size: scaleW(18),
-            color: s.textSecondary,
-          ),
+          icon: DrawIcon(StrokeIcons.arrowBackIosNew, size: scaleW(18), color: s.textSecondary),
           // GoRouter 返回，支持 iOS 左滑还原
           onPressed: () => goBackOrDashboard(context),
         ),
@@ -103,12 +101,7 @@ class _LanChatScreenState extends State<LanChatScreen> {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            widget.peerDeviceName,
-            style: AppTextStyles.sectionTitle(context),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          ScreenChromeTitleText(widget.peerDeviceName),
           SizedBox(width: AppTheme.metrics.kSpace8),
           // 在线状态指示点
           Container(

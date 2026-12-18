@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:get/get.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
-import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -13,8 +11,10 @@ import 'package:slime_works/core/widgets/glass_surface.dart';
 
 import 'feedback_center.dart';
 import 'feedback_store.dart';
+import 'feedback_toast_list.dart';
 import 'task_center.dart';
 import 'task_dock.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 
 /// 全局反馈的唯一根级承载层，必须包在 MaterialApp.builder 中。
 ///
@@ -135,97 +135,74 @@ class _TopFeedbackStack extends StatelessWidget {
   Widget build(BuildContext context) {
     final desktopLayout = isDesktop;
     final media = MediaQuery.of(context);
-    final sidebar = desktopLayout ? const _SidebarInset() : SizedBox.shrink();
     final top = desktopLayout ? scaleW(10) : media.padding.top + scaleW(4);
-    final right = desktopLayout ? scaleW(112) : scaleW(58);
 
     return Positioned(
       top: top,
-      left: desktopLayout ? 0 : scaleW(12),
-      right: right,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (isDesktop) sidebar,
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: scaleW(720)),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final message in center.messages)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: scaleW(6)),
-                        child: _MessageCard(
-                          key: ValueKey('global-message-${message.key}'),
-                          message: message,
-                          global: true,
-                          onClose: () => center.clearMessage(message.key),
-                        ),
-                      ),
-                    if (center.globalFoldedMessageCount > 0)
-                      _FoldedButton(
-                        count: center.globalFoldedMessageCount,
-                        label: '条消息已折叠',
-                        onTap: () => center.setNotificationOpen(true),
-                      ),
-                    if (center.messages.isNotEmpty) SizedBox(height: scaleW(2)),
-                    // 无 Message 时用 AppBar 高度把 Toast 带到导航栏下方。
-                    if (center.messages.isEmpty)
-                      SizedBox(height: desktopLayout ? scaleW(56) : scaleW(40)),
-                    for (final toast in center.toasts)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: scaleW(8)),
-                        child: _ToastCard(toast: toast, center: center),
-                      ),
-                    if (center.foldedToastCount > 0)
-                      _FoldedButton(
-                        count: center.foldedToastCount,
-                        label: '条提示已折叠',
-                        onTap: () => center.setNotificationOpen(true),
-                      ),
-                  ],
+      left: scaleW(16),
+      right: scaleW(16),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final message in center.messages)
+                Padding(
+                  padding: EdgeInsets.only(bottom: scaleW(6)),
+                  child: _MessageCard(
+                    key: ValueKey('global-message-${message.key}'),
+                    message: message,
+                    global: true,
+                    onClose: () => center.clearMessage(message.key),
+                  ),
                 ),
-              ),
+              if (center.globalFoldedMessageCount > 0)
+                _FoldedButton(
+                  count: center.globalFoldedMessageCount,
+                  label: '条消息已折叠',
+                  onTap: () => center.setNotificationOpen(true),
+                ),
+              if (center.messages.isNotEmpty) SizedBox(height: scaleW(2)),
+              // 无 Message 时用 AppBar 高度把 Toast 带到导航栏下方。
+              if (center.messages.isEmpty)
+                SizedBox(height: desktopLayout ? scaleW(56) : scaleW(40)),
+              _buildToastList(center.toasts),
+              if (center.foldedToastCount > 0)
+                _FoldedButton(
+                  count: center.foldedToastCount,
+                  label: '条提示已折叠',
+                  onTap: () => center.setNotificationOpen(true),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToastList(List<FeedbackToast> toasts) {
+    return FeedbackToastList(
+      ids: [for (final toast in toasts) toast.id],
+      children: {
+        for (final toast in toasts)
+          toast.id: Padding(
+            key: ValueKey('toast-padding-${toast.id}'),
+            padding: EdgeInsets.only(bottom: scaleW(8)),
+            child: _ToastCard(
+              key: ValueKey('toast-card-${toast.id}'),
+              toast: toast,
+              center: center,
             ),
           ),
-        ],
-      ),
+      },
     );
   }
 }
 
-class _SidebarInset extends StatelessWidget {
-  const _SidebarInset();
-
-  @override
-  Widget build(BuildContext context) {
-    if (!Get.isRegistered<SidebarController>()) {
-      return SizedBox(width: scaleW(0));
-    }
-    final controller = Get.find<SidebarController>();
-    return Obx(() {
-      final width = MediaQuery.sizeOf(context).width;
-      final maxWidth = width * .45;
-      final following = controller.following.value;
-      final hidden = controller.isHidden.value;
-      final expanded = controller.isExpanded.value;
-      final target = following
-          ? controller.followWidth.value
-          : hidden
-          ? 0.0
-          : expanded
-          ? controller.expandedWidth.value
-          : SidebarController.kCollapsedWidth;
-      return SizedBox(width: scaleW(target).clamp(0.0, maxWidth));
-    });
-  }
-}
-
 class _ToastCard extends StatefulWidget {
-  const _ToastCard({required this.toast, required this.center});
+  const _ToastCard({super.key, required this.toast, required this.center});
 
   final FeedbackToast toast;
   final FeedbackCenter center;
@@ -787,11 +764,21 @@ class LocalFeedbackHost extends StatelessWidget {
                   ),
                 ),
               ),
-            for (final toast in toasts)
-              Padding(
-                padding: EdgeInsets.only(bottom: AppTheme.metrics.kSpace6),
-                child: _ToastCard(toast: toast, center: center),
-              ),
+            FeedbackToastList(
+              ids: [for (final toast in toasts) toast.id],
+              children: {
+                for (final toast in toasts)
+                  toast.id: Padding(
+                    key: ValueKey('local-toast-padding-${toast.id}'),
+                    padding: EdgeInsets.only(bottom: AppTheme.metrics.kSpace6),
+                    child: _ToastCard(
+                      key: ValueKey('local-toast-card-${toast.id}'),
+                      toast: toast,
+                      center: center,
+                    ),
+                  ),
+              },
+            ),
           ],
         );
       },

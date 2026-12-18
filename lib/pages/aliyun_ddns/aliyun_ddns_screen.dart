@@ -5,6 +5,7 @@ import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
 import 'package:slime_works/components/node/node_switcher_button.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/aliyun_ddns_service.dart';
@@ -60,7 +61,6 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
     _currentNodeSub = _viewModel.currentNodeId.listen((_) {
       if (mounted) setState(() {});
     });
-
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _viewModel.refreshAll();
@@ -88,6 +88,7 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
     return ScreenChrome(
       data: ScreenChromeData(
         title: '阿里云',
+        mobileBodyHandlesInsets: true,
         actions: [
           _buildNodeSwitcher(),
           SizedBox(width: m.kSpace8),
@@ -95,10 +96,10 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
           SizedBox(width: m.kSpace8),
         ],
       ),
-      child: FadeTransition(
+      child: Builder(builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: SingleChildScrollView(
-          padding: EdgeInsets.all(m.kSpace16),
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -121,7 +122,7 @@ class _AliyunDdnsScreenState extends State<AliyunDdnsScreen> with TickerProvider
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 

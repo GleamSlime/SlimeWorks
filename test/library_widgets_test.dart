@@ -2,23 +2,32 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_head.dart';
+import 'package:slime_works/components/window/desktop_scaffold.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
+import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
+import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -26,7 +35,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'helpers/page_golden.dart';
 
 class _StubNodeSettingsService extends NodeSettingsService {
-  /// 记录卡片左上角收藏图标是否真的把请求发到了节点。
+  /// 记录操作菜单收藏是否真的把请求发到了节点。
   int favoriteCalls = 0;
   String? lastFavoriteNovelId;
   bool? lastFavoriteValue;
@@ -66,6 +75,7 @@ class _StubNodeSettingsService extends NodeSettingsService {
     required String nodeId,
     required String filePath,
     required int chapterIndex,
+    bool inlineImages = false,
   }) async {
     return chapterIndex == 0 ? '合成科幻正文第一段。' : '合成科幻正文第二段。';
   }
@@ -121,6 +131,83 @@ void main() {
   tearDown(() async {
     Get.delete<NovelLibraryViewModel>(force: true);
     await getIt.reset();
+  });
+
+  Future<void> pumpLibraryWithSearchRoute(WidgetTester tester) async {
+    registerPageServices();
+    tester.view.physicalSize = kTestWindowSize;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final router = GoRouter(
+      initialLocation: '/collection/library',
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) => Column(
+            children: [const DesktopTopBar(), Expanded(child: child)],
+          ),
+          routes: [
+            GoRoute(
+              path: '/collection/library',
+              builder: (context, state) => const CollectionLibraryScreen(),
+              routes: [
+                GoRoute(
+                  path: 'search',
+                  builder: (context, state) => const LibrarySearchScreen(),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    final previousRouter = AppRoutes.router;
+    AppRoutes.router = router;
+    addTearDown(() {
+      AppRoutes.router = previousRouter;
+      router.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        routerConfig: router,
+        builder: (context, child) => Material(
+          color: AppSemantic.of(context).canvas,
+          child: FeedbackPortal(child: child ?? const SizedBox.shrink()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('移动端书库首页页签与总览卡避开顶栏且不重复补留白', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    registerPageServices();
+    getIt<DesktopScreenProvider>().setWidth(390);
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      size: const Size(390, 844),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final appBarRect = tester.getRect(find.byType(AppBar));
+    final tabsRect = tester.getRect(find.byType(LibraryRootTabs));
+    expect(
+      tabsRect.top,
+      greaterThanOrEqualTo(appBarRect.bottom - 0.5),
+      reason: '根页签必须避开顶栏，不能藏在标题栏和工具图标行下面',
+    );
+
+    final titleRect = tester.getRect(find.text('我的书库'));
+    final m = AppTheme.metrics;
+    expect(
+      titleRect.top - tabsRect.bottom,
+      closeTo(m.kSpace8 + m.kSpace20, 1.0),
+      reason: '总览卡只保留列表原有顶部留白，不能重复叠加顶栏高度',
+    );
   });
 
   testWidgets('进入书库文件夹后顶栏返回键出现，退出后消失', (tester) async {
@@ -321,12 +408,7 @@ void main() {
     await tester.runAsync(() => vm.onInitAsync());
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
-    await pumpAppPage(
-      tester,
-      const CollectionLibraryScreen(),
-      withTopBar: true,
-    );
-    await tester.pumpAndSettle();
+    await pumpLibraryWithSearchRoute(tester);
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
@@ -393,12 +475,7 @@ void main() {
       ),
     );
     await vm.refreshRemoteNovels();
-    await pumpAppPage(
-      tester,
-      const CollectionLibraryScreen(),
-      withTopBar: true,
-    );
-    await tester.pumpAndSettle();
+    await pumpLibraryWithSearchRoute(tester);
 
     await tester.tap(find.byTooltip('搜索书籍'));
     await tester.pumpAndSettle();
@@ -416,6 +493,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     final reader = find.byType(RemoteNovelReaderPage);
     expect(reader, findsOneWidget);
+    final readerRoute = ModalRoute.of(tester.element(reader));
+    expect(readerRoute?.settings.name, kNovelReaderRoutePath);
+    expect(
+      readerRoute?.navigator,
+      Navigator.of(tester.element(reader), rootNavigator: true),
+    );
     final enterFade = tester.widget<FadeTransition>(
       find.ancestor(of: reader, matching: find.byType(FadeTransition)).first,
     );
@@ -469,7 +552,7 @@ void main() {
     expect(find.text('章节 37'), findsOneWidget);
   });
 
-  testWidgets('远程书卡片左上角收藏图标点击后真的写节点', (tester) async {
+  testWidgets('书卡片不再显示收藏图标，右键菜单收藏仍能写回节点并同步状态', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     Get.put(SidebarController());
     addTearDown(() => Get.delete<SidebarController>(force: true));
@@ -483,26 +566,76 @@ void main() {
     await vm.refreshRemoteNovels();
     await pumpAppPage(tester, const CollectionLibraryScreen(), withTopBar: true);
     await tester.pumpAndSettle();
+    // 默认页签是首页，切到全部书籍后再检查书卡片。
+    await tester.tap(find.text('全部书籍').first);
+    await tester.pumpAndSettle();
     expect(find.byType(LibraryBookCard), findsOneWidget);
 
-    final cardRect = tester.getRect(find.byType(LibraryBookCard));
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    addTearDown(mouse.removePointer);
-    await mouse.moveTo(cardRect.center);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
+    // 卡片左上角不再有收藏角标/收藏入口，只保留右上角格式标签等原有角标。
+    expect(
+      find.descendant(
+        of: find.byType(LibraryBookCard),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DrawIcon &&
+              (widget.icon == StrokeIcons.star ||
+                  widget.icon == StrokeIcons.starBorder ||
+                  widget.icon == StrokeIcons.favorite ||
+                  widget.icon == StrokeIcons.favoriteBorder),
+        ),
+      ),
+      findsNothing,
+      reason: '卡片上的收藏入口已按截图移除，收藏改由操作菜单提供',
+    );
 
-    await tester.tapAt(cardRect.topLeft + const Offset(18, 18));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    final cardRect = tester.getRect(find.byType(LibraryBookCard));
+    await _openBookMenu(tester, cardRect.center);
+    expect(
+      find.byKey(const ValueKey('media-menu-quick-favorite')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('media-menu-quick-favorite')));
+    await _settleBookMenu(tester);
 
     expect(
       nodeService.favoriteCalls,
       1,
-      reason: '点击书籍左上角收藏图标必须把收藏写回节点，而不是静默无响应',
+      reason: '操作菜单里的收藏必须把收藏写回节点，而不是静默无响应',
     );
     expect(nodeService.lastFavoriteNovelId, 'remote-book');
     expect(nodeService.lastFavoriteValue, isTrue);
+    expect(vm.remoteNovels.single.isFavorite, isTrue);
+
+    // 再次打开菜单应显示取消收藏，并能同步取消状态。
+    final updatedRect = tester.getRect(find.byType(LibraryBookCard));
+    await _openBookMenu(tester, updatedRect.center);
+    expect(
+      find.byKey(const ValueKey('media-menu-quick-favorite')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('media-menu-quick-favorite')));
+    await _settleBookMenu(tester);
+    expect(nodeService.favoriteCalls, 2);
+    expect(nodeService.lastFavoriteValue, isFalse);
+    expect(vm.remoteNovels.single.isFavorite, isFalse);
   });
+}
+
+Future<void> _openBookMenu(WidgetTester tester, Offset center) async {
+  final gesture = await tester.startGesture(
+    center,
+    buttons: kSecondaryButton,
+  );
+  await tester.pump(const Duration(milliseconds: 50));
+  await gesture.up();
+  await _settleBookMenu(tester);
+}
+
+Future<void> _settleBookMenu(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
 }

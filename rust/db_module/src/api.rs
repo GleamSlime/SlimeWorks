@@ -88,8 +88,10 @@ pub fn db_init(db_path: String) -> DbResult<String> {
 /// 之后该表的所有 db_set/db_get 等操作固定路由到此文件。重复绑定幂等。
 pub fn db_bind_table(table_name: String, db_path: String) -> DbResult<()> {
     let storage = get_or_open(&db_path)?;
-    let already_routed = routes().lock().unwrap().get(&table_name).cloned();
-    match already_routed {
+    // 启动期多个线程会同时绑定同一批表：检查 + 注册 + 写入路由必须原子，
+    // 否则输家可能绕过检查、在路由尚未写入时让调用方拿到空表。
+    let mut guard = routes().lock().unwrap_or_else(|e| e.into_inner());
+    match guard.get(&table_name).cloned() {
         Some(existing) if existing == db_path => return Ok(()),
         Some(_) => {
             return Err(format!(
@@ -104,7 +106,7 @@ pub fn db_bind_table(table_name: String, db_path: String) -> DbResult<()> {
     storage
         .register_table(static_name)
         .map_err(|e| format!("Failed to register table: {}", e))?;
-    routes().lock().unwrap().insert(table_name, db_path);
+    guard.insert(table_name, db_path);
     Ok(())
 }
 

@@ -2,6 +2,16 @@ import 'package:slime_works/core/services/compression/compression_models.dart';
 import 'package:slime_works/core/services/node/node_json.dart';
 
 /// 目录汇总（任务页 / 悬浮面板 / iOS 只读共用）。
+class CompressionAddDirectoryResult {
+  const CompressionAddDirectoryResult({
+    required this.directory,
+    required this.created,
+  });
+
+  final CompressionDirectorySummary directory;
+  final bool created;
+}
+
 class CompressionDirectorySummary {
   const CompressionDirectorySummary({
     this.id = '',
@@ -11,6 +21,7 @@ class CompressionDirectorySummary {
     this.scanState = '',
     this.totalJobs = 0,
     this.completed = 0,
+    this.processed = 0,
     this.succeeded = 0,
     this.skipped = 0,
     this.failed = 0,
@@ -34,6 +45,9 @@ class CompressionDirectorySummary {
   final String scanState;
   final int totalJobs;
   final int completed;
+
+  /// 已处理终态数；completed 与 skipped 互斥，不能再把 completed 当总数相加。
+  final int processed;
   final int succeeded;
   final int skipped;
   final int failed;
@@ -100,9 +114,15 @@ class CompressionDirectorySummary {
       scanState: json['scan_state']?.toString() ?? '',
       totalJobs: total,
       completed: NodeJson.intValue(json['completed']),
+      processed: NodeJson.intValue(
+        json['processed'],
+        fallback: explicitlyProcessed,
+      ),
       succeeded: NodeJson.intValue(
         json['succeeded'],
-        fallback: NodeJson.intValue(json['completed']),
+        fallback:
+            NodeJson.intValue(json['completed']) +
+            NodeJson.intValue(json['pending_delete']),
       ),
       skipped: NodeJson.intValue(json['skipped']),
       failed: NodeJson.intValue(json['failed']),
@@ -182,8 +202,15 @@ class CompressionJob {
   String get displayName =>
       fileName.isNotEmpty ? fileName : _baseName(sourcePath);
 
-  /// 节省率：服务端给了就用服务端值，否则按体积差计算；无输出体积时返回 null。
+  /// 节省率：仅已有成品的终态展示。失败、取消、运行中和无收益跳过的
+  /// output_size 可能是临时文件/历史残留，不能当成最终成品体积。
+  bool get hasRetainedOutput =>
+      state == CompressionJobState.completed ||
+      state == CompressionJobState.needsAttention ||
+      state == CompressionJobState.pendingDeleteConfirmation;
+
   double? get effectiveSavedRatio {
+    if (!hasRetainedOutput) return null;
     final server = savedRatio;
     if (server != null) return server;
     final out = outputBytes;
@@ -375,7 +402,11 @@ class CompressionStatus {
       completed: NodeJson.intValue(totals['completed'] ?? json['completed']),
       succeeded: NodeJson.intValue(
         totals['succeeded'] ?? json['succeeded'],
-        fallback: NodeJson.intValue(totals['completed'] ?? json['completed']),
+        fallback:
+            NodeJson.intValue(totals['completed'] ?? json['completed']) +
+            NodeJson.intValue(
+              totals['pending_delete'] ?? json['pending_delete_count'],
+            ),
       ),
       skipped: NodeJson.intValue(totals['skipped'] ?? json['skipped']),
       failed: NodeJson.intValue(totals['failed'] ?? json['failed']),

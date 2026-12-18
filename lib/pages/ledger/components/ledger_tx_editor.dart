@@ -399,7 +399,7 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
         side: BorderSide(color: s.hairline),
       ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: scaleW(460)),
+        constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
         child: SingleChildScrollView(
           padding: EdgeInsets.all(m.kSpace20),
           child: Column(

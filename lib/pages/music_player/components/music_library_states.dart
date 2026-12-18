@@ -4,8 +4,71 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/empty_state.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
+
+/// 音乐列表首屏骨架：与真实 `MusicListItem` 的 dense ListTile 行一致。
+///
+/// 行内为 40px 方形封面、标题/副标题两行、尾部收藏 + 时长 + 更多操作，
+/// 列表左右内边距与真实列表同为 `kSpace16`，不再套一层卡片。
+class MusicListSkeleton extends StatelessWidget {
+  const MusicListSkeleton({super.key, this.itemCount = 10});
+
+  final int itemCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return AppSkeleton(
+      child: ListView.builder(
+        key: const ValueKey('music-list-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
+        itemCount: itemCount,
+        itemBuilder: (context, index) {
+          return Padding(
+            padding: EdgeInsets.symmetric(vertical: m.kSpace6),
+            child: Row(
+              children: [
+                SkeletonLine(
+                  width: scaleW(40),
+                  height: scaleW(40),
+                  radius: m.radius4,
+                ),
+                SizedBox(width: m.kSpace16),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FractionallySizedBox(
+                        widthFactor: index.isEven ? 0.56 : 0.44,
+                        child: SkeletonLine(height: m.fontSize13),
+                      ),
+                      SizedBox(height: m.kSpace6),
+                      FractionallySizedBox(
+                        widthFactor: index % 3 == 0 ? 0.72 : 0.58,
+                        child: SkeletonLine(height: m.fontSize11),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: m.kSpace12),
+                SkeletonCircle(size: m.iconSize24),
+                SizedBox(width: m.kSpace8),
+                SkeletonLine(width: scaleW(32), height: m.fontSize11),
+                SizedBox(width: m.kSpace8),
+                SkeletonCircle(size: m.iconSize20),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
 
 /// 导入进度与当前导入文案；没有任务时不占高度。
 class MusicImportStatus extends StatelessWidget {

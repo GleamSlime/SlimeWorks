@@ -12,6 +12,7 @@ import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 
 class SentrySettingsTab extends StatefulWidget {
@@ -60,7 +61,10 @@ class _SentrySettingsTabState extends State<SentrySettingsTab> {
     return Obx(
       () => Scaffold(
         body: SingleChildScrollView(
-          padding: EdgeInsets.all(m.kSpace24),
+          padding: mobileContentPadding(
+            context,
+            EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace24),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

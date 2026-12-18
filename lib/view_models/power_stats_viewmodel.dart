@@ -144,6 +144,32 @@ class PowerStatsViewModel extends GetxController {
   StreamSubscription? _logsSub;
 
   Timer? _autoRefreshTimer;
+  bool _pageVisible = true;
+
+  /// 只在电力统计页可见时保持 30 秒刷新；切走立即销毁轮询，切回补一次刷新。
+  void setPageVisible(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _syncAutoRefresh();
+    if (visible && isConfigLoaded.value && !isFetching.value) {
+      refreshStatus();
+      refreshAggregated();
+    }
+  }
+
+  void _syncAutoRefresh() {
+    if (_pageVisible) {
+      _autoRefreshTimer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (!isFetching.value) {
+          refreshStatus();
+          refreshAggregated();
+        }
+      });
+    } else {
+      _autoRefreshTimer?.cancel();
+      _autoRefreshTimer = null;
+    }
+  }
 
   /// 聚合刷新代际：每次发起自增，旧请求返回后据此丢弃结果，
   /// 避免切范围/切节点时旧数据覆盖当前图表。
@@ -165,14 +191,8 @@ class PowerStatsViewModel extends GetxController {
     _loadFromService();
     currentNodeId.value = _service.selectedNodeId.value;
     isConfigLoaded.value = true;
-    // 唯一的 30 秒调度源：同时刷新状态与聚合图表。
-    // 页面侧不要再建第二个定时器，否则同一窗口会重复请求。
-    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (!isFetching.value) {
-        refreshStatus();
-        refreshAggregated();
-      }
-    });
+    // 唯一的 30 秒调度源：同时刷新状态与聚合图表；页面隐藏时销毁。
+    _syncAutoRefresh();
   }
 
   void _bindService() {
@@ -399,6 +419,7 @@ class PowerStatsViewModel extends GetxController {
   @override
   void onClose() {
     _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
     _meterIdSub?.cancel();
     _enabledSub?.cancel();
     _intervalSub?.cancel();

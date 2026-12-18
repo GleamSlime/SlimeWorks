@@ -6,6 +6,7 @@ pub enum MediaKind {
     Image,
     Video,
     Audio,
+    Book,
 }
 
 impl MediaKind {
@@ -18,6 +19,9 @@ impl MediaKind {
             }
             "mp3" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "wav" | "wma" | "ape" | "aiff"
             | "alac" => Some(MediaKind::Audio),
+            _ if novel_reader::NovelFormat::from_extension(ext).is_some() => {
+                Some(MediaKind::Book)
+            }
             _ => None,
         }
     }
@@ -27,6 +31,7 @@ impl MediaKind {
             MediaKind::Image => "image",
             MediaKind::Video => "video",
             MediaKind::Audio => "audio",
+            MediaKind::Book => "book",
         }
     }
 }
@@ -224,10 +229,21 @@ mod tests {
     }
 
     #[test]
+    fn book_extensions_map_to_book_kind() {
+        for ext in &["txt", "epub", "docx", "pdf", "TXT", "EPUB"] {
+            assert_eq!(
+                MediaKind::from_extension(ext),
+                Some(MediaKind::Book),
+                "Extension '{ext}' should map to Book"
+            );
+        }
+    }
+
+    #[test]
     fn unknown_extension_returns_none() {
-        assert_eq!(MediaKind::from_extension("txt"), None);
-        assert_eq!(MediaKind::from_extension("pdf"), None);
-        assert_eq!(MediaKind::from_extension(""), None);
+        for ext in &["doc", "chm", "mobi", "zip", ""] {
+            assert_eq!(MediaKind::from_extension(ext), None);
+        }
     }
 
     #[test]
@@ -244,13 +260,19 @@ mod tests {
         assert_eq!(MediaKind::Image.as_str(), "image");
         assert_eq!(MediaKind::Video.as_str(), "video");
         assert_eq!(MediaKind::Audio.as_str(), "audio");
+        assert_eq!(MediaKind::Book.as_str(), "book");
     }
 
     // ── Serde round-trip ───────────────────────────────────────────────────
 
     #[test]
     fn media_kind_serializes_and_deserializes() {
-        for kind in &[MediaKind::Image, MediaKind::Video, MediaKind::Audio] {
+        for kind in &[
+            MediaKind::Image,
+            MediaKind::Video,
+            MediaKind::Audio,
+            MediaKind::Book,
+        ] {
             let json = serde_json::to_string(kind).expect("serialize");
             let restored: MediaKind = serde_json::from_str(&json).expect("deserialize");
             assert_eq!(&restored, kind);

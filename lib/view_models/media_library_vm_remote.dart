@@ -1,5 +1,19 @@
 part of 'media_library_viewmodel.dart';
 
+/// 节点 kind 是跨端 JSON 契约；未知旧值仍按图片处理以兼容旧节点。
+media_api.MediaKind parseRemoteMediaKind(String raw) {
+  switch (raw.toLowerCase()) {
+    case 'video':
+      return media_api.MediaKind.video;
+    case 'audio':
+      return media_api.MediaKind.audio;
+    case 'book':
+      return media_api.MediaKind.book;
+    default:
+      return media_api.MediaKind.image;
+  }
+}
+
 /// 远程节点数据刷新操作。
 /// 通过 extension 挂载到 [MediaLibraryViewModel]，共享同一库私有成员。
 extension RemoteNodeOperationsExt on MediaLibraryViewModel {
@@ -387,11 +401,7 @@ extension RemoteNodeOperationsExt on MediaLibraryViewModel {
       collectionId: collectionId,
       title: (payload['title'] ?? '未命名媒体').toString(),
       filePath: (payload['file_path'] ?? '').toString(),
-      kind: kindRaw == 'video'
-          ? media_api.MediaKind.video
-          : kindRaw == 'audio'
-          ? media_api.MediaKind.audio
-          : media_api.MediaKind.image,
+      kind: parseRemoteMediaKind(kindRaw),
       fileSize: _parseBigIntLike(payload['file_size']),
       modifiedAt: _parseIntLike(payload['modified_at']),
       width: _parseNullableIntLike(payload['width']),

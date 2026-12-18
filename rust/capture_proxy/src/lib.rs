@@ -16,7 +16,6 @@ pub use cert::{
 };
 
 use hyper::Server;
-use rustls::Certificate as RustlsCert;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -36,21 +35,28 @@ pub async fn start_proxy_server(port: u16) -> Result<(), Box<dyn std::error::Err
     match CertResolver::new() {
         Ok(resolver) => {
             println!("CA证书生成成功，MITM已启用");
-            let server_config = rustls::ServerConfig::builder()
-                .with_safe_defaults()
+            #[allow(deprecated)]
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            #[allow(deprecated)]
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+
+            let server_config = rustls::ServerConfig::builder_with_provider(provider.clone())
+                .with_safe_default_protocol_versions()?
                 .with_no_client_auth()
                 .with_cert_resolver(Arc::new(resolver));
             let acceptor = TlsAcceptor::from(Arc::new(server_config));
             tls_acceptor_opt = Some(Arc::new(acceptor));
 
             let mut root_store = rustls::RootCertStore::empty();
-            if let Ok(store) = rustls_native_certs::load_native_certs() {
-                for cert in store {
-                    root_store.add(&RustlsCert(cert.0)).ok();
-                }
+            let native_certs = rustls_native_certs::load_native_certs();
+            for cert in native_certs.certs {
+                root_store.add(cert).ok();
             }
-            let client_config = rustls::ClientConfig::builder()
-                .with_safe_defaults()
+            if !native_certs.errors.is_empty() {
+                eprintln!("加载系统根证书部分失败: {:?}", native_certs.errors);
+            }
+            let client_config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()?
                 .with_root_certificates(root_store)
                 .with_no_client_auth();
             let connector = TlsConnector::from(Arc::new(client_config));

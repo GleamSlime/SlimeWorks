@@ -899,7 +899,7 @@ extension CollectionsCrudExt on MediaLibraryViewModel {
                 _logger.error('[RescanCover] 音频批量就绪查询失败: $e');
               }
             }
-            for (final item in items) {
+            for (final item in items.where((item) => item.kind != media_api.MediaKind.book)) {
               itemCount++;
               // 覆盖模式：先作废该文件磁盘上的缩略图/预取帧缓存，
               // 否则 Rust 侧缓存命中会把旧图原样返回，等于没重建
@@ -912,7 +912,7 @@ extension CollectionsCrudExt on MediaLibraryViewModel {
               }
               unawaited(_ensureItemWaveform(item));
               switch (item.kind) {
-                case media_api.MediaKind.image:
+                case media_api.MediaKind.image || media_api.MediaKind.book:
                   _itemThumbFailed.remove(item.filePath);
                   // _enqueueItemThumbnail 内部会先查磁盘，命中则不入队
                   _enqueueItemThumbnail(item.filePath, force: force);

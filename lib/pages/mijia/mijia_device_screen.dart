@@ -35,8 +35,9 @@ class MijiaDeviceScreen extends StatefulWidget {
 }
 
 class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
-    with SingleTickerProviderStateMixin {
-  late MijiaViewModel _viewModel;
+    with SingleTickerProviderStateMixin, MijiaPageVisibilityMixin {
+  @override
+  late MijiaViewModel viewModel;
 
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
@@ -50,7 +51,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   void initState() {
     super.initState();
     // 深链直达时列表页不在栈里，由 acquireForPage 自建并记录本页持有数。
-    _viewModel = MijiaViewModel.acquireForPage();
+    viewModel = MijiaViewModel.acquireForPage();
 
     _entranceController = AnimationController(
       vsync: this,
@@ -63,27 +64,41 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _viewModel.refreshAll();
-      _loadTrend();
+      viewModel.refreshAll();
       _entranceController.forward();
-      // 详情页看的是"现在"，挂一个轻量的分钟级回读
-      _trendTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _syncTrendTimer();
+    });
+  }
+
+  @override
+  void onPageVisibilityChanged(bool visible) {
+    _syncTrendTimer();
+    if (visible) _loadTrend();
+  }
+
+  /// 详情页分钟级回读只在页面可见时存在，切走立即销毁定时器。
+  void _syncTrendTimer() {
+    if (pageVisible && mounted) {
+      _trendTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
         if (mounted) _loadTrend();
       });
-    });
+    } else {
+      _trendTimer?.cancel();
+      _trendTimer = null;
+    }
   }
 
   @override
   void dispose() {
     _trendTimer?.cancel();
     _entranceController.dispose();
-    _viewModel.releaseFromPage();
+    viewModel.releaseFromPage();
     super.dispose();
   }
 
   Future<void> _loadTrend() async {
     try {
-      final list = await _viewModel.trend(widget.did, _trendRange.value);
+      final list = await viewModel.trend(widget.did, _trendRange.value);
       if (!mounted) return;
       _trend.value = list.map((e) => MjTrendPoint.fromMap(e)).toList();
     } catch (e) {
@@ -92,7 +107,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   }
 
   MijiaDeviceCard? get _card {
-    for (final c in _viewModel.cards) {
+    for (final c in viewModel.cards) {
       if (c.did == widget.did) return c;
     }
     return null;
@@ -107,9 +122,10 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
     return ScreenChrome(
       data: ScreenChromeData(
         title: _card?.name ?? '设备详情',
+        mobileBodyHandlesInsets: true,
         actions: [
           Obx(
-            () => _viewModel.isPolling.value
+            () => viewModel.isPolling.value
                 ? Padding(
                     padding: EdgeInsets.only(right: m.kSpace4),
                     child: Row(
@@ -137,19 +153,20 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
           ),
         ],
       ),
-      child: FadeTransition(
+      child: Builder(
+        builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
           final card = _card;
           final latest = card?.latest;
           return SingleChildScrollView(
-            padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+            padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ErrorBanner(
-                  message: _viewModel.errorMessage.value,
-                  onRetry: () => _viewModel.refreshAll(),
+                  message: viewModel.errorMessage.value,
+                  onRetry: () => viewModel.refreshAll(),
                 ),
                 PsStagger(index: 0, child: _buildHero(m, card, latest, isNarrow)),
                 SizedBox(height: m.kSpace12),
@@ -163,6 +180,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
             ),
           );
         }),
+      ),
       ),
     );
   }
@@ -217,7 +235,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
                       : (v) async {
                           setState(() => _submittingSwitch = true);
                           try {
-                            await _viewModel.setSwitch(card.did, v);
+                            await viewModel.setSwitch(card.did, v);
                           } catch (_) {
                             // ErrorBanner 已经说话
                           } finally {

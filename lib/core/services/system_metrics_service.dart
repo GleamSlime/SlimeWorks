@@ -14,8 +14,8 @@ const int kMetricsHistoryLength = 60;
 
 /// 系统资源监控服务
 ///
-/// 将资源监控数据采集从 Dashboard 页面提升到 Service 层，
-/// 即使 Dashboard 页面未打开也持续采集，确保打开时即可看到完整历史曲线。
+/// 只在概览页需要指标组件、且应用/页面处于前台时按需采集；离开概览、切后台、
+/// 或概览布局里没有指标组件时立即销毁轮询，避免其它页面白白每秒请求一次。
 class SystemMetricsService extends ChangeNotifier {
   SystemMetricsService({NodeSettingsService? nodeSettingsService})
     : _nodeSettingsService =
@@ -45,7 +45,13 @@ class SystemMetricsService extends ChangeNotifier {
   /// 最近一轮采集是否失败；失败时当前值显示不可用，而不是沿用旧值或显示 0。
   bool _hasError = false;
 
-  /// 是否已初始化（Timer 已启动）
+  /// 概览页当前是否需要指标：页面可见、应用在前台且至少有一个指标组件在显示。
+  bool _dashboardDemand = false;
+
+  /// 窗口是否处于最小化/隐藏到托盘等后台状态。
+  bool _background = false;
+
+  /// 当前是否正在轮询（Timer 已启动）
   bool _isRunning = false;
 
   /// 最后一次采集是否成功
@@ -67,31 +73,44 @@ class SystemMetricsService extends ChangeNotifier {
     if (buf.length > kMetricsHistoryLength) buf.removeAt(0);
   }
 
-  /// 启动定时采集（应用启动时调用一次即可）
-  void start() {
-    if (_isRunning) return;
-    _isRunning = true;
-    unawaited(_refresh());
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      unawaited(_refresh());
-    });
+  /// 概览页报告是否仍需要系统指标（页面可见 + 应用在前台 + 存在显示的指标组件）。
+  void setDashboardDemand(bool demand) {
+    if (_dashboardDemand == demand) return;
+    _dashboardDemand = demand;
+    _syncPolling();
   }
 
-  /// 停止定时采集（通常不需要调用，除非应用退出）
-  void stop() {
+  /// 窗口最小化/隐藏到托盘时暂停采集，回到前台再按概览页需求恢复。
+  /// 后台每秒采一次 sysinfo 是纯浪费，也是常驻内存的主要抖动来源。
+  void setBackground(bool background) {
+    if (_background == background) return;
+    _background = background;
+    _syncPolling();
+  }
+
+  /// 只有概览页真的在显示指标组件且不在后台时才轮询；条件不满足立即销毁 Timer。
+  void _syncPolling() {
+    final shouldRun = _dashboardDemand && !_background;
+    if (shouldRun == _isRunning) return;
+    if (shouldRun) {
+      _isRunning = true;
+      unawaited(_refresh());
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        unawaited(_refresh());
+      });
+    } else {
+      _timer?.cancel();
+      _timer = null;
+      _isRunning = false;
+    }
+  }
+
+  @override
+  void dispose() {
     _timer?.cancel();
     _timer = null;
     _isRunning = false;
-  }
-
-  /// 窗口最小化/隐藏到托盘时暂停采集，回到前台再恢复。
-  /// 后台每秒采一次 sysinfo 是纯浪费，也是常驻内存的主要抖动来源。
-  void setBackground(bool background) {
-    if (background) {
-      stop();
-    } else {
-      start();
-    }
+    super.dispose();
   }
 
   /// 连续采集失败的次数，用于限制错误日志的刷屏。

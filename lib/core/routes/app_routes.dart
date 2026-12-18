@@ -1,4 +1,5 @@
 import 'package:slime_works/core/feedback/feedback_route_observer.dart';
+import 'package:slime_works/core/feedback/task_dock_route_observer.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
@@ -19,6 +20,8 @@ import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/pages/capture_screen_page.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
+import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
+import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/picture/collection_picture_screen.dart';
 import 'package:slime_works/pages/demo/gooey_dropdown_demo_page.dart';
 import 'package:slime_works/pages/demo/viewmodel_demo_page.dart';
@@ -106,6 +109,15 @@ part 'routes/mijia_routes.dart';
 
 const Loggers _logger = Loggers(name: '路由');
 
+/// 非 typed 手工路由（`GoRoute` 直建、不在 `knownRoutes` 里）的访问契约。
+///
+/// `go_router` 的 redirect 只拿得到 URL 字符串，反查不到 `AppRouteData` 时没有
+/// 任何权限依据。这里的表是那份依据的唯一来源：**没登记就等于无权访问**，
+/// 新增手工路由必须在这里登记权限，否则深链会被直接拦回概览。
+const Map<String, Permission> kNonTypedRoutePermissions = <String, Permission>{
+  '/style-showcase': Permission.accessDemo,
+};
+
 /// 路由路径常量
 class Routes {
   Routes._();
@@ -120,6 +132,10 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<DashboardRoute>(path: '/dashboard'),
     TypedGoRoute<CaptureRoute>(path: '/capture'),
     TypedGoRoute<CollectionLibraryRoute>(path: '/collection/library'),
+    TypedGoRoute<CollectionLibrarySearchRoute>(path: '/collection/library/search'),
+    TypedGoRoute<CollectionLibraryBookDetailRoute>(
+      path: '/collection/library/book-detail',
+    ),
     TypedGoRoute<CollectionPictureRoute>(path: '/collection/picture'),
     TypedGoRoute<GameHomeRoute>(path: '/game/home'),
     TypedGoRoute<GameLibraryRoute>(path: '/game/library'),
@@ -210,6 +226,8 @@ class AppRoutes {
     const DashboardRoute(),
     const CaptureRoute(),
     const CollectionLibraryRoute(),
+    const CollectionLibrarySearchRoute(),
+    const CollectionLibraryBookDetailRoute(),
     const CollectionPictureRoute(),
     const GameHomeRoute(),
     const GameLibraryRoute(),
@@ -478,7 +496,11 @@ class AppRoutes {
       ],
       navigatorKey: navigatorKey,
       // 原生 tab bar 需要在弹窗 / 全屏路由出现时隐藏；无插件时是空观察器。
-      observers: [NativeGlass.createRouteObserver(), FeedbackRouteObserver.shared],
+      observers: [
+        NativeGlass.createRouteObserver(),
+        FeedbackRouteObserver.shared,
+        TaskDockRouteObserver.shared,
+      ],
       debugLogDiagnostics: true,
       redirect: (context, state) {
         final path = state.uri.path;

@@ -10,6 +10,9 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/size_utils.dart';
 import '../../core/viewmodels/base_page.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/page_container.dart';
+import '../../core/provider/screen_chrome.dart';
+import '../../components/window/screen_chrome.dart';
 import '../../core/services/markdown_library_service.dart';
 import '../../core/widgets/app_refresh.dart';
 import '../../view_models/markdown/markdown_library_viewmodel.dart';
@@ -48,39 +51,43 @@ class _MarkdownLibraryScreenState
   Widget buildContent(BuildContext context) => _buildPage(context);
 
   Widget _buildPage(BuildContext context, {bool initialLoading = false}) {
-    return Obx(() {
-      final vm = viewModel;
-      final folders = vm.childFolders;
-      final documents = vm.childDocuments;
-      final breadcrumbs = vm.breadcrumbs;
-      final m = AppTheme.metrics;
-      final width = MediaQuery.sizeOf(context).width;
-      final wide = width >= 900;
-      final compact = width < 600;
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 600;
+    final wide = width >= 900;
 
-      return Padding(
-        padding: EdgeInsets.fromLTRB(
-          compact ? m.kSpace12 : m.kSpace24,
-          m.kSpace12 + MediaQuery.paddingOf(context).top,
-          compact ? m.kSpace12 : m.kSpace24,
-          m.kSpace16 + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(context, compact),
-            SizedBox(height: m.kSpace16),
-            if (vm.inlineError.value.isNotEmpty &&
-                (vm.hasTreeData || vm.loadError.value == null))
-              MarkdownInlineError(
-                message: vm.inlineError.value,
-                onRetry: vm.loadError.value == null ? null : () => vm.reload(),
-              ),
-            Expanded(
-              child: AppCard(
-                hoverable: false,
-                padding: EdgeInsets.zero,
-                child: Row(
+    return ScreenChrome(
+      data: _buildChromeData(context, compact),
+      child: Obx(() {
+        final vm = viewModel;
+        final folders = vm.childFolders;
+        final documents = vm.childDocuments;
+        final breadcrumbs = vm.breadcrumbs;
+        final m = AppTheme.metrics;
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            compact ? m.kSpace12 : m.kSpace24,
+            m.kSpace12 + MediaQuery.paddingOf(context).top,
+            compact ? m.kSpace12 : m.kSpace24,
+            m.kSpace16 + MediaQuery.paddingOf(context).bottom,
+          ),
+          child: ContentContainer(
+            width: ContentWidth.wide,
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (vm.inlineError.value.isNotEmpty &&
+                    (vm.hasTreeData || vm.loadError.value == null))
+                  MarkdownInlineError(
+                    message: vm.inlineError.value,
+                    onRetry: vm.loadError.value == null ? null : () => vm.reload(),
+                  ),
+                Expanded(
+                  child: AppCard(
+                    hoverable: false,
+                    padding: EdgeInsets.zero,
+                    child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (wide)
@@ -169,62 +176,24 @@ class _MarkdownLibraryScreenState
                 ),
               ),
             ),
-          ],
-        ),
-      );
-    });
+              ],
+            ),
+          ),
+        );
+      }),
+    );
   }
 
-  Widget _buildHeader(BuildContext context, bool compact) {
-    final m = AppTheme.metrics;
-    final title = Row(
-      children: [
-        Container(
-          width: scaleW(38),
-          height: scaleW(38),
-          decoration: BoxDecoration(
-            color: AppSemantic.of(context).accentContainer,
-            borderRadius: m.radiusCard,
+  ScreenChromeData _buildChromeData(BuildContext context, bool compact) {
+    return ScreenChromeData(
+      title: '备忘录',
+      actions: [
+        Obx(
+          () => MarkdownLibrarySearchButton(
+            query: viewModel.query.value,
+            folderId: viewModel.currentFolderId.value,
+            onChanged: (value) => viewModel.query.value = value,
           ),
-          child: DrawIcon(
-            StrokeIcons.description,
-            color: AppSemantic.of(context).accentText,
-          ),
-        ),
-        SizedBox(width: m.kSpace12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('备忘录', style: Theme.of(context).textTheme.titleLarge),
-              if (!compact) ...[
-                SizedBox(height: scaleW(2)),
-                Text(
-                  '自动保存到当前节点，图片与正文一起管理',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppSemantic.of(context).textSecondary,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (compact && context.canPop())
-          IconButton(
-            key: const ValueKey('markdown-library-back'),
-            tooltip: '返回',
-            onPressed: () => context.pop(),
-            icon: const Icon(Icons.arrow_back),
-          ),
-        MarkdownLibrarySearchButton(
-          query: viewModel.query.value,
-          folderId: viewModel.currentFolderId.value,
-          onChanged: (value) => viewModel.query.value = value,
         ),
         if (!compact)
           IconButton(
@@ -271,20 +240,6 @@ class _MarkdownLibraryScreenState
           onPressed: _createDocument,
           icon: const DrawIcon(StrokeIcons.add),
         ),
-      ],
-    );
-    if (!compact) {
-      return Row(
-        children: [
-          Expanded(child: title),
-          actions,
-        ],
-      );
-    }
-    return Row(
-      children: [
-        Expanded(child: title),
-        actions,
       ],
     );
   }

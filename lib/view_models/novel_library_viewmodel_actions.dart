@@ -405,11 +405,56 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       return;
     }
 
+    // 搜索范围：当前文件夹（含子文件夹）；根目录（null）搜索全书库
+    final scopeFolderId = currentFolderId.value;
+    final isRemoteScope =
+        scopeFolderId != null && isRemoteFolderId(scopeFolderId);
+    String? scopeNodeId;
+    String? scopeRawFolderId;
+    Set<String>? remoteFolderScope;
+    bool hasNodeFolderRows = false;
+    if (isRemoteScope) {
+      final parsed = parseRemoteFolderSyntheticId(scopeFolderId);
+      scopeNodeId = parsed?.$1;
+      scopeRawFolderId = parsed?.$2;
+      hasNodeFolderRows = scopeNodeId != null &&
+          remoteFolderRows.keys.any((id) {
+            final item = parseRemoteFolderSyntheticId(id);
+            return item != null && item.$1 == scopeNodeId;
+          });
+      _ensureFolderBooksCache();
+      remoteFolderScope = scopeRawFolderId == null
+          ? <String>{}
+          : <String>{scopeRawFolderId};
+      // 节点有目录表时才按客户端子树兜底过滤；旧节点没有目录表，
+      // 新节点则已在服务端按文件夹子树过滤，此时仅做精确夹过滤即可
+      if (hasNodeFolderRows) {
+        for (final synthetic in _folderScopeIds(scopeFolderId)) {
+          final item = parseRemoteFolderSyntheticId(synthetic);
+          if (item != null && item.$1 == scopeNodeId) {
+            remoteFolderScope.add(item.$2);
+          }
+        }
+      }
+    }
+
     // 远程节点并行取：节点各自独立扫自己的书库，串行只会把总耗时相加
-    final remoteNodes = nodeSettingsService.dataRemoteNodes;
+    // 文件夹内搜索只问该文件夹所属来源，不再广播到无关节点
+    final List<NodeEndpoint> remoteNodes = scopeFolderId == null
+        ? nodeSettingsService.dataRemoteNodes
+        : isRemoteScope
+        ? nodeSettingsService.dataRemoteNodes
+              .where((node) => node.id == scopeNodeId)
+              .toList()
+        : const <NodeEndpoint>[];
+    final includeLocal = !nodeSettingsService.isRemoteMode && !isRemoteScope;
     Future<List<Map<String, dynamic>>> safeRemoteSearch(NodeEndpoint node) async {
       try {
-        return await nodeSettingsService.searchNodeNovels(node, query);
+        return await nodeSettingsService.searchNodeNovels(
+          node,
+          query,
+          folderId: isRemoteScope ? scopeRawFolderId : null,
+        );
       } catch (_) {
         return const <Map<String, dynamic>>[];
       }
@@ -425,7 +470,11 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       isCancelling.value = false;
       searchProgress.value = 0.0;
       searchCompleted.value = 0;
-      final localBookTotal = nodeSettingsService.isRemoteMode ? 0 : novels.length;
+      final localBookTotal = !includeLocal
+          ? 0
+          : scopeFolderId == null
+          ? novels.length
+          : getFolderNovelCount(scopeFolderId);
       searchTotal.value = localBookTotal + remoteFutures.length;
       contentSearchResults.clear();
 
@@ -440,13 +489,15 @@ extension NovelLibraryActions on NovelLibraryViewModel {
         contentSearchResults.value = allResults.toList();
       }
 
-      // 远程模式下本机书库不参与搜索，只问当前节点
-      final localBatches = nodeSettingsService.isRemoteMode
-          ? const <SearchBatchResult>[]
-          : await searchInAllNovelsBatched(
+      // 远程模式下本机书库不参与搜索，只问当前节点；
+      // 本地文件夹只搜本机，远程文件夹只搜对应节点
+      final localBatches = includeLocal
+          ? await searchInAllNovelsBatched(
               keyword: query,
               batchSize: BigInt.from(5),
-            );
+              folderId: scopeFolderId,
+            )
+          : const <SearchBatchResult>[];
 
       for (final batch in localBatches) {
         if (searchCancelled) break;
@@ -463,6 +514,14 @@ extension NovelLibraryActions on NovelLibraryViewModel {
           if (searchCancelled) return;
           final node = entry.key;
           for (final payload in payloads) {
+            // 旧节点会忽略 folder_id；用客户端范围兜底剔除夹外结果
+            if (remoteFolderScope != null) {
+              final rawFolder = payload['folder_id']?.toString();
+              if (rawFolder == null ||
+                  !remoteFolderScope.contains(rawFolder)) {
+                continue;
+              }
+            }
             final rawId = (payload['id'] ?? '').toString();
             if (rawId.isEmpty) continue;
             final syntheticId = 'remote:${node.id}:$rawId';
@@ -507,4 +566,29 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       isCancelling.value = false;
     }
   }
+
+  /// 把书籍列表收窄到当前文件夹及其子树；根目录（null）保持全书库。
+  /// 用于书名/全文搜索：在夹内搜索不返回夹外书籍。
+  List<NovelMetadata> scopeNovelsToCurrentFolder(List<NovelMetadata> source) {
+    final fid = currentFolderId.value;
+    if (fid == null) return source;
+    _ensureFolderBooksCache();
+    final scope = _folderScopeIds(fid).toSet();
+    return source.where((n) {
+      final folderKey = _novelScopeFolderId(n);
+      return folderKey != null && scope.contains(folderKey);
+    }).toList();
+  }
+
+  /// 书籍所属文件夹的「范围键」：远程书用合成 id（与 _folderSubtreeCache 同口径），
+  /// 本地书直接用本地 folderId；用于按当前文件夹过滤搜索结果。
+  String? _novelScopeFolderId(NovelMetadata novel) {
+    final folderId = novel.folderId;
+    if (folderId == null || folderId.isEmpty) return null;
+    if (!isRemoteNovel(novel.id)) return folderId;
+    final nodeId = remoteNovelNodeId[novel.id];
+    if (nodeId == null) return null;
+    return _buildRemoteFolderSyntheticId(nodeId, folderId);
+  }
+
 }

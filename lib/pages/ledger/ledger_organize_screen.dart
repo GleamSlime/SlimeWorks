@@ -5,10 +5,12 @@ import 'package:slime_works/components/dialogs/confirm_dialog.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_organize_viewmodel.dart';
 
@@ -120,11 +122,16 @@ class _LedgerOrganizeScreenState
   }
 
   @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerOrganizeSkeleton();
+
+  @override
   Widget buildContent(BuildContext context) {
     final m = AppTheme.metrics;
     return ScreenChrome(
       data: ScreenChromeData(
         title: '分类与标签',
+        mobileBodyHandlesInsets: true,
         leading: appBarBackButton(context, prevRoutePath: '/ledger/settings'),
         actions: <Widget>[
           ToolIconButton(
@@ -135,7 +142,7 @@ class _LedgerOrganizeScreenState
           SizedBox(width: m.kSpace12),
         ],
       ),
-      child: Obx(() => _buildBody(context)),
+      child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
     );
   }
 
@@ -143,7 +150,7 @@ class _LedgerOrganizeScreenState
     final m = AppTheme.metrics;
     final vm = viewModel;
     return ListView(
-      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+      padding: mobileContentPadding(context, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
       children: <Widget>[
         _Feedback(vm: vm),
         SectionHeader(

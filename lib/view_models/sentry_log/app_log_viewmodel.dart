@@ -44,6 +44,7 @@ class AppLogViewModel extends GetxController {
 
   List<AppLogEntry> _allEntries = [];
   Timer? _refreshTimer;
+  bool _pageActive = true;
 
   @override
   void onInit() {
@@ -85,16 +86,32 @@ class AppLogViewModel extends GetxController {
   void startWatching() {
     if (isWatching.value) return;
     isWatching.value = true;
-
-    _refreshTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      _pollNewLogs();
-    });
+    _syncRefreshTimer();
   }
 
   void stopWatching() {
     isWatching.value = false;
     _refreshTimer?.cancel();
     _refreshTimer = null;
+  }
+
+  /// 页面不可见或应用进入后台时销毁轮询；回到可见时若仍在实时采集则恢复。
+  void setPageActive(bool active) {
+    if (_pageActive == active) return;
+    _pageActive = active;
+    _syncRefreshTimer();
+    if (active && isWatching.value) _pollNewLogs();
+  }
+
+  void _syncRefreshTimer() {
+    if (isWatching.value && _pageActive) {
+      _refreshTimer ??= Timer.periodic(const Duration(seconds: 2), (_) {
+        _pollNewLogs();
+      });
+    } else {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+    }
   }
 
   Future<void> _pollNewLogs() async {

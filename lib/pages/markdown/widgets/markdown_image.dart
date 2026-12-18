@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/page_container.dart';
 import '../../../core/utils/size_utils.dart';
 import '../../../components/icons/draw_icon.dart';
 import '../../../components/icons/stroke_icons.g.dart';
@@ -108,7 +109,7 @@ class MarkdownDocumentImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: scaleW(720)),
+      constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(
           AppTheme.metrics.radiusCard.topLeft.x,

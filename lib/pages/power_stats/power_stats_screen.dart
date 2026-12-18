@@ -18,7 +18,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/pages/power_stats/components/power_stats_skeleton.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
@@ -62,6 +62,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
   StreamSubscription? _lastFetchSub;
 
   Object? _initError;
+  bool? _pageVisible;
 
   /// 抓取事件：只有真的拿到一条新读数才推一个自增 id，动画跟着数据走。
   /// 组件按 id 变化起钟，同 id 的重复 rebuild 不会重播。
@@ -127,6 +128,15 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       _viewModel.sampleCount.value > 0;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    _viewModel.setPageVisible(visible);
+  }
+
+  @override
   void dispose() {
     _nodeListSub?.cancel();
     _nodeConnectivitySub?.cancel();
@@ -148,6 +158,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
     return ScreenChrome(
       data: ScreenChromeData(
         title: '电力统计',
+        mobileBodyHandlesInsets: true,
         actions: [
           _buildNodeSwitcher(context),
           SizedBox(width: m.kSpace8),
@@ -157,7 +168,8 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
       ),
       // 氛围底由外壳（_ContentSurface → AtmosphereBackdrop）统一铺，页面不再自铺，
       // 否则滚动时两张渐变叠着色差会漂。
-      child: FadeTransition(
+      child: Builder(
+        builder: (bodyContext) => FadeTransition(
         opacity: _entranceAnimation,
         child: Obx(() {
           if (!_hasData) {
@@ -175,14 +187,14 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
               );
             }
             if (!_viewModel.isConfigLoaded.value) {
-              return const DashboardSkeleton();
+              return const PowerStatsSkeleton();
             }
           }
           return AppPullRefresh(
             onRefresh: _refresh,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+              padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -220,6 +232,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
             ),
           );
         }),
+      ),
       ),
     );
   }
@@ -816,7 +829,7 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
                     controller: _meterIdController,
                     decoration: InputDecoration(
                       labelText: '电表号',
-                      hintText: '输入电表号 (如 19501609994)',
+                      hintText: '输入电表号 (如 00000000000)',
                       isDense: true,
                       prefixIcon: DrawIcon(
                         StrokeIcons.numbers,

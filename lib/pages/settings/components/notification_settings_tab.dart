@@ -5,10 +5,12 @@ import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
+import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
 
 class NotificationSettingsTab extends StatefulWidget {
@@ -71,12 +73,14 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
       return const Center(child: Text('当前平台使用应用内通知中心'));
     }
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(m.kSpace20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: scaleW(720)),
-          child: Column(
+    return ContentContainer(
+      width: ContentWidth.medium,
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace20),
+      ),
+      scrollable: true,
+      child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SectionBadgeTitle('系统通知', icon: StrokeIcons.assetTopBarNotice),
@@ -134,9 +138,7 @@ class _NotificationSettingsTabState extends State<NotificationSettingsTab> {
               ),
             ],
           ),
-        ),
-      ),
-    );
+        );
   }
 
   String _categoryTitle(SystemNotificationCategory category) =>

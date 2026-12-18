@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_rust/rust/api/module_manager.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
+import 'package:slime_works/pages/module_management_skeleton.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -257,7 +258,7 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   Widget _buildModuleBody(BuildContext context) {
     final m = AppTheme.metrics;
     if (_isLoading && _modules.isEmpty) {
-      return const ListSkeleton();
+      return const ModuleManagementSkeleton();
     }
     if (_loadError != null && _modules.isEmpty) {
       return RefreshableEmptyView(
@@ -307,9 +308,10 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
     final isLoaded =
         _loader != null && moduleIsLoaded(loader: _loader!, moduleName: module.moduleName);
 
-    return Card(
-      margin: EdgeInsets.only(bottom: m.kSpace12),
-      child: Padding(
+    return Padding(
+      padding: EdgeInsets.only(bottom: m.kSpace12),
+      child: AppCard(
+        hoverable: false,
         padding: EdgeInsets.all(m.kSpace16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

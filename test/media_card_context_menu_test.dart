@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,36 +51,94 @@ void main() {
     final item =
         buildMediaCardMenuAction(context, action) as SmartContextMenuSimpleItem;
     final style = buildMediaCardMenuStyle(context);
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final expectedPadding = EdgeInsets.symmetric(
+      horizontal: m.kSpace16,
+      vertical: m.kSpace12,
+    );
 
     expect(kMediaCardMenuWidth, SmartContextMenuDefaults.menuWidth);
-    expect(item.titleStyle?.fontSize, 17);
-    expect(item.padding, SmartContextMenuDefaults.itemPadding);
-    expect(style.titleStyle.fontSize, 17);
-    expect(style.itemPadding, SmartContextMenuDefaults.itemPadding);
-    expect(style.itemChildrenGap, SmartContextMenuDefaults.itemChildrenGap);
-    expect(style.borderRadius, SmartContextMenuDefaults.borderRadius);
-    expect(style.separatorThickness, 8);
+    expect(item.titleStyle?.fontSize, m.fontSize17);
+    expect(item.padding, expectedPadding);
+    expect((item.leading as Icon).size, m.iconSize20);
+    expect(style.titleStyle.fontSize, m.fontSize17);
+    expect(style.itemPadding, expectedPadding);
+    expect(style.itemChildrenGap, m.kSpace12);
+    expect(style.borderRadius, m.radiusOverlay);
+    expect(
+      style.backButtonStyle.borderRadius,
+      BorderRadius.vertical(top: Radius.circular(m.radiusOverlay.topLeft.x)),
+    );
+    expect(style.separatorThickness, m.kSpace8);
+    expect(style.separatorColor, Colors.transparent);
+    // 菜单面板透明，只靠背景模糊、hairline 描边与阴影区分层级。
+    expect(style.menuColor, Colors.transparent);
+    expect(style.borderColor, s.hairline);
+    expect(style.menuShadows, s.elevation(Elevation.floating));
+    expect(style.defaultIconSize, m.iconSize20);
 
-    final destructive = buildMediaCardMenuAction(
-      context,
-      const MediaCardMenuAction(
-        id: 'delete',
-        label: '删除集合',
-        destructive: true,
-        onTap: _noop,
-      ),
-    ) as SmartContextMenuSimpleItem;
-    expect(destructive.isDestructive, isTrue);
+    final destructive =
+        buildMediaCardMenuAction(
+              context,
+              const MediaCardMenuAction(
+                id: 'delete',
+                label: '删除集合',
+                destructive: true,
+                onTap: _noop,
+              ),
+            )
+            as SmartContextMenuSimpleItem;
+    // 危险项不再让 simple 自带着色（会叠加淡红底），改由 customBuilder 自绘透明背景。
+    expect(destructive.isDestructive, isFalse);
     expect(destructive.tintColor, isNull);
-    expect(destructive.titleStyle?.color, AppSemantic.of(context).danger.color);
+    expect(destructive.customBuilder, isNotNull);
+    expect(destructive.titleStyle?.color, s.danger.color);
     expect(item.leading, isA<Icon>());
+
+    // 收藏两态统一为爱心：未收藏描边、已收藏实心并走主题强调色，大小一致。
+    final favoriteOn =
+        buildMediaCardMenuAction(
+              context,
+              const MediaCardMenuAction(
+                id: 'favorite',
+                label: '取消收藏',
+                icon: StrokeIcons.favorite,
+                isFavorited: true,
+                onTap: _noop,
+              ),
+            )
+            as SmartContextMenuSimpleItem;
+    final favoriteOff =
+        buildMediaCardMenuAction(
+              context,
+              const MediaCardMenuAction(
+                id: 'favorite',
+                label: '收藏',
+                icon: StrokeIcons.favoriteBorder,
+                isFavorited: false,
+                onTap: _noop,
+              ),
+            )
+            as SmartContextMenuSimpleItem;
+    final onIcon = favoriteOn.leading! as Icon;
+    final offIcon = favoriteOff.leading! as Icon;
+    expect(onIcon.icon, CupertinoIcons.heart_fill);
+    expect(onIcon.color, s.accent);
+    expect(offIcon.icon, CupertinoIcons.heart);
+    expect(offIcon.color, s.textPrimary);
+    expect(onIcon.size, offIcon.size);
   });
 
   testWidgets('文件夹卡：右键使用悬浮预览菜单并执行重命名', (tester) async {
     var renamed = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -96,6 +155,15 @@ void main() {
     await _mount(tester, card);
 
     expect(find.byType(SmartContextMenu), findsOneWidget);
+    final config = tester
+        .widget<SmartContextMenu>(find.byType(SmartContextMenu))
+        .config!;
+    final m = AppTheme.metrics;
+    expect(
+      config.screenPadding,
+      EdgeInsets.fromLTRB(m.kSpace16, m.kSpace32, m.kSpace16, m.kSpace16),
+    );
+    expect(config.menuGap, m.kSpace12);
     await _openWithSecondaryClick(tester, find.byType(MediaFolderCard));
     expect(_quickAction('rename'), findsOneWidget);
     expect(find.text('重命名文件夹'), findsNothing);
@@ -139,11 +207,92 @@ void main() {
     expect(_quickAction('favorite'), findsOneWidget);
     expect(find.text('收藏'), findsNothing);
     expect(find.text('删除集合'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: _quickAction('favorite'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Padding &&
+              widget.padding == EdgeInsets.only(bottom: kMediaQuickActionGap),
+        ),
+      ),
+      findsOneWidget,
+      reason: '收藏所在快捷气泡与卡片预览之间必须留白，不能贴边',
+    );
 
     await _tapQuickAction(tester, 'favorite');
     expect(favoriteToggles, 1);
     expect(deletions, 0);
   });
+
+  for (final platform in <TargetPlatform>[
+    TargetPlatform.macOS,
+    TargetPlatform.iOS,
+  ]) {
+    testWidgets('收藏气泡两态与留白在 ${platform.name} 断点一致', (tester) async {
+      Future<void> verify(bool favorited) async {
+        final card = MediaCollectionCard(
+          collection: media_api.MediaCollection(
+            id: 'c-favorite',
+            title: favorited ? '已收藏合集' : '未收藏合集',
+            folderPath: '/example/Movies/收藏合集',
+            itemCount: BigInt.from(8),
+            createdAt: 0,
+            updatedAt: 0,
+          ),
+          coverSource: null,
+          isSelected: false,
+          isSelecting: false,
+          isRemote: false,
+          nodeName: null,
+          resourceCount: 8,
+          totalSize: BigInt.zero,
+          isFavorited: favorited,
+          onTap: () {},
+          onLongPress: () {},
+          onRename: () {},
+          onDelete: () {},
+          onMove: () {},
+          onOpenFolder: () {},
+          onToggleFavorite: () {},
+        );
+        await _mount(tester, card, platform: platform);
+        await _openCardMenu(tester, find.byType(MediaCollectionCard), platform);
+
+        final quick = _quickAction('favorite');
+        expect(quick, findsOneWidget);
+        expect(
+          find.ancestor(
+            of: quick,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Padding &&
+                  widget.padding ==
+                      EdgeInsets.only(bottom: kMediaQuickActionGap),
+            ),
+          ),
+          findsOneWidget,
+          reason: '收藏气泡在 ${platform.name} 断点 $favorited 态都必须与卡片留白',
+        );
+        final s = AppSemantic.of(
+          tester.element(find.byType(MediaCollectionCard)),
+        );
+        final icon = tester.widget<Icon>(
+          find.descendant(of: quick, matching: find.byType(Icon)),
+        );
+        expect(
+          icon.icon,
+          favorited ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+        );
+        expect(icon.color, favorited ? s.accent : s.textPrimary);
+      }
+
+      await verify(false);
+      await unmountPage(tester);
+      await verify(true);
+      await unmountPage(tester);
+    });
+  }
 
   testWidgets('资源卡：右键打开标签操作并执行编辑', (tester) async {
     var editTags = 0;
@@ -178,7 +327,11 @@ void main() {
     var selection = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -194,8 +347,9 @@ void main() {
     );
     await _mount(tester, card);
 
-    final gesture = await tester
-        .startGesture(tester.getCenter(find.byType(MediaFolderCard)));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(MediaFolderCard)),
+    );
     await tester.pump(const Duration(milliseconds: 600));
     await gesture.up();
     await _settleMenuAnimation(tester);
@@ -210,7 +364,11 @@ void main() {
     var opened = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -226,8 +384,9 @@ void main() {
     );
     await _mount(tester, card, platform: TargetPlatform.iOS);
 
-    final gesture = await tester
-        .startGesture(tester.getCenter(find.byType(MediaFolderCard)));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(MediaFolderCard)),
+    );
     await tester.pump(const Duration(milliseconds: 700));
     await tester.pump(const Duration(milliseconds: 500));
     await gesture.up();
@@ -239,6 +398,40 @@ void main() {
     expect(_quickAction('select'), findsOneWidget);
     expect(find.text('重命名文件夹'), findsNothing);
     expect(find.text('进入多选'), findsNothing);
+    expect(
+      kMediaQuickActionGap,
+      greaterThan(AppTheme.metrics.kSpace8),
+      reason: '快捷气泡必须与卡片预览留出明确空白，不能贴边',
+    );
+    expect(
+      find.ancestor(
+        of: _quickAction('rename'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Padding &&
+              widget.padding == EdgeInsets.only(bottom: kMediaQuickActionGap),
+        ),
+      ),
+      findsOneWidget,
+    );
+    final s = AppSemantic.of(tester.element(find.byType(MediaFolderCard)));
+    final m = AppTheme.metrics;
+    expect(
+      find.ancestor(
+        of: _quickAction('rename'),
+        matching: find.byWidgetPredicate((widget) {
+          if (widget is! Container) return false;
+          final decoration = widget.decoration;
+          return decoration is BoxDecoration &&
+              decoration.color == s.glassPanelTint.withAlpha(100) &&
+              decoration.borderRadius == m.radiusPill &&
+              decoration.border ==
+                  Border.all(color: s.glassBorder.withAlpha(50), width: m.strokeHairline) &&
+              listEquals(decoration.boxShadow, s.elevation(Elevation.floating));
+        }),
+      ),
+      findsOneWidget,
+    );
 
     await _tapQuickAction(tester, 'rename');
     expect(renamed, 1);
@@ -249,7 +442,11 @@ void main() {
     var opened = 0;
     final card = MediaFolderCard(
       folder: media_api.MediaFolder(
-          id: 'f-1', name: '2026 春季扫街', createdAt: 0, order: 0),
+        id: 'f-1',
+        name: '2026 春季扫街',
+        createdAt: 0,
+        order: 0,
+      ),
       coverSource: null,
       itemCount: 7,
       resourceCount: 214,
@@ -371,8 +568,11 @@ void main() {
 
 void _noop() {}
 
-Future<void> _mount(WidgetTester tester, Widget card,
-    {TargetPlatform platform = TargetPlatform.macOS}) async {
+Future<void> _mount(
+  WidgetTester tester,
+  Widget card, {
+  TargetPlatform platform = TargetPlatform.macOS,
+}) async {
   // flutter_test 默认目标平台是 Android；用例显式指定平台。
   // 此 addTearDown 必须注册在 testWidgets body 内：它比框架的 postTest
   // 先执行，才能在 debug 变量校验前恢复。
@@ -390,11 +590,29 @@ Future<void> _mount(WidgetTester tester, Widget card,
 }
 
 Future<void> _openWithSecondaryClick(WidgetTester tester, Finder card) async {
-  final gesture = await tester.startGesture(tester.getCenter(card),
-      buttons: kSecondaryButton);
+  final gesture = await tester.startGesture(
+    tester.getCenter(card),
+    buttons: kSecondaryButton,
+  );
   await tester.pump(const Duration(milliseconds: 50));
   await gesture.up();
   await _settleMenuAnimation(tester);
+}
+
+Future<void> _openCardMenu(
+  WidgetTester tester,
+  Finder card,
+  TargetPlatform platform,
+) async {
+  if (platform == TargetPlatform.iOS || platform == TargetPlatform.android) {
+    final gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 500));
+    await gesture.up();
+    await _settleMenuAnimation(tester);
+    return;
+  }
+  await _openWithSecondaryClick(tester, card);
 }
 
 Finder _quickAction(String id) => find.byKey(ValueKey('media-menu-quick-$id'));
@@ -414,7 +632,8 @@ Future<void> _settleMenuAnimation(WidgetTester tester) async {
   // 与组件官方测试一致，pump 之间穿插 runAsync。
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 80));
-    await tester
-        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
   }
 }

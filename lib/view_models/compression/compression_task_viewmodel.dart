@@ -55,6 +55,7 @@ class CompressionTaskViewModel extends BaseViewModel {
 
   final RxList<CompressionJob> jobs = <CompressionJob>[].obs;
   final Rx<CompressionJobFilter> filter = CompressionJobFilter.all.obs;
+  final RxString directoryFilterId = ''.obs;
   final RxBool loadingJobs = false.obs;
   final RxString jobsError = ''.obs;
   final RxString nextCursor = ''.obs;
@@ -71,6 +72,9 @@ class CompressionTaskViewModel extends BaseViewModel {
 
   int _generation = 0;
   String _jobScope = '';
+  Worker? _statusWorker;
+  _StatusJobsSignature? _lastStatusSignature;
+  bool _autoRefreshQueued = false;
 
   bool get hasMoreJobs => nextCursor.value.isNotEmpty;
 
@@ -80,14 +84,41 @@ class CompressionTaskViewModel extends BaseViewModel {
   Future<void> onInitAsync() async {
     statusController.acquire();
     _jobScope = service.scopeKey;
+    _lastStatusSignature = _StatusJobsSignature.from(status);
+    _statusWorker = ever<CompressionStatus?>(
+      statusController.status,
+      _onStatusChanged,
+    );
     await refreshJobs();
   }
 
   @override
   void onClose() {
+    _statusWorker?.dispose();
+    _statusWorker = null;
     statusController.release();
     _generation++;
     super.onClose();
+  }
+
+  /// 状态轮询只刷新目录汇总；文件行还依赖 list_jobs 的 outputSize、
+  /// savingsRatio 和 errorMessage。版本或终态计数变化后必须重新拉取当前筛选，
+  /// 否则停留在页面时会一直看到旧状态，甚至把已完成任务当成仍在处理。
+  void _onStatusChanged(CompressionStatus? next) {
+    if (isClosed || next == null) return;
+    final signature = _StatusJobsSignature.from(next);
+    if (signature == _lastStatusSignature) return;
+    _lastStatusSignature = signature;
+    if (loadingJobs.value) {
+      _autoRefreshQueued = true;
+      return;
+    }
+    unawaited(_autoRefreshJobs());
+  }
+
+  Future<void> _autoRefreshJobs() async {
+    _autoRefreshQueued = false;
+    await refreshJobs(showLoading: false);
   }
 
   /// 节点切换后重新拉取文件列表，丢弃旧节点数据。
@@ -99,12 +130,15 @@ class CompressionTaskViewModel extends BaseViewModel {
     unawaited(refreshJobs());
   }
 
-  Future<void> refreshJobs() async {
+  Future<void> refreshJobs({bool showLoading = true}) async {
     final generation = ++_generation;
-    loadingJobs.value = true;
+    if (showLoading || jobs.isEmpty) loadingJobs.value = true;
     jobsError.value = '';
     try {
       final page = await service.listJobs(
+        directoryId: directoryFilterId.value.isEmpty
+            ? null
+            : directoryFilterId.value,
         states: filter.value.states.isEmpty ? null : filter.value.states,
         limit: 100,
       );
@@ -119,7 +153,14 @@ class CompressionTaskViewModel extends BaseViewModel {
       if (generation != _generation || isClosed) return;
       jobsError.value = CompressionException.from(error).message;
     } finally {
-      if (generation == _generation) loadingJobs.value = false;
+      if (generation == _generation) {
+        loadingJobs.value = false;
+        // 状态变化可能发生在请求途中；该响应未必包含最新终态，结束后补拉一次。
+        if (_autoRefreshQueued && !isClosed) {
+          _autoRefreshQueued = false;
+          unawaited(refreshJobs(showLoading: false));
+        }
+      }
     }
   }
 
@@ -129,6 +170,9 @@ class CompressionTaskViewModel extends BaseViewModel {
     loadingJobs.value = true;
     try {
       final page = await service.listJobs(
+        directoryId: directoryFilterId.value.isEmpty
+            ? null
+            : directoryFilterId.value,
         states: filter.value.states.isEmpty ? null : filter.value.states,
         cursor: nextCursor.value,
         limit: 100,
@@ -150,6 +194,12 @@ class CompressionTaskViewModel extends BaseViewModel {
     await refreshJobs();
   }
 
+  Future<void> setDirectoryFilter(String directoryId) async {
+    if (directoryFilterId.value == directoryId) return;
+    directoryFilterId.value = directoryId;
+    await refreshJobs();
+  }
+
   Future<void> setConcurrency(int value) async {
     await _run(() => service.setConcurrency(value));
   }
@@ -166,12 +216,25 @@ class CompressionTaskViewModel extends BaseViewModel {
     await _run(() => service.retryJob(jobId));
   }
 
-  Future<void> retryDirectory(String directoryId) async {
-    await _run(() => service.retryDirectory(directoryId));
-  }
-
-  Future<void> clearFinished() async {
-    await _run(() => service.clearFinished());
+  Future<int> clearFinished() async {
+    if (actionBusy.value) return 0;
+    actionBusy.value = true;
+    try {
+      final removed = await service.clearFinished();
+      if (isClosed) return 0;
+      lastActionError.value = '';
+      await statusController.refresh(showLoading: false);
+      await refreshJobs();
+      return removed;
+    } on CompressionException catch (error) {
+      if (!isClosed) {
+        lastActionError.value = error.message;
+        setError(error.message);
+      }
+      return 0;
+    } finally {
+      if (!isClosed) actionBusy.value = false;
+    }
   }
 
   Future<void> removeDirectory(String directoryId) async {
@@ -255,4 +318,33 @@ class CompressionTaskViewModel extends BaseViewModel {
       if (!isClosed) actionBusy.value = false;
     }
   }
+}
+
+/// 文件列表只关心会改变行集合/终态结果的状态；serverTime 与 ETA 每秒变化
+/// 不应触发整页文件请求。dataVersion 作为兜底，覆盖同计数下的重试与结果更新。
+class _StatusJobsSignature {
+  const _StatusJobsSignature(this.revision, this.processed, this.total);
+
+  final int revision;
+  final int processed;
+  final int total;
+
+  factory _StatusJobsSignature.from(CompressionStatus? status) {
+    if (status == null) return const _StatusJobsSignature(0, 0, 0);
+    return _StatusJobsSignature(
+      status.revision,
+      status.processed,
+      status.totalJobs,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _StatusJobsSignature &&
+      other.revision == revision &&
+      other.processed == processed &&
+      other.total == total;
+
+  @override
+  int get hashCode => Object.hash(revision, processed, total);
 }

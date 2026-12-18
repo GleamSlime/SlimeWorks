@@ -10,8 +10,8 @@ extension MediaLibrarySourceBuildersExt on MediaLibraryViewModel {
     bool isCover = false,
   }) {
     final targetCollectionId = collectionId ?? currentCollectionId.value;
-    if (targetCollectionId == null) {
-      return item.filePath;
+    if (targetCollectionId == null || item.kind == media_api.MediaKind.book) {
+      return item.kind == media_api.MediaKind.book ? null : item.filePath;
     }
     if (!isRemoteCollection(targetCollectionId)) {
       // 本地图片：网格缩略图（isCover=true）走缩略图管线，生成后缓存到资源旁的 .SlimeWorks/tmp；
@@ -94,9 +94,7 @@ extension MediaLibrarySourceBuildersExt on MediaLibraryViewModel {
     // 读取异步封面版本，在 Obx 上下文中注册响应式依赖
     _asyncCoverVersion.value;
     final coverPath = collection.coverPath;
-    if (coverPath == null || coverPath.isEmpty) {
-      return null;
-    }
+    if (coverPath == null || coverPath.isEmpty || isBookMediaPath(coverPath)) return null;
     if (isRemoteCollection(collection.id)) {
       // 远程集合：视频/音频封面路径均通过节点 URL 返回（服务端节点内存缩略图提取帧/封面，不落盘）
       final nodeId = getRemoteNodeId(collection.id);
@@ -174,8 +172,8 @@ extension MediaLibrarySourceBuildersExt on MediaLibraryViewModel {
     _asyncCoverVersion.value;
     final coverPath = collection.coverPath;
     if (coverPath == null || coverPath.isEmpty) return false;
-    // 远程封面有 URL，由节点按需生成；图区用图片首帧加载态即可
-    if (isRemoteCollection(collection.id)) return false;
+    // 书籍与远程封面都不在本机生成媒体缩略图。
+    if (isBookMediaPath(coverPath) || isRemoteCollection(collection.id)) return false;
     if (thumbGenerationPaused.value) return false;
     final isVideo = MediaLibraryViewModel._isVideoPath(coverPath);
     final isAudio = MediaLibraryViewModel._isAudioPath(coverPath);
@@ -231,7 +229,7 @@ extension MediaLibrarySourceBuildersExt on MediaLibraryViewModel {
     if (thumbGenerationPaused.value) return;
     if (isRemoteCollection(collection.id)) return;
     final coverPath = collection.coverPath;
-    if (coverPath == null || coverPath.isEmpty) return;
+    if (coverPath == null || coverPath.isEmpty || isBookMediaPath(coverPath)) return;
     if (MediaLibraryViewModel._isVideoPath(coverPath)) {
       _generateCollectionVideoThumbnailAsync(
         collection.id,

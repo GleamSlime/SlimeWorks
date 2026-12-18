@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/routes/role_manager.dart';
@@ -67,6 +68,29 @@ bool remoteUnsupportedPath(String location) => kRemoteUnsupportedPathPrefixes.an
   (base) => location == base || location.startsWith('$base/'),
 );
 
+/// 开发用页面：动效/交互/表面三个实验室、两个 demo 页和风格总览。
+///
+/// 它们的定位是"内部验收看的东西"，不是给用户用的功能入口，因此生产构建
+/// （release）里既不进侧栏，也不接受深链直达；debug/profile 构建保持原样。
+const Set<String> kDevOnlyPathPrefixes = {
+  '/motion-lab',
+  '/interaction-lab',
+  '/surface-lab',
+  '/gooey-demo',
+  '/viewmodel-demo',
+  '/style-showcase',
+};
+
+/// [location] 是否命中开发用页面（参数化路径同样算命中）。
+bool devOnlyPath(String location) => kDevOnlyPathPrefixes.any(
+  (base) => location == base || location.startsWith('$base/'),
+);
+
+/// 当前构建是否暴露开发用页面；release 一律不暴露。
+///
+/// [devOnlyVisible] 只给测试注入用：测试跑在 debug 下，无法验证 release 行为。
+bool devOnlyPagesVisible({bool? devOnlyVisible}) => devOnlyVisible ?? !kReleaseMode;
+
 /// 路由访问策略：权限与远程节点限制使用同一套判定，避免侧栏和深链行为不一致。
 abstract final class RouteAccessPolicy {
   /// 侧栏、概览组件库与深链共用的入口可见性判断。
@@ -74,10 +98,15 @@ abstract final class RouteAccessPolicy {
     AppRouteData route, {
     required bool remoteMode,
     bool? mobilePlatform,
+    bool? devOnlyVisible,
     bool Function(Permission permission)? canAccess,
   }) {
     if (route.desktopOnly &&
         (mobilePlatform ?? (Platform.isAndroid || Platform.isIOS))) {
+      return false;
+    }
+    if (devOnlyPath(route.location) &&
+        !devOnlyPagesVisible(devOnlyVisible: devOnlyVisible)) {
       return false;
     }
     if (remoteMode && remoteUnsupportedPath(route.location)) return false;
@@ -88,18 +117,42 @@ abstract final class RouteAccessPolicy {
     String location, {
     required bool remoteMode,
     required bool Function(Permission permission) canAccess,
+    bool? devOnlyVisible,
   }) {
-    final permission = AppRoutes.routeAt(location)?.permission;
-    if (permission != null && !canAccess(permission)) return '/dashboard';
-    if (remoteMode && remoteUnsupportedPath(location)) return '/dashboard';
+    final path = _pathOnly(location);
+    // 失败即拒绝：typed 路由取元数据权限，非 typed 手工路由取登记表权限。
+    // 两边都查不到时说明这条路径没有声明过访问契约，一律按无权访问拦截，
+    // 不能"查不到就放行"——那样任何新加的直达链接都能绕过整套权限。
+    final permission =
+        AppRoutes.routeAt(path)?.permission ?? kNonTypedRoutePermissions[path];
+    if (permission == null || !canAccess(permission)) return '/dashboard';
+    if (devOnlyPath(path) &&
+        !devOnlyPagesVisible(devOnlyVisible: devOnlyVisible)) {
+      return '/dashboard';
+    }
+    if (remoteMode && remoteUnsupportedPath(path)) return '/dashboard';
     return null;
+  }
+
+  /// 去掉 query 与 fragment：权限反查只认路径部分。
+  static String _pathOnly(String location) {
+    var path = location;
+    final query = path.indexOf('?');
+    if (query >= 0) path = path.substring(0, query);
+    final fragment = path.indexOf('#');
+    if (fragment >= 0) path = path.substring(0, fragment);
+    return path;
   }
 }
 
 /// 从路由元数据自动生成侧边栏分组
 ///
 /// [remoteMode] 为 true 时（已选中全局远程节点），隐藏没有节点侧实现的入口。
-List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
+/// [devOnlyVisible] 只在测试里注入，用来验证生产构建隐藏开发页面；不传时按当前构建模式。
+List<SidebarGroup> buildSidebarGroupsFromRoutes({
+  bool remoteMode = false,
+  bool? devOnlyVisible,
+}) {
   final isMobilePlatform = Platform.isAndroid || Platform.isIOS;
 
   // 侧栏只认这一份名单：showInSidebar 的含义是"能从侧栏点到"，
@@ -146,6 +199,7 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({bool remoteMode = false}) {
     route,
     remoteMode: remoteMode,
     mobilePlatform: isMobilePlatform,
+    devOnlyVisible: devOnlyVisible,
   );
 
   // 顶层 = 进侧栏且没有父级；有父级的按 sidebarParent 归到父项下面。

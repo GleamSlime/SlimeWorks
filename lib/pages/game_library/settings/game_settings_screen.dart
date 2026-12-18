@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -11,6 +12,7 @@ import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_settings_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
 
 class GameSettingsScreen extends BasePage<GameLibrarySettingsViewModel> {
   const GameSettingsScreen({super.key});
@@ -28,8 +30,12 @@ class _GameSettingsScreenState
   GameLibrarySettingsViewModel createViewModel() => GameLibrarySettingsViewModel();
 
   ScreenChromeData _buildChromeData() {
-    return const ScreenChromeData(title: '游戏库设置');
+    return const ScreenChromeData(title: '游戏库设置', mobileBodyHandlesInsets: true);
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const GameSettingsSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
@@ -41,8 +47,8 @@ class _GameSettingsScreenState
           return const Center(child: CircularProgressIndicator());
         }
 
-        return ListView(
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+        return Builder(builder: (bodyContext) => ListView(
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(AppTheme.metrics.kSpace16)),
           children: <Widget>[
             Card(
               child: SwitchListTile(
@@ -123,7 +129,7 @@ class _GameSettingsScreenState
               ),
             ),
           ],
-        );
+        ));
       }),
     );
   }

@@ -16,7 +16,6 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 libloading = "0.8" # 动态库加载
 chrono = { version = "0.4", features = ["serde"] }
-md5 = "0.7" # MD5 校验
 sha2 = "0.10" # 节点授权码摘要（X-SW-Auth）
 hmac = "0.12" # 诊断日志临时只读链接签名
 getrandom = "0.2" # 临时只读 token 的进程级随机签名密钥
@@ -42,8 +41,6 @@ hyper = { version = "0.14.32", features = [
   "tcp",
   "stream",
 ], default-features = false }
-
-dotenv = "0.15.0"
 
 # 模块管理系统（独立 crate）
 module_manager = { path = "module_manager" }
@@ -173,8 +170,8 @@ tar = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 # 无头节点自更新解包用（release 里的 Windows 无头包是 zip）。
-# 与小说解析共用 zip 8，避免重复编译旧版本。
-zip = { version = "8", default-features = false, features = ["deflate"] }
+# 与小说解析共用 zip 9，避免重复编译旧版本。
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 winapi = { version = "0.3.9", features = [
   "processthreadsapi",
   "securitybaseapi",

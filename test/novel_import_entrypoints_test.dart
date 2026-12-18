@@ -7,6 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
+import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -16,7 +20,6 @@ import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_append.dart';
-import 'package:slime_works/pages/collection/library/components/library_import_progress.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
 class _StubNodeSettingsService extends NodeSettingsService {
@@ -139,10 +142,21 @@ void main() {
     expect(imported.tags, isNot(contains('科幻')));
   });
 
-  testWidgets('选择模型后显示 AI 样本进度并跳过关键词标签', (tester) async {
+  testWidgets('选择模型后全局任务坞显示 AI 样本进度并跳过关键词标签', (tester) async {
     tester.view.physicalSize = const Size(1000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final feedback = FeedbackCenter();
+    final tasks = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    final adapter = NovelImportTaskAdapter(center: tasks)..attach(viewModel);
+    addTearDown(() {
+      adapter.dispose();
+      tasks.dispose();
+      feedback.dispose();
+    });
     viewModel.keywordRules.add(<String, String>{
       'keyword': '列车',
       'tag': '关键词命中',
@@ -153,6 +167,10 @@ void main() {
         designSize: const Size(1000, 800),
         builder: (context, child) => MaterialApp(
           theme: AppTheme.lightTheme,
+          builder: (context, child) => FeedbackPortal(
+            taskCenter: tasks,
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: Scaffold(
             body: Column(
               children: [
@@ -160,7 +178,7 @@ void main() {
                   alignment: Alignment.topRight,
                   child: LibraryBookAppendButton(viewModel: viewModel),
                 ),
-                LibraryImportProgressBanner(viewModel: viewModel),
+                const Expanded(child: SizedBox.expand()),
               ],
             ),
           ),
@@ -189,19 +207,28 @@ void main() {
     expect(ollama.calls, 1);
     expect(viewModel.isDetecting.value, isTrue);
     expect(viewModel.detectionSampleTotal.value, 3);
-    final banner = find.byKey(const ValueKey('novel-import-progress'));
-    expect(banner, findsOneWidget);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    final row = find.byKey(const ValueKey('task-row-novel-import'));
+    expect(row, findsOneWidget);
     expect(
-      find.descendant(of: banner, matching: find.textContaining('AI 正在解析')),
+      find.descendant(of: row, matching: find.textContaining('AI 正在解析')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: banner, matching: find.textContaining('样本 0/3')),
+      find.descendant(of: row, matching: find.textContaining('样本 0/3')),
       findsOneWidget,
     );
     expect(
       tester
-          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .widget<LinearProgressIndicator>(
+            find.descendant(
+              of: row,
+              matching: find.byType(LinearProgressIndicator),
+            ),
+          )
           .value,
       0,
     );
@@ -217,7 +244,8 @@ void main() {
     await tester.pump();
 
     expect(viewModel.isDetecting.value, isFalse);
-    expect(banner, findsNothing);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    expect(row, findsNothing);
     final imported = viewModel.novels.firstWhere(
       (novel) => novel.filePath == '${scanDirectory.path}/演示书籍.epub',
     );
@@ -225,7 +253,7 @@ void main() {
     expect(imported.tags, isNot(contains('关键词命中')));
   });
 
-  testWidgets('单文件导入也显示 AI 进度并跳过关键词标签', (tester) async {
+  testWidgets('单文件导入也显示在全局任务坞并跳过关键词标签', (tester) async {
     tester.view.physicalSize = const Size(1000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -233,6 +261,17 @@ void main() {
     filePicker.files = <PlatformFile>[
       PlatformFile(name: '单本.epub', path: path, size: 1024),
     ];
+    final feedback = FeedbackCenter();
+    final tasks = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    final adapter = NovelImportTaskAdapter(center: tasks)..attach(viewModel);
+    addTearDown(() {
+      adapter.dispose();
+      tasks.dispose();
+      feedback.dispose();
+    });
     viewModel.keywordRules.add(<String, String>{
       'keyword': '列车',
       'tag': '关键词命中',
@@ -243,9 +282,11 @@ void main() {
         designSize: const Size(1000, 800),
         builder: (context, child) => MaterialApp(
           theme: AppTheme.lightTheme,
-          home: Scaffold(
-            body: LibraryImportProgressBanner(viewModel: viewModel),
+          builder: (context, child) => FeedbackPortal(
+            taskCenter: tasks,
+            child: child ?? const SizedBox.shrink(),
           ),
+          home: const Scaffold(body: SizedBox.expand()),
         ),
       ),
     );
@@ -266,8 +307,20 @@ void main() {
     await tester.pump();
 
     expect(viewModel.isDetecting.value, isTrue);
-    expect(find.textContaining('AI 正在解析'), findsOneWidget);
-    expect(find.textContaining('样本 0/3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    final row = find.byKey(const ValueKey('task-row-novel-import'));
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.textContaining('AI 正在解析')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: row, matching: find.textContaining('样本 0/3')),
+      findsOneWidget,
+    );
 
     ollama.firstResponse.complete(
       '{"genres":["科幻"],"explicit_content":false,"confidence":0.9}',
@@ -281,7 +334,8 @@ void main() {
 
     expect(viewModel.isDetecting.value, isFalse);
     expect(viewModel.isScanning.value, isFalse);
-    expect(find.byKey(const ValueKey('novel-import-progress')), findsNothing);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    expect(row, findsNothing);
     final imported = viewModel.novels.firstWhere(
       (novel) => novel.filePath == path,
     );

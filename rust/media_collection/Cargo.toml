@@ -5,6 +5,8 @@ edition = "2021"
 
 [dependencies]
 db_module = { path = "../db_module" }
+# 书籍扩展名只在 NovelFormat 维护一份；媒体扫描不复制 TXT/EPUB/DOCX/PDF 清单。
+novel_reader = { path = "../novel_reader" }
 walkdir = "2.5"
 image = { version = "0.25", default-features = false, features = [
     "jpeg",

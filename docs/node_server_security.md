@@ -11,11 +11,11 @@
 
 | 项 | 现状 | 位置 |
 |----|------|------|
-| 监听地址 | `slime_node` 与 `NodeServerConfig::default` 默认 `127.0.0.1`；对外监听必须显式配置，且无授权码时 `slime_node` 拒绝启动 | `rust/src/bin/slime_node.rs`、`rust/src/node_server/mod.rs` |
+| 监听地址 | `slime_node` 与 `NodeServerConfig::default` 默认 `127.0.0.1`；回环与对外监听都必须配置授权码，否则启动被拒 | `rust/src/bin/slime_node.rs`、`rust/src/node_server/mod.rs` |
 | 服务端实现 | 手写 raw TCP HTTP/1.1 服务器，线程模型为「一连接一线程」，上限 30 | `rust/src/node_server/mod.rs:83`、`:660`、`:680` |
-| 鉴权 | 已落地共享授权码：请求头 `X-SW-Auth`；仅图片/视频 GET 允许 `?sw_auth=`（写 API 不接受 query 鉴权）。细节见 §6 | `rust/src/node_server/mod.rs` `is_authorized` |
-| CORS | **已收紧**：默认不发 `Access-Control-Allow-Origin`，只保留 `/sentry/*` 与 `/api/*{store,envelope}`；另有 Origin↔Host 同源 + 回环 Host 判定挡跨站与 DNS rebinding | `mod.rs` `allows_browser_cors`、`request_source_allowed` |
-| 本地文件读取 | **已收口**：`GET /node/media` 与带 `path` 的 action 统一过 `resolve_within(raw, read_roots())`（库目录 + 节点数据目录 + 小说中转目录，canonicalize 解符号链接） | `rust/src/node_server/path_guard.rs`、`media_handler.rs` |
+| 鉴权 | 已落地共享授权码：请求头 `X-SW-Auth`；仅图片/视频/字幕 GET 允许 `?sw_auth=`（写 API 不接受 query 鉴权）。回环节点也必须鉴权，未配置授权码一律 fail-closed | `rust/src/node_server/mod.rs` `is_authorized` |
+| CORS | **已全部关闭**：任何路由都不再发送 `Access-Control-Allow-Origin: *`；Origin 缺失/`null`/畸形、Host 缺失/畸形、scheme+host+port 不一致均 fail-closed | `mod.rs` `request_source_allowed` |
+| 本地文件读取 | **已收口**：`GET /node/media` 支持条目 ID 或 canonical 路径 + 媒体/字幕类型与大小限制；`read_roots` 只含显式媒体库根、节点数据目录、小说中转目录 | `rust/src/node_server/path_guard.rs`、`media_handler.rs` |
 | 凭据回显 | `GET /manga/token` 仍返回 PC 侧 Manga 登录态，但已和其余路由共用同一道授权门（未配授权码的节点等于仍开放） | `rust/src/node_server/mod.rs` `is_authorized` → `("/GET", "/manga/token")` |
 | 写操作 | `POST /node/call` 按 `action` 分发到各模块（含删除、导入、重命名等写路径） | `rust/src/node_server/mod.rs:171` → `handlers::dispatch_action` |
 | 日志面 | **已纳入鉴权**：401 在路由分发之前返回，`/sentry/*` 不再有独立免鉴权通道 | `mod.rs` 授权门在 `handle_connection` 内、body 之前 |
@@ -209,8 +209,9 @@ L2 的完整配对/签名尚未实现，先落了成本最低的一档：**共�
 
 1. **模块/ffmpeg 下载无 sha256 固定**：`initialize_ffmpeg`、`download_capture_proxy_module` 的 digest 要进
    FFI 参数就得重跑 `flutter_rust_bridge_codegen`（整份 `lib/src/rust/` 重生成）。现状是「强制 https +
-   体积门槛」；Dart 侧 ffprobe 下载已支持 `FFPROBE_MACOS_SHA256` / `FFPROBE_WINDOWS_SHA256`（`.env`，
-   留空则只在日志打印摘要、不拦）。
+   体积门槛」；Dart 侧 ffprobe 下载可用 `FFPROBE_MACOS_SHA256` / `FFPROBE_WINDOWS_SHA256` 固定摘要，
+   这两个键和下载地址一样只能由构建期 `--dart-define` / `--dart-define-from-file` 注入
+   （`.env` 已不是 Flutter 资源，运行期读不到），留空则只在日志打印摘要、不在下载阶段拒绝。
 2. **节点目录浏览器不设白名单**：`list_directories` / `create_directory` 按产品需求可浏览全盘，拿到授权码
    即可枚举节点文件系统（读取仍受 `read_roots` 限制）。
 3. **`/manga/token` 仍明文回吐登录态**：已过授权门，但拿码即拿 token；按 §3 L3 应改成 PC 代签代发。
@@ -256,4 +257,16 @@ Dart 客户端拦截。
 SMTP 投递，节点在阻塞线程池运行；远程 Dart 客户端对这两个 action 使用 30 秒发送
 超时和 30 分钟接收超时。`markdown_backup_set_secret` 的 `value` 在 Dart 与节点
 结构化日志的共同边界均固定为 `***`，仅保留 `kind`、`vault_id` 等排障元数据。
+
+---
+
+## 10. 2026-12-16 节点安全加固
+
+- **来源校验 fail-closed**：`Origin: null`、畸形 Origin、缺 Host/畸形 Host、`HTTP/1.1` 缺 Host、重复 Host/Origin 一律拒绝；带 Origin 时比较完整 scheme + host + port（scheme 由 `trusted_tls_termination` 决定）。`/sentry/*`、`/api/*/store|envelope` 的 `Access-Control-Allow-Origin: *` 全部移除。
+- **回环也鉴权**：`slime_node` 与 `start_node_server*` 在回环/对外监听下都要求授权码；`is_authorized` 在未配置授权码时对受保护路由返回拒绝。Flutter 本机节点始终生成并携带 `X-SW-Auth`，原生客户端不发 Origin，正常本机/远程节点调用不受影响。
+- **显式媒体库根**：配置来源为 `--media-root`（可重复）/ JSON `media_roots` / `SLIME_NODE_MEDIA_ROOTS` / 管理 action `set_media_library_roots`。导入、扫描、上传落点、压缩目录与媒体读取都只能落在这些根内；禁止 `/`、家目录及系统关键目录；移除 `collection_roots()` 通用放行父目录的规则。
+- **旧数据迁移**：未配置任何显式根时，自动把已导入集合目录自身（绝不加父目录）作为兼容库根；既有媒体库仍可读取/重扫/导入到原目录。需要保留“集合兄弟目录上传”的用户把上层媒体库目录显式配置为根即可。
+- **上传落点兼容**：`resolve_folder_upload_target` 不再返回越界的集合父目录；不合法时返回过滤后的候选或显式媒体库根。
+- **绕过路径修复**：小说读取/搜索/样本/导入/扫描与封面读取统一走 canonical 路径、非符号链接与扩展名/体积校验；波形 action 校验音视频类型并拒绝符号链接，ffmpeg 输入与 `.SlimeWorks/waveform` 缓存逐层拒绝软链、写前校验 canonical 目录；压缩新增/修改目录限制在媒体库根内、禁止远程 `compression_init`，永久删源/改名前重新校验源与成品都在压缩根内且不是软链；媒体/小说扫描器均 `follow_links(false)`，删除条目与清理缓存前重新 canonical 校验并拒绝符号链接。
+- **兼容性变化**：无授权码的旧本机/无头部署必须补授权码；未配置媒体库根的新节点需先配置 `--media-root` / `media_roots` / `SLIME_NODE_MEDIA_ROOTS` 才能导入新目录；`/logs` 外壳仍免鉴权，其余受保护路由需要授权。
 

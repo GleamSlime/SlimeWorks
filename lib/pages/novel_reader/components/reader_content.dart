@@ -21,10 +21,12 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/reader_load_timing.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_menu.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_pagination_loading.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_translated_paragraph.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 
@@ -598,8 +600,10 @@ class ReaderContentState extends State<ReaderContent> {
     }
     _chunkVisibleOffsets = List<int>.filled(_contentChunks.length + 1, 0);
     for (int i = 0; i < _contentChunks.length; i++) {
+      // HTML 选区/批注坐标与分页一致，统一用折叠空白后的 map.text 偏移，
+      // 否则 XHTML 缩进空白会让后续分块的批注整体错位。
       final int length = isHtml
-          ? readerHtmlVisibleText(_contentChunks[i]).length
+          ? ReaderHtmlTextMap.fromHtml(_contentChunks[i]).text.length
           : _contentChunks[i].length;
       _chunkVisibleOffsets[i + 1] = _chunkVisibleOffsets[i] + length;
     }
@@ -1789,6 +1793,7 @@ class ReaderContentState extends State<ReaderContent> {
     int columns = 1,
   }) {
     final paginateHtml = shouldRenderHtml && _hasImages;
+    final chapterIndex = widget.controller.currentChapterIndex.value;
     final m = AppTheme.metrics;
     final gutter = m.kSpace40;
     final String source;
@@ -1796,7 +1801,11 @@ class ReaderContentState extends State<ReaderContent> {
       // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
       if (!identical(content, _paginationSourceHtml) &&
           content != _paginationSourceHtml) {
-        _paginationSourceText = readerHtmlVisibleText(content);
+        _paginationSourceText = ReaderLoadTiming.measureHtmlText(
+          chapter: chapterIndex,
+          inputChars: content.length,
+          run: () => readerHtmlVisibleText(content),
+        );
         _paginationSourceHtml = content;
       }
       source = _paginationSourceText;
@@ -1817,7 +1826,6 @@ class ReaderContentState extends State<ReaderContent> {
       columnWidth,
       constraints.maxHeight - padding.vertical,
     );
-    final chapterIndex = widget.controller.currentChapterIndex.value;
     final key = (
       chapter: chapterIndex,
       content,
@@ -1847,25 +1855,32 @@ class ReaderContentState extends State<ReaderContent> {
         }
         return _buildPaginationLoading(context);
       }
-      final pages = paginateHtml
-          ? ReaderPaginator.paginateHtmlWithOffsets(
-              html: source,
-              size: pageSize,
-              style: style,
-              scaler: scaler,
-            )
-          : ReaderPaginator.paginateWithOffsets(
-              text: source,
-              size: pageSize,
-              style: style,
-              scaler: scaler,
-            );
+      final pages = ReaderLoadTiming.measurePagination(
+        chapter: chapterIndex,
+        sourceLength: source.length,
+        html: paginateHtml,
+        async: false,
+        run: () => paginateHtml
+            ? ReaderPaginator.paginateHtmlWithOffsets(
+                html: source,
+                size: pageSize,
+                style: style,
+                scaler: scaler,
+              )
+            : ReaderPaginator.paginateWithOffsets(
+                text: source,
+                size: pageSize,
+                style: style,
+                scaler: scaler,
+              ),
+      );
       _applyPagination(
         key,
         pages,
         paginateHtml: paginateHtml,
         chapterIndex: chapterIndex,
         columns: columns,
+        async: false,
       );
     }
     return NotificationListener<ReaderAnnotationPointerNotification>(
@@ -1964,6 +1979,7 @@ class ReaderContentState extends State<ReaderContent> {
     required bool paginateHtml,
     required int chapterIndex,
     required int columns,
+    required bool async,
   }) {
     _paginationGeneration++;
     _paginationInProgress = false;
@@ -2005,10 +2021,24 @@ class ReaderContentState extends State<ReaderContent> {
     _paginationChapter = chapterIndex;
     widget.onPageCountChanged?.call(screenCount);
     if (screenCount == 1) widget.onProgressChanged?.call(0.0);
+    final firstPageIndex = _pageIndex;
+    final frameWatch = Stopwatch()..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _pageController.hasClients) {
+      if (!mounted) return;
+      if (_pageController.hasClients) {
         _pageController.jumpToPage(_pageIndex);
       }
+      // 再等一帧，确保 jumpToPage 后的首屏正文也完成构建。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _paginationKey != key) return;
+        ReaderLoadTiming.firstFrame(
+          chapter: chapterIndex,
+          pages: pages.length,
+          pageIndex: firstPageIndex,
+          async: async,
+          elapsed: frameWatch.elapsed,
+        );
+      });
     });
   }
 
@@ -2037,73 +2067,46 @@ class ReaderContentState extends State<ReaderContent> {
     report(0);
 
     final future =
-        (paginateHtml
-                ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
-                    html: source,
-                    size: pageSize,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  )
-                : ReaderPaginator.paginateWithOffsetsAsync(
-                    text: source,
-                    size: pageSize,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  ))
-            .then((pages) {
-              if (cancelled() || pages.isEmpty) return;
-              setState(() {
-                _applyPagination(
-                  key,
-                  pages,
-                  paginateHtml: paginateHtml,
-                  chapterIndex: chapterIndex,
-                  columns: columns,
-                );
-              });
-            });
+        ReaderLoadTiming.measurePaginationAsync(
+          chapter: chapterIndex,
+          sourceLength: source.length,
+          html: paginateHtml,
+          run: () => paginateHtml
+              ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                  html: source,
+                  size: pageSize,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                )
+              : ReaderPaginator.paginateWithOffsetsAsync(
+                  text: source,
+                  size: pageSize,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                ),
+        ).then((pages) {
+          if (cancelled() || pages.isEmpty) return;
+          setState(() {
+            _applyPagination(
+              key,
+              pages,
+              paginateHtml: paginateHtml,
+              chapterIndex: chapterIndex,
+              columns: columns,
+              async: true,
+            );
+          });
+        });
     // 分页进程由 generation 控制生命周期，不需要外部等待
     unawaited(future);
   }
 
-  Widget _buildPaginationLoading(BuildContext context) {
-    final semantic = AppSemantic.of(context);
-    return Center(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _paginationProgress,
-        builder: (context, progress, _) {
-          final percent = (progress * 100).clamp(0, 100).round();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: semantic.accent,
-                  value: percent >= 100 ? 1 : null,
-                ),
-              ),
-              SizedBox(height: AppTheme.metrics.kSpace12),
-              Text(
-                '正在分页 $percent%',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: 13,
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildPaginationLoading(BuildContext context) =>
+      ReaderPaginationLoading(progress: _paginationProgress, fontSize: 13);
 
   Widget _buildPagedHtml(
     String html, {
@@ -2121,25 +2124,19 @@ class ReaderContentState extends State<ReaderContent> {
     final pageText = _pageHtmlAnalysisFor(html);
     final visible = pageText.visibleText;
     final visibleLength = pageText.map.text.length;
-    final localAnnotations = _currentAnnotations()
+    final chapterAnnotations = _currentAnnotations()
         .where(
           (annotation) =>
               annotation.end > baseOffset &&
               annotation.start < baseOffset + visibleLength,
         )
-        .map(
-          (annotation) => annotation.copyWith(
-            start: (annotation.start - baseOffset).clamp(0, visibleLength),
-            end: (annotation.end - baseOffset).clamp(0, visibleLength),
-          ),
-        )
         .toList();
-    final annotations = localAnnotations.isEmpty
+    final annotations = chapterAnnotations.isEmpty
         ? const <NovelAnnotation>[]
         : readerHtmlSourceAnnotations(
                 html: controller.currentContent.value,
                 textMap: _chapterTextMapFor(controller.currentContent.value),
-                annotations: localAnnotations,
+                annotations: chapterAnnotations,
                 visibleBaseOffset: baseOffset,
               )
               .map(
@@ -2589,23 +2586,17 @@ class ReaderContentState extends State<ReaderContent> {
   ) {
     final base = _chunkVisibleOffsets[chunkIndex];
     final end = _chunkVisibleOffsets[chunkIndex + 1];
-    final annotations = _currentAnnotations()
+    final chapterAnnotations = _currentAnnotations()
         .where((annotation) => annotation.start < end && annotation.end > base)
-        .map(
-          (annotation) => annotation.copyWith(
-            start: (annotation.start - base).clamp(0, end - base).toInt(),
-            end: (annotation.end - base).clamp(0, end - base).toInt(),
-          ),
-        )
         .toList();
-    final annotatedHtml = annotations.isEmpty
+    final annotatedHtml = chapterAnnotations.isEmpty
         ? htmlChunk
         : applyReaderAnnotationsToHtml(
             htmlChunk,
             readerHtmlSourceAnnotations(
               html: controller.currentContent.value,
               textMap: _chapterTextMapFor(controller.currentContent.value),
-              annotations: annotations,
+              annotations: chapterAnnotations,
               visibleBaseOffset: base,
             ),
           );

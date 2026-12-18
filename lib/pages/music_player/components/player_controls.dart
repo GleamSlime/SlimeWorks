@@ -143,18 +143,24 @@ class PlayerControls extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
+            key: const ValueKey('music_player_prev'),
             onPressed: viewModel.playPrevious,
-            icon: DrawIcon(StrokeIcons.skipPrevious, size: scaleW(38)),
+            icon: DrawIcon(StrokeIcons.skipPrevious, size: scaleW(44)),
             color: iconColor,
           ),
+          // 截图里上一首/播放/下一首横向间距较大，按播放键中心约 1/4 宽度展开
+          SizedBox(width: scaleW(32)),
           IconButton(
+            key: const ValueKey('music_player_toggle'),
             onPressed: viewModel.togglePlayPause,
             icon: DrawIcon(playing ? StrokeIcons.pause : StrokeIcons.playArrow, size: m.iconSize48),
             color: iconColor,
           ),
+          SizedBox(width: scaleW(32)),
           IconButton(
+            key: const ValueKey('music_player_next'),
             onPressed: viewModel.playNext,
-            icon: DrawIcon(StrokeIcons.skipNext, size: scaleW(38)),
+            icon: DrawIcon(StrokeIcons.skipNext, size: scaleW(44)),
             color: iconColor,
           ),
         ],

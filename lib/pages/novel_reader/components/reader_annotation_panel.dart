@@ -14,6 +14,8 @@ import 'package:slime_works/core/services/novel_annotation.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
@@ -21,7 +23,6 @@ import 'package:slime_works/view_models/novel_annotation_controller.dart';
 const Duration _searchDebounce = Duration(milliseconds: 500);
 const Duration _detailTransition = Duration(milliseconds: 300);
 const int _noteLengthLimit = 1000;
-const double _detailContentMaxWidth = 640;
 
 mixin _LocalFeedback<T extends StatefulWidget> on State<T> {
   final _feedbackKey = GlobalKey();
@@ -262,7 +263,6 @@ class _ReaderAnnotationPanelState extends State<ReaderAnnotationPanel>
           child: Column(
             children: [
               feedbackHost,
-              _SheetDragHandle(color: semantic.borderStrong),
               _AnnotationSearchBar(
                 controller: _searchController,
                 showCancel:
@@ -611,21 +611,12 @@ class _ThoughtCard extends StatelessWidget {
     final note = annotation.note?.trim() ?? '';
     return Padding(
       padding: EdgeInsets.only(bottom: metrics.kSpace12),
-      child: Material(
+      child: AppCard(
         color: semantic.surfaceRaised,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: metrics.radius8,
-          side: BorderSide(
-            color: semantic.hairline,
-            width: metrics.strokeHairline,
-          ),
-        ),
-        child: InkWell(
-          onTap: enabled ? onOpenDetail : null,
-          child: Padding(
-            padding: EdgeInsets.all(metrics.kSpace16),
-            child: Column(
+        borderRadius: metrics.radius8,
+        padding: EdgeInsets.all(metrics.kSpace16),
+        onTap: enabled ? onOpenDetail : null,
+        child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _HighlightedText(
@@ -710,9 +701,7 @@ class _ThoughtCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 }
 
@@ -744,21 +733,12 @@ class _UnderlineCard extends StatelessWidget {
     final isBookmark = annotation.kind == NovelAnnotationKind.bookmark;
     return Padding(
       padding: EdgeInsets.only(bottom: metrics.kSpace12),
-      child: Material(
+      child: AppCard(
         color: semantic.surfaceRaised,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: metrics.radius6,
-          side: BorderSide(
-            color: semantic.hairline,
-            width: metrics.strokeHairline,
-          ),
-        ),
-        child: InkWell(
-          onTap: enabled ? onJump : null,
-          child: Padding(
-            padding: EdgeInsets.all(metrics.kSpace12),
-            child: Row(
+        borderRadius: metrics.radius6,
+        padding: EdgeInsets.all(metrics.kSpace12),
+        onTap: enabled ? onJump : null,
+        child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (isBookmark)
@@ -855,9 +835,7 @@ class _UnderlineCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 }
 
@@ -1045,7 +1023,7 @@ class _AnnotationDetailOverlayState extends State<_AnnotationDetailOverlay>
                   child: Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: scaleW(_detailContentMaxWidth),
+                        maxWidth: ContentWidth.medium.rawMaxWidth,
                       ),
                       child: GestureDetector(
                         onTap: () {},

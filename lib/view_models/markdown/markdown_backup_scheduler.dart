@@ -42,6 +42,8 @@ class MarkdownBackupScheduler {
   late String _nodeId;
   int _generation = 0;
   bool _disposed = false;
+  bool _started = false;
+  bool _paused = false;
   bool _checking = false;
   int _checkToken = 0;
 
@@ -61,17 +63,35 @@ class MarkdownBackupScheduler {
 
   void start() {
     if (_disposed) return;
+    _started = true;
+    _paused = false;
     unawaited(checkNow(force: true));
+    _restartTimer();
+  }
+
+  /// 应用进入后台/隐藏时销毁定时器；回到前台由 [resume] 重新按需创建。
+  void pause() {
+    if (_disposed || _paused) return;
+    _paused = true;
     _timer?.cancel();
-    _timer = Timer.periodic(_pollInterval, (_) {
-      unawaited(checkNow());
-    });
+    _timer = null;
   }
 
   void resume() {
     if (_disposed) return;
+    _paused = false;
     // resumed 只刷新状态，不代表可以补发错过的计划。
     unawaited(checkNow(force: true));
+    _restartTimer();
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (_disposed || !_started || _paused || _unsupported) return;
+    _timer = Timer.periodic(_pollInterval, (_) {
+      unawaited(checkNow());
+    });
   }
 
   void _onNodeChanged(String nextNode) {
@@ -90,6 +110,7 @@ class MarkdownBackupScheduler {
     _attemptedDate = null;
     _missedDate = null;
     _resetNodeGeneration();
+    _restartTimer();
   }
 
   bool _isCurrent(int generation, String nodeId) =>
@@ -133,6 +154,7 @@ class MarkdownBackupScheduler {
         _armedDate = null;
         _armedTime = null;
         _armedScheduledAt = null;
+        _restartTimer();
         return;
       }
       _statusFailures++;
@@ -235,6 +257,7 @@ class MarkdownBackupScheduler {
           : MarkdownException.from(error);
       if (exception.code == 'markdown_backup_unsupported') {
         _unsupported = true;
+        _restartTimer();
       }
       // 其他失败也保留 _attemptedDate：当天绝不自动重试。
     }

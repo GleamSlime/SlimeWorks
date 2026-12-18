@@ -13,6 +13,7 @@ import 'package:slime_works/pages/ledger/components/ledger_charts.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_viewmodel.dart';
 
@@ -57,6 +58,10 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
       AppFeedback.success('已记下一笔');
     }
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerHomeSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
