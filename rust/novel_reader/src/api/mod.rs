@@ -4,6 +4,8 @@ mod api_details;
 mod api_metadata;
 mod api_recommend;
 mod api_search;
+mod api_search_match;
+mod chapter_locate;
 mod api_search_cache;
 mod api_search_index;
 mod api_tags;
@@ -788,18 +790,11 @@ pub fn get_chapter_content_with_options(
         "epub" => {
             // 对外 chapter_index 是过滤封面/空白页后的可见列表下标；
             // 章节 id 保存了原始 spine 位置，旧客户端也无需感知这层过滤。
-            let content = get_novel_content(file_path.clone())?;
-            let chapter = content.chapters.get(chapter_index).ok_or_else(|| {
-                format!(
-                    "Chapter {} not found (visible chapters: {})",
-                    chapter_index,
-                    content.chapters.len()
-                )
-            })?;
-            let spine_index =
-                crate::parser::EpubParser::source_spine_index(&chapter.id).ok_or_else(|| {
-                    format!("Chapter {} is missing EPUB source index", chapter.id)
-                })?;
+            let spine_index = chapter_locate::resolve_epub_chapter_spine(
+                &file_path,
+                &path,
+                chapter_index,
+            )?;
             crate::parser::EpubParser::get_chapter_content_with_options(
                 &path,
                 spine_index,

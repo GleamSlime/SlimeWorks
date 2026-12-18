@@ -33,10 +33,14 @@ pub struct SearchBatchResult {
     pub is_finished: bool,
 }
 
+pub(crate) use super::api_search_match::strip_all_html_tags;
+use super::api_search_match::{count_matches, search_in_text};
+
 fn count_matches_in_chapters(chapters: &[SearchChapterText], keyword_lower: &str) -> usize {
+    let caseless_keyword = is_caseless_keyword(keyword_lower);
     chapters
         .iter()
-        .map(|chapter| count_matches(&chapter.text, keyword_lower))
+        .map(|chapter| count_matches(&chapter.text, keyword_lower, caseless_keyword))
         .sum()
 }
 
@@ -47,44 +51,11 @@ fn get_search_cancelled() -> &'static Arc<Mutex<bool>> {
     SEARCH_CANCELLED.get_or_init(|| Arc::new(Mutex::new(false)))
 }
 
-fn is_search_cancelled() -> bool {
+pub(super) fn is_search_cancelled() -> bool {
     get_search_cancelled()
         .lock()
         .map(|flag| *flag)
         .unwrap_or(false)
-}
-
-/// 简单地去除所有HTML标签（用于搜索与标签匹配）
-///
-/// 同步移除 `<script>`/`<style>` 块和注释：只看标签本身会把样式表/脚本内容
-/// 当成正文，导致标签规则误命中。单次交替正则与旧实现同等量级。
-pub(crate) fn strip_all_html_tags(html: &str) -> String {
-    use regex::Regex;
-    use std::sync::OnceLock;
-
-    // 纯文本 TXT 占绝大多数：没有标签/实体时直接返回，避免每本书 1 次正则 + 6 次 replace 分配。
-    if !html.contains('<') && !html.contains('&') {
-        return html.to_string();
-    }
-
-    static TAG_REGEX: OnceLock<Regex> = OnceLock::new();
-    let tag_regex = TAG_REGEX.get_or_init(|| {
-        Regex::new(
-            r"(?is)<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<!--.*?-->|<[^>]+>",
-        )
-        .unwrap()
-    });
-    let result = tag_regex.replace_all(html, "");
-
-    // 解码常见的 HTML 实体
-    let result = result.replace("&nbsp;", " ");
-    let result = result.replace("&lt;", "<");
-    let result = result.replace("&gt;", ">");
-    let result = result.replace("&amp;", "&");
-    let result = result.replace("&quot;", "\"");
-    let result = result.replace("&#39;", "'");
-
-    result.to_string()
 }
 
 /// 搜索书籍内容中的关键词（支持EPUB按需加载）
@@ -99,6 +70,12 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
         *flag = false;
     }
 
+    let keyword_lower = keyword.to_lowercase();
+    if keyword_lower.is_empty() {
+        return Ok(Vec::new());
+    }
+    let caseless_keyword = is_caseless_keyword(&keyword_lower);
+
     // 命中纯文本缓存时无需再载入整本内容/解压 EPUB
     let chapters = get_search_chapters(&file_path, None, true)?;
     let mut matches = Vec::new();
@@ -107,7 +84,14 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
             break;
         }
         // chapter.index 已是可见列表下标，搜索结果可直接用于跳章。
-        search_in_text(&chapter.text, &keyword, chapter.index, &chapter.title, &mut matches);
+        search_in_text(
+            &chapter.text,
+            &keyword_lower,
+            caseless_keyword,
+            chapter.index,
+            &chapter.title,
+            &mut matches,
+        );
     }
 
     Ok(matches)
@@ -131,73 +115,6 @@ pub(super) fn lowercase_cow(text: &str, caseless_keyword: bool) -> std::borrow::
     } else {
         std::borrow::Cow::Owned(text.to_lowercase())
     }
-}
-
-/// 在文本中搜索关键词并添加到匹配列表
-///
-/// 旧实现把正文转成 `Vec<char>` 后按字符滑窗逐个比较，长章节是 O(n·m) 的
-/// 逐位比较；这里改成对 `str::find` 的循环匹配，标准库内部走 memchr，
-/// 顺序扫描一遍即可。
-fn search_in_text(
-    clean_text: &str,
-    keyword: &str,
-    chapter_index: usize,
-    chapter_title: &str,
-    matches: &mut Vec<SearchMatch>,
-) {
-    let keyword_lower = keyword.to_lowercase();
-    if keyword_lower.is_empty() {
-        return;
-    }
-    let text_lower = lowercase_cow(clean_text, is_caseless_keyword(&keyword_lower));
-    if text_lower.len() < keyword_lower.len() {
-        return;
-    }
-
-    // 片段要按原文字符切；整章只在首次命中时才展开，未命中章节省掉 4 倍内存分配
-    let mut text_chars: Option<Vec<char>> = None;
-    let kw_chars = keyword_lower.chars().count();
-    let mut search_from = 0usize;
-    // search_from 对应的原文字符偏移；小写化极少改变字符数，CJK 完全一致
-    let mut char_offset = 0usize;
-
-    let mut scanned = 0usize;
-    while search_from < text_lower.len() {
-        scanned += 1;
-        if scanned % 64 == 0 && is_search_cancelled() {
-            return;
-        }
-        let Some(found) = text_lower[search_from..].find(keyword_lower.as_str()) else {
-            break;
-        };
-        let match_start = search_from + found;
-        char_offset += text_lower[search_from..match_start].chars().count();
-        let char_start = char_offset;
-        let chars = text_chars.get_or_insert_with(|| clean_text.chars().collect());
-        let start_char = char_start.saturating_sub(50);
-        let end_char = (char_start + kw_chars + 50).min(chars.len());
-        let snippet: String = chars[start_char..end_char].iter().collect();
-
-        matches.push(SearchMatch {
-            chapter_index,
-            chapter_title: chapter_title.to_string(),
-            position: char_start, // 以字符为单位的位置
-            snippet,
-        });
-
-        search_from = match_start + keyword_lower.len();
-        char_offset += text_lower[match_start..search_from].chars().count();
-    }
-}
-
-/// 只统计关键词出现次数（不构造片段），供书库全文搜索使用。
-fn count_matches(clean_text: &str, keyword_lower: &str) -> usize {
-    if keyword_lower.is_empty() {
-        return 0;
-    }
-    lowercase_cow(clean_text, is_caseless_keyword(keyword_lower))
-        .match_indices(keyword_lower)
-        .count()
 }
 
 /// 取消搜索
@@ -693,4 +610,6 @@ mod tests {
         let mut flag = get_search_cancelled().lock().unwrap();
         *flag = false;
     }
+
+
 }

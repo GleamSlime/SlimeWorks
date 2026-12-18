@@ -125,17 +125,12 @@ pub(super) fn read_chapter_html_archive(
     resource_path: &Path,
 ) -> Option<String> {
     let raw_name = resource_path.to_string_lossy().replace('\\', "/");
-    // 先确定实际存在的 entry 名称；每条探测语句结束后临时 ZipFile 即释放。
-    let raw_exists = archive.by_name(&raw_name).is_ok();
-    let entry_name = if raw_exists {
-        raw_name.clone()
+    // 用中央目录索引探测，避免先 by_name 打开一次再重复打开同一条目。
+    let entry_name = if archive.index_for_name(&raw_name).is_some() {
+        raw_name
     } else {
         let normalized = normalize_epub_path(&raw_name);
-        if normalized == raw_name {
-            return None;
-        }
-        let normalized_exists = archive.by_name(&normalized).is_ok();
-        if !normalized_exists {
+        if normalized == raw_name || archive.index_for_name(&normalized).is_none() {
             return None;
         }
         normalized
@@ -146,11 +141,11 @@ pub(super) fn read_chapter_html_archive(
     if entry.is_dir() {
         return None;
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
     if entry.read_to_end(&mut bytes).is_err() {
         return None;
     }
-    Some(EpubParser::decode_chapter_bytes(&bytes))
+    Some(EpubParser::decode_chapter_bytes_owned(bytes))
 }
 
 /// 解析 EPUB3 nav 文档（properties="nav"）里的目录链接。
@@ -177,15 +172,16 @@ pub(super) fn collect_epub3_nav_titles(
         return;
     }
     drop(entry);
-    let html = EpubParser::decode_chapter_bytes(&bytes);
-    let Ok(nav_re) = Regex::new(r"(?is)<nav\b([^>]*)>(.*?)</nav\s*>") else {
-        return;
-    };
-    let Ok(toc_type_re) =
-        Regex::new(r#"(?i)\btype\s*=\s*["'][^"']*\btoc\b[^"']*["']"#)
-    else {
-        return;
-    };
+    let html = EpubParser::decode_chapter_bytes_owned(bytes);
+    use std::sync::OnceLock;
+    static NAV: OnceLock<Regex> = OnceLock::new();
+    static TOC_TYPE: OnceLock<Regex> = OnceLock::new();
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    static HREF: OnceLock<Regex> = OnceLock::new();
+    let nav_re = NAV.get_or_init(|| Regex::new(r"(?is)<nav\b([^>]*)>(.*?)</nav\s*>").unwrap());
+    let toc_type_re = TOC_TYPE.get_or_init(|| {
+        Regex::new(r#"(?i)\btype\s*=\s*["'][^"']*\btoc\b[^"']*["']"#).unwrap()
+    });
     let mut toc_body: Option<String> = None;
     for caps in nav_re.captures_iter(&html) {
         let attrs = &caps[1];
@@ -202,12 +198,10 @@ pub(super) fn collect_epub3_nav_titles(
     let Some(body) = toc_body else {
         return;
     };
-    let Ok(link_re) = Regex::new(r"(?is)<a\b([^>]*)>(.*?)</a\s*>") else {
-        return;
-    };
-    let Ok(href_re) = Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#) else {
-        return;
-    };
+    let link_re = LINK.get_or_init(|| Regex::new(r"(?is)<a\b([^>]*)>(.*?)</a\s*>").unwrap());
+    let href_re = HREF.get_or_init(|| {
+        Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#).unwrap()
+    });
     for caps in link_re.captures_iter(&body) {
         let Some(href_cap) = href_re.captures(&caps[1]) else {
             continue;
@@ -253,18 +247,16 @@ pub(super) fn collect_raw_ncx_titles(
         return;
     }
     drop(entry);
-    let xml = EpubParser::decode_chapter_bytes(&bytes);
-    let Ok(point_re) = Regex::new(r"(?is)<navPoint\b[^>]*>(.*?)</navPoint\s*>") else {
-        return;
-    };
-    let Ok(label_re) = Regex::new(r"(?is)<text\b[^>]*>(.*?)</text\s*>") else {
-        return;
-    };
-    let Ok(content_re) =
-        Regex::new(r#"(?is)<content\b[^>]*\bsrc\s*=\s*["']([^"']+)["']"#)
-    else {
-        return;
-    };
+    let xml = EpubParser::decode_chapter_bytes_owned(bytes);
+    use std::sync::OnceLock;
+    static POINT: OnceLock<Regex> = OnceLock::new();
+    static LABEL: OnceLock<Regex> = OnceLock::new();
+    static CONTENT: OnceLock<Regex> = OnceLock::new();
+    let point_re = POINT.get_or_init(|| Regex::new(r"(?is)<navPoint\b[^>]*>(.*?)</navPoint\s*>").unwrap());
+    let label_re = LABEL.get_or_init(|| Regex::new(r"(?is)<text\b[^>]*>(.*?)</text\s*>").unwrap());
+    let content_re = CONTENT.get_or_init(|| {
+        Regex::new(r#"(?is)<content\b[^>]*\bsrc\s*=\s*["']([^"']+)["']"#).unwrap()
+    });
     for caps in point_re.captures_iter(&xml) {
         let block = caps.get(1).map(|m| m.as_str()).unwrap_or("");
         let Some(label_cap) = label_re.captures(block) else {

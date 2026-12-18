@@ -129,7 +129,7 @@ impl EpubParser {
                 continue;
             }
             if let Some(html) = chapter_html.as_deref() {
-                if Self::is_blank_chapter_html(html) {
+                if super::parser_epub_blank::is_blank_chapter_html(html) {
                     continue;
                 }
             }
@@ -172,9 +172,17 @@ impl EpubParser {
             return covers;
         }
         drop(container);
-        let Some(opf_path) = regex::Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#)
-            .ok()
-            .and_then(|re| re.captures(&container_xml))
+        // 正则只编译一次；旧实现每个 manifest item 的每个属性都重新编译 Regex，百章书会编译数百次。
+        static CONTAINER_PATH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static ITEM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static REFERENCE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static ATTR_PROPERTIES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static ATTR_MEDIA_TYPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        static ATTR_HREF: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let container_re = CONTAINER_PATH
+            .get_or_init(|| regex::Regex::new(r#"full-path\s*=\s*["']([^"']+)["']"#).unwrap());
+        let Some(opf_path) = container_re
+            .captures(&container_xml)
             .map(|caps| caps[1].to_string())
         else {
             return covers;
@@ -188,22 +196,23 @@ impl EpubParser {
         }
         drop(opf_file);
 
-        let Ok(item_re) = regex::Regex::new(r"(?is)<item\b([^>]*)>") else {
-            return covers;
-        };
-        let Ok(reference_re) =
+        let item_re = ITEM.get_or_init(|| regex::Regex::new(r"(?is)<item\b([^>]*)>").unwrap());
+        let reference_re = REFERENCE.get_or_init(|| {
             regex::Regex::new(r#"(?is)<reference\b[^>]*type\s*=\s*["']cover["'][^>]*>"#)
-        else {
-            return covers;
-        };
-        let attr = |attrs: &str, name: &str| {
-            regex::Regex::new(&format!(
-                r#"(?is)\b{}\s*=\s*["']([^"']+)["']"#,
-                regex::escape(name)
-            ))
-            .ok()?
-            .captures(attrs)
-            .map(|caps| caps[1].trim().to_string())
+                .unwrap()
+        });
+        let attr_properties = ATTR_PROPERTIES.get_or_init(|| {
+            regex::Regex::new(r#"(?is)\bproperties\s*=\s*["']([^"']+)["']"#).unwrap()
+        });
+        let attr_media_type = ATTR_MEDIA_TYPE.get_or_init(|| {
+            regex::Regex::new(r#"(?is)\bmedia-type\s*=\s*["']([^"']+)["']"#).unwrap()
+        });
+        let attr_href =
+            ATTR_HREF.get_or_init(|| regex::Regex::new(r#"(?is)\bhref\s*=\s*["']([^"']+)["']"#).unwrap());
+        let attr = |attrs: &str, regex: &regex::Regex| {
+            regex
+                .captures(attrs)
+                .map(|caps| caps[1].trim().to_string())
         };
         let opf_base = Path::new(&opf_path)
             .parent()
@@ -230,14 +239,14 @@ impl EpubParser {
 
         for caps in item_re.captures_iter(&opf) {
             let attrs = &caps[1];
-            let properties = attr(attrs, "properties").unwrap_or_default();
-            let media_type = attr(attrs, "media-type").unwrap_or_default();
+            let properties = attr(attrs, attr_properties).unwrap_or_default();
+            let media_type = attr(attrs, attr_media_type).unwrap_or_default();
             if properties
                 .split_ascii_whitespace()
                 .any(|property| property.eq_ignore_ascii_case("cover"))
                 && (media_type.contains("html") || media_type.contains("xml"))
             {
-                if let Some(href) = attr(attrs, "href") {
+                if let Some(href) = attr(attrs, attr_href) {
                     covers.insert(resolve(&href));
                 }
             }
@@ -246,87 +255,12 @@ impl EpubParser {
         // EPUB2 guide 的 cover reference 直接指向 XHTML 封面文档。
         for reference in reference_re.captures_iter(&opf) {
             let tag = &reference[0];
-            if let Some(href) = attr(tag, "href") {
+            if let Some(href) = attr(tag, attr_href) {
                 covers.insert(resolve(&href));
             }
         }
 
         covers
-    }
-
-    /// 空白章节不进入阅读列表；含图片等可视资源的章节必须保留。
-    fn is_blank_chapter_html(html: &str) -> bool {
-        use std::sync::OnceLock;
-        static BODY: OnceLock<Regex> = OnceLock::new();
-        static HIDDEN: OnceLock<Vec<Regex>> = OnceLock::new();
-        static MEDIA: OnceLock<Regex> = OnceLock::new();
-        static COMMENT: OnceLock<Regex> = OnceLock::new();
-        static NUMERIC_ENTITY: OnceLock<Regex> = OnceLock::new();
-        static TAG: OnceLock<Regex> = OnceLock::new();
-
-        let body_re = BODY.get_or_init(|| {
-            Regex::new(r"(?is)<body\b[^>]*>(.*?)</body>").unwrap()
-        });
-        let hidden = HIDDEN.get_or_init(|| {
-            [
-                r"(?is)<script\b[^>]*>.*?</script\s*>",
-                r"(?is)<style\b[^>]*>.*?</style\s*>",
-                r"(?is)<noscript\b[^>]*>.*?</noscript\s*>",
-                r"(?is)<template\b[^>]*>.*?</template\s*>",
-                r"(?is)<head\b[^>]*>.*?</head\s*>",
-            ]
-            .into_iter()
-            .map(|pattern| Regex::new(pattern).unwrap())
-            .collect::<Vec<_>>()
-        });
-        let media_re = MEDIA.get_or_init(|| {
-            Regex::new(
-                r"(?is)<(img|image|svg|video|audio|canvas|iframe|object|embed|input|textarea|table|hr|math)\b",
-            )
-            .unwrap()
-        });
-        let comment_re = COMMENT.get_or_init(|| Regex::new(r"(?is)<!--.*?-->").unwrap());
-        let tag_re = TAG.get_or_init(|| Regex::new(r"(?s)<[^>]*>").unwrap());
-
-        let body = body_re
-            .captures(html)
-            .and_then(|caps| caps.get(1))
-            .map(|m| m.as_str())
-            .unwrap_or(html);
-        let mut without_hidden = body.to_string();
-        for regex in hidden {
-            without_hidden = regex.replace_all(&without_hidden, "").into_owned();
-        }
-        let without_comments = comment_re.replace_all(&without_hidden, "");
-        if media_re.is_match(&without_comments) {
-            return false;
-        }
-        let text = tag_re.replace_all(&without_comments, "");
-        let named_decoded = text
-            .replace("&nbsp;", " ")
-            .replace("&emsp;", " ")
-            .replace("&ensp;", " ")
-            .replace("&thinsp;", " ")
-            .replace("&zwsp;", "");
-        let numeric_entity_re = NUMERIC_ENTITY.get_or_init(|| {
-            Regex::new(r"(?i)&#(?:x([0-9a-f]+)|([0-9]+));").unwrap()
-        });
-        let decoded =
-            numeric_entity_re.replace_all(&named_decoded, |caps: &regex::Captures<'_>| {
-                let hex = caps
-                    .get(1)
-                    .and_then(|m| u32::from_str_radix(m.as_str(), 16).ok());
-                let decimal = caps.get(2).and_then(|m| m.as_str().parse::<u32>().ok());
-                let Some(code) = hex.or(decimal) else {
-                    return caps[0].to_string();
-                };
-                match char::from_u32(code) {
-                    Some('\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}') => String::new(),
-                    Some(ch) if ch.is_whitespace() => " ".to_string(),
-                    _ => caps[0].to_string(),
-                }
-            });
-        decoded.chars().all(char::is_whitespace)
     }
 
     /// 读取章节原始 HTML（不含图片 base64，也不落盘 CSS）。
@@ -351,7 +285,7 @@ impl EpubParser {
         let (content_bytes, _mime) = doc
             .get_current()
             .ok_or_else(|| anyhow::anyhow!("Chapter {} not found", chapter_index))?;
-        Ok(Self::decode_chapter_bytes(&content_bytes))
+        Ok(Self::decode_chapter_bytes_owned(content_bytes))
     }
 
     /// 一次性读取全书章节原始 HTML（不含图片 base64）。
@@ -368,7 +302,7 @@ impl EpubParser {
             let (content_bytes, _mime) = doc
                 .get_current()
                 .ok_or_else(|| anyhow::anyhow!("Chapter {} not found", index))?;
-            chapters.push(Self::decode_chapter_bytes(&content_bytes));
+            chapters.push(Self::decode_chapter_bytes_owned(content_bytes));
         }
         Ok(chapters)
     }
@@ -386,7 +320,7 @@ impl EpubParser {
             let (content_bytes, _mime) = doc
                 .get_current()
                 .ok_or_else(|| anyhow::anyhow!("Chapter {} not found", index))?;
-            visitor(index, Self::decode_chapter_bytes(&content_bytes));
+            visitor(index, Self::decode_chapter_bytes_owned(content_bytes));
         }
         Ok(())
     }
@@ -448,7 +382,7 @@ impl EpubParser {
             ];
             for fb in &fallbacks {
                 let (s, _, _) = fb.decode(content_bytes);
-                let s = s.to_string();
+                let s = s.into_owned();
                 if !s.contains('\u{FFFD}') {
                     println!("EpubParser: fallback decode used: {}", fb.name());
                     return s;
@@ -456,6 +390,14 @@ impl EpubParser {
             }
         }
         content
+    }
+
+    /// 接管已有字节缓冲的解码入口：合法 UTF-8 零拷贝，避免每章多拷一份 HTML。
+    pub(crate) fn decode_chapter_bytes_owned(content_bytes: Vec<u8>) -> String {
+        match String::from_utf8(content_bytes) {
+            Ok(text) => text,
+            Err(error) => Self::decode_chapter_bytes(error.as_bytes()),
+        }
     }
 
     /// 从章节 id 提取解析时保存的原始 spine 位置。
@@ -528,7 +470,7 @@ impl EpubParser {
         // 章节文件在 epub 内的路径：图片 src 是相对它解析的；取不到就退回按文件名匹配
         let chapter_path = doc.get_current_path();
 
-        let mut content = Self::decode_chapter_bytes(&content_bytes);
+        let mut content = Self::decode_chapter_bytes_owned(content_bytes);
 
         // 图片与 CSS 共用同一个 zip 句柄：旧实现每章要为图片和 CSS 各开一次 zip
         // （plus EpubDoc 自己那次），三次解析中央目录纯属重复劳动。
@@ -567,21 +509,6 @@ impl EpubParser {
             content = Self::inline_css_styles(&content, &css_content);
         }
 
-        // 返回处理后的HTML内容（保留HTML标签和base64图片）
-        println!(
-            "EpubParser: Returning chapter content, length: {} chars, contains 'data:image': {}",
-            content.len(),
-            content.contains("data:image")
-        );
-
-        // 打印前500个字符用于调试
-        let preview: String = content.chars().take(500).collect();
-        if content.chars().count() > 500 {
-            println!("EpubParser: Content preview: {}", preview);
-        } else {
-            println!("EpubParser: Full content: {}", content);
-        }
-
         Ok(content)
     }
 
@@ -597,9 +524,10 @@ impl EpubParser {
         chapter_path: Option<&Path>,
         html: &str,
     ) -> Result<String> {
-        use regex::Regex;
-
-        let img_regex = Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#)?;
+        static IMG_TAG: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        let img_regex = IMG_TAG.get_or_init(|| {
+            Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#).unwrap()
+        });
 
         // 先收集本章引用的 src 集合，同名只读一次 zip
         let mut wanted: Vec<String> = Vec::new();
@@ -667,9 +595,10 @@ impl EpubParser {
         chapter_path: Option<&Path>,
         html: &str,
     ) -> Result<String> {
-        use regex::Regex;
-
-        let img_regex = Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#)?;
+        static IMG_TAG: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        let img_regex = IMG_TAG.get_or_init(|| {
+            Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#).unwrap()
+        });
         let mut wanted: Vec<String> = Vec::new();
         for caps in img_regex.captures_iter(html) {
             let src = caps[1].to_string();
@@ -757,11 +686,15 @@ impl EpubParser {
 
     /// 将CSS样式内联到HTML元素中
     pub(crate) fn inline_css_styles(html: &str, css: &str) -> String {
-        use regex::Regex;
         use std::collections::HashMap;
+        static CSS_RULE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        static CLASS_TAG: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        static STYLE_ATTR: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
 
         let mut class_styles: HashMap<String, String> = HashMap::new();
-        let css_rule_regex = Regex::new(r"\.([a-zA-Z0-9_-]+)\s*\{([^}]+)\}").unwrap();
+        let css_rule_regex = CSS_RULE.get_or_init(|| {
+            Regex::new(r"\.([a-zA-Z0-9_-]+)\s*\{([^}]+)\}").unwrap()
+        });
 
         for caps in css_rule_regex.captures_iter(css) {
             let class_name = caps[1].to_string();
@@ -769,15 +702,13 @@ impl EpubParser {
             class_styles.insert(class_name, properties);
         }
 
-        println!("EpubParser: Parsed {} CSS class rules", class_styles.len());
-
         if class_styles.is_empty() {
-            println!("EpubParser: No CSS class rules found to inline");
             return html.to_string();
         }
 
-        let tag_regex =
-            Regex::new(r#"<([a-zA-Z0-9]+)([^>]*?)class\s*=\s*["']([^"']+)["']([^>]*?)>"#).unwrap();
+        let tag_regex = CLASS_TAG.get_or_init(|| {
+            Regex::new(r#"<([a-zA-Z0-9]+)([^>]*?)class\s*=\s*["']([^"']+)["']([^>]*?)>"#).unwrap()
+        });
 
         let result = tag_regex.replace_all(html, |caps: &regex::Captures| {
             let tag_name = &caps[1];
@@ -799,7 +730,9 @@ impl EpubParser {
             let inline_style = combined_styles.join(" ");
 
             if after_class.contains("style=") || before_class.contains("style=") {
-                let style_regex = Regex::new(r#"style\s*=\s*["']([^"']*)["']"#).unwrap();
+                let style_regex = STYLE_ATTR.get_or_init(|| {
+                    Regex::new(r#"style\s*=\s*["']([^"']*)["']"#).unwrap()
+                });
                 let full_attrs = format!("{}{}", before_class, after_class);
                 let updated = style_regex.replace(&full_attrs, |s_caps: &regex::Captures| {
                     format!("style=\"{} {}\"", &s_caps[1], inline_style)
@@ -2054,4 +1987,5 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).ok();
     }
+
 }

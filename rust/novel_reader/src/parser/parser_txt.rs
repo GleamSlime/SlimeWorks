@@ -43,7 +43,7 @@ impl TxtParser {
         let mut buffer = Vec::new();
         file.read_to_end(&mut buffer)
             .context("Failed to read txt file")?;
-        Ok(Self::robust_decode(&buffer))
+        Ok(Self::decode_buffer(buffer))
     }
 
     /// 轻量统计 TXT 章节数：只读取/解码一次并匹配标题位置，
@@ -54,7 +54,7 @@ impl TxtParser {
         let mut buffer = Vec::new();
         file.read_to_end(&mut buffer)
             .context("Failed to read txt file")?;
-        let content = Self::robust_decode(&buffer);
+        let content = Self::decode_buffer(buffer);
         let chapter_positions = Self::detect_chapter_positions(&content);
         if chapter_positions.is_empty() {
             return Ok(1);
@@ -71,25 +71,18 @@ impl TxtParser {
 
     /// 识别章节标题位置（解析正文与只统计章节数共用，避免两套规则漂移）。
     fn detect_chapter_positions(content: &str) -> Vec<(usize, String)> {
-        // 6 条正则只编译一次：旧实现每个文件都 Regex::new 6 次，全库章节统计/搜索时
-        // 10 万本书就是 60 万次正则编译，是远程搜索与章节数回填的主要 CPU 热点之一。
-        static CHAPTER_PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
-        let patterns = CHAPTER_PATTERNS.get_or_init(|| {
-            [
-                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+章[^\n]{0,40}",
-                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+节[^\n]{0,40}",
-                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+回[^\n]{0,40}",
-                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+卷[^\n]{0,40}",
-                r"(?m)^\s*Chapter [0-9]+[^\n]{0,40}",
-                r"(?m)^\s*[0-9]+\.[^\n]{1,40}",
-            ]
-            .iter()
-            .filter_map(|pattern| Regex::new(pattern).ok())
-            .collect()
+        // 6 种标题规则合并为一次正则编译与单遍扫描：旧实现各规则各扫一遍 8MB 正文，
+        // 章节切分在 TXT 解析里占了大头。所有分支仍保持各自原有前缀与标题长度限制。
+        static CHAPTER_PATTERN: OnceLock<Option<Regex>> = OnceLock::new();
+        let pattern = CHAPTER_PATTERN.get_or_init(|| {
+            Regex::new(
+                r"(?m)^\s*(?:第[零一二三四五六七八九十百千万0-9]+[章节回卷][^\n]{0,40}|Chapter [0-9]+[^\n]{0,40}|[0-9]+\.[^\n]{1,40})",
+            )
+            .ok()
         });
 
         let mut chapter_positions: Vec<(usize, String)> = Vec::new();
-        for re in patterns {
+        if let Some(re) = pattern {
             for mat in re.find_iter(content) {
                 let title = mat.as_str().trim().to_string();
                 chapter_positions.push((mat.start(), title));
@@ -100,40 +93,33 @@ impl TxtParser {
         chapter_positions.sort_by_key(|k| k.0);
 
         // 去重：同一位置只保留最长的标题（避免"第X章"和"第X卷"重复匹配）
-        let mut deduplicated: Vec<(usize, String)> = Vec::new();
-        for (pos, title) in &chapter_positions {
+        let mut deduplicated: Vec<(usize, String)> = Vec::with_capacity(chapter_positions.len());
+        for (pos, title) in chapter_positions {
             if let Some(last) = deduplicated.last_mut() {
                 // 如果位置相同或非常接近（<10字符），保留更长的标题
                 if pos.saturating_sub(last.0) < 10 {
                     if title.len() > last.1.len() {
-                        last.1 = title.clone();
+                        last.1 = title;
                     }
                     continue;
                 }
             }
-            deduplicated.push((*pos, title.clone()));
+            deduplicated.push((pos, title));
         }
 
         deduplicated
     }
 
-    /// 自动检测并拆分章节
-    fn detect_chapters(novel_id: &str, content: &str) -> Vec<NovelChapter> {
+    /// 计算章节标题与正文切片范围；解析与搜索文本构建共用同一套切分规则。
+    fn chapter_spans(content: &str) -> Vec<(String, std::ops::Range<usize>)> {
         let chapter_positions = Self::detect_chapter_positions(content);
 
         // 如果没找到章节，返回整篇文章
         if chapter_positions.is_empty() {
-            return vec![NovelChapter {
-                id: format!("{}_chapter_0", novel_id),
-                title: "全文".to_string(),
-                index: 0,
-                content: Some(content.to_string()),
-            }];
+            return vec![("全文".to_string(), 0..content.len())];
         }
 
-        let mut chapters = Vec::new();
-
-        let mut chapter_idx = 0;
+        let mut spans = Vec::with_capacity(chapter_positions.len() + 1);
 
         // 若正文开头至第一章之间存在引言、序言或简介内容，提取为前言章节，避免丢内容
         if let Some(&(first_pos, _)) = chapter_positions.first() {
@@ -141,39 +127,53 @@ impl TxtParser {
             if safe_first_pos > 0 {
                 let prologue_content = &content[0..safe_first_pos];
                 if !prologue_content.trim().is_empty() {
-                    chapters.push(NovelChapter {
-                        id: format!("{}_chapter_{}", novel_id, chapter_idx),
-                        title: "序言/前言".to_string(),
-                        index: chapter_idx,
-                        content: Some(prologue_content.to_string()),
-                    });
-                    chapter_idx += 1;
+                    spans.push(("序言/前言".to_string(), 0..safe_first_pos));
                 }
             }
         }
 
-        for (i, (start_pos, title)) in chapter_positions.iter().enumerate() {
-            let safe_start = clamp_char_boundary(content, *start_pos);
-            let raw_end = if i + 1 < chapter_positions.len() {
-                chapter_positions[i + 1].0
-            } else {
-                content.len()
-            };
+        let mut positions_iter = chapter_positions.into_iter().peekable();
+        while let Some((start_pos, title)) = positions_iter.next() {
+            let safe_start = clamp_char_boundary(content, start_pos);
+            let raw_end = positions_iter
+                .peek()
+                .map(|(next_pos, _)| *next_pos)
+                .unwrap_or(content.len());
             let safe_end = clamp_char_boundary(content, raw_end).max(safe_start);
-
-            // 提取章节内容（使用安全边界切片）
-            let chapter_content = &content[safe_start..safe_end];
-
-            chapters.push(NovelChapter {
-                id: format!("{}_chapter_{}", novel_id, chapter_idx),
-                title: title.to_string(),
-                index: chapter_idx,
-                content: Some(chapter_content.to_string()),
-            });
-            chapter_idx += 1;
+            spans.push((title, safe_start..safe_end));
         }
 
+        spans
+    }
+
+    /// 自动检测并拆分章节
+    fn detect_chapters(novel_id: &str, content: &str) -> Vec<NovelChapter> {
+        let spans = Self::chapter_spans(content);
+        let mut chapters = Vec::with_capacity(spans.len());
+        for (chapter_idx, (title, range)) in spans.into_iter().enumerate() {
+            chapters.push(NovelChapter {
+                id: format!("{}_chapter_{}", novel_id, chapter_idx),
+                title,
+                index: chapter_idx,
+                // 提取章节内容（使用安全边界切片）
+                content: Some(content[range].to_string()),
+            });
+        }
         chapters
+    }
+
+    /// 按 `parse` 相同切分规则回调章节标题与原始正文切片；
+    /// 搜索文本构建直接复用，省去先构造整书章节 String 再拷贝一遍。
+    pub(crate) fn for_each_chapter_text<P, F>(path: P, mut visitor: F) -> Result<()>
+    where
+        P: AsRef<Path>,
+        F: FnMut(String, &str),
+    {
+        let content = Self::read_file_text(path)?;
+        for (title, range) in Self::chapter_spans(&content) {
+            visitor(title, &content[range]);
+        }
+        Ok(())
     }
 
     /// 检测文本编码
@@ -183,9 +183,19 @@ impl TxtParser {
         detector.guess(None, true)
     }
 
+    /// 读取缓冲区的解码入口：合法 UTF-8 直接接管所有权，避免 8MB 级正文多拷一份。
+    fn decode_buffer(buffer: Vec<u8>) -> String {
+        match String::from_utf8(buffer) {
+            Ok(text) => text,
+            Err(error) => {
+                // 非法 UTF-8 走既有回退链，保持 GBK/GB18030 等行为不变。
+                Self::robust_decode(error.as_bytes())
+            }
+        }
+    }
+
     /// 更鲁棒的解码：优先 UTF-8，仅在失败时尝试其他编码
     fn robust_decode(buffer: &[u8]) -> String {
-        // 优先尝试直接作为 UTF-8（最快）
         if let Ok(s) = std::str::from_utf8(buffer) {
             return s.to_string();
         }
@@ -196,7 +206,7 @@ impl TxtParser {
 
         // 如果检测的编码解码成功且没有替换字符，直接返回
         if !had_errors && !decoded.contains('\u{FFFD}') {
-            return decoded.to_string();
+            return decoded.into_owned();
         }
 
         // 仅在检测失败时才尝试常见编码（大多数情况不会到达这里）
@@ -208,12 +218,12 @@ impl TxtParser {
         for fb in &fallbacks {
             let (s, _, _) = fb.decode(buffer);
             if !s.contains('\u{FFFD}') {
-                return s.to_string();
+                return s.into_owned();
             }
         }
 
         // 最后使用lossy转换（总是成功）
-        String::from_utf8_lossy(buffer).to_string()
+        String::from_utf8_lossy(buffer).into_owned()
     }
 
     /// 提取 txt 文件的元数据（标题从文件名获取）
@@ -410,6 +420,49 @@ mod tests {
         }
         let chapters = TxtParser::detect_chapters("id", &text);
         assert_eq!(chapters.len(), 5001, "超过五千章时仍应保留全部分章");
+    }
+
+    #[test]
+    fn test_combined_chapter_pattern_keeps_all_title_kinds() {
+        // 合并正则后 6 类标题规则与前后文切片仍与旧行为一致
+        let text = "序言内容\n第一章 起风\n正文一。\n第2节 小节\n正文二。\n第二回 相遇\n正文三。\n第三卷 终卷\n正文四。\nChapter 5 End\nbody five.\n6. 数字标题\n正文六。";
+        let chapters = TxtParser::detect_chapters("id", text);
+        assert_eq!(
+            chapters.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(),
+            vec![
+                "序言/前言",
+                "第一章 起风",
+                "第2节 小节",
+                "第二回 相遇",
+                "第三卷 终卷",
+                "Chapter 5 End",
+                "6. 数字标题"
+            ]
+        );
+        assert_eq!(chapters[0].content.as_deref(), Some("序言内容\n"));
+        assert_eq!(chapters[1].content.as_deref(), Some("第一章 起风\n正文一。\n"));
+    }
+
+    #[test]
+    fn test_for_each_chapter_text_matches_parse_entries() {
+        // 搜索直读路径必须与 parse 产生完全一致的标题/正文顺序
+        let dir = make_temp_dir("foreach");
+        let path = dir.join("walk.txt");
+        std::fs::write(&path, sample_multi_chapter().as_bytes()).unwrap();
+        let content = TxtParser::parse(&path).unwrap();
+        let mut walked = Vec::new();
+        TxtParser::for_each_chapter_text(&path, |title, text| {
+            walked.push((title, text.to_string()));
+        })
+        .unwrap();
+        let expected: Vec<(String, String)> = content
+            .chapters
+            .iter()
+            .map(|c| (c.title.clone(), c.content.clone().unwrap_or_default()))
+            .collect();
+        assert_eq!(walked, expected);
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

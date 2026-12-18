@@ -404,9 +404,10 @@ fn replace_img_srcs_with_resolver<F>(html: &str, mut resolve: F) -> String
 where
     F: FnMut(&str) -> Option<String>,
 {
-    let Ok(img_regex) = regex::Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#) else {
-        return html.to_string();
-    };
+    static IMG_TAG: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let img_regex = IMG_TAG.get_or_init(|| {
+        regex::Regex::new(r#"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#).unwrap()
+    });
     let mut wanted: Vec<String> = Vec::new();
     for caps in img_regex.captures_iter(html) {
         let src = caps[1].to_string();
@@ -486,7 +487,7 @@ pub(super) fn get_chapter_content_from_cache(
     let spine_paths = book_disk_cache::read_spine_paths(cache_dir)?;
     let chapter_path = spine_paths.get(&spine_index)?.clone();
     let raw_bytes = book_disk_cache::read_cached_entry(cache_dir, &chapter_path)?;
-    let mut content = super::parser_epub::EpubParser::decode_chapter_bytes(&raw_bytes);
+    let mut content = super::parser_epub::EpubParser::decode_chapter_bytes_owned(raw_bytes);
     let css = book_disk_cache::read_cached_styles(cache_dir);
     if !css.is_empty() {
         content = super::parser_epub::EpubParser::inline_css_styles(&content, &css);

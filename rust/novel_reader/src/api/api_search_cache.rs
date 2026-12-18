@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::File;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -166,7 +168,7 @@ pub(super) fn build_search_chapters(
                     break;
                 };
                 let chapter = &content.chapters[*visible];
-                let html = crate::parser::EpubParser::decode_chapter_bytes(&bytes);
+                let html = crate::parser::EpubParser::decode_chapter_bytes_owned(bytes);
                 slots[*visible] = Some(SearchChapterText {
                     index: chapter.index,
                     title: chapter.title.clone(),
@@ -201,6 +203,7 @@ fn search_disk_file(file_path: &str) -> Option<PathBuf> {
 
 fn load_search_chapters_from_disk(file_path: &str) -> Option<Vec<SearchChapterText>> {
     let path = search_disk_file(file_path)?;
+    // 整文件读取后 from_str 比 serde_json::from_reader 快约 3 倍，保持磁盘命中路径延迟。
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -210,16 +213,29 @@ fn save_search_chapters_to_disk(file_path: &str, chapters: &[SearchChapterText])
     let Some(path) = search_disk_file(file_path) else {
         return;
     };
-    let Ok(json) = serde_json::to_string(chapters) else {
-        return;
-    };
     // 并发搜索同一本书时不能用固定临时文件名，否则会互相覆盖/rename 失败
     let tmp = path.with_file_name(format!(
         ".search_text.{}.{}.tmp",
         std::process::id(),
         SEARCH_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
-    if std::fs::write(&tmp, json).is_ok() {
+    let write_result = File::create(&tmp).and_then(|file| {
+        let mut writer = BufWriter::new(file);
+        // 逐章序列化到可复用缓冲：避免整书 8MB 临时 String，也避开 to_writer 逐字符写文件的开销。
+        let mut scratch: Vec<u8> = Vec::with_capacity(16 * 1024);
+        writer.write_all(b"[")?;
+        for (index, chapter) in chapters.iter().enumerate() {
+            if index > 0 {
+                writer.write_all(b",")?;
+            }
+            scratch.clear();
+            serde_json::to_writer(&mut scratch, chapter).map_err(std::io::Error::other)?;
+            writer.write_all(&scratch)?;
+        }
+        writer.write_all(b"]")?;
+        writer.flush()
+    });
+    if write_result.is_ok() {
         if std::fs::rename(&tmp, &path).is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
@@ -309,6 +325,31 @@ pub(crate) fn get_search_chapters(
         search_text_cache_put(key, arc.clone());
         return Ok(arc);
     }
+    // TXT 冷搜索直接从解码后的正文切片生成去标签文本，省掉整书章节 String 的一次拷贝。
+    let is_txt = Path::new(file_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("txt"))
+        .unwrap_or(false);
+    if content.is_none() && is_txt {
+        let mut plain_chapters: Vec<SearchChapterText> = Vec::new();
+        crate::parser::TxtParser::for_each_chapter_text(file_path, |title, text| {
+            let index = plain_chapters.len();
+            plain_chapters.push(SearchChapterText {
+                index,
+                title,
+                text: strip_all_html_tags(text),
+            });
+        })
+        .map_err(|e| format!("读取 TXT 章节失败: {}", e))?;
+        let chapters = Arc::new(plain_chapters);
+        search_text_cache_put(key, chapters.clone());
+        if persist_disk {
+            save_search_chapters_to_disk(file_path, &chapters);
+        }
+        return Ok(chapters);
+    }
+
     let owned_content;
     let content_ref = match content {
         Some(content) => content,
