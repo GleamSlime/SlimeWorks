@@ -1192,22 +1192,9 @@ class NovelLibraryViewModel extends BaseViewModel
     ]);
   }
 
-  /// 页面可见性变化：离开书库立即停止 AI 任务轮询，回到书库时恢复。
   @override
   void onPageVisibilityChanged(bool visible) {
-    if (_pageVisible == visible) return;
-    _pageVisible = visible;
-    if (!visible) {
-      _resumeNovelAiTaskPollOnVisible =
-          _novelAiTaskId != null || isDetecting.value ||
-          isAiTaskPaused.value || isScanning.value;
-      _stopNovelAiTaskPolling();
-      return;
-    }
-    if (_resumeNovelAiTaskPollOnVisible) {
-      _resumeNovelAiTaskPollOnVisible = false;
-      unawaited(refreshNovelAiTasks());
-    }
+    _handlePageVisibility(visible);
   }
 
   @override

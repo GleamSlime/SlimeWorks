@@ -1533,6 +1533,25 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
 
 /// 书库 AI 任务轮询的可见性控制与生命周期辅助。
 extension NovelLibraryAiTaskPolling on NovelLibraryViewModel {
+  /// 页面可见性变化：离开书库立即停止 AI 任务轮询，回到书库时恢复。
+  void _handlePageVisibility(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    if (!visible) {
+      _resumeNovelAiTaskPollOnVisible =
+          _novelAiTaskId != null ||
+          isDetecting.value ||
+          isAiTaskPaused.value ||
+          isScanning.value;
+      _stopNovelAiTaskPolling();
+      return;
+    }
+    if (_resumeNovelAiTaskPollOnVisible) {
+      _resumeNovelAiTaskPollOnVisible = false;
+      unawaited(refreshNovelAiTasks());
+    }
+  }
+
   /// 当前是否正在轮询书库 AI 任务。
   bool get isNovelAiTaskPolling => _novelAiTaskPollTimer?.isActive ?? false;
 
