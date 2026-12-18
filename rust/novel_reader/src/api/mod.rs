@@ -658,27 +658,24 @@ pub fn remove_novel_with_file(novel_id: String) -> Result<bool, String> {
 /// `clear_ai_cache` 为 false 时保留 AI 标签缓存，重新导入同一本书能按内容 md5 直接复用标签。
 #[frb(sync)]
 pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
-    {
-        let mut library = get_library().lock().map_err(|e| e.to_string())?;
-        api_annotations::clear_all_annotations()?;
-        // 先停掉并清空后台 AI 解析任务，避免在途任务把标签写回已删除的书或重启后续跑
-        crate::ai_tasks::clear_all_novel_ai_tasks()?;
-        for novel in library.iter() {
-            db_module::db_delete("novels".to_string(), novel.id.clone())
-                .map_err(|e| format!("删除小说记录失败: {}", e))?;
-        }
-        library.clear();
+    let mut library = get_library().lock().map_err(|e| e.to_string())?;
+    api_annotations::clear_all_annotations()?;
+    // 先停掉并清空后台 AI 解析任务，避免在途任务把标签写回已删除的书或重启后续跑
+    crate::ai_tasks::clear_all_novel_ai_tasks()?;
+    for novel in library.iter() {
+        db_module::db_delete("novels".to_string(), novel.id.clone())
+            .map_err(|e| format!("删除小说记录失败: {}", e))?;
     }
-    // 文件夹属于书库数据，清空书库时一并删除，避免列表残留空文件夹。
-    // 先释放书库锁再锁文件夹表，与 delete_folder_with_novels 的加锁顺序保持一致。
-    {
-        let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
-        for folder in folders.iter() {
-            db_module::db_delete("novel_folders".to_string(), folder.id.clone())
-                .map_err(|e| format!("删除文件夹记录失败: {}", e))?;
-        }
-        folders.clear();
+    library.clear();
+    drop(library);
+    // 文件夹属于书库数据一并删除；先释放书库锁再锁文件夹表，与 delete_folder_with_novels 加锁顺序一致
+    let mut folders = get_folder_list().lock().map_err(|e| e.to_string())?;
+    for folder in folders.iter() {
+        db_module::db_delete("novel_folders".to_string(), folder.id.clone())
+            .map_err(|e| format!("删除文件夹记录失败: {}", e))?;
     }
+    folders.clear();
+    drop(folders);
     note_library_structure_mutation();
     // 立即失效侧车全文索引并后台删除旧文件，绝不阻塞清空/重导
     crate::search_index::notify_library_cleared();
@@ -2169,7 +2166,7 @@ mod tests {
         scan_novels_folder(dir.to_string_lossy().into_owned()).unwrap();
         assert_eq!(get_all_novels().unwrap().len(), 2);
         let parent = create_folder("父文件夹".to_string()).unwrap();
-        let child = create_child_folder("子文件夹".to_string(), parent.id.clone()).unwrap();
+        create_child_folder("子文件夹".to_string(), parent.id).unwrap();
         assert_eq!(get_all_folders().unwrap().len(), 2);
 
         clear_all_novels(false).unwrap();
@@ -2177,8 +2174,6 @@ mod tests {
         assert!(db_rows("novels").is_empty(), "清空后表内不应残留记录");
         assert!(get_all_folders().unwrap().is_empty(), "清空后不应残留文件夹");
         assert!(db_rows("novel_folders").is_empty(), "清空后文件夹表不应残留记录");
-        assert!(db_row("novel_folders", &parent.id).is_none());
-        assert!(db_row("novel_folders", &child.id).is_none());
         // 空库再次清空仍成功
         clear_all_novels(false).unwrap();
     }
