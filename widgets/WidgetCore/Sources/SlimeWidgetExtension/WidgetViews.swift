@@ -25,6 +25,8 @@ struct SlimeWidgetRoot: View {
                 case .power: PowerWidgetView(entry: entry, medium: isMedium)
                 case .mijiaOverview: MijiaOverviewWidgetView(entry: entry, medium: isMedium)
                 case .mijiaDevice: MijiaDeviceWidgetView(entry: entry, medium: isMedium)
+                case .libraryFavorites, .libraryLongest, .libraryRecent, .libraryContinue, .libraryRecentImports:
+                    LibraryWidgetView(entry: entry, medium: isMedium)
                 }
             }
         }
@@ -67,7 +69,7 @@ private extension View {
     }
 }
 
-private struct WidgetHeader: View {
+struct WidgetHeader: View {
     let title: String
     let symbol: String
     var detail: String? = nil
@@ -113,7 +115,7 @@ private struct Metric: View {
     }
 }
 
-private struct WidgetFooter: View {
+struct WidgetFooter: View {
     let entry: SlimeWidgetEntry
 
     var body: some View {
@@ -157,13 +159,13 @@ private struct PrivacyView: View {
     }
 }
 
-private struct StateView: View {
+struct StateView: View {
     let entry: SlimeWidgetEntry
     let message: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            WidgetHeader(title: entry.model.kind.displayName, symbol: entry.model.kind == .power ? "bolt.fill" : "plug.fill")
+            WidgetHeader(title: entry.model.kind.displayName, symbol: entry.model.kind.symbolName)
             Spacer()
             Text(message)
                 .font(.system(size: 13, weight: .medium))
@@ -178,7 +180,7 @@ private struct StateView: View {
     }
 }
 
-private extension WidgetTimelineEntry {
+extension WidgetTimelineEntry {
     var blockingMessage: String? {
         if isDeviceUnavailable { return "设备不可用：已删除或不再支持，请重新选择设备。" }
         if let failure, snapshot.generatedAt == nil {
@@ -493,5 +495,10 @@ public struct SlimeWidgetsBundle: WidgetBundle {
         if #available(iOS 17.0, macOS 14.0, *) {
             MijiaDeviceWidget()
         }
+        LibraryFavoritesWidget()
+        LibraryLongestWidget()
+        LibraryRecentWidget()
+        LibraryContinueWidget()
+        LibraryRecentImportsWidget()
     }
 }

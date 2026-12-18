@@ -235,8 +235,8 @@ rust/
 | `SystemTrayService` | 系统托盘（桌面端） | tray_manager |
 | `WindowPositionService` | 窗口位置持久化 | SharedPreferences |
 | `WebSocketManager` | WS 服务器(桌面)/客户端(移动) | Rust FFI |
-| `LedgerService` | 流水账 FFI 包装/邮箱口令安全存储/移动端节点中转 | Rust FFI / NodeSettingsService |
-| `LedgerStubStore` | 记账增强桩仓库（标签/分组/模板/定时/附件/备份/CSV，进程级单例，后端未接入） | SharedPreferences |
+| `LedgerService` | 流水账 FFI 包装/邮箱口令安全存储/移动端节点中转/标签模板定时附件备份与旧数据迁移 | Rust FFI / NodeSettingsService |
+| `LedgerCsv` | 账本 CSV 编解码与导入预览（纯文本） | 无 |
 
 ## ViewModel 速查
 

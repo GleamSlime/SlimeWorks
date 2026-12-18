@@ -1557,6 +1557,156 @@
       "module": "widget",
       "endpoint": "widget_power",
       "method": "POST /node/call"
+    },
+    "ledger_list_tag_groups": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_list_tags": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_list_tx_templates": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_list_schedules": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_list_attachments": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_list_backups": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_get_attachment": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "本轮新增只读接口，压测暂未覆盖"
+    },
+    "ledger_upsert_tag_group": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_tag_group": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_tag": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_tag_by_name": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_tag": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_merge_tag": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_tx_template": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_tx_template": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_mark_template_used": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_schedule": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_set_schedule_enabled": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_schedule": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_run_due_schedules": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_add_attachment": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_attachment": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_add_backup": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_backup": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_import_legacy": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
     }
   }
 }

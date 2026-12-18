@@ -732,17 +732,16 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     _novelAiTaskId = snapshot.id;
     _novelAiTaskCompletion = Completer<void>();
     await _applyNovelAiTaskSnapshot(snapshot);
-    if (snapshot.isActive && generation == _novelAiTaskGeneration) {
-      _novelAiTaskPollTimer = Timer.periodic(
-        const Duration(seconds: 1),
-        (_) => unawaited(_pollNovelAiTask()),
-      );
-    }
+    if (snapshot.isActive) _startNovelAiTaskPollTimer(generation);
   }
 
   /// 拉取 AI 任务并同步到页面/任务坞；[restoreOnly] 仅恢复活跃或暂停任务。
   Future<void> refreshNovelAiTasks({bool restoreOnly = false}) async {
     if (isClosed) return;
+    if (!_pageVisible) {
+      _resumeNovelAiTaskPollOnVisible = true;
+      return;
+    }
     final generation = ++_novelAiTaskGeneration;
     _novelAiTaskPollTimer?.cancel();
     _novelAiTaskPollInFlight = false;
@@ -811,12 +810,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         _novelAiTaskCompletion = Completer<void>();
       }
       await _applyNovelAiTaskSnapshot(snapshot, notifyTerminal: false);
-      if (snapshot.isActive && generation == _novelAiTaskGeneration) {
-        _novelAiTaskPollTimer = Timer.periodic(
-          const Duration(seconds: 1),
-          (_) => unawaited(_pollNovelAiTask()),
-        );
-      }
+      if (snapshot.isActive) _startNovelAiTaskPollTimer(generation);
     } catch (error) {
       if (generation != _novelAiTaskGeneration || isClosed) return;
       _logger.log('[小说检测] 读取 AI 任务失败: $error');
@@ -827,15 +821,19 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       // 5、15、30、60 秒封顶；成功一次即清零，避免临时网络抖动后长期慢轮询。
       const delays = [5, 15, 30, 60];
       final seconds = delays[(failure - 1).clamp(0, delays.length - 1)];
-      _novelAiTaskPollTimer = Timer(
-        Duration(seconds: seconds),
-        () => unawaited(refreshNovelAiTasks()),
-      );
+      if (_pageVisible) {
+        _novelAiTaskPollTimer = Timer(
+          Duration(seconds: seconds),
+          () => unawaited(refreshNovelAiTasks()),
+        );
+      } else {
+        _resumeNovelAiTaskPollOnVisible = true;
+      }
     }
   }
 
   Future<void> _pollNovelAiTask() async {
-    if (_novelAiTaskPollInFlight || isClosed) return;
+    if (!_pageVisible || _novelAiTaskPollInFlight || isClosed) return;
     final taskId = _novelAiTaskId;
     final nodeId = _novelAiTaskNodeId;
     if (taskId == null) return;
@@ -887,6 +885,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     }
     if (snapshot.isPaused) {
       _novelAiTaskPollTimer?.cancel();
+      _novelAiTaskPollTimer = null;
       _novelAiTaskPollInFlight = false;
       if (!isScanning.value) {
         scanStatusText.value = 'AI 解析已暂停';
@@ -896,6 +895,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       return;
     }
     _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollTimer = null;
     _novelAiTaskPollInFlight = false;
     if (!isScanning.value) {
       if (!isDetecting.value) scanStatusText.value = '';
@@ -974,12 +974,7 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         _novelAiTaskCompletion = Completer<void>();
       }
       await _applyNovelAiTaskSnapshot(snapshot);
-      if (snapshot.isActive && generation == _novelAiTaskGeneration) {
-        _novelAiTaskPollTimer = Timer.periodic(
-          const Duration(seconds: 1),
-          (_) => unawaited(_pollNovelAiTask()),
-        );
-      }
+      if (snapshot.isActive) _startNovelAiTaskPollTimer(generation);
     } catch (error) {
       _logger.log('[小说检测] 继续 AI 任务失败: $error');
       if (generation == _novelAiTaskGeneration && !isClosed) {
@@ -1533,5 +1528,51 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       await applyKeywordRulesToNovel(novel.id, novel.filePath);
     }
     await loadNovels();
+  }
+}
+
+/// 书库 AI 任务轮询的可见性控制与生命周期辅助。
+extension NovelLibraryAiTaskPolling on NovelLibraryViewModel {
+  /// 页面可见性变化：离开书库立即停止 AI 任务轮询，回到书库时恢复。
+  void _handlePageVisibility(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    if (!visible) {
+      _resumeNovelAiTaskPollOnVisible =
+          _novelAiTaskId != null ||
+          isDetecting.value ||
+          isAiTaskPaused.value ||
+          isScanning.value;
+      _stopNovelAiTaskPolling();
+      return;
+    }
+    if (_resumeNovelAiTaskPollOnVisible) {
+      _resumeNovelAiTaskPollOnVisible = false;
+      unawaited(refreshNovelAiTasks());
+    }
+  }
+
+  /// 当前是否正在轮询书库 AI 任务。
+  bool get isNovelAiTaskPolling => _novelAiTaskPollTimer?.isActive ?? false;
+
+  /// 停止 AI 任务轮询并作废在途结果。
+  void _stopNovelAiTaskPolling() {
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollTimer = null;
+    _novelAiTaskPollInFlight = false;
+    _novelAiTaskGeneration++;
+  }
+
+  /// 页面可见且代次未变时启动 1 秒 AI 任务轮询。
+  void _startNovelAiTaskPollTimer(int generation) {
+    if (!_pageVisible || generation != _novelAiTaskGeneration || isClosed) {
+      _resumeNovelAiTaskPollOnVisible = true;
+      return;
+    }
+    _novelAiTaskPollTimer?.cancel();
+    _novelAiTaskPollTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => unawaited(_pollNovelAiTask()),
+    );
   }
 }

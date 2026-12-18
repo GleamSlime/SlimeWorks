@@ -394,6 +394,74 @@ class DesktopTopBar extends StatelessWidget {
       final bool titleHasClickableCrumb =
           trail != null && trail.any((e) => e.navigable);
 
+      // 页面需要顶栏居中控件（如书库根页签）时，左右两翼等宽分配剩余空间，
+      // 保证居中槽位相对整条顶栏水平居中，同时不挤压右侧操作区。
+      final centerWidget = chrome.centerWidget;
+      if (centerWidget != null) {
+        final Widget titleSlot = chrome.titleWidget != null
+            ? titleCell
+            : WindowDragRegion(
+                doubleTapToMaximize: !titleHasClickableCrumb,
+                child: titleCell,
+              );
+        return Container(
+          height: scaleW(60),
+          padding: EdgeInsets.only(top: AppTheme.metrics.kSpace4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(left: AppTheme.metrics.kSpace12),
+                  child: Row(
+                    spacing: appMetrics.kSpace12,
+                    children: [
+                      if (lightsHere)
+                        const MacWindowButtonsReserve(withLeadingGap: true),
+                      if (chrome.hasLeading)
+                        chrome.leading!
+                      else if (showSharedBack)
+                        SharedNavigationBackButton(location: location),
+                      Expanded(child: titleSlot),
+                    ],
+                  ),
+                ),
+              ),
+              centerWidget,
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: AppTheme.metrics.kSpace16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    spacing: appMetrics.kSpace12,
+                    children: [
+                      if (chrome.hasActions)
+                        Row(
+                          spacing: AppTheme.metrics.kSpace12,
+                          mainAxisSize: MainAxisSize.min,
+                          children: chrome.actions,
+                        ),
+                      if (chrome.hasToolbar)
+                        Flexible(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SizedBox(
+                              height: chrome.toolbarHeight,
+                              child: chrome.toolbar!,
+                            ),
+                          ),
+                        ),
+                      const FeedbackBell(),
+                      if (WindowsWindowButtons.shouldShow)
+                        const WindowsWindowButtons(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       return Container(
         padding: EdgeInsets.only(
           left: AppTheme.metrics.kSpace12,

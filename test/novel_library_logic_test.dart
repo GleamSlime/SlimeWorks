@@ -400,12 +400,21 @@ void main() {
       expect(vm.remoteNovelNodeId, isNotEmpty);
       expect(vm.remoteFolderDisplayNames, isNotEmpty);
       expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isEmpty);
     });
 
     test('没有旧数据时整轮失败保持空列表并暴露错误', () async {
       await mountNodeAndRefresh(throwOnFetch: true);
       expect(vm.remoteNovels, isEmpty);
       expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isEmpty);
+    });
+
+    test('远程模式整轮失败时界面可见节点错误', () async {
+      nodeService.activeNodeId.value = 'node-a';
+      await mountNodeAndRefresh(throwOnFetch: true);
+      expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isNotEmpty);
     });
 
     test('目录显示名：folder_name 优先，folder_title 次之，均缺回退"远程目录"', () async {
@@ -596,6 +605,47 @@ void main() {
       vm.enterFolder('f1');
       expect(vm.filteredItems.map((i) => i.id).toList(), ['in-f1']);
       expect(vm.currentFolderId.value, 'f1');
+    });
+
+    test('顶栏书籍计数包含根目录与文件夹内本机/远程书籍并随筛选更新', () async {
+      vm.folders.assignAll([dir('f1'), dir('f2', parentId: 'f1')]);
+      vm.novels.assignAll([
+        novel('root', folderId: null, tags: ['汉'], isFavorite: true),
+        novel('in-f1', folderId: 'f1', tags: ['日']),
+        novel('in-f2', folderId: 'f2', tags: ['汉']),
+      ]);
+      final remote = payload('r1', folderId: 'rf')..['tags'] = <String>['汉'];
+      await mountNodeAndRefresh(novels: [remote]);
+      // 根目录视图只列直属书籍，但顶栏计数应覆盖整库（本机 + 远程、含子文件夹）。
+      expect(vm.filteredItems.whereType<LibraryBookItem>().length, 1);
+      expect(vm.filteredBookCount, 4);
+
+      vm.selectedFilterTags.assignAll(['汉']);
+      expect(vm.filteredBookCount, 3);
+
+      vm.selectedFilterTags.clear();
+      vm.showFavoritesOnly.value = true;
+      expect(vm.filteredBookCount, 1);
+
+      vm.showFavoritesOnly.value = false;
+      vm.searchQuery.value = 'in-f';
+      expect(vm.filteredBookCount, 2);
+      vm.searchQuery.value = '';
+
+      // 进入文件夹后按子树范围统计。
+      vm.enterFolder('f1');
+      expect(vm.filteredBookCount, 2);
+
+      // 内容搜索模式沿用搜索结果并叠加标签/收藏筛选。
+      vm.contentSearchResults.assignAll([
+        novel('c1', tags: ['汉'], isFavorite: true),
+        novel('c2', tags: ['日']),
+      ]);
+      vm.searchQuery.value = '关键词';
+      vm.searchByContent.value = true;
+      expect(vm.filteredBookCount, 2);
+      vm.selectedFilterTags.assignAll(['汉']);
+      expect(vm.filteredBookCount, 1);
     });
   });
 
@@ -1187,6 +1237,78 @@ void main() {
           DateTime.utc(2026, 11, 20, 10, 30).millisecondsSinceEpoch ~/ 1000;
       expect(vm.remoteNovels.single.lastReadAt, expected);
       expect(vm.readingHistory.single.id, vm.remoteNovels.single.id);
+    });
+  });
+
+  // ── 搜索结果页格式/分类/标签筛选 ───────────────────────────────────────────
+
+  group('搜索结果页筛选', () {
+    setUp(() {
+      vm.novels.assignAll([
+        novel(
+          'a',
+          title: '星海一',
+          folderId: 'f1',
+          format: NovelFormat.txt,
+          tags: ['科幻', '热血'],
+        ),
+        novel(
+          'b',
+          title: '星海二',
+          folderId: 'f1',
+          format: NovelFormat.epub,
+          tags: ['玄幻'],
+        ),
+        novel('c', title: '星海三', format: NovelFormat.pdf, tags: ['科幻']),
+      ]);
+      vm.folders.assignAll([dir('f1', name: '分类甲')]);
+    });
+
+    test('格式、分类与标签筛选可与关键词组合，空条件不复制原列表', () {
+      final base = vm.searchNovelsByTitle('星海');
+      expect(base.length, 3);
+      expect(
+        identical(vm.applySearchResultFilters(base), base),
+        isTrue,
+        reason: '无筛选时不应复制大结果集',
+      );
+
+      vm.toggleSearchResultFormat(NovelFormat.epub.name);
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['b']);
+
+      vm.clearSearchResultFilters();
+      vm.toggleSearchResultTag('科幻');
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['a', 'c']);
+
+      // 标签与格式同时生效（AND）
+      vm.toggleSearchResultFormat(NovelFormat.txt.name);
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['a']);
+
+      // 分类可选文件夹与类型分类，且同样与关键词结果组合
+      vm.clearSearchResultFilters();
+      vm.toggleSearchResultCategory('genre:玄幻');
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['b']);
+      vm.toggleSearchResultCategory('folder:f1');
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['a', 'b']);
+
+      final options = vm.searchResultCategoryOptions(base);
+      expect(options.any((o) => o.label == '分类甲'), isTrue);
+      expect(options.any((o) => o.label == '未分类'), isTrue);
+      expect(options.any((o) => o.label == '玄幻'), isTrue);
+      expect(vm.searchResultAvailableTags(base), containsAll(['科幻', '热血', '玄幻']));
+    });
+
+    test('全文结果与主搜索列表同样应用筛选条件', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('星海');
+      vm.setLibrarySearchContentMode(true);
+      vm.contentSearchResults.assignAll([
+        novel('a', title: '星海一', format: NovelFormat.txt, tags: ['科幻']),
+        novel('b', title: '星海二', format: NovelFormat.epub, tags: ['玄幻']),
+      ]);
+      vm.toggleSearchResultFormat(NovelFormat.txt.name);
+      expect(vm.librarySearchResults.map((n) => n.id), ['a']);
+      expect(vm.applySearchResultFilters(vm.contentSearchResults).map((n) => n.id), ['a']);
     });
   });
 

@@ -72,7 +72,7 @@ class WidgetSnapshotCoordinator {
        _clock = clock ?? DateTime.now,
        _isIOS = isIOS ?? defaultTargetPlatform == TargetPlatform.iOS;
 
-  static const List<String> kinds = <String>['power', 'mijia'];
+  static const List<String> kinds = kWidgetSnapshotKinds;
 
   final WidgetNodeState _nodes;
   final WidgetSelectionState _power;
@@ -106,6 +106,8 @@ class WidgetSnapshotCoordinator {
     // 本机模式才保留页面自己的记忆节点。
     final global = _nodes.activeNodeId;
     if (global.isNotEmpty) return global;
+    // 书库没有页面级节点记忆，本机模式固定取本机。
+    if (kind == 'library') return '';
     return kind == 'power' ? _power.selectedNodeId : _mijia.selectedNodeId;
   }
 
@@ -155,7 +157,9 @@ class WidgetSnapshotCoordinator {
       _snapshots.clear();
       await _pushSnapshots();
       for (final kind in changedKinds) {
-        await _bridge.reloadKind(WidgetReloadKind.fromSnapshotKind(kind));
+        for (final reload in WidgetReloadKind.fromSnapshotKind(kind)) {
+          await _bridge.reloadKind(reload);
+        }
       }
     }
     // 每个 kind 单独下发节点；同一节点的重复摘要由原生幂等覆盖。
@@ -317,7 +321,9 @@ class WidgetSnapshotCoordinator {
       return;
     }
     _lastReloadAt[kind] = now;
-    await _bridge.reloadKind(WidgetReloadKind.fromSnapshotKind(kind));
+    for (final reload in WidgetReloadKind.fromSnapshotKind(kind)) {
+      await _bridge.reloadKind(reload);
+    }
   }
 
   static String _nodeAccount(String nodeId) =>
@@ -406,6 +412,7 @@ class WidgetSnapshotCoordinator {
     await _bridge.updateSnapshots(
       power: visible('power'),
       mijia: visible('mijia'),
+      library: visible('library'),
       nodes: <String, Map<String, dynamic>>{
         for (final kind in kinds)
           kind: _nodePayload(kind, _resolvedNodeId(kind)),

@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
-import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
 
 void main() {
@@ -20,25 +20,26 @@ void main() {
     center.dispose();
   });
 
-  Widget buildApp() {
-    return MaterialApp(
-      theme: ThemeData(useMaterial3: true),
-      home: const FeedbackPortal(
-        child: Scaffold(
-          appBar: PreferredSize(
-            preferredSize: Size.fromHeight(56),
-            child: SizedBox(
-              height: 56,
-              child: ColoredBox(color: Color(0xFFEEEEEE)),
-            ),
+  Widget buildApp({MediaQueryData? media}) {
+    Widget portal = const FeedbackPortal(
+      child: Scaffold(
+        appBar: PreferredSize(
+          preferredSize: Size.fromHeight(56),
+          child: SizedBox(
+            height: 56,
+            child: ColoredBox(color: Color(0xFFEEEEEE)),
           ),
-          body: SizedBox(key: ValueKey('content'), height: 400),
         ),
+        body: SizedBox(key: ValueKey('content'), height: 400),
       ),
     );
+    if (media != null) {
+      portal = MediaQuery(data: media, child: portal);
+    }
+    return MaterialApp(theme: ThemeData(useMaterial3: true), home: portal);
   }
 
-  testWidgets('全局 Message 覆盖 AppBar，且不改变内容顶部位置', (tester) async {
+  testWidgets('全局 Message 在安全可用区域垂直居中，且不改变内容顶部位置', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
@@ -54,7 +55,7 @@ void main() {
       title: '节点连接中断',
       body: '当前使用本机数据',
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('节点连接中断'), findsOneWidget);
     expect(
@@ -66,16 +67,88 @@ void main() {
     final messageRect = tester.getRect(
       find.byKey(const ValueKey('global-message-node-offline')),
     );
-    final appBarRect = tester.getRect(find.byType(PreferredSize));
-    expect(messageRect.top, lessThan(appBarRect.bottom));
+    expect(messageRect.center.dy, closeTo(400, 1));
+    expect(messageRect.center.dx, closeTo(600, 1));
     expect(messageRect.height, greaterThan(0));
 
     AppFeedback.clearMessage('node-offline');
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.byKey(const ValueKey('content'))).dy,
       topBefore,
     );
+  });
+
+  testWidgets('全局 Message 与 Toast 在键盘、安全区和导航栏占用后仍垂直居中', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final cases = <({String name, MediaQueryData media, double expectedY})>[
+      (
+        name: 'top-safe',
+        media: const MediaQueryData(
+          size: Size(1200, 800),
+          padding: EdgeInsets.only(top: 24, bottom: 34),
+          viewPadding: EdgeInsets.only(top: 24, bottom: 34),
+        ),
+        expectedY: 24 + (800 - 24 - 34) / 2,
+      ),
+      (
+        name: 'keyboard',
+        media: const MediaQueryData(
+          size: Size(1200, 800),
+          padding: EdgeInsets.only(top: 24),
+          viewPadding: EdgeInsets.only(top: 24, bottom: 34),
+          viewInsets: EdgeInsets.only(bottom: 300),
+        ),
+        expectedY: 24 + (800 - 24 - 300) / 2,
+      ),
+      (
+        name: 'system-nav',
+        media: const MediaQueryData(
+          size: Size(1200, 800),
+          padding: EdgeInsets.only(top: 24, bottom: 48),
+          viewPadding: EdgeInsets.only(top: 24, bottom: 48),
+        ),
+        expectedY: 24 + (800 - 24 - 48) / 2,
+      ),
+    ];
+
+    for (final item in cases) {
+      await tester.pumpWidget(buildApp(media: item.media));
+      AppFeedback.showMessage(
+        key: item.name,
+        tone: FeedbackTone.info,
+        title: '提示 ${item.name}',
+      );
+      await tester.pumpAndSettle();
+      final messageRect = tester.getRect(
+        find.byKey(ValueKey('global-message-${item.name}')),
+      );
+      expect(
+        messageRect.center.dy,
+        closeTo(item.expectedY, 1),
+        reason: '${item.name} 垂直中心应避开键盘与底部占用',
+      );
+
+      AppFeedback.success('提示 ${item.name}', key: 'toast-${item.name}');
+      await tester.pumpAndSettle();
+      final toastId = center.toasts.single.id;
+      final toastRect = tester.getRect(
+        find.byKey(ValueKey('toast-card-$toastId')),
+      );
+      expect(toastRect.center.dx, closeTo(600, 1));
+      // 消息 + Toast 作为同一叠加列，整体中心仍在可用区域中心。
+      final stackedMessageRect = tester.getRect(
+        find.byKey(ValueKey('global-message-${item.name}')),
+      );
+      final stackCenter = (stackedMessageRect.top + toastRect.bottom) / 2;
+      expect(stackCenter, closeTo(item.expectedY, 1));
+
+      AppFeedback.clearMessage(item.name);
+      center.dismissToast(toastId);
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('Toast 显示标题、重复次数并可关闭', (tester) async {
@@ -143,6 +216,7 @@ void main() {
     final windowWidth = tester.getSize(find.byType(MaterialApp)).width;
     final contentCenter = (scaleW(16) + windowWidth - scaleW(16)) / 2;
     expect(firstRectBefore.center.dx, closeTo(contentCenter, 1));
+    expect(firstRectBefore.center.dy, closeTo(400, 1));
 
     AppFeedback.success('第二条', key: 'second');
     final secondId = center.toasts.first.id;
@@ -161,7 +235,9 @@ void main() {
     expect(tester.getRect(secondCard).center.dx, closeTo(contentCenter, 1));
   });
 
-  testWidgets('删除中间 Toast 时，后续条目随高度收缩平滑上移', (tester) async {
+  testWidgets('删除中间 Toast 时，剩余条目随高度收缩平滑上移并保持居中', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
     AppFeedback.success('第一条');
     AppFeedback.success('第二条');
@@ -186,10 +262,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(middleCard, findsNothing);
     final bottomAfter = tester.getTopLeft(bottomCard).dy;
-    expect(bottomAfter, closeTo(bottomBefore - middleHeight - scaleW(8), 1));
+    // 居中容器高度收缩后整体重新居中，底部条目上移删除高度的一半。
+    expect(
+      bottomAfter,
+      closeTo(bottomBefore - (middleHeight + scaleW(8)) / 2, 1),
+    );
   });
 
-  testWidgets('删除顶部 Toast 时，下一条移动到原顶部位置', (tester) async {
+  testWidgets('删除顶部 Toast 时，剩余条目居中并平滑上移', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(buildApp());
     AppFeedback.success('第一条');
     AppFeedback.success('第二条');
@@ -200,6 +282,7 @@ void main() {
     final nextId = center.toasts[1].id;
     final topCard = find.byKey(ValueKey('toast-card-$topId'));
     final nextCard = find.byKey(ValueKey('toast-card-$nextId'));
+    final topHeight = tester.getSize(topCard).height;
     final topBefore = tester.getTopLeft(topCard).dy;
     final nextBefore = tester.getTopLeft(nextCard).dy;
 
@@ -212,7 +295,123 @@ void main() {
 
     await tester.pumpAndSettle();
     expect(topCard, findsNothing);
-    expect(tester.getTopLeft(nextCard).dy, closeTo(topBefore, 1));
+    expect(
+      tester.getTopLeft(nextCard).dy,
+      closeTo(topBefore + (topHeight + scaleW(8)) / 2, 1),
+    );
+  });
+
+  testWidgets('Message 入场、退场与状态切换均播放动画', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(buildApp());
+
+    AppFeedback.showMessage(key: 'anim', tone: FeedbackTone.info, title: '处理中');
+    await tester.pump();
+    final sizeFinder = find.byKey(
+      const ValueKey('feedback-entry-size-message:anim'),
+    );
+    final cardFinder = find.byKey(const ValueKey('global-message-anim'));
+    expect(cardFinder, findsOneWidget);
+    expect(
+      tester.widget<SizeTransition>(sizeFinder).sizeFactor.value,
+      lessThan(1),
+    );
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      tester.widget<SizeTransition>(sizeFinder).sizeFactor.value,
+      inExclusiveRange(0, 1),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<SizeTransition>(sizeFinder).sizeFactor.value, 1);
+
+    // 同一 key 原位更新时播放缩放脉冲，而不是生硬替换内容。
+    center.showMessage(
+      const FeedbackMessage(
+        key: 'anim',
+        tone: FeedbackTone.warning,
+        title: '处理完成',
+      ),
+    );
+    await tester.pump();
+    final scaleFinder = find.byKey(
+      const ValueKey('feedback-entry-scale-message:anim'),
+    );
+    expect(
+      tester.widget<Transform>(scaleFinder).transform.getColumn(0).x,
+      lessThan(1),
+    );
+    expect(find.text('处理完成'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Transform>(scaleFinder).transform.getColumn(0).x,
+      closeTo(1, 0.001),
+    );
+
+    center.clearMessage('anim');
+    await tester.pump();
+    expect(cardFinder, findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(cardFinder, findsOneWidget);
+    expect(
+      tester.widget<SizeTransition>(sizeFinder).sizeFactor.value,
+      lessThan(1),
+    );
+    await tester.pumpAndSettle();
+    expect(cardFinder, findsNothing);
+  });
+
+  testWidgets('Toast 去重合并时播放状态切换动画', (tester) async {
+    await tester.pumpWidget(buildApp());
+    AppFeedback.success('已保存', key: 'dedupe');
+    await tester.pumpAndSettle();
+    final toastId = center.toasts.single.id;
+    final scaleFinder = find.byKey(
+      ValueKey('feedback-entry-scale-toast:$toastId'),
+    );
+    expect(
+      tester.widget<Transform>(scaleFinder).transform.getColumn(0).x,
+      closeTo(1, 0.001),
+    );
+
+    AppFeedback.success('已保存', key: 'dedupe');
+    await tester.pump();
+    expect(
+      tester.widget<Transform>(scaleFinder).transform.getColumn(0).x,
+      lessThan(1),
+    );
+    expect(find.textContaining('×2'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Transform>(scaleFinder).transform.getColumn(0).x,
+      closeTo(1, 0.001),
+    );
+  });
+
+  testWidgets('系统关闭动画时 Message 直接显示与移除', (tester) async {
+    await tester.pumpWidget(
+      buildApp(
+        media: const MediaQueryData(
+          size: Size(1200, 800),
+          disableAnimations: true,
+        ),
+      ),
+    );
+    AppFeedback.showMessage(
+      key: 'reduced',
+      tone: FeedbackTone.info,
+      title: '无动画消息',
+    );
+    await tester.pump();
+    final sizeFinder = find.byKey(
+      const ValueKey('feedback-entry-size-message:reduced'),
+    );
+    expect(tester.widget<SizeTransition>(sizeFinder).sizeFactor.value, 1);
+
+    center.clearMessage('reduced');
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('global-message-reduced')), findsNothing);
   });
 
   testWidgets('Dialog 往返后保留页面且不破坏根 Overlay', (tester) async {
