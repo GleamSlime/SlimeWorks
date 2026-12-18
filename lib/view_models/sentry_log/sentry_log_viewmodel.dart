@@ -51,6 +51,8 @@ class SentryLogViewModel extends GetxController {
   final RxString selectedLevel = ''.obs;
   final RxString searchQuery = ''.obs;
   final RxString selectedEnvironment = ''.obs;
+  final Rxn<DateTime> startTime = Rxn<DateTime>();
+  final Rxn<DateTime> endTime = Rxn<DateTime>();
   final RxInt totalEvents = 0.obs;
   final RxInt currentOffset = 0.obs;
   final int pageSize = 50;
@@ -60,6 +62,26 @@ class SentryLogViewModel extends GetxController {
   SentrySettingsService? _sentrySettings;
 
   bool get isLocal => currentNodeId.value.isEmpty;
+
+  /// 查询接口按 UTC ISO 字符串比较时间，避免本地时区偏移影响排序。
+  String? get startTimeIso => startTime.value?.toUtc().toIso8601String();
+  String? get endTimeIso => endTime.value?.toUtc().toIso8601String();
+
+  /// 设置自定义时间范围，任一为空表示不限。
+  void setTimeRange(DateTime? start, DateTime? end) {
+    startTime.value = start;
+    endTime.value = end;
+  }
+
+  /// 设置最近一段时间范围，传 null 清除时间筛选。
+  void setQuickTimeRange(Duration? range) {
+    if (range == null) {
+      setTimeRange(null, null);
+    } else {
+      final end = DateTime.now();
+      setTimeRange(end.subtract(range), end);
+    }
+  }
 
   @override
   void onInit() {
@@ -103,8 +125,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
           offset: BigInt.from(currentOffset.value),
           limit: BigInt.from(pageSize),
         );
@@ -119,8 +141,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
           offset: currentOffset.value,
           limit: pageSize,
         );
@@ -197,8 +219,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
           offset: BigInt.from(currentOffset.value),
           limit: BigInt.from(pageSize),
         );
@@ -212,8 +234,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
           offset: currentOffset.value,
           limit: pageSize,
         );
@@ -277,8 +299,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
         );
       } else {
         return await _sentrySettings!.exportRemoteLogs(
@@ -286,8 +308,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
         );
       }
     } catch (e) {

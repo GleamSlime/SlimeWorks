@@ -6,6 +6,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_colors.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/utils/date_time_range_picker.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -51,6 +52,7 @@ class SentryLogFilterBar extends StatelessWidget {
                   width: scaleW(160),
                   child: _buildSearchField(context, theme, m, s),
                 ),
+                _buildTimeRangeControls(context, m, s),
                 _buildFilterButton(),
               ],
             ),
@@ -265,6 +267,97 @@ class SentryLogFilterBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 构建时间范围筛选：自定义起止时间、最近 1 小时与清除。
+  Widget _buildTimeRangeControls(
+    BuildContext context,
+    ThemeMetrics m,
+    AppSemantic s,
+  ) {
+    return Obx(() {
+      final start = viewModel.startTime.value;
+      final end = viewModel.endTime.value;
+      final hasRange = start != null && end != null;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (hasRange)
+            Padding(
+              padding: EdgeInsets.only(right: m.kSpace4),
+              child: Text(
+                formatDateTimeRangeLabel(DateTimeRange(start: start, end: end)),
+                style: AppTheme.fieldTextStyle.copyWith(
+                  fontSize: m.fontSize11,
+                  color: s.textSecondary,
+                ),
+              ),
+            ),
+          IconButton(
+            tooltip: '自定义起止时间',
+            visualDensity: VisualDensity.compact,
+            constraints: BoxConstraints(
+              minWidth: m.kSpace32,
+              minHeight: m.kSpace32,
+            ),
+            padding: EdgeInsets.zero,
+            onPressed: () async {
+              final range = await pickDateTimeRange(
+                context,
+                initialStart: start,
+                initialEnd: end,
+              );
+              if (range == null) return;
+              viewModel.setTimeRange(range.start, range.end);
+              onFilterChanged();
+            },
+            icon: DrawIcon(
+              StrokeIcons.dateRange,
+              size: m.iconSize18,
+              color: s.textTertiary,
+            ),
+          ),
+          IconButton(
+            tooltip: '筛选最近 1 小时',
+            visualDensity: VisualDensity.compact,
+            constraints: BoxConstraints(
+              minWidth: m.kSpace32,
+              minHeight: m.kSpace32,
+            ),
+            padding: EdgeInsets.zero,
+            onPressed: () {
+              viewModel.setQuickTimeRange(const Duration(hours: 1));
+              onFilterChanged();
+            },
+            icon: DrawIcon(
+              StrokeIcons.schedule,
+              size: m.iconSize18,
+              color: s.textTertiary,
+            ),
+          ),
+          IconButton(
+            tooltip: '清除时间范围',
+            visualDensity: VisualDensity.compact,
+            constraints: BoxConstraints(
+              minWidth: m.kSpace32,
+              minHeight: m.kSpace32,
+            ),
+            padding: EdgeInsets.zero,
+            onPressed: hasRange
+                ? () {
+                    viewModel.setQuickTimeRange(null);
+                    onFilterChanged();
+                  }
+                : null,
+            icon: DrawIcon(
+              StrokeIcons.eventBusy,
+              size: m.iconSize18,
+              color: hasRange ? s.textTertiary : s.textDisabled,
+            ),
+          ),
+        ],
+      );
+    });
   }
 
   /// 构建筛选按钮（渐变 + 发光阴影）
