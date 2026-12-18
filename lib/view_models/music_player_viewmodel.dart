@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show protected;
@@ -19,6 +21,7 @@ import 'package:slime_works/core/services/transcription_task_queue.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/lrc_parser.dart';
+import 'package:slime_works/core/utils/playlist_format.dart';
 import 'package:slime_works/core/utils/text_encoding.dart';
 import 'package:slime_works/core/utils/system_proxy.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';

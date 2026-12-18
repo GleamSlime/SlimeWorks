@@ -183,6 +183,125 @@ extension MusicPlayerSpeedOps on MusicPlayerViewModel {
   }
 }
 
+/// 播放列表文件导入结果统计。
+class PlaylistImportSummary {
+  final int total;
+  final int imported;
+  final int missing;
+  final int duplicates;
+
+  const PlaylistImportSummary({
+    required this.total,
+    required this.imported,
+    required this.missing,
+    required this.duplicates,
+  });
+}
+
+/// 音乐播放器 M3U/PLS 播放列表文件导入导出操作。
+extension MusicPlayerPlaylistFileOps on MusicPlayerViewModel {
+  /// 解析播放列表文件并把存在的本地音频导入当前播放列表。
+  Future<PlaylistImportSummary> importPlaylistFile(String playlistPath) async {
+    final file = File(playlistPath);
+    if (!file.existsSync()) {
+      return const PlaylistImportSummary(
+        total: 0,
+        imported: 0,
+        missing: 0,
+        duplicates: 0,
+      );
+    }
+    final bytes = file.readAsBytesSync();
+    final isPls = playlistPath.toLowerCase().endsWith('.pls');
+    final baseDirectory = file.parent.path;
+    final entries = isPls
+        ? parsePlsBytes(bytes, baseDirectory: baseDirectory)
+        : parseM3uBytes(bytes, baseDirectory: baseDirectory);
+    final seen = <String>{};
+    final validPaths = <String>[];
+    var missing = 0;
+    var duplicates = 0;
+    for (final entry in entries) {
+      final path = entry.path.trim();
+      if (path.isEmpty) continue;
+      if (!seen.add(path)) {
+        duplicates++;
+        continue;
+      }
+      final isRemote =
+          path.startsWith('http://') || path.startsWith('https://');
+      if (isRemote || !File(path).existsSync()) {
+        missing++;
+        continue;
+      }
+      validPaths.add(path);
+    }
+    if (validPaths.isNotEmpty && currentPlaylistId.value != null) {
+      await importMusicPaths(validPaths);
+    }
+    _logger.info(
+      '[播放器] 导入播放列表: 共${entries.length}，导入${validPaths.length}，'
+      '缺失$missing，重复$duplicates',
+    );
+    return PlaylistImportSummary(
+      total: entries.length,
+      imported: validPaths.length,
+      missing: missing,
+      duplicates: duplicates,
+    );
+  }
+
+  /// 打开文件选择器导入 M3U/M3U8/PLS 播放列表。
+  Future<PlaylistImportSummary?> pickAndImportPlaylist() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['m3u', 'm3u8', 'pls'],
+      allowMultiple: false,
+    );
+    final path = result?.files.single.path;
+    if (path == null) return null;
+    return importPlaylistFile(path);
+  }
+
+  /// 生成当前列表的 M3U 或 PLS 文本。
+  String buildCurrentPlaylistContent({required bool pls}) {
+    final entries = [
+      for (final item in currentItems)
+        PlaylistEntry(
+          path: item.filePath,
+          title: item.title,
+          durationSeconds: item.durationMs == null
+              ? null
+              : (item.durationMs!.toDouble() / 1000).round(),
+        ),
+    ];
+    return pls ? generatePlsContent(entries) : generateM3uContent(entries);
+  }
+
+  /// 选择保存路径并导出当前列表为 M3U 或 PLS 文件。
+  Future<String?> pickAndExportPlaylist({required bool pls}) async {
+    final content = buildCurrentPlaylistContent(pls: pls);
+    final bytes = Uint8List.fromList(utf8.encode(content));
+    final ext = pls ? 'pls' : 'm3u';
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: pls ? '导出 PLS 播放列表' : '导出 M3U 播放列表',
+      fileName: 'music_playlist_$stamp.$ext',
+      type: FileType.custom,
+      allowedExtensions: [ext],
+      bytes: bytes,
+      lockParentWindow: true,
+    );
+    if (path == null) return null;
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      await File(path).writeAsString(content);
+    }
+    return path;
+  }
+}
+
 /// 音乐播放器播放进度保存逻辑。
 extension _MusicPlayerLegacyPersistence on MusicPlayerViewModel {
   /// 保存当前播放进度到 SharedPreferences
