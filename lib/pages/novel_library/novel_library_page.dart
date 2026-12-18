@@ -609,6 +609,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                     title: novel.title,
                                     author: novel.author ?? '未知作者',
                                     coverPath: novel.coverPath,
+                                    novel: novel,
                                     format: novel.format.toString().split('.').last.toUpperCase(),
                                     progress: novel.progress,
                                     interactionsEnabled: false,
@@ -622,6 +623,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                 title: novel.title,
                                 author: novel.author ?? '未知作者',
                                 coverPath: novel.coverPath,
+                                novel: novel,
                                 format: novel.format.toString().split('.').last.toUpperCase(),
                                 progress: novel.progress,
                                 interactionsEnabled: false,
@@ -648,6 +650,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                     title: novel.title,
                                     author: novel.author ?? '未知作者',
                                     coverPath: novel.coverPath,
+                                    novel: novel,
                                     format: novel.format.toString().split('.').last.toUpperCase(),
                                     progress: novel.progress,
                                     onTap: () async {

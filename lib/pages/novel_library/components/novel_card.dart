@@ -1,13 +1,15 @@
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/mock/seams/novel_api_seam.dart' show NovelMetadata;
 const Loggers _logger = Loggers(name: '书籍卡片');
 
 
@@ -16,6 +18,7 @@ class NovelCard extends StatelessWidget {
   final String title;
   final String author;
   final String? coverPath;
+  final NovelMetadata? novel;
   final String format;
   final double progress;
   final VoidCallback? onTap;
@@ -33,6 +36,7 @@ class NovelCard extends StatelessWidget {
     required this.title,
     required this.author,
     this.coverPath,
+    this.novel,
     required this.format,
     required this.progress,
     this.onTap,
@@ -64,7 +68,10 @@ class NovelCard extends StatelessWidget {
                 child: Stack(
                   children: [
                     // 封面图片或默认背景
-                    if (coverPath != null) _buildCoverImage(context) else _buildDefaultCover(context),
+                    if (novel != null || coverPath != null)
+                      _buildCoverImage(context)
+                    else
+                      _buildDefaultCover(context),
 
                     // 格式标签
                     Positioned(
@@ -233,12 +240,17 @@ class NovelCard extends StatelessWidget {
   }
 
   Widget _buildCoverImage(BuildContext context) {
-    try {
-      final file = File(coverPath!);
-      if (file.existsSync()) {
-        return Positioned.fill(child: Image.file(file, fit: BoxFit.cover));
-      }
-    } catch (_) {}
+    final metadata = novel;
+    if (metadata != null && (metadata.coverPath ?? '').trim().isNotEmpty) {
+      return Positioned.fill(
+        child: NovelCoverImage(
+          novel: metadata,
+          coverWidth: kNovelCoverListWidth,
+          fit: BoxFit.cover,
+          fallbackBuilder: (_) => _buildDefaultCover(context),
+        ),
+      );
+    }
     return _buildDefaultCover(context);
   }
 

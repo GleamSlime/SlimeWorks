@@ -188,6 +188,8 @@ pub fn get_novel_details(novel_id: String) -> Result<String, String> {
         "chapter_count": details.chapter_count,
         "chapters": details.chapters,
         "epub": details.epub,
+        // 封面版本随详情一起返回，供详情页拼按需封面 URL / 判定缩略图缓存失效
+        "cover_version": crate::cover_cache::cover_version(novel.cover_path.as_deref()),
     });
     serde_json::to_string(&value).map_err(|e| format!("序列化书籍详情失败: {}", e))
 }
