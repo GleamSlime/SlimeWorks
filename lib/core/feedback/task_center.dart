@@ -1,9 +1,24 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'feedback_center.dart';
 import 'system_notification_service.dart';
+
+/// 任务坞持久化存储键；数据损坏时按空状态启动，不影响任务执行。
+const String _taskCenterStorageKey = 'task_center_state_v1';
+
+/// 持久化文本字段最大长度，避免异常长文本膨胀本地配置。
+const int _maxStoredTextLength = 300;
+
+String? _capStoredText(String? value) {
+  if (value == null) return null;
+  return value.length > _maxStoredTextLength
+      ? value.substring(0, _maxStoredTextLength)
+      : value;
+}
 
 enum AppTaskKind { speech, scan, upload, download, processing, update }
 
@@ -129,6 +144,10 @@ class TaskCenter extends ChangeNotifier {
   final Set<String> _dismissedIds = {};
   final Set<String> _notifiedFailures = {};
   final List<String> _order = [];
+  SharedPreferences? _prefs;
+  Future<void> _writeChain = Future<void>.value();
+  String? _lastPersistedSnapshot;
+  bool _restored = false;
 
   List<AppTask> get visibleTasks => _order
       .where((id) => _tasks.containsKey(id))
@@ -154,6 +173,158 @@ class TaskCenter extends ChangeNotifier {
     if (tasks.isEmpty) return 0;
     final ratios = tasks.map((task) => task.ratio ?? 0).toList();
     return ratios.reduce((a, b) => a + b) / ratios.length;
+  }
+
+  /// 从本地持久化恢复失败记录、长期结束记录与已移除 ID；不重放通知与 Toast。
+  Future<void> restore() async {
+    if (_restored) return;
+    _restored = true;
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      return;
+    }
+    _prefs = prefs;
+    final raw = prefs.getString(_taskCenterStorageKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final dismissed = decoded['dismissed'];
+      if (dismissed is List) {
+        for (final item in dismissed) {
+          if (item is String && item.isNotEmpty && item.length <= 512) {
+            _dismissedIds.add(item);
+          }
+        }
+      }
+      final storedTasks = decoded['tasks'];
+      if (storedTasks is List) {
+        for (final item in storedTasks) {
+          if (item is! Map) continue;
+          final task = _taskFromJson(Map<String, dynamic>.from(item));
+          if (task == null) continue;
+          if (_dismissedIds.contains(task.id) || _tasks.containsKey(task.id)) {
+            continue;
+          }
+          _order.add(task.id);
+          _tasks[task.id] = task;
+          if (task.failed) _notifiedFailures.add(task.id);
+        }
+      }
+      _trimRetained();
+      _lastPersistedSnapshot = raw;
+      notifyListeners();
+    } catch (_) {
+      // 持久化数据损坏时忽略，按空状态启动。
+    }
+  }
+
+  /// 等待串行持久化写入完成（测试与退出前使用）。
+  Future<void> flushPersistence() => _writeChain;
+
+  AppTask? _taskFromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final title = json['title'];
+    final kindName = json['kind'];
+    final statusName = json['status'];
+    if (id is! String || id.isEmpty || id.length > 512) return null;
+    if (title is! String || title.isEmpty) return null;
+    if (kindName is! String || statusName is! String) return null;
+    AppTaskKind? kind;
+    for (final value in AppTaskKind.values) {
+      if (value.name == kindName) {
+        kind = value;
+        break;
+      }
+    }
+    AppTaskStatus? status;
+    for (final value in AppTaskStatus.values) {
+      if (value.name == statusName) {
+        status = value;
+        break;
+      }
+    }
+    final isFinished =
+        status == AppTaskStatus.done ||
+        status == AppTaskStatus.failed ||
+        status == AppTaskStatus.cancelled;
+    if (kind == null || status == null || !isFinished) return null;
+    final autoRemove = json['autoRemove'] is bool
+        ? json['autoRemove'] as bool
+        : true;
+    if (status != AppTaskStatus.failed && autoRemove) return null;
+    final detailRaw = json['detail'];
+    final routeRaw = json['route'];
+    final progressRaw = json['progress'];
+    final doneItemsRaw = json['doneItems'];
+    final totalItemsRaw = json['totalItems'];
+    return AppTask(
+      id: id,
+      title: _capStoredText(title)!,
+      kind: kind,
+      status: status,
+      detail: detailRaw is String ? _capStoredText(detailRaw) : null,
+      progress: progressRaw is num
+          ? progressRaw.toDouble().clamp(0.0, 1.0).toDouble()
+          : null,
+      indeterminate: json['indeterminate'] == true,
+      doneItems: doneItemsRaw is int ? doneItemsRaw : 0,
+      totalItems: totalItemsRaw is int ? totalItemsRaw : 0,
+      canRetry: json['canRetry'] == true,
+      route: routeRaw is String && routeRaw.startsWith('/')
+          ? _capStoredText(routeRaw)
+          : null,
+      autoRemove: autoRemove,
+    );
+  }
+
+  bool _shouldPersist(AppTask task) =>
+      task.failed || (task.finished && !task.autoRemove);
+
+  String _serializeSnapshot() {
+    final storedTasks = <Map<String, dynamic>>[];
+    for (final id in _order) {
+      final task = _tasks[id];
+      if (task == null || !_shouldPersist(task)) continue;
+      storedTasks.add({
+        'id': task.id,
+        'title': _capStoredText(task.title),
+        'kind': task.kind.name,
+        'status': task.status.name,
+        'detail': _capStoredText(task.detail),
+        'progress': task.progress,
+        'indeterminate': task.indeterminate,
+        'doneItems': task.doneItems,
+        'totalItems': task.totalItems,
+        'canRetry': task.canRetry,
+        'route': task.route != null && task.route!.startsWith('/')
+            ? _capStoredText(task.route)
+            : null,
+        'autoRemove': task.autoRemove,
+      });
+    }
+    return jsonEncode({
+      'tasks': storedTasks,
+      'dismissed': _dismissedIds.toList(growable: false),
+    });
+  }
+
+  void _persistIfChanged() {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    final snapshot = _serializeSnapshot();
+    if (snapshot == _lastPersistedSnapshot) return;
+    _lastPersistedSnapshot = snapshot;
+    _writeChain = _writeChain.then((_) async {
+      try {
+        await prefs.setString(_taskCenterStorageKey, snapshot);
+      } catch (_) {
+        // 写入失败保留内存态，下次变更继续尝试。
+        _lastPersistedSnapshot = null;
+      }
+    });
   }
 
   void upsert(AppTask task) {
@@ -208,6 +379,7 @@ class TaskCenter extends ChangeNotifier {
       }
     }
     _trimRetained();
+    _persistIfChanged();
     notifyListeners();
   }
 
@@ -215,7 +387,7 @@ class TaskCenter extends ChangeNotifier {
   /// 调用方必须确认该 ID 已从当前业务快照消失，不能用于绕过用户手动移除
   /// 仍在展示的结束记录。
   void forgetDismissed(String id) {
-    _dismissedIds.remove(id);
+    if (_dismissedIds.remove(id)) _persistIfChanged();
   }
 
   /// 用户移除结束记录；只影响任务坞展示，不取消底层任务。
@@ -226,6 +398,7 @@ class TaskCenter extends ChangeNotifier {
     _cleanupTimers.remove(id)?.cancel();
     _tasks.remove(id);
     _order.remove(id);
+    _persistIfChanged();
     notifyListeners();
   }
 
@@ -256,9 +429,12 @@ class TaskCenter extends ChangeNotifier {
       _cleanupTimers.remove(oldest)?.cancel();
       _tasks.remove(oldest);
       _order.remove(oldest);
+      // 被容量上限淘汰的结束组同样记住，避免适配器轮询又把旧记录加回来。
+      _dismissedIds.add(oldest);
     }
-    if (_dismissedIds.length > maxActiveGroups * 4) {
-      _dismissedIds.removeWhere((id) => !_order.contains(id));
+    final maxDismissed = maxActiveGroups * 4;
+    while (_dismissedIds.length > maxDismissed) {
+      _dismissedIds.remove(_dismissedIds.first);
     }
     if (_notifiedFailures.length > maxActiveGroups * 4) {
       _notifiedFailures.removeWhere((id) => !_tasks.containsKey(id));

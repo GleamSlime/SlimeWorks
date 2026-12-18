@@ -45,6 +45,8 @@ import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
+import 'package:slime_works/core/services/transcription_task_queue.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/windows_update_installer.dart';
 import 'package:slime_works/core/services/initialize/ffmpeg.dart';
@@ -166,6 +168,10 @@ Future<void> main([List<String> args = const []]) async {
 
   // 在 UI 启动前完成 NodeSettingsService 初始化，避免 ViewModel 与 _postAppInit 并发竞争
   await getIt<NodeSettingsService>().init();
+  // 先恢复任务坞记忆，再启动各适配器，避免已清理/已移除记录被重新加回。
+  await getIt<TaskCenter>().restore();
+  // 桌面端与移动端都需要语音适配器监听队列，不能依赖取消回调懒加载。
+  getIt<TranscriptionTaskAdapter>();
   // 节点选择恢复后再启动压缩轮询，避免首帧前用错本机/远程作用域。
   getIt<CompressionTaskAdapter>();
   final debugLog = getIt<DebugLogService>();
@@ -196,6 +202,8 @@ Future<void> main([List<String> args = const []]) async {
 
   // 初始化语音识别设置（内网大模型列表 + 本地引擎部署状态，纯本地读取）
   await getIt<AsrSettingsService>().init();
+  // 恢复上次未结束的语音识别/翻译任务并重新排队。
+  await getIt<TranscriptionTaskQueue>().restore();
 
   // 提前加载持久化主题配置（仅解析输入参数，不依赖度量）
   await AppTheme.loadSavedTheme();
@@ -324,6 +332,18 @@ Future<void> _checkUpdatesAfterStartup() async {
   }
 }
 
+/// 启动后恢复书库 AI 任务到任务坞；只读取活跃/暂停任务，不触发书库刷新。
+Future<void> _restoreNovelAiTaskDock() async {
+  try {
+    final vm = Get.isRegistered<NovelLibraryViewModel>()
+        ? Get.find<NovelLibraryViewModel>()
+        : Get.put(NovelLibraryViewModel(), permanent: true);
+    await vm.refreshNovelAiTasks(restoreOnly: true);
+  } catch (error) {
+    _logger.log('[任务坞] 恢复书库 AI 任务失败: $error');
+  }
+}
+
 Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 日志目录：桌面端（macOS）显式传入系统 Logs 目录，slime_logger 会在其下
   // 再建 logs 子目录，最终日志落在 ~/Library/Logs/史莱姆工坊/logs/slime_works_<日期>.log。
@@ -341,6 +361,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 这些只在 Dart 侧的日志，以前 release 版完全不落文件，排查性能问题时
   // 会被误判成"队列没生效"。
   Loggers.enableFileLogging();
+  unawaited(_restoreNovelAiTaskDock());
   if (Platform.isWindows) {
     // 回读上一次自动更新接力结果，避免“关闭后没装上”完全无据可查。
     unawaited(WindowsUpdateInstaller.reportPreviousAttempt(_logger));
@@ -759,7 +780,7 @@ class _MyAppState extends State<MyApp>
               }
               return FeedbackPortal(
                 taskCenter: getIt<TaskCenter>(),
-                onTaskCancel: getIt<TranscriptionTaskAdapter>().cancel,
+                onTaskCancel: _cancelGlobalTask,
                 child: EasyLoading.init()(context, child),
               );
             },
