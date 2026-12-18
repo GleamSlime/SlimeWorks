@@ -100,5 +100,8 @@ docs/ota/**/*.json
 !docs/ota/ios/*-release.json
 
 **/.trae/attachments/**
+# 用户上传附件目录，不入库
+.attachments/
+
 # Widget Preview related
 .widget_preview/
