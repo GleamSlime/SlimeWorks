@@ -1418,7 +1418,10 @@ async fn dispatch_action_inner(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
-            // 全书库搜索会解压 EPUB、读封面并编码 base64，必须移出 tokio worker
+            // 复用 list_novels 的 JSON 组装：同样支持 with_cover=false 跳过逐本封面
+            // 读盘/base64（旧客户端不带参数仍内嵌封面，保持兼容）。
+            let params_for_json = params.clone();
+            // 全书库搜索会解压 EPUB、组装元数据，必须移出 tokio worker
             tokio::task::spawn_blocking(move || {
                 let results = novel_api::search_in_all_novels(keyword, folder_id)
                     .map_err(|e| format!("搜索小说失败: {}", e))?;
@@ -1429,40 +1432,9 @@ async fn dispatch_action_inner(
                     .map(|f| (f.id.clone(), f.name))
                     .collect();
                 let chapter_counts = load_chapter_count_map();
-
-                let result: Vec<Value> = results
-                    .into_iter()
-                    .map(|r| {
-                        let n = r.novel;
-                        let cover_base64 = encode_cover_base64(&n.cover_path);
-                        let cover_ext =
-                            extract_image_ext(n.cover_path.as_deref().unwrap_or("")).to_string();
-                        json!({
-                            "id": n.id,
-                            "title": n.title,
-                            "author": n.author,
-                            "file_path": n.file_path,
-                            "format": n.format.as_str(),
-                            "file_size": n.file_size.to_string(),
-                            "modified_at": n.modified_at.to_string(),
-                            "added_at": n.added_at.to_string(),
-                            "progress": n.progress,
-                            // 与 FRB 本机口径一致：epoch 秒。早期直接 to_string()
-                            // 的 RFC 文本客户端解析不了，远程「上次阅读」永远为空。
-                            "last_read_at": n.last_read_at.map(|t| t.timestamp()),
-                            "cover_path": n.cover_path,
-                            "cover_base64": cover_base64,
-                            "cover_ext": cover_ext,
-                            "folder_id": n.folder_id,
-                            "folder_name": n.folder_id.as_ref().and_then(|fid| folder_map.get(fid).cloned()),
-                            "chapter_count": chapter_counts.get(n.id.as_str()).copied(),
-                            "custom_order": n.custom_order,
-                            "is_favorite": n.is_favorite,
-                            "tags": n.tags,
-                            "notes": n.notes,
-                        })
-                    })
-                    .collect();
+                let novels: Vec<_> = results.into_iter().map(|r| r.novel).collect();
+                let result =
+                    build_novel_list_json(novels, &folder_map, &chapter_counts, &params_for_json);
                 Ok::<Value, String>(json!(result))
             })
             .await

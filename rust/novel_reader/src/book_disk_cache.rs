@@ -1,8 +1,9 @@
-//! 单本书阅读磁盘缓存（10 分钟滑动 TTL）。
+//! 单本书阅读磁盘缓存（30 分钟滑动 TTL）。
 //!
 //! 阅读/打开一本书时后台把 EPUB 安全解压到应用数据目录下的缓存目录，并保留
-//! 章节路径与 CSS；全文搜索文本、远程章节 HTML 与图片也都落在这里。目录按
-//! 「路径 + mtime + 大小」区分版本，最后一次访问超过 10 分钟后自动回收。
+//! 章节路径与 CSS；全文搜索文本、章节元数据、远程章节 HTML 与图片也都落在这里。
+//! 目录按「路径 + mtime + 大小」区分版本，最后一次访问超过 30 分钟后自动回收：
+//! 10 分钟过短，用户隔十几分钟再搜一次整库时搜索文本缓存会被清理，重新回到逐本解压。
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -12,8 +13,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
-/// 单本书缓存保留时长：最后一次访问后 10 分钟回收。
-pub(crate) const BOOK_CACHE_TTL_SECS: u64 = 600;
+/// 单本书缓存保留时长：最后一次访问后 30 分钟回收。
+pub(crate) const BOOK_CACHE_TTL_SECS: u64 = 1800;
+/// 搜索文本缓存文件名（api_search_cache 与解压重建共用同一常量，避免重建时丢缓存）。
+pub(crate) const SEARCH_TEXT_FILE: &str = "search_text.json";
+/// EPUB 章节元数据缓存文件名（避免重开/翻页时整本重新解析）。
+pub(crate) const CONTENT_META_FILE: &str = "content_meta.json";
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL_EXTRACT_BYTES: u64 = 1024 * 1024 * 1024;
 const KEY_LOCK_SHARDS: usize = 32;
@@ -141,6 +146,35 @@ pub(crate) fn ready_cache_dir(path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// 写回 EPUB 章节元数据（原子替换），使磁盘缓存就绪后重开/翻页无需整本重解析。
+pub(crate) fn write_content_meta(path: &Path, content: &crate::types::NovelContent) {
+    let Some(dir) = cache_dir_for_path(path) else {
+        return;
+    };
+    let Ok(json) = serde_json::to_string(content) else {
+        return;
+    };
+    let tmp = dir.join(format!(
+        ".content_meta.{}.{}.tmp",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    if fs::write(&tmp, json).is_ok() {
+        if fs::rename(&tmp, dir.join(CONTENT_META_FILE)).is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// 仅当 EPUB 解压缓存完整时读取章节元数据；损坏/旧格式返回 None 走正常解析。
+pub(crate) fn read_content_meta(path: &Path) -> Option<crate::types::NovelContent> {
+    let dir = ready_cache_dir(path)?;
+    let text = fs::read_to_string(dir.join(CONTENT_META_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// 读取 spine 下标 → epub 内部资源路径映射。
 pub(crate) fn read_spine_paths(dir: &Path) -> Option<HashMap<usize, String>> {
     let text = fs::read_to_string(dir.join("spine_paths.tsv")).ok()?;
@@ -191,7 +225,8 @@ pub(crate) fn write_cached_entry(dir: &Path, entry: &str, bytes: &[u8]) -> Optio
 ///
 /// JPEG 与不透明 PNG 统一转为限制长边后的 JPEG；带透明通道的 PNG 走无损重编码；
 /// 解码失败、动图/WebP/SVG 或压缩后没有变小时保留原图，避免损坏章节插图。
-fn compress_image_entry_bytes(entry: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+/// 除解压写入缓存外，未就绪时的按需取图也复用它，避免首次阅读返回未压缩原图。
+pub(crate) fn compress_image_entry_bytes(entry: &str, bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() <= IMAGE_COMPRESS_THRESHOLD_BYTES {
         return None;
     }
@@ -450,6 +485,14 @@ pub(crate) fn build_epub_cache(path: &Path) -> Result<PathBuf, String> {
     }
     fs::write(tmp.join(".format"), CACHE_FORMAT_VERSION).map_err(|e| e.to_string())?;
     fs::write(tmp.join(".ok"), b"").map_err(|e| e.to_string())?;
+    // 重建解压缓存时保留同版本书籍的搜索文本/章节元数据，避免打开一本书后
+    // 之前刚落盘的 search_text.json 被整目录替换误删。
+    for preserved in [CONTENT_META_FILE, SEARCH_TEXT_FILE] {
+        let src = dir.join(preserved);
+        if src.is_file() {
+            let _ = fs::copy(&src, tmp.join(preserved));
+        }
+    }
     touch_dir(&tmp);
     if dir.exists() {
         let _ = fs::remove_dir_all(&dir);
@@ -564,6 +607,44 @@ mod tests {
     }
 
     #[test]
+    fn content_meta_round_trips_and_survives_cache_rebuild() {
+        let dir = std::env::temp_dir().join(format!(
+            "slime_book_cache_meta_test_{}_{}",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = make_epub(&dir, "meta.epub");
+
+        // 先写入遇到过的搜索文本与章节元数据（此时 .ok 尚未生成）
+        let cache_dir = cache_dir_for_path(&path).expect("应创建缓存目录");
+        fs::write(cache_dir.join(SEARCH_TEXT_FILE), "[]").unwrap();
+        let content = crate::types::NovelContent {
+            novel_id: "meta-test".to_string(),
+            chapters: vec![crate::types::NovelChapter {
+                id: "meta-test_0::res::c1".to_string(),
+                title: "第一章".to_string(),
+                index: 0,
+                content: None,
+            }],
+        };
+        write_content_meta(&path, &content);
+
+        let built = build_epub_cache(&path).expect("应成功构建缓存");
+        assert!(
+            built.join(SEARCH_TEXT_FILE).is_file(),
+            "重建解压缓存时不得丢失已有 search_text.json"
+        );
+        let meta = read_content_meta(&path).expect("缓存完整后应读回章节元数据");
+        assert_eq!(meta.novel_id, "meta-test");
+        assert_eq!(meta.chapters.len(), 1);
+        assert_eq!(meta.chapters[0].title, "第一章");
+
+        let _ = fs::remove_dir_all(&built);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn build_epub_cache_extracts_entries_safely_and_cleans_expired() {
         let dir = std::env::temp_dir().join(format!(
             "slime_book_cache_test_{}_{}",
@@ -589,12 +670,12 @@ mod tests {
         assert!(sanitize_zip_entry("../escape.txt").is_none());
         assert!(sanitize_zip_entry("/abs/path.png").is_none());
 
-        // 把访问时间改成 11 分钟前，清理应回收该缓存目录
+        // 把访问时间改成超过 TTL 前，清理应回收该缓存目录
         let old = SystemTime::now() - Duration::from_secs(BOOK_CACHE_TTL_SECS + 60);
         let access = File::options().write(true).open(cache_dir.join(".access")).unwrap();
         access.set_modified(old).unwrap();
         cleanup_expired();
-        assert!(!cache_dir.exists(), "超过 10 分钟未访问的缓存应被回收");
+        assert!(!cache_dir.exists(), "超过滑动 TTL 未访问的缓存应被回收");
 
         let _ = fs::remove_dir_all(&dir);
     }

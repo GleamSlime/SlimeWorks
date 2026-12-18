@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +10,22 @@ use crate::folder_cover::collect_subtree_folder_ids;
 use crate::types::{NovelContent, NovelMetadata};
 
 use super::api_search::strip_all_html_tags;
-use super::get_novel_content_without_prewarm;
+use super::get_novel_content_impl;
+
+/// 同一本书并发搜索（整库搜索 + 逐本展开 + 阅读页内搜索）时按 key 分片串行化，
+/// 避免多个请求同时重复解压/解析同一本书并争用同一个临时文件。
+const SEARCH_KEY_LOCK_SHARDS: usize = 32;
+static SEARCH_KEY_LOCKS: OnceLock<Vec<Mutex<()>>> = OnceLock::new();
+static SEARCH_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn search_key_lock(key: &str) -> &'static Mutex<()> {
+    let locks = SEARCH_KEY_LOCKS
+        .get_or_init(|| (0..SEARCH_KEY_LOCK_SHARDS).map(|_| Mutex::new(())).collect());
+    let hash = key.bytes().fold(0usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(b as usize)
+    });
+    &locks[hash % SEARCH_KEY_LOCK_SHARDS]
+}
 
 /// 搜索用纯文本章节：已去掉 HTML 标签，供重复搜索/关键词打标签复用。
 #[derive(Clone, Serialize, Deserialize)]
@@ -179,7 +195,7 @@ pub(super) fn build_search_chapters(
 
 fn search_disk_file(file_path: &str) -> Option<PathBuf> {
     let dir = book_disk_cache::cache_dir_for_path(Path::new(file_path))?;
-    Some(dir.join("search_text.json"))
+    Some(dir.join(book_disk_cache::SEARCH_TEXT_FILE))
 }
 
 fn load_search_chapters_from_disk(file_path: &str) -> Option<Vec<SearchChapterText>> {
@@ -195,9 +211,18 @@ fn save_search_chapters_to_disk(file_path: &str, chapters: &[SearchChapterText])
     let Ok(json) = serde_json::to_string(chapters) else {
         return;
     };
-    let tmp = path.with_extension("json.tmp");
+    // 并发搜索同一本书时不能用固定临时文件名，否则会互相覆盖/rename 失败
+    let tmp = path.with_file_name(format!(
+        ".search_text.{}.{}.tmp",
+        std::process::id(),
+        SEARCH_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     if std::fs::write(&tmp, json).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+        if std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
@@ -209,7 +234,7 @@ pub(crate) fn prewarm_search_cache_async(file_path: String) {
     let Some(dir) = book_disk_cache::cache_dir_for_path(Path::new(&file_path)) else {
         return;
     };
-    if dir.join("search_text.json").is_file() {
+    if dir.join(book_disk_cache::SEARCH_TEXT_FILE).is_file() {
         return;
     }
     static IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -235,7 +260,10 @@ pub(crate) fn prewarm_search_cache_async(file_path: String) {
                 // 解压失败仍允许后续旧路径兜底搜索，只是不落搜索磁盘缓存。
                 let _ = book_disk_cache::build_epub_cache(path);
             }
-            if let Ok(content) = get_novel_content_without_prewarm(file_path.clone()) {
+            if let Ok(content) = get_novel_content_impl(file_path.clone(), false, false) {
+                if is_epub {
+                    book_disk_cache::write_content_meta(path, &content);
+                }
                 if let Ok(chapters) = build_search_chapters(&file_path, &content) {
                     save_search_chapters_to_disk(&file_path, &chapters);
                 }
@@ -263,11 +291,23 @@ pub(super) fn get_search_chapters(
         search_text_cache_put(key, arc.clone());
         return Ok(arc);
     }
+    // 同一本书并发搜索时只允许一个请求真正解析/解压，其余等待后复用缓存结果
+    let _guard = search_key_lock(&key)
+        .lock()
+        .map_err(|e| e.to_string())?;
+    if let Some(cached) = search_text_cache_get(&key) {
+        return Ok(cached);
+    }
+    if let Some(chapters) = load_search_chapters_from_disk(file_path) {
+        let arc = Arc::new(chapters);
+        search_text_cache_put(key, arc.clone());
+        return Ok(arc);
+    }
     let owned_content;
     let content_ref = match content {
         Some(content) => content,
         None => {
-            owned_content = get_novel_content_without_prewarm(file_path.to_string())?;
+            owned_content = get_novel_content_impl(file_path.to_string(), false, false)?;
             &owned_content
         }
     };

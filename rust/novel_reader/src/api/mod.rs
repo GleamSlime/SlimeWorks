@@ -4,6 +4,7 @@ mod api_details;
 mod api_metadata;
 mod api_search;
 mod api_search_cache;
+mod epub_content_cache;
 mod folders;
 
 pub use api_annotations::*;
@@ -620,19 +621,20 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
 
 /// 获取书籍内容（带缓存）；打开/阅读书籍时同时后台预热磁盘缓存。
 pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
-    get_novel_content_impl(file_path, true)
+    get_novel_content_impl(file_path, true, true)
 }
 
 /// 批量搜索/标签扫描等场景只读内容缓存，不为每本书触发磁盘解压预热。
 pub(super) fn get_novel_content_without_prewarm(
     file_path: String,
 ) -> Result<NovelContent, String> {
-    get_novel_content_impl(file_path, false)
+    get_novel_content_impl(file_path, false, true)
 }
 
-fn get_novel_content_impl(
+pub(super) fn get_novel_content_impl(
     file_path: String,
     prewarm_disk: bool,
+    store_in_cache: bool,
 ) -> Result<NovelContent, String> {
     use std::fs;
     use std::time::Instant;
@@ -687,6 +689,13 @@ fn get_novel_content_impl(
         .and_then(|e| e.to_str())
         .ok_or_else(|| "Invalid file extension".to_string())?;
 
+    // EPUB 解压缓存完整时直接复用章节元数据，避免重开/翻页/搜索时整本重解析
+    if let Some(cached) = epub_content_cache::try_load_from_disk(
+        &file_path, &path, modified_time, prewarm_disk, store_in_cache,
+    ) {
+        return Ok(cached);
+    }
+
     println!("[Novel] Parsing {} file...", ext);
     let parse_start = Instant::now();
     // TXT/DOCX/PDF 都是整本一次性解析（正文随 chapters 返回），EPUB 只出章节目录
@@ -707,7 +716,7 @@ fn get_novel_content_impl(
         _ => return Err(format!("Unsupported file format: {}", ext)),
     };
 
-    {
+    if store_in_cache {
         println!("[Novel] Updating cache...");
         let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
         // 插入即触发 LRU 收敛（上限 CONTENT_CACHE_MAX_BOOKS 本）
@@ -718,8 +727,11 @@ fn get_novel_content_impl(
         );
     }
 
-    // 打开/阅读单本书时后台解压到缓存目录并预生成搜索文本（10 分钟 TTL）
+    // 打开/阅读单本书时后台解压到缓存目录并预生成搜索文本（30 分钟滑动 TTL）
     if prewarm_disk {
+        if ext.eq_ignore_ascii_case("epub") {
+            crate::book_disk_cache::write_content_meta(&path, &content);
+        }
         crate::book_disk_cache::prewarm_epub_cache_async(&file_path);
         api_search_cache::prewarm_search_cache_async(file_path.clone());
     }

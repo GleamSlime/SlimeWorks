@@ -110,6 +110,25 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
     Ok(matches)
 }
 
+/// 关键词是否不含任何大小写映射字符（如纯 CJK/数字/符号）。
+///
+/// 这类关键词大小写不敏感匹配等价于原文精确匹配，可直接借用原文，
+/// 省掉每章整段 `to_lowercase()` 的分配与拷贝。
+fn is_caseless_keyword(keyword_lower: &str) -> bool {
+    !keyword_lower.chars().any(|c| {
+        !c.to_lowercase().eq(std::iter::once(c))
+            || !c.to_uppercase().eq(std::iter::once(c))
+    })
+}
+
+fn lowercase_cow(text: &str, caseless_keyword: bool) -> std::borrow::Cow<'_, str> {
+    if caseless_keyword {
+        std::borrow::Cow::Borrowed(text)
+    } else {
+        std::borrow::Cow::Owned(text.to_lowercase())
+    }
+}
+
 /// 在文本中搜索关键词并添加到匹配列表
 ///
 /// 旧实现把正文转成 `Vec<char>` 后按字符滑窗逐个比较，长章节是 O(n·m) 的
@@ -126,7 +145,7 @@ fn search_in_text(
     if keyword_lower.is_empty() {
         return;
     }
-    let text_lower = clean_text.to_lowercase();
+    let text_lower = lowercase_cow(clean_text, is_caseless_keyword(&keyword_lower));
     if text_lower.len() < keyword_lower.len() {
         return;
     }
@@ -181,8 +200,9 @@ fn count_matches(clean_text: &str, keyword_lower: &str) -> usize {
     if keyword_lower.is_empty() {
         return 0;
     }
-    let text_lower = clean_text.to_lowercase();
-    text_lower.match_indices(keyword_lower).count()
+    lowercase_cow(clean_text, is_caseless_keyword(keyword_lower))
+        .match_indices(keyword_lower)
+        .count()
 }
 
 /// 取消搜索
@@ -262,8 +282,9 @@ pub fn search_in_all_novels_batched(
                 }
             }
 
-            // 命中去标签纯文本缓存则无需再次解压/克隆整本书
-            match get_search_chapters(&novel.file_path, None, false) {
+            // 命中去标签纯文本缓存则无需再次解压/克隆整本书；
+            // 未命中时落盘，后续整库搜索/展开概览直接读 search_text.json
+            match get_search_chapters(&novel.file_path, None, true) {
                 Ok(chapters) => {
                     let match_count = count_matches_in_chapters(&chapters, &keyword_lower);
                     if match_count > 0 {
@@ -323,7 +344,7 @@ pub fn search_in_all_novels(
     let search_results: Vec<_> = novels
         .par_iter()
         .filter_map(|novel| {
-            match get_search_chapters(&novel.file_path, None, false) {
+            match get_search_chapters(&novel.file_path, None, true) {
                 Ok(chapters) => {
                     let match_count = count_matches_in_chapters(&chapters, &keyword_lower);
                     if match_count > 0 {
@@ -486,6 +507,16 @@ mod tests {
         assert_eq!(results[1].novel.id, no.id);
         assert_eq!(results[0].novel.file_path, many.to_string_lossy());
         assert!(!results.iter().any(|r| r.novel.id == nb.id));
+        // 整库搜索也必须落盘去标签文本缓存，否则下次搜索/展开概览仍要逐本重新解析
+        for path in [&many, &one] {
+            let cache_dir = crate::book_disk_cache::cache_dir_for_path(path)
+                .expect("应创建单本书缓存目录");
+            assert!(
+                cache_dir.join(crate::book_disk_cache::SEARCH_TEXT_FILE).is_file(),
+                "整库搜索后应生成 search_text.json: {}",
+                cache_dir.display()
+            );
+        }
 
         // 空关键词 / 全库无命中 → 空结果
         assert!(search_in_all_novels(String::new(), None).unwrap().is_empty());

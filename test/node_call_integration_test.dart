@@ -200,6 +200,23 @@ void main() {
       // 审计 #3：列表取数显式关闭内嵌封面（旧节点不认识该参数会忽略，行为兼容）
       expect(recorded.params['with_cover'], false);
     });
+
+    test('searchNodeNovels 显式带 with_cover=false，避免整库搜索响应内嵌所有封面', () async {
+      final service = await createService();
+      final node = mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) => FakeNodeReply.successData(<dynamic>[
+            <String, dynamic>{'id': 'n1', 'title': '命中书'},
+          ]);
+
+      final rows = await service.searchNodeNovels(node, '潮水');
+      expect(rows, <Map<String, dynamic>>[
+        <String, dynamic>{'id': 'n1', 'title': '命中书'}
+      ]);
+      final recorded = requestFor(server, 'search_all_novels');
+      expect(recorded, isNotNull);
+      expect(recorded.params['keyword'], '潮水');
+      expect(recorded.params['with_cover'], false);
+    });
   });
 
   // ── 熔断 ─────────────────────────────────────────────────────────────────
