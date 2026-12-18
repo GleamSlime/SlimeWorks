@@ -31,6 +31,7 @@
 | Manga 漫画 | [docs/manga.md](manga.md) | `lib/pages/manga/` · `rust/manga_module/` |
 | 音乐播放器 | [docs/music_player.md](music_player.md) | `lib/pages/music_player/` · `rust/music_player/` |
 | 流水账 | [docs/ledger.md](ledger.md) | `lib/pages/ledger/` · `lib/core/services/ledger_service.dart` · `rust/ledger_module/` · `rust/email_module/` |
+| 米家设备与用电统计 | [docs/mijia.md](mijia.md) | `lib/pages/mijia/` · `lib/core/services/mijia_service.dart` · `rust/mijia_module/` |
 | 节点服务安全（已落地项、历史快照与残余风险） | [docs/node_server_security.md](node_server_security.md) · #52 | `rust/src/node_server/` · `lib/core/services/node/` |
 | 性能/隐藏 Bug/UI 修复台账（含待办与历史状态） | [docs/ui_perf_fix_todo.md](ui_perf_fix_todo.md) | `lib/core/theme/` · `rust/src/node_server/` · `rust/novel_reader/` |
 | Issue 与 TODO 维护规范 | [docs/issues.md](issues.md) | GitHub Issues · 代码 TODO · 提交与验收关联 |

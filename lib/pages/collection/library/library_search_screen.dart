@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -8,21 +9,16 @@ import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
-import 'package:slime_works/core/utils/format.dart';
-import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
-import 'package:slime_works/core/services/media_prefs_service.dart';
-import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
-import 'package:slime_works/core/widgets/novel_cover_image.dart';
-import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_seam;
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_list_tile.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_book_matches.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -589,165 +585,25 @@ class LibrarySearchResultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    return InkWell(
+    return LibraryBookListTile(
+      metadata: metadata,
       onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: metrics.kSpace16,
-          vertical: metrics.kSpace10,
-        ),
-        child: Row(
-          children: [
-            _SearchCover(metadata: metadata),
-            SizedBox(width: metrics.kSpace12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  PrivateText(
-                    metadata.title,
-                    maxLines: 2,
-                    style: AppTextStyles.body(context),
-                  ),
-                  SizedBox(height: metrics.kSpace4),
-                  PrivateText(
-                    [
-                      if ((metadata.author ?? '').trim().isNotEmpty)
-                        metadata.author!.trim(),
-                      metadata.format.name.toUpperCase(),
-                      formatFileSize(metadata.fileSize),
-                    ].join(' · '),
-                    maxLines: 1,
-                    style: AppTextStyles.caption(context),
-                  ),
-                  if (metadata.tags.isNotEmpty) ...[
-                    SizedBox(height: metrics.kSpace4),
-                    PrivateText(
-                      metadata.tags.take(3).join(' · '),
-                      maxLines: 1,
-                      style: AppTextStyles.caption(
-                        context,
-                      ).copyWith(color: semantic.textTertiary),
-                    ),
-                  ],
-                ],
-              ),
+      actions: [
+        if (expandable) ...[
+          SizedBox(width: metrics.kSpace4),
+          IconButton(
+            key: ValueKey('library-search-toggle-${metadata.id}'),
+            tooltip: expanded ? '收起正文结果' : '展开正文结果',
+            onPressed: onToggleExpand,
+            icon: DrawIcon(
+              expanded ? StrokeIcons.expandLess : StrokeIcons.expandMore,
+              size: metrics.kSpace18,
+              color: semantic.textSecondary,
             ),
-            if (metadata.isFavorite)
-              _SearchFavoriteStatus(accent: semantic.accent),
-            if (expandable) ...[
-              SizedBox(width: metrics.kSpace4),
-              IconButton(
-                key: ValueKey('library-search-toggle-${metadata.id}'),
-                tooltip: expanded ? '收起正文结果' : '展开正文结果',
-                onPressed: onToggleExpand,
-                icon: DrawIcon(
-                  expanded ? StrokeIcons.expandLess : StrokeIcons.expandMore,
-                  size: metrics.kSpace18,
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ],
-            SizedBox(width: metrics.kSpace12),
-            DrawIcon(
-              StrokeIcons.arrowForward,
-              size: metrics.kSpace16,
-              color: semantic.textTertiary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SearchFavoriteStatus extends StatelessWidget {
-  const _SearchFavoriteStatus({required this.accent});
-
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final prefs = getIt.isRegistered<MediaPrefsService>()
-        ? getIt<MediaPrefsService>()
-        : null;
-    if (prefs == null) return _buildContent(context);
-    return Obx(() {
-      if (prefs.privacyMode.value) return const SizedBox.shrink();
-      return _buildContent(context);
-    });
-  }
-
-  Widget _buildContent(BuildContext context) {
-    final metrics = AppTheme.metrics;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(width: metrics.kSpace8),
-        DrawIcon(
-          StrokeIcons.favorite,
-          key: const ValueKey('library-search-favorite'),
-          size: metrics.kSpace16,
-          color: accent,
-        ),
-        SizedBox(width: metrics.kSpace4),
-        Text(
-          '已收藏',
-          style: AppTextStyles.caption(context).copyWith(color: accent),
-        ),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _SearchCover extends StatelessWidget {
-  const _SearchCover({required this.metadata});
-
-  final NovelMetadata metadata;
-
-  @override
-  Widget build(BuildContext context) {
-    final metrics = AppTheme.metrics;
-    final radius = BorderRadius.circular(metrics.kSpace6);
-
-    Widget fallback([bool privacy = false]) => NovelTextCover(
-      title: privacy ? '' : metadata.title,
-      fontSize: metrics.kSpace20,
-      borderRadius: radius,
-    );
-
-    final prefs = getIt.isRegistered<MediaPrefsService>()
-        ? getIt<MediaPrefsService>()
-        : null;
-    if (prefs == null) return _buildCoverImage(context, fallback);
-    return Obx(() {
-      // 隐私态不创建 ImageProvider，避免封面在列表里重新发起请求。
-      if (prefs.privacyMode.value) return fallback(true);
-      return _buildCoverImage(context, fallback);
-    });
-  }
-
-  Widget _buildCoverImage(BuildContext context, Widget Function() fallback) {
-    final width = scaleW(42);
-    final height = scaleW(58);
-    final radius = BorderRadius.circular(AppTheme.metrics.kSpace6);
-
-    return ClipRRect(
-      key: const ValueKey('library-search-cover'),
-      borderRadius: radius,
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: NovelCoverImage(
-          novel: metadata,
-          coverWidth: kNovelCoverListWidth,
-          width: width,
-          height: height,
-          fit: BoxFit.cover,
-          fallbackBuilder: (_) => fallback(),
-        ),
-      ),
-    );
-  }
-}

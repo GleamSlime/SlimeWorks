@@ -145,6 +145,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
 
   void _syncPollingActivity() {
     final active = _pageVisible && _appActive;
+    _viewModel?.setPageActive(active && !_showAppLogs && !_showDeviceLogs);
     _deviceLogViewModel.setPageActive(active);
     _appLogViewModel?.setPageActive(active);
   }
@@ -372,6 +373,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
           _showDeviceLogs = !_showDeviceLogs;
           if (_showDeviceLogs) _showAppLogs = false;
         });
+        _syncPollingActivity();
         if (_showDeviceLogs) _deviceLogViewModel.loadInitial();
       },
       icon: DrawIcon(
@@ -417,6 +419,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
             _showAppLogs = !_showAppLogs;
             if (_showAppLogs) _showDeviceLogs = false;
           });
+          _syncPollingActivity();
           if (_showAppLogs) {
             _appLogViewModel?.loadLogs();
           }

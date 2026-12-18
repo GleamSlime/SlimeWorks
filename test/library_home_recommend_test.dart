@@ -10,6 +10,7 @@ import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/services/novel_recommendation_service.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_list_tile.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
@@ -120,7 +121,7 @@ void main() {
     final now = DateTime.now().millisecondsSinceEpoch;
     final recentBook = _book('recent', '最近读的书', lastReadAt: now, progress: 0.3);
     final longBook = _book('long', '读得最久的书', lastReadAt: now - 10000);
-    final recBook = _book('rec', '推荐之书');
+    final recBook = _book('rec', '推荐之书', progress: 0.4);
     vm.novels.assignAll([recentBook, longBook, recBook]);
     final stats = NovelReadingStatsService();
     stats.readingSeconds[recentBook.id] = 600;
@@ -144,6 +145,11 @@ void main() {
 
     expect(find.text('最近阅读'), findsOneWidget);
     expect(find.text('阅读时间最长'), findsOneWidget);
+    expect(find.text('已缓存书籍'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('library-home-cached-books')),
+      findsOneWidget,
+    );
     expect(find.text('最近读的书'), findsWidgets);
     expect(find.text('读得最久的书'), findsWidgets);
     expect(find.text('为你推荐'), findsOneWidget);
@@ -179,6 +185,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('相似标签：科幻'), findsOneWidget);
+    expect(find.byType(LibraryBookListTile), findsWidgets);
+    expect(find.textContaining('作者甲'), findsWidgets);
+    expect(find.text('科幻'), findsWidgets);
+    expect(find.text('在读'), findsWidgets);
+    expect(find.text('40%'), findsWidgets);
     expect(find.text('没有更多了'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('library-home-recommend-loading')),
