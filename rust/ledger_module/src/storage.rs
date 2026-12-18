@@ -5,9 +5,7 @@ use rusqlite::{params, params_from_iter, Connection, Row};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-
 use crate::types::*;
-
 // 进程级单库连接：账本是"一个应用一份账"的定位，不做多库切换。
 // 所有读写都过这把锁，SQLite 单写多读的特性下够用，也避免各处传 Connection。
 lazy_static! {
@@ -18,7 +16,6 @@ lazy_static! {
     /// 没有这把锁会两个连接同时建库/播种，撞 UNIQUE 并让 DB_CONN 被后写者覆盖
     static ref INIT_LOCK: Mutex<()> = Mutex::new(());
 }
-
 /// 列表查询用的联查形态：账户名/类别名一次带出
 const TX_JOIN: &str = "SELECT t.id, t.occurred_at, t.bill_date, t.direction, t.amount, t.currency, t.account_id, \
      t.category_id, t.merchant, t.note, t.source, t.rule_id, t.email_uid, t.dedup_key, t.status, t.created_at, \
@@ -30,11 +27,9 @@ const TX_JOIN: &str = "SELECT t.id, t.occurred_at, t.bill_date, t.direction, t.a
 fn now_str() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
-
 fn today_str() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
-
 /// 建表 + 内置数据播种
 ///
 /// 全程持 INIT_LOCK 串行化：并发首次调用（节点上多个 ledger_* 请求同时到达）
@@ -67,7 +62,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
         r#"
         PRAGMA journal_mode = WAL;
         PRAGMA synchronous = NORMAL;
-
         CREATE TABLE IF NOT EXISTS accounts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -80,7 +74,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
             enabled INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL
         );
-
         CREATE TABLE IF NOT EXISTS categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL UNIQUE,
@@ -89,7 +82,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
             sort_order INTEGER NOT NULL DEFAULT 0,
             is_builtin INTEGER NOT NULL DEFAULT 0
         );
-
         CREATE TABLE IF NOT EXISTS transactions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             occurred_at TEXT NOT NULL,
@@ -116,7 +108,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id);
         CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category_id);
         CREATE INDEX IF NOT EXISTS idx_tx_status ON transactions(status);
-
         CREATE TABLE IF NOT EXISTS email_rules (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -146,7 +137,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
             rule_id INTEGER PRIMARY KEY,
             secret_ref TEXT NOT NULL
         );
-
         CREATE TABLE IF NOT EXISTS emails (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             rule_id INTEGER NOT NULL,
@@ -165,7 +155,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
             html_len INTEGER NOT NULL DEFAULT 0
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_email_uid ON emails(rule_id, message_uid);
-
         CREATE TABLE IF NOT EXISTS fetch_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             rule_id INTEGER NOT NULL,
@@ -177,7 +166,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
             skipped_tx INTEGER NOT NULL DEFAULT 0,
             detail TEXT NOT NULL DEFAULT ''
         );
-
         -- 商户 → 类别 的记账习惯记忆：确认一次后同类商户自动归类
         CREATE TABLE IF NOT EXISTS merchant_memory (
             merchant_key TEXT PRIMARY KEY,
@@ -192,6 +180,7 @@ pub fn init_db(db_path: &str) -> Result<()> {
     )
     .context("初始化账本表结构失败")?;
 
+    crate::schema::init_schema(&conn)?;
     seed_builtins(&conn)?;
 
     // 中毒也要能把新连接装回去，否则一次 panic 之后账本永远停在"未初始化"
@@ -200,7 +189,6 @@ pub fn init_db(db_path: &str) -> Result<()> {
     *DB_PATH.lock().unwrap_or_else(|e| e.into_inner()) = db_path.to_string();
     Ok(())
 }
-
 /// 首次建库播种内置类别与一个默认账户；已有数据时不动用户改过的内容。
 ///
 /// 全部用 `INSERT OR IGNORE`：`ensure_ledger_ready` 是跨连接的 check-then-init，
@@ -213,7 +201,6 @@ fn seed_builtins(conn: &Connection) -> Result<()> {
             params![name, icon, direction, idx as i64],
         )?;
     }
-
     let account_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))
         .unwrap_or(0);
@@ -229,7 +216,6 @@ fn seed_builtins(conn: &Connection) -> Result<()> {
     }
     Ok(())
 }
-
 /// (名称, 图标标识, 方向)。图标标识由 Dart 侧映射到 StrokeIcons。
 const BUILTIN_CATEGORIES: &[(&str, &str, &str)] = &[
     ("餐饮美食", "restaurant", DIRECTION_EXPENSE),
@@ -260,14 +246,12 @@ pub fn is_ready() -> bool {
     // 与 with_db 同口径：中毒后仍要能回答"库开没开"，否则就绪检查自己先 panic
     DB_CONN.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
-
 pub fn close_db() {
     // 中毒也要能关库重开，不然一次 panic 就把账本永久锁死
     let mut guard = DB_CONN.lock().unwrap_or_else(|e| e.into_inner());
     *guard = None;
     *DB_PATH.lock().unwrap_or_else(|e| e.into_inner()) = String::new();
 }
-
 /// 账本文件所在目录；未初始化时 None，调用方自己决定降级成什么
 pub fn db_dir() -> Option<PathBuf> {
     let path = DB_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -276,7 +260,6 @@ pub fn db_dir() -> Option<PathBuf> {
     }
     Some(PathBuf::from(path).parent()?.to_path_buf())
 }
-
 /// 取连接引用；未初始化返回错误而不是 panic
 ///
 /// 对 crate 内可见：测试要读连接级 PRAGMA（synchronous 是每连接设置，新开连接读不到）
@@ -286,7 +269,6 @@ pub(crate) fn with_db<T>(f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> 
     let conn = guard.as_ref().context("账本数据库未初始化")?;
     f(conn)
 }
-
 fn map_account(row: &Row) -> rusqlite::Result<Account> {
     Ok(Account {
         id: row.get(0)?,
@@ -301,7 +283,6 @@ fn map_account(row: &Row) -> rusqlite::Result<Account> {
         created_at: row.get(9)?,
     })
 }
-
 fn map_category(row: &Row) -> rusqlite::Result<Category> {
     Ok(Category {
         id: row.get(0)?,
@@ -312,7 +293,6 @@ fn map_category(row: &Row) -> rusqlite::Result<Category> {
         is_builtin: row.get::<_, i64>(5)? != 0,
     })
 }
-
 fn map_transaction(row: &Row) -> rusqlite::Result<Transaction> {
     Ok(Transaction {
         id: row.get(0)?,
@@ -336,9 +316,11 @@ fn map_transaction(row: &Row) -> rusqlite::Result<Transaction> {
         category_name: row.get(18)?,
         category_icon: row.get(19)?,
         category_direction: row.get(20)?,
+        tag_ids: Vec::new(),
+        tag_names: Vec::new(),
+        attachments: Vec::new(),
     })
 }
-
 fn map_rule(row: &Row) -> rusqlite::Result<EmailRule> {
     Ok(EmailRule {
         id: row.get(0)?,
@@ -365,7 +347,6 @@ fn map_rule(row: &Row) -> rusqlite::Result<EmailRule> {
         created_at: row.get(21)?,
     })
 }
-
 fn map_pending(row: &Row) -> rusqlite::Result<PendingEmail> {
     let warnings_json: String = row.get(11)?;
     let warnings: Vec<String> =
@@ -388,7 +369,6 @@ fn map_pending(row: &Row) -> rusqlite::Result<PendingEmail> {
         html_len: row.get(14)?,
     })
 }
-
 // ── 账户 ─────────────────────────────────────────────────────────────────────
 
 pub fn list_accounts(enabled_only: bool) -> Result<Vec<Account>> {
@@ -403,7 +383,6 @@ pub fn list_accounts(enabled_only: bool) -> Result<Vec<Account>> {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })
 }
-
 pub fn get_account(id: i64) -> Result<Account> {
     with_db(|conn| {
         conn.query_row(
@@ -414,7 +393,6 @@ pub fn get_account(id: i64) -> Result<Account> {
         .map_err(Into::into)
     })
 }
-
 pub fn find_account_by_last4(last4: &str) -> Result<Option<Account>> {
     if last4.is_empty() {
         return Ok(None);
@@ -429,7 +407,6 @@ pub fn find_account_by_last4(last4: &str) -> Result<Option<Account>> {
         }
     })
 }
-
 /// 写入；id 为 0 表示新增
 pub fn upsert_account(account: &Account) -> Result<i64> {
     with_db(|conn| {
@@ -471,10 +448,16 @@ pub fn upsert_account(account: &Account) -> Result<i64> {
         }
     })
 }
-
 /// 有流水的账户只禁用不删除，历史账目不能因为删账户而失真
 pub fn delete_account(id: i64) -> Result<String> {
     with_db(|conn| {
+        let (tpl_refs, rule_refs) = crate::tags::account_references(conn, id)?;
+        if tpl_refs > 0 || rule_refs > 0 {
+            return Err(anyhow!(
+                "该账户被 {} 张模板、{} 条邮件规则引用，请先修改或删除引用",
+                tpl_refs, rule_refs
+            ));
+        }
         let used: i64 = conn.query_row(
             "SELECT COUNT(*) FROM transactions WHERE account_id = ?1",
             params![id],
@@ -497,7 +480,6 @@ pub fn delete_account(id: i64) -> Result<String> {
         }
     })
 }
-
 // ── 类别 ─────────────────────────────────────────────────────────────────────
 
 pub fn list_categories(direction: &str) -> Result<Vec<Category>> {
@@ -516,7 +498,6 @@ pub fn list_categories(direction: &str) -> Result<Vec<Category>> {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })
 }
-
 pub fn get_category(id: i64) -> Result<Option<Category>> {
     with_db(|conn| {
         let mut stmt = conn.prepare(
@@ -526,7 +507,6 @@ pub fn get_category(id: i64) -> Result<Option<Category>> {
         Ok(rows.next().and_then(|r| r.ok()))
     })
 }
-
 /// 名称唯一：同名视为更新该类别而不是新增，避免统计里出现两个"餐饮"
 pub fn upsert_category(category: &Category) -> Result<i64> {
     with_db(|conn| {
@@ -552,7 +532,6 @@ pub fn upsert_category(category: &Category) -> Result<i64> {
         }
     })
 }
-
 pub fn delete_category(id: i64) -> Result<String> {
     with_db(|conn| {
         let cat: Option<Category> = conn
@@ -571,28 +550,31 @@ pub fn delete_category(id: i64) -> Result<String> {
             params![id],
             |r| r.get(0),
         )?;
+        let fallback: i64 = conn
+            .query_row(
+                "SELECT id FROM categories WHERE name = '其他支出'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
         if used > 0 {
-            let fallback: i64 = conn
-                .query_row(
-                    "SELECT id FROM categories WHERE name = '其他支出'",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
             conn.execute(
                 "UPDATE transactions SET category_id = ?1 WHERE category_id = ?2",
                 params![fallback, id],
             )?;
         }
+        let tpl_cleared = crate::tags::clear_template_category(conn, id, fallback)?;
         conn.execute("DELETE FROM categories WHERE id = ?1", params![id])?;
         conn.execute(
             "DELETE FROM merchant_memory WHERE category_id = ?1",
             params![id],
         )?;
-        Ok(format!("类别已删除（{} 笔流水归入其他支出）", used))
+        Ok(format!(
+            "类别已删除（{} 笔流水归入其他支出，{} 张模板已清空类别）",
+            used, tpl_cleared
+        ))
     })
 }
-
 /// 类别名 → id，找不到返回"其他支出"，再找不到返回 0
 pub fn resolve_category_id(conn: &Connection, name: &str) -> i64 {
     let by_name: Option<i64> = conn
@@ -613,7 +595,6 @@ pub fn resolve_category_id(conn: &Connection, name: &str) -> i64 {
         })
         .unwrap_or(0)
 }
-
 // ── 流水 ─────────────────────────────────────────────────────────────────────
 
 /// 邮件流水的去重键：同封邮件里同一天同金额同摘要视为同一笔
@@ -626,15 +607,18 @@ pub fn dedup_key_of(bill_date: &str, amount: f64, merchant: &str, note: &str) ->
         note.trim()
     )
 }
-
 /// 插入一笔流水。返回新行 id；0 表示被去重键挡下（没有写入）。
 pub fn insert_transaction(tx: &Transaction) -> Result<i64> {
     with_db(|conn| {
         let lookup = TxLookup::load_with(conn)?;
-        insert_one(conn, tx, &lookup, &now_str())
+        crate::tags::validate_tag_ids(conn, &tx.tag_ids)?;
+        let id = insert_one(conn, tx, &lookup, &now_str())?;
+        if id > 0 {
+            crate::tags::replace_tx_tags(conn, id, &tx.tag_ids)?;
+        }
+        Ok(id)
     })
 }
-
 /// 批量插入前的内存索引：账户尾号 / 类别名 / 商户习惯 各查一次，写入时不再回表。
 ///
 /// 导入一封账单动辄十几笔，逐笔 `SELECT` 账户与类别、再逐笔 commit，
@@ -648,14 +632,12 @@ pub struct TxLookup {
     merchant_exact: HashMap<String, i64>,
     merchant_fuzzy: Vec<(String, i64)>,
 }
-
 impl TxLookup {
     /// 供调用方在批前载入（导出给 api 层用的是 [insert_transactions] 内部版本）
     pub fn load() -> Result<TxLookup> {
         with_db(TxLookup::load_with)
     }
-
-    fn load_with(conn: &Connection) -> Result<TxLookup> {
+    pub(crate) fn load_with(conn: &Connection) -> Result<TxLookup> {
         let mut accounts_by_last4: HashMap<String, i64> = HashMap::new();
         let mut first_account = 0i64;
         {
@@ -674,7 +656,6 @@ impl TxLookup {
                 }
             }
         }
-
         let mut categories_by_name: HashMap<String, i64> = HashMap::new();
         {
             let mut stmt = conn.prepare(
@@ -692,7 +673,6 @@ impl TxLookup {
                 categories_by_name.entry(name).or_insert(id);
             }
         }
-
         let default_expense_category = categories_by_name
             .get("其他支出")
             .copied()
@@ -725,7 +705,6 @@ impl TxLookup {
                 }
             }
         }
-
         Ok(TxLookup {
             accounts_by_last4,
             first_account,
@@ -736,7 +715,6 @@ impl TxLookup {
             merchant_fuzzy,
         })
     }
-
     /// 卡片尾号 → 账户；对不上用规则默认账户；再没有就用第一个账户
     pub fn account_for(&self, card_tail: &str, rule_default: i64) -> Result<i64, String> {
         if let Some(id) = self.accounts_by_last4.get(card_tail) {
@@ -750,7 +728,6 @@ impl TxLookup {
         }
         Err("还没有任何账户，请先新建一个账户".to_string())
     }
-
     /// 方向对应的默认类别（收入退款退货 / 支出其他支出）
     pub fn default_category_for(&self, direction: &str) -> i64 {
         if direction == DIRECTION_INCOME {
@@ -759,7 +736,6 @@ impl TxLookup {
             self.default_expense_category
         }
     }
-
     /// 历史习惯：先精确、再按包含（与旧的逐笔回表实现同口径）
     pub fn guess_category(&self, conn: &Connection, merchant: &str) -> Result<Option<i64>> {
         if let Some(cid) = self.merchant_exact.get(merchant) {
@@ -779,15 +755,13 @@ impl TxLookup {
         }
         Ok(None)
     }
-
     /// 名称 → 类别 id（导出给 api 层做默认类别解析）
     pub fn category_id_of(&self, name: &str) -> i64 {
         self.categories_by_name.get(name).copied().unwrap_or(0)
     }
 }
-
 /// 单笔写入（索引已载入）：补全缺失字段 → 猜类别 → INSERT OR IGNORE
-fn insert_one(conn: &Connection, tx: &Transaction, lookup: &TxLookup, stamp: &str) -> Result<i64> {
+pub(crate) fn insert_one(conn: &Connection, tx: &Transaction, lookup: &TxLookup, stamp: &str) -> Result<i64> {
         let mut tx = tx.clone();
         if tx.dedup_key.is_empty() {
             tx.dedup_key = dedup_key_of(&tx.bill_date, tx.amount, &tx.merchant, &tx.note);
@@ -837,7 +811,6 @@ fn insert_one(conn: &Connection, tx: &Transaction, lookup: &TxLookup, stamp: &st
             Ok(0)
         }
 }
-
 /// 批量写入：一次载入索引 + 单事务提交。
 ///
 /// 返回 (新增条数, 被去重挡下的条数)。任一笔 SQL 出错整个事务回滚——
@@ -864,8 +837,6 @@ pub fn insert_transactions(txs: &[Transaction]) -> Result<(i64, i64)> {
         Ok((inserted, skipped))
     })
 }
-
-
 /// 用户在待确认队列里改了类别，就记住这个商户的归类
 pub fn remember_merchant(merchant: &str, category_id: i64) -> Result<()> {
     let key = merchant.trim();
@@ -881,7 +852,6 @@ pub fn remember_merchant(merchant: &str, category_id: i64) -> Result<()> {
         Ok(())
     })
 }
-
 pub fn list_merchant_memory() -> Result<Vec<(String, i64)>> {
     with_db(|conn| {
         let mut stmt =
@@ -935,19 +905,28 @@ pub fn update_transaction(tx: &Transaction) -> Result<()> {
         if affected == 0 {
             return Err(anyhow!("流水不存在: {}", tx.id));
         }
+        crate::tags::validate_tag_ids(conn, &tx.tag_ids)?;
+        crate::tags::replace_tx_tags(conn, tx.id, &tx.tag_ids)?;
         Ok(())
     })
 }
 
 pub fn delete_transaction(id: i64) -> Result<bool> {
-    with_db(|conn| Ok(conn.execute("DELETE FROM transactions WHERE id = ?1", params![id])? > 0))
+    with_db(|conn| {
+        crate::files::delete_tx_attachments(conn, id)?;
+        Ok(conn.execute("DELETE FROM transactions WHERE id = ?1", params![id])? > 0)
+    })
 }
 
 pub fn get_transaction(id: i64) -> Result<Option<Transaction>> {
     with_db(|conn| {
         let mut stmt = conn.prepare(&format!("{} WHERE t.id = ?1", TX_JOIN))?;
         let mut rows = stmt.query_map(params![id], map_transaction)?;
-        Ok(rows.next().and_then(|r| r.ok()))
+        let mut tx = rows.next().and_then(|r| r.ok());
+        if let Some(t) = tx.as_mut() {
+            crate::tags::enrich_tx(conn, t)?;
+        }
+        Ok(tx)
     })
 }
 
@@ -962,6 +941,7 @@ pub struct TxFilter {
     pub source: String,
     pub status: String,
     pub keyword: String,
+    pub tag_ids: Vec<i64>,
     pub limit: i64,
     pub offset: i64,
 }
@@ -1005,6 +985,20 @@ impl TxFilter {
             ));
             args.push(Box::new(format!("%{}%", self.keyword)));
         }
+        if !self.tag_ids.is_empty() {
+            let placeholders: Vec<String> = self
+                .tag_ids
+                .iter()
+                .map(|id| {
+                    args.push(Box::new(*id));
+                    format!("?{}", args.len())
+                })
+                .collect();
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.id AND tt.tag_id IN ({}))",
+                placeholders.join(",")
+            ));
+        }
         let clause = if where_parts.is_empty() {
             String::new()
         } else {
@@ -1025,7 +1019,9 @@ pub fn list_transactions(filter: &TxFilter) -> Result<Vec<Transaction>> {
             args.len() + 1,
             args.len() + 2
         );
-        args_iter_to_query(&conn, &sql, args, limit, filter.offset)
+        let mut list = args_iter_to_query(&conn, &sql, args, limit, filter.offset)?;
+        crate::tags::enrich_tx_list(&conn, &mut list)?;
+        Ok(list)
     })
 }
 
@@ -1248,7 +1244,11 @@ pub fn find_soft_duplicate(
             params![bill_date, account_id, round2(amount), merchant],
             map_transaction,
         )?;
-        Ok(rows.next().and_then(|r| r.ok()))
+        let mut tx = rows.next().and_then(|r| r.ok());
+        if let Some(t) = tx.as_mut() {
+            crate::tags::enrich_tx(conn, t)?;
+        }
+        Ok(tx)
     })
 }
 

@@ -310,6 +310,9 @@ pub fn tx_from_parsed(
         category_name: String::new(),
         category_icon: String::new(),
         category_direction: String::new(),
+        tag_ids: Vec::new(),
+        tag_names: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 
