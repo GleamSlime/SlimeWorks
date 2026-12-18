@@ -219,6 +219,7 @@ pub fn run_ffmpeg(
         match receiver.recv_timeout(Duration::from_millis(400)) {
             Ok(line) => {
                 tracker.ingest(&line);
+                crate::fault::hit(crate::fault::FaultPoint::Encoding);
                 // 进度回调 ~400ms 一次即可，避免高频重建与写库
                 if last_emit.elapsed() >= Duration::from_millis(400) {
                     last_emit = Instant::now();

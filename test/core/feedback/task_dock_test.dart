@@ -1,5 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart'
     show GlobalCupertinoLocalizations;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
 import 'package:flutter_test/flutter_test.dart';
@@ -141,6 +142,85 @@ void main() {
     await tester.pump();
     expect(retried, 1);
     expect(center.visibleTasks.single.status, AppTaskStatus.failed);
+    await drainTimers(tester);
+  });
+
+  testWidgets('hover 展开、点击固定后移出仍保持，逐文件明细支持单文件取消', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var cancelled = <String>[];
+    center.upsert(
+      AppTask(
+        id: 'compression-dir1',
+        title: '压缩 · 媒体',
+        kind: AppTaskKind.processing,
+        status: AppTaskStatus.running,
+        detail: '运行 1 · 排队 0 · 预计剩余 00:30',
+        progress: 0.42,
+        doneItems: 0,
+        totalItems: 2,
+        canCancel: true,
+        autoRemove: false,
+        items: [
+          AppTaskItem(
+            id: 'job1',
+            title: 'movie.mp4',
+            detail: '42% · 已用 00:10 · 预计剩余 00:30',
+            progress: 0.42,
+            canCancel: true,
+            onCancel: () => cancelled.add('job1'),
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(_app(center));
+    expect(find.text('任务中心'), findsNothing);
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    final trigger = find.byKey(const ValueKey('task-dock-trigger'));
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+    }
+
+    // hover 展开并显示逐文件进度
+    await gesture.moveTo(tester.getCenter(trigger));
+    await settle();
+    expect(find.text('任务中心'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-item-job1')), findsOneWidget);
+    expect(find.text('movie.mp4'), findsOneWidget);
+    expect(find.text('42% · 已用 00:10 · 预计剩余 00:30'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('task-item-job1')),
+        matching: find.text('取消'),
+      ),
+    );
+    expect(cancelled, ['job1']);
+
+    // 点击触发条固定后，鼠标移出仍保持展开
+    await tester.tap(trigger);
+    await settle();
+    await gesture.moveTo(const Offset(4, 4));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle();
+    expect(find.text('任务中心'), findsOneWidget);
+
+    // 再次点击取消固定，鼠标移出后面板收起
+    await gesture.moveTo(tester.getCenter(trigger));
+    await settle();
+    await tester.tap(trigger);
+    await settle();
+    await gesture.moveTo(const Offset(4, 4));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle();
+    expect(find.text('任务中心'), findsNothing);
     await drainTimers(tester);
   });
 
