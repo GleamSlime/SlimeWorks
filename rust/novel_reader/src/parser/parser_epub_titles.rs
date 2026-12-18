@@ -1,7 +1,7 @@
 use regex::Regex;
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::path::Path;
 use zip::ZipArchive;
 
@@ -125,17 +125,23 @@ pub(super) fn read_chapter_html_archive(
     resource_path: &Path,
 ) -> Option<String> {
     let raw_name = resource_path.to_string_lossy().replace('\\', "/");
-    let mut entry = if let Ok(entry) = archive.by_name(&raw_name) {
-        entry
+    // 先确定实际存在的 entry 名称；每条探测语句结束后临时 ZipFile 即释放。
+    let raw_exists = archive.by_name(&raw_name).is_ok();
+    let entry_name = if raw_exists {
+        raw_name.clone()
     } else {
         let normalized = normalize_epub_path(&raw_name);
         if normalized == raw_name {
             return None;
         }
-        match archive.by_name(&normalized) {
-            Ok(entry) => entry,
-            Err(_) => return None,
+        let normalized_exists = archive.by_name(&normalized).is_ok();
+        if !normalized_exists {
+            return None;
         }
+        normalized
+    };
+    let Ok(mut entry) = archive.by_name(&entry_name) else {
+        return None;
     };
     if entry.is_dir() {
         return None;
@@ -153,7 +159,7 @@ pub(super) fn read_chapter_html_archive(
 /// 很多 XHTML 章节名因此退回 resource_id/文件名。
 pub(super) fn collect_epub3_nav_titles(
     archive: &mut ZipArchive<File>,
-    doc: &epub::doc::EpubDoc<File>,
+    doc: &epub::doc::EpubDoc<BufReader<File>>,
     map: &mut HashMap<String, String>,
 ) {
     let Some(nav_id) = doc.get_nav_id() else {
@@ -227,7 +233,7 @@ pub(super) fn collect_epub3_nav_titles(
 /// 原始 NCX 兜底解析：epub crate 的 build_toc 在缺少 playOrder 时会丢弃 navPoint。
 pub(super) fn collect_raw_ncx_titles(
     archive: &mut ZipArchive<File>,
-    doc: &epub::doc::EpubDoc<File>,
+    doc: &epub::doc::EpubDoc<BufReader<File>>,
     map: &mut HashMap<String, String>,
 ) {
     let ncx_resource = doc.resources.values().find(|resource| {
