@@ -31,7 +31,7 @@ Future<ClearLibraryDialogResult?> showClearLibraryConfirmDialog(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '确定要清空所有书籍吗？此操作不可撤销，所有书籍及阅读记录将被删除。',
+                '确定要清空所有书籍吗？此操作不可撤销，所有书籍、文件夹及阅读记录将被删除。',
                 style: AppTextStyles.body(ctx),
               ),
               SizedBox(height: AppTheme.metrics.kSpace8),

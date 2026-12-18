@@ -1027,11 +1027,14 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         await Future.delayed(const Duration(milliseconds: 100));
         await loadData();
       }
+      // 书库与文件夹已全部清空，回到根目录；本地列表同步清空文件夹。
+      currentFolderId.value = null;
+      folders.clear();
       // 清空书库同时清掉客户端封面缓存（本地 Rust 清理 + 远程落盘/内存登记）
       NovelCoverCacheService.instance.clearAll();
       chapterCountMap.clear();
       await saveChapterCounts();
-      showSnack('成功', '已清空所有书籍');
+      showSnack('成功', '已清空所有书籍与文件夹');
     } catch (e) {
       showSnack('错误', '清空失败: $e');
     } finally {
