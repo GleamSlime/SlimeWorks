@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "note": "节点只读压测动作分类清单：read_only=true 且 endpoint 非空为已压测；其余 read_only 写明未覆盖原因；read_only=false 为破坏性或状态变更动作，压测禁止调用。",
-  "tested_actions": 90,
+  "tested_actions": 92,
   "http_routes": [
     [
       "health",
@@ -298,6 +298,12 @@
       "endpoint": null,
       "reason": "写操作/状态变更，禁止压测"
     },
+    "ensure_novel_search_index": {
+      "read_only": false,
+      "module": "ensure",
+      "endpoint": null,
+      "reason": "构建/重建书库搜索侧车索引（写派生缓存），仅隔离环境搜索索引基准模式显式调用，标准压测禁止"
+    },
     "export_debug_log_events": {
       "read_only": true,
       "module": "export",
@@ -362,6 +368,12 @@
       "read_only": true,
       "module": "get",
       "endpoint": "novel_reading_stats",
+      "method": "POST /node/call"
+    },
+    "get_novel_search_index_status": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "novel_search_index_status",
       "method": "POST /node/call"
     },
     "get_status": {
@@ -1454,6 +1466,12 @@
       "read_only": true,
       "module": "search",
       "endpoint": "novel_search",
+      "method": "POST /node/call"
+    },
+    "search_all_novels_page": {
+      "read_only": true,
+      "module": "search",
+      "endpoint": "novel_search_page",
       "method": "POST /node/call"
     },
     "search_in_novel": {
