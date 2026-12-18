@@ -98,20 +98,89 @@ pub fn list_novels_blocking(params: Value) -> Result<Value, String> {
     Ok(json!(result))
 }
 
+/// 全量章节数已覆盖时的快速路径缓存。
+///
+/// 以「书库版本号 + chapter_counts.json 元数据签名」失效；命中时说明上一轮已确认
+/// 所有书 id 都在计数表中，可 O(1) 返回，避免并发补齐请求反复扫描 10 万条书库。
+#[derive(Clone)]
+struct ChapterCountsCoverage {
+    library_revision: u64,
+    path: PathBuf,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+static CHAPTER_COUNTS_COVERAGE: OnceLock<Mutex<Option<ChapterCountsCoverage>>> = OnceLock::new();
+
+fn chapter_counts_coverage() -> &'static Mutex<Option<ChapterCountsCoverage>> {
+    CHAPTER_COUNTS_COVERAGE.get_or_init(|| Mutex::new(None))
+}
+
+fn chapter_counts_file_signature(path: &Path) -> (u64, Option<SystemTime>) {
+    let metadata = fs::metadata(path).ok();
+    let len = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified = metadata.as_ref().and_then(|m| m.modified().ok());
+    (len, modified)
+}
+
+/// 判断全量覆盖缓存是否仍与当前书库版本、计数文件签名一致。
+fn coverage_cache_matches(
+    cached: &Option<ChapterCountsCoverage>,
+    library_revision: u64,
+    path: &Path,
+    len: u64,
+    modified: Option<SystemTime>,
+) -> bool {
+    matches!(
+        cached,
+        Some(entry)
+            if entry.library_revision == library_revision
+                && entry.path == path
+                && entry.len == len
+                && entry.modified == modified
+    )
+}
+
 /// compute_chapter_counts 的阻塞实现。
 ///
 /// 全量命中时只做一次 id 扫描并返回 computed=0，不再每批请求都克隆 10 万条元数据、
-/// 反复读取 3MB 的 chapter_counts.json。
+/// 反复读取 3MB 的 chapter_counts.json；确认全量覆盖后按版本/文件签名缓存结果。
 pub fn compute_chapter_counts_blocking(params: &Value) -> Result<Value, String> {
     let limit = params["limit"]
         .as_u64()
         .unwrap_or(10)
         .clamp(1, 200) as usize;
+    let counts_path = get_app_data_path("chapter_counts.json");
+    let revision = novel_api::library_revision_token();
+    let (len, modified) = chapter_counts_file_signature(&counts_path);
+    {
+        let guard = chapter_counts_coverage()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if coverage_cache_matches(&guard, revision, &counts_path, len, modified) {
+            return Ok(json!({
+                "computed": 0,
+                "remaining": 0,
+                "counts": {},
+            }));
+        }
+    }
     let counts_arc = load_chapter_count_map_shared();
     let (picked, missing_total) =
         novel_api::get_novels_not_matching(|id| counts_arc.contains_key(id), limit)
             .map_err(|e| format!("获取小说列表失败: {}", e))?;
     if picked.is_empty() {
+        if missing_total == 0 {
+            let mut guard = chapter_counts_coverage()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *guard = Some(ChapterCountsCoverage {
+                library_revision: revision,
+                path: counts_path,
+                len,
+                modified,
+            });
+        }
         return Ok(json!({
             "computed": 0,
             "remaining": missing_total,
@@ -390,6 +459,24 @@ mod tests {
         let full = build_novel_search_json(vec![result], &folders, &counts, true);
         // 无封面路径时仍为 null，但走 with_cover 分支不报错
         assert!(full[0]["cover_base64"].is_null());
+    }
+
+    #[test]
+    fn chapter_counts_coverage_cache_matches_revision_and_file_signature() {
+        let path = PathBuf::from("/tmp/chapter_counts.json");
+        let modified = Some(SystemTime::UNIX_EPOCH);
+        let cached = Some(ChapterCountsCoverage {
+            library_revision: 7,
+            path: path.clone(),
+            len: 123,
+            modified,
+        });
+        assert!(coverage_cache_matches(&cached, 7, &path, 123, modified));
+        assert!(!coverage_cache_matches(&cached, 8, &path, 123, modified));
+        assert!(!coverage_cache_matches(&cached, 7, &path, 124, modified));
+        assert!(!coverage_cache_matches(&cached, 7, &path, 123, None));
+        assert!(!coverage_cache_matches(&cached, 7, Path::new("/tmp/other"), 123, modified));
+        assert!(!coverage_cache_matches(&None, 7, &path, 123, modified));
     }
 
     #[test]
