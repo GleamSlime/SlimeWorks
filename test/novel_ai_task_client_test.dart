@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
@@ -108,6 +110,36 @@ class _TaskNodeSettingsService extends NodeSettingsService {
     resumeCalls++;
     return _task(taskId, nodeId);
   }
+}
+
+class _VisibilityHostPage extends BasePage<NovelLibraryViewModel> {
+  const _VisibilityHostPage({required this.hostViewModel});
+
+  final NovelLibraryViewModel hostViewModel;
+
+  @override
+  State<_VisibilityHostPage> createState() => _VisibilityHostPageState();
+}
+
+class _VisibilityHostPageState
+    extends BasePageState<NovelLibraryViewModel, _VisibilityHostPage> {
+  @override
+  bool get showAppBar => false;
+
+  @override
+  bool get enableNetworkMonitoring => false;
+
+  @override
+  NovelLibraryViewModel createViewModel() => widget.hostViewModel;
+
+  @override
+  Future<void> onPageInit() async {}
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) => const SizedBox.shrink();
+
+  @override
+  Widget buildContent(BuildContext context) => const Text('library');
 }
 
 void main() {
@@ -272,6 +304,50 @@ void main() {
     service.delayedFirstList.complete([_task('task-node-a', 'node-a')]);
     await firstRefresh;
     expect(viewModel.activeNovelAiTask.value?.id, 'task-node-b');
+  });
+
+  testWidgets('页面不可见时停止书库 AI 任务轮询，重新可见后恢复', (tester) async {
+    final service = _TaskNodeSettingsService();
+    service.activeNodeId.value = 'node-a';
+    getIt.registerSingleton<NodeSettingsService>(service);
+    final viewModel = NovelLibraryViewModel()..onInit();
+    addTearDown(() {
+      if (!viewModel.isClosed) viewModel.onClose();
+    });
+
+    await viewModel.refreshNovelAiTasks();
+    expect(viewModel.isDetecting.value, isTrue);
+    expect(viewModel.isNovelAiTaskPolling, isTrue);
+    final callsBeforeHide = service.getCalls;
+
+    final visible = ValueNotifier<bool>(true);
+    addTearDown(visible.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (_, value, _) => TickerMode(
+            enabled: value,
+            child: _VisibilityHostPage(hostViewModel: viewModel),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(viewModel.isNovelAiTaskPolling, isTrue);
+
+    visible.value = false;
+    await tester.pump();
+    expect(viewModel.isNovelAiTaskPolling, isFalse);
+    await tester.pump(const Duration(seconds: 3));
+    expect(service.getCalls, callsBeforeHide);
+
+    visible.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(viewModel.isNovelAiTaskPolling, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.getCalls, greaterThan(callsBeforeHide));
   });
 
   testWidgets('远程任务列表失败后会按退避周期重试', (tester) async {
