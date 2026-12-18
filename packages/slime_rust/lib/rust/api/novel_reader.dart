@@ -111,23 +111,24 @@ Future<NovelDetectionDocument> sampleNovelForDetection({
   maxSamples: maxSamples,
 );
 
-/// 创建持久化小说 AI 检测任务，返回不含密钥和正文的安全快照 JSON。
+/// 创建持久化小说 AI 检测任务，返回不含密钥和正文的安全摘要快照 JSON。
+/// `input_json` 显式带 `include_items=true` 时才返回全量 `items` 明细。
 String createNovelAiTask({required String inputJson}) => RustLib.instance.api
     .crateApiNovelReaderCreateNovelAiTask(inputJson: inputJson);
 
-/// 列出最近的小说 AI 检测任务快照 JSON。
+/// 列出最近的小说 AI 检测任务摘要快照 JSON（节点 action 可用 include_items 取明细）。
 String listNovelAiTasks() =>
     RustLib.instance.api.crateApiNovelReaderListNovelAiTasks();
 
-/// 获取单个小说 AI 检测任务快照 JSON。
+/// 获取单个小说 AI 检测任务摘要快照 JSON。
 String getNovelAiTask({required String taskId}) =>
     RustLib.instance.api.crateApiNovelReaderGetNovelAiTask(taskId: taskId);
 
-/// 暂停小说 AI 检测任务，返回最新快照 JSON。
+/// 暂停小说 AI 检测任务，返回最新摘要快照 JSON。
 String pauseNovelAiTask({required String taskId}) =>
     RustLib.instance.api.crateApiNovelReaderPauseNovelAiTask(taskId: taskId);
 
-/// 继续已暂停的小说 AI 检测任务，返回最新快照 JSON。
+/// 继续已暂停的小说 AI 检测任务，返回最新摘要快照 JSON。
 String resumeNovelAiTask({required String taskId}) =>
     RustLib.instance.api.crateApiNovelReaderResumeNovelAiTask(taskId: taskId);
 
