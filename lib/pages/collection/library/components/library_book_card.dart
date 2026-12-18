@@ -97,8 +97,10 @@ Future<void> openLibraryNovel(
               );
             },
           ),
-        )
-        .whenComplete(viewModel.refreshRemoteNovels);
+        );
+    viewModel.applyReturnedReadingProgress(metadata);
+    unawaited(viewModel.refreshRemoteRecentReading());
+    unawaited(viewModel.refreshRemoteNovels());
     await recordSession();
     return;
   }
@@ -114,12 +116,14 @@ Future<void> openLibraryNovel(
         ),
       ),
     );
-    await viewModel.loadNovels();
+    viewModel.applyReturnedReadingProgress(metadata);
+    unawaited(viewModel.loadNovels());
     await recordSession();
     return;
   }
   await NovelReaderRoute($extra: metadata).push<void>(context);
-  await viewModel.loadNovels();
+  viewModel.applyReturnedReadingProgress(metadata);
+  unawaited(viewModel.loadNovels());
   await recordSession();
 }
 

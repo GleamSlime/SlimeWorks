@@ -8,12 +8,15 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
+import 'package:slime_works/pages/collection/library/components/library_recent_reading_skeleton.dart';
+import 'package:slime_works/pages/collection/library/components/library_root_tab_switcher.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/view_models/novel_recommendation_controller.dart';
@@ -22,6 +25,9 @@ export 'package:slime_works/pages/collection/library/components/library_home_com
     show LibraryHomeCover;
 
 /// 书库根页签：首页 / 全部书籍。
+///
+/// 选中态是一枚独立滑块，切换时用 [AnimatedPositioned] 在页签之间平滑移动，
+/// 文字/图标同步做颜色与字重过渡保持原有视觉。
 class LibraryRootTabs extends StatelessWidget {
   const LibraryRootTabs({
     super.key,
@@ -32,10 +38,46 @@ class LibraryRootTabs extends StatelessWidget {
   final int index;
   final ValueChanged<int> onChanged;
 
+  /// 页签整体高度（含外层留白），供滚动内容一次性预留顶部避让。
+  static double preferredHeight(BuildContext context) {
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
+    final style = AppTextStyles.role(
+      context,
+      fontSize: m.fontSize14,
+      weight: FontWeight.w600,
+      color: s.textPrimary,
+    );
+    final painter = TextPainter(
+      text: TextSpan(text: '首页', style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling,
+    )..layout();
+    final rowHeight = painter.height > m.kSpace16 ? painter.height : m.kSpace16;
+    // 容器上下各 1px 描边也参与布局尺寸，需一并计入。
+    return m.kSpace12 +
+        m.kSpace4 +
+        m.kSpace4 * 2 +
+        m.kSpace8 * 2 +
+        rowHeight +
+        2.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
+    final textStyle = AppTextStyles.role(
+      context,
+      fontSize: m.fontSize14,
+      weight: FontWeight.w600,
+      color: s.textPrimary,
+    );
+    final widths = <double>[
+      _segmentWidth(context, '首页', textStyle, m),
+      _segmentWidth(context, '全部书籍', textStyle, m),
+    ];
+    final indicatorLeft = index <= 0 ? 0.0 : widths.first;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         m.kSpace16,
@@ -44,31 +86,77 @@ class LibraryRootTabs extends StatelessWidget {
         m.kSpace4,
       ),
       child: Container(
+        key: const ValueKey('library-root-tabs-capsule'),
         padding: EdgeInsets.all(m.kSpace4),
         decoration: BoxDecoration(
           color: s.surfaceRaised.withValues(alpha: 0.72),
           borderRadius: m.radiusPill,
           border: Border.all(color: s.border.withValues(alpha: 0.6)),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Stack(
           children: [
-            _LibraryTabButton(
-              label: '首页',
-              icon: StrokeIcons.home,
-              selected: index == 0,
-              onTap: () => onChanged(0),
+            AnimatedPositioned(
+              duration: AppMotion.base,
+              curve: AppMotion.decelerate,
+              left: indicatorLeft,
+              top: 0,
+              bottom: 0,
+              width: widths[index.clamp(0, 1)],
+              child: DecoratedBox(
+                key: const ValueKey('library-root-tab-indicator'),
+                decoration: BoxDecoration(
+                  color: s.accentSolid,
+                  borderRadius: m.radiusPill,
+                  boxShadow: [
+                    BoxShadow(
+                      color: s.accent.withValues(alpha: 0.26),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            _LibraryTabButton(
-              label: '全部书籍',
-              icon: StrokeIcons.libraryBooks,
-              selected: index == 1,
-              onTap: () => onChanged(1),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _LibraryTabButton(
+                  label: '首页',
+                  icon: StrokeIcons.home,
+                  selected: index == 0,
+                  width: widths[0],
+                  onTap: () => onChanged(0),
+                ),
+                _LibraryTabButton(
+                  label: '全部书籍',
+                  icon: StrokeIcons.libraryBooks,
+                  selected: index == 1,
+                  width: widths[1],
+                  onTap: () => onChanged(1),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  double _segmentWidth(
+    BuildContext context,
+    String label,
+    TextStyle style,
+    ThemeMetrics m,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling,
+    )..layout();
+    return painter.width +
+        m.kSpace16 * 2 +
+        m.kSpace16 +
+        m.kSpace6;
   }
 }
 
@@ -77,61 +165,51 @@ class _LibraryTabButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.selected,
+    required this.width,
     required this.onTap,
   });
 
   final String label;
   final StrokeIcon icon;
   final bool selected;
+  final double width;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: selected ? s.accentSolid : Colors.transparent,
-        borderRadius: m.radiusPill,
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: s.accent.withValues(alpha: 0.26),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : null,
-      ),
-      child: InkWell(
-        borderRadius: m.radiusPill,
-        onTap: selected ? null : onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: m.kSpace16,
-            vertical: m.kSpace8,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DrawIcon(
-                icon,
-                size: m.kSpace16,
-                color: selected ? s.accentOn : s.textSecondary,
-              ),
-              SizedBox(width: m.kSpace6),
-              Text(
-                label,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: m.fontSize14,
-                  weight: selected ? FontWeight.w600 : FontWeight.w500,
+    return SizedBox(
+      width: width,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: m.radiusPill,
+          onTap: selected ? null : onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace16, vertical: m.kSpace8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DrawIcon(
+                  icon,
+                  size: m.kSpace16,
                   color: selected ? s.accentOn : s.textSecondary,
                 ),
-              ),
-            ],
+                SizedBox(width: m.kSpace6),
+                AnimatedDefaultTextStyle(
+                  duration: AppMotion.fast,
+                  curve: AppMotion.standard,
+                  style: AppTextStyles.role(
+                    context,
+                    fontSize: m.fontSize14,
+                    weight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? s.accentOn : s.textSecondary,
+                  ),
+                  child: Text(label),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -207,6 +285,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
         ...viewModel.remoteNovels,
       ];
       final recent = viewModel.readingHistory.take(8).toList(growable: false);
+      final recentLoading = viewModel.recentReadingLoading.value;
       int secondsFor(String id) => stats?.secondsOf(id) ?? 0;
       final mostRead = allBooks
           .where((book) => secondsFor(book.id) > 0)
@@ -237,7 +316,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
               context,
               EdgeInsets.fromLTRB(
                 m.kSpace16,
-                m.kSpace8,
+                m.kSpace8 + LibraryContentTopInset.of(context),
                 m.kSpace16,
                 m.kSpace32,
               ),
@@ -254,7 +333,9 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 title: '最近阅读',
                 subtitle: recent.isEmpty ? null : '继续上次停下的章节',
                 icon: StrokeIcons.history,
-                child: recent.isEmpty
+                child: recent.isEmpty && recentLoading
+                    ? const LibraryRecentReadingSkeleton()
+                    : recent.isEmpty
                     ? LibraryHomeEmptyHint(
                         icon: StrokeIcons.autoStories,
                         text: allBooks.isEmpty
@@ -539,7 +620,9 @@ class _RecentBookCard extends StatelessWidget {
     final subtitle = rank != null
         ? formatReadingDuration(readingSeconds ?? 0)
         : (novel.lastReadAt != null
-              ? _relativeTime(novel.lastReadAt!.toInt())
+              ? _relativeTime(
+                  libraryEpochMillis(novel.lastReadAt!.toInt()),
+                )
               : readingStatusLabel(novel.progress));
     final progress = novel.progress.clamp(0.0, 1.0);
     return SizedBox(

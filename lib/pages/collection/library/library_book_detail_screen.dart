@@ -81,31 +81,42 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       ? Get.find<NovelLibraryViewModel>()
       : Get.put(NovelLibraryViewModel());
 
+  /// 以书库 VM 中的实时元数据为准，阅读返回或再次进入时进度/最后章节才能刷新。
+  NovelMetadata get _liveNovel {
+    if (!Get.isRegistered<NovelLibraryViewModel>()) return widget.novel;
+    return Get.find<NovelLibraryViewModel>().novelById(widget.novel.id) ??
+        widget.novel;
+  }
+
   Future<void> _openReader({int? chapterIndex}) async {
     await openLibraryNovel(
       context,
       _libraryViewModel,
-      widget.novel,
+      _liveNovel,
       initialChapterIndex: chapterIndex,
     );
     if (!mounted) return;
     await _load();
   }
 
-  int _resumeChapterIndex() {
+  /// 是否读过：有进度或已有最后阅读时间，两者皆无才视为未读。
+  bool _hasRead(NovelMetadata novel) =>
+      novel.progress > 0 || novel.lastReadAt != null;
+
+  int _resumeChapterIndex(NovelMetadata novel) {
     final chapters = _details?.chapters ?? const <NovelChapterSummary>[];
     if (chapters.isEmpty) return 0;
-    final progress = widget.novel.progress.clamp(0.0, 1.0);
+    final progress = novel.progress.clamp(0.0, 1.0);
     if (progress <= 0) return 0;
     return (progress * chapters.length)
         .floor()
         .clamp(0, chapters.length - 1);
   }
 
-  String _resumeChapterLabel() {
+  String _resumeChapterLabel(NovelMetadata novel) {
     final chapters = _details?.chapters ?? const <NovelChapterSummary>[];
     if (chapters.isEmpty) return '阅读';
-    final index = _resumeChapterIndex();
+    final index = _resumeChapterIndex(novel);
     final title = chapters[index].title.trim();
     return '阅读 ${title.isEmpty ? '第${index + 1}章' : title}';
   }
@@ -124,18 +135,19 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     }
   }
 
-  Widget? _favoriteBadge(BuildContext context) {
-    if (!widget.novel.isFavorite) return null;
+  Widget? _favoriteBadge(BuildContext context, NovelMetadata novel) {
+    if (!novel.isFavorite) return null;
     final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: m.kSpace10,
         vertical: m.kSpace6,
       ),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
+        color: s.surface.withValues(alpha: s.isDark ? 0.42 : 0.74),
         borderRadius: m.radiusPill,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        border: Border.all(color: s.glassBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -151,7 +163,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
             style: AppTextStyles.role(
               context,
               fontSize: m.fontSize12,
-              color: Colors.white.withValues(alpha: 0.9),
+              color: s.textPrimary,
             ),
           ),
         ],
@@ -159,8 +171,8 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     );
   }
 
-  ScreenChromeData _buildChromeData(BuildContext context) {
-    final badge = _favoriteBadge(context);
+  ScreenChromeData _buildChromeData(BuildContext context, NovelMetadata novel) {
+    final badge = _favoriteBadge(context, novel);
     return ScreenChromeData(
       title: '书籍详情',
       enableMobileImmersiveMode: true,
@@ -176,12 +188,16 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cover = _coverImage(widget.novel);
+    final novel = _liveNovel;
+    final cover = _coverImage(novel);
     final localChrome = useLocalScreenChrome();
+    final s = AppSemantic.of(context);
+    // 磨砂背景的底色跟随主题背景主色（画布色），切换明暗主题时随 Theme 重建同步。
+    final backdrop = s.canvas;
     return ScreenChrome(
-      data: _buildChromeData(context),
+      data: _buildChromeData(context, novel),
       child: Scaffold(
-        backgroundColor: const Color(0xFF0E0F15),
+        backgroundColor: backdrop,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -196,9 +212,9 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.28),
-                    const Color(0xFF101219).withValues(alpha: 0.82),
-                    const Color(0xFF0D0F16).withValues(alpha: 0.96),
+                    backdrop.withValues(alpha: 0.28),
+                    backdrop.withValues(alpha: 0.82),
+                    backdrop.withValues(alpha: 0.96),
                   ],
                   stops: const [0, 0.52, 1],
                 ),
@@ -207,8 +223,8 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
             SafeArea(
               child: Column(
                 children: [
-                  if (localChrome) _buildTopBar(context),
-                  Expanded(child: _buildContent(context)),
+                  if (localChrome) _buildTopBar(context, novel),
+                  Expanded(child: _buildContent(context, novel)),
                 ],
               ),
             ),
@@ -218,9 +234,9 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  Widget _buildTopBar(BuildContext context, NovelMetadata novel) {
     final m = AppTheme.metrics;
-    final badge = _favoriteBadge(context);
+    final badge = _favoriteBadge(context, novel);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: m.kSpace12,
@@ -242,7 +258,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                 context,
                 fontSize: m.fontSize17,
                 weight: FontWeight.w600,
-                color: Colors.white,
+                color: AppSemantic.of(context).textPrimary,
               ),
             ),
           ),
@@ -252,10 +268,11 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     );
   }
 
-  Widget _buildContent(BuildContext context) {
+  Widget _buildContent(BuildContext context, NovelMetadata novel) {
+    final semantic = AppSemantic.of(context);
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: Colors.white),
+      return Center(
+        child: CircularProgressIndicator(color: semantic.textSecondary),
       );
     }
     if (_error != null) {
@@ -268,7 +285,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
               DrawIcon(
                 StrokeIcons.errorOutline,
                 size: AppTheme.metrics.iconSize64,
-                color: Colors.white70,
+                color: semantic.textSecondary,
               ),
               SizedBox(height: AppTheme.metrics.kSpace12),
               Text(
@@ -277,7 +294,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                 style: AppTextStyles.role(
                   context,
                   fontSize: AppTheme.metrics.fontSize14,
-                  color: Colors.white70,
+                  color: semantic.textSecondary,
                 ),
               ),
               SizedBox(height: AppTheme.metrics.kSpace16),
@@ -298,8 +315,8 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                       }
                     },
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white38),
+                      foregroundColor: semantic.textPrimary,
+                      side: BorderSide(color: semantic.borderStrong),
                     ),
                     child: const Text('返回书库'),
                   ),
@@ -316,32 +333,44 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 900;
+        final horizontalPadding = isWide ? scaleW(40) : m.kSpace16;
+        // 实际可用内容宽度（扣掉左右 padding 并限制最大宽度），
+        // 网格列宽必须按它计算，不能直接用 constraints.maxWidth。
+        final contentWidth = (constraints.maxWidth - horizontalPadding * 2)
+            .clamp(0.0, 1120.0)
+            .toDouble();
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
-            isWide ? scaleW(40) : m.kSpace16,
+            horizontalPadding,
             m.kSpace8,
-            isWide ? scaleW(40) : m.kSpace16,
+            horizontalPadding,
             m.kSpace40,
           ),
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
+            child: SizedBox(
+              width: contentWidth,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeroCard(context, details, isWide: isWide),
+                  _buildHeroCard(
+                    context,
+                    details,
+                    novel: novel,
+                    isWide: isWide,
+                    availableWidth: contentWidth,
+                  ),
                   SizedBox(height: m.kSpace16),
                   buildLibraryBookDetailStatsGrid(
                     context,
-                    novel: widget.novel,
+                    novel: novel,
                     details: details,
-                    maxWidth: constraints.maxWidth,
+                    maxWidth: contentWidth,
                     readingSeconds: () => _effectiveReadingSeconds(details),
                   ),
                   SizedBox(height: m.kSpace16),
                   buildLibraryBookDetailInfoCard(
                     context,
-                    novel: widget.novel,
+                    novel: novel,
                     details: details,
                   ),
                   if (details.epub != null && !details.epub!.isEmpty) ...[
@@ -352,7 +381,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                   buildLibraryBookDetailChaptersCard(
                     context,
                     details: details,
-                    currentChapterIndex: _resumeChapterIndex(),
+                    currentChapterIndex: _resumeChapterIndex(novel),
                     onChapterTap: (index) => _openReader(chapterIndex: index),
                   ),
                 ],
@@ -367,20 +396,26 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   Widget _buildHeroCard(
     BuildContext context,
     NovelDetailsData details, {
+    required NovelMetadata novel,
     required bool isWide,
+    required double availableWidth,
   }) {
     final m = AppTheme.metrics;
-    final novel = widget.novel;
+    final s = AppSemantic.of(context);
     final author = (novel.author ?? '').trim();
     final cover = _coverImage(novel);
-    final coverWidth = isWide ? scaleW(220) : scaleW(144);
+    final coverWidth = isWide
+        ? scaleW(220)
+        : (availableWidth * 0.42)
+              .clamp(scaleW(104), scaleW(168))
+              .toDouble();
     final coverCard = Container(
       width: coverWidth,
       decoration: BoxDecoration(
         borderRadius: m.radius16,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
+            color: s.shadowKey,
             blurRadius: 26,
             offset: const Offset(0, 14),
           ),
@@ -406,7 +441,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
             context,
             fontSize: isWide ? m.fontSize24 : m.fontSize20,
             weight: FontWeight.w700,
-            color: Colors.white,
+            color: s.textPrimary,
             height: 1.2,
           ),
         ),
@@ -422,7 +457,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
               style: AppTextStyles.role(
                 context,
                 fontSize: m.fontSize14,
-                color: Colors.white.withValues(alpha: 0.8),
+                color: s.textSecondary,
               ),
             ),
             LibraryDetailChipLabel(text: novel.format.name.toUpperCase()),
@@ -431,8 +466,8 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
               return LibraryDetailChipLabel(
                 text: readingStatusLabel(novel.progress),
                 color: novel.progress >= 0.98
-                    ? const Color(0xFF58D6A0)
-                    : const Color(0xFFB79CFF),
+                    ? s.success.color
+                    : s.accentText,
               );
             }),
             if (novel.tags.isNotEmpty)
@@ -446,45 +481,50 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
           spacing: m.kSpace12,
           runSpacing: m.kSpace8,
           children: [
-            FilledButton.icon(
-              key: const ValueKey('detail-start-reading'),
-              onPressed: () => _openReader(chapterIndex: 0),
-              style: FilledButton.styleFrom(
-                padding: EdgeInsets.symmetric(
-                  horizontal: m.kSpace18,
-                  vertical: m.kSpace12,
+            // 开始阅读与继续阅读是同一个入口：未读显示「开始阅读」，读过显示最后章节名。
+            if (_hasRead(novel))
+              OutlinedButton.icon(
+                key: const ValueKey('detail-resume-reading'),
+                onPressed: () => _openReader(
+                  chapterIndex: _resumeChapterIndex(novel),
                 ),
-              ),
-              icon: DrawIcon(StrokeIcons.menuBook, size: m.kSpace18),
-              label: const Text('开始阅读'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('detail-resume-reading'),
-              onPressed: () =>
-                  _openReader(chapterIndex: _resumeChapterIndex()),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.32)),
-                padding: EdgeInsets.symmetric(
-                  horizontal: m.kSpace16,
-                  vertical: m.kSpace12,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: s.textPrimary,
+                  side: BorderSide(color: s.borderStrong),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: m.kSpace16,
+                    vertical: m.kSpace12,
+                  ),
                 ),
-              ),
-              icon: DrawIcon(StrokeIcons.book, size: m.kSpace18),
-              label: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: scaleW(220)),
-                child: Text(
-                  _resumeChapterLabel(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                icon: DrawIcon(StrokeIcons.book, size: m.kSpace18),
+                label: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: scaleW(220)),
+                  child: Text(
+                    _resumeChapterLabel(novel),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
+              )
+            else
+              FilledButton.icon(
+                key: const ValueKey('detail-start-reading'),
+                onPressed: () => _openReader(chapterIndex: 0),
+                style: FilledButton.styleFrom(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: m.kSpace18,
+                    vertical: m.kSpace12,
+                  ),
+                ),
+                icon: DrawIcon(StrokeIcons.menuBook, size: m.kSpace18),
+                label: const Text('开始阅读'),
               ),
-            ),
           ],
         ),
       ],
     );
     return LibraryDetailFrostedPanel(
+      key: const ValueKey('detail-hero-card'),
       padding: EdgeInsets.all(isWide ? m.kSpace24 : m.kSpace16),
       child: isWide
           ? Row(
@@ -496,8 +536,9 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
               ],
             )
           : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                coverCard,
+                Center(child: coverCard),
                 SizedBox(height: m.kSpace16),
                 info,
               ],

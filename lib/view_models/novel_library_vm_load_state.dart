@@ -41,13 +41,55 @@ mixin _NovelLibraryLoadErrors {
   }
 }
 
+extension NovelLibraryLoadOps on NovelLibraryViewModel {
+  Future<void> loadData() async {
+    await Future.wait([loadNovels(), loadFolders()]);
+  }
+
+  Future<void> loadNovels() async {
+    // 远程模式只展示当前节点的书，本机书库不读
+    if (nodeSettingsService.isRemoteMode) {
+      novels.clear();
+      novelsLoadError.value = null;
+      return;
+    }
+    final t = TimeConsumptionTest()..start(log: false);
+    try {
+      novels.value = getAllNovels();
+      novelsLoadError.value = null;
+      _logger.log(
+        '加载书籍 ${novels.length} 本(+${t.end(log: false)}ms)',
+        name: '书库',
+      );
+    } catch (e) {
+      _recordLibraryLoadError(novelsLoadError, '加载书籍列表失败', e);
+    }
+  }
+
+  Future<void> loadFolders() async {
+    if (nodeSettingsService.isRemoteMode) {
+      folders.clear();
+      foldersLoadError.value = null;
+      return;
+    }
+    try {
+      folders.value = getAllFolders();
+      foldersLoadError.value = null;
+    } catch (e) {
+      _recordLibraryLoadError(foldersLoadError, '加载文件夹失败', e);
+    }
+  }
+}
+
 extension NovelLibraryBrowseState on NovelLibraryViewModel {
   bool get hasLibraryData =>
       novels.isNotEmpty || remoteNovels.isNotEmpty || folders.isNotEmpty;
 
   /// 下拉刷新、首屏失败重试与网络恢复的统一读取入口。
-  Future<void> refreshLibrary() =>
-      loadData().then((_) => refreshRemoteNovels());
+  Future<void> refreshLibrary() => Future.wait([
+    loadData().then((_) => refreshRemoteNovels()),
+    refreshRemoteRecentReading(),
+  ]);
 }
 
 extension NovelLibraryPagination on NovelLibraryViewModel {

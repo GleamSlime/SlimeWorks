@@ -60,6 +60,14 @@ class _StubNodeSettingsService extends NodeSettingsService {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    return <Map<String, dynamic>>[];
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> fetchNodeNovelContent({
     required String nodeId,
     required String filePath,
@@ -208,6 +216,137 @@ void main() {
       closeTo(m.kSpace8 + m.kSpace20, 1.0),
       reason: '总览卡只保留列表原有顶部留白，不能重复叠加顶栏高度',
     );
+  });
+
+  testWidgets('顶部页签透明悬浮不占布局高度，内容滚动后仍可见可点', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    registerPageServices();
+    getIt<DesktopScreenProvider>().setWidth(390);
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      size: const Size(390, 844),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final tabsRect = tester.getRect(find.byType(LibraryRootTabs));
+    final homeRect = tester.getRect(find.byType(LibraryHomeView));
+    final capsule = tester.widget<Container>(
+      find.byKey(const ValueKey('library-root-tabs-capsule')),
+    );
+    final decoration = capsule.decoration! as BoxDecoration;
+    expect(
+      decoration.color!.a,
+      lessThan(1.0),
+      reason: '页签胶囊应保持半透明，不能是实心不透明背景',
+    );
+    expect(
+      homeRect.top,
+      lessThan(tabsRect.top),
+      reason: '页签悬浮在内容上方，不应把内容整体向下推',
+    );
+
+    final titleBefore = tester.getRect(find.text('我的书库'));
+    await tester.drag(find.byType(LibraryHomeView), const Offset(0, -220));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final titleAfter = tester.getRect(find.text('我的书库'));
+    expect(
+      titleAfter.top,
+      lessThan(titleBefore.top),
+      reason: '内容应能滚动到页签后方',
+    );
+    expect(
+      tester.getRect(find.byType(LibraryRootTabs)).top,
+      closeTo(tabsRect.top, 0.5),
+      reason: '内容滚动时页签应悬浮固定在原位置',
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('全部书籍'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.byKey(const ValueKey('library-root-tab-grid')),
+      findsOneWidget,
+      reason: '内容滚到页签后方后页签仍可点击切换',
+    );
+  });
+
+  testWidgets('顶部页签切换时指示器平滑移动且内容淡入切换', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    await pumpAppPage(tester, const CollectionLibraryScreen());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final indicator = find.byKey(const ValueKey('library-root-tab-indicator'));
+    expect(indicator, findsOneWidget);
+    final initialLeft = tester.getRect(indicator).left;
+    expect(
+      find.byKey(const ValueKey('library-root-tab-home')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(LibraryRootTabs),
+        matching: find.text('全部书籍'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    final midLeft = tester.getRect(indicator).left;
+    expect(
+      midLeft,
+      greaterThan(initialLeft),
+      reason: '指示器应在切换过程中平滑移动，而不是瞬间跳变',
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    final finalLeft = tester.getRect(indicator).left;
+    expect(finalLeft, greaterThan(midLeft));
+    expect(
+      find.byKey(const ValueKey('library-root-tab-grid')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('library-root-tab-home')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('最近阅读加载中展示骨架而不是空态', (tester) async {
+    vm.recentReadingLoading.value = true;
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: LibraryHomeView(
+          viewModel: vm,
+          onBrowseAll: () {},
+          onRefresh: () async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.byKey(const ValueKey('library-home-recent-skeleton')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('还没有阅读记录'), findsNothing);
+
+    vm.recentReadingLoading.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.byKey(const ValueKey('library-home-recent-skeleton')),
+      findsNothing,
+    );
+    expect(find.textContaining('书库还是空的'), findsOneWidget);
   });
 
   testWidgets('进入书库文件夹后顶栏返回键出现，退出后消失', (tester) async {

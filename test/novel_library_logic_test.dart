@@ -39,6 +39,18 @@ class _StubNodeSettingsService extends NodeSettingsService {
   Future<List<Map<String, dynamic>>> fetchNodeNovelFolders(
     NodeEndpoint node,
   ) async => foldersPayload;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    if (throwOnFetch) throw Exception('节点离线');
+    return novelsPayload
+        .where((item) => item['last_read_at'] != null)
+        .take(limit)
+        .toList();
+  }
 }
 
 // ── 数据构造辅助 ─────────────────────────────────────────────────────────────
@@ -1123,6 +1135,30 @@ void main() {
         '远程旧书',
       ]);
       expect(history.every((n) => n.lastReadAt != null), isTrue);
+    });
+
+    test('阅读保存进度后立即按 last_read_at 置顶并同步实时元数据', () {
+      vm.novels.assignAll([
+        novel('a', title: '正在读', lastReadAt: 100, progress: 0.1),
+        novel('b', title: '上次读', lastReadAt: 200, progress: 0.5),
+      ]);
+      vm.applyReadingProgress(novelId: 'a', progress: 0.8);
+
+      expect(vm.readingHistory.first.id, 'a');
+      expect(vm.novelById('a')?.progress, 0.8);
+      expect(
+        (vm.novelById('a')?.lastReadAt?.toInt() ?? 0),
+        greaterThan(200),
+      );
+    });
+
+    test('秒与毫秒时间戳混用仍按真实时间排序', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      vm.novels.assignAll([
+        novel('oldMs', title: '昨天读', lastReadAt: now - 86400000),
+        novel('newSec', title: '一分钟前读', lastReadAt: now ~/ 1000 - 60),
+      ]);
+      expect(vm.readingHistory.first.id, 'newSec');
     });
 
     test('数量上限裁剪到 readingHistoryLimit', () {

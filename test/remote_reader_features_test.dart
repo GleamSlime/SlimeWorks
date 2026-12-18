@@ -142,7 +142,11 @@ void main() {
         isTrue,
       );
       expect(
-        cardSrc.contains('whenComplete(viewModel.refreshRemoteNovels)'),
+        cardSrc.contains('viewModel.applyReturnedReadingProgress(metadata)'),
+        isTrue,
+      );
+      expect(
+        cardSrc.contains('unawaited(viewModel.refreshRemoteNovels())'),
         isTrue,
       );
     });

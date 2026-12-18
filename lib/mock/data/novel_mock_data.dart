@@ -362,7 +362,11 @@ class MockNovelData {
   void updateProgress(String id, double progress) {
     final i = novels.indexWhere((n) => n.id == id);
     if (i < 0) return;
-    novels[i] = _copy(novels[i], progress: progress.clamp(0.0, 1.0));
+    novels[i] = _copy(
+      novels[i],
+      progress: progress.clamp(0.0, 1.0),
+      lastReadAt: DateTime.now().millisecondsSinceEpoch,
+    );
   }
 
   void setFavorite(String id, bool value) {
@@ -438,6 +442,7 @@ class MockNovelData {
     String? folderId,
     bool clearFolder = false,
     double? progress,
+    int? lastReadAt,
     bool? isFavorite,
   }) => NovelMetadata(
     id: n.id,
@@ -449,7 +454,7 @@ class MockNovelData {
     modifiedAt: n.modifiedAt,
     addedAt: n.addedAt,
     progress: progress ?? n.progress,
-    lastReadAt: n.lastReadAt,
+    lastReadAt: lastReadAt ?? n.lastReadAt,
     coverPath: coverPath ?? n.coverPath,
     folderId: clearFolder ? null : (folderId ?? n.folderId),
     customOrder: n.customOrder,

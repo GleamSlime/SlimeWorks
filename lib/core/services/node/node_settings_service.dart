@@ -1573,6 +1573,20 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     );
   }
 
+  /// 仅取节点上的最近阅读书籍（按 last_read_at 降序），用于独立刷新首页。
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    final response = await _callNode(
+      node: node,
+      action: NodeActions.listRecentNovels,
+      params: <String, dynamic>{'limit': limit, 'with_cover': false},
+      silent: true,
+    );
+    return NodeJson.mapList(response['data']);
+  }
+
   Future<List<Map<String, dynamic>>> fetchNodeMediaCollections(
     NodeEndpoint node,
   ) async {
