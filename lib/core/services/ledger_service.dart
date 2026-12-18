@@ -8,7 +8,6 @@ import 'package:get_it/get_it.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/secure_store.dart';
@@ -18,6 +17,8 @@ import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_rust/rust/api/ledger.dart' as rust_api;
 import 'package:slime_rust/rust/frb_generated.dart';
 import 'package:slime_rust/rust/rust_runtime.dart';
+
+part 'ledger_service_extras.dart';
 
 const Loggers _logger = Loggers(name: '流水账');
 
@@ -50,10 +51,7 @@ class LedgerService extends GetxService {
   bool get isInitialized => _isInitialized;
   bool get isLocal => selectedNodeId.value.isEmpty;
 
-  /// 当前数据源是否指向远程节点。
-  ///
-  /// 给「本机桩数据」那批功能（标签/模板/定时规则/附件/备份）判断用：
-  /// 它们还没有节点侧 action，远程模式下必须显式拒绝写，而不是静默写本机。
+  /// 当前数据源是否指向远程节点；节点模式下账本数据统一走 /node/call
   bool get isRemoteNodeMode => !isLocal;
 
   /// 初始化时是否顺手拉起后台收信调度
@@ -92,13 +90,8 @@ class LedgerService extends GetxService {
     _initCompleter = completer;
     try {
       await _loadPrefs();
-      // 增强部分（标签/模板/定时/附件）现在还是本机桩数据，但和账本共用同一次初始化：
-      // 分两处加载就会出现"页面先建、数据后到"的空白帧。
-      // 注入远程模式探针：桩数据的写操作在远程模式下必须被拒绝，不能静默
-      // 写本机（那些数据还没有节点侧 action）。
-      LedgerStubStore.instance.remoteModeProbe = () => isRemoteNodeMode;
-      await LedgerStubStore.instance.init();
       if (isLocal) await _initLocal();
+      await _migrateLegacyStubData(this);
       _isInitialized = true;
       completer.complete();
     } catch (e) {
@@ -149,10 +142,7 @@ class LedgerService extends GetxService {
       ready.value = true;
       final rules = await listRules();
       await _warmRuleSecrets(rules);
-      if (autoOpenScheduler &&
-          rules.any((r) => r.enabled && r.protocolSupported)) {
-        await startScheduler();
-      }
+      await _maybeStartScheduler(this, rules);
       return;
     }
     final dir = await getApplicationSupportDirectory();
@@ -164,10 +154,7 @@ class LedgerService extends GetxService {
     _logger.info('流水账数据库已打开: $dbPath');
     final rules = await listRules();
     await _warmRuleSecrets(rules);
-    // 没有启用的规则就别拉起每分钟的唤醒
-    if (autoOpenScheduler && rules.any((r) => r.enabled && r.protocolSupported)) {
-      await startScheduler();
-    }
+    await _maybeStartScheduler(this, rules);
   }
 
   /// 把安全存储里的口令推进 Rust 内存，后台调度才跑得住

@@ -400,12 +400,21 @@ void main() {
       expect(vm.remoteNovelNodeId, isNotEmpty);
       expect(vm.remoteFolderDisplayNames, isNotEmpty);
       expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isEmpty);
     });
 
     test('没有旧数据时整轮失败保持空列表并暴露错误', () async {
       await mountNodeAndRefresh(throwOnFetch: true);
       expect(vm.remoteNovels, isEmpty);
       expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isEmpty);
+    });
+
+    test('远程模式整轮失败时界面可见节点错误', () async {
+      nodeService.activeNodeId.value = 'node-a';
+      await mountNodeAndRefresh(throwOnFetch: true);
+      expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isNotEmpty);
     });
 
     test('目录显示名：folder_name 优先，folder_title 次之，均缺回退"远程目录"', () async {

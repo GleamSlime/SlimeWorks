@@ -8,9 +8,14 @@
 //! - api：FFI 侧的 JSON 字符串接口
 
 pub mod api;
+pub mod api_extras;
+pub mod files;
 pub mod parse_glue;
 pub mod parser;
 pub mod parser_types;
 pub mod scheduler;
+pub mod schema;
 pub mod storage;
+pub mod tags;
+pub mod templates;
 pub mod types;

@@ -220,7 +220,7 @@ class LibraryLoadErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final message = viewModel.remoteErrorMessage.value;
+      final message = viewModel.visibleRemoteErrorMessage;
       final localError = viewModel.libraryLoadError;
       final initError = initializationError;
       if (!viewModel.hasLibraryData ||
