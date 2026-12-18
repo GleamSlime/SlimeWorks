@@ -500,6 +500,21 @@ class ImmersivePlayerScreen extends StatelessWidget {
                   },
                 ),
               ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('immersive_menu_ab_repeat'),
+                  leading: DrawIcon(StrokeIcons.eventRepeat),
+                  title: const Text('A-B 复读'),
+                  trailing: Text(
+                    viewModel.abRepeatActive ? '已设置' : '未设置',
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showABRepeatSheet(context, viewModel);
+                  },
+                ),
+              ),
               const Divider(),
               ListTile(
                 leading: DrawIcon(StrokeIcons.share),

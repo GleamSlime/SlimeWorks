@@ -8,6 +8,85 @@ const String _keyMusicPlaybackRate = 'music_player_playback_rate';
 /// 睡眠定时器预设分钟数。
 const List<int> musicSleepTimerPresetMinutes = [15, 30, 60, 90];
 
+/// 计算 A-B 复读是否需要跳回 A 点，返回目标毫秒；无需跳转返回 null。
+int? abRepeatSeekTarget({
+  required int? startMs,
+  required int? endMs,
+  required int positionMs,
+}) {
+  if (startMs == null || endMs == null || endMs <= startMs) return null;
+  if (positionMs < endMs) return null;
+  return startMs;
+}
+
+/// 音乐播放器 A-B 复读状态。
+mixin _MusicPlayerABState {
+  /// A-B 复读起点（毫秒）。
+  final abRepeatStartMs = Rxn<int>();
+
+  /// A-B 复读终点（毫秒）。
+  final abRepeatEndMs = Rxn<int>();
+
+  DateTime? _lastAbSeekAt;
+}
+
+/// 音乐播放器 A-B 复读操作入口。
+extension MusicPlayerABOps on MusicPlayerViewModel {
+  /// A-B 复读是否已设置完整区间。
+  bool get abRepeatActive =>
+      abRepeatStartMs.value != null &&
+      abRepeatEndMs.value != null &&
+      abRepeatEndMs.value! > abRepeatStartMs.value!;
+
+  /// 在当前位置设置 A-B 复读的 A 点，若旧 B 点不在 A 之后则清除 B 点。
+  bool setABRepeatStart([int? positionMs]) {
+    final position = positionMs ?? currentPositionMs.value;
+    if (position < 0) return false;
+    abRepeatStartMs.value = position;
+    final end = abRepeatEndMs.value;
+    if (end != null && end <= position) {
+      abRepeatEndMs.value = null;
+    }
+    _lastAbSeekAt = null;
+    return true;
+  }
+
+  /// 在当前位置设置 B 点，需先设置 A 点且 B 点晚于 A 点。
+  bool setABRepeatEnd([int? positionMs]) {
+    final position = positionMs ?? currentPositionMs.value;
+    final start = abRepeatStartMs.value;
+    if (start == null || position <= start) return false;
+    abRepeatEndMs.value = position;
+    _lastAbSeekAt = null;
+    return true;
+  }
+
+  /// 清除 A-B 复读区间，切歌时调用。
+  void clearABRepeat() {
+    abRepeatStartMs.value = null;
+    abRepeatEndMs.value = null;
+    _lastAbSeekAt = null;
+  }
+
+  /// 处理播放位置流：更新歌词高亮，到达 B 点后防抖跳回 A 点。
+  void handlePlayerPosition(int positionMs) {
+    _updateLyricIndex(positionMs);
+    final target = abRepeatSeekTarget(
+      startMs: abRepeatStartMs.value,
+      endMs: abRepeatEndMs.value,
+      positionMs: positionMs,
+    );
+    if (target == null || _isDisposed || _isSwitching) return;
+    final now = DateTime.now();
+    final last = _lastAbSeekAt;
+    if (last != null && now.difference(last) < const Duration(milliseconds: 500)) {
+      return;
+    }
+    _lastAbSeekAt = now;
+    seekToForABRepeat(target);
+  }
+}
+
 /// 音乐播放器倍速状态。
 mixin _MusicPlayerSpeedState {
   /// 当前播放倍速。

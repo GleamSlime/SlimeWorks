@@ -41,7 +41,11 @@ enum PlayerPlayMode {
 
 /// 音乐播放器 ViewModel
 class MusicPlayerViewModel extends BaseViewModel
-    with _MusicPlaylistLoadState, _MusicPlayerSpeedState, _MusicPlayerSleepState {
+    with
+        _MusicPlaylistLoadState,
+        _MusicPlayerSpeedState,
+        _MusicPlayerSleepState,
+        _MusicPlayerABState {
   final Loggers _logger = Loggers(name: '播放器');
 
   // ── 播放列表 ─────────────────────────────────────────────────────────────
@@ -259,7 +263,7 @@ class MusicPlayerViewModel extends BaseViewModel
     // 监听播放位置
     _positionSub = _player.stream.position.listen((pos) {
       currentPositionMs.value = pos.inMilliseconds;
-      _updateLyricIndex(pos.inMilliseconds);
+      handlePlayerPosition(pos.inMilliseconds);
     });
 
     // 监听时长变化
@@ -1331,6 +1335,7 @@ class MusicPlayerViewModel extends BaseViewModel
     durationMs.value = item.durationMs != null ? item.durationMs!.toInt() : 0;
     _recordPlay(item.id);
     _loadLyrics(item.filePath);
+    clearABRepeat();
     _loadWaveform(item.filePath);
 
     try {
@@ -1625,6 +1630,12 @@ class MusicPlayerViewModel extends BaseViewModel
     } catch (e) {
       _logger.info('[播放器] 睡眠定时暂停失败: $e');
     }
+  }
+
+  /// A-B 复读跳回目标位置，供扩展与测试覆盖。
+  @protected
+  void seekToForABRepeat(int positionMs) {
+    unawaited(_player.seek(Duration(milliseconds: positionMs)));
   }
 
   /// 设置音量
