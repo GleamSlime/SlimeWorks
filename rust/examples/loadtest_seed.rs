@@ -1,46 +1,25 @@
-//! 压测专用 seed 工具：只允许写入带隔离标记的临时 data-dir / 媒体根。
+//! 压测 seed 工具（独立 example，不编进 slime_node）。
 //!
-//! 说明：这是独立的 `cargo example`，不会被编进 `slime_node`，也不是生产接口。
-//! 它复用现有存储模块的公开 API（db_module / novel_reader / media_collection），
-//! 把 Python 生成好的 10 万条书籍元数据与少量媒体集合写入隔离目录。
+//! 只在带隔离标记的临时目录内写入数据：10 万条书籍 + 媒体库 + 各业务模块的
+//! 代表性只读数据（压缩任务、Markdown、账本、音乐、AI 任务、Sentry、设置等）。
+//! 复用各模块公开 API / 存储接口，不给生产节点增加任何后门。
 
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use db_module::DbRecord;
 use novel_reader::types::{NovelFolder, NovelMetadata};
 use serde_json::{json, Value};
 
-/// 读取 manifest 中的必填绝对路径字段。
-fn required_path(manifest: &Value, key: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let raw = manifest[key]
-        .as_str()
-        .ok_or_else(|| format!("manifest 缺少字段 {key}"))?;
-    if !Path::new(raw).is_absolute() {
-        return Err(format!("manifest 字段 {key} 必须是绝对路径: {raw}").into());
-    }
-    Ok(PathBuf::from(raw))
-}
+#[path = "loadtest_seed/support.rs"]
+mod seed_support;
+use seed_support::{
+    ensure_within, required_path, seed_automation, seed_compression, seed_debug_logs,
+    seed_game_library, seed_ledger, seed_markdown, seed_music, seed_sentry,
+};
 
-/// 校验目标路径位于隔离根内，防止压测写入生产目录。
-fn ensure_within(child: &Path, root: &Path, what: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let child_canon = child
-        .canonicalize()
-        .unwrap_or_else(|_| child.to_path_buf());
-    let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    if !child_canon.starts_with(&root_canon) {
-        return Err(format!(
-            "{what} 不在隔离根内，拒绝写入: {} (root={})",
-            child_canon.display(),
-            root_canon.display()
-        )
-        .into());
-    }
-    Ok(())
-}
-
-/// 按 manifest 把书籍、文件夹、章节数缓存与媒体数据写入隔离数据目录。
+/// 按 manifest 把书籍、文件夹、章节数缓存、媒体与各模块数据写入隔离目录。
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let mut manifest_path: Option<PathBuf> = None;
@@ -64,6 +43,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let chapter_counts_source = required_path(&manifest, "chapter_counts_json")?;
     let media_scan_root = required_path(&manifest, "media_scan_root")?;
     let state_path = required_path(&manifest, "state_path")?;
+    let audio_path = required_path(&manifest, "audio_path")?;
+    let music_dir = required_path(&manifest, "music_dir")?;
+    let cue_path = required_path(&manifest, "cue_path")?;
+    let compression_dir = required_path(&manifest, "compression_dir")?;
+    let markdown_image = required_path(&manifest, "markdown_image")?;
 
     let marker = isolation_root.join(".slime-loadtest-isolation");
     if !marker.is_file() {
@@ -73,6 +57,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ensure_within(&media_root, &isolation_root, "media_root")?;
     ensure_within(&media_scan_root, &isolation_root, "media_scan_root")?;
     ensure_within(&state_path, &isolation_root, "state_path")?;
+    ensure_within(&music_dir, &isolation_root, "music_dir")?;
+    ensure_within(&cue_path, &isolation_root, "cue_path")?;
+    ensure_within(&compression_dir, &isolation_root, "compression_dir")?;
+    ensure_within(&markdown_image, &isolation_root, "markdown_image")?;
+    ensure_within(&audio_path, &isolation_root, "audio_path")?;
     fs::create_dir_all(&data_dir)?;
 
     // 与 slime_node --data-dir 一致：将 HOME / XDG_DATA_HOME / Windows APPDATA 指向隔离目录，
@@ -112,15 +101,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 书籍（逐行解析校验后原样入库，避免重复序列化 10 万条）
     let mut batch: Vec<DbRecord> = Vec::with_capacity(2000);
     let mut book_count = 0usize;
-    let mut first_book: Option<NovelMetadata> = None;
+    let mut sample_books: Vec<NovelMetadata> = Vec::new();
     for line in BufReader::new(File::open(&books_jsonl)?).lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
         let metadata: NovelMetadata = serde_json::from_str(&line)?;
-        if first_book.is_none() {
-            first_book = Some(metadata.clone());
+        if sample_books.len() < 40 {
+            sample_books.push(metadata.clone());
         }
         batch.push(DbRecord {
             key: metadata.id.clone(),
@@ -157,22 +146,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let top_a = media_collection::api::create_media_folder("压测收藏夹A".to_string())?;
     let top_b = media_collection::api::create_media_folder("压测收藏夹B".to_string())?;
     let top_c = media_collection::api::create_media_folder("压测收藏夹C".to_string())?;
-    let child_a1 = media_collection::api::create_child_media_folder(
-        "子收藏夹A1".to_string(),
-        top_a.id.clone(),
-    )?;
-    let child_a2 = media_collection::api::create_child_media_folder(
-        "子收藏夹A2".to_string(),
-        top_a.id.clone(),
-    )?;
-    let child_b1 = media_collection::api::create_child_media_folder(
-        "子收藏夹B1".to_string(),
-        top_b.id.clone(),
-    )?;
-    let child_c1 = media_collection::api::create_child_media_folder(
-        "子收藏夹C1".to_string(),
-        top_c.id.clone(),
-    )?;
+    let child_a1 =
+        media_collection::api::create_child_media_folder("子收藏夹A1".to_string(), top_a.id.clone())?;
+    let child_a2 =
+        media_collection::api::create_child_media_folder("子收藏夹A2".to_string(), top_a.id.clone())?;
+    let child_b1 =
+        media_collection::api::create_child_media_folder("子收藏夹B1".to_string(), top_b.id.clone())?;
+    let child_c1 =
+        media_collection::api::create_child_media_folder("子收藏夹C1".to_string(), top_c.id.clone())?;
     let target_folders = [
         child_a1.id.clone(),
         child_a2.id.clone(),
@@ -190,18 +171,133 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sample_collection = &collections[0];
     let items =
         media_collection::api::get_media_collection_items(sample_collection.id.clone())?;
-    let sample_item = items
-        .first()
-        .ok_or("示例媒体集合没有条目")?
-        .clone();
+    let sample_item = items.first().ok_or("示例媒体集合没有条目")?.clone();
+    let _ = media_collection::api::set_media_item_tags(
+        sample_item.file_path.clone(),
+        vec!["压测".to_string(), "风景".to_string()],
+    );
+    let smart_folder = media_collection::api::create_smart_folder(
+        "压测智能夹".to_string(),
+        ".*".to_string(),
+        vec!["压测".to_string()],
+        "collectionName".to_string(),
+        "all".to_string(),
+        vec![],
+    )?;
 
-    let first_book = first_book.ok_or("没有生成任何书籍")?;
+    let first_book = sample_books.first().cloned().ok_or("没有生成任何书籍")?;
     let sample_folder_id = first_book
         .folder_id
         .clone()
         .ok_or("示例书籍缺少 folder_id")?;
+
+    // 阅读统计、批注与 AI 任务样本：seed 进程内的书库缓存为空，直接写入公开的
+    // db_module 表（与节点读取路径一致），避免依赖进程内缓存。
+    for (offset, book) in sample_books.iter().enumerate().take(40) {
+        db_module::db_set(
+            "novel_reading_stats".to_string(),
+            book.id.clone(),
+            (600 + offset as u64 * 30).to_string(),
+        )?;
+    }
+    let annotation_ts = "2026-01-02T03:04:05Z";
+    for (offset, (kind, quote, note)) in [
+        ("bookmark", "", None),
+        ("highlight", "第1章正文片段", None),
+        ("thought", "第1章正文片段", Some("压测批注")),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let annotation_id = format!("lt-annotation-{offset}");
+        let annotation = json!({
+            "id": annotation_id,
+            "novel_id": first_book.id,
+            "chapter_id": format!("{}_chapter_0", first_book.id),
+            "chapter_index": 0,
+            "start": 0,
+            "end": quote.chars().count(),
+            "quote": quote,
+            "kind": kind,
+            "color": 4294956800u32,
+            "note": note,
+            "created_at": annotation_ts,
+            "updated_at": annotation_ts,
+        });
+        db_module::db_set(
+            "novel_annotations".to_string(),
+            annotation_id,
+            annotation.to_string(),
+        )?;
+    }
+    let task_id = "lt-ai-task-succeeded";
+    let paused_task_id = "lt-ai-task-paused";
+    let succeeded_task = json!({
+        "id": task_id,
+        "status": "succeeded",
+        "created_at": 1767225600000i64,
+        "updated_at": 1767225660000i64,
+        "model": {
+            "server_url": "http://127.0.0.1:9",
+            "model_name": "loadtest-model",
+            "api_key": null
+        },
+        "ignore_cache": false,
+        "items": sample_books.iter().take(8).map(|book| json!({
+            "novel_id": book.id,
+            "title": book.title,
+            "file_path": book.file_path,
+            "author": book.author,
+            "status": "succeeded",
+            "total_chapters": 5,
+            "total_samples": 2,
+            "samples": [],
+            "classification_results": [],
+            "summary": {"genres": ["都市"], "explicit_content": false},
+            "error": null
+        })).collect::<Vec<Value>>()
+    });
+    let paused_task = json!({
+        "id": paused_task_id,
+        "status": "paused",
+        "created_at": 1767225600000i64,
+        "updated_at": 1767225660000i64,
+        "model": {
+            "server_url": "http://127.0.0.1:9",
+            "model_name": "loadtest-model",
+            "api_key": null
+        },
+        "ignore_cache": false,
+        "items": [{
+            "novel_id": first_book.id,
+            "title": first_book.title,
+            "file_path": first_book.file_path,
+            "author": first_book.author,
+            "status": "pending",
+            "total_chapters": 5,
+            "total_samples": 2,
+            "samples": [],
+            "classification_results": [],
+            "summary": null,
+            "error": null
+        }]
+    });
+    db_module::db_set("novel_ai_tasks".to_string(), task_id.to_string(), succeeded_task.to_string())?;
+    db_module::db_set("novel_ai_tasks".to_string(), paused_task_id.to_string(), paused_task.to_string())?;
+
+    // 各业务模块代表性数据。
+    let (compression_directory_id, compression_job_id) =
+        seed_compression(&data_dir, &compression_dir)?;
+    let markdown = seed_markdown(&data_dir, &markdown_image)?;
+    let ledger = seed_ledger(&data_dir)?;
+    let music = seed_music(&data_dir, &music_dir, &cue_path)?;
+    let sentry = seed_sentry(&data_dir)?;
+    let automation = seed_automation(&data_dir, &media_root, &data_dir)?;
+    let game_library = seed_game_library(&data_dir, &markdown_image)?;
+    let debug_logs = seed_debug_logs(&data_dir)?;
+
     let state = json!({
-        "schema": 1,
+        "schema": 2,
         "isolation_root": isolation_root.to_string_lossy(),
         "data_dir": data_dir.to_string_lossy(),
         "media_root": media_root.to_string_lossy(),
@@ -211,6 +307,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "chapter_counts": book_count,
             "media_collections": collections.len(),
             "media_folders": 7,
+            "compression_jobs": 36,
+            "markdown_documents": markdown["document_count"],
+            "ledger_transactions": 181,
+            "music_local_tracks": 10,
+            "sentry_events": 160,
+            "debug_log_events": 120,
+            "game_library_games": 12,
         },
         "first_book": {
             "id": first_book.id,
@@ -226,6 +329,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "item_path": sample_item.file_path.clone(),
             "item_count": items.len(),
             "folder_id": child_a1.id.clone(),
+            "smart_folder_id": smart_folder.id.clone(),
+            "waveform_file": audio_path.to_string_lossy(),
+        },
+        "compression": {
+            "directory_id": compression_directory_id,
+            "job_id": compression_job_id,
+        },
+        "markdown": markdown,
+        "ledger": ledger,
+        "music": music,
+        "sentry": sentry,
+        "automation": automation,
+        "game_library": game_library,
+        "debug_logs": debug_logs,
+        "novel_extras": {
+            "ai_task_id": task_id,
+            "ai_task_paused_id": paused_task_id,
         },
     });
     fs::write(&state_path, serde_json::to_string_pretty(&state)? + "\n")?;
