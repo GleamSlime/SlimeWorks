@@ -95,6 +95,25 @@ void clearAllNovels({required bool clearAiCache}) {
   rust.clearAllNovels(clearAiCache: clearAiCache);
 }
 
+Future<String> getNovelRecommendations({
+  required int offset,
+  required int limit,
+}) async {
+  if (MockMode.enabled) {
+    return jsonEncode(<String, dynamic>{
+      'items': const <Map<String, dynamic>>[],
+      'offset': offset,
+      'limit': limit,
+      'total': 0,
+      'has_more': false,
+    });
+  }
+  return rust.getNovelRecommendations(
+    offset: BigInt.from(offset),
+    limit: BigInt.from(limit),
+  );
+}
+
 Future<NovelContent> getNovelContent({required String filePath}) async {
   if (MockMode.enabled) {
     final content = _m.contents[filePath];

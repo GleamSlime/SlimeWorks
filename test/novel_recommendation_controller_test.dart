@@ -1,0 +1,450 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/novel_recommendation_service.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/view_models/novel_recommendation_controller.dart';
+
+class _FakeRecommendationService extends NovelRecommendationService {
+  _FakeRecommendationService({this.localHandler, this.nodeHandler});
+
+  Future<NovelRecommendationPage> Function(int offset, int limit)? localHandler;
+  Future<NovelRecommendationPage> Function(
+    String nodeId,
+    int offset,
+    int limit,
+  )?
+  nodeHandler;
+  int localCalls = 0;
+  final List<String> nodeCalls = <String>[];
+
+  @override
+  Future<NovelRecommendationPage> fetchLocal({
+    required int offset,
+    required int limit,
+  }) {
+    localCalls++;
+    final handler = localHandler;
+    if (handler == null) {
+      return Future<NovelRecommendationPage>.value(
+        NovelRecommendationPage.empty(offset: offset, limit: limit),
+      );
+    }
+    return handler(offset, limit);
+  }
+
+  @override
+  Future<NovelRecommendationPage> fetchFromNode({
+    required String nodeId,
+    required int offset,
+    required int limit,
+  }) {
+    nodeCalls.add('$nodeId:$offset:$limit');
+    final handler = nodeHandler;
+    if (handler == null) {
+      return Future<NovelRecommendationPage>.value(
+        NovelRecommendationPage.empty(offset: offset, limit: limit),
+      );
+    }
+    return handler(nodeId, offset, limit);
+  }
+}
+
+NovelMetadata _book(String id, {String? title}) => NovelMetadata(
+  id: id,
+  title: title ?? '书籍 $id',
+  author: null,
+  filePath: '/books/$id.txt',
+  format: NovelFormat.txt,
+  fileSize: BigInt.from(1024),
+  modifiedAt: 0,
+  addedAt: 0,
+  progress: 0,
+  lastReadAt: null,
+  isFavorite: false,
+  tags: const <String>[],
+  coverPath: null,
+);
+
+NovelRecommendationItem _item(String id, double score, [String reason = '相似标签']) {
+  return NovelRecommendationItem(novelId: id, score: score, reason: reason);
+}
+
+NovelRecommendationPage _slicePage(
+  List<NovelRecommendationItem> all,
+  int offset,
+  int limit,
+) {
+  if (offset >= all.length) {
+    return NovelRecommendationPage(
+      items: const <NovelRecommendationItem>[],
+      offset: offset,
+      limit: limit,
+      total: all.length,
+      hasMore: false,
+    );
+  }
+  final end = (offset + limit).clamp(0, all.length);
+  return NovelRecommendationPage(
+    items: all.sublist(offset, end),
+    offset: offset,
+    limit: limit,
+    total: all.length,
+    hasMore: end < all.length,
+  );
+}
+
+Future<void> _flush() async {
+  for (var i = 0; i < 8; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late NovelLibraryViewModel vm;
+  late NodeSettingsService nodeService;
+
+  setUp(() async {
+    await getIt.reset();
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    nodeService = NodeSettingsService();
+    getIt.registerSingleton<NodeSettingsService>(nodeService);
+    vm = Get.put(NovelLibraryViewModel());
+  });
+
+  tearDown(() async {
+    Get.delete<NovelLibraryViewModel>(force: true);
+    await getIt.reset();
+  });
+
+  test('本机推荐分页稳定完整、不重复不遗漏', () async {
+    final books = List<NovelMetadata>.generate(
+      25,
+      (i) => _book('b${i.toString().padLeft(2, '0')}'),
+    );
+    vm.novels.assignAll(books);
+    final all = List<NovelRecommendationItem>.generate(
+      25,
+      (i) => _item('b${i.toString().padLeft(2, '0')}', 100.0 - i),
+    );
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) async => _slicePage(all, offset, limit),
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 7,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(controller.isLoading.value, isFalse);
+    expect(controller.items.length, 7);
+    expect(controller.hasMore.value, isTrue);
+    expect(controller.items.map((e) => e.novel.id).toList(), [
+      'b00',
+      'b01',
+      'b02',
+      'b03',
+      'b04',
+      'b05',
+      'b06',
+    ]);
+    expect(controller.items.first.reason, '相似标签');
+
+    await controller.loadMore();
+    await controller.loadMore();
+    await controller.loadMore();
+    expect(controller.items.length, 25);
+    expect(controller.hasMore.value, isFalse);
+    final ids = controller.items.map((e) => e.novel.id).toList();
+    expect(ids.toSet().length, 25);
+    expect(ids.first, 'b00');
+    expect(ids.last, 'b24');
+  });
+
+  test('重新加载后旧请求结果被丢弃，不覆盖新结果', () async {
+    vm.novels.assignAll([_book('a'), _book('b')]);
+    final first = Completer<NovelRecommendationPage>();
+    final second = Completer<NovelRecommendationPage>();
+    var call = 0;
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) {
+        call++;
+        return call == 1 ? first.future : second.future;
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 5,
+    );
+    addTearDown(controller.dispose);
+
+    final pendingFirst = controller.reload();
+    await _flush();
+    final pendingSecond = controller.reload();
+    await _flush();
+    second.complete(
+      NovelRecommendationPage(
+        items: <NovelRecommendationItem>[_item('b', 1)],
+        offset: 0,
+        limit: 5,
+        total: 1,
+        hasMore: false,
+      ),
+    );
+    await pendingSecond;
+    first.complete(
+      NovelRecommendationPage(
+        items: <NovelRecommendationItem>[_item('a', 1)],
+        offset: 0,
+        limit: 5,
+        total: 1,
+        hasMore: false,
+      ),
+    );
+    await pendingFirst;
+    await _flush();
+    expect(controller.items.map((e) => e.novel.id).toList(), ['b']);
+  });
+
+  test('远程模式旧节点不支持推荐时置空，不回退本机', () async {
+    nodeService.remoteNodes.assignAll([
+      const NodeEndpoint(
+        id: 'n1',
+        name: '旧节点',
+        apiBaseUrl: 'http://127.0.0.1:1',
+      ),
+    ]);
+    nodeService.activeNodeId.value = 'n1';
+    vm.remoteNovels.assignAll([_book('remote:n1:r1')]);
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) async {
+        throw StateError('远程模式不应调用本机推荐');
+      },
+      nodeHandler: (nodeId, offset, limit) async {
+        throw StateError('节点请求失败: 不支持的动作: recommend_novels');
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 5,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(fake.localCalls, 0, reason: '远程模式不得静默回退本机');
+    expect(fake.nodeCalls.length, 1);
+    expect(controller.items, isEmpty);
+    expect(controller.error.value, isEmpty);
+    expect(controller.unsupported.value, isTrue);
+    expect(controller.hasMore.value, isFalse);
+  });
+
+  test('远程节点失败进入错误降级，重试成功后恢复', () async {
+    nodeService.remoteNodes.assignAll([
+      const NodeEndpoint(
+        id: 'n1',
+        name: '节点A',
+        apiBaseUrl: 'http://127.0.0.1:1',
+      ),
+    ]);
+    nodeService.activeNodeId.value = 'n1';
+    vm.remoteNovels.assignAll([_book('remote:n1:r1')]);
+    var fail = true;
+    final fake = _FakeRecommendationService(
+      nodeHandler: (nodeId, offset, limit) async {
+        if (fail) throw StateError('节点不可达');
+        return NovelRecommendationPage(
+          items: <NovelRecommendationItem>[_item('r1', 0.8, '同作者')],
+          offset: offset,
+          limit: limit,
+          total: 1,
+          hasMore: false,
+        );
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 5,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(controller.items, isEmpty);
+    expect(controller.error.value, contains('节点不可达'));
+    expect(controller.unsupported.value, isFalse);
+
+    fail = false;
+    await controller.retryInitial();
+    expect(controller.error.value, isEmpty);
+    expect(controller.items.map((e) => e.novel.id).toList(), ['remote:n1:r1']);
+    expect(controller.items.first.reason, '同作者');
+  });
+
+  test('加载更多失败保留已加载条目，重试只补失败页', () async {
+    vm.novels.assignAll([_book('a'), _book('b'), _book('c')]);
+    var failSecond = true;
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) async {
+        if (offset == 0) {
+          return NovelRecommendationPage(
+            items: <NovelRecommendationItem>[_item('a', 3), _item('b', 2)],
+            offset: 0,
+            limit: limit,
+            total: 3,
+            hasMore: true,
+          );
+        }
+        if (failSecond) throw StateError('加载下一页失败');
+        return NovelRecommendationPage(
+          items: <NovelRecommendationItem>[_item('c', 1)],
+          offset: 2,
+          limit: limit,
+          total: 3,
+          hasMore: false,
+        );
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 2,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(controller.items.length, 2);
+    await controller.loadMore();
+    expect(controller.items.length, 2, reason: '失败时不得清空已有推荐');
+    expect(controller.loadMoreError.value, contains('加载下一页失败'));
+    expect(controller.hasMore.value, isTrue);
+
+    failSecond = false;
+    await controller.retryLoadMore();
+    expect(controller.loadMoreError.value, isEmpty);
+    expect(controller.items.map((e) => e.novel.id).toList(), ['a', 'b', 'c']);
+    expect(controller.hasMore.value, isFalse);
+  });
+
+  test('本机模式下合并本机与已启用远程节点，按分数归并并去重', () async {
+    nodeService.remoteNodes.assignAll([
+      const NodeEndpoint(
+        id: 'n1',
+        name: '节点A',
+        apiBaseUrl: 'http://127.0.0.1:1',
+      ),
+    ]);
+    vm.novels.assignAll([_book('l1'), _book('l2')]);
+    vm.remoteNovels.assignAll([
+      _book('remote:n1:r1'),
+      _book('remote:n1:r2'),
+    ]);
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) async => NovelRecommendationPage(
+        items: <NovelRecommendationItem>[_item('l1', 0.9), _item('l2', 0.5)],
+        offset: offset,
+        limit: limit,
+        total: 2,
+        hasMore: false,
+      ),
+      nodeHandler: (nodeId, offset, limit) async => NovelRecommendationPage(
+        // 故意重复 r1，验证去重后只出现一次。
+        items: <NovelRecommendationItem>[
+          _item('r1', 0.7),
+          _item('r1', 0.7),
+          _item('r2', 0.4),
+        ],
+        offset: offset,
+        limit: limit,
+        total: 2,
+        hasMore: false,
+      ),
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 2,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(
+      controller.items.map((e) => e.novel.id).toList(),
+      ['l1', 'remote:n1:r1'],
+    );
+    expect(controller.hasMore.value, isTrue);
+
+    await controller.loadMore();
+    expect(
+      controller.items.map((e) => e.novel.id).toList(),
+      ['l1', 'remote:n1:r1', 'l2', 'remote:n1:r2'],
+    );
+    expect(controller.hasMore.value, isFalse);
+  });
+
+  test('书架列表变化后自动刷新推荐', () async {
+    vm.novels.assignAll([_book('a'), _book('b')]);
+    var version = 0;
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) async {
+        final id = version == 0 ? 'a' : 'b';
+        return NovelRecommendationPage(
+          items: <NovelRecommendationItem>[_item(id, 1)],
+          offset: offset,
+          limit: limit,
+          total: 1,
+          hasMore: false,
+        );
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 5,
+    );
+    addTearDown(controller.dispose);
+    controller.start();
+    await _flush();
+    expect(controller.items.first.novel.id, 'a');
+
+    version = 1;
+    vm.novels.assignAll([_book('b'), _book('a')]);
+    await Future<void>.delayed(const Duration(milliseconds: 260));
+    await _flush();
+    expect(controller.items.first.novel.id, 'b');
+  });
+
+  test('推荐分页 JSON 解析容错与 has_more 回退', () {
+    final page = NovelRecommendationPage.fromJsonString(
+      '{"items":[{"novel_id":"a","score":0.5,"reason":"同作者"}],'
+      '"offset":0,"limit":10,"total":2}',
+      requestedOffset: 0,
+      requestedLimit: 10,
+    );
+    expect(page.items.single.novelId, 'a');
+    expect(page.items.single.score, 0.5);
+    expect(page.items.single.reason, '同作者');
+    expect(page.hasMore, isTrue);
+
+    final empty = NovelRecommendationPage.fromJsonString(
+      '{"items":[],"offset":5,"limit":10,"total":5,"has_more":false}',
+      requestedOffset: 5,
+      requestedLimit: 10,
+    );
+    expect(empty.items, isEmpty);
+    expect(empty.hasMore, isFalse);
+    expect(empty.offset, 5);
+  });
+}
