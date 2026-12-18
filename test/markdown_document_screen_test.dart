@@ -236,6 +236,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('上传附件显示真实百分比与进度条，点击取消后移除占位', (tester) async {
+    final service = FakeDocumentService();
+    service.progressUploadHandler = (onProgress, cancelToken) async {
+      onProgress(25, 100);
+      while (!cancelToken.isCancelled) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      cancelToken.throwIfCancelled();
+      throw StateError('取消后不应继续上传');
+    };
+    getIt.registerSingleton<MarkdownLibraryService>(service);
+    await pumpPage(tester, 'd1');
+    final state = tester.state<State>(find.byType(MarkdownDocumentScreen));
+    final vm = (state as dynamic).viewModel as MarkdownDocumentViewModel;
+
+    final upload = vm.uploadImageBytes(<int>[1, 2, 3], 'big.bin');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('markdown-image-uploading')), findsOneWidget);
+    expect(find.text('25%'), findsWidgets);
+    final progress = tester.widget<LinearProgressIndicator>(
+      find.byKey(const ValueKey('markdown-upload-progress')),
+    );
+    expect(progress.value, isNotNull);
+
+    await tester.tap(find.byKey(const ValueKey('markdown-upload-cancel')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump();
+    expect(await upload, isFalse);
+    expect(vm.lastUploadCancelled, isTrue);
+    expect(find.byKey(const ValueKey('markdown-image-uploading')), findsNothing);
+    expect(vm.controller.text, isNot(contains('sw-upload:')));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('文档加载失败显示错误，并可通过重试恢复', (tester) async {
     final service = FakeDocumentService()
       ..getDocumentError = MarkdownException(
