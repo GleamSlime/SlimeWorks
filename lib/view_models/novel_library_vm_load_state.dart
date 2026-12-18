@@ -115,3 +115,28 @@ extension NovelLibraryPagination on NovelLibraryViewModel {
     if (canLoadMoreNovels) _increaseDisplayedCount(filteredNovels.length);
   }
 }
+
+/// 文件夹唯一书籍查询，供单本文件夹点击直达详情。
+extension NovelLibraryFolderLookup on NovelLibraryViewModel {
+  /// 文件夹子树恰好只有一本书时返回该书，其余情况返回 null。
+  ///
+  /// 与 [getFolderNovelCount] 同口径（含子孙夹与当前标签筛选）；
+  /// 空文件夹和多本文件夹返回 null。
+  NovelMetadata? getSingleFolderBook(String folderId) {
+    _ensureFolderBooksCache();
+    final filterTags = _activeFilterTags;
+    if (filterTags.isNotEmpty) {
+      final books = _filteredFolderBooks(folderId, filterTags);
+      return books.length == 1 ? books.single : null;
+    }
+    NovelMetadata? single;
+    var count = 0;
+    for (final id in _folderScopeIds(folderId)) {
+      for (final book in _folderBooksCache[id] ?? const <NovelMetadata>[]) {
+        if (++count > 1) return null;
+        single = book;
+      }
+    }
+    return count == 1 ? single : null;
+  }
+}

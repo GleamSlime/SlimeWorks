@@ -16,9 +16,8 @@ import 'package:slime_works/view_models/ledger/ledger_organize_viewmodel.dart';
 
 /// 分类与标签：把"这笔钱按什么口径归堆"的两条轴放在同一页管理。
 ///
-/// 类别是收支口径的唯一来源（统计、预算、对账都按它聚合），所以它必须留在 Rust 的
-/// 库里；标签是跨类别的第二条检索轴，后端还没有这张表，这一页右边那半就地读写
-/// 桩仓库，并挂上 [LedgerStubMark] 说明它是演示数据。
+/// 类别与标签都落在账本库：类别是收支口径的唯一来源，标签是跨类别的第二条检索轴，
+/// 删除或合并时由 Rust 侧统一处理流水关联，本机与远程节点行为一致。
 class LedgerOrganizeScreen extends BasePage<LedgerOrganizeViewModel> {
   const LedgerOrganizeScreen({super.key});
 
@@ -200,8 +199,6 @@ class _LedgerOrganizeScreenState
             label: const Text('添加分组'),
           ),
         ),
-        SizedBox(height: m.kSpace8),
-        const LedgerStubMark(text: '标签是演示数据 · 后端未接入，删它不会改动已入账的流水'),
         SizedBox(height: m.kSpace12),
         if (vm.tagGroups.isEmpty && vm.ungroupedTags.isEmpty)
           AppCard(

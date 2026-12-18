@@ -116,24 +116,68 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     }
   }
 
-  /// 六宫格回退：只在合成封面缺失或加载失败时构建，最多 6 张子封面。
+  /// 按文件夹实际书籍数量计算封面网格（列数，行数）。
+  ///
+  /// 1 本铺满，2 本左右各半，3 本三等分，4 本 2×2，5 本及以上沿用 3×2。
+  ({int columns, int rows}) _folderCoverGridLayout(int bookCount) {
+    switch (bookCount) {
+      case 0:
+      case 1:
+        return (columns: 1, rows: 1);
+      case 2:
+        return (columns: 2, rows: 1);
+      case 3:
+        return (columns: 3, rows: 1);
+      case 4:
+        return (columns: 2, rows: 2);
+      default:
+        return (columns: 3, rows: 2);
+    }
+  }
+
+  /// 网格回退：只在合成封面缺失或加载失败时构建，按实际书籍数量铺满。
   Widget _buildGridColumn({
     required List<String> coverPaths,
+    required int bookCount,
     required int? cacheWidth,
     required Color emptyCellColor,
   }) {
+    final layout = _folderCoverGridLayout(bookCount);
+    final cellCount = layout.columns * layout.rows;
     Widget buildCell(int index) {
-      if (index < coverPaths.length) {
+      if (index < coverPaths.length && index < cellCount) {
         final cell = _buildGridCellCover(coverPaths[index], cacheWidth);
-        if (cell != null) return Expanded(child: cell);
+        if (cell != null) {
+          return Expanded(
+            child: KeyedSubtree(
+              key: ValueKey('folder-cover-cell-$index'),
+              child: cell,
+            ),
+          );
+        }
       }
-      return Expanded(child: Container(color: emptyCellColor));
+      return Expanded(
+        child: Container(
+          key: ValueKey('folder-cover-cell-$index'),
+          color: emptyCellColor,
+        ),
+      );
     }
 
     return Column(
+      key: const ValueKey('folder-cover-grid'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: Row(children: List.generate(3, (col) => buildCell(col)))),
-        Expanded(child: Row(children: List.generate(3, (col) => buildCell(3 + col)))),
+        for (var row = 0; row < layout.rows; row++)
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var col = 0; col < layout.columns; col++)
+                  buildCell(row * layout.columns + col),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -281,6 +325,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
     // 拖放目标/文件夹身份统一走 info 这一族，和拖拽浮影、幽灵占位同色
     final dropTint = s.info.color;
     final folderBookCount = widget.viewModel.getFolderNovelCount(widget.folder.id);
+    final coverLayout = _folderCoverGridLayout(folderBookCount);
     // 父级网格已经订阅了 coverCheckEpoch，会在后台检查完成后整体重建；
     // 这里只算一次封面列表，避免背景层/前景层各遍历一遍子树。
     final coverPaths = widget.viewModel.getFolderCovers(widget.folder.id);
@@ -342,7 +387,9 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                     builder: (context, constraints) {
                       final cacheWidth = _gridCellCacheWidth(
                         context,
-                        constraints.hasBoundedWidth ? constraints.maxWidth / 3 : 0,
+                        constraints.hasBoundedWidth
+                            ? constraints.maxWidth / coverLayout.columns
+                            : 0,
                         previewWidth,
                       );
                       final cachedCover = widget.isBookHover
@@ -359,6 +406,7 @@ class _LibraryFolderCardState extends State<LibraryFolderCard> {
                         final emptyCellColor = Color.alphaBlend(s.onMedia.withAlpha(200), accent);
                         Widget buildGrid() => _buildGridColumn(
                           coverPaths: coverPaths,
+                          bookCount: folderBookCount,
                           cacheWidth: cacheWidth,
                           emptyCellColor: emptyCellColor,
                         );

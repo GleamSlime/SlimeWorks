@@ -14,17 +14,13 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
+import 'package:slime_works/pages/ledger/models/ledger_csv.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_data_viewmodel.dart';
 
-/// 导入与导出：账本进出都从这一页走。
-///
-/// 两头都是真数据——导出读 Rust 的流水表，导入写的也是它，所以整页不挂
-/// [LedgerStubMark]。唯一存不住的是标签那一列：后端还没有标签表，界面就照实说
-/// "导进来会丢掉"，而不是摆一个看起来会保留标签的勾选框。
+/// 导入与导出：账本进出都从这一页走，CSV 里的标签列会按名称匹配或补建后入库。
 class LedgerDataScreen extends BasePage<LedgerDataViewModel> {
   const LedgerDataScreen({super.key});
 
@@ -130,7 +126,7 @@ class _LedgerDataScreenState extends BasePageState<LedgerDataViewModel, LedgerDa
       if (vm.uncategorizedCount > 0) '${vm.uncategorizedCount} 笔对不上类别，会先留在未分类里。',
       if (vm.unmatchedAccountCount > 0)
         '${vm.unmatchedAccountCount} 笔的账户名对不上，按你刚选的兜底账户落。',
-      if (vm.taggedCount > 0) '标签那一列暂时存不住，导进来会丢掉。',
+      if (vm.taggedCount > 0) '标签列会按名称匹配，缺失的标签会自动新建。',
     ];
     final ok = await showConfirmDialog(
       context,
@@ -465,7 +461,7 @@ class _PreviewRows extends StatelessWidget {
       if (vm.uncategorizedCount > 0) '${vm.uncategorizedCount} 笔对不上类别，会落在未分类',
       if (vm.noAccountCount > 0) '${vm.noAccountCount} 笔没写账户',
       if (vm.duplicateCount.value > 0) '${vm.duplicateCount.value} 笔和已入账的很像',
-      if (vm.taggedCount > 0) '标签那一列暂时存不住，导进来会丢掉',
+      if (vm.taggedCount > 0) '标签列会按名称匹配，缺失的自动新建',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -602,7 +598,7 @@ class _FormatCheat extends StatelessWidget {
         Text('表格要长什么样', style: AppTextStyles.overline(context)),
         SizedBox(height: m.kSpace6),
         Text(
-          LedgerStubStore.csvColumns.join(' , '),
+          LedgerCsv.columns.join(' , '),
           style: AppTextStyles.caption(context).copyWith(color: s.textSecondary),
         ),
         SizedBox(height: m.kSpace6),

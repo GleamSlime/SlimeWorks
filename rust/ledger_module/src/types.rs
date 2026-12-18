@@ -76,6 +76,105 @@ pub struct Transaction {
     pub category_name: String,
     pub category_icon: String,
     pub category_direction: String,
+    // ── 关联表联查字段：标签与附件随流水一并返回 ──
+    pub tag_ids: Vec<i64>,
+    pub tag_names: Vec<String>,
+    pub attachments: Vec<Attachment>,
+}
+
+/// 标签分组：只用于组织标签，不参与记账口径
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TagGroup {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub tags: Vec<Tag>,
+}
+
+/// 标签：一笔流水可挂多个，use_count 由关联表实时统计
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tag {
+    pub id: i64,
+    pub name: String,
+    pub group_id: i64,
+    pub color: String,
+    pub sort_order: i64,
+    pub use_count: i64,
+    pub created_at: String,
+}
+
+/// 记账模板：保存流水草稿字段，日期不入模板
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TxTemplate {
+    pub id: i64,
+    pub title: String,
+    pub tx_type: String,
+    pub direction: String,
+    pub amount: f64,
+    pub dest_amount: f64,
+    pub account_id: i64,
+    pub dest_account_id: i64,
+    pub category_id: i64,
+    pub tag_ids: Vec<i64>,
+    pub merchant: String,
+    pub note: String,
+    pub use_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    pub account_name: String,
+    pub dest_account_name: String,
+    pub category_name: String,
+    pub category_icon: String,
+    pub tag_names: Vec<String>,
+}
+
+/// 定时记账规则：模板 + 重复节奏
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Schedule {
+    pub id: i64,
+    pub name: String,
+    pub template_id: i64,
+    pub repeat: String,
+    pub day_of_month: i64,
+    pub weekday: i64,
+    pub time_of_day: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub enabled: bool,
+    pub last_run_at: String,
+    pub next_run_at: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub template_title: String,
+}
+
+/// 流水附件元数据：path 是相对账本目录的安全路径，不暴露绝对路径
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Attachment {
+    pub id: i64,
+    pub tx_id: i64,
+    pub file_name: String,
+    pub mime_type: String,
+    pub size_bytes: i64,
+    pub path: String,
+    pub created_at: String,
+}
+
+/// 备份记录：只记录导出文件元信息
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackupRecord {
+    pub id: i64,
+    pub file_name: String,
+    pub size_bytes: i64,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -184,6 +283,7 @@ pub struct SchedulerStatus {
     pub last_check_at: String,
     pub next_check_at: String,
     pub active_rules: usize,
+    pub active_schedules: usize,
     pub last_summary: String,
 }
 
@@ -196,6 +296,7 @@ impl Default for SchedulerStatus {
             last_check_at: String::new(),
             next_check_at: String::new(),
             active_rules: 0,
+            active_schedules: 0,
             last_summary: String::new(),
         }
     }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/services/node/node_alert_policy.dart';
 import 'package:slime_works/core/services/novel_recommendation_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
@@ -81,7 +82,7 @@ class NovelRecommendationController {
   final RxString loadMoreError = ''.obs;
 
   final List<_SourceState> _sources = <_SourceState>[];
-  final Set<String> _seenIds = <String>{};
+  final Set<String> _seenBookIds = <String>{};
   Map<String, NovelMetadata>? _bookIndex;
   Worker? _novelsWorker;
   Worker? _remoteNovelsWorker;
@@ -126,7 +127,7 @@ class NovelRecommendationController {
     final generation = ++_generation;
     _reloadDebounce?.cancel();
     _bookIndex = null;
-    _seenIds.clear();
+    _seenBookIds.clear();
     _sources
       ..clear()
       ..addAll(_buildSources());
@@ -226,6 +227,15 @@ class NovelRecommendationController {
           unsupportedOnly: unsupported.value,
         );
       }
+      // 先清掉各来源缓冲里已展示过的书籍，避免旧条目占住队头阻塞后续分页。
+      for (final source in _sources) {
+        if (source.buffer.isEmpty) continue;
+        source.buffer.removeWhere(
+          (entry) => _seenBookIds.contains(
+            _recommendationBookId(entry.novel.id),
+          ),
+        );
+      }
       // 每个仍有下一页的来源都必须先备好队头，否则会把 A 源的下一页
       // 排到 B 源已缓存的低分条目前面，破坏全局分数顺序。
       for (final source in _sources) {
@@ -264,8 +274,19 @@ class NovelRecommendationController {
           bestEntry = head;
         }
       }
-      if (bestSource == null || bestEntry == null) break;
-      page.add(bestSource.buffer.removeAt(0));
+      if (bestSource == null || bestEntry == null) {
+        // 去重清空缓冲但来源仍有下一页时继续拉取，直到凑满本页或全部耗尽。
+        if (_sources.any(
+          (source) => source.hasMore && !source.unsupported && !source.failed,
+        )) {
+          continue;
+        }
+        break;
+      }
+      final entry = bestSource.buffer.removeAt(0);
+      // 按书籍 ID 去重：跨来源同一本书只保留排序更靠前的一条，稳定保序。
+      if (!_seenBookIds.add(_recommendationBookId(entry.novel.id))) continue;
+      page.add(entry);
     }
 
     final unsupportedOnly =
@@ -307,7 +328,7 @@ class NovelRecommendationController {
           final syntheticId = source.isLocal
               ? item.novelId
               : 'remote:${source.nodeId}:${item.novelId}';
-          if (!_seenIds.add(syntheticId)) continue;
+          // 去重统一在归并输出时按书籍 ID 处理，避免跨来源取数顺序影响分数排序。
           final novel = index[syntheticId];
           if (novel == null) continue;
           source.buffer.add(
@@ -346,10 +367,21 @@ class NovelRecommendationController {
   /// 判断是否还有可继续加载的条目或未耗尽的来源。
   bool _hasRemaining() {
     for (final source in _sources) {
-      if (source.buffer.isNotEmpty) return true;
+      if (source.buffer.any(
+        (entry) =>
+            !_seenBookIds.contains(_recommendationBookId(entry.novel.id)),
+      )) {
+        return true;
+      }
       if (source.hasMore && !source.unsupported) return true;
     }
     return false;
+  }
+
+  /// 推荐去重使用的书籍 ID：远程合成 ID 还原为节点侧原始 ID，保证同一本书只出现一次。
+  String _recommendationBookId(String novelId) {
+    final remote = parseRemoteNovelId(novelId);
+    return remote?.rawId ?? novelId;
   }
 
   /// 构建并缓存合成 id 到书籍元数据的索引。
@@ -405,7 +437,7 @@ class NovelRecommendationController {
     _remoteNovelsWorker = null;
     _activeNodeWorker = null;
     _sources.clear();
-    _seenIds.clear();
+    _seenBookIds.clear();
     _bookIndex = null;
   }
 }

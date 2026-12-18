@@ -6,9 +6,9 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `mijia_snapshot`, `power_snapshot`
+// These functions are ignored because they are not marked as `pub`: `library_snapshot`, `mijia_snapshot`, `power_snapshot`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `build_power_widget_data`, `encode_widget_snapshot`
 
-/// 系统小组件统一只读快照。`did` 为空表示总览；kind 仅支持 power/mijia。
+/// 系统小组件统一只读快照。`did` 为空表示总览；kind 支持 power/mijia/library。
 String widgetGetSnapshot({required String kind, required String did}) =>
     RustLib.instance.api.crateApiWidgetWidgetGetSnapshot(kind: kind, did: did);
