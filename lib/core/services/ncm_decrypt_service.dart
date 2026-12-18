@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:get/get.dart';
+import 'package:slime_works/core/services/ncm_decrypt_history.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 import 'package:slime_rust/rust/api/ncm_decrypt.dart' as rust_api;
@@ -72,9 +73,59 @@ class NcmDecryptService extends GetxService {
   final RxBool isDecrypting = false.obs;
   final Rx<NcmDecryptResultInfo?> lastResult = Rx<NcmDecryptResultInfo?>(null);
   final RxList<NcmFileInfo> scannedFiles = <NcmFileInfo>[].obs;
+  final RxList<NcmDecryptHistoryEntry> history = <NcmDecryptHistoryEntry>[].obs;
 
   Timer? _pollTimer;
   int _pollFailures = 0;
+  Future<void> _historyQueue = Future<void>.value();
+
+  NcmDecryptService() {
+    _historyQueue = _loadHistory();
+  }
+
+  /// 等待历史记录完成初始化读取。
+  Future<void> get historyReady => _historyQueue;
+
+  Future<void> _loadHistory() async {
+    try {
+      final entries = await NcmDecryptHistoryStore.load();
+      history.assignAll(entries);
+    } catch (e) {
+      _logger.error('读取 NCM 解密历史失败: $e');
+    }
+  }
+
+  /// 记录一次解密结果到历史（保留最近 N 条并持久化）。
+  Future<void> recordHistory(NcmDecryptResultInfo result, {DateTime? completedAt}) {
+    final entry = NcmDecryptHistoryEntry(
+      completedAt: completedAt ?? DateTime.now(),
+      totalFiles: result.totalFiles,
+      successCount: result.successCount,
+      failedCount: result.failedCount,
+      elapsedSeconds: result.elapsedSeconds,
+    );
+    final next = _historyQueue.then((_) async {
+      final merged = NcmDecryptHistoryStore.prepend(history, entry);
+      history.assignAll(merged);
+      await NcmDecryptHistoryStore.save(merged);
+    });
+    _historyQueue = next.catchError((Object e) {
+      _logger.error('保存 NCM 解密历史失败: $e');
+    });
+    return _historyQueue;
+  }
+
+  /// 清空全部解密历史。
+  Future<void> clearHistory() {
+    final next = _historyQueue.then((_) async {
+      history.clear();
+      await NcmDecryptHistoryStore.clear();
+    });
+    _historyQueue = next.catchError((Object e) {
+      _logger.error('清空 NCM 解密历史失败: $e');
+    });
+    return _historyQueue;
+  }
 
   @override
   void onClose() {
@@ -126,9 +177,11 @@ class NcmDecryptService extends GetxService {
       _startPolling();
     } catch (e) {
       _logger.error('启动 NCM 解密失败: $e');
-      lastResult.value = NcmDecryptResultInfo(success: false, errorMessage: e.toString());
+      final result = NcmDecryptResultInfo(success: false, errorMessage: e.toString());
+      lastResult.value = result;
       progress.value = const NcmDecryptProgressInfo(status: NcmDecryptStatus.failed);
       isDecrypting.value = false;
+      recordHistory(result);
     }
   }
 
@@ -188,13 +241,15 @@ class NcmDecryptService extends GetxService {
           elapsedSeconds: progress.value.elapsedSeconds,
         );
         progress.value = failed;
-        lastResult.value = NcmDecryptResultInfo(
+        final result = NcmDecryptResultInfo(
           success: false,
           totalFiles: failed.totalFiles,
           elapsedSeconds: failed.elapsedSeconds,
           errorMessage: '轮询解密进度连续失败: $e',
         );
+        lastResult.value = result;
         isDecrypting.value = false;
+        recordHistory(result);
       }
     }
   }
@@ -238,6 +293,10 @@ class NcmDecryptService extends GetxService {
       );
     }
     isDecrypting.value = false;
+    final result = lastResult.value;
+    if (result != null) {
+      recordHistory(result);
+    }
   }
 
   /// 取消解密
