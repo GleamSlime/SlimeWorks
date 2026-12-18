@@ -66,6 +66,7 @@ def png_bytes(width: int, height: int, seed: int) -> bytes:
                 )
             )
 
+    # 组装带长度与 CRC 的 PNG chunk。
     def chunk(tag: bytes, data: bytes) -> bytes:
         return (
             struct.pack("!I", len(data))
@@ -83,16 +84,19 @@ def png_bytes(width: int, height: int, seed: int) -> bytes:
     )
 
 
+# 将 Unix 时间戳格式化为 UTC ISO8601 字符串。
 def iso_time(epoch_seconds: int) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch_seconds))
 
 
+# 申请一个本机空闲端口。
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
 
 
+# 生成三层测试文件夹结构及叶子文件夹列表。
 def build_folders() -> tuple[list[dict], list[dict]]:
     folders: list[dict] = []
     leaves: list[dict] = []
@@ -136,6 +140,7 @@ def build_folders() -> tuple[list[dict], list[dict]]:
     return folders, leaves
 
 
+# 在隔离媒体目录生成若干图片集合并返回媒体库根。
 def generate_media(media_root: Path, cover_paths: list[Path], collections: int, items: int) -> Path:
     library_root = media_root / "media_library"
     library_root.mkdir(parents=True, exist_ok=True)
@@ -149,6 +154,7 @@ def generate_media(media_root: Path, cover_paths: list[Path], collections: int, 
     return library_root
 
 
+# 生成指定数量书籍 TXT、元数据 JSONL 并返回章节数映射。
 def generate_books(
     media_root: Path,
     leaves: list[dict],
@@ -221,6 +227,7 @@ def generate_books(
     return chapter_counts
 
 
+# 调用已编译或通过 cargo 运行的 loadtest_seed 写入隔离数据。
 def run_rust_seed(manifest_path: Path, seed_bin: Path | None) -> None:
     repo_root = Path(__file__).resolve().parents[2]
     if seed_bin is not None:
@@ -250,6 +257,7 @@ def run_rust_seed(manifest_path: Path, seed_bin: Path | None) -> None:
         raise SystemExit(f"seed 工具执行失败，退出码 {result.returncode}")
 
 
+# 解析参数、创建隔离目录并生成压测数据与节点配置。
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--isolation-root", help="隔离根（默认在系统临时目录自动创建）")

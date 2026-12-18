@@ -90,6 +90,7 @@ class NovelRecommendationController {
   bool _started = false;
   bool _disposed = false;
 
+  /// 监听书库、远程书库与活动节点变化并触发首屏加载；重复调用只生效一次。
   void start() {
     if (_started || _disposed) return;
     _started = true;
@@ -108,6 +109,7 @@ class NovelRecommendationController {
     unawaited(reload());
   }
 
+  /// 防抖调度重载，避免书库列表连续变更时重复请求推荐。
   void _scheduleReload() {
     if (_disposed) return;
     _reloadDebounce?.cancel();
@@ -194,6 +196,7 @@ class NovelRecommendationController {
     await loadMore();
   }
 
+  /// 根据当前节点模式构造推荐来源：本机模式含本机与远程节点，远程模式仅远程节点。
   List<_SourceState> _buildSources() {
     final nodeService = viewModel.nodeSettingsService;
     final result = <_SourceState>[];
@@ -206,6 +209,7 @@ class NovelRecommendationController {
     return result;
   }
 
+  /// 从各来源按分数归并出下一页条目，并记录失败来源与不支持状态。
   Future<_LoadPageResult> _loadNextPage(int generation) async {
     for (final source in _sources) {
       source.failed = false;
@@ -270,6 +274,7 @@ class NovelRecommendationController {
     );
   }
 
+  /// 为单个来源补充至少一条可用条目，处理分页、去重与旧节点不支持降级。
   Future<String?> _fillSource(_SourceState source, int generation) async {
     var attempts = 0;
     while (source.buffer.isEmpty &&
@@ -331,6 +336,7 @@ class NovelRecommendationController {
     return null;
   }
 
+  /// 判断是否还有可继续加载的条目或未耗尽的来源。
   bool _hasRemaining() {
     for (final source in _sources) {
       if (source.buffer.isNotEmpty) return true;
@@ -339,6 +345,7 @@ class NovelRecommendationController {
     return false;
   }
 
+  /// 构建并缓存合成 id 到书籍元数据的索引。
   Map<String, NovelMetadata> _ensureBookIndex() {
     final cached = _bookIndex;
     if (cached != null) return cached;
@@ -353,6 +360,7 @@ class NovelRecommendationController {
     return map;
   }
 
+  /// 按分数降序、id 升序比较推荐条目，保证排序稳定。
   int _compareEntry(
     NovelRecommendationEntry a,
     NovelRecommendationEntry b,
@@ -362,6 +370,7 @@ class NovelRecommendationController {
     return a.novel.id.compareTo(b.novel.id);
   }
 
+  /// 判断错误是否表示节点不支持推荐 action。
   bool _isUnsupportedActionError(Object error) {
     final message = _formatError(error).toLowerCase();
     return message.contains('不支持的动作') ||
@@ -369,11 +378,13 @@ class NovelRecommendationController {
         message.contains('暂不支持');
   }
 
+  /// 提取 StateError 的 message，其余错误转为字符串。
   String _formatError(Object error) {
     if (error is StateError) return error.message;
     return error.toString();
   }
 
+  /// 释放监听、定时器与缓存，并使在途请求失效。
   void dispose() {
     if (_disposed) return;
     _disposed = true;

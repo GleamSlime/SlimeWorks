@@ -7,10 +7,12 @@
     use crate::types::NovelFormat;
     use chrono::{TimeZone, Utc};
 
+    /// 构造 UTC 时间戳。
     fn ts(secs: i64) -> chrono::DateTime<Utc> {
         Utc.timestamp_opt(secs, 0).single().expect("合法时间戳")
     }
 
+    /// 构造推荐测试用书籍元数据。
     fn book(
         id: &str,
         title: &str,
@@ -41,6 +43,7 @@
         }
     }
 
+    /// 提取分页结果中的书籍 id 列表。
     fn titles(page: &RecommendationPage) -> Vec<String> {
         page.items.iter().map(|item| item.novel_id.clone()).collect()
     }
