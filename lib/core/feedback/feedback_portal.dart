@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:go_router/go_router.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -26,11 +27,15 @@ class FeedbackPortal extends StatefulWidget {
     required this.child,
     this.taskCenter,
     this.onTaskCancel,
+    this.taskDockRouter,
   });
 
   final Widget child;
   final TaskCenter? taskCenter;
   final ValueChanged<String>? onTaskCancel;
+
+  /// 测试或多 Router 场景显式指定任务坞路由，默认回退全局 GoRouter。
+  final GoRouter? taskDockRouter;
 
   @override
   State<FeedbackPortal> createState() => _FeedbackPortalState();
@@ -79,15 +84,15 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
       fit: StackFit.expand,
       children: [
         widget.child,
-        if (!center.modalOpen) ...[
-          _TopFeedbackStack(center: center),
-          if (widget.taskCenter != null)
-            TaskDock(
-              center: widget.taskCenter!,
-              onCancel: widget.onTaskCancel,
-              onOpenNotifications: () => center.setNotificationOpen(true),
-            ),
-        ],
+        if (!center.modalOpen) _TopFeedbackStack(center: center),
+        if (widget.taskCenter != null)
+          TaskDock(
+            center: widget.taskCenter!,
+            onCancel: widget.onTaskCancel,
+            onOpenNotifications: () => center.setNotificationOpen(true),
+            router: widget.taskDockRouter,
+            hidden: center.modalOpen,
+          ),
         if (center.notificationOpen) _NotificationPanel(center: center),
       ],
     );
@@ -144,7 +149,9 @@ class _TopFeedbackStack extends StatelessWidget {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
+          constraints: BoxConstraints(
+            maxWidth: ContentWidth.medium.rawMaxWidth,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
