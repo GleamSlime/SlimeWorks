@@ -1,0 +1,1750 @@
+{
+  "report": "reader-comparison-2026-12-18",
+  "generated": "2026-12-18 Asia/Shanghai",
+  "scope": "read-only comparison; no source modified",
+  "repos": {
+    "SlimeWorks": {
+      "path": "/workspace/SlimeWorks-9vgm464f",
+      "commit": "491a234",
+      "branch": "trae/agent-96267cb0a90676ab"
+    },
+    "textbook-learn-app": {
+      "path": "/workspace/textbook-learn-app-svp7f8pj",
+      "commit": "3168091",
+      "branch": "trae/agent-3d956586bee82a14"
+    }
+  },
+  "environment": {
+    "host": "Linux 6.18.5 x86_64",
+    "cpu": "AMD EPYC 9Y24 96-Core Processor (5 vCPU)",
+    "memory": "9.8 GiB",
+    "gpu": "无物理 GPU；Flutter Web 使用 ANGLE/SwiftShader 软件 WebGL",
+    "chrome": "Chrome/157.0.8103.38 headless=new",
+    "viewport": {
+      "width": 390,
+      "height": 844,
+      "dpr": 1
+    },
+    "fonts": {
+      "chrome": "Noto Sans CJK SC",
+      "flutter_harness": "FZLanTingYuanS-R-GB"
+    },
+    "toolchain": {
+      "flutter": "3.50.1 stable",
+      "rustc": "1.93.0",
+      "node": "v22.23.4",
+      "python": "3.13.5"
+    },
+    "note": "textbook 壳用 --disable-gpu；Flutter Web 用 --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader；Flutter widget 为 flutter test Dart VM；所有数据为同机单会话"
+  },
+  "fixtures": {
+    "meta": {
+      "generator": "sw-reader-bench/1",
+      "language": "zh-CN",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "dpr": 1
+      }
+    },
+    "plain_2k": {
+      "targetChars": 2000,
+      "visibleChars": 2000,
+      "visibleCharsNoSpace": 1984,
+      "paragraphs": 17,
+      "sha256": "0c48d5f5071fe46921d1d668dedc2452897eddd0b9611f756bac4d299e8ae3cb",
+      "html_chars": 2485,
+      "html_utf8_bytes": 6403,
+      "plain_chars": 2000
+    },
+    "plain_10k": {
+      "targetChars": 10000,
+      "visibleChars": 10000,
+      "visibleCharsNoSpace": 9920,
+      "paragraphs": 81,
+      "sha256": "8ddace036a6eae446786e8f25205bc41df178606e18424f47bfd151cacbefc23",
+      "html_chars": 12341,
+      "html_utf8_bytes": 31875,
+      "plain_chars": 10000
+    },
+    "plain_50k": {
+      "targetChars": 50000,
+      "visibleChars": 50000,
+      "visibleCharsNoSpace": 49595,
+      "paragraphs": 406,
+      "sha256": "af3f3cba80c3a98f4d2d1db96579ae6b99dd7bb0a9ca3cdc6828ed3c601547c8",
+      "html_chars": 62073,
+      "html_utf8_bytes": 159043,
+      "plain_chars": 50000
+    },
+    "rich_10k": {
+      "visibleChars": 10059,
+      "visibleCharsNoSpace": 10017,
+      "paragraphs": 231,
+      "sha256": "c17be5e3ea3753564f8d9c110af7e1b5b6295b775676863f7da0cd45934eebd9",
+      "html_chars": 19947,
+      "html_utf8_bytes": 39981,
+      "plain_chars": 0
+    },
+    "image_10k": {
+      "visibleChars": 10006,
+      "visibleCharsNoSpace": 9926,
+      "paragraphs": 82,
+      "imageWidth": 320,
+      "imageHeight": 160,
+      "html_chars": 33120,
+      "html_utf8_bytes": 52664,
+      "plain_chars": 10000
+    }
+  },
+  "fixture_adapter": {
+    "textbook_image": "Tiptap Image 规则拒绝 data: src；图片通过本地 HTTP URL 提供，并在 sendToFlutter(onImageParse) stub 返回 data:image/png;base64,...（与 Flutter 真实返回格式一致）",
+    "slimeworks_image": "使用内联 data:image/png;base64,... 进入 paginateHtmlWithOffsets + HtmlWidget 路径",
+    "image_png_bytes": 15492,
+    "image_base64_chars": 20656
+  },
+  "metrics": {
+    "textbook_readyMs": "setContent(payload) -> JS onReady 事件（Tiptap commands.setContent 完成，不含绘制）",
+    "textbook_domMs": "DOM 文本长度与非空白预期相等且图片 complete && naturalWidth>0 的时间点",
+    "textbook_raf1Ms": "DOM 就绪/图片完成后的第一个 requestAnimationFrame；含 vsync 等待",
+    "textbook_paintMs": "第二个 requestAnimationFrame",
+    "flutter_web_paginateMs": "ReaderPaginator 分页或 readerHtmlVisibleText 耗时",
+    "flutter_web_firstFrameMs": "setState 后到 SchedulerBinding.endOfFrame",
+    "flutter_web_raf1Ms": "endOfFrame 后第一个 requestAnimationFrame",
+    "flutter_web_paintMs": "再一个 requestAnimationFrame；图片/滚动额外 settledMs 含固定 400ms 等待",
+    "longtask": "PerformanceObserver longtask > 50ms；本次全部场景 0 条",
+    "chrome_perf": "Performance.getMetrics 差值为秒，报告换算为 ms",
+    "flutter_native": "真实 ReaderContent(flutter test VM, 390x844, page 358x812)；ReaderLoad 日志阶段 + 墙钟 + RepaintBoundary.toImage CPU 光栅；3 次中位数，预热 1 次；scroll 为单次诊断",
+    "rust": "release example 直接调用 parser/API；OS 页缓存热；7 次中位数（全 30 章遍历 5 次）"
+  },
+  "textbook_shell": {
+    "cold": {
+      "runs": 3,
+      "bridgeAtMs": 288.5,
+      "domInteractiveMs": 48.3,
+      "dclMs": 48.3,
+      "loadEndMs": 239.8,
+      "resourceCount": 15,
+      "transferSum": 1978988,
+      "encodedSum": 1974488,
+      "decodedSum": 1974488,
+      "resources": [
+        {
+          "name": "/_next/static/chunks/949cb1770b78788a.css",
+          "type": "link",
+          "dur": 11.1,
+          "transfer": 51341,
+          "encoded": 51041,
+          "decoded": 51041
+        },
+        {
+          "name": "/_next/static/chunks/d81bd33091588f2d.css",
+          "type": "link",
+          "dur": 12.7,
+          "transfer": 32243,
+          "encoded": 31943,
+          "decoded": 31943
+        },
+        {
+          "name": "/_next/static/chunks/4f9b59c56bba11a4.js",
+          "type": "link",
+          "dur": 21.6,
+          "transfer": 18417,
+          "encoded": 18117,
+          "decoded": 18117
+        },
+        {
+          "name": "/_next/static/chunks/f4c9e7f64d000b89.js",
+          "type": "script",
+          "dur": 23,
+          "transfer": 23161,
+          "encoded": 22861,
+          "decoded": 22861
+        },
+        {
+          "name": "/_next/static/chunks/d18be34a8379f5c3.js",
+          "type": "script",
+          "dur": 33.1,
+          "transfer": 202528,
+          "encoded": 202228,
+          "decoded": 202228
+        },
+        {
+          "name": "/_next/static/chunks/9aeddbd01c0bf741.js",
+          "type": "script",
+          "dur": 31.2,
+          "transfer": 158394,
+          "encoded": 158094,
+          "decoded": 158094
+        },
+        {
+          "name": "/_next/static/chunks/turbopack-2f433d32f22d9930.js",
+          "type": "script",
+          "dur": 26,
+          "transfer": 10965,
+          "encoded": 10665,
+          "decoded": 10665
+        },
+        {
+          "name": "/_next/static/chunks/0124f8b27140946c.js",
+          "type": "script",
+          "dur": 22.4,
+          "transfer": 582,
+          "encoded": 282,
+          "decoded": 282
+        },
+        {
+          "name": "/_next/static/chunks/bf31b0329a143578.js",
+          "type": "script",
+          "dur": 38.7,
+          "transfer": 31404,
+          "encoded": 31104,
+          "decoded": 31104
+        },
+        {
+          "name": "/_next/static/chunks/5f66d7ba50e4e432.js",
+          "type": "script",
+          "dur": 40.2,
+          "transfer": 1363,
+          "encoded": 1063,
+          "decoded": 1063
+        },
+        {
+          "name": "/_next/static/chunks/d669d19be3242296.js",
+          "type": "script",
+          "dur": 40.7,
+          "transfer": 39121,
+          "encoded": 38821,
+          "decoded": 38821
+        },
+        {
+          "name": "/_next/static/chunks/030f2854014c4329.js",
+          "type": "script",
+          "dur": 52.8,
+          "transfer": 1082214,
+          "encoded": 1081914,
+          "decoded": 1081914
+        },
+        {
+          "name": "/_next/static/media/not-preview.ae6efcd9.svg",
+          "type": "img",
+          "dur": 9.4,
+          "transfer": 17789,
+          "encoded": 17489,
+          "decoded": 17489
+        },
+        {
+          "name": "/_next/static/chunks/31d15c3be6309db5.js",
+          "type": "script",
+          "dur": 5.4,
+          "transfer": 283235,
+          "encoded": 282935,
+          "decoded": 282935
+        },
+        {
+          "name": "/favicon.ico?favicon.0b3bf435.ico",
+          "type": "other",
+          "dur": 3,
+          "transfer": 26231,
+          "encoded": 25931,
+          "decoded": 25931
+        }
+      ]
+    },
+    "warm": {
+      "runs": 5,
+      "bridgeAtMs": 42.4,
+      "domInteractiveMs": 25.8,
+      "dclMs": 25.8,
+      "loadEndMs": 30.5,
+      "resourceCount": 15,
+      "transferSum": 0,
+      "encodedSum": 1974488,
+      "decodedSum": 1974488,
+      "resources": [
+        {
+          "name": "/_next/static/chunks/949cb1770b78788a.css",
+          "type": "link",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 51041,
+          "decoded": 51041
+        },
+        {
+          "name": "/_next/static/chunks/d81bd33091588f2d.css",
+          "type": "link",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 31943,
+          "decoded": 31943
+        },
+        {
+          "name": "/_next/static/chunks/4f9b59c56bba11a4.js",
+          "type": "link",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 18117,
+          "decoded": 18117
+        },
+        {
+          "name": "/_next/static/chunks/f4c9e7f64d000b89.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 22861,
+          "decoded": 22861
+        },
+        {
+          "name": "/_next/static/chunks/d18be34a8379f5c3.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 202228,
+          "decoded": 202228
+        },
+        {
+          "name": "/_next/static/chunks/9aeddbd01c0bf741.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 158094,
+          "decoded": 158094
+        },
+        {
+          "name": "/_next/static/chunks/turbopack-2f433d32f22d9930.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 10665,
+          "decoded": 10665
+        },
+        {
+          "name": "/_next/static/chunks/0124f8b27140946c.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 282,
+          "decoded": 282
+        },
+        {
+          "name": "/_next/static/chunks/bf31b0329a143578.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 31104,
+          "decoded": 31104
+        },
+        {
+          "name": "/_next/static/chunks/d669d19be3242296.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 38821,
+          "decoded": 38821
+        },
+        {
+          "name": "/_next/static/chunks/5f66d7ba50e4e432.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 1063,
+          "decoded": 1063
+        },
+        {
+          "name": "/_next/static/chunks/030f2854014c4329.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 1081914,
+          "decoded": 1081914
+        },
+        {
+          "name": "/_next/static/media/not-preview.ae6efcd9.svg",
+          "type": "img",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 17489,
+          "decoded": 17489
+        },
+        {
+          "name": "/_next/static/chunks/31d15c3be6309db5.js",
+          "type": "script",
+          "dur": 0,
+          "transfer": 0,
+          "encoded": 282935,
+          "decoded": 282935
+        },
+        {
+          "name": "/favicon.ico?favicon.0b3bf435.ico",
+          "type": "other",
+          "dur": 3,
+          "transfer": 0,
+          "encoded": 25931,
+          "decoded": 25931
+        }
+      ]
+    },
+    "not_included": [
+      "Flutter 资产解包 109 文件/3380106 B（每次 start clearAllDir）",
+      "WebView 创建与 onLoadStop 注入",
+      "bridgeReady 固定 500ms 定时器（webview_bridge_core.dart:377-380）"
+    ]
+  },
+  "textbook_render": {
+    "plain_2k": {
+      "payloadBytes": 2591,
+      "contentChars": 2485,
+      "expected": {
+        "noSpace": 1984,
+        "paragraphs": 17
+      },
+      "median": {
+        "readyMs": 3.8,
+        "domMs": 3.9,
+        "raf1Ms": 16,
+        "paintMs": 32.6,
+        "longtaskSum": 0,
+        "longtaskMax": 0,
+        "jsHeapMB": 12.41,
+        "rootHeight": 2610,
+        "blockChildren": 1
+      },
+      "perfMedian": {
+        "Script": 0.0058,
+        "Layout": 0.0007,
+        "RecalcStyle": 0.0003,
+        "Task": 0.01,
+        "LayoutCount": 3
+      },
+      "domCounters": {
+        "nodes": 580,
+        "jsEventListeners": 599,
+        "documents": 4
+      },
+      "runs": [
+        {
+          "readyMs": 3.7,
+          "domMs": 3.9,
+          "paintMs": 20.7,
+          "textOk": true,
+          "textLen": 1984,
+          "expectedLen": 1984,
+          "longtaskMax": 0,
+          "jsHeapMB": 10.77
+        },
+        {
+          "readyMs": 3.4,
+          "domMs": 3.5,
+          "paintMs": 34,
+          "textOk": true,
+          "textLen": 1984,
+          "expectedLen": 1984,
+          "longtaskMax": 0,
+          "jsHeapMB": 11.6
+        },
+        {
+          "readyMs": 3.9,
+          "domMs": 4,
+          "paintMs": 34.2,
+          "textOk": true,
+          "textLen": 1984,
+          "expectedLen": 1984,
+          "longtaskMax": 0,
+          "jsHeapMB": 12.41
+        },
+        {
+          "readyMs": 4,
+          "domMs": 4,
+          "paintMs": 31.6,
+          "textOk": true,
+          "textLen": 1984,
+          "expectedLen": 1984,
+          "longtaskMax": 0,
+          "jsHeapMB": 13.25
+        },
+        {
+          "readyMs": 3.8,
+          "domMs": 3.9,
+          "paintMs": 32.6,
+          "textOk": true,
+          "textLen": 1984,
+          "expectedLen": 1984,
+          "longtaskMax": 0,
+          "jsHeapMB": 14.03
+        }
+      ],
+      "sample": {
+        "readyMs": 3.8,
+        "domMs": 3.9,
+        "raf1Ms": 16,
+        "paintMs": 32.6,
+        "textOk": true,
+        "textLen": 1984,
+        "expectedLen": 1984,
+        "pCount": 17,
+        "blockChildren": 1,
+        "rootHeight": 2610,
+        "docHeight": 844,
+        "h2": 0,
+        "strong": 0,
+        "em": 0,
+        "blockquote": 0,
+        "li": 0,
+        "imgs": [],
+        "longtasks": [],
+        "jsHeapMB": 14.03
+      }
+    },
+    "plain_10k": {
+      "payloadBytes": 12575,
+      "contentChars": 12341,
+      "expected": {
+        "noSpace": 9920,
+        "paragraphs": 81
+      },
+      "median": {
+        "readyMs": 6.8,
+        "domMs": 7,
+        "raf1Ms": 16.3,
+        "paintMs": 32.8,
+        "longtaskSum": 0,
+        "longtaskMax": 0,
+        "jsHeapMB": 19.24,
+        "rootHeight": 13110,
+        "blockChildren": 1
+      },
+      "perfMedian": {
+        "Script": 0.0085,
+        "Layout": 0.002,
+        "RecalcStyle": 0.0005,
+        "Task": 0.0149,
+        "LayoutCount": 3
+      },
+      "domCounters": {
+        "nodes": 1827,
+        "jsEventListeners": 798,
+        "documents": 16
+      },
+      "runs": [
+        {
+          "readyMs": 7.9,
+          "domMs": 8,
+          "paintMs": 30.9,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 16.73
+        },
+        {
+          "readyMs": 5.3,
+          "domMs": 5.4,
+          "paintMs": 33.6,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 18.05
+        },
+        {
+          "readyMs": 6.8,
+          "domMs": 7,
+          "paintMs": 32.8,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 19.24
+        },
+        {
+          "readyMs": 7.2,
+          "domMs": 7.3,
+          "paintMs": 31.8,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 20.42
+        },
+        {
+          "readyMs": 6.4,
+          "domMs": 6.6,
+          "paintMs": 33.7,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 21.59
+        }
+      ],
+      "sample": {
+        "readyMs": 6.4,
+        "domMs": 6.6,
+        "raf1Ms": 17.2,
+        "paintMs": 33.7,
+        "textOk": true,
+        "textLen": 9920,
+        "expectedLen": 9920,
+        "pCount": 81,
+        "blockChildren": 1,
+        "rootHeight": 13110,
+        "docHeight": 844,
+        "h2": 0,
+        "strong": 0,
+        "em": 0,
+        "blockquote": 0,
+        "li": 0,
+        "imgs": [],
+        "longtasks": [],
+        "jsHeapMB": 21.59
+      }
+    },
+    "plain_50k": {
+      "payloadBytes": 62957,
+      "contentChars": 62073,
+      "expected": {
+        "noSpace": 49595,
+        "paragraphs": 406
+      },
+      "median": {
+        "readyMs": 17.9,
+        "domMs": 18.2,
+        "raf1Ms": 18.5,
+        "paintMs": 31.4,
+        "longtaskSum": 0,
+        "longtaskMax": 0,
+        "jsHeapMB": 18.6,
+        "rootHeight": 65880,
+        "blockChildren": 1
+      },
+      "perfMedian": {
+        "Script": 0.0149,
+        "Layout": 0.0079,
+        "RecalcStyle": 0.0017,
+        "Task": 0.0375,
+        "LayoutCount": 3
+      },
+      "domCounters": {
+        "nodes": 7604,
+        "jsEventListeners": 997,
+        "documents": 28
+      },
+      "runs": [
+        {
+          "readyMs": 18.1,
+          "domMs": 18.6,
+          "paintMs": 28.5,
+          "textOk": true,
+          "textLen": 49595,
+          "expectedLen": 49595,
+          "longtaskMax": 0,
+          "jsHeapMB": 15.48
+        },
+        {
+          "readyMs": 15.9,
+          "domMs": 16.3,
+          "paintMs": 31.4,
+          "textOk": true,
+          "textLen": 49595,
+          "expectedLen": 49595,
+          "longtaskMax": 0,
+          "jsHeapMB": 18.6
+        },
+        {
+          "readyMs": 17.1,
+          "domMs": 17.5,
+          "paintMs": 35.9,
+          "textOk": true,
+          "textLen": 49595,
+          "expectedLen": 49595,
+          "longtaskMax": 0,
+          "jsHeapMB": 21.71
+        },
+        {
+          "readyMs": 29.3,
+          "domMs": 30,
+          "paintMs": 36.7,
+          "textOk": true,
+          "textLen": 49595,
+          "expectedLen": 49595,
+          "longtaskMax": 0,
+          "jsHeapMB": 24.66
+        },
+        {
+          "readyMs": 17.9,
+          "domMs": 18.2,
+          "paintMs": 31.2,
+          "textOk": true,
+          "textLen": 49595,
+          "expectedLen": 49595,
+          "longtaskMax": 0,
+          "jsHeapMB": 16.4
+        }
+      ],
+      "sample": {
+        "readyMs": 17.9,
+        "domMs": 18.2,
+        "raf1Ms": 18.5,
+        "paintMs": 31.2,
+        "textOk": true,
+        "textLen": 49595,
+        "expectedLen": 49595,
+        "pCount": 406,
+        "blockChildren": 1,
+        "rootHeight": 65880,
+        "docHeight": 844,
+        "h2": 0,
+        "strong": 0,
+        "em": 0,
+        "blockquote": 0,
+        "li": 0,
+        "imgs": [],
+        "longtasks": [],
+        "jsHeapMB": 16.4
+      }
+    },
+    "rich_10k": {
+      "payloadBytes": 20481,
+      "contentChars": 19947,
+      "expected": {
+        "noSpace": 10017,
+        "paragraphs": 231
+      },
+      "median": {
+        "readyMs": 10.9,
+        "domMs": 11.1,
+        "raf1Ms": 16.4,
+        "paintMs": 32.8,
+        "longtaskSum": 0,
+        "longtaskMax": 0,
+        "jsHeapMB": 17.31,
+        "rootHeight": 19152,
+        "blockChildren": 1
+      },
+      "perfMedian": {
+        "Script": 0.0125,
+        "Layout": 0.0034,
+        "RecalcStyle": 0.0016,
+        "Task": 0.0243,
+        "LayoutCount": 4
+      },
+      "domCounters": {
+        "nodes": 4843,
+        "jsEventListeners": 638,
+        "documents": 5
+      },
+      "runs": [
+        {
+          "readyMs": 11.6,
+          "domMs": 11.8,
+          "paintMs": 19.6,
+          "textOk": true,
+          "textLen": 10017,
+          "expectedLen": 10017,
+          "longtaskMax": 0,
+          "jsHeapMB": 17.31
+        },
+        {
+          "readyMs": 10.9,
+          "domMs": 11.1,
+          "paintMs": 32.8,
+          "textOk": true,
+          "textLen": 10017,
+          "expectedLen": 10017,
+          "longtaskMax": 0,
+          "jsHeapMB": 20.06
+        },
+        {
+          "readyMs": 10.4,
+          "domMs": 10.6,
+          "paintMs": 33.5,
+          "textOk": true,
+          "textLen": 10017,
+          "expectedLen": 10017,
+          "longtaskMax": 0,
+          "jsHeapMB": 22.77
+        },
+        {
+          "readyMs": 9.8,
+          "domMs": 10,
+          "paintMs": 33.5,
+          "textOk": true,
+          "textLen": 10017,
+          "expectedLen": 10017,
+          "longtaskMax": 0,
+          "jsHeapMB": 12.91
+        },
+        {
+          "readyMs": 15,
+          "domMs": 15.3,
+          "paintMs": 32.4,
+          "textOk": true,
+          "textLen": 10017,
+          "expectedLen": 10017,
+          "longtaskMax": 0,
+          "jsHeapMB": 15.67
+        }
+      ],
+      "sample": {
+        "readyMs": 15,
+        "domMs": 15.3,
+        "raf1Ms": 16.4,
+        "paintMs": 32.4,
+        "textOk": true,
+        "textLen": 10017,
+        "expectedLen": 10017,
+        "pCount": 168,
+        "blockChildren": 1,
+        "rootHeight": 19152,
+        "docHeight": 844,
+        "h2": 21,
+        "strong": 42,
+        "em": 42,
+        "blockquote": 42,
+        "li": 63,
+        "imgs": [],
+        "longtasks": [],
+        "jsHeapMB": 15.67
+      }
+    },
+    "image_10k": {
+      "payloadBytes": 12725,
+      "contentChars": 12479,
+      "expected": {
+        "noSpace": 9920,
+        "paragraphs": 81
+      },
+      "median": {
+        "readyMs": 7.7,
+        "domMs": 9.5,
+        "raf1Ms": 16.3,
+        "paintMs": 32.7,
+        "longtaskSum": 0,
+        "longtaskMax": 0,
+        "jsHeapMB": 20.84,
+        "rootHeight": 13318,
+        "blockChildren": 1
+      },
+      "perfMedian": {
+        "Script": 0.009,
+        "Layout": 0.002,
+        "RecalcStyle": 0.0006,
+        "Task": 0.0153,
+        "LayoutCount": 4
+      },
+      "domCounters": {
+        "nodes": 13163,
+        "jsEventListeners": 1123,
+        "documents": 17
+      },
+      "runs": [
+        {
+          "readyMs": 6.2,
+          "domMs": 7.9,
+          "paintMs": 32.7,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 18.47
+        },
+        {
+          "readyMs": 7.7,
+          "domMs": 9.5,
+          "paintMs": 32.4,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 19.66
+        },
+        {
+          "readyMs": 7.7,
+          "domMs": 9.6,
+          "paintMs": 33.7,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 20.84
+        },
+        {
+          "readyMs": 6.8,
+          "domMs": 8.9,
+          "paintMs": 30.9,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 22.07
+        },
+        {
+          "readyMs": 9.5,
+          "domMs": 11.5,
+          "paintMs": 33.5,
+          "textOk": true,
+          "textLen": 9920,
+          "expectedLen": 9920,
+          "longtaskMax": 0,
+          "jsHeapMB": 23.24
+        }
+      ],
+      "sample": {
+        "readyMs": 9.5,
+        "domMs": 11.5,
+        "raf1Ms": 17.1,
+        "paintMs": 33.5,
+        "textOk": true,
+        "textLen": 9920,
+        "expectedLen": 9920,
+        "pCount": 81,
+        "blockChildren": 1,
+        "rootHeight": 13318,
+        "docHeight": 844,
+        "h2": 0,
+        "strong": 0,
+        "em": 0,
+        "blockquote": 0,
+        "li": 0,
+        "imgs": [
+          {
+            "w": 320,
+            "h": 160,
+            "complete": true
+          }
+        ],
+        "longtasks": [],
+        "jsHeapMB": 23.24
+      }
+    }
+  },
+  "textbook_runtime": {
+    "bridgeKeys": [
+      "addBookmarks",
+      "addLine",
+      "addNote",
+      "clearContentsHighlights",
+      "clearParagraphHighlights",
+      "highlightContents",
+      "highlightParagraph",
+      "playPageTopParagraph",
+      "removeBookmarks",
+      "removeLine",
+      "removeNote",
+      "scrollToParagraph",
+      "setBackgroundColor",
+      "setContent",
+      "setContentBookmarks",
+      "setContentLines",
+      "setContentMineNotes",
+      "setContentNotes",
+      "setFont",
+      "setFontSize",
+      "setLineSpacing",
+      "setPlayMode",
+      "setVerticalSpacing",
+      "showFreeReading",
+      "updateLine"
+    ],
+    "bridgeKeyCount": 25,
+    "dartMethodCount": 32,
+    "dart_not_in_js": [
+      "setLines",
+      "setTopBookmarks",
+      "setBookmarks",
+      "updateNote",
+      "clearAllHighlights",
+      "switchToDualColumn",
+      "setOfflineMode",
+      "setImmersiveMode",
+      "exitExamPage",
+      "assistantQuestion",
+      "notifyPurchaseSuccess"
+    ],
+    "called_missing_in_js": [
+      "setImmersiveMode",
+      "switchToDualColumn",
+      "notifyPurchaseSuccess"
+    ],
+    "js_not_in_dart_wrapper": [
+      "setContentNotes",
+      "setContentBookmarks",
+      "setContentLines",
+      "setContentMineNotes"
+    ]
+  },
+  "flutter_web": {
+    "meta": {
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "dpr": 1
+      },
+      "bootInfo": {
+        "gl": true,
+        "title": "",
+        "canvasCount": 0,
+        "flutterView": true
+      },
+      "sdk": "flutter web release (CanvasKit, JS)",
+      "harness": "reader_paginator + ReaderAnnotatedSelectableText + flutter_widget_from_html 0.15.3; imports rewritten only",
+      "font": "FZLanTingYuanS-R-GB"
+    },
+    "render": {
+      "plain_2k": {
+        "mode": "text",
+        "inputChars": 2000,
+        "visibleChars": 2000,
+        "median": {
+          "paginateMs": 2.9,
+          "htmlTextMs": null,
+          "loadingFrameMs": null,
+          "firstFrameMs": 13.2,
+          "raf1Ms": 23.2,
+          "paintMs": 38.3,
+          "settledMs": null,
+          "pages": 3,
+          "firstPageChars": 724
+        },
+        "runs": [
+          {
+            "paginateMs": 5,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 22.6,
+            "raf1Ms": 30.3,
+            "paintMs": 47,
+            "settledMs": null,
+            "pages": 3,
+            "errors": 0
+          },
+          {
+            "paginateMs": 3.1,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 11.2,
+            "raf1Ms": 21.5,
+            "paintMs": 36.5,
+            "settledMs": null,
+            "pages": 3,
+            "errors": 0
+          },
+          {
+            "paginateMs": 2.1,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.2,
+            "raf1Ms": 23.2,
+            "paintMs": 38.3,
+            "settledMs": null,
+            "pages": 3,
+            "errors": 0
+          },
+          {
+            "paginateMs": 2.9,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.8,
+            "raf1Ms": 21.8,
+            "paintMs": 36.5,
+            "settledMs": null,
+            "pages": 3,
+            "errors": 0
+          },
+          {
+            "paginateMs": 1.8,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.1,
+            "raf1Ms": 23.8,
+            "paintMs": 38.8,
+            "settledMs": null,
+            "pages": 3,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": true,
+          "firstPageHasFormatTags": false,
+          "firstPagePreview": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进",
+          "pages": 3,
+          "firstPageChars": 724,
+          "settledMs": null,
+          "newErrors": []
+        }
+      },
+      "plain_10k": {
+        "mode": "text",
+        "inputChars": 10000,
+        "visibleChars": 10000,
+        "median": {
+          "paginateMs": 7.5,
+          "htmlTextMs": null,
+          "loadingFrameMs": null,
+          "firstFrameMs": 13.7,
+          "raf1Ms": 25.1,
+          "paintMs": 40.3,
+          "settledMs": null,
+          "pages": 15,
+          "firstPageChars": 724
+        },
+        "runs": [
+          {
+            "paginateMs": 7.4,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 12.9,
+            "raf1Ms": 25.2,
+            "paintMs": 40.6,
+            "settledMs": null,
+            "pages": 15,
+            "errors": 0
+          },
+          {
+            "paginateMs": 7.5,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.7,
+            "raf1Ms": 25.2,
+            "paintMs": 40.6,
+            "settledMs": null,
+            "pages": 15,
+            "errors": 0
+          },
+          {
+            "paginateMs": 9.8,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 16.8,
+            "raf1Ms": 24.6,
+            "paintMs": 40.3,
+            "settledMs": null,
+            "pages": 15,
+            "errors": 0
+          },
+          {
+            "paginateMs": 9.9,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 16.3,
+            "raf1Ms": 24.8,
+            "paintMs": 40,
+            "settledMs": null,
+            "pages": 15,
+            "errors": 0
+          },
+          {
+            "paginateMs": 6.7,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 11.4,
+            "raf1Ms": 25.1,
+            "paintMs": 40.3,
+            "settledMs": null,
+            "pages": 15,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": true,
+          "firstPageHasFormatTags": false,
+          "firstPagePreview": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进",
+          "pages": 15,
+          "firstPageChars": 724,
+          "settledMs": null,
+          "newErrors": []
+        }
+      },
+      "plain_50k": {
+        "mode": "text",
+        "inputChars": 50000,
+        "visibleChars": 50000,
+        "median": {
+          "paginateMs": 29.7,
+          "htmlTextMs": null,
+          "loadingFrameMs": 9.6,
+          "firstFrameMs": 34.2,
+          "raf1Ms": 41.6,
+          "paintMs": 57.5,
+          "settledMs": null,
+          "pages": 72,
+          "firstPageChars": 724
+        },
+        "runs": [
+          {
+            "paginateMs": 39.3,
+            "htmlTextMs": null,
+            "loadingFrameMs": 9.6,
+            "firstFrameMs": 44.8,
+            "raf1Ms": 46.8,
+            "paintMs": 57.4,
+            "settledMs": null,
+            "pages": 72,
+            "errors": 0
+          },
+          {
+            "paginateMs": 27.4,
+            "htmlTextMs": null,
+            "loadingFrameMs": 9.2,
+            "firstFrameMs": 31.5,
+            "raf1Ms": 41.4,
+            "paintMs": 57,
+            "settledMs": null,
+            "pages": 72,
+            "errors": 0
+          },
+          {
+            "paginateMs": 30.1,
+            "htmlTextMs": null,
+            "loadingFrameMs": 10.5,
+            "firstFrameMs": 34.8,
+            "raf1Ms": 41.9,
+            "paintMs": 57.6,
+            "settledMs": null,
+            "pages": 72,
+            "errors": 0
+          },
+          {
+            "paginateMs": 29.7,
+            "htmlTextMs": null,
+            "loadingFrameMs": 10,
+            "firstFrameMs": 34.2,
+            "raf1Ms": 41.6,
+            "paintMs": 57.5,
+            "settledMs": null,
+            "pages": 72,
+            "errors": 0
+          },
+          {
+            "paginateMs": 27.4,
+            "htmlTextMs": null,
+            "loadingFrameMs": 8.8,
+            "firstFrameMs": 31.1,
+            "raf1Ms": 40.6,
+            "paintMs": 57.5,
+            "settledMs": null,
+            "pages": 72,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": true,
+          "firstPageHasFormatTags": false,
+          "firstPagePreview": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进",
+          "pages": 72,
+          "firstPageChars": 724,
+          "settledMs": null,
+          "newErrors": []
+        }
+      },
+      "html_plain_10k": {
+        "mode": "html_paged",
+        "inputChars": 12341,
+        "visibleChars": 10000,
+        "median": {
+          "paginateMs": 5,
+          "htmlTextMs": 1.9,
+          "loadingFrameMs": null,
+          "firstFrameMs": 13.1,
+          "raf1Ms": 25,
+          "paintMs": 40.3,
+          "settledMs": null,
+          "pages": 14,
+          "firstPageChars": 760
+        },
+        "runs": [
+          {
+            "paginateMs": 3.6999999999999997,
+            "htmlTextMs": 1.6,
+            "loadingFrameMs": null,
+            "firstFrameMs": 12,
+            "raf1Ms": 24.9,
+            "paintMs": 40.3,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 3.8000000000000003,
+            "htmlTextMs": 2.1,
+            "loadingFrameMs": null,
+            "firstFrameMs": 12.4,
+            "raf1Ms": 25.6,
+            "paintMs": 41.1,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 5.7,
+            "htmlTextMs": 2.2,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.1,
+            "raf1Ms": 25.4,
+            "paintMs": 40.6,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 5.6,
+            "htmlTextMs": 1.9,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.5,
+            "raf1Ms": 25,
+            "paintMs": 40.2,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 5,
+            "htmlTextMs": 1.8,
+            "loadingFrameMs": null,
+            "firstFrameMs": 13.8,
+            "raf1Ms": 24.6,
+            "paintMs": 40.1,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": false,
+          "firstPageHasFormatTags": false,
+          "firstPagePreview": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进",
+          "pages": 14,
+          "firstPageChars": 760,
+          "settledMs": null,
+          "newErrors": []
+        }
+      },
+      "rich_paged_10k": {
+        "mode": "html_paged",
+        "inputChars": 19947,
+        "visibleChars": 10059,
+        "median": {
+          "paginateMs": 3.7,
+          "htmlTextMs": 3.7,
+          "loadingFrameMs": null,
+          "firstFrameMs": 12.2,
+          "raf1Ms": 24.6,
+          "paintMs": 40.2,
+          "settledMs": null,
+          "pages": 14,
+          "firstPageChars": 759
+        },
+        "runs": [
+          {
+            "paginateMs": 6.6000000000000005,
+            "htmlTextMs": 6.8,
+            "loadingFrameMs": null,
+            "firstFrameMs": 19,
+            "raf1Ms": 24.6,
+            "paintMs": 40.2,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 3.9,
+            "htmlTextMs": 3.9,
+            "loadingFrameMs": null,
+            "firstFrameMs": 12.8,
+            "raf1Ms": 23.6,
+            "paintMs": 39.5,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 3.7,
+            "htmlTextMs": 3.7,
+            "loadingFrameMs": null,
+            "firstFrameMs": 12.2,
+            "raf1Ms": 24.2,
+            "paintMs": 40,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 3.5000000000000004,
+            "htmlTextMs": 3.4,
+            "loadingFrameMs": null,
+            "firstFrameMs": 11.4,
+            "raf1Ms": 25.5,
+            "paintMs": 41.2,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          },
+          {
+            "paginateMs": 3.5,
+            "htmlTextMs": 3.2,
+            "loadingFrameMs": null,
+            "firstFrameMs": 11.5,
+            "raf1Ms": 25.1,
+            "paintMs": 41,
+            "settledMs": null,
+            "pages": 14,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": false,
+          "firstPageHasFormatTags": false,
+          "firstPagePreview": "第一章 山谷与钟楼清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。老",
+          "pages": 14,
+          "firstPageChars": 759,
+          "settledMs": null,
+          "newErrors": []
+        }
+      },
+      "rich_scroll_10k": {
+        "mode": "html_scroll",
+        "inputChars": 19947,
+        "visibleChars": 10059,
+        "median": {
+          "paginateMs": null,
+          "htmlTextMs": null,
+          "loadingFrameMs": null,
+          "firstFrameMs": 32.1,
+          "raf1Ms": 70.3,
+          "paintMs": 71.8,
+          "settledMs": 479.6,
+          "pages": 1,
+          "firstPageChars": 19947
+        },
+        "runs": [
+          {
+            "paginateMs": null,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 38.6,
+            "raf1Ms": 86.9,
+            "paintMs": 87.9,
+            "settledMs": 489,
+            "pages": 1,
+            "errors": 0
+          },
+          {
+            "paginateMs": null,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 32.1,
+            "raf1Ms": 64.6,
+            "paintMs": 65.5,
+            "settledMs": 466.4,
+            "pages": 1,
+            "errors": 0
+          },
+          {
+            "paginateMs": null,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 25.6,
+            "raf1Ms": 63.3,
+            "paintMs": 65.1,
+            "settledMs": 481.7,
+            "pages": 1,
+            "errors": 0
+          },
+          {
+            "paginateMs": null,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 40.2,
+            "raf1Ms": 76.9,
+            "paintMs": 78.7,
+            "settledMs": 479.6,
+            "pages": 1,
+            "errors": 0
+          },
+          {
+            "paginateMs": null,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 26.2,
+            "raf1Ms": 70.3,
+            "paintMs": 71.8,
+            "settledMs": 472.7,
+            "pages": 1,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": false,
+          "firstPageHasFormatTags": true,
+          "firstPagePreview": "<h2 data-paragraph-id=\"1\">第一章 山谷与钟楼</h2>",
+          "pages": 1,
+          "firstPageChars": 19947,
+          "settledMs": 472.7,
+          "newErrors": []
+        }
+      },
+      "image_paged_10k": {
+        "mode": "image_paged",
+        "inputChars": 33120,
+        "visibleChars": 10000,
+        "median": {
+          "paginateMs": 26.5,
+          "htmlTextMs": null,
+          "loadingFrameMs": null,
+          "firstFrameMs": 32.6,
+          "raf1Ms": 43.8,
+          "paintMs": 58.8,
+          "settledMs": 459.5,
+          "pages": 19,
+          "firstPageChars": 21397
+        },
+        "runs": [
+          {
+            "paginateMs": 26.5,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 32.6,
+            "raf1Ms": 43,
+            "paintMs": 57.6,
+            "settledMs": 458.4,
+            "pages": 19,
+            "errors": 0
+          },
+          {
+            "paginateMs": 29,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 42.2,
+            "raf1Ms": 47.2,
+            "paintMs": 58.9,
+            "settledMs": 459.7,
+            "pages": 19,
+            "errors": 0
+          },
+          {
+            "paginateMs": 22.7,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 29.6,
+            "raf1Ms": 42.8,
+            "paintMs": 58.8,
+            "settledMs": 459.5,
+            "pages": 19,
+            "errors": 0
+          },
+          {
+            "paginateMs": 27.4,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 34.4,
+            "raf1Ms": 43.9,
+            "paintMs": 58.8,
+            "settledMs": 459.7,
+            "pages": 19,
+            "errors": 0
+          },
+          {
+            "paginateMs": 23.4,
+            "htmlTextMs": null,
+            "loadingFrameMs": null,
+            "firstFrameMs": 28.9,
+            "raf1Ms": 43.8,
+            "paintMs": 58,
+            "settledMs": 458.9,
+            "pages": 19,
+            "errors": 0
+          }
+        ],
+        "sample": {
+          "firstPageHasNewline": false,
+          "firstPageHasFormatTags": true,
+          "firstPagePreview": "<p data-paragraph-id=\"1\">第1段：清晨的山谷还笼着一层薄",
+          "pages": 19,
+          "firstPageChars": 21397,
+          "settledMs": 458.9,
+          "newErrors": []
+        }
+      }
+    },
+    "console": [
+      "Injecting <script> tag. Using callback."
+    ]
+  },
+  "flutter_native": {
+    "paginator_text": {
+      "plain_2k": {
+        "chars": 2000,
+        "pages": 3,
+        "median_ms": 1.08,
+        "p10_ms": 1.03,
+        "max_ms": 2.32
+      },
+      "plain_10k": {
+        "chars": 10000,
+        "pages": 15,
+        "median_ms": 4.49,
+        "p10_ms": 4.02,
+        "max_ms": 5.23
+      },
+      "plain_50k": {
+        "chars": 50000,
+        "pages": 72,
+        "median_ms": 6.68,
+        "p10_ms": 5.49,
+        "max_ms": 23.31
+      }
+    },
+    "html_visible": {
+      "plain_10k": {
+        "htmlChars": 12341,
+        "visibleChars": 9920,
+        "hasNewline": false,
+        "median_ms": 1.11
+      },
+      "rich_10k": {
+        "htmlChars": 19947,
+        "visibleChars": 10059,
+        "hasNewline": false,
+        "median_ms": 1.9
+      },
+      "image_10k": {
+        "htmlChars": 33120,
+        "visibleChars": 9920,
+        "hasNewline": false,
+        "median_ms": 0.76
+      }
+    },
+    "paginate_html": {
+      "plain_10k": {
+        "htmlChars": 12341,
+        "pages": 18,
+        "median_ms": 17.33
+      },
+      "rich_10k": {
+        "htmlChars": 19947,
+        "pages": 24,
+        "median_ms": 28.4
+      },
+      "image_10k": {
+        "htmlChars": 33120,
+        "pages": 19,
+        "median_ms": 10.27
+      }
+    },
+    "reader_content": {
+      "plain_2k": {
+        "kind": "plain",
+        "wall_median_ms": 24.8,
+        "paginate_log_ms": 0,
+        "first_frame_log_ms": 12,
+        "raster_median_ms": 1.35,
+        "editableTexts": 1,
+        "htmlWidgets": 0,
+        "textLen": 688,
+        "hasNewline": true,
+        "preview40": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进"
+      },
+      "plain_10k": {
+        "kind": "plain",
+        "wall_median_ms": 35.1,
+        "paginate_log_ms": 8,
+        "first_frame_log_ms": 11,
+        "raster_median_ms": 1.6,
+        "editableTexts": 1,
+        "htmlWidgets": 0,
+        "textLen": 688,
+        "hasNewline": true,
+        "preview40": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进"
+      },
+      "plain_50k": {
+        "kind": "plain",
+        "wall_median_ms": 42.2,
+        "paginate_log_ms": 21,
+        "first_frame_log_ms": 9,
+        "raster_median_ms": 0.89,
+        "editableTexts": 1,
+        "htmlWidgets": 0,
+        "textLen": 688,
+        "hasNewline": true,
+        "preview40": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进"
+      },
+      "html_plain_10k": {
+        "kind": "html_paged",
+        "wall_median_ms": 30.2,
+        "paginate_log_ms": 7,
+        "first_frame_log_ms": 10,
+        "raster_median_ms": 0.95,
+        "editableTexts": 1,
+        "htmlWidgets": 0,
+        "textLen": 733,
+        "hasNewline": false,
+        "preview40": "第1段：清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。风从山口吹进"
+      },
+      "rich_paged_10k": {
+        "kind": "html_paged",
+        "wall_median_ms": 27.4,
+        "paginate_log_ms": 4,
+        "first_frame_log_ms": 9,
+        "raster_median_ms": 1.17,
+        "editableTexts": 1,
+        "htmlWidgets": 0,
+        "textLen": 727,
+        "hasNewline": false,
+        "preview40": "第一章 山谷与钟楼清晨的山谷还笼着一层薄雾，石阶两旁的松枝被露水压得微微低垂。老"
+      },
+      "image_paged_10k": {
+        "kind": "html_paged",
+        "wall_median_ms": 32.6,
+        "paginate_log_ms": 12,
+        "first_frame_log_ms": 10,
+        "raster_median_ms": 0.25,
+        "editableTexts": 0,
+        "htmlWidgets": 1,
+        "textLen": 0,
+        "hasNewline": false,
+        "preview40": ""
+      }
+    },
+    "font_change": {
+      "scenario": "plain_10k",
+      "total_wall_ms": 30.3,
+      "log": "2026-12-18 18:02:18:127 [INFO] [ReaderLoad] chapter=0 stage=pagination type=text mode=sync chars=10000 pages=23 elapsed=10ms"
+    },
+    "reader_scroll_single_run": {
+      "scenario": "rich_10k",
+      "wall_ms": 19.5,
+      "raster_ms": 0.18,
+      "htmlWidgets": 1
+    }
+  },
+  "rust_parser": {
+    "fixtures": {
+      "txt_20x80": {
+        "bytes": 583769,
+        "chapters": 20,
+        "chars": 197731
+      },
+      "txt_100x300": {
+        "bytes": 10941145,
+        "chapters": 100,
+        "chars": 3705161
+      },
+      "bench_epub": {
+        "bytes": 55827,
+        "chapters": 30,
+        "visible_chars_approx": 37328,
+        "first_chapter_html_chars": 22368
+      }
+    },
+    "summary_lines": [
+      "RUST_BENCH txt txt_20x80 bytes=583769 chapters=20 chars=197731 parse_median_ms=5.10 parse_min_ms=5.03 count_median_ms=5.06",
+      "RUST_BENCH txt txt_100x300 bytes=10941145 chapters=100 chars=3705161 parse_median_ms=93.07 parse_min_ms=91.17 count_median_ms=92.70"
+    ],
+    "debug_stdout": {
+      "lines": 194,
+      "bytes": 29014,
+      "note": "parser_epub.rs 19 处 println!，api/mod.rs 16 处；测量包含 stdout 输出成本"
+    },
+    "build_note": "临时副本去掉 reqwest TLS feature 以离线编译；解析代码未改"
+  }
+}

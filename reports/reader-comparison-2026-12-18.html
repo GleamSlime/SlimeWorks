@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>书库阅读器对比报告：SlimeWorks vs textbook-learn-app</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --ink: #1b2432;
+    --muted: #5d6b7d;
+    --line: #dde4ee;
+    --slime: #d9520b;
+    --slime-bg: #fdf0e8;
+    --book: #1d4ed8;
+    --book-bg: #eaf0ff;
+    --ok: #0b7a53;
+    --ok-bg: #e6f6ee;
+    --infer: #946200;
+    --infer-bg: #fff4d6;
+    --un: #5d6b7d;
+    --un-bg: #eef1f5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.72;
+    font-size: 15px;
+  }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 22px 64px; }
+  header.hero {
+    background: linear-gradient(128deg, #101827 0%, #1c2b45 58%, #243b61 100%);
+    color: #fff;
+    border-radius: 20px;
+    padding: 36px 36px 30px;
+    box-shadow: 0 14px 40px rgba(16, 24, 39, .18);
+  }
+  .eyebrow { font-size: 12px; letter-spacing: .16em; text-transform: uppercase; opacity: .72; font-weight: 700; }
+  h1 { margin: 10px 0 8px; font-size: 32px; line-height: 1.28; font-weight: 750; letter-spacing: -.01em; }
+  .subtitle { margin: 0; font-size: 16px; opacity: .88; }
+  .hero-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); white-space: nowrap; }
+  .pill b { font-weight: 650; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+  .toc a { color: #dbe8ff; text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.08); }
+  .toc a:hover { background: rgba(255,255,255,.18); }
+
+  section { margin-top: 26px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px 26px; box-shadow: 0 3px 14px rgba(25, 38, 59, .04); }
+  h2 { font-size: 22px; line-height: 1.35; margin: 0 0 16px; letter-spacing: -.01em; }
+  h3 { font-size: 17px; margin: 24px 0 10px; }
+  h4 { font-size: 15px; margin: 16px 0 6px; }
+  p { margin: 9px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .88em; background: #f0f3f8; border: 1px solid #e2e8f1; border-radius: 5px; padding: 1px 5px; word-break: break-word; }
+  pre { background: #101827; color: #e6edf8; border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
+  pre code { background: transparent; border: 0; padding: 0; color: inherit; }
+  a { color: #1d4ed8; }
+  a code { color: #1d4ed8; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .mini { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: #fbfcfe; }
+  .mini h4 { margin: 0 0 4px; font-size: 14px; }
+  .mini p { margin: 3px 0; font-size: 13px; color: var(--muted); }
+  .verdict { border-left: 5px solid #1d4ed8; background: #f5f8ff; border-radius: 0 12px 12px 0; padding: 15px 18px; margin: 14px 0; }
+  .finding { border-left: 5px solid var(--slime); background: #fff8f3; border-radius: 0 12px 12px 0; padding: 13px 16px; margin: 12px 0; }
+  .finding.blue { border-left-color: var(--book); background: #f5f8ff; }
+  .finding.neutral { border-left-color: #64748b; background: #f8fafc; }
+  .finding p:first-child { margin-top: 0; }
+  .finding p:last-child { margin-bottom: 0; }
+
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.6; vertical-align: 1px; white-space: nowrap; }
+  .measured { background: var(--ok-bg); color: var(--ok); }
+  .code { background: #e8efff; color: #1d4ed8; }
+  .infer { background: var(--infer-bg); color: var(--infer); }
+  .unverified { background: var(--un-bg); color: var(--un); }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; margin: 12px 0 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.2px; background: #fff; min-width: 680px; }
+  th, td { padding: 9px 11px; border-bottom: 1px solid #e8edf4; vertical-align: top; text-align: left; }
+  th { background: #f1f5fa; font-weight: 700; color: #263549; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:nth-child(even) td { background: #fbfcfe; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td strong { font-weight: 700; }
+  td:first-child > code:first-child { white-space: nowrap; word-break: keep-all; }
+  .win { color: var(--ok); font-weight: 700; }
+  .lose { color: #b42318; font-weight: 650; }
+  .note { font-size: 12.5px; color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .tag-slime { color: var(--slime); font-weight: 700; }
+  .tag-book { color: var(--book); font-weight: 700; }
+
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; align-items: stretch; margin: 12px 0 16px; }
+  .flow .step { background: #f8fafd; border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; font-size: 12.3px; line-height: 1.55; position: relative; }
+  .flow .step b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+  .flow.slime .step { border-top: 3px solid var(--slime); }
+  .flow.book .step { border-top: 3px solid var(--book); }
+  .flow.seven { grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .flow.seven .step { padding: 11px 12px; font-size: 12.3px; line-height: 1.55; }
+  .flow.seven .step:not(:last-child)::after { content: none; }
+  .flow.seven .step b { font-size: 12.6px; }
+  .flow .step:not(:last-child)::after { content: "→"; position: absolute; right: -9px; top: 50%; transform: translateY(-50%); color: #8a98aa; font-size: 13px; z-index: 1; }
+
+  .bars { display: grid; gap: 9px; margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: 215px 1fr; gap: 12px; align-items: center; }
+  .bar-label { font-size: 12.5px; color: #344256; line-height: 1.35; }
+  .bar-label small { display: block; color: #8391a5; font-size: 11px; }
+  .bar-tracks { display: grid; gap: 4px; }
+  .bar-line { display: flex; align-items: center; gap: 7px; }
+  .bar { height: 16px; border-radius: 4px; min-width: 2px; }
+  .bar.book { background: linear-gradient(90deg, #3b6ef5, #1d4ed8); }
+  .bar.slime { background: linear-gradient(90deg, #f07a3a, #d9520b); }
+  .bar-val { font-size: 11.5px; font-variant-numeric: tabular-nums; color: #344256; white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12.5px; color: var(--muted); margin: 8px 0 4px; }
+  .legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .axis-note { display: flex; justify-content: space-between; font-size: 11px; color: #8593a6; padding-left: 227px; margin-top: 3px; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0 4px; }
+  .stat { background: #f7f9fc; border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; }
+  .stat .k { font-size: 11.5px; color: var(--muted); margin-bottom: 3px; }
+  .stat .v { font-size: 20px; font-weight: 750; line-height: 1.25; letter-spacing: -.01em; }
+  .stat .v small { font-size: 11px; font-weight: 500; color: var(--muted); }
+  .stat .d { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .stat.book { border-top: 3px solid var(--book); }
+  .stat.slime { border-top: 3px solid var(--slime); }
+
+  footer { margin-top: 24px; color: var(--muted); font-size: 12.5px; text-align: center; }
+  .divider { height: 1px; background: var(--line); margin: 22px 0; }
+
+  @media (max-width: 860px) {
+    .grid2, .grid3, .stat-grid { grid-template-columns: 1fr; }
+    .flow { grid-template-columns: 1fr; }
+    .flow .step:not(:last-child)::after { content: "↓"; right: 50%; top: auto; bottom: -14px; transform: translateX(50%); }
+    .flow .step:not(:last-child) { margin-bottom: 10px; }
+    .bar-row { grid-template-columns: 1fr; gap: 4px; }
+    .axis-note { padding-left: 0; }
+    header.hero { padding: 26px 20px 22px; }
+    h1 { font-size: 25px; }
+    .card { padding: 18px 16px; }
+  }
+  @media print {
+    body { background: #fff; font-size: 11.5px; }
+    .page { max-width: none; padding: 0; }
+    header.hero { box-shadow: none; border-radius: 0; }
+    .card { box-shadow: none; break-inside: avoid; }
+    .toc { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="eyebrow">Reader Architecture &amp; Performance Review</div>
+    <h1>书库阅读器对比报告：SlimeWorks × textbook-learn-app</h1>
+    <p class="subtitle">功能 · 数据流与 dist 核实 · 可复现渲染性能实测 · 2026-12-18</p>
+    <div class="hero-meta">
+      <span class="pill"><b>范围</b> 只读分析，不改两边源码</span>
+      <span class="pill"><b>SlimeWorks</b> @491a234</span>
+      <span class="pill"><b>textbook-learn-app</b> @3168091</span>
+      <span class="pill"><b>实测环境</b> Linux / Chrome 157 / Flutter 3.50.1 / rustc 1.93</span>
+    </div>
+    <ul class="toc">
+      <li><a href="#summary">执行摘要</a></li>
+      <li><a href="#scope">范围与证据规则</a></li>
+      <li><a href="#features">功能对比</a></li>
+      <li><a href="#architecture">架构与 dist 核实</a></li>
+      <li><a href="#performance">性能实测</a></li>
+      <li><a href="#conclusion">结论与建议</a></li>
+      <li><a href="#reproduce">复现说明</a></li>
+    </ul>
+  </header>
+
+  <!-- ============================================================ -->
+  <section id="summary" class="card">
+    <h2>执行摘要</h2>
+    <p>两个项目都叫“书库阅读器”，但本质是两种产品形态：<strong>SlimeWorks 是本地/远程多格式书的原生阅读器</strong>（Rust <code>novel_reader</code> 解析 + Dart 分页排版 + Flutter 原生 UI，必要时使用 <code>flutter_widget_from_html 0.15.3</code>）；<strong>textbook-learn-app 是服务端内容驱动的教材阅读容器</strong>（Flutter 壳 + 本地 HTTP 静态站 + WebView + Next.js 导出的 Tiptap/ProseMirror 只读编辑器）。</p>
+
+    <div class="verdict">
+      <p><strong>一句话结论：</strong>textbook 的 Tiptap 方案在<strong>富文本保真、教材互动能力、以及同一浏览器内的首屏渲染速度</strong>上占优；SlimeWorks 在<strong>本地格式/离线/远程节点、原生分页与翻页形态（双栏、仿真卷曲、桌面悬浮窗）、以及解析链路自有可控</strong>上占优，但当前默认分页路径存在一个必须正视的回退：<strong>无图 EPUB/DOCX HTML 章节会被整章展平成无块级分隔的纯文本，段落换行与标题/加粗等样式丢失</strong>（源码核实 + widget 测试复现）。</p>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat book">
+        <div class="k">客户端渲染 · 10,000 字纯文本首内容帧</div>
+        <div class="v">16.3 ms <small>textbook / Tiptap</small></div>
+        <div class="d">SlimeWorks Flutter Web 分页路径：25.1 ms（同机同 Chromium 实测）</div>
+      </div>
+      <div class="stat book">
+        <div class="k">50,000 字大章节首内容帧</div>
+        <div class="v">18.5 ms <small>textbook / Tiptap</small></div>
+        <div class="d">SlimeWorks Flutter Web：41.6 ms；但异步分页 9.6 ms 即显示 loading 帧</div>
+      </div>
+      <div class="stat slime">
+        <div class="k">SlimeWorks 原生排版成本（flutter test VM）</div>
+        <div class="v">4.5 / 6.7 ms <small>10k / 50k 分页</small></div>
+        <div class="d">真实 ReaderContent 首帧日志 9–14 ms；这是测试 VM，不是真机 GPU 帧</div>
+      </div>
+      <div class="stat slime">
+        <div class="k">textbook WebView 壳冷加载（本地无压缩）</div>
+        <div class="v">288.5 ms <small>bridgeMethods 就绪</small></div>
+        <div class="d">15 个请求 / 1.97 MB；代码另含固定 500 ms 的 bridgeReady 延时</div>
+      </div>
+    </div>
+
+    <h3>五条关键结论</h3>
+    <ol>
+      <li><strong>功能取向不同，不是简单强弱。</strong>SlimeWorks 支持 TXT/EPUB/DOCX/PDF 本地书、书库扫描、本机/远程节点一致语义、分页/双栏/仿真翻页/桌面悬浮窗、书内搜索、批注/书签/想法、AI 逐段翻译；textbook 面向服务端教材，强在 Tiptap 富文本（标题/样式/列表/KaTeX 公式/代码高亮/图片）、AI 要点与讲解、服务端 TTS 听书与段落同步、互动内容桥接。</li>
+      <li><strong>富文本：textbook 完整保留，SlimeWorks 分页模式有保真缺口。</strong>Tiptap 用只读 ProseMirror 解析服务端 HTML，实测 10k 富文本 DOM 中 h2/strong/em/blockquote/li 全部保留；SlimeWorks 在“HTML 且无图片”的分页路径先调用 <code>readerHtmlVisibleText</code> 再纯文本分页，该函数不插入块级分隔符，实测页面文本无换行，富文本首屏以“第一章 山谷与钟楼清晨的山谷……”连排开头。</li>
+      <li><strong>渲染速度：同一桌面 Chromium 下 Tiptap 更快，但结论不能直接搬到真机。</strong>同一夹具、同一 390×844 视口、同机 headless Chrome 157：纯文本 10k 首内容帧 16.3 ms（Tiptap）对 25.1 ms（Flutter Web 分页）；50k 为 18.5 ms 对 41.6 ms；富文本 10k 为 16.4 ms 对 24.6 ms（SlimeWorks 该数字以丢失格式为代价）；若 SlimeWorks 用 HtmlWidget 保留富文本，首内容帧 70.3 ms（Flutter Web 路径）。但 <code>flutter test</code> VM 里真实 ReaderContent 的分页仅约 4.5/6.7 ms，说明 Web 实测不能等同于 SlimeWorks 原生移动端；<strong>真机 iOS/Android 的最终胜负未验证，标为推断</strong>。</li>
+      <li><strong>启动与数据链路：textbook 多一层 WebView/静态站成本，SlimeWorks 多一层解析成本，两者量级都可接受但性质不同。</strong>textbook 每次启动本地服务器都会清空并重新解包 109 个 dist 文件（3.38 MB），浏览器壳冷加载 288.5 ms、热重载 42.4 ms，另有代码固定的 500 ms bridgeReady 延时；SlimeWorks 无 WebView 壳，Rust 解析实测 10.9 MB / 370 万字 TXT 约 93 ms（约 118 MB/s），EPUB 单章约 13–14 ms。</li>
+      <li><strong>工程契约风险：textbook 当前 Flutter 封装与 dist 存在可运行的方法漂移，且依赖 <code>/_next/</code> 路径重写。</strong>运行时 JS 暴露 25 个 <code>bridgeMethods</code>，Flutter 封装定义了 32 个；其中 <code>setImmersiveMode</code>、<code>switchToDualColumn</code>（iPad 横屏双栏）、<code>notifyPurchaseSuccess</code> 在业务代码中确有调用但当前 JS 未实现，只会静默 warning 不生效。dist 的 <code>render.html</code> 仍引用 <code>/_next/static/...</code>，实际目录已改名为 <code>static_next</code>，离开本地 HTTP 中间件的重写就会 404。</li>
+    </ol>
+    <p class="note">证据标记：<span class="badge measured">实测</span> 本轮实际运行；<span class="badge code">源码核实</span> 直接读代码/产物验证；<span class="badge infer">推断</span> 由架构或实测外推，未在目标环境运行；<span class="badge unverified">未验证</span> 缺环境或数据，不下结论。</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section id="scope" class="card">
+    <h2>1. 范围、版本与证据规则</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>项目</th><th>仓库 / 版本</th><th>本次核实范围</th></tr></thead>
+        <tbody>
+          <tr><td><strong>SlimeWorks</strong></td><td><code>/workspace/SlimeWorks-9vgm464f</code><br>commit <code>491a234</code>（2026-12-18，当前分支 <code>trae/agent-96267cb0a90676ab</code>）</td><td>阅读器 PRD、Dart ViewModel/Widget、分页与渲染工具、Rust <code>novel_reader</code> 各解析器/API、pubspec/lock、测试与 PRD 对照</td></tr>
+          <tr><td><strong>textbook-learn-app</strong></td><td><code>/workspace/textbook-learn-app-svp7f8pj</code><br>commit <code>3168091</code>（2026-03-13，<code>chore: 更新H5资源</code>；分支 <code>trae/agent-3d956586bee82a14</code>）</td><td>Flutter 阅读页/BookProvider/桥接/本地 HTTP/资源解包、<code>assets/tiptap</code> 全部 dist、渲染运行时行为、pubspec/lock、桥接方法面</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>不做的事：</strong>本轮未修改任一仓库源码、配置、测试或依赖；未调用真实服务端 API；未在 iOS/Android 真机或模拟器运行；未做安全性/隐私合规的完整审计（仅记录与阅读器性能/契约直接相关的观察）。</p>
+    <p><strong>版本差异提醒：</strong>SlimeWorks 是 2026-12 的活动开发分支；textbook 的 dist 更新提交在 2026-03，Flutter 壳与 dist 可能并非同一构建批次，这可以解释部分桥接漂移，但本报告只记录“当前仓库组合下的实际行为”。</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section id="features" class="card">
+    <h2>2. 功能与产品能力对比</h2>
+
+    <div class="grid2">
+      <div class="mini">
+        <h4><span class="tag-slime">SlimeWorks</span> 本地优先的通用书库阅读器</h4>
+        <p>入口：书库、详情、全文搜索概览、远程书对话框、macOS 独立窗。目标是在手机/桌面/远程节点上提供一致的本地电子书阅读体验，重排版与注释能力是核心。</p>
+      </div>
+      <div class="mini">
+        <h4><span class="tag-book">textbook-learn-app</span> 服务端驱动的教材阅读容器</h4>
+        <p>入口：教材目录/书库。正文 HTML、划线、笔记、音频、公式与互动内容由服务端下发，Flutter 负责壳、账户、目录、音频、AI 面板与桥接。核心是富媒体与教学交互。</p>
+      </div>
+    </div>
+
+    <h3>2.1 功能矩阵</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:17%">能力</th><th style="width:33%">SlimeWorks</th><th style="width:33%">textbook-learn-app</th><th style="width:17%">判断 / 证据</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>内容来源与格式</strong></td>
+            <td>本地 TXT/EPUB/DOCX/PDF；Rust <code>novel_reader</code> 解析；PDF 仅文字层（扫描版无文字层会明确报错）；也可经自建节点远程阅读。</td>
+            <td>服务端教材 API 返回 <code>FormattedContentModel</code>（正文 HTML、字体、charMapping、试读/购买标记、上下章元数据）；客户端不解析电子书文件。</td>
+            <td><strong>SlimeWorks 本地/格式覆盖更广；textbook 在线内容专精。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>正文渲染引擎</strong></td>
+            <td>Flutter 原生：<code>ReaderPaginator</code> 用 <code>TextPainter</code> 分页 + <code>ReaderAnnotatedSelectableText</code>（<code>SelectableText.rich</code>）；HTML 图片页与滚动模式用 <code>flutter_widget_from_html 0.15.3</code>。</td>
+            <td>WebView 内 <code>InAppWebView</code> 加载 Next.js 静态导出页，Tiptap 编辑器以 <code>editable:false, immediatelyRender:false</code> 只读解析 HTML 成 ProseMirror 文档并渲染 DOM；含 KaTeX 数学公式扩展、代码高亮与自定义媒体节点。</td>
+            <td><strong>native vs DOM，路线差异决定后续能力与性能。</strong><span class="badge code">源码核实</span><span class="badge measured">运行时验证</span></td>
+          </tr>
+          <tr>
+            <td><strong>排版与翻页</strong></td>
+            <td>桌面/移动统一分页；&gt;40,000 字符异步分片并显示进度；桌面宽屏/手机横屏双栏；滚动回退；触屏移动端仿真卷曲翻页开关；键盘/滚轮翻页。</td>
+            <td>连续纵向滚动（DOM 文档流），无客户端分页；沉浸模式与点击/滚动控制；iPad 横屏会调用 <code>switchToDualColumn</code>，但当前 dist 无该方法，实际不生效。</td>
+            <td><strong>SlimeWorks 重排版能力明显更强。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>富文本还原</strong></td>
+            <td><strong>分页且无图</strong>的 HTML 章节被展平为无块级分隔的纯文本，段落换行与标题/加粗/引用/列表样式丢失；<strong>含图片</strong>的 HTML 页与滚动模式才保留 HTML 结构。实测 10k HTML 页文本 <code>hasNewline=false</code>。</td>
+            <td>Tiptap 实测保留 h2/strong/em/blockquote/ul/li 等结构；富文本 10k 夹具 DOM 中 h2=21、strong=42、em=42、blockquote=42、li=63；支持自定义公式、图片、视频/题等节点。</td>
+            <td><strong class="win">textbook 明显更强；SlimeWorks 为当前主要功能缺口。</strong><span class="badge measured">实测</span><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>公式 / 代码 / 媒体 / 互动</strong></td>
+            <td>通用图片（EPUB/DOCX 内联 base64、远程按需取图）；未发现数学公式、代码高亮、音视频、互动题的专用渲染能力。</td>
+            <td>KaTeX 数学渲染、highlight.js 10.7.0 代码高亮、图片经 <code>onImageParse</code> 回传、视频/题/音频/购买试读等桥接能力。</td>
+            <td><strong class="win">textbook 富内容能力显著更强。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>目录 / 书签 / 划线与想法</strong></td>
+            <td>目录与书签双 Tab + 搜索、跳转；划线/书签/想法（5 色、笔记文本）本地/远程仓库统一，支持列表搜索、定位、编辑/删除；坐标用折叠空白映射。</td>
+            <td>目录、书签、笔记/划线列表、笔记详情浮层；划词通过桥接 <code>addLine/addNote/highlightContents</code> 等操作 ProseMirror；云同步/服务端保存。</td>
+            <td><strong>双方都完整；SlimeWorks 离线本地闭环更好，textbook 服务端同步更重。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>书内搜索</strong></td>
+            <td>Rust 检索当前书章节缓存；结果列表、全部命中高亮、当前项加深、上下项跳转；搜索历史跨书共享；支持从书库全文搜索带定位进入。</td>
+            <td>检索由服务端返回章节/段落结果；进入搜索模式后 <code>highlightParagraph('search')</code> 与 <code>scrollToParagraph</code> 定位；有搜索结果上下条。</td>
+            <td><strong>双方均有；实现边界不同（本地缓存 vs 服务端）。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>AI 逐段翻译</strong></td>
+            <td>Ollama 选服务/模型与语言方向，逐段流式翻译当前章；自动翻译开关；失败段单段/全部重试、取消、切章不污染；不写回原文文件。</td>
+            <td>“AI翻译”面板与 <code>onTranslateContent</code> 桥接入口、翻译页存在；具体模型与接口在服务端/宿主侧，仓库内无法验证翻译质量与流式协议。</td>
+            <td><strong>SlimeWorks 实现闭环可核实；textbook 入口存在但后端未验证。</strong><span class="badge code">源码核实</span><span class="badge unverified">后端未验证</span></td>
+          </tr>
+          <tr>
+            <td><strong>AI 要点 / 讲解 / 助教</strong></td>
+            <td>顶栏<strong>仅留有未接线的可选槽位</strong> <code>onAiPointsPressed</code>/<code>onExplainPressed</code>（全仓无业务调用传参），当前不可用；PRD 未列入已交付范围。</td>
+            <td>底部面板直接挂载 <code>AISummaryScreen</code>（AI 要点笔记）与 <code>AIExplanationScreen</code>（讲解）；AI 助教以宿主回调 <code>onAIAssistant</code> 形式发出。</td>
+            <td><strong class="win">textbook 已接线；SlimeWorks 未实现。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>听书 / TTS / 音频同步</strong></td>
+            <td>未发现 TTS/听书能力（PRD 明确列为缺口；源码检索无音频播放链路）。</td>
+            <td>完整音频链路：服务端 <code>paragraphAudios</code> → <code>AudioPlayerService</code>（audio_service/just_audio，后台/Lock screen）、段落级播放与高亮、倍速/音色/定时关闭 UI、<code>onParagraphReady</code> 同步当前页段落 ID、点击段落回传 <code>onPlayParagraph</code>。</td>
+            <td><strong class="win">textbook 独有且完整。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>外观设置</strong></td>
+            <td>字号（10–40 边界）、行距、纸张背景/自定义背景色、仿真翻页开关；独立设置面板；设置持久化。</td>
+            <td>字号（16–40）、行间距、背景色选项；设置面板较精简；无字体族/仿真翻页/双栏设置。</td>
+            <td><strong>SlimeWorks 更丰富。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>多端 / 多窗 / 远程</strong></td>
+            <td>手机/桌面共享阅读器；macOS 独立悬浮窗复用窗口、最多 3 个 LRU；本机/远程节点章节、搜索、批注、进度、翻译语义一致。</td>
+            <td>Flutter 移动壳 + WebView；无节点/独立阅读窗机制；主要平台为移动端（iPad 横屏尝试双栏但当前 JS 缺失）。</td>
+            <td><strong>SlimeWorks 多端/远程/多窗能力更强。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>离线能力</strong></td>
+            <td>本地书天然离线；远程书支持节点缓存与按需取图（含旧节点 base64 兼容），离线语义完整。</td>
+            <td>存在 <code>DownloadService</code>，<code>setChapterId</code> 会优先读本地离线章节；但更多页的“下载到本地”入口被注释（<code>more_screen.dart:151</code>），当前 UI 未向用户开放完整下载闭环。</td>
+            <td><strong>SlimeWorks 完整；textbook 为半成品/未开放。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>进度与统计</strong></td>
+            <td>章节/章内进度防抖写回本地或节点；书库入口记录阅读秒数；支持恢复上次位置与搜索定位。</td>
+            <td><code>Api.tocReadLogs</code> 上报最后阅读章节；<code>LearningTrackService</code> 按章打点学习时长。</td>
+            <td><strong>双方均有，数据归属不同。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>缓存与大章策略</strong></td>
+            <td>章节内容缓存、HTML 预处理缓存、EPUB 图片 base64 全局字节预算与跨章复用、搜索文本缓存；&gt;40k 异步分页并显示进度。</td>
+            <td>WebView 资源强缓存（hash 静态资源一年 immutable；HTML no-cache）、章节离线本地缓存、段落音频缓存；服务端内容预格式化，客户端无分页与解析。</td>
+            <td><strong>各解各的问题。</strong><span class="badge code">源码核实</span></td>
+          </tr>
+          <tr>
+            <td><strong>工程可维护性</strong></td>
+            <td>Dart 页面 + Rust 解析分层清晰；PRD 与测试较全；但存在 <code>readerHtmlVisibleText</code> 展平回退与解析器 <code>println!</code> 正文预览输出（见观察）。</td>
+            <td>前后端契约靠字符串方法名与手写桥接；当前 11 个 Dart 方法与 JS 不匹配（3 个确有业务调用）；dist 缺 package.json/lock；<code>/_next/</code> 依赖服务器重写。</td>
+            <td><strong>SlimeWorks 内部一致性更好；textbook 契约漂移风险更高。</strong><span class="badge code">源码核实</span><span class="badge measured">运行时桥接核实</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>2.2 三个关键功能发现</h3>
+    <div class="finding">
+      <p><strong>发现 A：SlimeWorks 默认分页会丢失 EPUB/DOCX 的 HTML 结构与段落分隔。</strong> <span class="badge code">源码核实</span><span class="badge measured">widget 测试复现</span></p>
+      <p>在 <code>reader_content.dart:1795-1813</code>，当 <code>shouldRenderHtml &amp;&amp; !_hasImages</code> 时，分页数据源被替换为 <code>readerHtmlVisibleText(content)</code>。该函数位于 <code>reader_annotation_render.dart</code>，仅遍历文本节点、<code>&lt;br&gt;</code> 换行，不因 <code>&lt;p&gt;/&lt;h1&gt;/&lt;blockquote&gt;</code> 等块级边界插入 <code>\n</code> 或空格。Rust <code>EpubParser</code> 输出标准 <code>&lt;p&gt;</code> 段落（<code>parser_epub.rs:826</code> 等）；因此普通无图 EPUB 章节会进入此路径。</p>
+      <p>实测（真实 <code>ReaderContent</code>，390×844，10k 字）：<code>&lt;p&gt;</code> 形式 HTML 分页后页面文本 <code>hasNewline=false</code>，14 页；富文本夹具首屏文本直接以 <code>第一章 山谷与钟楼清晨的山谷还笼着……</code> 连排。结果：标题层级、加粗/斜体/引用/列表样式与段落缩进/换行全部丢失，仅文字内容保留；含图片的 HTML 页（<code>paginateHtml=true</code>）与滚动模式走 <code>HtmlWidget</code> 才能保留结构。这不是文档推断，而是源码 + 实测同时命中。</p>
+    </div>
+    <div class="finding blue">
+      <p><strong>发现 B：textbook 的 AI 要点/讲解/TTS 已接入主界面，SlimeWorks 只有翻译闭环。</strong> <span class="badge code">源码核实</span></p>
+      <p>textbook 的 <code>PanelType</code> 将 <code>aiSummary</code>/<code>explanation</code>/<code>notes</code>/<code>catalog</code>/<code>settings</code> 直接映射到对应页面；音频有独立入口、迷你播放器、悬浮工具、倍速/音色/定时 UI。SlimeWorks 的 <code>reader_chrome.dart</code> 虽定义“AI要点/讲解”可选回调，但没有业务调用者传入，属于预留槽位而非可用功能；TTS 在 PRD 中被明确标为当前缺口。</p>
+    </div>
+    <div class="finding neutral">
+      <p><strong>发现 C：textbook 当前 Flutter 封装与 dist 有 11 个方法名对不上，其中 3 个确有调用。</strong> <span class="badge measured">运行时核实</span><span class="badge code">源码核实</span></p>
+      <p>在页面中读取 <code>Object.keys(window.bridgeMethods)</code> 得 25 个方法；<code>webview_bridge_methods.dart</code> 定义 32 个。Dart 有而 JS 无：<code>setLines, setTopBookmarks, setBookmarks, updateNote, clearAllHighlights, switchToDualColumn, setOfflineMode, setImmersiveMode, exitExamPage, assistantQuestion, notifyPurchaseSuccess</code>。其中业务调用存在的是 <code>setImmersiveMode</code>（reading_screen 3 处）、<code>switchToDualColumn</code>（iPad 横屏 1 处）、<code>notifyPurchaseSuccess</code>（购买后 2 处）；<code>callBridgeMethod</code> 找不到函数时只 <code>console.warn</code>，不会抛错，因此这些行为静默失效。反过来 JS 独有的 <code>setContentNotes/setContentBookmarks/setContentLines/setContentMineNotes</code> 由 <code>BookProvider</code> 直接通过 <code>callBridgeMethod</code> 调用，属于另一条未收口到 mixin 的路径。</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section id="architecture" class="card">
+    <h2>3. 架构、加载方式、数据流与 dist 核实</h2>
+
+    <h3>3.1 SlimeWorks：原生分页 + 按需 HtmlWidget</h3>
+    <div class="flow slime">
+      <div class="step"><b>入口与状态</b>书库/详情/搜索/远程对话框/macOS 独立窗 → <code>NovelReaderPage</code> + <code>NovelReaderViewModel</code></div>
+      <div class="step"><b>内容来源</b><code>getNovelContent</code> 取目录，<code>getChapterContent</code> 按章取正文；本机 FFI 或节点 action 统一路由；<code>requestId</code> 防过期回写</div>
+      <div class="step"><b>Rust 解析</b>TXT 分章；EPUB 内联 CSS/图片（base64 或远程按需）；DOCX 段落/图片；PDF 仅文字层</div>
+      <div class="step"><b>分页决策</b>HTML+有图 → <code>paginateHtml</code>；HTML+无图 → 展平纯文本；纯文本 → 直接分页；&gt;40k 字符异步分片</div>
+      <div class="step"><b>渲染与交互</b><code>SelectableText.rich</code> 分页/双栏/卷曲翻页；含图页与滚动模式用 <code>HtmlWidget</code>；批注/搜索/翻译叠加</div>
+    </div>
+    <ul>
+      <li><strong>解析层：</strong><code>rust/novel_reader/src/api/mod.rs</code> 提供 <code>get_novel_content</code>（664 行）、<code>get_chapter_content</code>（749 行）、搜索/批注/翻译等 API；阅读器 ViewModel 在 <code>loadNovelContent</code>（204 行起）和 <code>loadChapterContent</code>（341 行起）调用，切章取消翻译并用请求代数丢弃过期结果。远程书通过节点服务/dialog 进入仍复用同一套 <code>NovelReaderViewModel</code> 语义（PRD 3.7）。</li>
+      <li><strong>分页层：</strong><code>reader_paginator.dart</code> 用 <code>TextPainter</code> 按 12,000 字窗口排版，<code>asyncPaginationThreshold = 40000</code>（198 行）；同步与异步版本返回“页文本 + 原文 UTF-16 偏移”，用于批注与搜索坐标。每页渲染在 <code>reader_content.dart:2781</code> 使用 <code>ReaderAnnotatedSelectableText</code>（底层 <code>SelectableText.rich</code>）。</li>
+      <li><strong>HTML 层：</strong><code>reader_content.dart:1180</code> 判定 <code>shouldRenderHtml = _containsHtmlTags || _hasImages</code>；<code>1795</code> 起决定是否 <code>paginateHtml</code>；无图 HTML 走 <code>readerHtmlVisibleText</code>，有图 HTML 走 <code>paginateHtmlWithOffsets</code> 并逐页 <code>HtmlWidget</code>（2605 行）；滚动模式走 <code>HtmlWidget</code>（1578 行附近）。</li>
+      <li><strong>交互能力：</strong>批注模型含书签/划线/想法，本机与远程仓库分别实现（<code>novel_annotation_repository.dart</code>）；Ollama 逐段翻译带取消、失败重试与超时；AI 要点/讲解只留了未接线回调。</li>
+    </ul>
+
+    <h3>3.2 textbook-learn-app：Flutter 壳 + 本地 HTTP + WebView + Tiptap</h3>
+    <h4>加载与数据流</h4>
+    <div class="flow book seven">
+      <div class="step"><b>① 资源声明/解包</b>pubspec 打包 <code>assets/tiptap/</code>；每次启动本地服务器 <code>clearAllDir:true</code> 解包到临时目录</div>
+      <div class="step"><b>② 本地 HTTP</b>shelf_static 提供静态文件；CORS/日志/缓存中间件；<code>/_next/</code> 重写为 <code>/static_next/</code></div>
+      <div class="step"><b>③ WebView 加载</b><code>InAppWebView(initialUrlRequest: ${server.url}/render.html)</code>；<code>onLoadStop</code> 后注入桥接脚本</div>
+      <div class="step"><b>④ 桥接就绪</b><code>bridgeReady</code> 由注入脚本固定等待 500 ms 后发出；此前 Flutter 调用进入 pending 队列</div>
+      <div class="step"><b>⑤ 章节内容</b><code>setChapterId</code> 读本地缓存或 <code>Api.contents</code> → <code>FormattedContentModel.toJson()</code> → <code>bridge.setContent</code>，再补书签/笔记/划线等</div>
+      <div class="step"><b>⑥ Tiptap 渲染</b>React 状态更新 → <code>setTimeout(0)</code> → <code>editor.commands.setContent(html)</code> → 发 <code>onReady</code>/<code>bridgeReady</code>，随后 <code>onParagraphReady</code></div>
+      <div class="step"><b>⑦ 事件回传</b>划词/笔记/书签/顶部书签/音频段落/购买/AI 翻译等经 <code>window.sendToFlutter</code> 回 Flutter</div>
+    </div>
+    <p class="note">上图为 7 个逻辑环节，按序号 ①→⑦ 阅读；在窄屏上自动纵向折叠。</p>
+    <ol>
+      <li><strong>资源与本地服务器：</strong><code>pubspec.yaml</code> 将 <code>assets/tiptap/</code> 作为资产打包；<code>HttpServerManager._prepareAssets</code>（<a href="../../textbook-learn-app-svp7f8pj/lib/src/core/services/http_server_manager.dart"><code>http_server_manager.dart:80-87</code></a>）调用 <code>AssetExtractor.extractAssets('assets/tiptap/', _assetsDir, clearAllDir: true)</code>，把 109 个文件、3,380,106 字节全部解包到临时目录。每次启动/重启本地服务器都会清空再解包。<code>_createHandler</code>（99 行起）使用 <code>createStaticHandler</code> + 日志/CORS/缓存中间件；对于以 <code>/_next/</code> 开头的请求，在 139–150 行重写到 <code>/static_next/</code>。</li>
+      <li><strong>WebView 与桥接：</strong><code>reading_webview_container.dart:392</code> 将 URL 设为 <code>${_server.url}/render.html</code>；<code>onLoadStop</code> 调用 <code>_injectBridge()</code>。<code>webview_bridge_core.dart</code> 在 325 行附近注入脚本：注册 <code>window.sendToFlutter</code>、维持/重建 <code>window.bridgeMethods</code>、<code>addJavaScriptHandler('FlutterBridge')</code> 接 JS→Flutter；377–380 行固定 <code>setTimeout(..., 500)</code> 后发送 <code>bridgeReady</code>；<code>callBridgeMethod</code>（233 行起）在未就绪时把调用放入 <code>_pendingCalls</code>，就绪后 <code>markReadyAndFlush</code> 批量执行。方法不存在时只 <code>console.warn</code>。</li>
+      <li><strong>章节数据：</strong><code>BookProvider.setChapterId</code>（<code>book_provider_impl.dart:99</code>）先查 <code>DownloadService.localChapterContents</code>，有缓存直接 <code>bridge.setContent</code> + 本地字体；否则调用 <code>Api.contents(bookId, chapterId)</code>（123 行），将 <code>FormattedContentModel</code> 序列化后 <code>bridge.setContent(...)</code>、<code>setFont(fontUrl)</code>，未购买且可试读时 <code>showFreeReading</code>；再分别请求 <code>chapterBookmarkList</code>、<code>chapterNoteList</code>、<code>lineList</code> 等，经 <code>setContentBookmarks / setContentNotes / setContentLines / setContentMineNotes</code> 下发给页面；进度通过 <code>Api.tocReadLogs</code> 上报。</li>
+      <li><strong>Tiptap 运行时：</strong>dist bundle 中编辑器以 <code>editable:!1, immediatelyRender:!1</code> 创建（只读、客户端渲染），扩展包含 KaTeX（<code>katexOptions</code> 宏表）、图片、视频/题等自定义节点。<code>window.bridgeMethods.setContent</code> 保存内容/charMapping/previewable 等状态，React effect 在 <code>setTimeout(...,0)</code> 中执行 <code>Z.commands.setContent(n||"")</code>，随后连续发出 <code>onReady</code>、<code>bridgeReady</code>；段落/行配置就绪后发 <code>onParagraphReady</code>（返回当前可见 <code>[data-paragraph-id]</code> 编号）。页内选词、笔记、划线、书签、搜索高亮通过 ProseMirror 命令/decoration 实现。</li>
+      <li><strong>图片不是直连：</strong>Tiptap 自定义图片节点会向 Flutter 发 <code>sendToFlutter('onImageParse', ...)</code>，由 <code>webview_bridge_event_handler.dart</code> 的 <code>_handleImageParse</code> 加签/下载图片后返回 <code>data:image/...;base64,...</code>，JS 再用该 data URL 渲染。本次实测也复现了这一点：不实现 <code>onImageParse</code> 返回时图片节点加载失败（<code>naturalWidth=0</code>），按 Flutter 的返回格式提供 data URL 后才成功。这解释了为何 dist 中 Tiptap 的 Image 解析规则只接受非 <code>data:</code> 的 <code>img[src]</code>。</li>
+      <li><strong>事件回传：</strong><code>webview_bridge_core.dart</code> 的 <code>handleEvent</code> 分发 <code>onReady</code>、<code>onParagraphReady</code>、<code>onTopBookmarksUpdate</code>、<code>onNoteData</code>、<code>onPlayParagraph</code>、<code>onTranslateContent</code>、<code>onAIAssistant</code> 等；音频段落 ID 用于 <code>AudioPlayerService</code> 同步高亮与自动翻页。</li>
+    </ol>
+
+    <h3>3.3 dist 构建产物与依赖核实</h3>
+    <div class="grid2">
+      <div class="mini">
+        <h4>产物盘点（<code>assets/tiptap</code>）</h4>
+        <p>共 <strong>109 个文件 / 3,380,106 字节（约 3.22 MiB）</strong>：JS 14 个共 1,960,977 B；CSS 2 个共 82,984 B；KaTeX 字体 60 个共 1,076,572 B；SVG 12 个 32,730 B、ICO 2 个 51,862 B；HTML 3 个 26,926 B；RSC 等文本 14 个 32,196 B；仅 1 份 source map（115,857 B，对应 polyfill chunk <code>a6dad97d…js.map</code>，不是业务源码映射）。</p>
+        <p>构建 ID：<code>gevBCMEMLFd_ucyJIp8la</code>。结构为 Next.js 静态导出 + RSC 流式载荷（<code>render.html</code> 内嵌 <code>self.__next_f.push</code>，另有 <code>render.txt</code> 等分段文本）。</p>
+      </div>
+      <div class="mini">
+        <h4>入口加载（<code>render.html</code>）</h4>
+        <p>初始加载 15 个请求 / <strong>1,974,488 B 解码后</strong>（未压缩；本地 HTTP 中间件没有 gzip）：2 CSS + 11 JS + 1 SVG + 1 ICO；最大单文件 <code>030f2854014c4329.js</code> 为 1,081,914 B；运行时异步拉起的 <code>31d15c3be6309db5.js</code> 282,935 B 是 polyfill（<code>promise</code> 等），不是 Tiptap 主体。</p>
+        <p>关键点：<strong><code>render.html</code> 与 RSC 文本目前仍写 <code>/_next/static/...</code></strong>，而磁盘目录是 <code>static_next</code>；必须依赖本地 HTTP 的 139–150 行重写。仓库里的 <code>scripts/migrate_next_assets.sh</code> 虽包含替换逻辑，但当前提交 3168091 的资源没有完成该替换（<code>render.html</code> 中 <code>static_next</code> 出现 0 次）。</p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>依赖 / 运行时</th><th>版本或内容</th><th>核实依据</th><th>置信度</th></tr></thead>
+        <tbody>
+          <tr><td>Next.js</td><td><strong>16.1.6</strong></td><td><code>a6dad97…js.map</code> 中 pnpm 路径：<code>next@16.1.6_@babel+core@7.29.0_babel-plugin-react-compiler@1.0.0_react-dom@19.2.3_react@19.2.3…_sass@1.97.3</code></td><td><span class="badge code">产物核实</span></td></tr>
+          <tr><td>React / React DOM</td><td><strong>19.2.3</strong> / <strong>19.2.3</strong></td><td>同上 source map 路径</td><td><span class="badge code">产物核实</span></td></tr>
+          <tr><td>React Compiler / Babel / Sass</td><td>babel-plugin-react-compiler 1.0.0；@babel/core 7.29.0；sass 1.97.3</td><td>同上</td><td><span class="badge code">产物核实</span></td></tr>
+          <tr><td>Tiptap / ProseMirror</td><td>核心渲染栈（Tiptap 封装 ProseMirror）；带 KaTeX 数学扩展、<code>tiptap-mathematics-render</code> 节点视图、highlight.js 10.7.0</td><td>bundle 内 <code>editor.commands.setContent</code>、<code>katexOptions</code>、<code>tiptap-mathematics-render</code> 类名、<code>highlight("10.7.0")</code> 版本字符串及 ProseMirror 事务/插件代码</td><td><span class="badge code">产物核实</span>（Tiptap 精确版本未保留）</td></tr>
+          <tr><td>样式与 UI 辅助</td><td>Tailwind 类名（scrollbar 插件类）、图标/Toast/浮层等组件代码；具体小包版本不可恢复</td><td>render.html 中 <code>scrollbar-w-[3px]</code> 等类；bundle 含 React 组件代码</td><td><span class="badge infer">部分推断</span></td></tr>
+          <tr><td>包管理器 / 构建元数据</td><td>pnpm store 路径；无 <code>package.json</code>、无 lockfile、无 <code>next.config</code>、无业务 sourcemap</td><td>dist 目录盘点</td><td><span class="badge code">产物核实</span></td></tr>
+          <tr><td>Flutter 端 WebView/静态服务</td><td><code>flutter_inappwebview 6.1.5</code>、<code>shelf 1.4.2</code>、<code>shelf_static 1.1.3</code></td><td><code>pubspec.yaml</code> + <code>pubspec.lock</code></td><td><span class="badge code">源码核实</span></td></tr>
+          <tr><td>Flutter 端音频</td><td><code>just_audio 0.10.5</code>、<code>audio_service 0.18.18</code></td><td><code>pubspec.lock</code></td><td><span class="badge code">源码核实</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">SlimeWorks 侧：<code>flutter_widget_from_html 0.15.3</code>（core 0.15.2）、<code>html 0.15.7</code>、<code>flutter_rust_bridge 2.11.1</code>、<code>get 4.7.3</code>、<code>go_router 17.5.0</code>（来自 <code>pubspec.lock</code>）。</p>
+  </section>
+
+  <!-- ============================================================ -->
+  <section id="performance" class="card">
+    <h2>4. 渲染与解析性能实测</h2>
+
+    <h3>4.1 环境与原则</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>项</th><th>配置</th></tr></thead>
+        <tbody>
+          <tr><td>主机</td><td>Linux x86_64；5 vCPU（AMD EPYC 9Y24 96-Core Processor 虚拟化）；9.8 GiB 内存；无物理 GPU</td></tr>
+          <tr><td>浏览器</td><td>Google Chrome <strong>157.0.8103.38</strong>，headless=new；viewpoint <strong>390×844 @ DPR 1</strong>；textbook 用 <code>--disable-gpu</code>；Flutter Web 用 ANGLE/SwiftShader 软件 WebGL（CanvasKit 需要）</td></tr>
+          <tr><td>运行时</td><td>textbook dist 直接由 Node HTTP 静态服务器提供（复刻本地服务器的 <code>/_next/→/static_next/</code> 重写和缓存头）；Flutter Web release（CanvasKit / JS）隔离工程；<code>flutter test</code> Dart VM（Flutter 3.50.1）；Rust release <code>rustc 1.93.0</code></td></tr>
+          <tr><td>字体</td><td>textbook：Chrome 系统回退 <code>Noto Sans CJK SC</code>（页面原 CSS 未改）；Flutter 测试/Web：加载项目字体 <code>FZLanTingYuanS-R-GB</code>（SlimeWorks 资源）。两者同为中文全角字，但字形/度量不完全一致</td></tr>
+          <tr><td>取样</td><td>浏览器：每个场景 1 次预热 + 5 次正式，取中位数；textbook 壳冷加载 3 个全新浏览器 profile，热加载 5 次；Flutter widget 测试：预热 + 3 次取中位数；Rust：7 次取中位数（全 30 章遍历 5 次）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>4.2 测试夹具（同一份数据同时喂给两边）</h3>
+    <p>为避免真实版权内容与不可复现随机性，夹具由确定性中文散文生成器（固定 16 句库 + 段落编号/步长；SHA-256 附后）生成，字符数按 UTF-16 计。每段约 70–140 字，段落之间用 <code>\n</code> 分隔；HTML 夹具给每个块加 <code>data-paragraph-id</code>（textbook 契约需要，SlimeWorks 会忽略该属性）。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>夹具</th><th class="num">正文/块</th><th class="num">非空白可见字</th><th class="num">HTML 字符 / UTF-8 字节</th><th>说明 / SHA-256（前 16 位）</th></tr></thead>
+        <tbody>
+          <tr><td><code>plain_2k</code></td><td class="num">2,000 字 / 17 段</td><td class="num">1,984</td><td class="num">2,485 / 6,403</td><td>短章；<code>0c48d5f5071fe469</code></td></tr>
+          <tr><td><code>plain_10k</code></td><td class="num">10,000 字 / 81 段</td><td class="num">9,920</td><td class="num">12,341 / 31,875</td><td>典型中文网文章节；<code>8ddace036a6eae44</code></td></tr>
+          <tr><td><code>plain_50k</code></td><td class="num">50,000 字 / 406 段</td><td class="num">49,595</td><td class="num">62,073 / 159,043</td><td>大章节/整卷压力；<code>af3f3cba80c3a98f</code></td></tr>
+          <tr><td><code>rich_10k</code></td><td class="num">≈10k 可见字 / 231 块</td><td class="num">10,017</td><td class="num">19,947 / 39,981</td><td>h2/h3、strong、em、blockquote、ul/li；<code>c17be5e3ea375356</code></td></tr>
+          <tr><td><code>image_10k</code></td><td class="num">10,000 字 / 82 块 + 1 图</td><td class="num">9,920（不含 alt）</td><td class="num">33,120 / 52,664</td><td>同 plain_10k + 320×160 PNG（15,492 B，base64 20,656 字符）；该夹具元数据中的 10,006/9,926 把 alt 6 字计入，正文校验用 9,920</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><strong>夹具适配说明：</strong>textbook 的 Tiptap Image 规则拒绝 <code>data:</code> src；因此 textbook 侧图片通过本地 HTTP URL 提供，并在桥接 stub 中按 Flutter 的真实返回格式回传 <code>data:image/png;base64,...</code>（等价于“已通过 onImageParse 拿到图”）；SlimeWorks 侧用 <code>data:</code> URI 直接进入 HTML 分页/ HtmlWidget 路径（与代码的本地图片内联路径一致）。两边使用同一张 PNG，图像网络/签名耗时不计入本表。</p>
+
+    <h3>4.3 指标定义（务必区分）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>指标</th><th>定义</th><th>适用</th></tr></thead>
+        <tbody>
+          <tr><td><code>ready/onReady</code></td><td><code>setContent(payload)</code> 被调用 → JS 侧收到 <code>onReady</code>（此时 <code>commands.setContent</code> 已完成，DOM 已变；不含绘制）</td><td>textbook / Chrome</td></tr>
+          <tr><td><code>domMs</code></td><td>DOM 文本长度与非空白预期相等、图片已完成（<code>complete &amp;&amp; naturalWidth&gt;0</code>）的时间点</td><td>textbook / Chrome</td></tr>
+          <tr><td><code>paginateMs</code>、<code>htmlTextMs</code></td><td>SlimeWorks <code>ReaderPaginator</code> 分页或 <code>readerHtmlVisibleText</code> 预处理耗时；不含帧绘制</td><td>Flutter Web / VM</td></tr>
+          <tr><td><code>firstFrameMs</code></td><td>Flutter Web：<code>setState</code> 后等到 <code>SchedulerBinding.endOfFrame</code>（构建+布局+绘制记录完成）</td><td>Flutter Web</td></tr>
+          <tr><td><code>rAF1</code>（首内容帧）</td><td>内容就绪/Flutter 帧完成后的第一个浏览器 <code>requestAnimationFrame</code> 时间；用于近似“屏幕可见首帧”，含垂直同步等待；headless 软件渲染下也是性能下限的近似</td><td>Chrome（两边同口径）</td></tr>
+          <tr><td><code>paintMs</code>（2×rAF）</td><td>再等一个 <code>requestAnimationFrame</code> 确认帧提交；约等于 2 个 vsync 周期（约 33 ms 下限），不能当作纯代码耗时</td><td>Chrome（两边同口径）</td></tr>
+          <tr><td>性能计数器</td><td>Chrome <code>Performance.getMetrics</code> 在渲染窗口前后的差值：Script / Layout / RecalcStyle / Task（秒，报告换算 ms）；<code>longtask</code> 用 PerformanceObserver；内存为 <code>usedJSHeapSize</code>，不是进程 RSS</td><td>textbook / Chrome</td></tr>
+          <tr><td>原生 widget 测试</td><td>真实 <code>ReaderContent</code>（非简化 UI）在 <code>flutter test</code> 的头less Dart VM 中运行：<code>ReaderLoad</code> 日志阶段、墙钟、以及 <code>RepaintBoundary.toImage</code> 的 CPU 光栅耗时；不含真机 GPU/平台合成</td><td>SlimeWorks / flutter test VM</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>4.4 同机同浏览器对比：Tiptap vs SlimeWorks Flutter Web 分页链路</h3>
+    <p>说明：SlimeWorks Flutter Web 隔离工程直接复用仓库的 <code>reader_paginator.dart</code>、<code>reader_annotation_render.dart</code>（仅替换 <code>material_ui</code> 为 <code>flutter/material</code> 和包内相对导入）、<code>ReaderAnnotatedSelectableText</code> 与 <code>flutter_widget_from_html 0.15.3</code>；页面几何与真实 ReaderContent 一致（390×844、padding 16 → 页尺寸 358×812）。<strong>它是 Flutter Web/CanvasKit，不是 SlimeWorks 在移动/桌面原生的发行运行时</strong>，用于获得同浏览器、同夹具的受控比较。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>场景</th>
+            <th class="num">Tiptap<br>onReady</th>
+            <th class="num">Tiptap<br>首内容帧 rAF1</th>
+            <th class="num">Tiptap<br>2×rAF</th>
+            <th class="num">SlimeWorks<br>预处理+分页</th>
+            <th class="num">SlimeWorks<br>firstFrame</th>
+            <th class="num">SlimeWorks<br>首内容帧 rAF1</th>
+            <th class="num">SlimeWorks<br>2×rAF</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>plain_2k</code></td><td class="num">3.8</td><td class="num">16.0</td><td class="num">32.6</td><td class="num">2.9</td><td class="num">13.2</td><td class="num">23.2</td><td class="num">38.3</td></tr>
+          <tr><td><code>plain_10k</code></td><td class="num">6.8</td><td class="num"><strong>16.3</strong></td><td class="num">32.8</td><td class="num">7.5</td><td class="num">13.7</td><td class="num"><strong>25.1</strong></td><td class="num">40.3</td></tr>
+          <tr><td><code>plain_50k</code></td><td class="num">17.9</td><td class="num"><strong>18.5</strong></td><td class="num">31.4</td><td class="num">29.7（异步）<br><span class="note">loading 帧 9.6</span></td><td class="num">34.2</td><td class="num"><strong>41.6</strong></td><td class="num">57.5</td></tr>
+          <tr><td><code>html_as_plain_10k</code><br><span class="note">HTML 输入</span></td><td class="num">6.8</td><td class="num">16.3</td><td class="num">32.8</td><td class="num">1.9 + 5.0 = 6.9</td><td class="num">13.1</td><td class="num">25.0</td><td class="num">40.3</td></tr>
+          <tr><td><code>rich_10k</code>（分页）<br><span class="note">Tiptap 保留富文本；SlimeWorks 展平</span></td><td class="num">10.9</td><td class="num"><strong>16.4</strong></td><td class="num">32.8</td><td class="num">3.7 + 3.7 = 7.4</td><td class="num">12.2</td><td class="num"><strong>24.6</strong></td><td class="num">40.2</td></tr>
+          <tr><td><code>rich_10k</code>（滚动）<br><span class="note">两边都保留 HTML 结构</span></td><td class="num">10.9</td><td class="num"><strong>16.4</strong></td><td class="num">32.8</td><td class="num">—（HtmlWidget）</td><td class="num">32.1</td><td class="num"><strong>70.3</strong></td><td class="num">71.8</td></tr>
+          <tr><td><code>image_10k</code></td><td class="num">7.7<sup>①</sup></td><td class="num"><strong>16.3</strong></td><td class="num">32.7</td><td class="num">26.5</td><td class="num">32.6</td><td class="num"><strong>43.8</strong></td><td class="num">58.8</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">单位 ms；中位数。① textbook 图片场景 DOM 文本+图片就绪 <code>domMs=9.5 ms</code>，其余普通场景 dom 仅比 onReady 多 0.2–1.8 ms。SlimeWorks 图片场景在 2×rAF 后再等 400 ms + 1 帧记录到 <code>settled=459.5 ms</code>，那是固定等待窗口，不是测得的图片就绪时刻，不能与 16.3 ms 对比；截图确认该页最终显示正文+图片。<code>rich scroll</code> 的 SlimeWorks 列是 HtmlWidget 路径，不是分页路径。</p>
+
+    <div class="legend">
+      <span><i style="background:#1d4ed8"></i>textbook / Tiptap（Chrome DOM）</span>
+      <span><i style="background:#d9520b"></i>SlimeWorks / Flutter Web（分页或 HtmlWidget）</span>
+      <span>指标：首内容帧 rAF1（ms，越低越好）</span>
+    </div>
+    <div class="bars" role="img" aria-label="首内容帧对比条形图">
+      <div class="bar-row">
+        <div class="bar-label">plain_2k<small>2,000 字</small></div>
+        <div class="bar-tracks">
+          <div class="bar-line"><div class="bar book" style="width:21.3%"></div><span class="bar-val">16.0 ms</span></div>
+          <div class="bar-line"><div class="bar slime" style="width:30.9%"></div><span class="bar-val">23.2 ms</span></div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">plain_10k<small>10,000 字 · 典型章节</small></div>
+        <div class="bar-tracks">
+          <div class="bar-line"><div class="bar book" style="width:21.7%"></div><span class="bar-val">16.3 ms</span></div>
+          <div class="bar-line"><div class="bar slime" style="width:33.5%"></div><span class="bar-val">25.1 ms</span></div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">plain_50k<small>50,000 字 · 大章节</small></div>
+        <div class="bar-tracks">
+          <div class="bar-line"><div class="bar book" style="width:24.7%"></div><span class="bar-val">18.5 ms</span></div>
+          <div class="bar-line"><div class="bar slime" style="width:55.5%"></div><span class="bar-val">41.6 ms（loading 帧 9.6 ms）</span></div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">rich_10k · 分页<small>Tiptap 保留格式 / SlimeWorks 展平</small></div>
+        <div class="bar-tracks">
+          <div class="bar-line"><div class="bar book" style="width:21.9%"></div><span class="bar-val">16.4 ms</span></div>
+          <div class="bar-line"><div class="bar slime" style="width:32.8%"></div><span class="bar-val">24.6 ms（格式丢失）</span></div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">rich_10k · 滚动<small>两边保留 HTML 结构</small></div>
+        <div class="bar-tracks">
+          <div class="bar-line"><div class="bar book" style="width:21.9%"></div><span class="bar-val">16.4 ms</span></div>
+          <div class="bar-line"><div class="bar slime" style="width:93.7%"></div><span class="bar-val">70.3 ms（HtmlWidget）</span></div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">image_10k<small>10,000 字 + 1 张图</small></div>
+        <div class="bar-tracks">
+          <div class="bar-line"><div class="bar book" style="width:21.7%"></div><span class="bar-val">16.3 ms</span></div>
+          <div class="bar-line"><div class="bar slime" style="width:58.4%"></div><span class="bar-val">43.8 ms</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="axis-note"><span>0 ms</span><span>25 ms</span><span>50 ms</span><span>75 ms</span></div>
+    <p class="note">条形长度按 75 ms 满量程线性缩放；16.3 ms 约为 60 Hz 下的一个 vsync 周期，因此 16–18 ms 区间已是“下一帧即可见”的下限附近；数值含 headless 软件光栅与浏览器调度开销。</p>
+
+    <h4>Tiptap 主线程细分（Chrome Performance.getMetrics 中位数）</h4>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>textbook 场景</th><th class="num">Script</th><th class="num">Layout</th><th class="num">RecalcStyle</th><th class="num">Task</th><th class="num">DOM 节点</th><th class="num">JS Heap</th><th>校验</th></tr></thead>
+        <tbody>
+          <tr><td><code>plain_10k</code></td><td class="num">8.5</td><td class="num">2.0</td><td class="num">0.5</td><td class="num">14.9</td><td class="num">1,827</td><td class="num">19.24 MB</td><td>文本 9,920/9,920；81 段</td></tr>
+          <tr><td><code>plain_50k</code></td><td class="num">14.9</td><td class="num">7.9</td><td class="num">1.7</td><td class="num">37.5</td><td class="num">7,604</td><td class="num">18.60 MB</td><td>文本 49,595/49,595；406 段</td></tr>
+          <tr><td><code>rich_10k</code></td><td class="num">12.5</td><td class="num">3.4</td><td class="num">1.6</td><td class="num">24.3</td><td class="num">4,843</td><td class="num">17.31 MB</td><td>文本 10,017/10,017；结构见下</td></tr>
+          <tr><td><code>image_10k</code></td><td class="num">9.0</td><td class="num">2.0</td><td class="num">0.6</td><td class="num">15.3</td><td class="num">—</td><td class="num">20.84 MB</td><td>文本 9,920/9,920；img=1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">单位 ms；DOM 节点/JS Heap 为 Chrome <code>Memory.getDOMCounters</code> / <code>Performance</code> 指标，不是进程 RSS；50k 的 JS Heap 低于 10k 是 GC 时点差异，不宜据此推断内存随字数下降。所有场景在 PerformanceObserver 中均未记录到 &gt;50 ms 的 longtask（0 条）；这是单机桌面结果。富文本 DOM 中 <code>h2=21, strong=42, em=42, blockquote=42, li=63</code>，确认结构被保留（SlimeWorks 分页路径会全部丢掉）。</p>
+
+    <h3>4.5 SlimeWorks 原生侧实测：真实 ReaderContent 与 ReaderPaginator</h3>
+    <p>为排除“用简化 harness 代替真实组件”的偏差，在隔离副本中运行了真实 <code>ReaderContent</code>（真实主题、<code>pumpAppPage</code>、390×844、页尺寸 358×812）以及独立 <code>ReaderPaginator</code>。这里是 <code>flutter test</code> 的 Dart VM/软件光栅，不是真机，也没有 60 Hz 调度；但它反映了 SlimeWorks 框架侧的实际算法与布局成本。</p>
+    <h4>真实 ReaderContent（预热后 3 次中位数）</h4>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>场景</th><th class="num">ReaderLoad 分页日志</th><th class="num">first_frame 日志</th><th class="num">墙钟（含测试 pump）</th><th class="num">CPU raster</th><th>页面结果与校验</th></tr></thead>
+        <tbody>
+          <tr><td><code>plain_2k</code></td><td class="num">&lt;1 ms</td><td class="num">12 ms</td><td class="num">24.8 ms</td><td class="num">1.35 ms</td><td>3 页；SelectableText 1 个；<code>hasNewline=true</code></td></tr>
+          <tr><td><code>plain_10k</code></td><td class="num">8 ms</td><td class="num">11 ms</td><td class="num">35.1 ms</td><td class="num">1.60 ms</td><td>15 页；首屏 688 字；<code>hasNewline=true</code></td></tr>
+          <tr><td><code>plain_50k</code></td><td class="num">14–21 ms（异步）</td><td class="num">9 ms</td><td class="num">42.2 ms</td><td class="num">0.89 ms</td><td>75 页；async 模式；<code>hasNewline=true</code></td></tr>
+          <tr><td><code>html_plain_10k</code></td><td class="num">7 ms</td><td class="num">10 ms</td><td class="num">30.2 ms</td><td class="num">0.95 ms</td><td>14 页；<strong><code>hasNewline=false</code></strong>（段落被拼接）</td></tr>
+          <tr><td><code>rich_paged_10k</code></td><td class="num">4 ms</td><td class="num">9 ms</td><td class="num">27.4 ms</td><td class="num">1.17 ms</td><td>14 页；<strong>无换行、无格式标签</strong>；首屏 “第一章 山谷与钟楼清晨……”</td></tr>
+          <tr><td><code>image_paged_10k</code></td><td class="num">12 ms（HTML 分页）</td><td class="num">10 ms</td><td class="num">32.6 ms</td><td class="num">0.25 ms<sup>②</sup></td><td>19 页；<code>HtmlWidget=1</code>（非 SelectableText 路径）</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">② 图片异步解码不计入该首帧 raster；图片是否最终显示由 Flutter Web harness 截图确认为“正文+插图可见”，原生 VM 的 0.25 ms 不能当作含图完整绘制耗时。50k 的 14–21 ms 是日志中异步分片（含帧间隙）的值；独立同步分页 microbench 为 6.68 ms，二者口径不同。另做了一次真实 <code>ReaderContent(paginated:false)</code> 滚动模式（rich_10k）诊断：墙钟 19.5 ms、<code>HtmlWidget=1</code>、raster 0.18 ms——单次样本，仅说明 VM 原生侧与 Flutter Web 实测不可直接等同。</p>
+
+    <h4>ReaderPaginator 独立 microbench（真实页尺寸 358×812，无 UI 干扰）</h4>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>操作</th><th class="num">输入</th><th class="num">结果页数</th><th class="num">耗时中位数</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>纯文本 <code>paginateWithOffsets</code></td><td class="num">2,000 字</td><td class="num">3</td><td class="num">1.08 ms</td><td>9 次；p10 1.03 / max 2.32</td></tr>
+          <tr><td>纯文本 <code>paginateWithOffsets</code></td><td class="num">10,000 字</td><td class="num">15</td><td class="num"><strong>4.49 ms</strong></td><td>9 次；p10 4.02 / max 5.23</td></tr>
+          <tr><td>纯文本 <code>paginateWithOffsets</code></td><td class="num">50,000 字</td><td class="num">72</td><td class="num"><strong>6.68 ms</strong></td><td>9 次；p10 5.49 / max 23.31；JIT 热态</td></tr>
+          <tr><td><code>readerHtmlVisibleText</code></td><td class="num">plain_10k / rich_10k / image_10k HTML</td><td class="num">—</td><td class="num">1.11 / 1.90 / 0.76 ms</td><td>展平成本很低（也正因不插入块分隔符）</td></tr>
+          <tr><td><code>paginateHtmlWithOffsets</code>（整章 HTML 测量）</td><td class="num">plain_10k / rich_10k / image_10k HTML</td><td class="num">18 / 24 / 19</td><td class="num">17.33 / 28.40 / 10.27 ms</td><td>真实分页路径只有 <code>_hasImages</code> 时走这里；比纯文本分页高一个量级</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>字号变化：</strong>对 plain_10k 调用 <code>setFontSize(20)</code>（原 16），同步触发整章重分页：日志 10 ms、页数 15→23，测试墙钟 30.3 ms（含 pump 帧推进）。说明 SlimeWorks 改字号不做增量重排，而是全量重新分页；50k 以上走异步分片。textbook 同类操作的 CSS 重排未单独实测，标为 <span class="badge infer">推断</span>（浏览器对整篇 DOM 做 O(N) relayout，通常远小于完整分页测量）。</p>
+
+    <h3>4.6 textbook 本地 HTTP / WebView 壳加载实测</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>模式</th><th class="num">DCL</th><th class="num">loadEnd</th><th class="num">bridgeMethods 可调用</th><th class="num">请求数</th><th class="num">解码后资源</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>冷加载（3 个全新 profile，空缓存）</td><td class="num">48.3 ms</td><td class="num">239.8 ms</td><td class="num"><strong>288.5 ms</strong></td><td class="num">15</td><td class="num">1,974,488 B</td><td>本地 Node 服务器无压缩；HTTP/解析/编译/React 水合</td></tr>
+          <tr><td>热重载（同一浏览器再加载 5 次）</td><td class="num">25.8 ms</td><td class="num">30.5 ms</td><td class="num"><strong>42.4 ms</strong></td><td class="num">15</td><td class="num">1,974,488 B（缓存命中，网络传输 0）</td><td>immutable 强缓存生效；仍要解码/执行 JS 与水合</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">这不是真机 WebView 启动时间：<strong>未计入</strong> Flutter 资产解包（109 文件/3.38 MB，每次本地服务器启动 <code>clearAllDir</code> 重做）、<code>InAppWebView</code> 创建、<code>onLoadStop</code> 注入以及 500 ms 固定 <code>bridgeReady</code> 定时器。按代码顺序，真机首章内容下发最早发生在：WebView 加载完成 + 500 ms + Flutter 调 <code>setContent</code> + Tiptap 渲染。解包耗时与 WebView 启动耗时未测，标为 <span class="badge unverified">未验证</span>；500 ms 与解包/重写逻辑是 <span class="badge code">源码核实</span>。</p>
+
+    <h3>4.7 SlimeWorks Rust 解析实测（parser 层，不含 FFI/数据库/缓存）</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>夹具</th><th class="num">输入大小</th><th class="num">章节 / 字符</th><th class="num">解析中位数</th><th class="num">count_chapters</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>TXT 20×80 段</td><td class="num">583,769 B</td><td class="num">20 章 / 197,731 字</td><td class="num">5.10 ms</td><td class="num">5.06 ms</td><td>min 5.03；count 与完整 parse 同成本</td></tr>
+          <tr><td>TXT 100×300 段</td><td class="num">10,941,145 B（10.4 MiB）</td><td class="num">100 章 / 3,705,161 字</td><td class="num"><strong>93.07 ms</strong></td><td class="num">92.70 ms</td><td>min 91.17；约 118 MB/s、~3,985 万字/秒；count 仍全量解析</td></tr>
+          <tr><td>EPUB（30 章小章 + 1 图）</td><td class="num">55,827 B zip；约 37,328 可见字</td><td class="num">30 章</td><td class="num">目录解析 29.8–30.8 ms<br>单章内容 12.8–13.7 ms<br>全 30 章 406.8–409.3 ms</td><td class="num">—</td><td>首章 HTML 22,368 字符（含嵌入 PNG base64）；约 13.6 ms/章</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Rust 基准在仓库隔离副本中编译 <code>novel_reader</code> 的 example，直接调用 <code>TxtParser::parse</code>/<code>EpubParser::parse</code>/<code>get_chapter_content</code>，release 模式、7 次中位数（全章遍历 5 次），OS 页缓存热；仅因离线环境把临时副本的 reqwest TLS feature 去掉，解析代码未改。<strong>附带观察：</strong><code>EpubParser</code> 内含 19 处无条件 <code>println!</code>（<code>api/mod.rs</code> 另有 16 处），本次基准 stdout 日志 194 行/29 KB，包含正文预览片段；这既是性能噪音（大章节逐章 I/O），也会把阅读内容写入日志，属于后续应清理项。测量值包含这些输出成本。</p>
+
+    <h3>4.8 解读：数字背后的差异</h3>
+    <ul>
+      <li><strong>Tiptap 为什么快：</strong>一次 HTML 解析成 ProseMirror 文档并落到 DOM，浏览器 C++ 排版引擎完成折行；无“逐字测量/分页”这一步。10k 文本 <code>onReady</code> 仅 6.8 ms，50k 17.9 ms；主线程 Layout 2.0 → 7.9 ms 随字数亚线性增长；DOM 节点 1,827 → 7,604，仍无 &gt;50 ms 长任务。<span class="badge measured">实测</span></li>
+      <li><strong>SlimeWorks 分页路径在 Flutter Web 上的额外成本：</strong>同为 10k，分页本身 7.5 ms 与 Tiptap 的 6.8 ms 接近，但 Flutter 帧构建+CanvasKit 绘制 + 下一 vsync 使首内容帧到 25.1 ms（Tiptap 16.3 ms）；50k 时异步分页 29.7 ms，首内容帧 41.6 ms（Tiptap 18.5 ms），但 loading 帧 9.6 ms 已先出现，用户不会白屏。<span class="badge measured">实测</span></li>
+      <li><strong>原生 VM 显示 SlimeWorks 算法成本并不高：</strong><code>ReaderPaginator</code> 10k 4.49 ms、50k 6.68 ms；真实 ReaderContent 首帧日志 9–14 ms（1 帧量级）。这说明 25/41 ms 的 Flutter Web 数字包含 Web 引擎/软件 GL/调度开销，不能直接外推到桌面或手机原生；但 VM 也不是真机帧。<span class="badge measured">实测</span><span class="badge infer">外推限制</span></li>
+      <li><strong>富文本的“速度”与“保真”是同一枚硬币：</strong>SlimeWorks 分页 10k 富文本 24.6 ms 接近 Tiptap 16.4 ms，但代价是丢弃全部 HTML 结构；一旦改用 <code>HtmlWidget</code> 保留结构（滚动或含图页），Flutter Web 首内容帧升至 70.3 ms（同夹具），约为 Tiptap 的 4.3 倍。这里的 HtmlWidget 26.5/70.3 ms 是 Flutter Web harness 结果，原生 VM 的滚动单次诊断 19.5 ms 提示原生可能好很多——<strong>移动/桌面真机上恢复富文本需要重新实测后才能定论</strong>。<span class="badge measured">实测（Web）</span><span class="badge infer">原生富文本性能待真机验证</span></li>
+      <li><strong>启动是 textbook 的固定负担：</strong>即使本地 HTTP 无网络，WebView 壳冷启动 288.5 ms、1.97 MB 资源解析；热加载 42.4 ms。加上代码固定 500 ms 的 bridgeReady 延时，首章内容到达前的链路比 SlimeWorks 直接调 Rust/FFI 更长（SlimeWorks 总应用启动未测，不能给总冷启动差值）。<span class="badge measured">壳实测</span><span class="badge code">500 ms 延时</span></li>
+      <li><strong>SlimeWorks 解析很快，但 EPUB 章节加载比 TXT 重：</strong>10.9 MB TXT 93 ms 约 118 MB/s；EPUB 30 章小章全加载约 0.41 s（含调试输出与首章图片 base64），但目录只需 ~30 ms，因此按章懒加载 + 缓存策略是合理的；远程节点下还需叠加传输/图片按需请求（未测）。<span class="badge measured">实测</span></li>
+    </ul>
+
+    <h3>4.9 局限性与推断边界</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>未覆盖 / 限制</th><th>对结论的影响</th><th>等级</th></tr></thead>
+        <tbody>
+          <tr><td>未在 iOS/Android 真机或模拟器运行 WebView 与 Flutter 原生</td><td>不能得出“真机谁更快”；桌面 Chrome 的 Tiptap 优势、Flutter Web 的劣势都可能随设备/温度/JS 引擎/Impeller 变化而改变</td><td><span class="badge unverified">未验证</span></td></tr>
+          <tr><td>Flutter Web 使用 CanvasKit + SwiftShader 软件 WebGL，且是隔离 harness</td><td>25/41/70 ms 是“同浏览器受控对比”的结果，不是 SlimeWorks 发行包性能；不能拿 70.3 ms 断言原生 HtmlWidget 也慢</td><td><span class="badge infer">推断限制</span></td></tr>
+          <tr><td>字体不同：Chrome 用 Noto Sans CJK SC，Flutter 用 FZLanTing</td><td>影响断行与页数（例：50k 页数 Web 72、widget 测试 75）；对毫秒级结论影响小于引擎差异，但不是严格同字体</td><td><span class="badge infer">已知偏差</span></td></tr>
+          <tr><td>服务端/网络/鉴权/图片签名未测</td><td>textbook 的真实 <code>Api.contents</code> 往返、服务端 HTML 生成、<code>onImageParse</code> 下载与签名、CDN 都会增加端到端时延；本报告只测客户端收到 payload 后</td><td><span class="badge unverified">未验证</span></td></tr>
+          <tr><td>内容为合成中文夹具，不含真实公式/视频/表格/异常 DOM</td><td>KaTeX 公式、代码高亮、视频、题目、注音等真实教材富内容会放大 Tiptap 与 WebView 成本；真实 EPUB 的复杂 CSS/大图也会放大 HtmlWidget/SlimeWorks 成本</td><td><span class="badge infer">推断</span></td></tr>
+          <tr><td>仅测“首章首屏”；滚动流畅度、翻页动画帧率、触摸延迟、120 Hz、内存 RSS、WebView 多进程内存未测</td><td>不能回答持续阅读的帧率稳定性与整机内存；尤其 SlimeWorks 仿真卷曲翻页与 textbook TTS/高亮交互开销未评估</td><td><span class="badge unverified">未验证</span></td></tr>
+          <tr><td>textbook 图片使用 HTTP + 桥接 stub 回传 data URL；SlimeWorks 使用 data URI；均提前/内联准备</td><td>排除了签名/网络差异，但异步图片解码与缓存行为在真实产品中不同；<code>image_10k</code> 只比较“内容结构进入渲染”成本</td><td><span class="badge infer">边界说明</span></td></tr>
+          <tr><td>textbook bridge 漂移仅做代码/运行时核实，未做真机点击验证</td><td>“双栏/沉浸/购买通知不生效”由缺失函数 + warn-only 路径推出；实际用户影响可能被其他代码路径部分补偿，需真机确认</td><td><span class="badge code">源码核实</span><span class="badge infer">影响范围推断</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============================================================ -->
+  <section id="conclusion" class="card">
+    <h2>5. 结论与建议</h2>
+    <h3>5.1 选型判断</h3>
+    <div class="grid2">
+      <div class="mini">
+        <h4>如果产品核心是“服务端教材 / 富媒体 / 教学互动”</h4>
+        <p><strong>textbook 的 Tiptap 方案更合适</strong>：富文本保真、公式/代码/视频/题、AI 要点/讲解、TTS 与段落同步都已成体系；在同一浏览器下首屏渲染也更快。要投入的是治理工程风险：桥接契约测试、版本化 dist、启动/解包优化与 500 ms 固定等待优化。</p>
+      </div>
+      <div class="mini">
+        <h4>如果产品核心是“本地/远程多格式书库、离线长文阅读”</h4>
+        <p><strong>SlimeWorks 的原生方案更合适</strong>：格式覆盖、离线/节点一致、分页/双栏/卷曲翻页/多窗、批注/搜索/翻译闭环都更完整，Rust 解析成本低；不要仅凭本轮桌面 WebView 数字就迁移到 WebView。当前优先要处理的是<strong>分页模式 HTML 被展平</strong>的功能保真问题，并在真机上补测富文本/含图/大章节性能。</p>
+      </div>
+    </div>
+
+    <h3>5.2 对 SlimeWorks 的具体建议（仅建议，未改代码）</h3>
+    <ol>
+      <li><strong>P0 功能保真：</strong>修复无图 HTML 分页路径的块级分隔丢失。至少需要让 <code>&lt;p&gt;/&lt;h1..6&gt;/&lt;blockquote&gt;/&lt;li&gt;</code> 等块边界产生换行/段距，或在富文本章节上启用保结构的 HTML 分页；两种方案的性能代价不同——前一种接近纯文本分页（快），后一种接近本次 HtmlWidget 路径（Web harness 明显更慢，但需真机复测）。<span class="badge code">已核实缺陷</span></li>
+      <li><strong>决定“富文本保真 vs 分页性能”的产品策略：</strong>当前默认分页的速度优势部分来自丢弃 HTML 语义；若书库目标是小说/TXT/EPUB 纯文字，可接受精简样式但必须保留段落边界；若包含大量排版书/教材，需要评估 HtmlWidget 或混合分页，并补真机 profile。</li>
+      <li><strong>清理解析日志：</strong>移除或降级 <code>EpubParser</code>/<code>api</code> 中无条件 <code>println!</code>（尤其输出正文预览），遵守项目 <code>slime_logger</code> 高频日志与隐私规范，避免生产日志泄露正文和额外 I/O。</li>
+      <li><strong>收口未完成入口：</strong>要么接线并实现 AI 要点/讲解，要么删除预留按钮槽位避免误判为已交付；TTS 如需要则单独立项。</li>
+      <li><strong>性能优化优先级：</strong>保持异步分片阈值与进度提示（50k 场景用户可见）；可考虑字号变化时的分页结果缓存/增量，但先以真机数据为准。Rust 解析与原生 VM 分页已不是主要瓶颈。</li>
+    </ol>
+
+    <h3>5.3 对 textbook-learn-app 的具体建议（仅建议，未改代码）</h3>
+    <ol>
+      <li><strong>P0 契约治理：</strong>为 Flutter↔dist 建唯一契约清单（方法名、参数、返回值、事件名），由测试同时对 Dart wrapper 与运行时 <code>window.bridgeMethods</code> 断言；修复 <code>setImmersiveMode</code>/<code>switchToDualColumn</code>/<code>notifyPurchaseSuccess</code> 缺失，其它未用方法删除或补齐。当前 warn-only 的缺失会让功能静默失效。</li>
+      <li><strong>把 dist 当受控构件：</strong>随包保留构建元数据/依赖锁（或 SBOM），明确 Tiptap/KaTeX/highlight.js 版本；当前只能从单个 polyfill source map 和 bundle 字符串反推，无法精确重建依赖。</li>
+      <li><strong>路径与解包：</strong>统一 <code>_next</code> 与 <code>static_next</code>（重跑迁移脚本并校验 <code>render.html</code>/RSC），避免依赖服务器重写的隐式契约；解包可按内容 hash 做一次缓存而不是每次启动清空重解包 109 文件、3.38 MB。</li>
+      <li><strong>启动体验：</strong>用显式就绪握手/事件替代固定 500 ms <code>setTimeout</code>；在等待期提供原生占位/骨架，减少首章可见前固定空窗。冷加载 288.5 ms 在本机可接受，但真机 WebView 通常更慢（推断）。</li>
+      <li><strong>性能与能力：</strong>Tiptap 在当前桌面环境首屏性能良好（10k/50k 均在 1–2 个 vsync 内），无需为速度重写；若真实教材含大量 KaTeX/视频/高亮，应把这类真实章节纳入回归基准。离线下载要么完成 UI 闭环与缓存策略并验收，要么隐藏/标注为未开放。</li>
+    </ol>
+  </section>
+
+  <!-- ============================================================ -->
+  <section id="reproduce" class="card">
+    <h2>6. 复现说明与证据索引</h2>
+    <h3>6.1 测试步骤概要</h3>
+    <ol>
+      <li><strong>共享夹具：</strong>用固定 16 句中文库按“第 N 段：+ 步长选句”生成 2k/10k/50k 纯文本，HTML 化时给每个块加 <code>data-paragraph-id</code>；<code>rich_10k</code> 按循环块生成 h2/h3/p/strong/em/blockquote/ul；<code>image_10k</code> 在 plain_10k 第 4 段后插入 Python 无依赖生成的 320×160 渐变 PNG。SHA-256 前缀见 4.2。</li>
+      <li><strong>textbook 壳与渲染：</strong>Node HTTP 服务器以 <code>assets/tiptap</code> 为根，复刻 <code>/_next/→/static_next/</code> 重写与缓存头；Chrome headless 通过 CDP 注入 <code>sendToFlutter</code> 记录事件、轮询 <code>bridgeMethods</code> 就绪、实现 <code>onImageParse</code> 返回 data URL；每个场景 1 预热 + 5 次调用 <code>bridgeMethods.setContent({...})</code>，用 <code>onReady</code>、DOM 文本/图片就绪、两次 <code>requestAnimationFrame</code> 计时，并读取 <code>Performance.getMetrics</code>/<code>Memory.getDOMCounters</code> 增量。冷/热壳分别用新 profile 与同浏览器 reload。</li>
+      <li><strong>SlimeWorks Flutter Web harness：</strong>隔离工程复制 <code>reader_paginator.dart</code>、<code>reader_annotation_render.dart</code>（仅改 <code>material_ui</code>→<code>flutter/material</code> 与本地 import）、<code>reader_html_block_style.dart</code>、<code>novel_annotation.dart</code>；使用 <code>flutter_widget_from_html 0.15.3</code>、FZ 字体、390×844、页 358×812；<code>flutter build web --release --no-web-resources-cdn</code>；Dart 经 JS interop 暴露 <code>__slimeRun</code>，执行与实际 <code>ReaderContent</code> 相同的分页模式：纯文本、HTML 展平、HTML 分页、HtmlWidget 滚动/含图；与 textbook 相同口径取 <code>endOfFrame</code>+两次 rAF，1 预热 + 5 次。</li>
+      <li><strong>SlimeWorks 真实组件：</strong>隔离副本运行 <code>dart run build_runner build</code> 生成路由后，新增 benchmark widget test，用真实 <code>pumpAppPage</code>/<code>ReaderContent</code>（移动端 390×844，主题/字体来自项目配置）运行 6 个场景；读取 <code>[ReaderLoad]</code> 日志与 <code>RepaintBoundary.toImage</code>；另做 ReaderPaginator 独立 microbench 与字号 16→20 重排测试。</li>
+      <li><strong>Rust parser：</strong>隔离副本编译 <code>novel_reader</code> example（release；因环境离线/无 OpenSSL 头，临时副本去掉 reqwest TLS feature；解析代码未改），用 Python 生成 TXT（20×80、100×300 段）与 EPUB2（30 章 xhtml + CSS + PNG + ncx/opf）；调用 <code>TxtParser::parse</code>、<code>NovelParser::count_chapters</code>、<code>EpubParser::parse</code> 与 <code>EpubParser::get_chapter_content</code>。</li>
+    </ol>
+
+    <h3>6.2 关键代码索引</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>主题</th><th>文件与行号（相对各自仓库根）</th></tr></thead>
+        <tbody>
+          <tr><td>SlimeWorks 渲染决策 / 展平 / 异步分页 / HtmlWidget</td><td><code>lib/pages/novel_reader/components/reader_content.dart:1180, 1578, 1795-1813, 1843-1876, 2075, 2175, 2605, 2781</code></td></tr>
+          <tr><td>SlimeWorks 分页算法 / 阈值</td><td><code>lib/core/utils/reader_paginator.dart:198, 225, 276</code>；HTML 文本展平与高亮坐标在 <code>lib/core/utils/reader_annotation_render.dart</code></td></tr>
+          <tr><td>SlimeWorks 章节加载 / 取消 / 进度</td><td><code>lib/view_models/novel_reader_viewmodel.dart:204-300, 341-406</code>；Rust API <code>rust/novel_reader/src/api/mod.rs:664, 749</code>；EPUB 保留 <code>&lt;p&gt;</code> 等标签 <code>rust/novel_reader/src/parser/parser_epub.rs:826</code></td></tr>
+          <tr><td>textbook 资源解包 / 本地服务器 / 路径重写</td><td><code>lib/src/core/services/http_server_manager.dart:80-87, 99-150</code>（路径重写在 139–150）；缓存中间件 <code>lib/src/core/services/http_middleware.dart:50-76</code>；<code>scripts/migrate_next_assets.sh</code></td></tr>
+          <tr><td>textbook WebView / 桥接 / 500 ms / 队列</td><td><code>lib/src/views/reading/widgets/reading_webview_container.dart:119, 358-410</code>；<code>lib/src/core/services/webview_bridge_core.dart:170-224, 233-321, 326-384</code></td></tr>
+          <tr><td>textbook 章节数据 / 本地缓存分支 / 注释/书签下发</td><td><code>lib/src/core/provider/book_provider_impl.dart:99-145, 177-261</code>；模型字段 <code>lib/src/core/models/book_model.dart:65-92</code></td></tr>
+          <tr><td>textbook 桥接方法面 / 事件</td><td><code>lib/src/core/services/webview_bridge_methods.dart:10-183</code>；<code>lib/src/core/services/webview_bridge_event_handler.dart</code>；JS 运行时 <code>assets/tiptap/static_next/static/chunks/030f2854014c4329.js</code>（<code>window.bridgeMethods.*</code>）</td></tr>
+          <tr><td>textbook 功能面板 / AI / 音频</td><td><code>lib/src/views/reading/widgets/reading_panel_overlay.dart:14-19, 142-149</code>；<code>lib/src/views/reading/reading_screen.dart:554-570, 687-710</code>；<code>lib/src/views/reading/widgets/reading_webview_container.dart:128-130</code>；<code>lib/src/core/services/audio_player_service.dart</code>；<code>lib/src/views/reading/more_screen.dart:150-152</code></td></tr>
+          <tr><td>SlimeWorks 功能范围与已知缺口</td><td><code>docs/PRD/2026-12-18-阅读器-prd.md:34, 64-130, 208-215</code>；<code>lib/pages/novel_reader/components/reader_chrome.dart:168-208</code>（未接线 AI 槽位）</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>6.3 证据强度说明</h3>
+    <ul>
+      <li>本文所有毫秒数均来自本机同一次会话的上述隔离 harness/test；原始样本分布与汇总已随报告存放在 <a href="assets/reader-benchmark-raw.json"><code>assets/reader-benchmark-raw.json</code></a>（含 host/工具版本、夹具哈希、各场景样本与壳资源明细）。</li>
+      <li>网络请求、移动端温度/降频、真机 WebView 进程隔离、GPU 合成与真实书库中复杂公式/表格/大图未纳入；相应结论已在 4.9 明确标注为未验证或推断。</li>
+      <li>本次未修改两边源码；所有构建、测试与基准均在隔离副本/临时目录完成。</li>
+    </ul>
+  </section>
+
+  <footer>
+    报告生成：2026-12-18 · 只读对比分析 · 所有实测数字受主机、浏览器版本、字体与软件光栅条件约束，请结合真机验证后再做最终架构决策。
+  </footer>
+</div>
+</body>
+</html>
