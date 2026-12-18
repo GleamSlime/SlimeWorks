@@ -97,6 +97,21 @@ fn search_all_novels_with_empty_keyword_short_circuits() {
 }
 
 #[test]
+fn novel_tag_actions_validate_params_before_touching_db() {
+    // 标签 action 的空参数校验必须在触达 novel DB 之前短路
+    let err = call("delete_novel_tag_rule", json!({})).unwrap_err();
+    assert!(err.contains("rule_id 不能为空"), "实际错误: {}", err);
+    let err = call("start_novel_tag_scan", json!({"rule_id": " "})).unwrap_err();
+    assert!(err.contains("rule_id 不能为空"), "实际错误: {}", err);
+    // 状态查询仅读内存注册表，无任务时返回 null
+    assert_eq!(call("get_novel_tag_scan_status", json!({})).unwrap(), Value::Null);
+    assert_eq!(
+        call("get_novel_tag_scan_status", json!({"job_id": "不存在"})).unwrap(),
+        Value::Null
+    );
+}
+
+#[test]
 fn update_novel_cover_base64_param_validation_before_any_db_write() {
     // novel_id / image_base64 为空的校验发生在解码与写盘之前
     let err = call(
