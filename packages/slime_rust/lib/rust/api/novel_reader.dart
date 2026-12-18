@@ -26,6 +26,15 @@ Future<BigInt> addNovelReadingSeconds({
 Future<String> getNovelReadingStats() =>
     RustLib.instance.api.crateApiNovelReaderGetNovelReadingStats();
 
+/// 获取书籍推荐分页 JSON（异步执行，避免 10 万级书库排序阻塞 UI）。
+Future<String> getNovelRecommendations({
+  required BigInt offset,
+  required BigInt limit,
+}) => RustLib.instance.api.crateApiNovelReaderGetNovelRecommendations(
+  offset: offset,
+  limit: limit,
+);
+
 /// 扫描文件夹获取书籍列表
 List<NovelMetadata> scanNovelsFolder({required String folderPath}) => RustLib
     .instance

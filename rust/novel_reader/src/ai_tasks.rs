@@ -1223,7 +1223,6 @@ pub fn aggregate_classifications(
         explicit_content,
     })
 }
-
 fn write_detection_tags(novel_id: &str, summary: &NovelDetectionSummary) -> Result<(), String> {
     // 读取最新标签、合并和写入在同一书籍库锁内完成，避免覆盖用户并发编辑。
     let mut library = lock_or_recover(crate::api::get_library());
@@ -1238,6 +1237,7 @@ fn write_detection_tags(novel_id: &str, summary: &NovelDetectionSummary) -> Resu
     db_module::db_set("novels".to_string(), novel_id.to_string(), raw)
         .map_err(|error| format!("写回小说标签失败: {}", error))?;
     *novel = updated;
+    crate::api::note_library_structure_mutation();
     Ok(())
 }
 

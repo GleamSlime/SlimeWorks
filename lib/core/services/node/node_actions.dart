@@ -11,6 +11,7 @@ abstract final class NodeActions {
   static const String getNovelDetails = 'get_novel_details';
   static const String addNovelReadingSeconds = 'add_novel_reading_seconds';
   static const String getNovelReadingStats = 'get_novel_reading_stats';
+  static const String recommendNovels = 'recommend_novels';
   static const String listSmartFolders = 'list_smart_folders';
   static const String getMediaCollectionItems = 'get_media_collection_items';
   static const String checkMediaPathsExist = 'check_media_paths_exist';
@@ -222,6 +223,13 @@ abstract final class NodeActionTimeouts {
       return Options(
         sendTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 45),
+      );
+    }
+    // 推荐：10 万本书首次懒建倒排索引可能略慢，但结果只返回当页少量 id。
+    if (action == NodeActions.recommendNovels) {
+      return Options(
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
       );
     }
     // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。

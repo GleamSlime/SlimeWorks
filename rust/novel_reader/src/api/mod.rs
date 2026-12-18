@@ -2,6 +2,7 @@ use slime_logger::{sw_info, sw_warn};
 mod api_annotations;
 mod api_details;
 mod api_metadata;
+mod api_recommend;
 mod api_search;
 mod api_search_cache;
 mod epub_content_cache;
@@ -11,6 +12,7 @@ mod novel_paging;
 pub use api_annotations::*;
 pub use api_details::*;
 pub use api_metadata::*;
+pub use api_recommend::*;
 pub use api_search::*;
 pub use folders::*;
 pub use novel_paging::*;
@@ -21,6 +23,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::scanner::DirectoryScanner;
@@ -33,6 +36,31 @@ static NOVEL_LIBRARY: OnceLock<Arc<Mutex<Vec<NovelMetadata>>>> = OnceLock::new()
 
 // 全局存储的文件夹列表
 static FOLDER_LIST: OnceLock<Arc<Mutex<Vec<NovelFolder>>>> = OnceLock::new();
+
+// 书籍库版本号：推荐排序缓存按「库 revision + 种子签名」失效。
+// 结构性版本号只随标签/作者/文件夹/标题/增删书变化，用于决定是否重建倒排索引；
+// 阅读进度等高频写入只递增总版本号，不触发索引重建。
+static LIBRARY_REVISION: AtomicU64 = AtomicU64::new(1);
+static LIBRARY_STRUCTURE_REVISION: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn library_revision() -> u64 {
+    LIBRARY_REVISION.load(Ordering::SeqCst)
+}
+
+pub(crate) fn library_structure_revision() -> u64 {
+    LIBRARY_STRUCTURE_REVISION.load(Ordering::SeqCst)
+}
+
+/// 标记书籍元数据发生变化（阅读进度、收藏等非结构字段）。
+pub(crate) fn note_library_mutation() {
+    LIBRARY_REVISION.fetch_add(1, Ordering::SeqCst);
+}
+
+/// 标记书籍结构/特征发生变化（标签、作者、文件夹、标题、增删书）。
+pub(crate) fn note_library_structure_mutation() {
+    LIBRARY_REVISION.fetch_add(1, Ordering::SeqCst);
+    LIBRARY_STRUCTURE_REVISION.fetch_add(1, Ordering::SeqCst);
+}
 
 // ─────────────────────────────────────────────────────────────
 // 获取应用数据目录
@@ -524,6 +552,9 @@ pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, Str
             library.push(novel.clone());
         }
     }
+    if !novels.is_empty() {
+        note_library_structure_mutation();
+    }
     drop(library);
     let ids: Vec<String> = novels.iter().map(|n| n.id.clone()).collect();
     crate::folder_cover::refresh_folder_covers_for_book_ids(&ids);
@@ -612,6 +643,7 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
             .map_err(|e| format!("删除小说记录失败: {}", e))?;
     }
     library.clear();
+    note_library_structure_mutation();
     drop(library);
     api_details::clear_all_details_data()?;
     crate::folder_cover::clear_all_folder_cover_caches();
@@ -969,6 +1001,7 @@ pub fn apply_keyword_rules_to_all_novels_batch(
                     .map_err(|e| format!("保存标签失败({}): {}", novel.id, e))?;
             }
         }
+        note_library_structure_mutation();
     }
 
     let completed = end;
@@ -1042,6 +1075,9 @@ pub fn scan_novels_folder_batched(
                 Err(e) => sw_warn!("[novel_db] 序列化扫描结果 {} 失败: {}", stored.id, e),
             }
             novels.push(stored);
+        }
+        if !novels.is_empty() {
+            note_library_structure_mutation();
         }
     }
     let ids: Vec<String> = novels.iter().map(|n| n.id.clone()).collect();
