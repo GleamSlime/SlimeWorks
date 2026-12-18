@@ -63,7 +63,6 @@
 1550 lib/view_models/novel_library_viewmodel.dart
 1646 lib/view_models/novel_library_viewmodel_novel.dart
 1229 lib/view_models/novel_reader_viewmodel.dart
-1636 rust/extract_module/src/extractor.rs
 3090 rust/game_library/src/api.rs
 2084 rust/lan_transfer/src/transfer.rs
 1366 rust/ledger_module/src/api.rs
