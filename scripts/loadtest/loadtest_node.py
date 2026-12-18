@@ -64,6 +64,7 @@ class Endpoint:
     allow_warmup_timeout: bool = False
 
 
+# 计算从起始时间到现在的毫秒数。
 def elapsed_ms(start: float) -> float:
     return (time.monotonic() - start) * 1000.0
 
@@ -117,6 +118,7 @@ def http_request(
             pass
 
 
+# 按状态码、响应类型与 success 字段判断请求是否成功。
 def response_ok(
     status: int | None,
     body: bytes,
@@ -132,6 +134,7 @@ def response_ok(
     return b'"success":true' in prefix and b'"success":false' not in prefix
 
 
+# 校验预热响应：章节数未重算、搜索有命中。
 def validate_warmup_payload(endpoint: Endpoint, body: bytes) -> None:
     if endpoint.name == "chapter_counts":
         payload = json.loads(body)
@@ -149,6 +152,7 @@ def validate_warmup_payload(endpoint: Endpoint, body: bytes) -> None:
 
 
 class NodeProcess:
+    # 保存节点进程配置与日志路径。
     def __init__(
         self,
         binary: Path,
@@ -168,6 +172,7 @@ class NodeProcess:
         self.stdout_path = isolation_root / "node.stdout.log"
         self.stderr_path = isolation_root / "node.stderr.log"
 
+    # 启动节点并轮询 /health，超时或提前退出时抛错。
     def start(self, wait_seconds: float = 45.0) -> None:
         env = sanitized_node_env(self.data_dir, self.base_env)
         stdout = self.stdout_path.open("ab")
@@ -223,6 +228,7 @@ class NodeProcess:
             f"等待 /health 超时（{wait_seconds:.0f}s）；stderr 末尾:\n{self.tail(self.stderr_path)}"
         )
 
+    # 读取日志文件末尾内容，失败返回占位文本。
     @staticmethod
     def tail(path: Path, limit: int = 2000) -> str:
         try:
@@ -231,6 +237,7 @@ class NodeProcess:
         except OSError:
             return "<无日志>"
 
+    # 终止节点进程，超时后强制结束。
     def stop(self) -> None:
         process = self.process
         if process is None or process.poll() is not None:
@@ -247,6 +254,7 @@ class NodeProcess:
                 pass
         self.process = None
 
+    # 停止后短暂等待再重新启动节点。
     def restart(self) -> None:
         self.stop()
         time.sleep(0.2)
@@ -256,6 +264,7 @@ class NodeProcess:
         return self.process is not None and self.process.poll() is None
 
 
+# 根据 seed 状态构造各只读接口压测配置。
 def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
     json_headers = {
         "Content-Type": "application/json",
@@ -268,6 +277,7 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
         "Connection": "close",
     }
 
+    # 构造 /node/call POST 接口配置。
     def call(
         name: str,
         describe: str,
@@ -299,6 +309,7 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
             allow_warmup_timeout=allow_warmup_timeout,
         )
 
+    # 构造二进制 GET 接口配置。
     def get_bytes(name: str, describe: str, path: str, **kwargs) -> Endpoint:
         return Endpoint(
             name=name,
@@ -476,6 +487,7 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
     return endpoints
 
 
+# 预生成示例文件夹封面并校验版本非空。
 def prepare_folder_cover(host: str, port: int, config: dict, folder_id: str) -> None:
     auth_digest = hashlib.sha256(config["auth"].encode("utf-8")).hexdigest()
     spec = RequestSpec(
@@ -507,6 +519,7 @@ def prepare_folder_cover(host: str, port: int, config: dict, folder_id: str) -> 
         raise RuntimeError(f"文件夹封面生成失败（version 为空）: {versions}")
 
 
+# 按最近秩法计算排序样本的百分位值。
 def percentile(sorted_values: list[float], p: float) -> float:
     if not sorted_values:
         return 0.0
@@ -514,6 +527,7 @@ def percentile(sorted_values: list[float], p: float) -> float:
     return sorted_values[min(rank - 1, len(sorted_values) - 1)]
 
 
+# 以指定并发运行一轮压测并汇总延迟与吞吐指标。
 def run_level(
     host: str,
     port: int,
@@ -536,6 +550,7 @@ def run_level(
     stop_event = threading.Event()
     start_event = threading.Event()
 
+    # 压测工作线程：在时间窗口内循环发请求并记录指标。
     def worker(index: int) -> None:
         nonlocal total_requests
         latencies = thread_latencies[index]
@@ -610,6 +625,7 @@ def run_level(
     }
 
 
+# 采集平台、CPU 与内存总量等主机信息。
 def collect_host_info() -> dict:
     memory_total = None
     try:
@@ -627,6 +643,7 @@ def collect_host_info() -> dict:
     }
 
 
+# 读取仓库当前 HEAD 提交号，失败返回 None。
 def git_commit(repo_root: Path) -> str | None:
     try:
         result = subprocess.run(
@@ -640,6 +657,7 @@ def git_commit(repo_root: Path) -> str | None:
         return None
 
 
+# 流式计算文件 SHA-256 摘要。
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -648,6 +666,7 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+# 将压测报告渲染为 Markdown 文本。
 def format_markdown(report: dict) -> str:
     lines: list[str] = []
     lines.append(f"# slime_node 压测报告（{report['label']}）")
@@ -714,6 +733,7 @@ def format_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+# 按接口与并发级别对比当前结果与基线指标。
 def build_comparison(
     current_results: list[dict], baseline: dict
 ) -> list[dict]:
@@ -747,6 +767,7 @@ def build_comparison(
     return comparison
 
 
+# 解析参数、校验隔离配置并执行压测与报告输出。
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", help="slime_node 可执行文件（默认 rust/target/release/slime_node）")

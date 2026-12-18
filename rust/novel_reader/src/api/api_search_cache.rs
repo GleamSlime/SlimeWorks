@@ -18,6 +18,7 @@ const SEARCH_KEY_LOCK_SHARDS: usize = 32;
 static SEARCH_KEY_LOCKS: OnceLock<Vec<Mutex<()>>> = OnceLock::new();
 static SEARCH_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// 取 key 对应的分片锁，把同一本书的并发解析串行化。
 fn search_key_lock(key: &str) -> &'static Mutex<()> {
     let locks = SEARCH_KEY_LOCKS
         .get_or_init(|| (0..SEARCH_KEY_LOCK_SHARDS).map(|_| Mutex::new(())).collect());
@@ -204,6 +205,7 @@ fn load_search_chapters_from_disk(file_path: &str) -> Option<Vec<SearchChapterTe
     serde_json::from_str(&text).ok()
 }
 
+/// 将去标签章节文本原子写入磁盘缓存；临时文件名带序号避免并发覆盖。
 fn save_search_chapters_to_disk(file_path: &str, chapters: &[SearchChapterText]) {
     let Some(path) = search_disk_file(file_path) else {
         return;
@@ -277,6 +279,10 @@ pub(crate) fn prewarm_search_cache_async(file_path: String) {
     }
 }
 
+/// 获取去标签章节文本：依次查内存 LRU、磁盘缓存，未命中时解析并按需落盘。
+///
+/// 同一本书的未命中解析通过分片锁串行化；`persist_disk` 为 true 时写入
+/// `search_text.json`。
 pub(super) fn get_search_chapters(
     file_path: &str,
     content: Option<&NovelContent>,

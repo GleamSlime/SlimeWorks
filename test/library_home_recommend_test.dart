@@ -15,6 +15,7 @@ import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
 import 'helpers/page_golden.dart';
 
+/// 可控推荐服务替身，记录调用次数并按 handler 返回分页。
 class _FakeRecommendationService extends NovelRecommendationService {
   _FakeRecommendationService(this.localHandler);
 
@@ -28,6 +29,7 @@ class _FakeRecommendationService extends NovelRecommendationService {
   int calls = 0;
   int nodeCalls = 0;
 
+  /// 记录本机调用次数并委托 localHandler。
   @override
   Future<NovelRecommendationPage> fetchLocal({
     required int offset,
@@ -37,6 +39,7 @@ class _FakeRecommendationService extends NovelRecommendationService {
     return localHandler(offset, limit);
   }
 
+  /// 记录节点调用并委托 nodeHandler，未设置时模拟旧节点不支持。
   @override
   Future<NovelRecommendationPage> fetchFromNode({
     required String nodeId,
@@ -50,6 +53,7 @@ class _FakeRecommendationService extends NovelRecommendationService {
   }
 }
 
+/// 构造测试用书籍元数据。
 NovelMetadata _book(
   String id,
   String title, {
@@ -71,6 +75,7 @@ NovelMetadata _book(
   coverPath: null,
 );
 
+/// 构造单页推荐结果，自动计算 total。
 NovelRecommendationPage _singlePage(
   List<NovelRecommendationItem> items, {
   required int offset,

@@ -70,9 +70,6 @@ class $AssetsImageTrayGen {
 
 abstract final class Assets {
   static const $AssetsImageGen image = $AssetsImageGen();
-
-  /// List of all assets
-  static List<dynamic> get values => [image];
 }
 
 class AssetGenImage {
