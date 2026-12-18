@@ -540,6 +540,14 @@ class TaskRow extends StatelessWidget {
               ),
             ),
           ],
+          if (!task.finished && task.items.isNotEmpty)
+            for (final item in task.items)
+              _TaskItemRow(
+                item: item,
+                fallbackGroupId: task.id,
+                onCancel: onCancel,
+                color: s.accent,
+              ),
           Row(
             children: [
               Expanded(
@@ -572,11 +580,97 @@ class TaskRow extends StatelessWidget {
                     goRouter.go(task.route!);
                   },
                 ),
+              if (task.onRetry != null)
+                _TaskAction(label: '重试', onTap: task.onRetry),
               if (task.canCancel)
                 _TaskAction(label: '取消', onTap: () => onCancel?.call(task.id)),
               if (task.finished) _TaskAction(label: '移除', onTap: onRemove),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 组内当前文件的逐条进度与单文件取消。
+class _TaskItemRow extends StatelessWidget {
+  const _TaskItemRow({
+    required this.item,
+    required this.fallbackGroupId,
+    required this.color,
+    this.onCancel,
+  });
+
+  final AppTaskItem item;
+  final String fallbackGroupId;
+  final ValueChanged<String>? onCancel;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
+    final progress = item.progress?.clamp(0.0, 1.0);
+    return Container(
+      key: ValueKey('task-item-${item.id}'),
+      margin: EdgeInsets.only(top: m.kSpace8),
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace8,
+        vertical: scaleW(6),
+      ),
+      decoration: BoxDecoration(
+        color: s.surfaceRaised.withValues(alpha: .55),
+        borderRadius: m.radiusCard,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.title,
+                  style: AppTextStyles.caption(
+                    context,
+                  ).copyWith(color: s.textSecondary, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (item.canCancel)
+                _TaskAction(
+                  key: ValueKey('task-item-cancel-${item.id}'),
+                  label: '取消',
+                  onTap:
+                      item.onCancel ?? () => onCancel?.call(item.id.isEmpty ? fallbackGroupId : item.id),
+                ),
+            ],
+          ),
+          if (item.detail != null)
+            Padding(
+              padding: EdgeInsets.only(top: scaleW(1)),
+              child: Text(
+                item.detail!,
+                style: AppTextStyles.caption(
+                  context,
+                ).copyWith(color: s.textTertiary),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          if (progress != null) ...[
+            SizedBox(height: scaleW(4)),
+            ClipRRect(
+              borderRadius: m.radiusPill,
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: scaleW(2),
+                backgroundColor: s.surfaceRaised,
+                valueColor: AlwaysStoppedAnimation<Color>(color),
+              ),
+            ),
+          ],
         ],
       ),
     );
