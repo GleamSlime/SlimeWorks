@@ -51,10 +51,16 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
   String? _filterRegistrationKey;
   bool _initializationStarted = false;
   int _lastRecoveryGeneration = 0;
+  bool _pageVisible = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible != visible) {
+      _pageVisible = visible;
+      _controller.onPageVisibilityChanged(visible);
+    }
     final lifecycle = PageStateLifecycle.maybeOf(context);
     if (!identical(lifecycle, _pageStateLifecycle)) {
       _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
@@ -124,6 +130,10 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
   @override
   void dispose() {
+    if (_pageVisible) {
+      _pageVisible = false;
+      _controller.onPageVisibilityChanged(false);
+    }
     _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
     NetworkMonitor.shared.removeListener(_onNetworkChanged);
     super.dispose();

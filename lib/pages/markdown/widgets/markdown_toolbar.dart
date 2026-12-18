@@ -18,6 +18,7 @@ class MarkdownToolbar extends StatelessWidget {
     required this.canUndo,
     required this.canRedo,
     required this.uploading,
+    this.uploadProgress = 0,
   });
 
   final void Function(MarkdownFormat format) onFormat;
@@ -28,6 +29,7 @@ class MarkdownToolbar extends StatelessWidget {
   final bool canUndo;
   final bool canRedo;
   final bool uploading;
+  final double uploadProgress;
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +72,21 @@ class MarkdownToolbar extends StatelessWidget {
       if (uploading)
         Padding(
           padding: EdgeInsets.symmetric(horizontal: AppTheme.metrics.kSpace8),
-          child: SizedBox(
-            width: scaleW(16),
-            height: scaleW(16),
-            child: const CircularProgressIndicator(strokeWidth: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: scaleW(16),
+                height: scaleW(16),
+                child: const CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: AppTheme.metrics.kSpace4),
+              Text(
+                '${(uploadProgress.clamp(0.0, 1.0) * 100).round()}%',
+                key: const ValueKey('markdown-toolbar-upload-percent'),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+            ],
           ),
         ),
     ];
