@@ -35,7 +35,6 @@
 1160 lib/pages/ledger/components/ledger_shared.dart
 1070 lib/pages/ledger/components/ledger_tx_editor.dart
 803 lib/pages/ledger/ledger_stats_screen.dart
-2071 lib/pages/ledger/models/ledger_models.dart
 1065 lib/pages/location/location_screen.dart
 1729 lib/pages/manga/manga_comic_detail_screen.dart
 1648 lib/pages/manga/reader/manga_reader_screen.dart
