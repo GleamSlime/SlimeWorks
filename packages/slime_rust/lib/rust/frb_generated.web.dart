@@ -27,6 +27,7 @@ import 'api/module_manager.dart';
 import 'api/music_player.dart';
 import 'api/ncm_decrypt.dart';
 import 'api/novel_reader.dart';
+import 'api/novel_search.dart';
 import 'api/power_stats.dart';
 import 'api/sentry_log.dart';
 import 'api/simple.dart';
@@ -477,6 +478,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NovelMetadata dco_decode_novel_metadata(dynamic raw);
 
   @protected
+  NovelSearchPageResult dco_decode_novel_search_page_result(dynamic raw);
+
+  @protected
   NovelSearchResult dco_decode_novel_search_result(dynamic raw);
 
   @protected
@@ -544,6 +548,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchBatchResult dco_decode_search_batch_result(dynamic raw);
+
+  @protected
+  SearchIndexProgress dco_decode_search_index_progress(dynamic raw);
+
+  @protected
+  SearchIndexStatus dco_decode_search_index_status(dynamic raw);
 
   @protected
   SearchMatch dco_decode_search_match(dynamic raw);
@@ -1061,6 +1071,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NovelMetadata sse_decode_novel_metadata(SseDeserializer deserializer);
 
   @protected
+  NovelSearchPageResult sse_decode_novel_search_page_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NovelSearchResult sse_decode_novel_search_result(
     SseDeserializer deserializer,
   );
@@ -1142,6 +1157,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchBatchResult sse_decode_search_batch_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchIndexProgress sse_decode_search_index_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SearchIndexStatus sse_decode_search_index_status(
     SseDeserializer deserializer,
   );
 
@@ -1789,6 +1814,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_novel_metadata(NovelMetadata self, SseSerializer serializer);
 
   @protected
+  void sse_encode_novel_search_page_result(
+    NovelSearchPageResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_novel_search_result(
     NovelSearchResult self,
     SseSerializer serializer,
@@ -1891,6 +1922,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_search_batch_result(
     SearchBatchResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_index_progress(
+    SearchIndexProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_index_status(
+    SearchIndexStatus self,
     SseSerializer serializer,
   );
 
