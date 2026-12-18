@@ -10,6 +10,7 @@ import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -19,6 +20,7 @@ import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as rust_api;
@@ -28,6 +30,7 @@ part 'novel_library_viewmodel_novel.dart';
 part 'novel_library_viewmodel_actions.dart';
 part 'novel_library_vm_load_state.dart';
 part 'novel_library_chapter_counts.dart';
+part 'novel_library_recent_reading.dart';
 
 const Loggers _logger = Loggers(name: '书库');
 
@@ -74,7 +77,10 @@ class _FolderCoverCandidates {
 
 /// 书库 ViewModel
 class NovelLibraryViewModel extends BaseViewModel
-    with _NovelLibraryLoadErrors, NovelFolderCoverCacheMixin {
+    with
+        _NovelLibraryLoadErrors,
+        _NovelRecentReadingMixin,
+        NovelFolderCoverCacheMixin {
   @override
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
   Worker? _nodeMutationWorker;
@@ -91,7 +97,9 @@ class NovelLibraryViewModel extends BaseViewModel
   Future<void>? _backgroundRemoteRefresh;
 
   // 书库 数据
+  @override
   final novels = <NovelMetadata>[].obs;
+  @override
   final remoteNovels = <NovelMetadata>[].obs;
 
   /// 最近一次远程取书失败的原因；空串表示没有错误。
@@ -180,8 +188,11 @@ class NovelLibraryViewModel extends BaseViewModel
   bool _localChapterCountsInFlight = false;
 
   // 远程节点映射
+  @override
   final remoteNovelNodeId = <String, String>{}.obs;
+  @override
   final remoteNovelNodeName = <String, String>{}.obs;
+  @override
   final remoteNovelRawId = <String, String>{}.obs;
   final remoteFolderDisplayNames = <String, String>{}.obs;
 
@@ -1059,17 +1070,6 @@ class NovelLibraryViewModel extends BaseViewModel
   /// 阅读历史条目的最大数量
   static const int readingHistoryLimit = 50;
 
-  /// 最近阅读的书（跨本机/远程，按最后阅读时间降序）。
-  /// 不受当前文件夹、标签筛选和搜索影响，否则“历史”会随浏览状态漂移。
-  List<NovelMetadata> get readingHistory {
-    final recent = <NovelMetadata>[
-      ...novels.where((n) => n.lastReadAt != null),
-      ...remoteNovels.where((n) => n.lastReadAt != null),
-    ]..sort((a, b) => b.lastReadAt!.toInt().compareTo(a.lastReadAt!.toInt()));
-    if (recent.length <= readingHistoryLimit) return recent;
-    return recent.sublist(0, readingHistoryLimit);
-  }
-
   /// 数据变更挂钩是否已安装（幂等）
   bool _dataHooksInstalled = false;
 
@@ -1121,6 +1121,7 @@ class NovelLibraryViewModel extends BaseViewModel
       _importTaskAdapter = getIt<NovelImportTaskAdapter>();
       _importTaskAdapter!.attach(this);
     }
+    unawaited(restoreRecentReadingCache());
   }
 
   @override
@@ -1140,17 +1141,22 @@ class NovelLibraryViewModel extends BaseViewModel
       unawaited(loadFolders());
       _scheduleRemoteRefreshDebounced();
     });
+    await restoreRecentReadingCache();
+    if (cachedRecentReading.isEmpty) recentReadingLoading.value = true;
+    // 最近阅读独立刷新：轻量 action，不等待全库分页列表完成。
+    _backgroundRemoteRecentRefresh = refreshRemoteRecentReading();
+    unawaited(_backgroundRemoteRecentRefresh);
+    _backgroundRemoteRefresh = refreshRemoteNovels();
+    unawaited(_backgroundRemoteRefresh);
     await Future.wait([loadData(), loadKeywordRules()]);
     unawaited(refreshNovelAiTasks());
     // 远程模式章节数只能来自节点返回的元数据，本机 JSON 里的那批属于另一份书库
     if (!nodeSettingsService.isRemoteMode) {
+      librarySnapshotLoaded = true;
+      recentReadingLoading.value = false;
       await loadChapterCounts();
       unawaited(ensureChapterCounts());
     }
-    // 审计 #3：远程刷新移出首屏 await——先显示本地书，远程到货再刷新。
-    // 原先 N 节点串行 × 全量封面 base64 的传输直接压在进页面链路上。
-    _backgroundRemoteRefresh = refreshRemoteNovels();
-    unawaited(_backgroundRemoteRefresh);
   }
 
   /// mutation tick 的远程刷新防抖：窗口内多次触发只执行最后一次。
@@ -1164,7 +1170,10 @@ class NovelLibraryViewModel extends BaseViewModel
 
   /// 供测试等待首屏后台远程刷新完成。
   Future<void> debugWaitRemoteRefresh() async {
-    await _backgroundRemoteRefresh;
+    await Future.wait([
+      ?_backgroundRemoteRefresh,
+      ?_backgroundRemoteRecentRefresh,
+    ]);
   }
 
   @override
@@ -1312,6 +1321,8 @@ class NovelLibraryViewModel extends BaseViewModel
     remoteNovelRawId.assignAll(rawIdMap);
     remoteFolderDisplayNames.assignAll(remoteFolderNames);
     remoteFolderRows.assignAll(nextFolderRows);
+    librarySnapshotLoaded = true;
+    unawaited(_persistRecentReadingCache());
     _logger.log(
       '[RemoteDebug] 汇总: remoteNovels=${allRemote.length}, remoteFolders=${remoteFolderNames.length}',
       name: '书库',
@@ -1400,6 +1411,7 @@ class NovelLibraryViewModel extends BaseViewModel
   /// 2. 新节点（with_cover=false 只回元数据）且书有封面 → 拼 GET /node/novel_cover
   ///    按需 URL，显示时 Image.network 流式取（首见闪占位可接受）；
   /// 3. 无节点上下文/无封面 → 回退 payload 的 cover_path（可能为 null，显示占位）。
+  @override
   NovelMetadata _buildRemoteNovelModel(
     Map<String, dynamic> payload,
     String syntheticId, [
@@ -1480,44 +1492,6 @@ class NovelLibraryViewModel extends BaseViewModel
         duration: duration ?? AppMotion.dwell,
       );
     });
-  }
-
-  Future<void> loadData() async {
-    await Future.wait([loadNovels(), loadFolders()]);
-  }
-
-  Future<void> loadNovels() async {
-    // 远程模式只展示当前节点的书，本机书库不读
-    if (nodeSettingsService.isRemoteMode) {
-      novels.clear();
-      novelsLoadError.value = null;
-      return;
-    }
-    final t = TimeConsumptionTest()..start(log: false);
-    try {
-      novels.value = getAllNovels();
-      novelsLoadError.value = null;
-      _logger.log(
-        '加载书籍 ${novels.length} 本(+${t.end(log: false)}ms)',
-        name: '书库',
-      );
-    } catch (e) {
-      _recordLibraryLoadError(novelsLoadError, '加载书籍列表失败', e);
-    }
-  }
-
-  Future<void> loadFolders() async {
-    if (nodeSettingsService.isRemoteMode) {
-      folders.clear();
-      foldersLoadError.value = null;
-      return;
-    }
-    try {
-      folders.value = getAllFolders();
-      foldersLoadError.value = null;
-    } catch (e) {
-      _recordLibraryLoadError(foldersLoadError, '加载文件夹失败', e);
-    }
   }
 
   void enterSelection(String firstId) {

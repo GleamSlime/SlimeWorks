@@ -6,6 +6,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
@@ -24,6 +25,7 @@ class LibraryDetailFrostedPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     return ClipRRect(
       borderRadius: m.radius20,
       child: BackdropFilter(
@@ -31,9 +33,10 @@ class LibraryDetailFrostedPanel extends StatelessWidget {
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.075),
+            // 磨砂面板底色跟随主题表面色，避免亮色主题仍是固定深色玻璃。
+            color: s.surface.withValues(alpha: s.isDark ? 0.42 : 0.74),
             borderRadius: m.radius20,
-            border: Border.all(color: Colors.white.withValues(alpha: 0.13)),
+            border: Border.all(color: s.glassBorder),
           ),
           child: child,
         ),
@@ -58,17 +61,18 @@ class LibraryDetailGlassIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.1),
+        color: s.surface.withValues(alpha: s.isDark ? 0.42 : 0.74),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.all(m.kSpace10),
-            child: DrawIcon(icon, size: m.kSpace18, color: Colors.white),
+            child: DrawIcon(icon, size: m.kSpace18, color: s.textPrimary),
           ),
         ),
       ),
@@ -86,7 +90,7 @@ class LibraryDetailChipLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
-    final tint = color ?? Colors.white;
+    final tint = color ?? AppSemantic.of(context).textPrimary;
     return Container(
       padding: EdgeInsets.symmetric(horizontal: m.kSpace10, vertical: m.kSpace4),
       decoration: BoxDecoration(
@@ -121,9 +125,10 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
+    final s = AppSemantic.of(context);
     return Row(
       children: [
-        DrawIcon(icon, size: m.kSpace18, color: const Color(0xFFB79CFF)),
+        DrawIcon(icon, size: m.kSpace18, color: s.accent),
         SizedBox(width: m.kSpace8),
         Expanded(
           child: Text(
@@ -132,7 +137,7 @@ class _SectionTitle extends StatelessWidget {
               context,
               fontSize: m.fontSize15,
               weight: FontWeight.w600,
-              color: Colors.white,
+              color: s.textPrimary,
             ),
           ),
         ),
@@ -142,7 +147,7 @@ class _SectionTitle extends StatelessWidget {
             style: AppTextStyles.role(
               context,
               fontSize: m.fontSize12,
-              color: Colors.white.withValues(alpha: 0.52),
+              color: s.textSecondary,
             ),
           ),
       ],
@@ -159,18 +164,22 @@ Widget buildLibraryBookDetailStatsGrid(
   required int Function() readingSeconds,
 }) {
   final m = AppTheme.metrics;
-  final columns = maxWidth >= 900
+  final s = AppSemantic.of(context);
+  final safeWidth = maxWidth > 0 ? maxWidth : 0.0;
+  final columns = safeWidth >= 900
       ? 4
-      : maxWidth >= 560
+      : safeWidth >= 560
       ? 3
       : 2;
   final spacing = m.kSpace12;
-  final itemWidth = (maxWidth - spacing * (columns - 1)) / columns;
+  final itemWidth = ((safeWidth - spacing * (columns - 1)) / columns)
+      .clamp(0.0, double.infinity)
+      .toDouble();
   final valueStyle = AppTextStyles.role(
     context,
     fontSize: m.fontSize18,
     weight: FontWeight.w700,
-    color: Colors.white,
+    color: s.textPrimary,
   );
   final stats = <({String label, Widget value, StrokeIcon icon})>[
     (
@@ -215,6 +224,7 @@ Widget buildLibraryBookDetailStatsGrid(
     children: [
       for (final stat in stats)
         SizedBox(
+          key: ValueKey('detail-stat-${stat.label}'),
           width: itemWidth,
           child: LibraryDetailFrostedPanel(
             padding: EdgeInsets.all(m.kSpace14),
@@ -226,7 +236,7 @@ Widget buildLibraryBookDetailStatsGrid(
                     DrawIcon(
                       stat.icon,
                       size: m.kSpace16,
-                      color: Colors.white.withValues(alpha: 0.58),
+                      color: s.textSecondary,
                     ),
                     SizedBox(width: m.kSpace6),
                     Text(
@@ -234,7 +244,7 @@ Widget buildLibraryBookDetailStatsGrid(
                       style: AppTextStyles.role(
                         context,
                         fontSize: m.fontSize12,
-                        color: Colors.white.withValues(alpha: 0.62),
+                        color: s.textSecondary,
                       ),
                     ),
                   ],
@@ -256,6 +266,7 @@ Widget buildLibraryBookDetailInfoCard(
   required NovelDetailsData details,
 }) {
   final m = AppTheme.metrics;
+  final s = AppSemantic.of(context);
   final rows = <(String, String)>[
     ('作者', (novel.author ?? '').trim().isEmpty ? '未知' : novel.author!.trim()),
     ('格式', novel.format.name.toUpperCase()),
@@ -265,7 +276,10 @@ Widget buildLibraryBookDetailInfoCard(
     ('文件路径', novel.filePath),
     ('添加时间', formatLibraryDate(novel.addedAt.toInt())),
     if (novel.lastReadAt != null)
-      ('最后阅读', formatLibraryDate(novel.lastReadAt!.toInt())),
+      (
+        '最后阅读',
+        formatLibraryDate(libraryEpochMillis(novel.lastReadAt!.toInt())),
+      ),
     if (novel.tags.isNotEmpty) ('标签', novel.tags.join(' · ')),
     if ((novel.notes ?? '').trim().isNotEmpty) ('笔记', novel.notes!.trim()),
   ];
@@ -289,7 +303,7 @@ Widget buildLibraryBookDetailInfoCard(
                     style: AppTextStyles.role(
                       context,
                       fontSize: m.fontSize13,
-                      color: Colors.white.withValues(alpha: 0.56),
+                      color: s.textSecondary,
                     ),
                   ),
                 ),
@@ -299,7 +313,7 @@ Widget buildLibraryBookDetailInfoCard(
                     style: AppTextStyles.role(
                       context,
                       fontSize: m.fontSize13,
-                      color: Colors.white.withValues(alpha: 0.9),
+                      color: s.textPrimary,
                       height: 1.45,
                     ),
                   ),
@@ -318,6 +332,7 @@ Widget buildLibraryBookDetailEpubCard(
   NovelEpubExtras epub,
 ) {
   final m = AppTheme.metrics;
+  final s = AppSemantic.of(context);
   final rows = <(String, String)>[
     if (epub.publisher != null) ('出版社', epub.publisher!),
     if (epub.language != null) ('语言', epub.language!),
@@ -346,7 +361,7 @@ Widget buildLibraryBookDetailEpubCard(
                     style: AppTextStyles.role(
                       context,
                       fontSize: m.fontSize13,
-                      color: Colors.white.withValues(alpha: 0.56),
+                      color: s.textSecondary,
                     ),
                   ),
                 ),
@@ -356,7 +371,7 @@ Widget buildLibraryBookDetailEpubCard(
                     style: AppTextStyles.role(
                       context,
                       fontSize: m.fontSize13,
-                      color: Colors.white.withValues(alpha: 0.9),
+                      color: s.textPrimary,
                       height: 1.45,
                     ),
                   ),
@@ -372,7 +387,7 @@ Widget buildLibraryBookDetailEpubCard(
               context,
               fontSize: m.fontSize13,
               weight: FontWeight.w600,
-              color: Colors.white.withValues(alpha: 0.78),
+              color: s.textPrimary,
             ),
           ),
           SizedBox(height: m.kSpace6),
@@ -381,7 +396,7 @@ Widget buildLibraryBookDetailEpubCard(
             style: AppTextStyles.role(
               context,
               fontSize: m.fontSize13,
-              color: Colors.white.withValues(alpha: 0.86),
+              color: s.textSecondary,
               height: 1.6,
             ),
           ),
@@ -399,6 +414,7 @@ Widget buildLibraryBookDetailChaptersCard(
   required ValueChanged<int> onChapterTap,
 }) {
   final m = AppTheme.metrics;
+  final s = AppSemantic.of(context);
   final chapters = details.chapters;
   return LibraryDetailFrostedPanel(
     padding: EdgeInsets.all(m.kSpace18),
@@ -417,7 +433,7 @@ Widget buildLibraryBookDetailChaptersCard(
             style: AppTextStyles.role(
               context,
               fontSize: m.fontSize13,
-              color: Colors.white.withValues(alpha: 0.62),
+              color: s.textSecondary,
             ),
           )
         else
@@ -430,7 +446,7 @@ Widget buildLibraryBookDetailChaptersCard(
               itemCount: chapters.length,
               separatorBuilder: (_, _) => Divider(
                 height: 1,
-                color: Colors.white.withValues(alpha: 0.08),
+                color: s.hairline,
               ),
               itemBuilder: (context, index) {
                 final chapter = chapters[index];
@@ -452,9 +468,7 @@ Widget buildLibraryBookDetailChaptersCard(
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize12,
-                              color: isCurrent
-                                  ? const Color(0xFFB79CFF)
-                                  : Colors.white.withValues(alpha: 0.4),
+                              color: isCurrent ? s.accentText : s.textTertiary,
                               weight: isCurrent
                                   ? FontWeight.w700
                                   : FontWeight.w400,
@@ -471,9 +485,7 @@ Widget buildLibraryBookDetailChaptersCard(
                             style: AppTextStyles.role(
                               context,
                               fontSize: m.fontSize13,
-                              color: isCurrent
-                                  ? const Color(0xFFCDBBFF)
-                                  : Colors.white.withValues(alpha: 0.86),
+                              color: isCurrent ? s.accentText : s.textPrimary,
                               weight: isCurrent
                                   ? FontWeight.w600
                                   : FontWeight.w400,
@@ -486,13 +498,13 @@ Widget buildLibraryBookDetailChaptersCard(
                             child: DrawIcon(
                               StrokeIcons.bookmark,
                               size: m.kSpace14,
-                              color: const Color(0xFFB79CFF),
+                              color: s.accent,
                             ),
                           ),
                         DrawIcon(
                           StrokeIcons.chevronRight,
                           size: m.kSpace16,
-                          color: Colors.white.withValues(alpha: 0.32),
+                          color: s.textTertiary,
                         ),
                       ],
                     ),
@@ -508,7 +520,7 @@ Widget buildLibraryBookDetailChaptersCard(
             style: AppTextStyles.role(
               context,
               fontSize: m.fontSize12,
-              color: Colors.white.withValues(alpha: 0.5),
+              color: s.textSecondary,
             ),
           ),
         ],
