@@ -12,6 +12,7 @@
 //! 本 crate 不依赖 Flutter：无头节点用自己的数据目录初始化即可完整工作。
 
 pub mod api;
+pub mod capabilities_cache;
 pub mod fingerprint;
 pub mod paths;
 pub mod pipeline;

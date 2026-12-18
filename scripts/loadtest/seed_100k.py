@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -21,6 +22,7 @@ import struct
 import subprocess
 import sys
 import time
+import wave
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -140,6 +142,20 @@ def build_folders() -> tuple[list[dict], list[dict]]:
     return folders, leaves
 
 
+# 生成一段可被 ffprobe/音频解析识别的最小 PCM WAV，用于音乐、压缩与波形压测。
+def write_wav(path: Path, duration: float, freq: float, rate: int = 8000) -> None:
+    frames = max(1, int(rate * duration))
+    samples = bytearray()
+    for index in range(frames):
+        value = int(12000 * math.sin(2 * math.pi * freq * index / rate))
+        samples.extend(struct.pack("<h", value))
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(bytes(samples))
+
+
 # 在隔离媒体目录生成若干图片集合并返回媒体库根。
 def generate_media(media_root: Path, cover_paths: list[Path], collections: int, items: int) -> Path:
     library_root = media_root / "media_library"
@@ -152,6 +168,47 @@ def generate_media(media_root: Path, cover_paths: list[Path], collections: int, 
             target = collection_dir / f"image_{j:02d}.png"
             shutil.copyfile(source, target)
     return library_root
+
+
+# 生成音频/音乐/压缩/Markdown 等模块的代表性样本文件，全部位于隔离媒体根内。
+def generate_module_assets(media_root: Path, cover_paths: list[Path]) -> dict[str, str]:
+    av_dir = media_root / "av"
+    music_dir = media_root / "music"
+    compression_dir = media_root / "compression"
+    markdown_dir = media_root / "markdown"
+    for directory in (av_dir, music_dir, compression_dir, markdown_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    audio_file = av_dir / "sample.wav"
+    write_wav(audio_file, 0.2, 440.0)
+    for index in range(10):
+        write_wav(music_dir / f"song_{index:02d}.wav", 0.05, 220.0 + index * 30)
+    for index in range(12):
+        write_wav(compression_dir / f"clip_{index:02d}.wav", 0.05, 330.0 + index * 20)
+    markdown_image = markdown_dir / "image.png"
+    shutil.copyfile(cover_paths[0], markdown_image)
+    cue_path = music_dir / "sample.cue"
+    cue_path.write_text(
+        "PERFORMER \"Loadtest\"\n"
+        "TITLE \"Loadtest Album\"\n"
+        "FILE \"song_00.wav\" WAVE\n"
+        "  TRACK 01 AUDIO\n"
+        "    TITLE \"Track 01\"\n"
+        "    PERFORMER \"Loadtest\"\n"
+        "    INDEX 01 00:00:00\n"
+        "  TRACK 02 AUDIO\n"
+        "    TITLE \"Track 02\"\n"
+        "    PERFORMER \"Loadtest\"\n"
+        "    INDEX 01 00:01:00\n",
+        encoding="utf-8",
+    )
+    return {
+        "audio_path": str(audio_file.resolve()),
+        "music_dir": str(music_dir.resolve()),
+        "cue_path": str(cue_path.resolve()),
+        "compression_dir": str(compression_dir.resolve()),
+        "markdown_image": str(markdown_image.resolve()),
+        "markdown_dir": str(markdown_dir.resolve()),
+    }
 
 
 # 生成指定数量书籍 TXT、元数据 JSONL 并返回章节数映射。
@@ -318,10 +375,11 @@ def main() -> int:
         args.media_collections,
         args.media_items_per_collection,
     )
+    module_assets = generate_module_assets(media_root, cover_paths)
 
     manifest_path = isolation_root / "seed-manifest.json"
     manifest = {
-        "schema": 1,
+        "schema": 2,
         "isolation_root": str(isolation_root),
         "data_dir": str(data_dir),
         "media_root": str(media_root),
@@ -330,6 +388,7 @@ def main() -> int:
         "chapter_counts_json": str(chapter_counts_path),
         "media_scan_root": str(media_scan_root),
         "state_path": str(state_path),
+        **module_assets,
     }
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -388,7 +447,7 @@ def main() -> int:
         f"数据规模: books={args.count}, folders={len(folders)}, "
         f"media_collections={args.media_collections}, "
         f"media_items={args.media_collections * args.media_items_per_collection}, "
-        f"cover_images={COVER_COUNT}"
+        f"cover_images={COVER_COUNT}, music_wav=10, compression_wav=12, module_assets=5"
     )
     print(f"生成耗时: {elapsed:.1f}s；生产目录状态未变化: {after_snapshot == before_snapshot}")
     print(f"压测命令: python3 scripts/loadtest/loadtest_node.py --data-dir {data_dir} --config {config_path} --label baseline")

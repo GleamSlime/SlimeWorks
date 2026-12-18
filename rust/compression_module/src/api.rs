@@ -4,15 +4,15 @@
 //! 出参是 camelCase JSON；所有字段读取做类型容错，路径/枚举/并发/ID 一律由 Rust 校验。
 //! action 名称集中登记在 `ACTIONS`，Node 与 Dart 都从这里对齐。
 
+use crate::capabilities_cache;
 use crate::paths;
 use crate::pipeline;
-use crate::probe;
 use crate::scheduler;
 use crate::store::{self, dirs, index, jobs};
 use crate::trash;
 use crate::types::{
-    Capabilities, CompressionStatus, DirectoryConfig, DirectoryRow, DirectorySummary, JobFilter,
-    JobRow, JobState, Preset, SourcePolicy, MAX_CONCURRENCY, COMPRESSION_RULES_VERSION,
+    CompressionStatus, DirectoryConfig, DirectoryRow, DirectorySummary, JobFilter, JobRow,
+    JobState, Preset, SourcePolicy, MAX_CONCURRENCY, COMPRESSION_RULES_VERSION,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -75,7 +75,7 @@ pub fn shutdown() {
 /// 能力探测：FFmpeg、编码器、回收站、并发范围与规则/schema 版本。
 pub fn capabilities() -> Result<Value, String> {
     let support = trash::support();
-    let caps: Capabilities = probe::detect_capabilities(support.supported, &support.reason);
+    let caps = capabilities_cache::detect_capabilities_cached(&support);
     let mut value = serde_json::to_value(&caps)
         .map_err(|e| format!("序列化能力信息失败: {}", e))?;
     if let Value::Object(ref mut map) = value {

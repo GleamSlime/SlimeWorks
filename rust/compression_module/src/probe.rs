@@ -29,7 +29,7 @@ fn suppress_console(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn suppress_console(_cmd: &mut Command) {}
 
-fn ffprobe_executable() -> String {
+pub fn ffprobe_executable() -> String {
     db_module::ffmpeg::ffprobe_cmd()
 }
 
