@@ -83,6 +83,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   final GlobalKey<ReaderContentState> _desktopReaderKey = GlobalKey();
   final GlobalKey<ReaderPanelHostState> _readerPanelKey =
       GlobalKey<ReaderPanelHostState>();
+  ReaderPanelKind? _activePanel;
   double _desktopProgress = 0;
   late final ReaderImmersiveController _immersive;
   late final Worker _selectionWorker;
@@ -194,11 +195,17 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
     return false;
   }
 
+  void _handlePanelChanged(ReaderPanelKind? panel) {
+    if (mounted && _activePanel != panel) {
+      setState(() => _activePanel = panel);
+    }
+  }
+
   void _showAnnotationPanel() =>
-      _readerPanelKey.currentState?.show(ReaderPanelKind.notes);
+      _readerPanelKey.currentState?.open(ReaderPanelKind.notes);
 
   void _showReaderSettingsSheet() =>
-      _readerPanelKey.currentState?.show(ReaderPanelKind.settings);
+      _readerPanelKey.currentState?.open(ReaderPanelKind.settings);
 
   void _showBookInfoDialog() {
     final libraryVm = Get.find<NovelLibraryViewModel>();
@@ -220,7 +227,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   }
 
   void _showCatalogPanel() =>
-      _readerPanelKey.currentState?.show(ReaderPanelKind.catalog);
+      _readerPanelKey.currentState?.open(ReaderPanelKind.catalog);
 
   void _showSearchPanel() =>
       _readerPanelKey.currentState?.show(ReaderPanelKind.search);
@@ -700,28 +707,15 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                               : Offset.zero,
                           child: ReaderBottomBar(
                             backgroundColor: _readerBgColor,
+                            selectedIndex: ReaderPanelHost.selectedIndexFor(
+                              _activePanel,
+                            ),
                             onCatalogPressed: () {
                               _exitImmersiveMode();
                               _showCatalogPanel();
                             },
                             onNotesPressed: _showAnnotationPanel,
                             onSettingsPressed: _showReaderSettingsSheet,
-                            trailing: !isImmersive && _pageCount > 0
-                                ? ReaderPageControls(
-                                    page: _pageIndex + 1,
-                                    pageCount: _pageCount,
-                                    fontSize: AppTheme.metrics.fontSize12,
-                                    color: AppReaderPaper.foregroundFor(
-                                      _readerBgColor,
-                                    ),
-                                    background: _readerBgColor.withAlpha(220),
-                                    onPrevious: () => _mobileReaderKey
-                                        .currentState
-                                        ?.turnPage(-1),
-                                    onNext: () => _mobileReaderKey.currentState
-                                        ?.turnPage(1),
-                                  )
-                                : null,
                           ),
                         ),
                       );
@@ -731,6 +725,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     panelKey: _readerPanelKey,
                     paperColor: _readerBgColor,
                     onOpenChanged: _immersive.setPanelOpen,
+                    onPanelChanged: _handlePanelChanged,
                     builders: _readerPanelBuilders(),
                   ),
                 ],
@@ -902,6 +897,9 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                         ),
                         ReaderBottomBar(
                           backgroundColor: _readerBgColor,
+                          selectedIndex: ReaderPanelHost.selectedIndexFor(
+                            _activePanel,
+                          ),
                           onCatalogPressed: _showCatalogPanel,
                           onNotesPressed: _showAnnotationPanel,
                           onSettingsPressed: _showReaderSettingsSheet,
@@ -913,6 +911,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
                     panelKey: _readerPanelKey,
                     paperColor: _readerBgColor,
                     onOpenChanged: _immersive.setPanelOpen,
+                    onPanelChanged: _handlePanelChanged,
                     builders: _readerPanelBuilders(),
                   ),
                 ],
