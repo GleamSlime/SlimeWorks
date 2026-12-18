@@ -11,7 +11,6 @@ import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/components/window/window_drag_region.dart';
-import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -887,7 +886,7 @@ class _CollectionLibraryScreenState
                 return KeyEventResult.handled;
               } else if (event.logicalKey.keyLabel == 'Delete') {
                 if (viewModel.isSelecting.value && viewModel.selectedIds.isNotEmpty) {
-                  _showDeleteNotImplemented(context);
+                  unawaited(confirmDeleteSelected(context, viewModel));
                   return KeyEventResult.handled;
                 }
               }
@@ -1033,23 +1032,6 @@ class _CollectionLibraryScreenState
           ),
         ),
       ),
-    );
-  }
-
-  /// TODO(#45): 实现批量删除并明确书籍、文件夹及元数据的级联范围。
-  Future<void> _showDeleteNotImplemented(BuildContext ctx) {
-    return AppDialog.show<void>(
-      ctx,
-      title: '提示',
-      message: '批量删除功能尚未实现，请单独删除书籍或文件夹。',
-      actions: [
-        Builder(
-          builder: (dialogContext) => FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('确定'),
-          ),
-        ),
-      ],
     );
   }
 

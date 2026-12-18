@@ -72,6 +72,7 @@ class _StubOllamaService extends OllamaService {
   final Map<String, String> responses = {};
   final Set<String> failOn = {};
   final List<String> calls = [];
+  void Function(int callCount, String text)? onTranslate;
 
   @override
   Future<String> translate({
@@ -82,8 +83,10 @@ class _StubOllamaService extends OllamaService {
     CancelToken? cancelToken,
   }) async {
     calls.add(text);
+    final result = responses[text] ?? '译文:$text';
+    onTranslate?.call(calls.length, text);
     if (failOn.contains(text)) throw Exception('模拟翻译失败');
-    return responses[text] ?? '译文:$text';
+    return result;
   }
 }
 
@@ -1045,6 +1048,68 @@ void main() {
       expect(vm.isTranslating.value, isFalse); // translationModel 为 null → 不触发
       vm.toggleAutoTranslate();
       expect(vm.isAutoTranslateEnabled.value, isFalse);
+    });
+  });
+
+  // ── 章节标题分批翻译与取消 ────────────────────────────────────────────────
+
+  group('章节标题翻译（分批 + 取消）', () {
+    late _StubOllamaService ollama;
+
+    setUp(() async {
+      await getIt.reset();
+      ollama = _StubOllamaService();
+      getIt.registerSingleton<OllamaService>(ollama);
+    });
+
+    tearDown(() async {
+      await getIt.reset();
+    });
+
+    test('分批翻译全部标题并缓存复用，关闭自动翻译恢复原标题', () async {
+      vm.chapters.assignAll([
+        for (var i = 0; i < NovelReaderViewModel.chapterTitleBatchSize * 2 + 1; i++)
+          chapter(i),
+      ]);
+      vm.isAutoTranslateEnabled.value = true;
+      vm.translationModel.value = 'test-model';
+
+      await vm.translateChapterTitles();
+
+      expect(ollama.calls.length, 17);
+      expect(
+        vm.chapters.every((item) => item.title.startsWith('译文:')),
+        isTrue,
+      );
+      // 二次调用命中缓存，不再请求模型
+      await vm.translateChapterTitles();
+      expect(ollama.calls.length, 17);
+
+      vm.toggleAutoTranslate();
+      expect(vm.isAutoTranslateEnabled.value, isFalse);
+      expect(vm.chapters.map((item) => item.title).toList(), [
+        for (var i = 0; i < 17; i++) '第$i章',
+      ]);
+    });
+
+    test('关闭自动翻译时取消后续批次，不应用已取消批次的译文', () async {
+      vm.chapters.assignAll([
+        for (var i = 0; i < NovelReaderViewModel.chapterTitleBatchSize + 4; i++)
+          chapter(i),
+      ]);
+      vm.isAutoTranslateEnabled.value = true;
+      vm.translationModel.value = 'test-model';
+      ollama.onTranslate = (count, _) {
+        if (count == NovelReaderViewModel.chapterTitleBatchSize) {
+          vm.toggleAutoTranslate();
+        }
+      };
+
+      await vm.translateChapterTitles();
+
+      expect(ollama.calls.length, NovelReaderViewModel.chapterTitleBatchSize);
+      expect(vm.chapters.every((item) => item.title.startsWith('第')), isTrue);
+      expect(vm.chapters.every((item) => !item.title.startsWith('译文:')), isTrue);
     });
   });
 
