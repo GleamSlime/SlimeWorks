@@ -188,11 +188,7 @@ pub fn extract_run_async(config_json: String) {
         extracted_file_size: result.extracted_size,
         elapsed_seconds: result.elapsed_seconds,
         estimated_remaining_seconds: 0.0,
-        status: if result.success {
-            ExtractStatus::Completed
-        } else {
-            ExtractStatus::Failed
-        },
+        status: final_extract_status(&result),
     };
     *progress_state.lock().unwrap() = Some(final_progress);
     *get_result_state().lock().unwrap() = Some(result);
@@ -207,6 +203,17 @@ pub fn extract_start(config_json: String) {
 
 pub fn extract_cancel() {
     extractor::request_cancel();
+}
+
+/// 取消时底层返回失败结果并带固定文案，这里还原为 Cancelled 终态供客户端区分。
+fn final_extract_status(result: &ExtractResult) -> ExtractStatus {
+    if result.success {
+        return ExtractStatus::Completed;
+    }
+    if result.error_message.as_deref() == Some("用户取消") {
+        return ExtractStatus::Cancelled;
+    }
+    ExtractStatus::Failed
 }
 
 /// 把本地目录整棵打包成系统临时目录下的 zip，返回 zip 的绝对路径。
@@ -249,6 +256,32 @@ mod tests {
     fn format_file_size_kb() {
         assert_eq!(extract_format_file_size(1024), "1.00 KB");
         assert_eq!(extract_format_file_size(1536), "1.50 KB");
+    }
+
+    #[test]
+    fn final_extract_status_distinguishes_cancel_and_failure() {
+        let base = ExtractResult {
+            success: true,
+            total_archives: 1,
+            total_file_size: 1,
+            extracted_size: 1,
+            elapsed_seconds: 0.1,
+            failed_archives: vec![],
+            error_message: None,
+        };
+        assert_eq!(final_extract_status(&base), ExtractStatus::Completed);
+        let cancelled = ExtractResult {
+            success: false,
+            error_message: Some("用户取消".to_string()),
+            ..base.clone()
+        };
+        assert_eq!(final_extract_status(&cancelled), ExtractStatus::Cancelled);
+        let failed = ExtractResult {
+            success: false,
+            error_message: Some("压缩包损坏".to_string()),
+            ..base
+        };
+        assert_eq!(final_extract_status(&failed), ExtractStatus::Failed);
     }
 
     #[test]

@@ -329,7 +329,9 @@ class ExtractService extends GetxService {
 
       progress.value = newProgress;
 
-      if (status == ExtractStatus.completed || status == ExtractStatus.failed) {
+      if (status == ExtractStatus.completed ||
+          status == ExtractStatus.failed ||
+          status == ExtractStatus.cancelled) {
         _stopPolling();
         _finalizeResult(newProgress);
       }
