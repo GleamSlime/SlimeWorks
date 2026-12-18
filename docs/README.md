@@ -66,6 +66,7 @@
 | `lib/core/services/media_prefs_service.dart` | 媒体质量偏好设置 |
 | `lib/core/services/game_library_service.dart` | 游戏库聚合服务（游戏、分类、统计、备份） |
 | `lib/core/services/ledger_service.dart` | 流水账：FFI JSON 包装 + 邮箱口令（`flutter_secure_storage`）+ 移动端节点中转 |
+| `lib/core/feedback/task_center.dart`、`task_dock.dart`、`*_task_adapter.dart` | 全局任务中心/任务坞与队列适配（语音、压缩、书库导入、漫画下载、解压、NCM）；取消转交原服务，失败记录保留，远程模式按入口能力隐藏本机任务 |
 
 ### Rust 层
 
@@ -234,8 +235,8 @@ rust/
 | `SystemTrayService` | 系统托盘（桌面端） | tray_manager |
 | `WindowPositionService` | 窗口位置持久化 | SharedPreferences |
 | `WebSocketManager` | WS 服务器(桌面)/客户端(移动) | Rust FFI |
-| `LedgerService` | 流水账 FFI 包装/邮箱口令安全存储/移动端节点中转 | Rust FFI / NodeSettingsService |
-| `LedgerStubStore` | 记账增强桩仓库（标签/分组/模板/定时/附件/备份/CSV，进程级单例，后端未接入） | SharedPreferences |
+| `LedgerService` | 流水账 FFI 包装/邮箱口令安全存储/移动端节点中转/标签模板定时附件备份与旧数据迁移 | Rust FFI / NodeSettingsService |
+| `LedgerCsv` | 账本 CSV 编解码与导入预览（纯文本） | 无 |
 
 ## ViewModel 速查
 

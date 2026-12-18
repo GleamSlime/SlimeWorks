@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
@@ -857,6 +860,99 @@ void main() {
       final requests = server.requests.where((r) => r.action == 'create_novel_ai_task').toList();
       expect(requests.last.params['ignore_cache'], isTrue);
       expect(requests.last.params['novel_ids'], <String>['n1']);
+    });
+  });
+
+  // ── 本机回环不按远程节点探测 ──────────────────────────────────────────────
+
+  group('本机回环调用', () {
+    test('成功调用不写入远程节点连通状态', () async {
+      final service = await createService();
+      service.localNodePort.value = Uri.parse(server.baseUrl).port;
+      server.responder = (req) =>
+          FakeNodeReply.successData(<String, dynamic>{'cpu_usage_percent': 1});
+
+      final response = await service.callLocalNodeAction(
+        action: 'get_system_metrics',
+      );
+
+      expect(response['success'], isTrue);
+      expect(service.nodeConnectivity.containsKey('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivityError.containsKey('__local_loopback__'), isFalse);
+      expect(service.isNodeCircuitBreaked('__local_loopback__'), isFalse);
+    });
+
+    test('失败调用不熔断、不写连通错误且不做远程探测', () async {
+      final service = await createService();
+      final deadPort = await freeLoopbackPort();
+      service.localNodePort.value = deadPort;
+
+      await expectLater(
+        service.callLocalNodeAction(action: 'get_system_metrics', silent: false),
+        throwsA(isA<DioException>()),
+      );
+      expect(service.isNodeCircuitBreaked('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivityError.containsKey('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivity.containsKey('__local_loopback__'), isFalse);
+
+      // 再次调用仍是普通网络异常，而不是被远程熔断拦下。
+      await expectLater(
+        service.callLocalNodeAction(action: 'get_system_metrics', silent: false),
+        throwsA(isA<DioException>()),
+      );
+    });
+  });
+
+  // ── 远程全文搜索分页聚合 ────────────────────────────────────────────────
+
+  group('远程全文搜索分页', () {
+    test('超过 2000 条结果时按游标继续翻页并全部聚合，不再截断', () async {
+      final service = await createService();
+      final node = mountNode(service, apiBaseUrl: server.baseUrl);
+      service.activeNodeId.value = node.id;
+      const total = 2500;
+      const pageSize = 200;
+      server.responder = (req) {
+        if (req.action == 'ensure_novel_search_index') {
+          return FakeNodeReply.successData(<String, dynamic>{});
+        }
+        if (req.action == 'search_all_novels_page') {
+          final cursor = req.params['cursor']?.toString();
+          final offset = cursor == null || cursor.isEmpty
+              ? 0
+              : int.parse(cursor);
+          final end = (offset + pageSize).clamp(0, total);
+          return FakeNodeReply.successData(<String, dynamic>{
+            'mode': 'index',
+            'items': <Map<String, dynamic>>[
+              for (var i = offset; i < end; i++)
+                <String, dynamic>{'id': 'n$i', 'title': '书$i', 'format': 'txt'},
+            ],
+            'has_more': end < total,
+            'next_cursor': end < total ? '$end' : null,
+            'total': total,
+          });
+        }
+        return FakeNodeReply.successData(<dynamic>[]);
+      };
+
+      await getIt.reset();
+      getIt.registerSingleton<NodeSettingsService>(service);
+      final vm = Get.put(NovelLibraryViewModel());
+      addTearDown(() async {
+        Get.delete<NovelLibraryViewModel>(force: true);
+        await getIt.reset();
+      });
+
+      await vm.searchInContent('潮水');
+
+      expect(vm.contentSearchResults.length, total);
+      expect(vm.contentSearchResults.map((n) => n.id).toSet().length, total);
+      final pages = server.requests
+          .where((r) => r.action == 'search_all_novels_page')
+          .toList();
+      expect(pages.length, (total / pageSize).ceil());
+      expect(pages.last.params['limit'], 200);
     });
   });
 

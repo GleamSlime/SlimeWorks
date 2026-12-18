@@ -449,11 +449,11 @@ void main() {
       hostKey.currentState!.show(kind);
       await tester.pumpAndSettle();
       expect(nestedTopRadius(), findsNothing, reason: '$kind 不应再嵌套第二排顶部圆角');
-      final handle = tester.widget<Container>(
-        find.byKey(const ValueKey<String>('reader-panel-drag-handle')),
+      final sheet = tester.widget<Container>(
+        find.byKey(const ValueKey<String>('reader-panel-sheet')),
       );
       expect(
-        (handle.decoration! as BoxDecoration).borderRadius,
+        (sheet.decoration! as BoxDecoration).borderRadius,
         const BorderRadius.vertical(top: Radius.circular(20)),
       );
       final content = kind == ReaderPanelKind.settings
@@ -532,16 +532,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ReaderPanelHost), findsOneWidget);
     expect(key.currentState, isNotNull);
-    Finder bottomItem(String label) => find.descendant(
-      of: find.byType(ReaderBottomBar),
-      matching: find.text(label),
-    );
 
     key.currentState!.open(ReaderPanelKind.catalog);
-    // 面板是滑进来的，等它落定再点：入场途中底栏还压在视口下沿之外
     await tester.pumpAndSettle();
-    await tester.tap(bottomItem('笔记'));
-    // 切换走的是 AnimatedSwitcher，新旧面板会并存一小段；等退场结束再断言
+    expect(find.text('目录面板'), findsOneWidget);
+    key.currentState!.open(ReaderPanelKind.notes);
     await tester.pumpAndSettle();
     expect(find.text('笔记面板 0'), findsOneWidget);
     expect(find.text('目录面板'), findsNothing);
@@ -549,10 +544,10 @@ void main() {
       find.ancestor(of: find.text('笔记面板 0'), matching: find.byType(SafeArea)),
       findsWidgets,
     );
-    await tester.tap(bottomItem('设置'));
+    key.currentState!.open(ReaderPanelKind.settings);
     await tester.pumpAndSettle();
     expect(find.text('设置面板 0'), findsOneWidget);
-    await tester.tap(bottomItem('设置'));
+    key.currentState!.open(ReaderPanelKind.settings);
     await tester.pumpAndSettle();
     expect(key.currentState!.isOpen, isFalse);
     key.currentState!.open(ReaderPanelKind.catalog);
@@ -561,6 +556,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(key.currentState!.isOpen, isFalse);
     expect(find.text('设置面板 0'), findsNothing);
+  });
+
+  testWidgets('点击底栏导航只保留一个底栏并同步选中态', (tester) async {
+    final key = GlobalKey<ReaderPanelHostState>();
+    ReaderPanelKind? active;
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ReaderBottomBar(
+                      backgroundColor: AppReaderPaper.snow,
+                      selectedIndex: ReaderPanelHost.selectedIndexFor(active),
+                      onCatalogPressed: () =>
+                          key.currentState?.open(ReaderPanelKind.catalog),
+                      onNotesPressed: () =>
+                          key.currentState?.open(ReaderPanelKind.notes),
+                      onSettingsPressed: () =>
+                          key.currentState?.open(ReaderPanelKind.settings),
+                    ),
+                  ),
+                  ReaderPanelHost(
+                    panelKey: key,
+                    paperColor: AppReaderPaper.snow,
+                    onPanelChanged: (panel) {
+                      if (active != panel) setState(() => active = panel);
+                    },
+                    builders: {
+                      ReaderPanelKind.catalog: (_) => const Text('目录面板'),
+                      ReaderPanelKind.notes: (_) => const Text('笔记面板'),
+                      ReaderPanelKind.settings: (_) => const Text('设置面板'),
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder nav(String label) => find.descendant(
+      of: find.byType(ReaderBottomBar),
+      matching: find.text(label),
+    );
+    int selectedIndex() => tester
+        .widget<ReaderBottomBar>(find.byType(ReaderBottomBar))
+        .selectedIndex;
+
+    await tester.tap(nav('目录'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderBottomBar), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ReaderPanelHost),
+        matching: find.byType(ReaderBottomBar),
+      ),
+      findsNothing,
+    );
+    expect(find.text('目录面板'), findsOneWidget);
+    expect(selectedIndex(), 0);
+
+    await tester.tap(nav('笔记'));
+    await tester.pumpAndSettle();
+    expect(find.text('笔记面板'), findsOneWidget);
+    expect(find.text('目录面板'), findsNothing);
+    expect(selectedIndex(), 1);
+
+    await tester.tap(nav('笔记'));
+    await tester.pumpAndSettle();
+    expect(find.text('笔记面板'), findsNothing);
+    expect(selectedIndex(), -1);
   });
 
   testWidgets('面板顶部下拉可关闭', (tester) async {
@@ -590,13 +663,13 @@ void main() {
 
     await tester.drag(
       find.byKey(const ValueKey<String>('reader-panel-drag-handle')),
-      const Offset(0, 160),
+      const Offset(0, 300),
     );
     await tester.pumpAndSettle();
     expect(key.currentState!.isOpen, isFalse);
   });
 
-  testWidgets('面板轻拖后弹性复位，回弹途中可再次抓住', (tester) async {
+  testWidgets('面板拖拽时渐隐，轻拖松手复位且保持打开', (tester) async {
     final key = GlobalKey<ReaderPanelHostState>();
     await tester.pumpWidget(
       ScreenMetricsScope(
@@ -620,23 +693,24 @@ void main() {
       const ValueKey<String>('reader-panel-drag-handle'),
     );
     final origin = tester.getTopLeft(handle);
-    await tester.drag(handle, const Offset(0, 36));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    final rebounding = tester.getTopLeft(handle);
-    expect(rebounding.dy, greaterThan(origin.dy));
-    expect(rebounding.dy, lessThan(origin.dy + 36));
-
     final gesture = await tester.startGesture(tester.getCenter(handle));
     await tester.pump();
-    await gesture.moveBy(const Offset(0, 8));
+    await gesture.moveBy(const Offset(0, 140));
     await tester.pump();
-    final caught = tester.getTopLeft(handle);
-    expect(caught.dy, greaterThan(rebounding.dy));
-    await tester.pump(const Duration(milliseconds: 80));
+    final dragging = tester.getTopLeft(handle);
+    expect(dragging.dy, greaterThan(origin.dy + 100));
+    final opacities = tester.widgetList<Opacity>(
+      find.ancestor(
+        of: find.byKey(const ValueKey<String>('reader-panel-sheet')),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(opacities.any((opacity) => opacity.opacity < 1), isTrue);
+
     await gesture.up();
     await tester.pumpAndSettle();
     expect(key.currentState!.isOpen, isTrue);
+    expect(tester.getTopLeft(handle).dy, closeTo(origin.dy, 0.5));
   });
 
   testWidgets('左右边缘滑动都能触发返回', (tester) async {

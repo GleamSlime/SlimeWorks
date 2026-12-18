@@ -46,6 +46,50 @@ class AppUpdateReleaseClient {
   /// 主 API 限流截止时间；此前直接走网页备用通道，避免继续碰撞限流。
   DateTime? _apiBlockedUntil;
 
+  /// 一次拉取足够覆盖「当前版本 → 最新版本」区间的 Release 列表。
+  Future<List<AppUpdateInfo>> fetchReleases() async {
+    final blockedUntil = _apiBlockedUntil;
+    if (blockedUntil == null || !_now().toUtc().isBefore(blockedUntil)) {
+      final apiReleases = await _fetchReleasesFromApi();
+      if (apiReleases.isNotEmpty) return apiReleases;
+    }
+    // API 不可用或限流时只能退回最近一次拿到的 Release，至少保证弹窗有最新版本。
+    final cached = _cachedRelease;
+    return cached == null ? const <AppUpdateInfo>[] : <AppUpdateInfo>[cached];
+  }
+
+  Future<List<AppUpdateInfo>> _fetchReleasesFromApi() async {
+    try {
+      final resp = await _dio.get<dynamic>(
+        '$_apiBase/repos/$_repo/releases?per_page=100',
+        options: Options(
+          responseType: ResponseType.plain,
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 500,
+        ),
+      );
+      if (resp.statusCode != 200 || resp.data == null) {
+        _recordApiRateLimit(resp.statusCode, resp.headers);
+        _logger.info('[应用更新] 获取 Release 列表失败：HTTP ${resp.statusCode}');
+        return const <AppUpdateInfo>[];
+      }
+      final decoded = jsonDecode(resp.data as String);
+      if (decoded is! List) return const <AppUpdateInfo>[];
+      final releases = <AppUpdateInfo>[];
+      for (final raw in decoded) {
+        if (raw is! Map) continue;
+        final json = Map<String, dynamic>.from(raw);
+        if (json['draft'] == true || json['prerelease'] == true) continue;
+        final info = parseAppUpdateRelease(json);
+        if (info != null) releases.add(info);
+      }
+      return releases;
+    } catch (e) {
+      _logger.error('[应用更新] 获取 Release 列表异常: $e');
+      return const <AppUpdateInfo>[];
+    }
+  }
+
   /// 通过 GitHub REST API 获取最新 Release；限流或 API 不可用时回退网页。
   Future<LatestReleaseFetchResult> fetch() async {
     if (_useSystemProxy) {
@@ -271,11 +315,17 @@ class AppUpdateReleaseClient {
       });
     }
     if (assets.isEmpty) return null;
+    final publishedAt =
+        releaseDoc
+            .querySelector('relative-time[datetime]')
+            ?.attributes['datetime'] ??
+        releaseDoc.querySelector('time[datetime]')?.attributes['datetime'];
     return parseAppUpdateRelease(<String, dynamic>{
       'tag_name': tag,
       'name': title,
       'body': body ?? '',
       'html_url': releaseUrl,
+      'published_at': ?publishedAt,
       'assets': assets,
     });
   }
@@ -336,6 +386,16 @@ AppUpdateInfo? parseAppUpdateRelease(Map<String, dynamic> json) {
   final releaseUrl = json['html_url'] as String? ??
       'https://github.com/$_repo/releases/latest';
 
+  // 构建时间优先取 Release 的 published_at，缺失时退回 created_at，
+  // 再缺失则由构建号里的 YYYYMMDD 兜底到日期。
+  final publishedAt =
+      _parseReleaseDateTime(json['published_at']) ??
+      _parseReleaseDateTime(json['created_at']);
+  final formattedBuildTime = _formatBuildTime(publishedAt);
+  final buildTime = formattedBuildTime.isNotEmpty
+      ? formattedBuildTime
+      : _fallbackBuildTime(ciBuildNumber);
+
   return AppUpdateInfo(
     version: version,
     buildNumber: ciBuildNumber,
@@ -351,7 +411,35 @@ AppUpdateInfo? parseAppUpdateRelease(Map<String, dynamic> json) {
     hasWindowsInstaller: exeUrl != null,
     hasIpa: hasIpa,
     hasApk: hasApk,
+    publishedAt: publishedAt,
+    buildTime: buildTime,
   );
+}
+
+/// 解析 GitHub 返回的 ISO8601 时间，解析失败返回 null。
+DateTime? _parseReleaseDateTime(Object? raw) {
+  if (raw is! String) return null;
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+  return DateTime.tryParse(text);
+}
+
+/// 统一按北京时间（UTC+8）格式化构建时间，与关于页口径一致。
+String _formatBuildTime(DateTime? time) {
+  if (time == null) return '';
+  final beijing = time.toUtc().add(const Duration(hours: 8));
+  final month = beijing.month.toString().padLeft(2, '0');
+  final day = beijing.day.toString().padLeft(2, '0');
+  final hour = beijing.hour.toString().padLeft(2, '0');
+  final minute = beijing.minute.toString().padLeft(2, '0');
+  return '${beijing.year}-$month-$day $hour:$minute UTC+8';
+}
+
+/// 构建时间字段完全缺失时，从构建号 `YYYYMMDD.commit` 里提取日期兜底。
+String _fallbackBuildTime(String buildNumber) {
+  final match = RegExp(r'^(\d{4})(\d{2})(\d{2})').firstMatch(buildNumber);
+  if (match == null) return '';
+  return '${match.group(1)}-${match.group(2)}-${match.group(3)}';
 }
 
 
@@ -409,6 +497,15 @@ class AppUpdateInfo {
   /// 该 Release 是否带 Android apk（Android 打包暂停期间恒为 false）
   final bool hasApk;
 
+  /// Release 发布时间（UTC）；接口缺失或解析失败时为 null
+  final DateTime? publishedAt;
+
+  /// 展示用构建时间（北京时间 UTC+8，或由构建号日期兜底，缺失为空串）
+  final String buildTime;
+
+  /// 版本唯一标识，用于多版本聚合时去重
+  String get identity => '$version+$buildNumber';
+
   const AppUpdateInfo({
     required this.version,
     required this.buildNumber,
@@ -424,6 +521,8 @@ class AppUpdateInfo {
     required this.hasWindowsInstaller,
     required this.hasIpa,
     required this.hasApk,
+    this.publishedAt,
+    this.buildTime = '',
   });
 }
 
