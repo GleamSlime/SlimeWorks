@@ -21,6 +21,7 @@ import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/pages/capture_screen_page.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
+import 'package:slime_works/pages/collection/library/library_cached_books_screen.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/library_tag_management_screen.dart';
 import 'package:slime_works/pages/collection/picture/collection_picture_screen.dart';
@@ -141,6 +142,9 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<CollectionLibraryBookDetailRoute>(
       path: '/collection/library/book-detail',
     ),
+    TypedGoRoute<CollectionLibraryCachedRoute>(
+      path: '/collection/library/cached',
+    ),
     TypedGoRoute<CollectionPictureRoute>(path: '/collection/picture'),
     TypedGoRoute<GameHomeRoute>(path: '/game/home'),
     TypedGoRoute<GameLibraryRoute>(path: '/game/library'),
@@ -233,6 +237,7 @@ class AppRoutes {
     const CollectionLibrarySearchRoute(),
     const CollectionLibraryTagManagementRoute(),
     const CollectionLibraryBookDetailRoute(),
+    const CollectionLibraryCachedRoute(),
     const CollectionPictureRoute(),
     const GameHomeRoute(),
     const GameLibraryRoute(),

@@ -82,6 +82,25 @@ class CollectionLibraryBookDetailRoute extends AppRouteData
   }
 }
 
+class CollectionLibraryCachedRoute extends AppRouteData
+    with $CollectionLibraryCachedRoute {
+  const CollectionLibraryCachedRoute();
+
+  @override
+  String get title => '已缓存书籍';
+
+  static const Permission routePermission = Permission.accessCollection;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(
+      context,
+      state,
+      const LibraryCachedBooksScreen(),
+    );
+  }
+}
+
 class CollectionPictureRoute extends AppRouteData with $CollectionPictureRoute {
   const CollectionPictureRoute();
 

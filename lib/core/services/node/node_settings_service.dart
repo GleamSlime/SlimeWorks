@@ -29,6 +29,7 @@ import 'node_transport.dart';
 part 'node_offline_recheck.dart';
 part 'node_novel_image_urls.dart';
 part 'node_novel_details.dart';
+part 'node_novel_file_download.dart';
 
 class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
   static const String _keyRemoteNodes = 'node_remote_nodes';
