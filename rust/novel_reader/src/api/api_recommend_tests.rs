@@ -326,6 +326,41 @@
     }
 
     #[test]
+    fn cached_seeds_match_uncached_recommendation() {
+        let library = vec![
+            book("seed_a", "种子甲", Some("作者"), &["科幻"], None, 0.2, Some(ts(100))),
+            book("cand_b", "候选乙", Some("作者"), &["科幻"], None, 0.0, None),
+            book("cand_c", "候选丙", Some("作者"), &["科幻"], None, 0.0, None),
+        ];
+        let revision = 5;
+        let indices = collect_seed_indices(&library);
+        let signature = seed_signature(&library, &indices);
+        let cached = CachedSeeds {
+            library_revision: revision,
+            indices,
+            signature,
+        };
+        let mut cached_state = RecommendationState::default();
+        let cached_page = recommend_page_with_state_seeded(
+            &library,
+            0,
+            10,
+            &mut cached_state,
+            revision,
+            revision,
+            Some(&cached),
+        );
+        let mut plain_state = RecommendationState::default();
+        let plain_page =
+            recommend_page_with_state(&library, 0, 10, &mut plain_state, revision, revision);
+        assert_eq!(
+            serde_json::to_string(&cached_page).unwrap(),
+            serde_json::to_string(&plain_page).unwrap()
+        );
+        assert!(!cached_page.items.is_empty());
+    }
+
+    #[test]
     fn page_limits_are_clamped_and_json_matches_struct() {
         let _serial = lock_db_test_serial();
         assert_db_isolated();
