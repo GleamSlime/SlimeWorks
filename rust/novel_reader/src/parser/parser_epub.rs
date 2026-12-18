@@ -11,6 +11,10 @@ use zip::ZipArchive;
 use super::parser_epub_images::{
     epub_cache_key, is_image_entry, load_image_data_url, resolve_image_entry_name, BasenameIndex,
 };
+use super::parser_epub_titles::{
+    collect_epub3_nav_titles, collect_raw_ncx_titles, extract_xhtml_title, normalize_epub_path,
+    read_chapter_html_archive,
+};
 
 /// epub 文件解析器
 pub struct EpubParser;
@@ -50,6 +54,10 @@ impl EpubParser {
             }
         }
         collect_toc(&doc.toc, &mut toc_title_map);
+        // epub crate 对缺少 playOrder 等不规范的 NCX 会直接丢弃条目，补一层原始 NCX 解析；
+        // EPUB3 的 nav 文档也不在 doc.toc 中，需要单独解析。
+        collect_raw_ncx_titles(&mut content_archive, &doc, &mut toc_title_map);
+        collect_epub3_nav_titles(&mut content_archive, &doc, &mut toc_title_map);
         println!("EpubParser: TOC has {} label entries", toc_title_map.len());
 
         // ── 2. 遍历 spine，直接构建章节列表（不加载内容） ──
@@ -70,19 +78,31 @@ impl EpubParser {
             }
 
             let resource_path = resource.path.to_string_lossy().to_string();
-            let normalized_path = resource_path.replace('\\', "/");
+            let normalized_path = normalize_epub_path(&resource_path);
+            let file_name = normalized_path
+                .rsplit('/')
+                .next()
+                .filter(|name| !name.is_empty())
+                .map(|name| name.to_string());
+            let chapter_html =
+                read_chapter_html_archive(&mut content_archive, &resource.path);
 
-            // 从 TOC 映射获取标题
+            // 标题优先级：TOC/NCX/nav → 章节 <title> → 文件名 → resource_id / 第N章。
             let title = toc_title_map
                 .get(&resource_path)
                 .or_else(|| {
-                    // 尝试只用文件名匹配
                     resource_path
                         .split('/')
                         .last()
                         .and_then(|filename| toc_title_map.get(filename))
                 })
                 .cloned()
+                .or_else(|| {
+                    chapter_html
+                        .as_deref()
+                        .and_then(extract_xhtml_title)
+                })
+                .or_else(|| file_name.clone())
                 .unwrap_or_else(|| {
                     if !resource_id.is_empty() {
                         resource_id.clone()
@@ -108,8 +128,10 @@ impl EpubParser {
             if cover_paths.contains(&normalized_path) || is_named_first_cover {
                 continue;
             }
-            if Self::is_blank_chapter_archive(&mut content_archive, &resource.path) {
-                continue;
+            if let Some(html) = chapter_html.as_deref() {
+                if Self::is_blank_chapter_html(html) {
+                    continue;
+                }
             }
 
             chapters.push(NovelChapter {
@@ -233,26 +255,6 @@ impl EpubParser {
     }
 
     /// 空白章节不进入阅读列表；含图片等可视资源的章节必须保留。
-    fn is_blank_chapter_archive(
-        archive: &mut ZipArchive<File>,
-        resource_path: &Path,
-    ) -> bool {
-        let name = resource_path.to_string_lossy().replace('\\', "/");
-        let Ok(mut entry) = archive.by_name(&name) else {
-            return false;
-        };
-        if entry.is_dir() {
-            return false;
-        }
-        let mut bytes = Vec::new();
-        if entry.read_to_end(&mut bytes).is_err() {
-            // 读失败时保留章节，不能因为一次 I/O 异常让正文从目录里消失。
-            return false;
-        }
-        let html = Self::decode_chapter_bytes(&bytes);
-        Self::is_blank_chapter_html(&html)
-    }
-
     fn is_blank_chapter_html(html: &str) -> bool {
         use std::sync::OnceLock;
         static BODY: OnceLock<Regex> = OnceLock::new();
@@ -1097,6 +1099,8 @@ mod tests {
         with_front_matter: bool,
         /// 是否用 EPUB2 guide 明确标记封面
         with_cover_guide: bool,
+        /// 是否给章节 XHTML 写入 <title>（关闭后验证文件名回退）
+        with_xhtml_title: bool,
     }
 
     impl Default for EpubBuildOptions {
@@ -1107,6 +1111,7 @@ mod tests {
                 with_toc: true,
                 with_front_matter: false,
                 with_cover_guide: true,
+                with_xhtml_title: true,
             }
         }
     }
@@ -1246,14 +1251,28 @@ mod tests {
         }
 
         // 两个 XHTML 章节
-        let ch1 = r#"<?xml version="1.0" encoding="UTF-8"?>
+        let ch1 = if opts.with_xhtml_title {
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "xhtml11.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>第一章</title></head>
-<body><h1>第一章 开端</h1><p>正文内容一：风起于青萍之末。</p></body></html>"#;
-        let ch2 = r#"<?xml version="1.0" encoding="UTF-8"?>
+<body><h1>第一章 开端</h1><p>正文内容一：风起于青萍之末。</p></body></html>"#.to_string()
+        } else {
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"><head></head>
+<body><h1>第一章 开端</h1><p>正文内容一：风起于青萍之末。</p></body></html>"#.to_string()
+        };
+        let ch2 = if opts.with_xhtml_title {
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "xhtml11.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml"><head><title>第二章</title></head>
-<body><h1>第二章 结局</h1><p>正文内容二：一切归于平静。</p></body></html>"#;
+<body><h1>第二章 结局</h1><p>正文内容二：一切归于平静。</p></body></html>"#.to_string()
+        } else {
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"><head></head>
+<body><h1>第二章 结局</h1><p>正文内容二：一切归于平静。</p></body></html>"#.to_string()
+        };
         writer.start_file("OEBPS/chapter1.xhtml", stored).unwrap();
         writer.write_all(ch1.as_bytes()).unwrap();
         writer.start_file("OEBPS/chapter2.xhtml", stored).unwrap();
@@ -1594,19 +1613,28 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_without_toc_falls_back_to_resource_id() {
-        // 无 NCX 目录时，章节标题应回退为 spine 的 resource id
+    fn test_parse_without_toc_prefers_xhtml_title_then_filename() {
+        // 无 NCX 目录时优先取章节 XHTML 的 <title>；没有 title 才回退文件名。
         let dir = make_temp_dir("notoc");
         let opts = EpubBuildOptions {
             with_toc: false,
             ..EpubBuildOptions::default()
         };
         let path = build_minimal_epub(&dir, "notoc.epub", &opts);
-
         let content = EpubParser::parse(&path).expect("无 NCX 的 epub 也应能解析");
         assert_eq!(content.chapters.len(), 2);
-        assert_eq!(content.chapters[0].title, "ch1", "无 toc 时标题回退为 idref");
-        assert_eq!(content.chapters[1].title, "ch2");
+        assert_eq!(content.chapters[0].title, "第一章");
+        assert_eq!(content.chapters[1].title, "第二章");
+
+        let no_title = EpubBuildOptions {
+            with_toc: false,
+            with_xhtml_title: false,
+            ..EpubBuildOptions::default()
+        };
+        let path2 = build_minimal_epub(&dir, "notitle.epub", &no_title);
+        let content2 = EpubParser::parse(&path2).expect("无 title 的 epub 也应能解析");
+        assert_eq!(content2.chapters[0].title, "chapter1.xhtml");
+        assert_eq!(content2.chapters[1].title, "chapter2.xhtml");
 
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -14,6 +14,8 @@ use super::{api_search_cache, get_library};
 const READING_STATS_TABLE: &str = "novel_reading_stats";
 const DETAILS_CACHE_TABLE: &str = "novel_details_cache";
 const MAX_DETAIL_CHAPTERS: usize = 500;
+/// 详情解析器缓存版本：章节标题解析规则升级时递增，令旧缓存自动重建。
+const DETAILS_PARSER_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ChapterSummary {
@@ -35,6 +37,8 @@ struct EpubExtras {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CachedDetails {
+    #[serde(default)]
+    parser_version: u32,
     modified_at: i64,
     file_size: u64,
     word_count: u64,
@@ -109,7 +113,10 @@ fn load_cached_details(novel: &NovelMetadata) -> Option<CachedDetails> {
     let raw = db_module::db_get(DETAILS_CACHE_TABLE.to_string(), novel.id.clone()).ok()??;
     let cached = serde_json::from_str::<CachedDetails>(&raw).ok()?;
     let modified_at = novel.modified_at.timestamp();
-    if cached.modified_at == modified_at && cached.file_size == novel.file_size {
+    if cached.parser_version == DETAILS_PARSER_VERSION
+        && cached.modified_at == modified_at
+        && cached.file_size == novel.file_size
+    {
         Some(cached)
     } else {
         None
@@ -152,6 +159,7 @@ fn build_details(novel: &NovelMetadata) -> Result<CachedDetails, String> {
         None
     };
     let cached = CachedDetails {
+        parser_version: DETAILS_PARSER_VERSION,
         modified_at: novel.modified_at.timestamp(),
         file_size: novel.file_size,
         word_count,
