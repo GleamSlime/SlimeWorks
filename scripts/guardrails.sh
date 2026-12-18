@@ -30,6 +30,8 @@ run_static() {
   python3 scripts/ci/test_file_sizes.py
   python3 scripts/ci/test_page_imports.py
   (cd scripts/ci && python3 test_widget_release.py)
+  python3 scripts/loadtest/tests/test_isolation.py
+  python3 scripts/loadtest/tests/test_metrics.py
 
   echo "== Dart/Rust 文件规模棘轮 =="
   python3 scripts/ci/check_file_sizes.py
