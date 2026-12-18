@@ -129,6 +129,11 @@ def response_ok(
         return False
     if kind == "binary":
         return (body_len if body_len is not None else len(body)) > 0
+    if kind == "raw_json":
+        # 压测阶段可能只保留响应前缀，这里只判断 200 + JSON 起始字符；
+        # 完整 JSON 与错误字段在 warmup 阶段用完整响应体校验。
+        stripped = body.lstrip()
+        return bool(stripped) and stripped[:1] in (b"{", b"[")
     # 普通 /node/call 与 /health 的字段顺序不同，统一按前缀里是否含 success:true 判定。
     prefix = body[:512]
     return b'"success":true' in prefix and b'"success":false' not in prefix
@@ -149,6 +154,55 @@ def validate_warmup_payload(endpoint: Endpoint, body: bytes) -> None:
         data = payload.get("data") or []
         if not isinstance(data, list) or not data:
             raise RuntimeError("novel_search warmup 没有命中任何书籍，请检查 seed 关键词")
+    if endpoint.expected_kind == "raw_json":
+        payload = json.loads(body)
+        if isinstance(payload, dict) and payload.get("error"):
+            raise RuntimeError(f"{endpoint.name} warmup 返回错误: {payload['error']}")
+        if endpoint.name in ("sentry_projects", "sentry_logs") and not payload:
+            raise RuntimeError(f"{endpoint.name} warmup 数据为空，请检查 Sentry seed")
+        return
+    require_data = {
+        "media_collections",
+        "media_items",
+        "media_folders",
+        "novel_folders",
+        "novel_annotations",
+        "novel_ai_tasks",
+        "novel_ai_task",
+        "novel_details",
+        "novel_reading_stats",
+        "novel_recommend",
+        "smart_folders",
+        "markdown_tree",
+        "markdown_document",
+        "compression_jobs",
+        "compression_candidates",
+        "music_playlists",
+        "music_items",
+        "music_favorites",
+        "music_recent",
+        "music_eq",
+        "ledger_accounts",
+        "ledger_categories",
+        "ledger_transactions",
+        "ledger_rules",
+        "ledger_templates",
+        "ledger_received_emails",
+        "ledger_logs",
+        "debug_log_devices",
+        "debug_log_events",
+        "debug_log_export",
+        "power_summary",
+        "mijia_overviews",
+        "mijia_trend",
+        "mijia_energy",
+        "mijia_summary",
+    }
+    if endpoint.name in require_data:
+        payload = json.loads(body)
+        data = payload.get("data")
+        if data in (None, [], {}, ""):
+            raise RuntimeError(f"{endpoint.name} warmup 数据为空，请检查 seed: {payload}")
 
 
 class NodeProcess:
@@ -319,11 +373,53 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
             **kwargs,
         )
 
+    json_get_headers = {
+        "X-SW-Auth": auth_digest,
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+
+    # 构造返回原生 JSON（非 NodeResponse 包装）的 GET 接口配置，如 Sentry HTTP 路由。
+    def get_json(name: str, describe: str, path: str, **kwargs) -> Endpoint:
+        kwargs.setdefault("timeout", 10.0)
+        kwargs.setdefault("duration", 2.0)
+        kwargs.setdefault("max_requests", 2000)
+        kwargs.setdefault("warmup", 2)
+        return Endpoint(
+            name=name,
+            describe=describe,
+            spec=RequestSpec("GET", path, json_get_headers, None),
+            expected_kind="raw_json",
+            **kwargs,
+        )
+
     first_book = state["first_book"]
     media = state["media"]
     keyword = state.get("search_keyword", "压测关键词")
     folder_id = first_book["folder_id"]
     auth_query = urllib.parse.quote(auth_digest)
+    markdown = state.get("markdown", {})
+    compression = state.get("compression", {})
+    music = state.get("music", {})
+    ledger = state.get("ledger", {})
+    sentry = state.get("sentry", {})
+    automation = state.get("automation", {})
+    debug_logs = state.get("debug_logs", {})
+    novel_extras = state.get("novel_extras", {})
+    media_dir = str(Path(media["item_path"]).parent)
+    photo_webp = media.get("waveform_file", "")
+    debug_query_params = {
+        "device_id": debug_logs.get("device_id", ""),
+        "date": debug_logs.get("date", ""),
+        "limit": 50,
+    }
+
+    # 二级接口默认时长缩短到 2 秒，控制全功能压测总耗时，同时保留全部并发级别。
+    def fast_call(name: str, describe: str, action: str, params: dict, **kwargs) -> Endpoint:
+        kwargs.setdefault("duration", 2.0)
+        kwargs.setdefault("max_requests", 1500)
+        kwargs.setdefault("warmup", 2)
+        return call(name, describe, action, params, **kwargs)
 
     endpoints: list[Endpoint] = [
         Endpoint(
@@ -483,6 +579,496 @@ def build_endpoints(state: dict, auth_digest: str) -> list[Endpoint]:
             max_requests=800,
             warmup=2,
         ),
+        # ── 基础状态/设置 ──────────────────────────────────────────────────
+        fast_call("ping", "ping 存活探测", "ping", {}, max_requests=3000),
+        fast_call("node_status", "get_status 节点状态", "get_status", {}),
+        fast_call(
+            "system_metrics",
+            "get_system_metrics 系统指标",
+            "get_system_metrics",
+            {},
+            timeout=20.0,
+            max_requests=600,
+        ),
+        fast_call("dashboard_layout", "get_dashboard_layout 首页布局", "get_dashboard_layout", {}),
+        fast_call(
+            "media_library_roots",
+            "get_media_library_roots 媒体库根",
+            "get_media_library_roots",
+            {},
+        ),
+        fast_call(
+            "check_media_paths",
+            "check_media_paths_exist 路径存在性检查",
+            "check_media_paths_exist",
+            {"paths": [media["item_path"], first_book["file_path"]]},
+        ),
+        fast_call(
+            "list_directories",
+            "list_directories 目录列举",
+            "list_directories",
+            {"path": media_dir},
+            max_requests=800,
+        ),
+        call(
+            "media_waveform",
+            "read_media_waveform 音视频波形读取（已预热缓存）",
+            "read_media_waveform",
+            {"file_path": photo_webp, "bins": 300},
+            timeout=15.0,
+            duration=2.0,
+            max_requests=800,
+            warmup=2,
+        ),
+        fast_call(
+            "media_item_tags",
+            "get_media_item_tags 资源标签",
+            "get_media_item_tags",
+            {},
+        ),
+        fast_call(
+            "resolve_upload_target",
+            "resolve_folder_upload_target 文件夹上传目标",
+            "resolve_folder_upload_target",
+            {"folder_id": media["folder_id"]},
+        ),
+        fast_call("smart_folders", "list_smart_folders 智能文件夹", "list_smart_folders", {}),
+        # ── 小说扩展只读接口 ────────────────────────────────────────────────
+        call(
+            "novel_details",
+            "get_novel_details 书籍详情",
+            "get_novel_details",
+            {"novel_id": first_book["id"]},
+            timeout=15.0,
+            duration=3.0,
+            max_requests=800,
+            warmup=2,
+        ),
+        call(
+            "novel_chapter",
+            "get_chapter_content 章节正文",
+            "get_chapter_content",
+            {
+                "file_path": first_book["file_path"],
+                "chapter_index": 0,
+                "inline_images": False,
+            },
+            timeout=15.0,
+            duration=3.0,
+            max_requests=800,
+            warmup=2,
+        ),
+        call(
+            "novel_content_search",
+            "search_in_novel 单书内容搜索",
+            "search_in_novel",
+            {"file_path": first_book["file_path"], "keyword": "第1章"},
+            timeout=15.0,
+            duration=2.0,
+            max_requests=600,
+            warmup=2,
+        ),
+        call(
+            "novel_sample",
+            "sample_novel_for_detection 抽样检测",
+            "sample_novel_for_detection",
+            {
+                "file_path": first_book["file_path"],
+                "title": first_book["title"],
+                "max_sample_chars": 800,
+                "max_samples": 4,
+            },
+            timeout=15.0,
+            duration=2.0,
+            max_requests=600,
+            warmup=2,
+        ),
+        fast_call("novel_upload_dir", "novel_upload_dir 上传目录", "novel_upload_dir", {}),
+        fast_call(
+            "novel_reading_stats",
+            "get_novel_reading_stats 阅读时长统计",
+            "get_novel_reading_stats",
+            {},
+            max_requests=800,
+        ),
+        call(
+            "novel_recommend",
+            "recommend_novels 推荐分页",
+            "recommend_novels",
+            {"offset": 0, "limit": 12},
+            timeout=20.0,
+            duration=3.0,
+            max_requests=200,
+            warmup=1,
+        ),
+        fast_call(
+            "novel_ai_task",
+            "get_novel_ai_task 单个 AI 任务详情",
+            "get_novel_ai_task",
+            {"task_id": novel_extras.get("ai_task_id", ""), "include_items": True},
+            max_requests=800,
+        ),
+        fast_call(
+            "novel_annotations",
+            "list_novel_annotations 批注列表",
+            "list_novel_annotations",
+            {"novel_id": first_book["id"]},
+            max_requests=800,
+        ),
+        # ── 压缩只读接口 ────────────────────────────────────────────────────
+        call(
+            "compression_capabilities",
+            "compression_get_capabilities 能力探测",
+            "compression_get_capabilities",
+            {},
+            timeout=20.0,
+            duration=2.0,
+            max_requests=400,
+            warmup=1,
+        ),
+        fast_call(
+            "compression_candidates",
+            "compression_list_delete_candidates 待删除候选",
+            "compression_list_delete_candidates",
+            {"directoryId": compression.get("directory_id", "")},
+            max_requests=800,
+        ),
+        # ── Markdown 只读接口 ───────────────────────────────────────────────
+        fast_call("markdown_tree", "markdown_get_tree 文档树", "markdown_get_tree", {}),
+        fast_call(
+            "markdown_document",
+            "markdown_get_document 文档正文",
+            "markdown_get_document",
+            {"id": markdown.get("document_id", "")},
+            max_requests=800,
+        ),
+        call(
+            "markdown_image",
+            "markdown_get_image 文档图片读取",
+            "markdown_get_image",
+            {
+                "document_id": markdown.get("document_id", ""),
+                "ref": markdown.get("image_ref", ""),
+            },
+            timeout=15.0,
+            duration=2.0,
+            max_requests=600,
+            warmup=2,
+        ),
+        fast_call(
+            "markdown_asset_info",
+            "markdown_get_asset_info 附件信息",
+            "markdown_get_asset_info",
+            {
+                "document_id": markdown.get("document_id", ""),
+                "ref": markdown.get("asset_ref", ""),
+            },
+        ),
+        call(
+            "markdown_download_chunk",
+            "markdown_download_chunk 附件分块读取",
+            "markdown_download_chunk",
+            {
+                "document_id": markdown.get("document_id", ""),
+                "ref": markdown.get("asset_ref", ""),
+                "offset": 0,
+                "length": 65536,
+            },
+            timeout=15.0,
+            duration=2.0,
+            max_requests=800,
+            warmup=2,
+        ),
+        fast_call(
+            "markdown_vault_status",
+            "markdown_vault_status 加密目录状态",
+            "markdown_vault_status",
+            {"id": markdown.get("folder_id", "")},
+        ),
+        fast_call(
+            "markdown_backup_config",
+            "markdown_backup_get_config 备份配置",
+            "markdown_backup_get_config",
+            {},
+        ),
+        fast_call(
+            "markdown_backup_status",
+            "markdown_backup_status 备份状态",
+            "markdown_backup_status",
+            {},
+        ),
+        # ── 阿里云 DDNS 只读接口 ────────────────────────────────────────────
+        fast_call("aliyun_status", "aliyun_get_status 状态", "aliyun_get_status", {}),
+        fast_call("aliyun_logs", "aliyun_get_logs 日志", "aliyun_get_logs", {}),
+        fast_call(
+            "aliyun_watch_domains",
+            "aliyun_get_watch_domains 监控域名",
+            "aliyun_get_watch_domains",
+            {},
+        ),
+        # ── 电力统计只读接口 ────────────────────────────────────────────────
+        fast_call("power_config", "power_stats_get_config 配置", "power_stats_get_config", {}),
+        fast_call("power_status", "power_stats_get_status 状态", "power_stats_get_status", {}),
+        fast_call(
+            "power_summary",
+            "power_stats_get_summary 汇总",
+            "power_stats_get_summary",
+            {},
+        ),
+        fast_call(
+            "power_aggregated",
+            "power_stats_get_aggregated 聚合曲线",
+            "power_stats_get_aggregated",
+            {"range": "1day"},
+        ),
+        fast_call("power_logs", "power_stats_get_logs 日志", "power_stats_get_logs", {}),
+        fast_call(
+            "widget_power",
+            "widget_get_snapshot 电力小组件快照",
+            "widget_get_snapshot",
+            {"kind": "power"},
+        ),
+        # ── 米家只读接口 ────────────────────────────────────────────────────
+        fast_call("mijia_status", "mijia_get_status 状态", "mijia_get_status", {}),
+        fast_call("mijia_config", "mijia_get_config 配置", "mijia_get_config", {}),
+        fast_call(
+            "mijia_overviews",
+            "mijia_get_overviews 设备概览",
+            "mijia_get_overviews",
+            {},
+        ),
+        fast_call(
+            "mijia_trend",
+            "mijia_get_trend 设备趋势",
+            "mijia_get_trend",
+            {"did": automation.get("mijia_did", ""), "range": "1day"},
+        ),
+        fast_call(
+            "mijia_energy",
+            "mijia_get_energy_stats 用电统计",
+            "mijia_get_energy_stats",
+            {"did": automation.get("mijia_did", ""), "preset": "day", "anchor": ""},
+        ),
+        fast_call(
+            "mijia_summary",
+            "mijia_get_summary 设备汇总",
+            "mijia_get_summary",
+            {"did": automation.get("mijia_did", "")},
+        ),
+        fast_call("mijia_logs", "mijia_get_logs 抓取日志", "mijia_get_logs", {}),
+        fast_call("mijia_qr_status", "mijia_qr_status 扫码状态", "mijia_qr_status", {}),
+        fast_call(
+            "widget_mijia",
+            "widget_get_snapshot 米家小组件快照",
+            "widget_get_snapshot",
+            {"kind": "mijia", "did": automation.get("mijia_did", "")},
+            max_requests=600,
+        ),
+        # ── 音乐只读接口 ────────────────────────────────────────────────────
+        fast_call("music_playlists", "music_list_playlists 歌单列表", "music_list_playlists", {}),
+        fast_call(
+            "music_items",
+            "music_get_playlist_items 歌单曲目",
+            "music_get_playlist_items",
+            {"playlist_id": music.get("playlist_id", "")},
+        ),
+        fast_call("music_favorites", "music_get_favorites 收藏曲目", "music_get_favorites", {}),
+        fast_call(
+            "music_recent",
+            "music_get_recent_played 最近播放",
+            "music_get_recent_played",
+            {"limit": 50},
+        ),
+        fast_call("music_eq", "music_get_eq_presets 均衡器预设", "music_get_eq_presets", {}),
+        call(
+            "music_cue",
+            "music_parse_cue CUE 解析",
+            "music_parse_cue",
+            {"cue_path": music.get("cue_path", "")},
+            timeout=10.0,
+            duration=2.0,
+            max_requests=800,
+            warmup=2,
+        ),
+        # ── 账本只读接口 ────────────────────────────────────────────────────
+        fast_call("ledger_accounts", "ledger_list_accounts 账户列表", "ledger_list_accounts", {}),
+        fast_call(
+            "ledger_categories",
+            "ledger_list_categories 类别列表",
+            "ledger_list_categories",
+            {"direction": ""},
+        ),
+        fast_call(
+            "ledger_merchant_memory",
+            "ledger_list_merchant_memory 商户记忆",
+            "ledger_list_merchant_memory",
+            {},
+        ),
+        fast_call(
+            "ledger_transactions",
+            "ledger_list_transactions 流水列表",
+            "ledger_list_transactions",
+            {"filter_json": "{}"},
+            max_requests=800,
+        ),
+        fast_call(
+            "ledger_count",
+            "ledger_count_transactions 流水计数",
+            "ledger_count_transactions",
+            {"filter_json": "{}"},
+        ),
+        fast_call(
+            "ledger_duplicate",
+            "ledger_check_duplicate 流水查重",
+            "ledger_check_duplicate",
+            {
+                "dup_json": json.dumps(
+                    {
+                        "bill_date": "2026-09-01",
+                        "amount": 12.5,
+                        "merchant": "压测咖啡",
+                        "account_id": ledger.get("account_id", 0),
+                    },
+                    ensure_ascii=False,
+                )
+            },
+        ),
+        fast_call(
+            "ledger_stats_day",
+            "ledger_stats_by_day 按天统计",
+            "ledger_stats_by_day",
+            {"filter_json": "{}"},
+        ),
+        fast_call(
+            "ledger_stats_category",
+            "ledger_stats_by_category 按类别统计",
+            "ledger_stats_by_category",
+            {"filter_json": "{}"},
+        ),
+        fast_call(
+            "ledger_stats_merchant",
+            "ledger_stats_by_merchant 按商户统计",
+            "ledger_stats_by_merchant",
+            {"filter_json": "{}", "top": 10},
+        ),
+        fast_call(
+            "ledger_stats_summary",
+            "ledger_stats_summary 区间汇总",
+            "ledger_stats_summary",
+            {"filter_json": "{}"},
+        ),
+        fast_call(
+            "ledger_stats_month",
+            "ledger_stats_by_month 按月统计",
+            "ledger_stats_by_month",
+            {"months": 12},
+        ),
+        fast_call("ledger_rules", "ledger_list_rules 邮箱规则", "ledger_list_rules", {}),
+        fast_call(
+            "ledger_rule_password",
+            "ledger_has_rule_password 规则口令状态",
+            "ledger_has_rule_password",
+            {"rule_id": ledger.get("rule_id", 0)},
+        ),
+        fast_call("ledger_templates", "ledger_templates 解析模板", "ledger_templates", {}),
+        fast_call(
+            "ledger_parse_preview",
+            "ledger_parse_preview 解析预览",
+            "ledger_parse_preview",
+            {
+                "html": "<p>2026-10-18 金额 88.80 元 商户 压测咖啡</p>",
+                "template_id": "generic_keyword",
+                "template_config": json.dumps(
+                    {
+                        "include_keywords": ["金额"],
+                        "exclude_keywords": [],
+                        "income_keywords": [],
+                        "amount_pattern": "",
+                        "date_pattern": "",
+                        "skip_header_lines": False,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+            max_requests=800,
+        ),
+        fast_call(
+            "ledger_pending",
+            "ledger_list_pending 待确认账单",
+            "ledger_list_pending",
+            {"limit": 50},
+        ),
+        fast_call(
+            "ledger_received_emails",
+            "ledger_list_received_emails 已收邮件",
+            "ledger_list_received_emails",
+            {"limit": 50},
+        ),
+        fast_call(
+            "ledger_email_tx",
+            "ledger_email_transactions 邮件对应流水",
+            "ledger_email_transactions",
+            {"email_id": ledger.get("email_id", 0)},
+        ),
+        fast_call(
+            "ledger_pending_count",
+            "ledger_pending_count 待确认计数",
+            "ledger_pending_count",
+            {},
+        ),
+        fast_call(
+            "ledger_scheduler_status",
+            "ledger_scheduler_status 调度状态",
+            "ledger_scheduler_status",
+            {},
+        ),
+        fast_call(
+            "ledger_logs",
+            "ledger_get_logs 收信日志",
+            "ledger_get_logs",
+            {"limit": 50},
+        ),
+        # ── 设备调试日志只读接口 ────────────────────────────────────────────
+        fast_call(
+            "debug_settings",
+            "get_debug_log_settings 日志设置",
+            "get_debug_log_settings",
+            {},
+        ),
+        fast_call(
+            "debug_devices",
+            "list_debug_log_devices 设备列表",
+            "list_debug_log_devices",
+            {},
+            max_requests=800,
+        ),
+        fast_call(
+            "debug_events",
+            "query_debug_log_events 事件查询",
+            "query_debug_log_events",
+            debug_query_params,
+            max_requests=800,
+        ),
+        fast_call(
+            "debug_export",
+            "export_debug_log_events 事件导出",
+            "export_debug_log_events",
+            debug_query_params,
+            max_requests=400,
+        ),
+        # ── Sentry 原生 HTTP 只读路由 ───────────────────────────────────────
+        get_json("sentry_stats", "GET /sentry/stats 统计", "/sentry/stats"),
+        get_json("sentry_projects", "GET /sentry/projects 项目", "/sentry/projects"),
+        get_json(
+            "sentry_logs",
+            "GET /sentry/logs 日志查询",
+            f"/sentry/logs?project_id={urllib.parse.quote(str(sentry.get('project_id', '1')))}&limit=50",
+        ),
+        get_json(
+            "sentry_event",
+            "GET /sentry/events/{id} 事件详情",
+            f"/sentry/events/{urllib.parse.quote(str(sentry.get('event_id', '')))}",
+        ),
     ]
     return endpoints
 
@@ -517,6 +1103,40 @@ def prepare_folder_cover(host: str, port: int, config: dict, folder_id: str) -> 
     versions = (payload.get("data") or {}).get("cover_versions") or {}
     if not versions.get(folder_id):
         raise RuntimeError(f"文件夹封面生成失败（version 为空）: {versions}")
+
+
+# 预热音视频波形缓存，后续 read_media_waveform 只读命中缓存。
+def prepare_waveform(host: str, port: int, config: dict, file_path: str) -> None:
+    if not file_path:
+        return
+    auth_digest = hashlib.sha256(config["auth"].encode("utf-8")).hexdigest()
+    spec = RequestSpec(
+        "POST",
+        "/node/call",
+        {
+            "Content-Type": "application/json",
+            "X-SW-Auth": auth_digest,
+            "Accept-Encoding": "identity",
+            "Connection": "close",
+        },
+        json.dumps(
+            {
+                "action": "ensure_media_waveform",
+                "params": {"file_path": file_path, "bins": 300},
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8"),
+    )
+    status, body, body_len, error = http_request(host, port, spec, 30.0)
+    if error is not None or not response_ok(status, body, "json", body_len):
+        raise RuntimeError(
+            f"预热波形失败: error={error} status={status} body={body[:300]!r}"
+        )
+    payload = json.loads(body)
+    data = (payload.get("data") or {}).get("data")
+    if not isinstance(data, list) or not data:
+        raise RuntimeError(f"波形预热结果为空: {payload}")
 
 
 # 按最近秩法计算排序样本的百分位值。
@@ -853,6 +1473,7 @@ def main() -> int:
     try:
         node.start()
         prepare_folder_cover(host, port, config, state["first_book"]["folder_id"])
+        prepare_waveform(host, port, config, state.get("media", {}).get("waveform_file", ""))
         for endpoint in endpoints:
             warmup_count = max(1, int(round(endpoint.warmup * args.warmup_scale)))
             warmup_timed_out = False
