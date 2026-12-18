@@ -30,10 +30,10 @@ fn search_key_lock(key: &str) -> &'static Mutex<()> {
 
 /// 搜索用纯文本章节：已去掉 HTML 标签，供重复搜索/关键词打标签复用。
 #[derive(Clone, Serialize, Deserialize)]
-pub(super) struct SearchChapterText {
-    pub(super) index: usize,
-    pub(super) title: String,
-    pub(super) text: String,
+pub(crate) struct SearchChapterText {
+    pub(crate) index: usize,
+    pub(crate) title: String,
+    pub(crate) text: String,
 }
 
 pub(super) const SEARCH_CACHE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
@@ -283,7 +283,7 @@ pub(crate) fn prewarm_search_cache_async(file_path: String) {
 ///
 /// 同一本书的未命中解析通过分片锁串行化；`persist_disk` 为 true 时写入
 /// `search_text.json`。
-pub(super) fn get_search_chapters(
+pub(crate) fn get_search_chapters(
     file_path: &str,
     content: Option<&NovelContent>,
     persist_disk: bool,
@@ -325,7 +325,7 @@ pub(super) fn get_search_chapters(
     Ok(chapters)
 }
 
-pub(super) fn folder_scope_ids(
+pub(crate) fn folder_scope_ids(
     folder_id: &Option<String>,
 ) -> Result<Option<HashSet<String>>, String> {
     let Some(folder_id) = folder_id

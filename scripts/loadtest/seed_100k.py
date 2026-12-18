@@ -244,6 +244,14 @@ def generate_books(
                 )
                 if chapter == 2 and i % 2000 == 0:
                     body += f"本章包含{SEARCH_KEYWORD}标记。"
+                # 搜索索引基准的确定性词频：1 字、2 字、3 字各一组，便于对账命中率
+                if chapter == 1:
+                    if i % 10 == 0:
+                        body += "他握紧长剑。"
+                    if i % 25 == 0:
+                        body += "夜空星辰闪耀。"
+                    if i % 125 == 0:
+                        body += "星辰大海在前。"
                 lines.append(f"第{chapter}章 星海第{i:06d}卷第{chapter}节\n{body}\n")
             content = "\n".join(lines).encode("utf-8")
             file_path.write_bytes(content)
@@ -429,6 +437,17 @@ def main() -> int:
     state["node_config"] = str(config_path)
     state["data_dir"] = str(data_dir)
     state["media_root"] = str(media_root)
+    # 搜索索引基准对账期望：确定性注入词频（章节标题含“星海”，故“星”命中全部书）
+    def count_multiples(step: int) -> int:
+        return 0 if args.count <= 0 else (args.count - 1) // step + 1
+
+    state["search_expectations"] = {
+        "剑": count_multiples(10),
+        "星": args.count,
+        "星辰": count_multiples(25),
+        "星辰大": count_multiples(125),
+        SEARCH_KEYWORD: count_multiples(2000),
+    }
     state["production_guard"] = {
         "marker": str(isolation_root / ISOLATION_MARKER),
         "checked_roots": sorted(before_snapshot.keys()),
