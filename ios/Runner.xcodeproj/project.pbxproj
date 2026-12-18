@@ -25,6 +25,9 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		B2A69CE0C68D33CEB366F0FA /* WidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A562487DF5F910F0D3F29F5F /* WidgetViews.swift */; };
+		C3D4E5F60718293A4B5C6D7E /* LibraryWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* LibraryWidgetModels.swift */; };
+		D4E5F60718293A4B5C6D7E8F /* LibraryWidgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* LibraryWidgetModels.swift */; };
+		E5F60718293A4B5C6D7E8F90 /* LibraryWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F60718293A4B5C6D /* LibraryWidgetViews.swift */; };
 		BFF6E7C9A1D262FD296DE73E /* WidgetBridgeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB93BF90961689F27D2F7696 /* WidgetBridgeStore.swift */; };
 		C0F2CDA6F4083C9BE58F8746 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E66070A689398D405136653 /* WidgetSnapshot.swift */; };
 		D05C593752F14B7FB838FE46 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 57B24FD22BAA9EE6FD3ED386 /* Pods_RunnerTests.framework */; };
@@ -78,6 +81,8 @@
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		1E66070A689398D405136653 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WidgetSnapshot.swift; path = ../widgets/WidgetCore/Sources/WidgetCore/WidgetSnapshot.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5C /* LibraryWidgetModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LibraryWidgetModels.swift; path = ../widgets/WidgetCore/Sources/WidgetCore/LibraryWidgetModels.swift; sourceTree = "<group>"; };
+		B2C3D4E5F60718293A4B5C6D /* LibraryWidgetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LibraryWidgetViews.swift; path = ../widgets/WidgetCore/Sources/SlimeWidgetExtension/LibraryWidgetViews.swift; sourceTree = "<group>"; };
 		2334CEDBE1593513FA5A80E0 /* WidgetHostBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetHostBridge.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -205,6 +210,8 @@
 				1E66070A689398D405136653 /* WidgetSnapshot.swift */,
 				37CAC31D6E8757783EC9A845 /* SlimeWidgets.swift */,
 				A562487DF5F910F0D3F29F5F /* WidgetViews.swift */,
+				A1B2C3D4E5F60718293A4B5C /* LibraryWidgetModels.swift */,
+				B2C3D4E5F60718293A4B5C6D /* LibraryWidgetViews.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -511,6 +518,8 @@
 				29FE3E7325464748FAE2C1A3 /* WidgetSnapshot.swift in Sources */,
 				228613C259ED04C1686760CA /* SlimeWidgets.swift in Sources */,
 				B2A69CE0C68D33CEB366F0FA /* WidgetViews.swift in Sources */,
+				C3D4E5F60718293A4B5C6D7E /* LibraryWidgetModels.swift in Sources */,
+				E5F60718293A4B5C6D7E8F90 /* LibraryWidgetViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -525,6 +534,7 @@
 				60FBF91B042CBBFE46964D4A /* WidgetNodeClient.swift in Sources */,
 				6AEDAA67CB44F22F04C3CFF9 /* WidgetPresentation.swift in Sources */,
 				C0F2CDA6F4083C9BE58F8746 /* WidgetSnapshot.swift in Sources */,
+				D4E5F60718293A4B5C6D7E8F /* LibraryWidgetModels.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
