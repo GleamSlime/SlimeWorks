@@ -6,6 +6,10 @@ import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/screen_metrics.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_detail_sections.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -148,6 +152,76 @@ void main() {
     expect(find.byKey(const ValueKey('detail-resume-reading')), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-chapter-list')), findsOneWidget);
     expect(find.text('第一章 启程'), findsOneWidget);
+  });
+
+  testWidgets('详情页磨砂背景跟随主题背景主色并在切换主题时同步', (tester) async {
+    const details = NovelDetailsData(
+      novelId: 'book-1',
+      readingSeconds: 60,
+      wordCount: 1000,
+      chapterCount: 2,
+      chapters: <NovelChapterSummary>[
+        NovelChapterSummary(index: 0, title: '第一章 启程'),
+      ],
+    );
+    getIt.registerSingleton<NovelDetailsService>(
+      _FakeDetailsService(details),
+    );
+    getIt.registerSingleton<NovelReadingStatsService>(
+      NovelReadingStatsService(),
+    );
+    final novel = _book('book-1', '测试之书', author: '作者甲');
+    registerPageServices();
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final themeMode = ValueNotifier<ThemeMode>(ThemeMode.light);
+    addTearDown(themeMode.dispose);
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(375, 815),
+        builder: (context, _) {
+          AppTheme.resetMetrics();
+          return ValueListenableBuilder<ThemeMode>(
+            valueListenable: themeMode,
+            builder: (context, mode, _) => MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: mode,
+              home: LibraryBookDetailScreen(novel: novel),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scaffold = find.byType(Scaffold).first;
+    expect(
+      tester.widget<Scaffold>(scaffold).backgroundColor,
+      AppSemantic.light.canvas,
+    );
+    // 切换暗色主题后，背景与磨砂面板需同步为主题对应语义色，而非固定黑色。
+    themeMode.value = ThemeMode.dark;
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Scaffold>(scaffold).backgroundColor,
+      AppSemantic.dark.canvas,
+    );
+    final panel = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byType(LibraryDetailFrostedPanel).first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    final decoration = panel.decoration! as BoxDecoration;
+    expect(
+      decoration.color,
+      AppSemantic.dark.surface.withValues(alpha: 0.42),
+    );
   });
 
   testWidgets('详情页移动端统计卡片两列铺满且与头部/封面区域对齐', (tester) async {
