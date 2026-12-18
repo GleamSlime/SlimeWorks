@@ -1,0 +1,1538 @@
+{
+  "schema": 1,
+  "note": "节点只读压测动作分类清单：read_only=true 且 endpoint 非空为已压测；其余 read_only 写明未覆盖原因；read_only=false 为破坏性或状态变更动作，压测禁止调用。",
+  "tested_actions": 90,
+  "http_routes": [
+    [
+      "health",
+      "GET",
+      "/health"
+    ],
+    [
+      "novel_folder_cover",
+      "GET",
+      "/node/novel_folder_cover"
+    ],
+    [
+      "media_file",
+      "GET",
+      "/node/media"
+    ],
+    [
+      "sentry_stats",
+      "GET",
+      "/sentry/stats"
+    ],
+    [
+      "sentry_projects",
+      "GET",
+      "/sentry/projects"
+    ],
+    [
+      "sentry_logs",
+      "GET",
+      "/sentry/logs"
+    ],
+    [
+      "sentry_event",
+      "GET",
+      "/sentry/events/{event_id}"
+    ]
+  ],
+  "actions": {
+    "add_novel_reading_seconds": {
+      "read_only": false,
+      "module": "add",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "aliyun_check_and_update": {
+      "read_only": false,
+      "module": "aliyun",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "aliyun_get_logs": {
+      "read_only": true,
+      "module": "aliyun",
+      "endpoint": "aliyun_logs",
+      "method": "POST /node/call"
+    },
+    "aliyun_get_status": {
+      "read_only": true,
+      "module": "aliyun",
+      "endpoint": "aliyun_status",
+      "method": "POST /node/call"
+    },
+    "aliyun_get_watch_domains": {
+      "read_only": true,
+      "module": "aliyun",
+      "endpoint": "aliyun_watch_domains",
+      "method": "POST /node/call"
+    },
+    "capture_media_item_cover": {
+      "read_only": false,
+      "module": "capture",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "check_media_paths_exist": {
+      "read_only": true,
+      "module": "check",
+      "endpoint": "check_media_paths",
+      "method": "POST /node/call"
+    },
+    "clear_all_novels": {
+      "read_only": false,
+      "module": "clear",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_add_directory": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_cancel_directory": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_cancel_job": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_clear_finished": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_confirm_delete": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_get_capabilities": {
+      "read_only": true,
+      "module": "compression",
+      "endpoint": "compression_capabilities",
+      "method": "POST /node/call"
+    },
+    "compression_get_status": {
+      "read_only": true,
+      "module": "compression",
+      "endpoint": "compression_status",
+      "method": "POST /node/call"
+    },
+    "compression_init": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_list_delete_candidates": {
+      "read_only": true,
+      "module": "compression",
+      "endpoint": "compression_candidates",
+      "method": "POST /node/call"
+    },
+    "compression_list_jobs": {
+      "read_only": true,
+      "module": "compression",
+      "endpoint": "compression_jobs",
+      "method": "POST /node/call"
+    },
+    "compression_remove_directory": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_retry_directory": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_retry_job": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_set_concurrency": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_shutdown": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compression_update_directory": {
+      "read_only": false,
+      "module": "compression",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "compute_chapter_counts": {
+      "read_only": true,
+      "module": "compute",
+      "endpoint": "chapter_counts",
+      "method": "POST /node/call"
+    },
+    "create_child_media_folder": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "create_debug_log_read_token": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "create_directory": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "create_media_folder": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "create_novel_ai_task": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "create_novel_folder": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "create_smart_folder": {
+      "read_only": false,
+      "module": "create",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_collection_local_files": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_media_collection": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_media_folder": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_media_item_local_file": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_novel": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_novel_annotation": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_novel_folder": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_novel_folder_with_novels": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "delete_smart_folder": {
+      "read_only": false,
+      "module": "delete",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ensure_media_waveform": {
+      "read_only": false,
+      "module": "ensure",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ensure_novel_folder_covers": {
+      "read_only": false,
+      "module": "ensure",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "export_debug_log_events": {
+      "read_only": true,
+      "module": "export",
+      "endpoint": "debug_export",
+      "method": "POST /node/call"
+    },
+    "get_chapter_content": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "novel_chapter",
+      "method": "POST /node/call"
+    },
+    "get_dashboard_layout": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "dashboard_layout",
+      "method": "POST /node/call"
+    },
+    "get_debug_log_settings": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "debug_settings",
+      "method": "POST /node/call"
+    },
+    "get_media_collection_items": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "media_items",
+      "method": "POST /node/call"
+    },
+    "get_media_item_tags": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "media_item_tags",
+      "method": "POST /node/call"
+    },
+    "get_media_library_roots": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "media_library_roots",
+      "method": "POST /node/call"
+    },
+    "get_novel_ai_task": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "novel_ai_task",
+      "method": "POST /node/call"
+    },
+    "get_novel_content": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "novel_detail",
+      "method": "POST /node/call"
+    },
+    "get_novel_details": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "novel_details",
+      "method": "POST /node/call"
+    },
+    "get_novel_reading_stats": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "novel_reading_stats",
+      "method": "POST /node/call"
+    },
+    "get_status": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "node_status",
+      "method": "POST /node/call"
+    },
+    "get_system_metrics": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "system_metrics",
+      "method": "POST /node/call"
+    },
+    "get_thumb_progress": {
+      "read_only": true,
+      "module": "get",
+      "endpoint": "thumb_progress",
+      "method": "POST /node/call"
+    },
+    "import_media_folder": {
+      "read_only": false,
+      "module": "import",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "import_novels": {
+      "read_only": false,
+      "module": "import",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_add_transaction": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_backfill_rule": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_check_duplicate": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_duplicate",
+      "method": "POST /node/call"
+    },
+    "ledger_check_rule": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "需要连接外部邮箱服务器，离线环境不可重复压测"
+    },
+    "ledger_clear_logs": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_confirm_all": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_confirm_tx": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_count_transactions": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_count",
+      "method": "POST /node/call"
+    },
+    "ledger_delete_account": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_category": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_rule": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_delete_transaction": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_email_transactions": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_email_tx",
+      "method": "POST /node/call"
+    },
+    "ledger_fetch_emails": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_forget_merchant": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_get_logs": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_logs",
+      "method": "POST /node/call"
+    },
+    "ledger_has_rule_password": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_rule_password",
+      "method": "POST /node/call"
+    },
+    "ledger_ignore_email": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_ignore_tx": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_list_accounts": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_accounts",
+      "method": "POST /node/call"
+    },
+    "ledger_list_categories": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_categories",
+      "method": "POST /node/call"
+    },
+    "ledger_list_merchant_memory": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_merchant_memory",
+      "method": "POST /node/call"
+    },
+    "ledger_list_pending": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_pending",
+      "method": "POST /node/call"
+    },
+    "ledger_list_received_emails": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_received_emails",
+      "method": "POST /node/call"
+    },
+    "ledger_list_rules": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_rules",
+      "method": "POST /node/call"
+    },
+    "ledger_list_transactions": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_transactions",
+      "method": "POST /node/call"
+    },
+    "ledger_parse_preview": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_parse_preview",
+      "method": "POST /node/call"
+    },
+    "ledger_pending_count": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_pending_count",
+      "method": "POST /node/call"
+    },
+    "ledger_purge_email": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_scheduler_start": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_scheduler_status": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_scheduler_status",
+      "method": "POST /node/call"
+    },
+    "ledger_scheduler_stop": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_set_rule_enabled": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_set_rule_password": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_stats_by_category": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_stats_category",
+      "method": "POST /node/call"
+    },
+    "ledger_stats_by_day": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_stats_day",
+      "method": "POST /node/call"
+    },
+    "ledger_stats_by_merchant": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_stats_merchant",
+      "method": "POST /node/call"
+    },
+    "ledger_stats_by_month": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_stats_month",
+      "method": "POST /node/call"
+    },
+    "ledger_stats_summary": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_stats_summary",
+      "method": "POST /node/call"
+    },
+    "ledger_templates": {
+      "read_only": true,
+      "module": "ledger",
+      "endpoint": "ledger_templates",
+      "method": "POST /node/call"
+    },
+    "ledger_test_connection": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_update_transaction": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_account": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_category": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ledger_upsert_rule": {
+      "read_only": false,
+      "module": "ledger",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "list_debug_log_devices": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "debug_devices",
+      "method": "POST /node/call"
+    },
+    "list_directories": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "list_directories",
+      "method": "POST /node/call"
+    },
+    "list_media_collections": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "media_collections",
+      "method": "POST /node/call"
+    },
+    "list_media_folders": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "media_folders",
+      "method": "POST /node/call"
+    },
+    "list_novel_ai_tasks": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "novel_ai_tasks",
+      "method": "POST /node/call"
+    },
+    "list_novel_annotations": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "novel_annotations",
+      "method": "POST /node/call"
+    },
+    "list_novel_folders": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "novel_folders",
+      "method": "POST /node/call"
+    },
+    "list_novels": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "novel_list",
+      "method": "POST /node/call"
+    },
+    "list_smart_folders": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": "smart_folders",
+      "method": "POST /node/call"
+    },
+    "location_apply": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_apply_favorite": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_favorite_set": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_get_capabilities": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "依赖本机 pymobiledevice3 工具探测，环境无工具时结果不稳定"
+    },
+    "location_get_session": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "虚拟定位会话运行时状态，无真实设备会话可压"
+    },
+    "location_history_clear": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_history_delete": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_history_list": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "虚拟定位历史记录在本机无真实数据，仅空列表查询"
+    },
+    "location_history_save": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_install_tool": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_list_devices": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "依赖 USB 连接的真实 iOS 设备，压测环境无设备"
+    },
+    "location_list_sessions": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "虚拟定位会话运行时状态，无真实设备会话可压"
+    },
+    "location_prepare_device": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_reset": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "location_reverse_geocode": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "代表性数据/外部依赖未在本次离线 seed 与压测环境准备"
+    },
+    "location_search_places": {
+      "read_only": true,
+      "module": "location",
+      "endpoint": null,
+      "reason": "代表性数据/外部依赖未在本次离线 seed 与压测环境准备"
+    },
+    "location_shutdown": {
+      "read_only": false,
+      "module": "location",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_backup_clear_secret": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_backup_get_config": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_backup_config",
+      "method": "POST /node/call"
+    },
+    "markdown_backup_run": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_backup_save_config": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_backup_set_secret": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_backup_status": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_backup_status",
+      "method": "POST /node/call"
+    },
+    "markdown_backup_test_smtp": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_copy_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_create_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_create_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_decrypt_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_decrypt_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_delete_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_delete_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_download_chunk": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_download_chunk",
+      "method": "POST /node/call"
+    },
+    "markdown_encrypt_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_get_asset_info": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_asset_info",
+      "method": "POST /node/call"
+    },
+    "markdown_get_document": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_document",
+      "method": "POST /node/call"
+    },
+    "markdown_get_image": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_image",
+      "method": "POST /node/call"
+    },
+    "markdown_get_tree": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_tree",
+      "method": "POST /node/call"
+    },
+    "markdown_lock_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_move_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_move_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_recover_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_rename_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_rename_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_save_document": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_unlock_folder": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_upload_abort": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_upload_chunk": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_upload_complete": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_upload_image": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_upload_start": {
+      "read_only": false,
+      "module": "markdown",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "markdown_vault_status": {
+      "read_only": true,
+      "module": "markdown",
+      "endpoint": "markdown_vault_status",
+      "method": "POST /node/call"
+    },
+    "mijia_clear_logs": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_fetch_once": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_get_config": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_config",
+      "method": "POST /node/call"
+    },
+    "mijia_get_energy_stats": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_energy",
+      "method": "POST /node/call"
+    },
+    "mijia_get_logs": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_logs",
+      "method": "POST /node/call"
+    },
+    "mijia_get_overviews": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_overviews",
+      "method": "POST /node/call"
+    },
+    "mijia_get_status": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_status",
+      "method": "POST /node/call"
+    },
+    "mijia_get_summary": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_summary",
+      "method": "POST /node/call"
+    },
+    "mijia_get_trend": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_trend",
+      "method": "POST /node/call"
+    },
+    "mijia_login": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_logout": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_qr_cancel": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_qr_start": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_qr_status": {
+      "read_only": true,
+      "module": "mijia",
+      "endpoint": "mijia_qr_status",
+      "method": "POST /node/call"
+    },
+    "mijia_refresh_devices": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_set_enabled": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_set_switch": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_start_polling": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_stop_polling": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "mijia_update_config": {
+      "read_only": false,
+      "module": "mijia",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "move_media_collection_to_folder": {
+      "read_only": false,
+      "module": "move",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "move_novel_to_folder": {
+      "read_only": false,
+      "module": "move",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_create_playlist": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_delete_eq_preset": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_delete_item": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_delete_playlist": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_get_eq_presets": {
+      "read_only": true,
+      "module": "music",
+      "endpoint": "music_eq",
+      "method": "POST /node/call"
+    },
+    "music_get_favorites": {
+      "read_only": true,
+      "module": "music",
+      "endpoint": "music_favorites",
+      "method": "POST /node/call"
+    },
+    "music_get_playlist_items": {
+      "read_only": true,
+      "module": "music",
+      "endpoint": "music_items",
+      "method": "POST /node/call"
+    },
+    "music_get_recent_played": {
+      "read_only": true,
+      "module": "music",
+      "endpoint": "music_recent",
+      "method": "POST /node/call"
+    },
+    "music_import_folder": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_import_paths": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_list_playlists": {
+      "read_only": true,
+      "module": "music",
+      "endpoint": "music_playlists",
+      "method": "POST /node/call"
+    },
+    "music_parse_cue": {
+      "read_only": true,
+      "module": "music",
+      "endpoint": "music_cue",
+      "method": "POST /node/call"
+    },
+    "music_record_play": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_rename_playlist": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_save_eq_preset": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_toggle_favorite": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "music_update_item": {
+      "read_only": false,
+      "module": "music",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "novel_upload_dir": {
+      "read_only": true,
+      "module": "novel",
+      "endpoint": "novel_upload_dir",
+      "method": "POST /node/call"
+    },
+    "pause_novel_ai_task": {
+      "read_only": false,
+      "module": "pause",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "ping": {
+      "read_only": true,
+      "module": "ping",
+      "endpoint": "ping",
+      "method": "POST /node/call"
+    },
+    "power_stats_fetch_once": {
+      "read_only": false,
+      "module": "power",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "power_stats_get_aggregated": {
+      "read_only": true,
+      "module": "power",
+      "endpoint": "power_aggregated",
+      "method": "POST /node/call"
+    },
+    "power_stats_get_config": {
+      "read_only": true,
+      "module": "power",
+      "endpoint": "power_config",
+      "method": "POST /node/call"
+    },
+    "power_stats_get_logs": {
+      "read_only": true,
+      "module": "power",
+      "endpoint": "power_logs",
+      "method": "POST /node/call"
+    },
+    "power_stats_get_status": {
+      "read_only": true,
+      "module": "power",
+      "endpoint": "power_status",
+      "method": "POST /node/call"
+    },
+    "power_stats_get_summary": {
+      "read_only": true,
+      "module": "power",
+      "endpoint": "power_summary",
+      "method": "POST /node/call"
+    },
+    "power_stats_set_enabled": {
+      "read_only": false,
+      "module": "power",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "power_stats_start_polling": {
+      "read_only": false,
+      "module": "power",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "power_stats_stop_polling": {
+      "read_only": false,
+      "module": "power",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "power_stats_update_config": {
+      "read_only": false,
+      "module": "power",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "query_debug_log_events": {
+      "read_only": true,
+      "module": "query",
+      "endpoint": "debug_events",
+      "method": "POST /node/call"
+    },
+    "read_media_waveform": {
+      "read_only": true,
+      "module": "read",
+      "endpoint": "media_waveform",
+      "method": "POST /node/call"
+    },
+    "recommend_novels": {
+      "read_only": true,
+      "module": "recommend",
+      "endpoint": "novel_recommend",
+      "method": "POST /node/call"
+    },
+    "rename_directory": {
+      "read_only": false,
+      "module": "rename",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "rename_media_collection": {
+      "read_only": false,
+      "module": "rename",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "rename_media_folder": {
+      "read_only": false,
+      "module": "rename",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "rename_novel_folder": {
+      "read_only": false,
+      "module": "rename",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "reorder_novel_folders": {
+      "read_only": false,
+      "module": "reorder",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "report_client_log": {
+      "read_only": false,
+      "module": "report",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "report_debug_logs": {
+      "read_only": false,
+      "module": "report",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "rescan_media_covers": {
+      "read_only": false,
+      "module": "rescan",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "rescan_media_folder": {
+      "read_only": false,
+      "module": "rescan",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "resolve_folder_upload_target": {
+      "read_only": true,
+      "module": "resolve",
+      "endpoint": "resolve_upload_target",
+      "method": "POST /node/call"
+    },
+    "resume_novel_ai_task": {
+      "read_only": false,
+      "module": "resume",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "sample_novel_for_detection": {
+      "read_only": true,
+      "module": "sample",
+      "endpoint": "novel_sample",
+      "method": "POST /node/call"
+    },
+    "save_dashboard_layout": {
+      "read_only": false,
+      "module": "save",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "scan_media_folders": {
+      "read_only": false,
+      "module": "scan",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "scan_novel_folder": {
+      "read_only": false,
+      "module": "scan",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "search_all_novels": {
+      "read_only": true,
+      "module": "search",
+      "endpoint": "novel_search",
+      "method": "POST /node/call"
+    },
+    "search_in_novel": {
+      "read_only": true,
+      "module": "search",
+      "endpoint": "novel_content_search",
+      "method": "POST /node/call"
+    },
+    "set_debug_log_access": {
+      "read_only": false,
+      "module": "set",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "set_media_item_tags": {
+      "read_only": false,
+      "module": "set",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "set_media_library_roots": {
+      "read_only": false,
+      "module": "set",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "set_novel_favorite": {
+      "read_only": false,
+      "module": "set",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "update_novel_cover_base64": {
+      "read_only": false,
+      "module": "update",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "update_novel_info": {
+      "read_only": false,
+      "module": "update",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "update_novel_order": {
+      "read_only": false,
+      "module": "update",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "update_novel_tags": {
+      "read_only": false,
+      "module": "update",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "update_reading_progress": {
+      "read_only": false,
+      "module": "update",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "update_smart_folder": {
+      "read_only": false,
+      "module": "update",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "upsert_novel_annotation": {
+      "read_only": false,
+      "module": "upsert",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "wake_host": {
+      "read_only": false,
+      "module": "wake",
+      "endpoint": null,
+      "reason": "写操作/状态变更，禁止压测"
+    },
+    "widget_get_snapshot": {
+      "read_only": true,
+      "module": "widget",
+      "endpoint": "widget_power",
+      "method": "POST /node/call"
+    }
+  }
+}
