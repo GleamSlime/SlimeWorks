@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:slime_works/core/models/library_home_collection.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/routes/role_manager.dart';
@@ -77,6 +78,38 @@ void main() {
           AppRoutes.routeAt(path),
           isNull,
           reason: '$path 已在 knownRoutes 中，权限应写在路由元数据里',
+        );
+      }
+    });
+  });
+
+  group('书库首页更多列表路由契约', () {
+    test('收藏、阅读时间最长与最近阅读均登记且可远程进入', () {
+      for (final kind in LibraryHomeCollectionKind.values) {
+        final path = '/collection/library/home/${kind.routeValue}';
+        final route = AppRoutes.routeAt(path);
+        expect(
+          route,
+          isA<CollectionLibraryHomeCollectionRoute>(),
+          reason: path,
+        );
+        expect(route!.permission, Permission.accessCollection, reason: path);
+        expect(
+          CollectionLibraryHomeCollectionRoute(kind: kind.routeValue).title,
+          kind.title,
+        );
+        expect(
+          CollectionLibraryHomeCollectionRoute(kind: kind.routeValue).location,
+          path,
+        );
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: true,
+            canAccess: (_) => true,
+          ),
+          isNull,
+          reason: path,
         );
       }
     });

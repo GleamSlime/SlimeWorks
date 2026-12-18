@@ -968,6 +968,16 @@ class NovelLibraryViewModel extends BaseViewModel
     resetPagination();
   }
 
+  /// 全部收藏书籍（本机 + 远程），沿用列表的排序规则。
+  List<NovelMetadata> get favoriteNovels {
+    final list = <NovelMetadata>[
+      ...novels.where((n) => n.isFavorite),
+      ...remoteNovels.where((n) => n.isFavorite),
+    ];
+    _sortBooks(list);
+    return list;
+  }
+
   /// 用于显示的项目（支持分页）
   List<LibraryItem> get displayedItems {
     final allItems = filteredItems;
