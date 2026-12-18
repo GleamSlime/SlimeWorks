@@ -1,7 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -19,12 +16,13 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_seam;
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
-import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_book_matches.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -733,59 +731,23 @@ class _SearchCover extends StatelessWidget {
   Widget _buildCoverImage(BuildContext context, Widget Function() fallback) {
     final width = scaleW(42);
     final height = scaleW(58);
-    final cacheWidth = libraryCoverDecodeWidth(
-      logicalWidth: width,
-      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      previewWidth: null,
-    );
     final radius = BorderRadius.circular(AppTheme.metrics.kSpace6);
-
-    Widget? cover;
-    final path = metadata.coverPath?.trim();
-    if (path != null && path.isNotEmpty) {
-      Widget errorBuilder() => fallback();
-      if (path.startsWith('http://') || path.startsWith('https://')) {
-        cover = Image.network(
-          path,
-          width: width,
-          height: height,
-          fit: BoxFit.cover,
-          cacheWidth: cacheWidth,
-          errorBuilder: (_, _, _) => errorBuilder(),
-        );
-      } else if (path.startsWith('data:image')) {
-        final comma = path.indexOf(',');
-        if (comma > 0) {
-          try {
-            final bytes = base64Decode(path.substring(comma + 1));
-            cover = Image.memory(
-              bytes,
-              width: width,
-              height: height,
-              fit: BoxFit.cover,
-              cacheWidth: cacheWidth,
-              errorBuilder: (_, _, _) => errorBuilder(),
-            );
-          } catch (_) {
-            cover = null;
-          }
-        }
-      } else {
-        cover = Image.file(
-          File(path),
-          width: width,
-          height: height,
-          fit: BoxFit.cover,
-          cacheWidth: cacheWidth,
-          errorBuilder: (_, _, _) => errorBuilder(),
-        );
-      }
-    }
 
     return ClipRRect(
       key: const ValueKey('library-search-cover'),
       borderRadius: radius,
-      child: SizedBox(width: width, height: height, child: cover ?? fallback()),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: NovelCoverImage(
+          novel: metadata,
+          coverWidth: kNovelCoverListWidth,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          fallbackBuilder: (_) => fallback(),
+        ),
+      ),
     );
   }
 }

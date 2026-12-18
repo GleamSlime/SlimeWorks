@@ -101,6 +101,8 @@ pub(super) fn remove_novel_core(novel_id: &str) -> Result<(bool, Option<String>)
                 let _ = std::fs::remove_file(&p);
             }
         }
+        // 清理该书全部封面缩略图缓存（本地分片目录 + 失败负缓存）
+        crate::cover_cache::remove_novel_cover_cache(novel_id);
     }
     Ok((removed, folder_id))
 }

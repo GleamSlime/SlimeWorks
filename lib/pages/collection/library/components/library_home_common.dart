@@ -1,11 +1,10 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 
 /// 首页区块容器：图标 + 标题/副标题 + 内容。
@@ -133,66 +132,38 @@ class LibraryHomeEmptyHint extends StatelessWidget {
   }
 }
 
-/// 首页与详情页共用封面：支持 data URI / http(s) / 本地文件。
+/// 首页与详情页共用封面：统一走缩略图磁盘缓存 + 固定档位解码。
 class LibraryHomeCover extends StatelessWidget {
-  const LibraryHomeCover({super.key, required this.novel});
+  const LibraryHomeCover({
+    super.key,
+    required this.novel,
+    this.coverWidth = kNovelCoverListWidth,
+  });
 
   final NovelMetadata novel;
+  final int coverWidth;
 
   @override
   Widget build(BuildContext context) {
-    return _HomeBookCover(novel: novel);
+    return _HomeBookCover(novel: novel, coverWidth: coverWidth);
   }
 }
 
 class _HomeBookCover extends StatelessWidget {
-  const _HomeBookCover({required this.novel});
+  const _HomeBookCover({required this.novel, required this.coverWidth});
 
   final NovelMetadata novel;
+  final int coverWidth;
 
   @override
   Widget build(BuildContext context) {
-    final raw = (novel.coverPath ?? '').trim();
-    if (raw.isEmpty) {
-      return NovelTextCover(title: novel.title, fontSize: scaleW(30));
-    }
-    Widget errorBuilder(BuildContext context, Object error, StackTrace? stack) {
-      return NovelTextCover(title: novel.title, fontSize: scaleW(30));
-    }
-
-    if (raw.startsWith('data:image')) {
-      try {
-        final comma = raw.indexOf(',');
-        if (comma > 0) {
-          final bytes = base64Decode(raw.substring(comma + 1));
-          return Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: errorBuilder,
-          );
-        }
-      } catch (_) {
-        return NovelTextCover(title: novel.title, fontSize: scaleW(30));
-      }
-    }
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return Image.network(
-        raw,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: errorBuilder,
-      );
-    }
-    final file = File(raw);
-    if (file.existsSync()) {
-      return Image.file(
-        file,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: errorBuilder,
-      );
-    }
-    return NovelTextCover(title: novel.title, fontSize: scaleW(30));
+    return NovelCoverImage(
+      novel: novel,
+      coverWidth: coverWidth,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      fallbackBuilder: (context) =>
+          NovelTextCover(title: novel.title, fontSize: scaleW(30)),
+    );
   }
 }

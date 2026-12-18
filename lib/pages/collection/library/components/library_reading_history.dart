@@ -1,12 +1,11 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -213,38 +212,12 @@ class _HistoryCover extends StatelessWidget {
   }
 
   Widget _buildRealCover(BuildContext context) {
-    final path = novel.coverPath;
     final fallback = NovelTextCover(title: novel.title, fontSize: scaleW(20));
-    if (path == null || path.isEmpty) return fallback;
-    if (path.startsWith('data:image/')) {
-      final commaIndex = path.indexOf(',');
-      if (commaIndex <= 0 || commaIndex >= path.length - 1) return fallback;
-      try {
-        final bytes = base64Decode(path.substring(commaIndex + 1));
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => fallback,
-        );
-      } catch (_) {
-        return fallback;
-      }
-    }
-    if (path.startsWith('http://') || path.startsWith('https://')) {
-      return Image.network(
-        path,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => fallback,
-      );
-    }
-    final file = File(path);
-    if (file.existsSync()) {
-      return Image.file(
-        file,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => fallback,
-      );
-    }
-    return fallback;
+    return NovelCoverImage(
+      novel: novel,
+      coverWidth: kNovelCoverListWidth,
+      fit: BoxFit.cover,
+      fallbackBuilder: (_) => fallback,
+    );
   }
 }

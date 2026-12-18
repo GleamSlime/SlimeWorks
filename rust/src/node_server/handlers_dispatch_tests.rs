@@ -414,3 +414,31 @@ fn list_novels_with_cover_false_skips_base64_keeps_metadata() {
     assert_eq!(lite_map, full_map);
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn list_novels_returns_cover_version_matching_cover_file_identity() {
+    let dir = fresh_temp_dir("list_novels_cover_version");
+    let novel = novel_with_cover(&dir);
+    let cover_path = novel.cover_path.clone().unwrap();
+    let expected = novel_reader::cover_cache::cover_version(Some(&cover_path));
+    assert!(expected.is_some(), "带封面书应有版本");
+    let folders = std::collections::HashMap::new();
+    let counts = std::collections::HashMap::new();
+    for params in [json!({}), json!({"with_cover": false})] {
+        let list = build_novel_list_json(vec![novel.clone()], &folders, &counts, &params);
+        assert_eq!(
+            list[0]["cover_version"].as_str(),
+            expected.as_deref(),
+            "cover_version 应等于封面文件 mtime_ns+size，且不受 with_cover 影响: {}",
+            list[0]
+        );
+    }
+    // with_cover=false 时仍然读 cover_version（客户端远程缩略图缓存 key 需要）
+    // 无封面为 null
+    let mut no_cover = novel_with_cover(&dir);
+    no_cover.id = "n2".to_string();
+    no_cover.cover_path = None;
+    let list = build_novel_list_json(vec![no_cover], &folders, &counts, &json!({}));
+    assert!(list[0]["cover_version"].is_null(), "无封面 cover_version 必须为 null");
+    fs::remove_dir_all(&dir).ok();
+}

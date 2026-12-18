@@ -131,14 +131,9 @@ pub fn update_novel_cover(novel_id: String, image_path: String) -> Result<(), St
     use image::imageops::FilterType;
     use std::path::Path;
 
-    // novel_id 只允许安全字符：它会被直接拼进封面文件名，
+    // novel_id 只允许安全字符：它会被直接拼进封面文件名/缩略图缓存路径，
     // 未校验时 `../` 可以把封面写到 covers 目录之外。
-    if novel_id.is_empty()
-        || novel_id.len() > 128
-        || !novel_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
+    if !crate::cover_cache::is_safe_novel_id(&novel_id) {
         return Err(format!("非法的 novel_id: {}", novel_id));
     }
     // 先确认书存在再落盘：否则会给幽灵 id 写出一份永远不会被引用的封面。
@@ -161,6 +156,20 @@ pub fn update_novel_cover(novel_id: String, image_path: String) -> Result<(), St
     let dst_dir = get_app_data_dir().join("covers");
     let _ = std::fs::create_dir_all(&dst_dir);
     let dst_path = dst_dir.join(format!("{}.{}", novel_id, ext));
+    // 目标文件若被预置成符号链接，写封面会落到链接目标；直接拒绝
+    if let Ok(meta) = std::fs::symlink_metadata(&dst_path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err("目标封面路径不是普通文件".to_string());
+        }
+    }
+    // 记录写入前 mtime 秒级值：同尺寸图在同一秒重写时，节点缩略图磁盘缓存
+    // 的源文件 identity（mtime 秒 + len）和 cover_version 可能都不变，写完要
+    // 主动推进 mtime 让封面版本与各端缩略图缓存可靠失效。
+    let previous_mtime_secs = std::fs::metadata(&dst_path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
 
     // 压缩图片（最大 400x600）
     let compressed_path = match image::open(&image_path) {
@@ -181,6 +190,28 @@ pub fn update_novel_cover(novel_id: String, image_path: String) -> Result<(), St
             dst_path.to_string_lossy().to_string()
         }
     };
+    // 不再依赖书籍 modified_at：确保封面文件本身的版本变化（mtime_ns + size）
+    if previous_mtime_secs.is_some() {
+        let current_meta = std::fs::metadata(&dst_path).ok();
+        let current_secs = current_meta
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        if current_secs.is_some() && current_secs == previous_mtime_secs {
+            let base = current_meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .unwrap_or_else(std::time::SystemTime::now);
+            // 步进 2 秒兼顾 FAT/SMB 的秒级时间精度，保证 mtime 秒值必变
+            let bumped = base + std::time::Duration::from_secs(2);
+            if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&dst_path) {
+                let _ = file.set_modified(bumped);
+            }
+        }
+    }
+    // 旧封面版本的缩略图缓存整体清掉（新版本会按新文件名重新生成）
+    crate::cover_cache::remove_novel_cover_cache(&novel_id);
 
     // 更新数据库，并记录所属文件夹以便刷新合成封面
     let folder_id = {

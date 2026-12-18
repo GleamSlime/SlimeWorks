@@ -1,4 +1,5 @@
 use flutter_rust_bridge::frb;
+use slime_logger::sw_warn;
 
 // Dart 友好的类型定义（使用 i64 timestamp 代替 DateTime）
 #[derive(Debug, Clone)]
@@ -675,4 +676,75 @@ pub fn add_novel_to_folder(
 pub fn ensure_novel_folder_covers(folder_ids: Vec<String>) -> anyhow::Result<()> {
     novel_reader::folder_cover::ensure_folder_covers(&folder_ids);
     Ok(())
+}
+
+/// 同步探测书籍本地封面缩略图是否就绪（只读 stat，不触发解码/生成）。
+///
+/// 返回当前源封面版本对应的缓存文件路径；缺失/版本过期/无封面返回 None。
+/// 路径完全由 Rust 根据书库元数据派生，不接受客户端传路径。
+#[frb(sync)]
+pub fn ready_novel_cover_thumbnail_path(
+    novel_id: String,
+    width: u32,
+) -> anyhow::Result<Option<String>> {
+    novel_reader::cover_cache::ready_thumbnail_path(&novel_id, width)
+        .map_err(|error| anyhow::anyhow!(error))
+}
+
+/// 封面缩略图生成并发上限：大书库滚动时一屏几十张同时解码会把 CPU 打满。
+fn cover_thumbnail_semaphore() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
+    static SEMAPHORE: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::OnceLock::new();
+    SEMAPHORE.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(4)))
+}
+
+/// 按需生成单本书的本地封面缩略图（解码/缩放放 spawn_blocking，限制并发）。
+///
+/// 返回生成后的缓存路径；无封面/源文件非法/生成失败返回 None（失败会负缓存）。
+pub async fn ensure_novel_cover_thumbnail(
+    novel_id: String,
+    width: u32,
+) -> anyhow::Result<Option<String>> {
+    let semaphore = cover_thumbnail_semaphore().clone();
+    let permit = semaphore
+        .acquire_owned()
+        .await
+        .map_err(|error| anyhow::anyhow!("封面缩略图并发控制异常: {}", error))?;
+    let generated = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        novel_reader::cover_cache::ensure_thumbnail(&novel_id, width)
+    })
+    .await
+    .map_err(|error| anyhow::anyhow!("封面缩略图生成任务失败: {}", error))?
+    .map_err(|error| anyhow::anyhow!(error))?;
+    Ok(generated.map(|p| p.to_string_lossy().into_owned()))
+}
+
+/// 批量按需生成封面缩略图（与单本同口径，整批在 spawn_blocking 中执行）。
+pub async fn ensure_novel_cover_thumbnails(
+    novel_ids: Vec<String>,
+    width: u32,
+) -> anyhow::Result<Vec<Option<String>>> {
+    let semaphore = cover_thumbnail_semaphore().clone();
+    let permit = semaphore
+        .acquire_owned()
+        .await
+        .map_err(|error| anyhow::anyhow!("封面缩略图并发控制异常: {}", error))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut results = Vec::with_capacity(novel_ids.len());
+        for novel_id in novel_ids {
+            // 单本失败/非法 ID 不拖垮整批（调用方拿 None 回退源封面）
+            match novel_reader::cover_cache::ensure_thumbnail(&novel_id, width) {
+                Ok(path) => results.push(path.map(|p| p.to_string_lossy().into_owned())),
+                Err(error) => {
+                    sw_warn!("[cover-cache] 批量生成跳过非法请求: {}", error);
+                    results.push(None);
+                }
+            }
+        }
+        Ok::<Vec<Option<String>>, anyhow::Error>(results)
+    })
+    .await
+    .map_err(|error| anyhow::anyhow!("封面缩略图批量生成任务失败: {}", error))?
 }
