@@ -1,0 +1,855 @@
+From 3194817e004cdf2058938a36344032adcffd7340 Mon Sep 17 00:00:00 2001
+From: GleamSlime <gleamslime@163.com>
+Date: Fri, 18 Dec 2026 18:53:42 +0800
+Subject: [PATCH] =?UTF-8?q?fix(reader):=20=E9=BB=98=E8=AE=A4=E5=88=86?=
+ =?UTF-8?q?=E9=A1=B5=E4=BF=9D=E7=95=99=E6=97=A0=E5=9B=BE=20HTML=20?=
+ =?UTF-8?q?=E5=9D=97=E7=BA=A7=E7=BB=93=E6=9E=84=E4=B8=8E=E6=A0=B7=E5=BC=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Refs #119
+---
+ ...51\230\205\350\257\273\345\231\250-prd.md" |  12 +-
+ lib/core/utils/reader_load_timing.dart        |  17 -
+ .../components/reader_content.dart            | 301 ++++++++--------
+ test/reader_html_paging_test.dart             | 331 ++++++++++++++++++
+ test/reader_load_timing_test.dart             |   5 +-
+ 5 files changed, 487 insertions(+), 179 deletions(-)
+ create mode 100644 test/reader_html_paging_test.dart
+
+diff --git "a/docs/PRD/2026-12-18-\351\230\205\350\257\273\345\231\250-prd.md" "b/docs/PRD/2026-12-18-\351\230\205\350\257\273\345\231\250-prd.md"
+index fbe66b50..ccb1763c 100644
+--- "a/docs/PRD/2026-12-18-\351\230\205\350\257\273\345\231\250-prd.md"
++++ "b/docs/PRD/2026-12-18-\351\230\205\350\257\273\345\231\250-prd.md"
+@@ -86,7 +86,7 @@
+   - 顶栏提供返回、搜索正文、书签与批注、外观设置等入口；
+   - 桌面端提供目录、书签、搜索、翻译/更多等入口；
+   - 加载失败时必须强制退出沉浸，保证返回按钮可点。
+-- **渲染**：支持 HTML（EPUB/DOCX 生成）与纯文本；HTML 图片、EPUB 内联图片、缺失图片目录兜底；折叠空白后的可见文本偏移作为批注/搜索坐标基准。
++- **渲染**：支持 HTML（EPUB/DOCX 生成）与纯文本；分页模式下 HTML 章节（无论是否含图片）按块切页并交由 `HtmlWidget` 渲染，保留块级分隔与标题/加粗/引用/列表等样式，不再把无图 HTML 章节先转纯文本；滚动模式仍整章 `HtmlWidget`；纯文本走 `TextPainter` 分页。HTML 图片、EPUB 内联图片、缺失图片目录兜底；折叠空白后的可见文本偏移作为批注/搜索坐标基准。
+ 
+ ### 3.3 外观设置
+ 
+@@ -195,7 +195,7 @@
+ 
+ 1. **打开与续读**：从书库/详情/搜索概览进入，章节与上次位置恢复；翻页/切章后退出重进仍保持进度；搜索概览可直达命中章节。
+ 2. **外观**：字号、行距、纸张色与仿真翻页设置即时生效并在重启后保持；字号边界 10/40 与行距边界正确钳制。
+-3. **翻页与布局**：移动端仿真卷曲可开关且不影响非触屏平台；桌面宽屏/手机横屏双栏按阈值生效；大章节分页显示进度且不卡死；章节边界切换正常。
++3. **翻页与布局**：移动端仿真卷曲可开关且不影响非触屏平台；桌面宽屏/手机横屏双栏按阈值生效；大章节分页显示进度且不卡死；章节边界切换正常；无图 HTML 章节默认分页保留块级结构与样式且首屏不连排，含图 HTML 分页和滚动模式仍走 `HtmlWidget` 不回归。
+ 4. **目录/书签/批注**：目录与书签搜索可用并跳转；添加/编辑/删除书签、划线与想法后刷新仍存在；5 色与想法文本正确保存；HTML 与纯文本高亮位置一致。
+ 5. **书内搜索**：结果显示总数与列表；上一项/下一项与点击定位正确；高亮区分当前项；搜索历史跨书共享；从书库搜索进入时定位正确。
+ 6. **翻译**：选择模型与语言后可逐段流式翻译；失败段落可单段/全部重试；取消后不继续写入；无模型/服务时明确报错；切章后迟到译文不污染新章；不修改源文件。
+@@ -214,3 +214,11 @@
+ | 翻译模型并发/限流 | 翻译受 Ollama 服务与流式段落控制；具体并发策略以 AI PRD 与实现为准 | 【待确认】 |
+ | 旧节点批注/图片兼容文案 | 远程批注 action 缺失时按请求失败处理，提示文案需逐版本核对 | 【待确认】 |
+ | 多窗口持久化 | macOS 悬浮窗仅本次运行内记录已开窗口，重启不自动恢复 | 【待确认】是否需要会话恢复 |
++
++---
++
++## 9. 变更与验收记录
++
++| 日期 | 变更 / 实现 | 已执行验证与证据 | 未验证项 / 后续 |
++|------|-------------|------------------|-----------------|
++| 2026-12-18 | 修复 #119：默认分页下无图 HTML 章节绕过 `readerHtmlVisibleText` 展平，与含图页一致走 `ReaderPaginator.paginateHtmlWithOffsets` + `HtmlWidget` 分页，保留块级结构与样式；翻页控件复用 `ReaderCurlPageView`；分页 HTML 选区监听器与滚动控制器改为页面实例级，兼容卷曲预览与真实页并存。 | `flutter analyze --no-pub`：No issues found；`flutter test --no-pub --exclude-tags golden`：2905 通过、5 跳过；新增 `test/reader_html_paging_test.dart`（分页标签保留、首屏 HtmlWidget 块/标题/加粗样式、卷曲程序翻页、横向滑动、桌面双栏、含图页与滚动回归）；`test/reader_load_timing_test.dart` 断言无图 HTML 分页 `type=html`；相关阅读器测试 186 例通过；`bash scripts/guardrails.sh static` 通过。 | 未在真机/真实 GPU 上复测新路径的长程帧率与内存；真实大章节 EPUB 富文本未纳入性能基准。 |
+diff --git a/lib/core/utils/reader_load_timing.dart b/lib/core/utils/reader_load_timing.dart
+index 2726ee1c..dd5d8585 100644
+--- a/lib/core/utils/reader_load_timing.dart
++++ b/lib/core/utils/reader_load_timing.dart
+@@ -19,23 +19,6 @@ class ReaderLoadTiming {
+     );
+   }
+ 
+-  /// 测量整章 HTML 转纯文本耗时，并返回转换结果。
+-  static String measureHtmlText({
+-    required int chapter,
+-    required int inputChars,
+-    required String Function() run,
+-  }) {
+-    final watch = Stopwatch()..start();
+-    final output = run();
+-    htmlText(
+-      chapter: chapter,
+-      inputChars: inputChars,
+-      outputChars: output.length,
+-      elapsed: watch.elapsed,
+-    );
+-    return output;
+-  }
+-
+   static List<T> measurePagination<T>({
+     required int chapter,
+     required int sourceLength,
+diff --git a/lib/pages/novel_reader/components/reader_content.dart b/lib/pages/novel_reader/components/reader_content.dart
+index d387ed47..d8755d0e 100644
+--- a/lib/pages/novel_reader/components/reader_content.dart
++++ b/lib/pages/novel_reader/components/reader_content.dart
+@@ -360,8 +360,6 @@ class ReaderContentState extends State<ReaderContent> {
+   String? _lastProgressContent;
+   final GlobalKey _searchTargetKey = GlobalKey();
+   final GlobalKey _annotationTargetKey = GlobalKey();
+-  final Map<int, ScrollController> _htmlPageScrollControllers =
+-      <int, ScrollController>{};
+   String? _pendingAnnotationAnchorId;
+   double _leadingOverscroll = 0;
+   double _trailingOverscroll = 0;
+@@ -390,10 +388,6 @@ class ReaderContentState extends State<ReaderContent> {
+   String _chapterTextMapHtml = '';
+   ReaderHtmlTextMap? _chapterTextMap;
+ 
+-  /// 分页模式下整章可见文本的缓存（无图片 EPUB 需要整章转纯文本再切页）
+-  String _paginationSourceHtml = '';
+-  String _paginationSourceText = '';
+-
+   // ever() 返回的 Worker 必须显式释放，否则 State（含 MB 级分块缓存）会随监听器泄漏
+   Worker? _searchScrollWorker;
+   Worker? _selectedSearchWorker;
+@@ -402,8 +396,6 @@ class ReaderContentState extends State<ReaderContent> {
+   Worker? _annotationContentWorker;
+   final SelectionListenerNotifier _htmlSelectionNotifier =
+       SelectionListenerNotifier();
+-  final Map<int, SelectionListenerNotifier> _pagedHtmlSelectionNotifiers =
+-      <int, SelectionListenerNotifier>{};
+ 
+   String _regionPlainText = '';
+   List<int> _chunkVisibleOffsets = const [0];
+@@ -470,12 +462,6 @@ class ReaderContentState extends State<ReaderContent> {
+     _annotationJumpWorker?.dispose();
+     _annotationContentWorker?.dispose();
+     _htmlSelectionNotifier.dispose();
+-    for (final notifier in _pagedHtmlSelectionNotifiers.values) {
+-      notifier.dispose();
+-    }
+-    for (final scrollController in _htmlPageScrollControllers.values) {
+-      scrollController.dispose();
+-    }
+     _pageController.dispose();
+     _paginationProgress.dispose();
+     if (_ownsScrollController) _scrollController.dispose();
+@@ -1792,26 +1778,11 @@ class ReaderContentState extends State<ReaderContent> {
+     bool shouldRenderHtml, {
+     int columns = 1,
+   }) {
+-    final paginateHtml = shouldRenderHtml && _hasImages;
++    final paginateHtml = shouldRenderHtml;
+     final chapterIndex = widget.controller.currentChapterIndex.value;
+     final m = AppTheme.metrics;
+     final gutter = m.kSpace40;
+-    final String source;
+-    if (shouldRenderHtml && !paginateHtml) {
+-      // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
+-      if (!identical(content, _paginationSourceHtml) &&
+-          content != _paginationSourceHtml) {
+-        _paginationSourceText = ReaderLoadTiming.measureHtmlText(
+-          chapter: chapterIndex,
+-          inputChars: content.length,
+-          run: () => readerHtmlVisibleText(content),
+-        );
+-        _paginationSourceHtml = content;
+-      }
+-      source = _paginationSourceText;
+-    } else {
+-      source = content;
+-    }
++    final String source = content;
+     final style = _bodyStyle(
+       context,
+       widget.controller.fontSize.value,
+@@ -1936,11 +1907,6 @@ class ReaderContentState extends State<ReaderContent> {
+                     baseOffset: page.startOffset,
+                     lineHeight: lineHeight,
+                     columnWidth: columnWidth,
+-                    pageIndex: pageIndex,
+-                    scrollController: _htmlPageScrollControllers.putIfAbsent(
+-                      pageIndex,
+-                      ScrollController.new,
+-                    ),
+                   );
+                 }
+                 return _buildAnnotatedRichText(
+@@ -1985,10 +1951,6 @@ class ReaderContentState extends State<ReaderContent> {
+     _paginationInProgress = false;
+     _paginationPendingKey = null;
+     _pageHtmlAnalysis.clear();
+-    for (final scrollController in _htmlPageScrollControllers.values) {
+-      scrollController.dispose();
+-    }
+-    _htmlPageScrollControllers.clear();
+     final chapterChanged = _paginationChapter != chapterIndex;
+     final previousTexts = _pages.map((page) => page.text).toList();
+     int visibleLength(String text) =>
+@@ -2113,8 +2075,6 @@ class ReaderContentState extends State<ReaderContent> {
+     required int baseOffset,
+     required double lineHeight,
+     required double columnWidth,
+-    required int pageIndex,
+-    required ScrollController scrollController,
+   }) {
+     final controller = widget.controller;
+     final semantic = AppSemantic.of(context);
+@@ -2146,124 +2106,123 @@ class ReaderContentState extends State<ReaderContent> {
+                 ),
+               )
+               .toList();
+-    final notifier = _pagedHtmlSelectionNotifiers.putIfAbsent(
+-      pageIndex,
+-      SelectionListenerNotifier.new,
+-    );
+-    return _withSelectionBubble(
+-      (selectionKey, onActivity) => SelectionArea(
+-        key: selectionKey,
+-        contextMenuBuilder: _regionContextMenu,
+-        onSelectionChanged: widget.annotationController == null
+-            ? null
+-            : (content) {
+-                _updateSelection(
+-                  _selectionFromRegion(
+-                    _notifierRange(notifier),
+-                    plainText: content?.plainText,
+-                    baseOffset: baseOffset,
+-                    html: html,
+-                  ),
+-                );
+-                onActivity();
+-              },
+-        child: SelectionListener(
+-          selectionNotifier: notifier,
+-          child: SingleChildScrollView(
+-            controller: scrollController,
+-            physics: const ClampingScrollPhysics(),
+-            child: HtmlWidget(
+-              applyReaderAnnotationsToHtml(html, annotations),
+-              textStyle: _bodyStyle(
+-                context,
+-                controller.fontSize.value,
+-                lineHeight,
+-              ),
+-              onTapUrl: (url) {
+-                final uri = Uri.tryParse(url);
+-                final basename = (uri?.path ?? url).split('/').last;
+-                final target = controller.chapters.indexWhere(
+-                  (chapter) =>
+-                      chapter.id.endsWith(basename) ||
+-                      chapter.id.contains(basename) ||
+-                      chapter.title.contains(basename),
+-                );
+-                if (target >= 0 &&
+-                    target != controller.currentChapterIndex.value) {
+-                  controller.goToChapter(target);
+-                } else if (target < 0) {
+-                  // URL 可能包含路径、查询参数或凭据，不写入会进入通知历史的正文。
+-                  AppFeedback.warning('提示', body: '未找到目标章节');
+-                }
+-                return true;
+-              },
+-              customStylesBuilder: (element) {
+-                final blockStyle = readerHtmlBlockStyles(
+-                  element,
+-                  lineHeight: lineHeight,
+-                  fontSize: controller.fontSize.value,
+-                );
+-                if (blockStyle != null) return blockStyle;
+-                switch (element.localName) {
+-                  case 'mark':
+-                    return _markCss(semantic, selected: false);
+-                  case 'mark_selected':
+-                    return _markCss(semantic, selected: true);
+-                }
+-                return null;
+-              },
+-              customWidgetBuilder: (element) {
+-                final annotationId =
+-                    element.attributes['data-reader-annotation'];
+-                if (annotationId != null &&
+-                    widget.annotationController != null) {
+-                  final annotation = _currentAnnotations()
+-                      .where((item) => item.id == annotationId)
+-                      .firstOrNull;
+-                  if (annotation != null) {
+-                    return InlineCustomWidget(
+-                      child: ReaderAnnotationMark(
+-                        key: _pendingAnnotationAnchorId == annotation.id
+-                            ? _annotationTargetKey
+-                            : null,
+-                        annotation: annotation,
+-                        text: element.text,
+-                        onTap: () => widget.annotationController!
+-                            .activateAnnotation(annotation),
++    return _PagedHtmlSelectionScope(
++      builder: (context, notifier) => _withSelectionBubble(
++        (selectionKey, onActivity) => SelectionArea(
++          key: selectionKey,
++          contextMenuBuilder: _regionContextMenu,
++          onSelectionChanged: widget.annotationController == null
++              ? null
++              : (content) {
++                  _updateSelection(
++                    _selectionFromRegion(
++                      _notifierRange(notifier),
++                      plainText: content?.plainText,
++                      baseOffset: baseOffset,
++                      html: html,
++                    ),
++                  );
++                  onActivity();
++                },
++          child: SelectionListener(
++            selectionNotifier: notifier,
++            child: SingleChildScrollView(
++              physics: const ClampingScrollPhysics(),
++              child: HtmlWidget(
++                applyReaderAnnotationsToHtml(html, annotations),
++                textStyle: _bodyStyle(
++                  context,
++                  controller.fontSize.value,
++                  lineHeight,
++                ),
++                onTapUrl: (url) {
++                  final uri = Uri.tryParse(url);
++                  final basename = (uri?.path ?? url).split('/').last;
++                  final target = controller.chapters.indexWhere(
++                    (chapter) =>
++                        chapter.id.endsWith(basename) ||
++                        chapter.id.contains(basename) ||
++                        chapter.title.contains(basename),
++                  );
++                  if (target >= 0 &&
++                      target != controller.currentChapterIndex.value) {
++                    controller.goToChapter(target);
++                  } else if (target < 0) {
++                    // URL 可能包含路径、查询参数或凭据，不写入会进入通知历史的正文。
++                    AppFeedback.warning('提示', body: '未找到目标章节');
++                  }
++                  return true;
++                },
++                customStylesBuilder: (element) {
++                  final blockStyle = readerHtmlBlockStyles(
++                    element,
++                    lineHeight: lineHeight,
++                    fontSize: controller.fontSize.value,
++                  );
++                  if (blockStyle != null) return blockStyle;
++                  switch (element.localName) {
++                    case 'mark':
++                      return _markCss(semantic, selected: false);
++                    case 'mark_selected':
++                      return _markCss(semantic, selected: true);
++                  }
++                  return null;
++                },
++                customWidgetBuilder: (element) {
++                  final annotationId =
++                      element.attributes['data-reader-annotation'];
++                  if (annotationId != null &&
++                      widget.annotationController != null) {
++                    final annotation = _currentAnnotations()
++                        .where((item) => item.id == annotationId)
++                        .firstOrNull;
++                    if (annotation != null) {
++                      return InlineCustomWidget(
++                        child: ReaderAnnotationMark(
++                          key: _pendingAnnotationAnchorId == annotation.id
++                              ? _annotationTargetKey
++                              : null,
++                          annotation: annotation,
++                          text: element.text,
++                          onTap: () => widget.annotationController!
++                              .activateAnnotation(annotation),
++                        ),
++                      );
++                    }
++                  }
++                  if (element.localName == 'mark_selected') {
++                    return Container(
++                      key: _searchTargetKey,
++                      decoration: BoxDecoration(
++                        color: _markBg(semantic.warning.color, selected: true),
++                        borderRadius: metrics.radius2,
++                      ),
++                      padding: EdgeInsets.symmetric(
++                        horizontal: metrics.kSpace2,
++                      ),
++                      child: Text(
++                        element.text,
++                        style: AppTextStyles.role(
++                          context,
++                          fontSize: controller.fontSize.value,
++                          color: semantic.warning.onContainer,
++                          weight: FontWeight.bold,
++                        ),
+                       ),
+                     );
+                   }
+-                }
+-                if (element.localName == 'mark_selected') {
+-                  return Container(
+-                    key: _searchTargetKey,
+-                    decoration: BoxDecoration(
+-                      color: _markBg(semantic.warning.color, selected: true),
+-                      borderRadius: metrics.radius2,
+-                    ),
+-                    padding: EdgeInsets.symmetric(horizontal: metrics.kSpace2),
+-                    child: Text(
+-                      element.text,
+-                      style: AppTextStyles.role(
+-                        context,
+-                        fontSize: controller.fontSize.value,
+-                        color: semantic.warning.onContainer,
+-                        weight: FontWeight.bold,
+-                      ),
+-                    ),
+-                  );
+-                }
+-                return null;
+-              },
+-              renderMode: RenderMode.column,
+-              enableCaching: true,
++                  return null;
++                },
++                renderMode: RenderMode.column,
++                enableCaching: true,
++              ),
+             ),
+           ),
+         ),
++        ownsAnnotation: (annotation) =>
++            annotation.end > baseOffset &&
++            annotation.start < baseOffset + visible.length,
+       ),
+-      ownsAnnotation: (annotation) =>
+-          annotation.end > baseOffset &&
+-          annotation.start < baseOffset + visible.length,
+     );
+   }
+ 
+@@ -2299,11 +2258,11 @@ class ReaderContentState extends State<ReaderContent> {
+   }
+ 
+   Widget _withSelectionBubble(
+-    Widget Function(GlobalKey selectionKey, VoidCallback onActivity) builder, {
++    Widget Function(GlobalKey? selectionKey, VoidCallback onActivity) builder, {
+     bool Function(NovelAnnotation annotation)? ownsAnnotation,
+   }) {
+     final controller = widget.annotationController;
+-    if (controller == null) return builder(GlobalKey(), () {});
++    if (controller == null) return builder(null, () {});
+     return ReaderAnnotationSelectionBubble(
+       controller: controller,
+       childBuilder: builder,
+@@ -2777,7 +2736,7 @@ class ReaderContentState extends State<ReaderContent> {
+           ),
+         )
+         .toList();
+-    Widget buildText(GlobalKey selectionKey, VoidCallback onActivity) {
++    Widget buildText(GlobalKey? selectionKey, VoidCallback onActivity) {
+       return ReaderAnnotatedSelectableText(
+         key: selectionKey,
+         spans: spans,
+@@ -2822,7 +2781,7 @@ class ReaderContentState extends State<ReaderContent> {
+                 annotation.start < end &&
+                 annotation.end > baseOffset,
+           )
+-        : buildText(GlobalKey(), () {});
++        : buildText(null, () {});
+   }
+ 
+   /// 为特定内容块构建带高亮的文本
+@@ -3447,3 +3406,31 @@ class ReaderContentState extends State<ReaderContent> {
+     }
+   }
+ }
++
++/// 每个分页 HTML 实例独立持有选区监听器：卷曲预览与真实页可能同时存在。
++class _PagedHtmlSelectionScope extends StatefulWidget {
++  const _PagedHtmlSelectionScope({required this.builder});
++
++  final Widget Function(
++    BuildContext context,
++    SelectionListenerNotifier notifier,
++  )
++  builder;
++
++  @override
++  State<_PagedHtmlSelectionScope> createState() =>
++      _PagedHtmlSelectionScopeState();
++}
++
++class _PagedHtmlSelectionScopeState extends State<_PagedHtmlSelectionScope> {
++  final SelectionListenerNotifier _notifier = SelectionListenerNotifier();
++
++  @override
++  void dispose() {
++    _notifier.dispose();
++    super.dispose();
++  }
++
++  @override
++  Widget build(BuildContext context) => widget.builder(context, _notifier);
++}
+diff --git a/test/reader_html_paging_test.dart b/test/reader_html_paging_test.dart
+new file mode 100644
+index 00000000..40926c71
+--- /dev/null
++++ b/test/reader_html_paging_test.dart
+@@ -0,0 +1,331 @@
++// 回归 #119：默认分页下无图 HTML 章节必须保留块级结构与样式。
++//
++// 旧实现会把无图 HTML 整章经 readerHtmlVisibleText 展平成无块级分隔的纯文本，
++// 导致段落连排、标题/加粗/引用/列表样式全部丢失。这里同时锁定分页器契约与
++// ReaderContent 首屏/翻页/含图页/滚动模式，避免以后又退回展平路径。
++import 'package:flutter/foundation.dart';
++import 'package:material_ui/material_ui.dart';
++import 'package:flutter_test/flutter_test.dart';
++import 'package:flutter_widget_from_html/flutter_widget_from_html.dart';
++import 'package:slime_rust/rust/api/novel_reader.dart';
++import 'package:slime_works/core/utils/reader_annotation_render.dart';
++import 'package:slime_works/core/utils/reader_paginator.dart';
++import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
++import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
++import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
++
++import 'helpers/page_golden.dart';
++
++const _bodyStyle = TextStyle(fontSize: 16, height: 1.8);
++const _pageSize = Size(358, 812);
++const _onePixelPngBase64 =
++    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
++
++NovelMetadata _book(String id) => NovelMetadata(
++  id: id,
++  title: 'HTML 分页测试',
++  filePath: '/lib/$id.txt',
++  format: NovelFormat.txt,
++  fileSize: BigInt.one,
++  modifiedAt: 0,
++  addedAt: 0,
++  progress: 0,
++  isFavorite: false,
++  tags: const [],
++);
++
++NovelReaderViewModel _viewModel(String id, String content) {
++  final vm = NovelReaderViewModel(_book(id))
++    ..chapters.addAll([
++      NovelChapter(id: 'chapter-0', title: '第一章', index: BigInt.zero),
++    ])
++    ..currentChapterIndex.value = 0
++    ..currentContent.value = content;
++  return vm;
++}
++
++/// 无图富文本章节：含标题、加粗/斜体、引用、列表与多段正文。
++String _richImagelessHtml({int paragraphs = 28}) {
++  final buffer = StringBuffer('<h2>第一章 山谷与钟楼</h2>');
++  for (var i = 0; i < paragraphs; i++) {
++    if (i == 0) {
++      buffer.write(
++        '<p data-paragraph-id="1">第1段：<strong>加粗重点</strong>与'
++        '<em>斜体强调</em>用于验证行内样式保留。</p>',
++      );
++    } else if (i == 4) {
++      buffer.write('<blockquote>引用块：山风穿过钟楼，读书声落在石阶上。</blockquote>');
++    } else if (i == 8) {
++      buffer.write('<ul><li>列表甲：晨雾</li><li>列表乙：松枝</li></ul>');
++    } else {
++      buffer.write(
++        '<p data-paragraph-id="${i + 1}">第${i + 1}段：'
++        '山间的风把整片竹林都吹得沙沙作响，这是用于验证无图 HTML 章节'
++        '分页与首屏渲染的正文内容。</p>',
++      );
++    }
++  }
++  return buffer.toString();
++}
++
++String _imageHtml() {
++  final buffer = StringBuffer('<h2>插图章节</h2>');
++  buffer.write(
++    '<p>图前说明：这张图必须继续走 HtmlWidget 图片分页路径。</p>'
++    '<img src="data:image/png;base64,$_onePixelPngBase64" '
++    'width="120" height="120"/>',
++  );
++  for (var i = 0; i < 24; i++) {
++    buffer.write(
++      '<p>第${i + 1}段：含图 HTML 分页回归正文，确保图片与后续段落'
++      '仍能被切成多页且不丢节点。</p>',
++    );
++  }
++  return buffer.toString();
++}
++
++Future<void> _pumpReader(
++  WidgetTester tester,
++  NovelReaderViewModel vm, {
++  bool paginated = true,
++  Size size = const Size(390, 844),
++  bool curlPageTurn = true,
++}) async {
++  await pumpAppPage(
++    tester,
++    Scaffold(
++      body: ReaderContent(
++        controller: vm,
++        paginated: paginated,
++        curlPageTurn: curlPageTurn,
++      ),
++    ),
++    size: size,
++    designSize: size,
++  );
++  await tester.pumpAndSettle();
++}
++
++String _currentPageHtml(WidgetTester tester) {
++  final htmlWidgets = tester.widgetList<HtmlWidget>(
++    find.byType(HtmlWidget, skipOffstage: true),
++  );
++  expect(htmlWidgets, isNotEmpty);
++  return htmlWidgets.first.html;
++}
++
++/// 收集真实渲染树中的文字片段与生效样式，用于验证标题/加粗样式与块间距。
++Iterable<({String text, TextStyle? style})> _styledTextLeaves(
++  InlineSpan span, [
++  TextStyle? inherited,
++]) sync* {
++  if (span is! TextSpan) return;
++  final style = inherited == null ? span.style : inherited.merge(span.style);
++  final text = span.text;
++  if (text != null && text.isNotEmpty) yield (text: text, style: style);
++  for (final child in span.children ?? const <InlineSpan>[]) {
++    yield* _styledTextLeaves(child, style);
++  }
++}
++
++Iterable<({String text, TextStyle? style})> _renderedTextLeaves(
++  WidgetTester tester,
++) => tester
++    .widgetList<RichText>(find.byType(RichText))
++    .expand((rich) => _styledTextLeaves(rich.text));
++
++void main() {
++  TestWidgetsFlutterBinding.ensureInitialized();
++
++  test('无图富文本 HTML 分页器保留块级标签与可见文本，不退回整章一页', () {
++    final html = _richImagelessHtml();
++    final pages = ReaderPaginator.paginateHtmlWithOffsets(
++      html: html,
++      size: _pageSize,
++      style: _bodyStyle,
++    );
++
++    expect(pages.length, greaterThan(1), reason: '长章节必须切出多页');
++    expect(
++      pages.map((page) => page.text).join(),
++      contains('<h2>第一章 山谷与钟楼</h2>'),
++      reason: '标题标签必须保留在页面 HTML 中',
++    );
++    final firstPage = pages.first.text;
++    expect(firstPage, contains('<h2'));
++    expect(firstPage, contains('<strong>加粗重点</strong>'));
++    expect(firstPage, contains('<em>斜体强调</em>'));
++    expect(firstPage, contains('<p'));
++    expect(
++      firstPage,
++      isNot(contains('第28段')),
++      reason: '长章节必须切页，不能把整章 HTML 塞进第一页',
++    );
++    // 拼回可见文本必须与整章一致，且引用/列表标签在对应分页中保留。
++    final actual = pages
++        .map((page) => ReaderHtmlTextMap.fromHtml(page.text).text)
++        .join();
++    expect(actual, ReaderHtmlTextMap.fromHtml(html).text);
++    expect(
++      pages.any((page) => page.text.contains('<blockquote')),
++      isTrue,
++      reason: '引用块结构不能在分页时丢失',
++    );
++    expect(
++      pages.any((page) => page.text.contains('<ul')),
++      isTrue,
++      reason: '列表结构不能在分页时丢失',
++    );
++  });
++
++  testWidgets('无图 HTML 章节默认分页首屏使用 HtmlWidget 保留块级结构', (tester) async {
++    final vm = _viewModel('html-paged-first-screen', _richImagelessHtml());
++    await _pumpReader(tester, vm);
++
++    final content = tester.state<ReaderContentState>(
++      find.byType(ReaderContent),
++    );
++    expect(content.pageCount, greaterThan(1));
++    expect(content.currentPage, 0);
++    expect(find.byType(HtmlWidget), findsWidgets);
++    expect(
++      find.byType(SelectableText),
++      findsNothing,
++      reason: '无图 HTML 不能退回 readerHtmlVisibleText 的纯文本分页路径',
++    );
++
++    final firstPageHtml = _currentPageHtml(tester);
++    expect(firstPageHtml, contains('<h2>第一章 山谷与钟楼</h2>'));
++    expect(firstPageHtml, contains('<strong>加粗重点</strong>'));
++    expect(firstPageHtml, contains('<em>斜体强调</em>'));
++    expect(firstPageHtml, contains('<p'));
++    expect(
++      firstPageHtml,
++      isNot(contains('第28段')),
++      reason: '首屏只应包含第一页，后续段落留给后续页',
++    );
++    final headingFinder = find.textContaining('第一章 山谷与钟楼', findRichText: true);
++    final paragraphFinder = find.textContaining('第1段', findRichText: true);
++    expect(headingFinder, findsWidgets, reason: '首屏应真实渲染标题文本');
++    expect(paragraphFinder, findsWidgets, reason: '首屏应真实渲染正文段落');
++    // 标题与正文是独立块：标题在上方且字号更大，不能像旧展平路径那样连排。
++    final headingTop = tester.getTopLeft(headingFinder.first);
++    final paragraphTop = tester.getTopLeft(paragraphFinder.first);
++    expect(
++      paragraphTop.dy,
++      greaterThan(headingTop.dy + 8),
++      reason: '标题与正文必须按块换行，而不是拼接在同一行',
++    );
++    final leaves = _renderedTextLeaves(tester).toList();
++    final headingLeaf = leaves.firstWhere(
++      (leaf) => leaf.text.contains('第一章 山谷与钟楼'),
++    );
++    expect(
++      headingLeaf.style?.fontSize,
++      greaterThan(16),
++      reason: 'h2 标题样式应保留并大于正文字号',
++    );
++    expect(
++      headingLeaf.style?.fontWeight?.value,
++      greaterThanOrEqualTo(FontWeight.bold.value),
++      reason: 'h2 标题应保持加粗样式',
++    );
++    final boldLeaf = leaves.firstWhere((leaf) => leaf.text.contains('加粗重点'));
++    expect(
++      boldLeaf.style?.fontWeight?.value,
++      greaterThanOrEqualTo(FontWeight.w600.value),
++      reason: 'strong 行内加粗样式应保留',
++    );
++    expect(tester.takeException(), isNull);
++
++    // 翻页交互复用现有 ReaderCurlPageView：程序翻页后仍渲染 HTML 页。
++    content.turnPage(1);
++    await tester.pumpAndSettle();
++    expect(content.currentPage, 1);
++    final secondPageHtml = _currentPageHtml(tester);
++    expect(secondPageHtml, isNot(firstPageHtml));
++    expect(secondPageHtml, contains('<p'));
++
++    await unmountPage(tester);
++    vm.onClose();
++  });
++
++  testWidgets('无图 HTML 分页仍支持横向滑动翻页', (tester) async {
++    debugDefaultTargetPlatformOverride = TargetPlatform.android;
++    addTearDown(() => debugDefaultTargetPlatformOverride = null);
++    final vm = _viewModel('html-paged-swipe', _richImagelessHtml());
++    await _pumpReader(tester, vm, curlPageTurn: false);
++
++    final content = tester.state<ReaderContentState>(
++      find.byType(ReaderContent),
++    );
++    expect(content.pageCount, greaterThan(1));
++    expect(content.currentPage, 0);
++
++    await tester.drag(find.byType(ReaderContent), const Offset(-260, 0));
++    await tester.pumpAndSettle();
++    expect(content.currentPage, 1, reason: 'HTML 分页仍应支持横向滑动翻页');
++    expect(_currentPageHtml(tester), contains('<p'));
++    expect(find.byType(HtmlWidget), findsWidgets);
++
++    await unmountPage(tester);
++    vm.onClose();
++  });
++
++  testWidgets('桌面双栏 HTML 分页保留 HtmlWidget 渲染', (tester) async {
++    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
++    addTearDown(() => debugDefaultTargetPlatformOverride = null);
++    final vm = _viewModel('html-paged-desktop', _richImagelessHtml());
++    await _pumpReader(tester, vm, size: const Size(1440, 900));
++
++    final content = tester.state<ReaderContentState>(
++      find.byType(ReaderContent),
++    );
++    expect(content.pageCount, greaterThan(0));
++    expect(find.byType(HtmlWidget), findsWidgets);
++    expect(find.byType(SelectableText), findsNothing);
++    expect(_currentPageHtml(tester), contains('<h2'));
++
++    await unmountPage(tester);
++    vm.onClose();
++  });
++
++  testWidgets('含图 HTML 章节继续走 HtmlWidget 图片分页（回归）', (tester) async {
++    final vm = _viewModel('html-paged-image', _imageHtml());
++    await _pumpReader(tester, vm);
++
++    final content = tester.state<ReaderContentState>(
++      find.byType(ReaderContent),
++    );
++    expect(content.pageCount, greaterThan(1));
++    expect(find.byType(HtmlWidget), findsWidgets);
++    expect(find.byType(SelectableText), findsNothing);
++    final firstPageHtml = _currentPageHtml(tester);
++    expect(firstPageHtml, contains('<img'));
++    expect(firstPageHtml, contains('data:image/png;base64,'));
++    expect(tester.takeException(), isNull);
++
++    await unmountPage(tester);
++    vm.onClose();
++  });
++
++  testWidgets('滚动模式仍整章使用 HtmlWidget，保留全部块级结构（回归）', (tester) async {
++    final html = _richImagelessHtml();
++    final vm = _viewModel('html-scroll', html);
++    await _pumpReader(tester, vm, paginated: false);
++
++    expect(find.byType(ReaderCurlPageView), findsNothing);
++    expect(find.byType(HtmlWidget), findsOneWidget);
++    final data = tester.widget<HtmlWidget>(find.byType(HtmlWidget)).html;
++    expect(data, contains('<h2>第一章 山谷与钟楼</h2>'));
++    expect(data, contains('<strong>加粗重点</strong>'));
++    expect(data, contains('<blockquote'));
++    expect(data, contains('<ul>'));
++    expect(data, contains('第28段'));
++    expect(find.textContaining('第28段', findRichText: true), findsOneWidget);
++    expect(tester.takeException(), isNull);
++
++    await unmountPage(tester);
++    vm.onClose();
++  });
++}
+diff --git a/test/reader_load_timing_test.dart b/test/reader_load_timing_test.dart
+index e388eb3d..d4b618a1 100644
+--- a/test/reader_load_timing_test.dart
++++ b/test/reader_load_timing_test.dart
+@@ -60,7 +60,7 @@ void main() {
+     expect(lines.last, contains('elapsed=16ms'));
+   });
+ 
+-  testWidgets('真实移动端正文首屏记录 HTML、分页和首帧阶段', (tester) async {
++  testWidgets('真实移动端无图 HTML 正文首屏按 HTML 分页并记录首帧阶段', (tester) async {
+     final vm = NovelReaderViewModel(
+       NovelMetadata(
+         id: 'timing-local',
+@@ -93,12 +93,11 @@ void main() {
+     await tester.pump(const Duration(milliseconds: 100));
+ 
+     final lines = Loggers.allLogs.sublist(before);
+-    expect(lines.any((line) => line.contains('stage=html_text')), isTrue);
+     final pagination = lines.firstWhere(
+       (line) => line.contains('stage=pagination'),
+     );
+     expect(pagination, contains('chapter=0'));
+-    expect(pagination, contains('type=text'));
++    expect(pagination, contains('type=html'));
+     expect(pagination, contains('mode=sync'));
+     expect(pagination, contains('pages='));
+     expect(lines.any((line) => line.contains('stage=first_frame')), isTrue);
+-- 
+2.47.3
+
