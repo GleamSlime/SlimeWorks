@@ -426,8 +426,12 @@ impl EpubParser {
         if let Some(cache_dir) = crate::book_disk_cache::ready_cache_dir(path.as_ref()) {
             let _ = crate::book_disk_cache::write_cached_entry(&cache_dir, resource, &buffer);
         }
-        let mime = super::parser_epub_images::sniff_image_mime(&lower, &buffer);
-        Ok((buffer, mime.to_string()))
+        // 解压缓存尚未就绪/条目缺失时，远程按需取图也先压缩再返回，
+        // 避免首次打开带图章节时把数 MB 原图直接发给客户端。
+        let response_bytes = crate::book_disk_cache::compress_image_entry_bytes(resource, &buffer)
+            .unwrap_or(buffer);
+        let mime = super::parser_epub_images::sniff_image_mime(&lower, &response_bytes);
+        Ok((response_bytes, mime.to_string()))
     }
 
     /// 章节字节 → 字符串，遇到替换字符时按常见中文/日文编码回退。

@@ -2320,6 +2320,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       action: 'search_all_novels',
       params: <String, dynamic>{
         'keyword': keyword,
+        // 与 fetchNodeNovels 同口径：搜索结果只回元数据，封面按需走
+        // buildNodeNovelCoverUrl；否则 N 本 × 封面 base64 会把响应放大到几十 MB。
+        'with_cover': false,
         if (folderId != null && folderId.isNotEmpty) 'folder_id': folderId,
       },
     );

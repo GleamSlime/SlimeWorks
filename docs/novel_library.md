@@ -195,8 +195,8 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 本地搜索通过 `rust_api.searchNovels(keyword)` 调用，Rust 侧在内存中对已加载的书籍元数据（标题、作者）进行匹配。远程搜索通过节点的 `search_all_novels` action 执行。
 
 - **文件夹范围**：在文件夹内搜索时只搜索当前文件夹及子文件夹，根目录搜索全书库；本机文件夹只搜本机，远程文件夹只请求对应节点。节点 `search_all_novels` 支持可选 `folder_id`，客户端在旧节点忽略该参数时按目录子树兜底过滤。
-- **结果缓存**：阅读器内搜索按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），重复搜索不再重复解压 EPUB 或克隆整本内容。
-- **单本书磁盘缓存**：打开/阅读单本书时，后台把 EPUB 安全解压到应用数据目录的 `novel_book_cache/<md5(path#mtime#len)>`，保留 `.ok` 标记、格式版本 `.format`、`spine_paths.tsv`、合并 `styles.css` 与 `entries/`。本机 FFI 与节点服务共用该实现；章节 HTML、搜索文本 JSON、图片字节优先读缓存，缺失时回退 zip 并回填。大于 1MB 的缓存图片在解压写入缓存时自动压缩：JPEG 与不透明 PNG 转为长边不超过 2048 的 JPEG（质量 82），带透明通道 PNG 走无损重编码；读取端按文件魔数嗅探真实 MIME，避免压缩后扩展名与实际格式不一致。缓存按 `.access` 刷新访问时间，最后一次访问后 10 分钟（滑动 TTL）由访问/预热触发的节流清理回收。
+- **结果缓存**：阅读器内搜索/整库搜索/展开概览按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），未命中时写入书目录下的 `search_text.json`，后续搜索直接读盘；同一本书并发搜索按 key 分片去重，避免重复解压与临时文件竞争。搜索只读不写内容 LRU，不会把正在阅读的书从 5 本内容缓存中挤掉。节点 `search_all_novels` 与 `list_novels` 复用同一套 `with_cover` 约定，新客户端传 `with_cover=false` 跳过逐本封面 base64，封面改走 `/node/novel_cover` 按需加载（旧客户端不带参数仍内嵌封面）。
+- **单本书磁盘缓存**：打开/阅读单本书时，后台把 EPUB 安全解压到应用数据目录的 `novel_book_cache/<md5(path#mtime#len)>`，保留 `.ok` 标记、格式版本 `.format`、`spine_paths.tsv`、合并 `styles.css` 与 `entries/`，并持久化 `content_meta.json`（章节元数据，缓存完整时重开/翻页免整本解析）与 `search_text.json`。本机 FFI 与节点服务共用该实现；章节 HTML、搜索文本 JSON、图片字节优先读缓存，缺失时回退 zip 并回填。大于 1MB 的缓存图片在解压写入缓存时自动压缩：JPEG 与不透明 PNG 转为长边不超过 2048 的 JPEG（质量 82），带透明通道 PNG 走无损重编码；解压缓存尚未就绪时按需取图也先压缩再返回；读取端按文件魔数嗅探真实 MIME，避免压缩后扩展名与实际格式不一致。缓存按 `.access` 刷新访问时间，最后一次访问后 30 分钟（滑动 TTL）由访问/预热触发的节流清理回收；10 分钟过短会导致用户隔十几分钟再整库搜索时逐本缓存被清理、退回全量解压。
 - **搜索概览展开**：书库全文搜索结果每本书右侧有展开按钮，加载并显示该书命中的章节标题和摘要（关键词高亮）；标题旁提供「全部展开 / 全部收起」。点击概览直接打开本机或远程阅读器并定位到命中章节与位置。
 - **远程 EPUB 图片**：`get_chapter_content` 传 `inline_images=false` 时只返回 epub 内部资源路径，客户端改写为 `GET /node/novel_epub_image?novel_id=&resource=&sw_auth=` 按需加载并进入图片缓存；旧节点仍返回 base64 时客户端保持兼容。
 
