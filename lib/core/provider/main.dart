@@ -46,6 +46,7 @@ import 'package:slime_works/core/services/widget/widget_bridge.dart';
 import 'package:slime_works/core/services/widget/widget_snapshot_coordinator.dart';
 import 'package:slime_works/core/services/widget/node_widget_snapshot_fetcher.dart';
 import 'package:slime_works/core/services/widget/widget_state_adapters.dart';
+import 'package:slime_works/core/services/widget/library_widget_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/services/markdown_library_service.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
@@ -222,6 +223,14 @@ void getItInit() {
       fetcher: getIt<WidgetSnapshotFetcher>(),
     ),
   );
+  // App 内书库小组件与系统小组件共用同一 Rust/节点快照来源。
+  getIt.registerLazySingleton<LibraryWidgetService>(
+    () => LibraryWidgetService(
+      nodes: getIt<NodeSettingsService>(),
+      fetcher: getIt<WidgetSnapshotFetcher>(),
+      readingSeconds: getIt<NovelReadingStatsService>().readingSeconds,
+    ),
+  );
   getIt.registerLazySingleton<WidgetStateSubscriptions>(
     () => WidgetStateSubscriptions(
       nodes: getIt<NodeSettingsService>(),
@@ -231,6 +240,7 @@ void getItInit() {
       powerAggregated: getIt<PowerStatsService>().aggregated,
       mijiaOverviews: getIt<MijiaService>().overviews,
       privacy: getIt<MediaPrefsService>().privacyMode,
+      libraryReadingSeconds: getIt<NovelReadingStatsService>().readingSeconds,
       coordinator: getIt<WidgetSnapshotCoordinator>(),
     ),
   );

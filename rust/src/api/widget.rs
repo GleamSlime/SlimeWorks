@@ -92,7 +92,12 @@ fn mijia_snapshot(did: &str, generated_at: i64) -> Result<String, String> {
     encode_widget_snapshot("mijia", state, generated_at, data)
 }
 
-/// 系统小组件统一只读快照。`did` 为空表示总览；kind 仅支持 power/mijia。
+fn library_snapshot(generated_at: i64) -> Result<String, String> {
+    let (state, data) = novel_reader::api::build_library_widget_data()?;
+    encode_widget_snapshot("library", &state, generated_at, data)
+}
+
+/// 系统小组件统一只读快照。`did` 为空表示总览；kind 支持 power/mijia/library。
 #[frb(sync)]
 pub fn widget_get_snapshot(kind: String, did: String) -> Result<String, String> {
     let generated_at = SystemTime::now()
@@ -102,8 +107,9 @@ pub fn widget_get_snapshot(kind: String, did: String) -> Result<String, String> 
     match kind.as_str() {
         "power" => power_snapshot(generated_at),
         "mijia" => mijia_snapshot(&did, generated_at),
+        "library" => library_snapshot(generated_at),
         other => Err(format!(
-            "不支持的 widget kind: {other}（仅支持 power/mijia）"
+            "不支持的 widget kind: {other}（仅支持 power/mijia/library）"
         )),
     }
 }

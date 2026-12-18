@@ -2327,9 +2327,20 @@ async fn dispatch_action_inner(
             match kind.as_str() {
                 "power" => ensure_power_stats_ready()?,
                 "mijia" => ensure_mijia_ready()?,
+                // 书库首次读取会自行懒加载数据库，无需额外初始化。
+                "library" => {}
                 _ => {}
             }
-            let snapshot = crate::api::widget::widget_get_snapshot(kind, did)?;
+            // 书库聚合需遍历元数据与阅读统计，放入阻塞线程池避免占用 async worker。
+            let snapshot = if kind == "library" {
+                tokio::task::spawn_blocking(move || {
+                    crate::api::widget::widget_get_snapshot(kind, String::new())
+                })
+                .await
+                .map_err(|error| format!("书库 Widget 快照任务失败: {error}"))??
+            } else {
+                crate::api::widget::widget_get_snapshot(kind, did)?
+            };
             serde_json::from_str(&snapshot)
                 .map_err(|error| format!("解析 Widget 快照失败: {error}"))
         }

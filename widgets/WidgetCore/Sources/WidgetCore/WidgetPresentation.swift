@@ -85,6 +85,7 @@ public enum WidgetDeepLink {
     case power
     case mijiaOverview
     case mijiaDevice(did: String)
+    case library(LibraryWidgetCategory)
 
     public static func device(did: String) -> WidgetDeepLink {
         .mijiaDevice(did: did)
@@ -106,6 +107,8 @@ public enum WidgetDeepLink {
             let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
             let encodedDID = did.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
             return URL(string: "slimeworks://widget/mijia/device?did=\(encodedDID)")!
+        case let .library(category):
+            return URL(string: "slimeworks://widget/library/\(category.rawValue)")!
         }
     }
 }
@@ -283,6 +286,8 @@ public struct WidgetTimelineEntry: Equatable, Sendable {
         case .mijiaDevice:
             if isPrivacyHidden { return WidgetDeepLink.mijiaOverview.url }
             return WidgetDeepLink.mijiaDevice(did: selectedDID ?? "").url
+        case .libraryFavorites, .libraryLongest, .libraryRecent, .libraryContinue, .libraryRecentImports:
+            return WidgetDeepLink.library(kind.libraryCategory ?? .favorites).url
         }
     }
 }

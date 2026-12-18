@@ -1061,7 +1061,7 @@ class _CollectionLibraryScreenState
 
       if (items.isEmpty) {
         final error = viewModel.libraryLoadError;
-        final remoteError = viewModel.remoteErrorMessage.value;
+        final remoteError = viewModel.visibleRemoteErrorMessage;
         if (viewModel.isLoadingRemoteNovels.value && !viewModel.hasLibraryData) {
           return buildLoadingSkeleton(context);
         }

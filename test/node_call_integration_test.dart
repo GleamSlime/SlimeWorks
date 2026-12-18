@@ -860,6 +860,46 @@ void main() {
     });
   });
 
+  // ── 本机回环不按远程节点探测 ──────────────────────────────────────────────
+
+  group('本机回环调用', () {
+    test('成功调用不写入远程节点连通状态', () async {
+      final service = await createService();
+      service.localNodePort.value = Uri.parse(server.baseUrl).port;
+      server.responder = (req) =>
+          FakeNodeReply.successData(<String, dynamic>{'cpu_usage_percent': 1});
+
+      final response = await service.callLocalNodeAction(
+        action: 'get_system_metrics',
+      );
+
+      expect(response['success'], isTrue);
+      expect(service.nodeConnectivity.containsKey('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivityError.containsKey('__local_loopback__'), isFalse);
+      expect(service.isNodeCircuitBreaked('__local_loopback__'), isFalse);
+    });
+
+    test('失败调用不熔断、不写连通错误且不做远程探测', () async {
+      final service = await createService();
+      final deadPort = await freeLoopbackPort();
+      service.localNodePort.value = deadPort;
+
+      await expectLater(
+        service.callLocalNodeAction(action: 'get_system_metrics', silent: false),
+        throwsA(isA<DioException>()),
+      );
+      expect(service.isNodeCircuitBreaked('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivityError.containsKey('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivity.containsKey('__local_loopback__'), isFalse);
+
+      // 再次调用仍是普通网络异常，而不是被远程熔断拦下。
+      await expectLater(
+        service.callLocalNodeAction(action: 'get_system_metrics', silent: false),
+        throwsA(isA<DioException>()),
+      );
+    });
+  });
+
   // ── 兜底：不存在的节点 ───────────────────────────────────────────────────
 
   test('未配置的 nodeId 直接抛 StateError，不发请求', () async {
