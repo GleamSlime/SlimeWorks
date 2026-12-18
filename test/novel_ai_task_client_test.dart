@@ -152,6 +152,108 @@ void main() {
     expect(snapshot.toString(), isNot(contains('private excerpt')));
   });
 
+  test('摘要快照优先使用 current_item 计算当前书内进度', () {
+    final snapshot = NovelAiTaskSnapshot.fromJson(<String, dynamic>{
+      'id': 'task-summary',
+      'status': 'running',
+      'total_books': 2,
+      'completed_books': 1,
+      'failed_books': 0,
+      'total_samples': 6,
+      'completed_samples': 2,
+      'current_title': '当前书',
+      'model_label': 'model-a',
+      'current_item': <String, dynamic>{
+        'novel_id': 'novel-current',
+        'title': '当前书',
+        'status': 'running',
+        'total_samples': 3,
+        'completed_samples': 2,
+      },
+      'items': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'novel_id': 'novel-current',
+          'title': '当前书',
+          'status': 'running',
+          'total_samples': 3,
+          'completed_samples': 2,
+        },
+      ],
+    });
+
+    expect(snapshot.currentItem?.novelId, 'novel-current');
+    expect(snapshot.runningItem?.completedSamples, 2);
+    expect(snapshot.progress, closeTo(5 / 6, 0.0001));
+  });
+
+  test('旧节点只有全量 items 时回退查找 running 条目', () {
+    final snapshot = NovelAiTaskSnapshot.fromJson(<String, dynamic>{
+      'id': 'task-legacy',
+      'status': 'running',
+      'total_books': 2,
+      'completed_books': 1,
+      'failed_books': 0,
+      'total_samples': 6,
+      'completed_samples': 2,
+      'current_title': '旁白',
+      'model_label': 'model-a',
+      'items': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'novel_id': 'novel-done',
+          'title': '已完成',
+          'status': 'succeeded',
+          'total_samples': 3,
+          'completed_samples': 3,
+        },
+        <String, dynamic>{
+          'novel_id': 'novel-running',
+          'title': '进行中',
+          'status': 'running',
+          'total_samples': 3,
+          'completed_samples': 2,
+        },
+      ],
+    });
+
+    expect(snapshot.currentItem, isNull);
+    expect(snapshot.runningItem?.novelId, 'novel-running');
+    expect(snapshot.progress, closeTo(5 / 6, 0.0001));
+  });
+
+  test('items 缺失或为空时进度回退到按书计数', () {
+    for (final payload in <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'task-no-items',
+        'status': 'running',
+        'total_books': 4,
+        'completed_books': 2,
+        'failed_books': 1,
+        'total_samples': 12,
+        'completed_samples': 4,
+        'current_title': '当前书',
+        'model_label': 'model-a',
+      },
+      <String, dynamic>{
+        'id': 'task-empty-items',
+        'status': 'running',
+        'total_books': 4,
+        'completed_books': 2,
+        'failed_books': 1,
+        'total_samples': 12,
+        'completed_samples': 4,
+        'current_title': '当前书',
+        'model_label': 'model-a',
+        'items': const <Map<String, dynamic>>[],
+      },
+    ]) {
+      final snapshot = NovelAiTaskSnapshot.fromJson(payload);
+      expect(snapshot.currentItem, isNull);
+      expect(snapshot.items, isEmpty);
+      expect(snapshot.runningItem, isNull);
+      expect(snapshot.progress, closeTo(3 / 4, 0.0001));
+    }
+  });
+
   test('切换远程节点会读取对应任务并忽略旧节点迟到响应', () async {
     final service = _TaskNodeSettingsService()..delayFirstList = true;
     service.activeNodeId.value = 'node-a';

@@ -1575,7 +1575,14 @@ async fn dispatch_action_inner(
             let model = serde_json::from_value(params["model"].clone())
                 .map_err(|error| format!("创建小说 AI 检测任务失败: model 参数错误: {}", error))?;
             let ignore_cache = params["ignore_cache"].as_bool().unwrap_or(false);
-            let snapshot = novel_reader::create_novel_ai_task(novel_ids, model, ignore_cache)
+            let include_items = params["include_items"].as_bool().unwrap_or(false);
+            let snapshot =
+                novel_reader::create_novel_ai_task_with_options(
+                    novel_ids,
+                    model,
+                    ignore_cache,
+                    include_items,
+                )
                 .map_err(|error| format!("创建小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
@@ -1585,8 +1592,10 @@ async fn dispatch_action_inner(
                 .as_u64()
                 .unwrap_or(novel_reader::DEFAULT_LIST_LIMIT as u64)
                 as usize;
-            let snapshots = novel_reader::list_novel_ai_tasks(limit)
-                .map_err(|error| format!("列出小说 AI 检测任务失败: {}", error))?;
+            let include_items = params["include_items"].as_bool().unwrap_or(false);
+            let snapshots =
+                novel_reader::list_novel_ai_tasks_with_options(limit, include_items)
+                    .map_err(|error| format!("列出小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshots))
         }
 
@@ -1595,7 +1604,8 @@ async fn dispatch_action_inner(
             if task_id.is_empty() {
                 return Err("获取小说 AI 检测任务失败: task_id 不能为空".to_string());
             }
-            let snapshot = novel_reader::get_novel_ai_task(task_id)
+            let include_items = params["include_items"].as_bool().unwrap_or(false);
+            let snapshot = novel_reader::get_novel_ai_task_with_options(task_id, include_items)
                 .map_err(|error| format!("获取小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
@@ -1605,7 +1615,8 @@ async fn dispatch_action_inner(
             if task_id.is_empty() {
                 return Err("暂停小说 AI 检测任务失败: task_id 不能为空".to_string());
             }
-            let snapshot = novel_reader::pause_novel_ai_task(task_id)
+            let include_items = params["include_items"].as_bool().unwrap_or(false);
+            let snapshot = novel_reader::pause_novel_ai_task_with_options(task_id, include_items)
                 .map_err(|error| format!("暂停小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }
@@ -1615,7 +1626,8 @@ async fn dispatch_action_inner(
             if task_id.is_empty() {
                 return Err("继续小说 AI 检测任务失败: task_id 不能为空".to_string());
             }
-            let snapshot = novel_reader::resume_novel_ai_task(task_id)
+            let include_items = params["include_items"].as_bool().unwrap_or(false);
+            let snapshot = novel_reader::resume_novel_ai_task_with_options(task_id, include_items)
                 .map_err(|error| format!("继续小说 AI 检测任务失败: {}", error))?;
             Ok(json!(snapshot))
         }

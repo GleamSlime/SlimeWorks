@@ -110,31 +110,8 @@ pub struct NovelDetectionSummary {
     pub explicit_content: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct NovelAiItemSnapshot {
-    pub novel_id: String,
-    pub title: String,
-    pub status: NovelAiItemStatus,
-    pub total_samples: usize,
-    pub completed_samples: usize,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct NovelAiTaskSnapshot {
-    pub id: String,
-    pub status: NovelAiTaskStatus,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub total_books: usize,
-    pub completed_books: usize,
-    pub failed_books: usize,
-    pub total_samples: usize,
-    pub completed_samples: usize,
-    pub current_title: Option<String>,
-    pub model_label: String,
-    pub items: Vec<NovelAiItemSnapshot>,
-}
+mod snapshot;
+pub use snapshot::{NovelAiItemSnapshot, NovelAiTaskSnapshot};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskSample {
@@ -230,72 +207,6 @@ struct PersistedTask {
     #[serde(default)]
     ignore_cache: bool,
     items: Vec<TaskItem>,
-}
-
-impl PersistedTask {
-    fn snapshot(&self) -> NovelAiTaskSnapshot {
-        let completed_books = self
-            .items
-            .iter()
-            .filter(|item| item.status == NovelAiItemStatus::Succeeded)
-            .count();
-        let failed_books = self
-            .items
-            .iter()
-            .filter(|item| item.status == NovelAiItemStatus::Failed)
-            .count();
-        let current_title = self
-            .items
-            .iter()
-            .find(|item| item.status == NovelAiItemStatus::Running)
-            .or_else(|| {
-                if matches!(
-                    self.status,
-                    NovelAiTaskStatus::Queued | NovelAiTaskStatus::Running
-                ) {
-                    self.items
-                        .iter()
-                        .find(|item| item.status == NovelAiItemStatus::Pending)
-                } else {
-                    None
-                }
-            })
-            .map(|item| item.title.clone());
-        let host = Url::parse(&self.model.server_url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_owned))
-            .unwrap_or_else(|| "未知服务器".to_string());
-
-        NovelAiTaskSnapshot {
-            id: self.id.clone(),
-            status: self.status,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-            total_books: self.items.len(),
-            completed_books,
-            failed_books,
-            total_samples: self.items.iter().map(|item| item.total_samples).sum(),
-            completed_samples: self.items.iter().map(TaskItem::completed_samples).sum(),
-            current_title,
-            model_label: format!("{} ({})", self.model.model_name, host),
-            items: self
-                .items
-                .iter()
-                .map(|item| {
-                    let mut snapshot = item.snapshot();
-                    snapshot.error = snapshot.error.map(|error| {
-                        redact_snapshot_error(
-                            &error,
-                            &item.file_path,
-                            &self.model.server_url,
-                            self.model.api_key.as_deref(),
-                        )
-                    });
-                    snapshot
-                })
-                .collect(),
-        }
-    }
 }
 
 fn redact_snapshot_error(
@@ -426,10 +337,20 @@ fn validate_model(model: &NovelAiModel) -> Result<String, String> {
 /// 创建任务并自动启动后台 worker。重复或幽灵书籍 ID 会在落库前拒绝。
 ///
 /// `ignore_cache` 为 true 时跳过标签缓存，逐本重新请求模型（结果仍会刷新缓存）。
+/// 默认返回摘要快照；需要全量 `items` 明细时调用 `create_novel_ai_task_with_options`。
 pub fn create_novel_ai_task(
     novel_ids: Vec<String>,
     model: NovelAiModel,
     ignore_cache: bool,
+) -> Result<NovelAiTaskSnapshot, String> {
+    create_novel_ai_task_with_options(novel_ids, model, ignore_cache, false)
+}
+
+pub fn create_novel_ai_task_with_options(
+    novel_ids: Vec<String>,
+    model: NovelAiModel,
+    ignore_cache: bool,
+    include_items: bool,
 ) -> Result<NovelAiTaskSnapshot, String> {
     if novel_ids.is_empty() {
         return Err("小说 AI 检测任务至少需要一本书".to_string());
@@ -481,11 +402,18 @@ pub fn create_novel_ai_task(
             error
         );
     }
-    Ok(task.snapshot())
+    Ok(task.snapshot_with_options(include_items))
 }
 
-/// 按最近创建时间返回任务快照。
+/// 按最近创建时间返回任务摘要快照。
 pub fn list_novel_ai_tasks(limit: usize) -> Result<Vec<NovelAiTaskSnapshot>, String> {
+    list_novel_ai_tasks_with_options(limit, false)
+}
+
+pub fn list_novel_ai_tasks_with_options(
+    limit: usize,
+    include_items: bool,
+) -> Result<Vec<NovelAiTaskSnapshot>, String> {
     ensure_task_store()?;
     if limit == 0 {
         return Ok(Vec::new());
@@ -500,19 +428,33 @@ pub fn list_novel_ai_tasks(limit: usize) -> Result<Vec<NovelAiTaskSnapshot>, Str
     Ok(tasks
         .into_iter()
         .take(limit)
-        .map(|task| task.snapshot())
+        .map(|task| task.snapshot_with_options(include_items))
         .collect())
 }
 
-/// 获取不含 API Key、文件路径和正文样本的安全快照。
+/// 获取不含 API Key、文件路径和正文样本的安全摘要快照。
 pub fn get_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, String> {
+    get_novel_ai_task_with_options(task_id, false)
+}
+
+pub fn get_novel_ai_task_with_options(
+    task_id: String,
+    include_items: bool,
+) -> Result<NovelAiTaskSnapshot, String> {
     ensure_task_store()?;
-    Ok(load_task(&task_id)?.snapshot())
+    Ok(load_task(&task_id)?.snapshot_with_options(include_items))
 }
 
 /// 暂停任务。排队中或运行中的任务转为 Paused，正在处理的书籍退回 Pending，
 /// 在途 worker 会在下一个检查点（当前样本/批次结束后）停下，不再继续消耗模型。
 pub fn pause_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, String> {
+    pause_novel_ai_task_with_options(task_id, false)
+}
+
+pub fn pause_novel_ai_task_with_options(
+    task_id: String,
+    include_items: bool,
+) -> Result<NovelAiTaskSnapshot, String> {
     ensure_task_store()?;
     // 先递增运行代次：即使 worker 正在等模型响应，它处理完当前批也会放弃后续批次。
     bump_pause_epoch(&task_id);
@@ -530,11 +472,18 @@ pub fn pause_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, Strin
         }
     })?;
     sw_info!("[novel-ai] 任务 {} 已暂停", task_id);
-    Ok(task.snapshot())
+    Ok(task.snapshot_with_options(include_items))
 }
 
 /// 继续暂停的任务：状态回到 Queued 并唤醒队列 worker。
 pub fn resume_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, String> {
+    resume_novel_ai_task_with_options(task_id, false)
+}
+
+pub fn resume_novel_ai_task_with_options(
+    task_id: String,
+    include_items: bool,
+) -> Result<NovelAiTaskSnapshot, String> {
     ensure_task_store()?;
     let task = mutate_task(&task_id, |task| {
         if task.status == NovelAiTaskStatus::Paused {
@@ -551,7 +500,7 @@ pub fn resume_novel_ai_task(task_id: String) -> Result<NovelAiTaskSnapshot, Stri
         }
         sw_info!("[novel-ai] 任务 {} 已继续", task_id);
     }
-    Ok(task.snapshot())
+    Ok(task.snapshot_with_options(include_items))
 }
 
 /// 恢复重启遗留的 running 状态，并确保队列 worker 运行。
