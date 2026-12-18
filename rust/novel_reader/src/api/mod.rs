@@ -661,6 +661,8 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     {
         let mut library = get_library().lock().map_err(|e| e.to_string())?;
         api_annotations::clear_all_annotations()?;
+        // 先停掉并清空后台 AI 解析任务，避免在途任务把标签写回已删除的书或重启后续跑
+        crate::ai_tasks::clear_all_novel_ai_tasks()?;
         for novel in library.iter() {
             db_module::db_delete("novels".to_string(), novel.id.clone())
                 .map_err(|e| format!("删除小说记录失败: {}", e))?;
