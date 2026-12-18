@@ -20,7 +20,6 @@
 1361 lib/pages/collection/picture/picture_screen_dialogs.dart
 1042 lib/pages/dashboard/dashboard_layout_service.dart
 846 lib/pages/dashboard/widgets/dashboard_ambient_cards.dart
-1796 lib/pages/dashboard_screen.dart
 2038 lib/pages/game_library/detail/game_detail_screen.dart
 1180 lib/pages/game_library/home/game_hub_screen.dart
 1207 lib/pages/game_library/library/game_library_screen.dart
