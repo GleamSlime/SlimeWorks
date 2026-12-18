@@ -4,6 +4,18 @@ import 'dart:convert';
 /// 升级字段时必须保留旧版解码或明确显示“请打开 App 更新”。
 const int kWidgetSnapshotSchemaVersion = 1;
 
+/// 主 App 统一维护的系统组件快照 kind；Dart 协调器与原生桥共用此清单。
+const List<String> kWidgetSnapshotKinds = <String>['power', 'mijia', 'library'];
+
+/// 书库系统组件允许的深链分区（与 Swift `LibraryWidgetCategory` 保持一致）。
+const Set<String> kLibraryWidgetDeepLinkSections = <String>{
+  'favorites',
+  'longest',
+  'recent',
+  'continue',
+  'imports',
+};
+
 /// App Group / MethodChannel 的唯一约定。原生与 Dart 不得各自另起名字。
 class WidgetBridgeContract {
   static const String channel = 'slime_works/widget';
@@ -65,6 +77,12 @@ class WidgetDeepLink {
         queryParameters: {'did': did},
       ).toString().replaceAll('+', '%20');
       return WidgetDeepLink(location: location);
+    }
+    // 书库组件共享书库首页入口，分区仅做白名单校验，不接受任意路径。
+    if (segments.length == 2 &&
+        segments[0] == 'library' &&
+        kLibraryWidgetDeepLinkSections.contains(segments[1])) {
+      return const WidgetDeepLink(location: '/collection/library');
     }
     return null;
   }
@@ -147,6 +165,7 @@ Map<String, dynamic> buildPrivateWidgetSnapshot(Map<String, dynamic> input) {
 String encodeWidgetSnapshotBundle({
   required Map<String, dynamic>? power,
   required Map<String, dynamic>? mijia,
+  Map<String, dynamic>? library,
 }) {
   return jsonEncode(<String, dynamic>{
     'schema_version': kWidgetSnapshotSchemaVersion,
@@ -154,6 +173,7 @@ String encodeWidgetSnapshotBundle({
     'snapshots': <String, dynamic>{
       'power': ?power,
       'mijia': ?mijia,
+      'library': ?library,
     },
   });
 }
