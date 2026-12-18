@@ -10,6 +10,76 @@ import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('SentryLogViewModel 日志书签', () {
+    test('书签写入 SharedPreferences 并可再次读取', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(() async {
+        Get.delete<SentryLogViewModel>(force: true);
+        await GetIt.instance.reset();
+      });
+      final settings = SentrySettingsService();
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      final vm = Get.put(SentryLogViewModel());
+      await vm.loadBookmarks();
+
+      await vm.toggleBookmark('event-a');
+      await vm.toggleBookmark('event-b');
+      expect(vm.isBookmarked('event-a'), isTrue);
+      expect(vm.isBookmarked('event-b'), isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getStringList(SentryLogViewModel.bookmarksPrefsKey),
+        <String>['event-a', 'event-b'],
+      );
+
+      await vm.toggleBookmark('event-a');
+      expect(vm.isBookmarked('event-a'), isFalse);
+      expect(
+        prefs.getStringList(SentryLogViewModel.bookmarksPrefsKey),
+        <String>['event-b'],
+      );
+
+      final reopened = SentryLogViewModel();
+      await reopened.loadBookmarks();
+      expect(reopened.isBookmarked('event-b'), isTrue);
+      expect(reopened.isBookmarked('event-a'), isFalse);
+    });
+
+    testWidgets('删除事件后清理对应书签', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final originalEvents = List<Map<String, dynamic>>.from(
+        MockSentryData.instance.events,
+      );
+      await MockMode.setRuntimeEnabled(true);
+      final settings = SentrySettingsService();
+      await settings.init();
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      addTearDown(() async {
+        Get.delete<SentryLogViewModel>(force: true);
+        await GetIt.instance.reset();
+        MockSentryData.instance.events
+          ..clear()
+          ..addAll(originalEvents);
+        await MockMode.setRuntimeEnabled(false);
+      });
+
+      final vm = Get.put(SentryLogViewModel());
+      await vm.loadInitialData();
+      final eventId = vm.events.first['event_id'].toString();
+      await vm.toggleBookmark(eventId);
+      expect(vm.isBookmarked(eventId), isTrue);
+
+      final deleted = await vm.deleteEvent(eventId);
+      expect(deleted, isTrue);
+      expect(vm.isBookmarked(eventId), isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getStringList(SentryLogViewModel.bookmarksPrefsKey),
+        isNot(contains(eventId)),
+      );
+    });
+  });
+
   group('SentryLogViewModel 自动刷新', () {
     testWidgets('按设置定时刷新，页面不可见时暂停并在恢复后立即刷新', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});

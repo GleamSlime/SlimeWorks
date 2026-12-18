@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
@@ -54,11 +55,15 @@ class SentryLogViewModel extends GetxController {
   final RxString selectedEnvironment = ''.obs;
   final Rxn<DateTime> startTime = Rxn<DateTime>();
   final Rxn<DateTime> endTime = Rxn<DateTime>();
+  final RxSet<String> bookmarkedEventIds = <String>{}.obs;
   final RxInt totalEvents = 0.obs;
   final RxInt currentOffset = 0.obs;
   final int pageSize = 50;
 
   final RxString currentNodeId = ''.obs;
+
+  /// SharedPreferences 中保存书签事件 ID 列表的键。
+  static const String bookmarksPrefsKey = 'sentry_log_bookmarks';
 
   SentrySettingsService? _sentrySettings;
   Timer? _refreshTimer;
@@ -66,6 +71,7 @@ class SentryLogViewModel extends GetxController {
   bool _pageActive = true;
   bool _refreshing = false;
   bool _refreshFailureLogged = false;
+  Future<void>? _bookmarksLoadFuture;
   int _eventRequestSeq = 0;
   Worker? _autoRefreshWorker;
   Worker? _intervalWorker;
@@ -109,6 +115,56 @@ class SentryLogViewModel extends GetxController {
       );
     }
     _syncRefreshTimer();
+    _bookmarksLoadFuture = loadBookmarks();
+  }
+
+  /// 是否已标记为重要日志。
+  bool isBookmarked(String eventId) => bookmarkedEventIds.contains(eventId);
+
+  /// 从本地偏好读取书签事件 ID。
+  Future<void> loadBookmarks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(bookmarksPrefsKey) ?? const <String>[];
+      bookmarkedEventIds.assignAll(
+        saved.where((id) => id.trim().isNotEmpty),
+      );
+    } catch (e) {
+      _logger.info('读取日志书签失败: $e');
+    }
+  }
+
+  /// 切换事件书签并写入本地偏好。
+  Future<void> toggleBookmark(String eventId) async {
+    if (eventId.isEmpty) return;
+    final pendingLoad = _bookmarksLoadFuture;
+    if (pendingLoad != null) {
+      await pendingLoad;
+      _bookmarksLoadFuture = null;
+    }
+    if (!bookmarkedEventIds.remove(eventId)) {
+      bookmarkedEventIds.add(eventId);
+    }
+    await _persistBookmarks();
+  }
+
+  Future<void> _persistBookmarks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ids = bookmarkedEventIds.toList()..sort();
+      await prefs.setStringList(bookmarksPrefsKey, ids);
+    } catch (e) {
+      _logger.info('保存日志书签失败: $e');
+    }
+  }
+
+  /// 删除事件成功后清理对应书签，避免留下失效标记。
+  Future<void> _removeBookmarks(Iterable<String> eventIds) async {
+    var changed = false;
+    for (final id in eventIds) {
+      if (bookmarkedEventIds.remove(id)) changed = true;
+    }
+    if (changed) await _persistBookmarks();
   }
 
   @override
@@ -360,6 +416,7 @@ class SentryLogViewModel extends GetxController {
       if (result) {
         events.removeWhere((e) => e['event_id'] == eventId);
         totalEvents.value--;
+        await _removeBookmarks([eventId]);
         await loadStats();
       }
       return result;
@@ -380,6 +437,7 @@ class SentryLogViewModel extends GetxController {
       }
       events.removeWhere((e) => eventIds.contains(e['event_id']));
       totalEvents.value -= count;
+      if (count > 0) await _removeBookmarks(eventIds);
       await loadStats();
       return count;
     } catch (e) {
@@ -440,6 +498,12 @@ class SentryLogViewModel extends GetxController {
             .get<SentrySettingsService>()
             .clearRemoteProjectEvents(projectId);
       }
+      final clearedIds = events
+          .where((e) => e['project_id']?.toString() == projectId)
+          .map((e) => e['event_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+      if (clearedIds.isNotEmpty) await _removeBookmarks(clearedIds);
       await loadInitialData();
     } catch (e) {
       _logger.error('清空项目事件失败: $e');

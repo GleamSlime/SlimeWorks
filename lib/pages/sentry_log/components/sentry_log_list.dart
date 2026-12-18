@@ -295,6 +295,26 @@ class SentryLogList extends StatelessWidget {
                   ),
                 ),
               ),
+              Obx(() {
+                final marked = viewModel.isBookmarked(eventId);
+                return Padding(
+                  padding: EdgeInsets.only(right: m.kSpace2),
+                  child: IconButton(
+                    icon: DrawIcon(
+                      marked ? StrokeIcons.star : StrokeIcons.starBorder,
+                      size: m.iconSize16,
+                      color: marked ? s.warning.color : s.textTertiary,
+                    ),
+                    onPressed: eventId.isEmpty
+                        ? null
+                        : () => viewModel.toggleBookmark(eventId),
+                    tooltip: marked ? '取消标记重要日志' : '标记重要日志',
+                    visualDensity: VisualDensity.compact,
+                    constraints: BoxConstraints(minWidth: m.kSpace32, minHeight: m.kSpace32),
+                    padding: EdgeInsets.zero,
+                  ),
+                );
+              }),
               Padding(
                 padding: EdgeInsets.only(right: m.kSpace4),
                 child: IconButton(
