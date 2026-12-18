@@ -10,6 +10,7 @@ import 'package:slime_works/core/build_info.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
+import 'package:slime_works/core/services/app_update_notes.dart';
 import 'package:slime_works/core/services/app_update_release.dart';
 
 export 'package:slime_works/core/services/app_update_release.dart'
@@ -20,14 +21,8 @@ export 'package:slime_works/core/services/app_update_release.dart'
         UpdatePlatform;
 import 'package:slime_works/core/services/macos_update_installer.dart';
 import 'windows_update_installer.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
-import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/logger.dart';
-import 'package:slime_works/core/utils/size_utils.dart';
-import 'package:slime_works/core/widgets/app_update_action_button.dart';
-import 'package:slime_works/core/widgets/app_update_markdown.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/widgets/app_update_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// 应用更新服务：以 GitHub Actions 发布的 Release 为唯一信息源。
@@ -327,9 +322,10 @@ class AppUpdateService {
       }
 
       if (!showDialog) return;
+      final releases = await _loadReleaseHistory(info);
       final context = navigatorKey.currentContext;
       if (context != null && context.mounted) {
-        _showUpdateDialog(context, info);
+        _showUpdateDialog(context, info, releases: releases);
       }
     } catch (e) {
       _logger.error('[应用更新] 检查更新失败: $e');
@@ -592,9 +588,10 @@ class AppUpdateService {
         installPhase.value = '更新已就绪，等待确认…';
         downloadProgress.value = null;
         autoInstallBusy.value = false;
+        final releases = await _loadReleaseHistory(info);
         final ctx = navigatorKey.currentContext;
         if (ctx != null && ctx.mounted) {
-          _showUpdateDialog(ctx, info);
+          _showUpdateDialog(ctx, info, releases: releases);
         }
         return;
       }
@@ -651,97 +648,57 @@ class AppUpdateService {
 
   // ───────────────────────── 更新弹窗 ─────────────────────────
 
-  /// 使用 showDialog 弹出更新说明（内容即 GitHub Release 提交清单）。
-  void _showUpdateDialog(BuildContext context, AppUpdateInfo info) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        final s = AppSemantic.of(ctx);
-        final m = AppTheme.metrics;
-        // 主按钮文案按平台区分：macOS 是"自动下载安装并重启"
-        final actionLabel = supportsAutoInstall
-            ? '立即更新（自动安装）'
-            : Platform.isIOS
-                ? '前往蒲公英下载'
-                : '前往下载页面';
-        final releaseNotes = AppUpdateMarkdown.dialogContent(info.description);
-        return Obx(() {
+  /// 拉取并聚合「当前版本 → 最新版本」之间的所有 Release；失败时退回最新版本。
+  Future<List<AppUpdateInfo>> _loadReleaseHistory(AppUpdateInfo latest) async {
+    try {
+      final releases = await _releaseClient.fetchReleases();
+      return aggregateUpdateReleases(
+        latest: latest,
+        releases: releases,
+        currentVersion: AppInfoService.version,
+        currentBuildCode: AppInfoService.buildCode,
+        currentBuildNumber: AppInfoService.buildNumber,
+      );
+    } catch (e) {
+      _logger.error('[应用更新] 加载历史版本失败: $e');
+      return <AppUpdateInfo>[latest];
+    }
+  }
+
+  /// 使用 showDialog 弹出更新说明（内容按大类分组展示多个版本调整）。
+  void _showUpdateDialog(
+    BuildContext context,
+    AppUpdateInfo info, {
+    List<AppUpdateInfo>? releases,
+  }) {
+    final history = releases ?? <AppUpdateInfo>[info];
+    final versions = history.map(AppUpdateVersionNotes.fromRelease).toList();
+    // 主按钮文案按平台区分：macOS 是"自动下载安装并重启"
+    final actionLabel = supportsAutoInstall
+        ? '立即更新（自动安装）'
+        : Platform.isIOS
+            ? '前往蒲公英下载'
+            : '前往下载页面';
+    unawaited(
+      showAppUpdateDialog(
+        context: context,
+        builder: (ctx) => Obx(() {
           // busy 覆盖"点击后到首包之间"的空窗期，downloading 只管进度数值
           final busy = autoInstallBusy.value;
           final installing = installPhase.value.startsWith('正在安装');
-          return AlertDialog(
-            backgroundColor: s.surfaceRaised,
-            shape: RoundedRectangleBorder(borderRadius: m.radius16),
-            title: Row(
-              children: [
-                DrawIcon(
-                  StrokeIcons.newReleases,
-                  size: m.iconSize20,
-                  color: s.accent,
-                ),
-                SizedBox(width: m.kSpace8),
-                Expanded(
-                  child: Text(
-                    '发现新版本 v${info.version}',
-                    style: AppTextStyles.rowTitle(ctx),
-                  ),
-                ),
-              ],
-            ),
-            content: SizedBox(
-              width: scaleW(420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 更新内容：GitHub Actions 发布时写入的提交清单
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: scaleW(240)),
-                    child: SingleChildScrollView(
-                      child: releaseNotes.isEmpty
-                          ? Text(
-                              '构建号：${info.buildNumber}',
-                              style: AppTextStyles.role(
-                                ctx,
-                                fontSize: m.fontSize12,
-                                color: s.textSecondary,
-                                height: 1.5,
-                              ),
-                            )
-                          : AppUpdateMarkdown(data: releaseNotes),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              if (!supportsAutoInstall || !busy)
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  // 按钮文字样式由主题的字阶+字族统一发出，这里再写裸 TextStyle
-                  // 会把 fontFamily 整条顶掉，中文会变兜底字
-                  child: const Text('稍后提醒'),
-                ),
-              if (supportsAutoInstall)
-                AppUpdateActionButton(
-                  idleLabel: actionLabel,
-                  stage: !busy
-                      ? AppUpdateActionStage.idle
-                      : installing
-                      ? AppUpdateActionStage.installing
-                      : AppUpdateActionStage.downloading,
-                  progress: downloadProgress.value,
-                  onPressed: busy ? null : () => performUpdateAction(ctx, info),
-                )
-              else
-                FilledButton(
-                  onPressed: () => performUpdateAction(ctx, info),
-                  child: Text(actionLabel),
-                ),
-            ],
+          return AppUpdateDialog(
+            currentVersion: AppInfoService.version,
+            versions: versions,
+            supportsAutoInstall: supportsAutoInstall,
+            actionLabel: actionLabel,
+            busy: busy,
+            installing: installing,
+            progress: downloadProgress.value,
+            onDismiss: () => Navigator.of(ctx).pop(),
+            onUpdate: busy ? null : () => performUpdateAction(ctx, info),
           );
-        });
-      },
+        }),
+      ),
     );
   }
 }
