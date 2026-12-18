@@ -281,6 +281,37 @@ class MarkdownAssetChunk {
   }
 }
 
+/// 附件上传/下载的取消令牌，在分块循环中共享同一个取消状态。
+class MarkdownTransferCancelToken {
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() => _cancelled = true;
+
+  /// 已取消时抛出统一错误码，由调用方清理会话和临时文件。
+  void throwIfCancelled() {
+    if (_cancelled) {
+      throw const MarkdownException(
+        '已取消传输',
+        code: 'markdown_transfer_cancelled',
+      );
+    }
+  }
+}
+
+/// 附件传输进度快照，total 为 0 时表示总大小未知。
+class MarkdownTransferProgress {
+  const MarkdownTransferProgress({this.transferred = 0, this.total = 0});
+
+  final int transferred;
+  final int total;
+
+  double? get fraction => total > 0
+      ? (transferred / total).clamp(0.0, 1.0).toDouble()
+      : null;
+}
+
 class MarkdownException implements Exception {
   const MarkdownException(this.message, {this.code = 'markdown_error'});
 

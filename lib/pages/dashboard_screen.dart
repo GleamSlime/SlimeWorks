@@ -40,6 +40,7 @@ import 'package:slime_works/pages/dashboard/dashboard_states.dart';
 import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_ambient_cards.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_insight_cards.dart';
+import 'package:slime_works/pages/dashboard/widgets/dashboard_library_cards.dart';
 
 part 'dashboard_actions.dart';
 part 'dashboard_widgets.dart';
@@ -444,6 +445,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         compact: placement.minimal,
         refreshController: _refreshController,
         onLocationChanged: (location) => _persistWeatherLocation(item, location, source: source),
+      );
+    } else if (DashboardWidgets.libraryWidgetIds.contains(item.widgetId)) {
+      child = DashboardLibraryCard(
+        widgetId: item.widgetId,
+        refreshController: _refreshController,
+        onTap: _editing ? () {} : () => _openWidget(context, definition),
       );
     } else {
       child = switch (definition.kind) {

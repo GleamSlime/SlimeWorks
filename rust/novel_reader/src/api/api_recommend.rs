@@ -607,6 +607,9 @@ fn compute_ranking(
             .total_cmp(&a.score)
             .then_with(|| a.novel_id.cmp(&b.novel_id))
     });
+    // 按书籍 ID 去重并保留首次出现顺序（分数降序、ID 升序），避免库内重复记录导致推荐重复。
+    let mut seen_ids = std::collections::HashSet::new();
+    ranked.retain(|item| seen_ids.insert(item.novel_id.clone()));
     ranked
 }
 

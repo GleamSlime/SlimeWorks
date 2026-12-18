@@ -11,7 +11,6 @@ import 'package:slime_works/components/window/desktop_head.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/components/window/window_drag_region.dart';
-import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -34,6 +33,7 @@ import 'package:slime_works/pages/collection/library/components/library_reading_
 import 'package:slime_works/pages/collection/library/components/library_selection_painter.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
 import 'package:slime_works/pages/collection/library/components/library_tag_filter_menu.dart';
+import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/library_tag_management_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -240,10 +240,17 @@ class _CollectionLibraryScreenState
             )
           : null,
       titleWidget: _buildLibraryTitleWidget(context),
+      // 根目录把「首页 / 全部书籍」页签放进顶栏正中，进入文件夹后让位给文件夹标题。
+      centerWidget: inFolder
+          ? null
+          : LibraryRootTabs(
+              index: _libraryTabIndex,
+              onChanged: _onRootTabChanged,
+            ),
       toolbarHeight: AppTheme.metrics.kSpace32,
       actions: [
         Obx(() {
-          final currentBookCount = viewModel.filteredItems.whereType<LibraryBookItem>().length;
+          final currentBookCount = viewModel.filteredBookCount;
           return Text(
             '当前书籍：$currentBookCount 本',
             style: AppTextStyles.role(
@@ -253,7 +260,6 @@ class _CollectionLibraryScreenState
             ),
           );
         }),
-        SizedBox(width: AppTheme.metrics.kSpace16),
       ],
       toolbar: Obx(() {
         final activeTagCount = viewModel.selectedFilterTags.length;
@@ -371,6 +377,14 @@ class _CollectionLibraryScreenState
         );
       }),
     );
+  }
+
+  /// 切换根页签：从全部书籍回到首页时刷新阅读统计。
+  void _onRootTabChanged(int index) {
+    setState(() => _libraryTabIndex = index);
+    if (index == 0) {
+      unawaited(_refreshReadingStats());
+    }
   }
 
   /// Tag 下拉多选（定位至按钮下方）
@@ -887,7 +901,7 @@ class _CollectionLibraryScreenState
                 return KeyEventResult.handled;
               } else if (event.logicalKey.keyLabel == 'Delete') {
                 if (viewModel.isSelecting.value && viewModel.selectedIds.isNotEmpty) {
-                  _showDeleteNotImplemented(context);
+                  unawaited(confirmDeleteSelected(context, viewModel));
                   return KeyEventResult.handled;
                 }
               }
@@ -924,49 +938,25 @@ class _CollectionLibraryScreenState
                           : _buildGrid(isSelecting, inFolder);
 
                       if (showRootTabs) {
-                        // 根页签悬浮在内容之上：不占布局高度，内容滚到页签后面；
-                        // 内容自身 padding 只补一次页签高度，顶栏 inset 仍由外壳处理一次。
+                        // 根页签已移入顶栏居中，正文顶部只由外壳补一次顶栏 inset。
                         return Column(
                           children: [
                             Expanded(
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  LibraryContentTopInset(
-                                    value: LibraryRootTabs.preferredHeight(
-                                      bodyContext,
-                                    ),
-                                    child: content,
-                                  ),
+                                  content,
                                   Positioned(
                                     top: topInset,
                                     left: 0,
                                     right: 0,
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        LibraryLoadErrorBanner(
-                                          viewModel: viewModel,
-                                          initializationError:
-                                              initializationError,
-                                          onRetry: () =>
-                                              unawaited(_refreshAll()),
-                                          includeTopInset: false,
-                                        ),
-                                        LibraryRootTabs(
-                                          index: _libraryTabIndex,
-                                          onChanged: (index) {
-                                            setState(
-                                              () => _libraryTabIndex = index,
-                                            );
-                                            if (index == 0) {
-                                              unawaited(
-                                                _refreshReadingStats(),
-                                              );
-                                            }
-                                          },
-                                        ),
-                                      ],
+                                    child: LibraryLoadErrorBanner(
+                                      viewModel: viewModel,
+                                      initializationError:
+                                          initializationError,
+                                      onRetry: () =>
+                                          unawaited(_refreshAll()),
+                                      includeTopInset: false,
                                     ),
                                   ),
                                 ],
@@ -1036,23 +1026,6 @@ class _CollectionLibraryScreenState
     );
   }
 
-  /// TODO(#45): 实现批量删除并明确书籍、文件夹及元数据的级联范围。
-  Future<void> _showDeleteNotImplemented(BuildContext ctx) {
-    return AppDialog.show<void>(
-      ctx,
-      title: '提示',
-      message: '批量删除功能尚未实现，请单独删除书籍或文件夹。',
-      actions: [
-        Builder(
-          builder: (dialogContext) => FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('确定'),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildGrid(bool isSelecting, bool inFolder) {
     // Builder 取到外壳写入的顶栏 MediaQuery 高度，网格首行避开模糊顶栏，滚动项
     // 再从顶栏下方经过。
@@ -1079,7 +1052,7 @@ class _CollectionLibraryScreenState
 
       if (items.isEmpty) {
         final error = viewModel.libraryLoadError;
-        final remoteError = viewModel.remoteErrorMessage.value;
+        final remoteError = viewModel.visibleRemoteErrorMessage;
         if (viewModel.isLoadingRemoteNovels.value && !viewModel.hasLibraryData) {
           return buildLoadingSkeleton(context);
         }
@@ -1104,7 +1077,7 @@ class _CollectionLibraryScreenState
           context,
           EdgeInsets.fromLTRB(
             AppTheme.metrics.kSpace12,
-            AppTheme.metrics.kSpace12 + LibraryContentTopInset.of(context),
+            AppTheme.metrics.kSpace12,
             AppTheme.metrics.kSpace12,
             AppTheme.metrics.kSpace12,
           ),
@@ -1341,6 +1314,11 @@ class _CollectionLibraryScreenState
         onTap: () {
           if (isSelecting) {
             viewModel.toggleSelection(item.id);
+            return;
+          }
+          final singleBook = viewModel.getSingleFolderBook(item.folder.id);
+          if (singleBook != null) {
+            openLibraryBookDetail(ctx, singleBook);
           } else {
             viewModel.enterFolder(item.folder.id);
           }

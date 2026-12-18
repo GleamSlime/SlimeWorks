@@ -105,7 +105,7 @@ fn assert_color_close(pixel: Rgb<u8>, expected: [u8; 3], context: &str) {
 }
 
 #[test]
-fn compose_cache_limits_size_and_fills_placeholders_for_less_than_six() {
+fn compose_cache_limits_size_and_splits_three_books_across_full_height() {
     let guard = serial_guard("compose");
     let folder = create_folder("合成夹".to_string()).unwrap();
     let red = write_solid_image(&guard.dir, "red", [220, 30, 30]);
@@ -124,13 +124,32 @@ fn compose_cache_limits_size_and_fills_placeholders_for_less_than_six() {
     let cached = decode_cache(&folder.id);
     assert_eq!((cached.width(), cached.height()), (520, 800));
     assert!(cached.width().max(cached.height()) <= 800, "最长边不得超过 800px");
-    assert_color_close(pixel_at(&cached, 1.0 / 6.0, 0.25), [220, 30, 30], "第 1 格");
-    assert_color_close(pixel_at(&cached, 0.5, 0.25), [30, 200, 30], "第 2 格");
-    assert_color_close(pixel_at(&cached, 5.0 / 6.0, 0.25), [30, 30, 210], "第 3 格");
-    // 少于 6 本：剩余格子应是占位底色
-    assert_color_close(pixel_at(&cached, 1.0 / 6.0, 0.75), PLACEHOLDER, "第 4 格占位");
-    assert_color_close(pixel_at(&cached, 0.5, 0.75), PLACEHOLDER, "第 5 格占位");
-    assert_color_close(pixel_at(&cached, 5.0 / 6.0, 0.75), PLACEHOLDER, "第 6 格占位");
+    // 3 本：三列各占 1/3，铺满整高
+    assert_color_close(pixel_at(&cached, 1.0 / 6.0, 0.5), [220, 30, 30], "第 1 列");
+    assert_color_close(pixel_at(&cached, 0.5, 0.5), [30, 200, 30], "第 2 列");
+    assert_color_close(pixel_at(&cached, 5.0 / 6.0, 0.5), [30, 30, 210], "第 3 列");
+    assert_color_close(pixel_at(&cached, 0.5, 0.95), [30, 200, 30], "三本应铺满整高");
+}
+
+#[test]
+fn compose_cache_single_and_mixed_format_follow_actual_book_count() {
+    let guard = serial_guard("compose_mixed");
+    let folder = create_folder("单本夹".to_string()).unwrap();
+    let red = write_solid_image(&guard.dir, "red_single", [220, 30, 30]);
+    let txt = write_txt(&guard.dir, "single", "正文。");
+    let added = add_novel_to_folder(vec![txt], folder.id.clone()).unwrap();
+    update_novel_cover(added[0].id.clone(), red).unwrap();
+
+    let cached = decode_cache(&folder.id);
+    assert_color_close(pixel_at(&cached, 0.1, 0.1), [220, 30, 30], "单本左上铺满");
+    assert_color_close(pixel_at(&cached, 0.9, 0.9), [220, 30, 30], "单本右下铺满");
+
+    // 再加一本无封面的 TXT：实际 2 本 → 左右各半，右格占位
+    let txt_extra = write_txt(&guard.dir, "mixed", "另一本。");
+    add_novel_to_folder(vec![txt_extra], folder.id.clone()).unwrap();
+    let cached = decode_cache(&folder.id);
+    assert_color_close(pixel_at(&cached, 0.25, 0.5), [220, 30, 30], "混合格式第 1 格");
+    assert_color_close(pixel_at(&cached, 0.75, 0.5), PLACEHOLDER, "无封面书籍保留占位格");
 }
 
 #[test]
@@ -255,10 +274,10 @@ fn bad_or_missing_covers_are_skipped_and_all_invalid_removes_cache() {
     update_novel_cover(books[2].clone(), good_green).unwrap();
 
     let cached = decode_cache(&folder.id);
-    assert_color_close(pixel_at(&cached, 1.0 / 6.0, 0.25), [220, 30, 30], "第 1 格有效图");
+    assert_color_close(pixel_at(&cached, 1.0 / 6.0, 0.5), [220, 30, 30], "第 1 格有效图");
     // 损坏封面被跳过，下一张有效图补位而不是留下破洞
-    assert_color_close(pixel_at(&cached, 0.5, 0.25), [30, 200, 30], "第 2 格应顺延有效图");
-    assert_color_close(pixel_at(&cached, 5.0 / 6.0, 0.25), PLACEHOLDER, "第 3 格占位");
+    assert_color_close(pixel_at(&cached, 0.5, 0.5), [30, 200, 30], "第 2 格应顺延有效图");
+    assert_color_close(pixel_at(&cached, 5.0 / 6.0, 0.5), PLACEHOLDER, "第 3 格占位");
 
     // 其余两张也变坏 → 没有可用封面，缓存移除
     update_novel_cover(books[0].clone(), bad_b).unwrap();

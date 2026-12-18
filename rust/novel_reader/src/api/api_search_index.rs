@@ -4,8 +4,9 @@
 //! 传关键词/文件夹/游标/页大小，不再各自实现一套扫描或缓存。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use std::time::Instant;
+use std::fs;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,79 @@ pub const SEARCH_PAGE_MAX_LIMIT: usize = 200;
 pub const SCAN_BOOKS_PER_PAGE: usize = 200;
 /// dirty 叠加查询上限：超过时直接整库扫描降级，避免每个查询都重扫大量书。
 pub const DIRTY_OVERLAY_MAX: usize = 200;
+
+/// 分页命中缓存：同一次搜索连续翻页复用已排序命中，避免每页重跑整库 FTS 查询。
+const PAGE_HITS_CACHE_MAX_ENTRIES: usize = 4;
+const PAGE_HITS_CACHE_TTL: Duration = Duration::from_secs(120);
+
+#[derive(Clone, PartialEq, Eq)]
+struct PageHitsCacheKey {
+    generation: u64,
+    keyword: String,
+    folder_id: Option<String>,
+    library_revision: u64,
+    dirty_signature: Vec<String>,
+    index_len: u64,
+    index_modified: Option<SystemTime>,
+}
+
+struct PageHitsCacheEntry {
+    key: PageHitsCacheKey,
+    hits: Arc<Vec<(String, usize)>>,
+    created_at: Instant,
+}
+
+static PAGE_HITS_CACHE: OnceLock<Mutex<Vec<PageHitsCacheEntry>>> = OnceLock::new();
+
+fn page_hits_cache() -> &'static Mutex<Vec<PageHitsCacheEntry>> {
+    PAGE_HITS_CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// 仅在命中未过期查询时复用已排序命中列表。
+fn page_hits_cache_get(key: &PageHitsCacheKey) -> Option<Arc<Vec<(String, usize)>>> {
+    let now = Instant::now();
+    let mut guard = page_hits_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    guard.retain(|entry| now.duration_since(entry.created_at) < PAGE_HITS_CACHE_TTL);
+    guard
+        .iter()
+        .rev()
+        .find(|entry| &entry.key == key)
+        .map(|entry| entry.hits.clone())
+}
+
+/// 写入命中缓存，按容量与 TTL 淘汰最旧条目。
+fn page_hits_cache_put(key: PageHitsCacheKey, hits: Arc<Vec<(String, usize)>>) {
+    let now = Instant::now();
+    let mut guard = page_hits_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    guard.retain(|entry| {
+        now.duration_since(entry.created_at) < PAGE_HITS_CACHE_TTL && entry.key != key
+    });
+    guard.push(PageHitsCacheEntry {
+        key,
+        hits,
+        created_at: now,
+    });
+    while guard.len() > PAGE_HITS_CACHE_MAX_ENTRIES {
+        guard.remove(0);
+    }
+}
+
+fn index_file_signature(path: &std::path::Path) -> (u64, Option<SystemTime>) {
+    let metadata = fs::metadata(path).ok();
+    let len = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified = metadata.as_ref().and_then(|m| m.modified().ok());
+    (len, modified)
+}
+
+enum IndexHitsOutcome {
+    Hits(Vec<(String, usize)>),
+    Degrade,
+    Stale,
+}
 
 /// 搜索分页单条命中。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -347,74 +421,42 @@ fn search_index_novels_page(
         CursorState::Invalid => unreachable!(),
     };
 
-    let allowed_ids = scope_allowed_ids(folder_id)?;
-    let dirty_relevant: Vec<String> = ctx
-        .dirty_ids
-        .iter()
-        .filter(|id| allowed_ids.contains(*id))
-        .cloned()
-        .collect();
-    // dirty 超过阈值（固定上限，或大书库中超过 2%）时直接整库扫描，避免每页重扫大量脏书
-    let dirty_ratio_overflow =
-        allowed_ids.len() >= 1000 && dirty_relevant.len() * 50 > allowed_ids.len();
-    if dirty_relevant.len() > DIRTY_OVERLAY_MAX || dirty_ratio_overflow {
-        return Ok(None);
-    }
-    let dirty_set: HashSet<&str> = dirty_relevant.iter().map(String::as_str).collect();
-
-    let outcome = search_index::query_index(keyword);
-    let (generation, matched_ids) = match outcome {
-        IndexQueryOutcome::Hits { generation, ids } => (generation, ids),
-        IndexQueryOutcome::UnsupportedKeyword => return Ok(None),
-        IndexQueryOutcome::NotReady => return Ok(None),
-        IndexQueryOutcome::Stale => {
-            return Ok(Some(stale_page_result("index", status.clone(), *started)));
-        }
-        IndexQueryOutcome::Corrupt(_) => return Ok(None),
+    let generation = index_generation(ctx);
+    let mut dirty_signature: Vec<String> = ctx.dirty_ids.iter().cloned().collect();
+    dirty_signature.sort();
+    let (index_len, index_modified) = index_file_signature(&ctx.path);
+    let cache_key = PageHitsCacheKey {
+        generation,
+        keyword: keyword.to_string(),
+        folder_id: folder_id.clone(),
+        library_revision: super::library_revision_token(),
+        dirty_signature,
+        index_len,
+        index_modified,
     };
-    if let CursorState::Valid(ParsedCursor::Index { generation: g, .. }) = cursor_state {
-        if *g != generation {
-            return Ok(Some(stale_page_result("index", status.clone(), *started)));
-        }
-    }
-
-    let index_ids: Vec<String> = matched_ids
-        .into_iter()
-        .filter(|id| allowed_ids.contains(id) && !dirty_set.contains(id.as_str()))
-        .collect();
-
-    // dirty 叠加：索引结果排除 dirty 后，仅对少量 dirty 书逐本扫描补充，保证不漏搜
-    let mut dirty_hits: Vec<(String, usize)> = Vec::new();
-    if !dirty_relevant.is_empty() {
-        let keyword_lower = keyword.to_lowercase();
-        let novels = fetch_novels_by_ids(&dirty_relevant)?;
-        for novel in novels {
-            let count = count_matches_for_file(&novel.file_path, &keyword_lower);
-            if count > 0 {
-                dirty_hits.push((novel.id, count));
+    let hits = if let Some(cached) = page_hits_cache_get(&cache_key) {
+        cached
+    } else {
+        match compute_index_hits(keyword, folder_id, ctx)? {
+            IndexHitsOutcome::Hits(computed) => {
+                let arc = Arc::new(computed);
+                page_hits_cache_put(cache_key, arc.clone());
+                arc
+            }
+            IndexHitsOutcome::Degrade => return Ok(None),
+            IndexHitsOutcome::Stale => {
+                return Ok(Some(stale_page_result("index", status.clone(), *started)));
             }
         }
-        dirty_hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    }
+    };
 
-    let index_count = index_ids.len();
-    let total = index_count + dirty_hits.len();
-    let mut page_entries: Vec<(String, usize)> = Vec::with_capacity(limit);
-    if offset < index_count {
-        let end = (offset + limit).min(index_count);
-        for id in index_ids.into_iter().skip(offset).take(end - offset) {
-            page_entries.push((id, 0));
-        }
-    }
-    let consumed_so_far = offset.saturating_add(page_entries.len());
-    if page_entries.len() < limit && consumed_so_far >= index_count {
-        // 索引命中已取完，按整体偏移继续取 dirty 命中部分
-        let dirty_start = consumed_so_far.saturating_sub(index_count);
-        let remaining = limit - page_entries.len();
-        for (id, count) in dirty_hits.into_iter().skip(dirty_start).take(remaining) {
-            page_entries.push((id, count));
-        }
-    }
+    let total = hits.len();
+    let page_entries: Vec<(String, usize)> = if offset < total {
+        let end = offset.saturating_add(limit).min(total);
+        hits[offset..end].to_vec()
+    } else {
+        Vec::new()
+    };
     let page_ids: Vec<String> = page_entries.iter().map(|(id, _)| id.clone()).collect();
     let novels = fetch_novels_by_ids(&page_ids)?;
     let by_id: HashMap<&str, &NovelMetadata> =
@@ -453,6 +495,64 @@ fn search_index_novels_page(
         took_ms,
         stale: false,
     }))
+}
+
+/// 计算索引模式全量命中：过滤文件夹范围、剔除 dirty 并补扫少量 dirty 书。
+fn compute_index_hits(
+    keyword: &str,
+    folder_id: &Option<String>,
+    ctx: &search_index::IndexQueryContext,
+) -> Result<IndexHitsOutcome, String> {
+    let allowed_ids = scope_allowed_ids(folder_id)?;
+    let dirty_relevant: Vec<String> = ctx
+        .dirty_ids
+        .iter()
+        .filter(|id| allowed_ids.contains(*id))
+        .cloned()
+        .collect();
+    // dirty 超过阈值（固定上限，或大书库中超过 2%）时直接整库扫描，避免每页重扫大量脏书
+    let dirty_ratio_overflow =
+        allowed_ids.len() >= 1000 && dirty_relevant.len() * 50 > allowed_ids.len();
+    if dirty_relevant.len() > DIRTY_OVERLAY_MAX || dirty_ratio_overflow {
+        return Ok(IndexHitsOutcome::Degrade);
+    }
+    let dirty_set: HashSet<&str> = dirty_relevant.iter().map(String::as_str).collect();
+
+    let outcome = search_index::query_index(keyword);
+    let matched_ids = match outcome {
+        IndexQueryOutcome::Hits { generation, ids } => {
+            if generation != ctx.generation {
+                return Ok(IndexHitsOutcome::Stale);
+            }
+            ids
+        }
+        IndexQueryOutcome::UnsupportedKeyword => return Ok(IndexHitsOutcome::Degrade),
+        IndexQueryOutcome::NotReady => return Ok(IndexHitsOutcome::Degrade),
+        IndexQueryOutcome::Stale => return Ok(IndexHitsOutcome::Stale),
+        IndexQueryOutcome::Corrupt(_) => return Ok(IndexHitsOutcome::Degrade),
+    };
+
+    let mut hits: Vec<(String, usize)> = matched_ids
+        .into_iter()
+        .filter(|id| allowed_ids.contains(id) && !dirty_set.contains(id.as_str()))
+        .map(|id| (id, 0))
+        .collect();
+
+    // dirty 叠加：索引结果排除 dirty 后，仅对少量 dirty 书逐本扫描补充，保证不漏搜
+    if !dirty_relevant.is_empty() {
+        let keyword_lower = keyword.to_lowercase();
+        let novels = fetch_novels_by_ids(&dirty_relevant)?;
+        let mut dirty_hits: Vec<(String, usize)> = Vec::new();
+        for novel in novels {
+            let count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if count > 0 {
+                dirty_hits.push((novel.id, count));
+            }
+        }
+        dirty_hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        hits.extend(dirty_hits);
+    }
+    Ok(IndexHitsOutcome::Hits(hits))
 }
 
 /// 有界扫描降级：每次请求最多扫描 `SCAN_BOOKS_PER_PAGE` 本，返回游标继续。

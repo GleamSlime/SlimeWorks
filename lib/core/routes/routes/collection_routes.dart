@@ -101,6 +101,33 @@ class CollectionLibraryCachedRoute extends AppRouteData
   }
 }
 
+/// 书库首页区块的完整列表页，路径参数区分收藏、阅读时间最长与最近阅读。
+class CollectionLibraryHomeCollectionRoute extends AppRouteData
+    with $CollectionLibraryHomeCollectionRoute {
+  const CollectionLibraryHomeCollectionRoute({required this.kind});
+
+  final String kind;
+
+  @override
+  String get title => LibraryHomeCollectionKind.fromRouteValue(kind).title;
+
+  static const Permission routePermission = Permission.accessCollection;
+
+  @override
+  Permission get permission => CollectionLibraryHomeCollectionRoute.routePermission;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(
+      context,
+      state,
+      LibraryHomeCollectionScreen(
+        kind: LibraryHomeCollectionKind.fromRouteValue(kind),
+      ),
+    );
+  }
+}
+
 class CollectionPictureRoute extends AppRouteData with $CollectionPictureRoute {
   const CollectionPictureRoute();
 

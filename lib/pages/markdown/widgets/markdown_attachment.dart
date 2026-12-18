@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/services/markdown_library_service.dart';
+import '../models/markdown_models.dart';
 
 /// 下载附件并交给系统保存/分享；远程字节只写入临时文件，不整文件驻留内存。
 class MarkdownAttachmentSaver {
@@ -19,6 +20,8 @@ class MarkdownAttachmentSaver {
     required String ref,
     required String fileName,
     void Function(int received, int total)? onProgress,
+    MarkdownTransferCancelToken? cancelToken,
+    void Function()? onDownloaded,
   }) async {
     if (!isSafeMarkdownDocumentId(documentId)) {
       throw ArgumentError.value(documentId, 'documentId', '文档 ID 必须是安全的路径段');
@@ -43,7 +46,15 @@ class MarkdownAttachmentSaver {
       ref: ref,
       destinationPath: staged,
       onProgress: onProgress,
+      cancelToken: cancelToken,
     );
+    try {
+      cancelToken?.throwIfCancelled();
+    } catch (_) {
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
+    onDownloaded?.call();
 
     if (!kIsWeb &&
         (Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
@@ -80,7 +91,6 @@ bool isSafeMarkdownDocumentId(String documentId) {
   return RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(documentId);
 }
 
-@visibleForTesting
 String preferredMarkdownAttachmentName({
   required String fileName,
   required String ref,

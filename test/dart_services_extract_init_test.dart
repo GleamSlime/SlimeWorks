@@ -40,10 +40,16 @@ class _MockExtractApi implements RustLibApi {
   /// 模拟 Rust 侧持久化的密码表（跨实例共享 = 模拟"重启后同一份存储"）
   static List<Map<String, dynamic>> table = <Map<String, dynamic>>[];
   static bool tableBound = false;
+  static String progressJson = '{}';
+  static String resultJson = '{}';
+  static int cancelCalls = 0;
 
   static void reset() {
     table = <Map<String, dynamic>>[];
     tableBound = false;
+    progressJson = '{}';
+    resultJson = '{}';
+    cancelCalls = 0;
   }
 
   int callCount(String method) => calls.where((c) => c.method == method).length;
@@ -69,6 +75,15 @@ class _MockExtractApi implements RustLibApi {
         return true;
       case 'crateApiExtractExtractFormatFileSize':
         return '0 B';
+      case 'crateApiExtractExtractStart':
+        return null;
+      case 'crateApiExtractExtractGetProgressJson':
+        return progressJson;
+      case 'crateApiExtractExtractGetResultJson':
+        return resultJson;
+      case 'crateApiExtractExtractCancel':
+        cancelCalls++;
+        return null;
     }
     throw StateError('mock 未配置该 FFI: $name');
   }
@@ -219,6 +234,35 @@ void main() {
       await svc.addPassword('recovered');
       expect(svc.passwords.map((e) => e.password), contains('recovered'));
     });
+  });
+
+  test('解压取消终态停止轮询并保留 cancelled 状态', () async {
+    _MockExtractApi.progressJson = jsonEncode(<String, dynamic>{
+      'status': 'Cancelled',
+      'total_archives': 2,
+      'current_archive_index': 1,
+      'total_progress': 0.5,
+    });
+    _MockExtractApi.resultJson = jsonEncode(<String, dynamic>{
+      'success': false,
+      'total_archives': 2,
+      'error_message': '用户取消',
+    });
+    final svc = ExtractService();
+    await svc.startExtract(
+      sourceDir: '/tmp/src',
+      outputDir: '/tmp/out',
+      outputMode: ExtractOutputMode.sameDirectory,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    expect(svc.progress.value.status, ExtractStatus.cancelled);
+    expect(svc.isExtracting.value, isFalse);
+    expect(svc.lastResult.value?.success, isFalse);
+    expect(svc.lastResult.value?.errorMessage, '用户取消');
+
+    svc.cancelExtract();
+    expect(_MockExtractApi.cancelCalls, 1);
   });
 }
 

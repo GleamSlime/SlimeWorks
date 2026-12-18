@@ -35,6 +35,11 @@ class FakeDocumentService extends MarkdownLibraryService {
   final List<String> unlockFolderIds = [];
   Object? unlockError;
   Future<MarkdownImageUpload> Function()? uploadHandler;
+  Future<MarkdownImageUpload> Function(
+    void Function(int sent, int total) onProgress,
+    MarkdownTransferCancelToken cancelToken,
+  )?
+  progressUploadHandler;
   List<int> imageBytes = const [];
   final List<Completer<MarkdownDocumentContent>> pendingDocuments = [];
 
@@ -63,13 +68,24 @@ class FakeDocumentService extends MarkdownLibraryService {
     required String documentId,
     required List<int> bytes,
     required String fileName,
+    void Function(int sent, int total)? onProgress,
+    MarkdownTransferCancelToken? cancelToken,
   }) {
+    final progressHandler = progressUploadHandler;
+    if (progressHandler != null) {
+      return progressHandler(
+        onProgress ?? (_, _) {},
+        cancelToken ?? MarkdownTransferCancelToken(),
+      );
+    }
     final handler = uploadHandler;
     if (handler != null) return handler();
     return super.uploadImage(
       documentId: documentId,
       bytes: bytes,
       fileName: fileName,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
     );
   }
 
@@ -508,6 +524,63 @@ void main() {
     expect(vm.controller.text, isNot(contains('sw-upload:')));
     expect(vm.controller.text, '初始正文');
     expect(vm.uploadingImage.value, isFalse);
+    vm.onClose();
+  });
+
+  test('附件上传回调真实进度并在完成后复位', () async {
+    final service = FakeDocumentService();
+    final completer = Completer<MarkdownImageUpload>();
+    service.progressUploadHandler = (onProgress, cancelToken) {
+      onProgress(50, 100);
+      return completer.future;
+    };
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.loadDocument();
+
+    final future = vm.uploadImageBytes(<int>[1, 2, 3], 'big.bin');
+    expect(vm.uploadingImage.value, isTrue);
+    expect(vm.uploadingImageName.value, 'big.bin');
+    expect(vm.uploadProgress.value, 0.5);
+
+    completer.complete(
+      const MarkdownImageUpload(
+        ref: 'asset.bin',
+        markdown: '[big.bin](assets/asset.bin)',
+      ),
+    );
+    expect(await future, isTrue);
+    expect(vm.uploadingImage.value, isFalse);
+    expect(vm.uploadProgress.value, 0);
+    expect(vm.controller.text, contains('assets/asset.bin'));
+    vm.onClose();
+  });
+
+  test('附件上传取消后移除占位、不报错并复位上传状态', () async {
+    final service = FakeDocumentService();
+    service.progressUploadHandler = (onProgress, cancelToken) async {
+      onProgress(25, 100);
+      while (!cancelToken.isCancelled) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      cancelToken.throwIfCancelled();
+      throw StateError('取消后不应继续上传');
+    };
+    final vm = MarkdownDocumentViewModel(documentId: 'd1', service: service);
+    await vm.loadDocument();
+
+    final future = vm.uploadImageBytes(<int>[1, 2, 3], 'big.bin');
+    expect(vm.uploadProgress.value, 0.25);
+    vm.cancelUpload();
+    expect(vm.uploadCancelling.value, isTrue);
+
+    expect(await future, isFalse);
+    expect(vm.lastUploadCancelled, isTrue);
+    expect(vm.uploadingImage.value, isFalse);
+    expect(vm.uploadProgress.value, 0);
+    expect(vm.uploadCancelling.value, isFalse);
+    expect(vm.saveError.value, isEmpty);
+    expect(vm.controller.text, isNot(contains('sw-upload:')));
+    expect(vm.controller.text, '初始正文');
     vm.onClose();
   });
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:slime_works/mock/data/ledger_mock_extras.dart';
+
 /// 流水账演示后端：账户、类别、流水、统计、规则与待确认邮件。
 class MockLedgerData {
   MockLedgerData._() {
@@ -13,8 +15,15 @@ class MockLedgerData {
   final List<Map<String, dynamic>> transactions = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> rules = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> merchantMemory = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> tagGroups = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> tags = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> txTemplates = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> schedules = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> backups = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> attachments = <Map<String, dynamic>>[];
   int _txId = 0;
   int _logId = 0;
+  int extraId = 1000;
 
   static const _accountNames = ['微信零钱', '招行信用卡', '支付宝'];
 
@@ -409,9 +418,10 @@ class MockLedgerData {
       case 'ledger_set_rule_password':
         return null;
       default:
-        return null;
+        return ledgerMockExtra(this, action, params);
     }
   }
+
 
   int _upsertAccount(Map<String, dynamic> params) {
     final map = jsonDecode(params['account_json'] as String? ?? '{}') as Map<String, dynamic>;
