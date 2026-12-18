@@ -224,7 +224,7 @@ pub fn cancel_search() -> Result<(), String> {
 /// 全库搜索单本命中统计：优先复用搜索章节的内存/磁盘缓存（未命中会构建并落盘
 /// `search_text.json`），避免 10 万本书搜索及后续展开概览时重复解压/解析整本书。
 /// 压测侧新增的无标签纯文本直读、去日志与不写内容 LRU 优化也保留在这条路径上。
-fn count_matches_for_file(file_path: &str, keyword_lower: &str) -> usize {
+pub(crate) fn count_matches_for_file(file_path: &str, keyword_lower: &str) -> usize {
     match get_search_chapters(file_path, None, true) {
         Ok(chapters) => count_matches_in_chapters(&chapters, keyword_lower),
         Err(_) => 0,
@@ -263,6 +263,29 @@ pub fn search_in_all_novels_batched(
     let mut all_batches: Vec<SearchBatchResult> = Vec::new();
     if total == 0 {
         return Ok(Vec::new());
+    }
+
+    // 侧车索引就绪且无 dirty 时直接返回命中集合，避免逐本扫描；排序按 bm25
+    if let Some(ids) = super::api_search_index::legacy_index_search_ids(&keyword, &folder_id) {
+        let mut by_id: std::collections::HashMap<String, NovelMetadata> = novels
+            .into_iter()
+            .map(|novel| (novel.id.clone(), novel))
+            .collect();
+        let results: Vec<NovelSearchResult> = ids
+            .into_iter()
+            .filter_map(|id| {
+                by_id.remove(&id).map(|novel| NovelSearchResult {
+                    novel,
+                    match_count: 1,
+                })
+            })
+            .collect();
+        return Ok(vec![SearchBatchResult {
+            results,
+            completed: total,
+            total,
+            is_finished: true,
+        }]);
     }
 
     // 分批处理
@@ -345,6 +368,23 @@ pub fn search_in_all_novels(
     drop(library); // 释放锁以允许并发处理
 
     let mut results = Vec::new();
+
+    // 侧车索引就绪且无 dirty 时直接按 bm25 返回命中（不再逐本解析/扫描）
+    if let Some(ids) = super::api_search_index::legacy_index_search_ids(&keyword, &folder_id) {
+        let mut by_id: std::collections::HashMap<String, NovelMetadata> = novels
+            .into_iter()
+            .map(|novel| (novel.id.clone(), novel))
+            .collect();
+        for id in ids {
+            if let Some(novel) = by_id.remove(&id) {
+                results.push(NovelSearchResult {
+                    novel,
+                    match_count: 1,
+                });
+            }
+        }
+        return Ok(results);
+    }
 
     // 并发搜索所有书籍
     use rayon::prelude::*;

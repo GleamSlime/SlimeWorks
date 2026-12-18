@@ -238,6 +238,77 @@ pub fn search_all_novels_blocking(keyword: String, params: &Value) -> Result<Val
     Ok(json!(result))
 }
 
+/// search_all_novels_page 的阻塞实现：返回分页命中、游标、进度、索引状态与降级原因。
+pub fn search_all_novels_page_blocking(params: &Value) -> Result<Value, String> {
+    let keyword = params["keyword"].as_str().unwrap_or("").to_string();
+    let folder_id = params["folder_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let cursor = params["cursor"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let limit = params["limit"]
+        .as_u64()
+        .map(|value| value as usize)
+        .unwrap_or(novel_api::SEARCH_PAGE_DEFAULT_LIMIT);
+    let page = novel_api::search_novels_page(keyword, folder_id, cursor, limit)
+        .map_err(|e| format!("分页搜索小说失败: {}", e))?;
+    let with_cover = novels_with_cover(params);
+    let folders =
+        novel_api::get_all_folders().map_err(|e| format!("获取小说文件夹失败: {}", e))?;
+    let folder_map: HashMap<_, _> = folders
+        .into_iter()
+        .map(|f| (f.id.clone(), f.name))
+        .collect();
+    let chapter_counts = load_chapter_count_map_shared();
+    // 逐条保留 match_count，其余字段沿用 list_novels 的 JSON 组装口径
+    let mut items_json = Vec::with_capacity(page.items.len());
+    for item in page.items {
+        let match_count = item.match_count;
+        let mut row = build_novel_list_json(
+            vec![item.novel],
+            &folder_map,
+            &chapter_counts,
+            &json!({ "with_cover": with_cover }),
+        );
+        if let Some(Value::Object(ref mut map)) = row.first_mut() {
+            map.insert("match_count".to_string(), json!(match_count));
+        }
+        items_json.extend(row);
+    }
+    Ok(json!({
+        "mode": page.mode,
+        "items": items_json,
+        "has_more": page.has_more,
+        "next_cursor": page.next_cursor,
+        "total": page.total,
+        "progress": page.progress,
+        "index": page.index,
+        "degraded": page.degraded,
+        "degraded_reason": page.degraded_reason,
+        "took_ms": page.took_ms,
+        "stale": page.stale,
+    }))
+}
+
+/// get_novel_search_index_status 的阻塞实现。
+pub fn get_novel_search_index_status_blocking() -> Result<Value, String> {
+    let status = novel_api::get_novel_search_index_status();
+    serde_json::to_value(status).map_err(|e| format!("序列化索引状态失败: {}", e))
+}
+
+/// ensure_novel_search_index 的阻塞实现（只启动后台构建，立即返回状态）。
+pub fn ensure_novel_search_index_blocking(params: &Value) -> Result<Value, String> {
+    let force = params["force"].as_bool().unwrap_or(false);
+    let status = novel_api::ensure_novel_search_index(force)
+        .map_err(|e| format!("启动索引构建失败: {}", e))?;
+    serde_json::to_value(status).map_err(|e| format!("序列化索引状态失败: {}", e))
+}
+
 /// 组装搜索命中 JSON。字段与旧实现完全一致；with_cover=false 时跳过硬编码封面读盘。
 pub fn build_novel_search_json(
     results: Vec<NovelSearchResult>,

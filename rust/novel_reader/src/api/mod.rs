@@ -5,6 +5,7 @@ mod api_metadata;
 mod api_recommend;
 mod api_search;
 mod api_search_cache;
+mod api_search_index;
 mod epub_content_cache;
 mod folders;
 mod novel_paging;
@@ -15,6 +16,7 @@ pub use api_details::*;
 pub use api_metadata::*;
 pub use api_recommend::*;
 pub use api_search::*;
+pub use api_search_index::*;
 pub use folders::*;
 pub use novel_paging::*;
 pub use recent_novels::*;
@@ -539,9 +541,13 @@ pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, Str
     let novels = scanner.scan(&folder_path).map_err(|e| e.to_string())?;
 
     let mut library = get_library().lock().map_err(|e| e.to_string())?;
+    let mut changed_ids: Vec<String> = Vec::new();
     for novel in &novels {
         if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
             let previous = existing.clone();
+            let content_changed = existing.file_path != novel.file_path
+                || existing.file_size != novel.file_size
+                || existing.modified_at != novel.modified_at;
             let merged = merge_parsed_novel(existing, novel.clone());
             *existing = merged.clone();
             let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
@@ -552,17 +558,22 @@ pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, Str
                 }
                 return Err(format!("保存扫描结果失败({}): {}", novel.id, e));
             }
+            if content_changed {
+                changed_ids.push(merged.id.clone());
+            }
         } else {
             let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
             db_module::db_set("novels".to_string(), novel.id.clone(), json)
                 .map_err(|e| format!("保存扫描结果失败({}): {}", novel.id, e))?;
             library.push(novel.clone());
+            changed_ids.push(novel.id.clone());
         }
     }
     if !novels.is_empty() {
         note_library_structure_mutation();
     }
     drop(library);
+    crate::search_index::notify_books_changed(changed_ids);
     let ids: Vec<String> = novels.iter().map(|n| n.id.clone()).collect();
     crate::folder_cover::refresh_folder_covers_for_book_ids(&ids);
 
@@ -652,6 +663,8 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     library.clear();
     note_library_structure_mutation();
     drop(library);
+    // 立即失效侧车全文索引并后台删除旧文件，绝不阻塞清空/重导
+    crate::search_index::notify_library_cleared();
     api_details::clear_all_details_data()?;
     crate::folder_cover::clear_all_folder_cover_caches();
     if clear_ai_cache {
@@ -1060,15 +1073,23 @@ pub fn scan_novels_folder_batched(
 
     // 4. 统一写锁更新内存库 + 持久化 DB（顺序写入，避免锁竞争）
     let mut novels = Vec::with_capacity(all_parsed.len());
+    let mut changed_ids: Vec<String> = Vec::new();
     {
         let mut library = get_library().lock().map_err(|e| e.to_string())?;
         for (novel, _) in all_parsed {
             let stored = if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
+                let content_changed = existing.file_path != novel.file_path
+                    || existing.file_size != novel.file_size
+                    || existing.modified_at != novel.modified_at;
                 let merged = merge_parsed_novel(existing, novel);
                 *existing = merged.clone();
+                if content_changed {
+                    changed_ids.push(merged.id.clone());
+                }
                 merged
             } else {
                 library.push(novel.clone());
+                changed_ids.push(novel.id.clone());
                 novel
             };
             match serde_json::to_string(&stored) {
@@ -1089,6 +1110,7 @@ pub fn scan_novels_folder_batched(
             note_library_structure_mutation();
         }
     }
+    crate::search_index::notify_books_changed(changed_ids);
     let ids: Vec<String> = novels.iter().map(|n| n.id.clone()).collect();
     crate::folder_cover::refresh_folder_covers_for_book_ids(&ids);
 

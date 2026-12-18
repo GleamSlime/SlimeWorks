@@ -2636,6 +2636,7 @@ dependencies = [
  "rayon",
  "regex",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "slime_logger",
