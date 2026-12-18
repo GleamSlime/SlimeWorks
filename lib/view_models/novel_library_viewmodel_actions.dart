@@ -398,8 +398,6 @@ extension NovelLibraryActions on NovelLibraryViewModel {
   // 内容搜索
   // ─────────────────────────────────────────
 
-  static const int _maxContentSearchResults = 2000;
-
   /// 本机首次内容搜索时请求后台构建侧车索引（立即返回，不阻塞搜索）。
   Future<void> _ensureLocalSearchIndexOnce() async {
     if (_localSearchIndexEnsured) return;
@@ -421,15 +419,15 @@ extension NovelLibraryActions on NovelLibraryViewModel {
     }
   }
 
-  /// 远程节点分页搜索：按游标翻页聚合，游标过期时从头重查一次，结果超限截断。
-  Future<({List<Map<String, dynamic>> items, bool truncated})>
-  _searchRemoteNovelPages(
+  /// 远程节点分页搜索：按游标翻页聚合全部命中，游标过期时从头重查一次。
+  Future<List<Map<String, dynamic>>> _searchRemoteNovelPages(
     NodeEndpoint node,
     String query, {
     String? folderId,
   }) async {
     final items = <Map<String, dynamic>>[];
     final seenIds = <String>{};
+    final seenCursors = <String>{};
     String? cursor;
     var restarted = false;
     while (true) {
@@ -445,12 +443,11 @@ extension NovelLibraryActions on NovelLibraryViewModel {
         throw StateError('节点不支持分页搜索');
       }
       if (page['stale'] == true) {
-        if (restarted) {
-          return (items: const <Map<String, dynamic>>[], truncated: false);
-        }
+        if (restarted) return const <Map<String, dynamic>>[];
         restarted = true;
         items.clear();
         seenIds.clear();
+        seenCursors.clear();
         cursor = null;
         continue;
       }
@@ -462,17 +459,16 @@ extension NovelLibraryActions on NovelLibraryViewModel {
           final rawId = (item['id'] ?? '').toString();
           if (rawId.isEmpty || !seenIds.add(rawId)) continue;
           items.add(item);
-          if (items.length >= _maxContentSearchResults) {
-            return (items: items, truncated: true);
-          }
         }
       }
       final hasMore = page['has_more'] == true;
       final next = page['next_cursor']?.toString();
       if (!hasMore || next == null || next.isEmpty) break;
+      // 游标不前进时立即结束，避免异常节点导致无限翻页
+      if (!seenCursors.add(next)) break;
       cursor = next;
     }
-    return (items: items, truncated: false);
+    return items;
   }
 
   Future<void> searchInContent(String keyword) async {
@@ -525,18 +521,15 @@ extension NovelLibraryActions on NovelLibraryViewModel {
               .toList()
         : const <NodeEndpoint>[];
     final includeLocal = !nodeSettingsService.isRemoteMode && !isRemoteScope;
-    var searchTruncated = false;
     Future<List<Map<String, dynamic>>> safeRemoteSearch(NodeEndpoint node) async {
       final targetFolderId = isRemoteScope ? scopeRawFolderId : null;
       try {
         await _ensureRemoteSearchIndexOnce(node);
-        final pageResult = await _searchRemoteNovelPages(
+        return await _searchRemoteNovelPages(
           node,
           query,
           folderId: targetFolderId,
         );
-        if (pageResult.truncated) searchTruncated = true;
-        return pageResult.items;
       } catch (_) {
         // 旧节点尚未实现分页搜索 action：回退旧的全量搜索协议
         try {
@@ -570,14 +563,24 @@ extension NovelLibraryActions on NovelLibraryViewModel {
       contentSearchResults.clear();
 
       final allResults = <NovelMetadata>[];
+      final seenResultIds = <String>{};
       var completed = 0;
       var total = searchTotal.value;
+      var lastPublishAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-      void publishProgress() {
+      // 大书库/多页搜索时限制列表拷贝与 UI 刷新频率，最终状态强制发布
+      void publishProgress({bool force = false}) {
+        final now = DateTime.now();
+        if (!force &&
+            now.difference(lastPublishAt) <
+                const Duration(milliseconds: 80)) {
+          return;
+        }
+        lastPublishAt = now;
         searchCompleted.value = completed;
         searchTotal.value = total;
         searchProgress.value = total > 0 ? completed / total : 0.0;
-        contentSearchResults.value = allResults.toList();
+        contentSearchResults.value = List<NovelMetadata>.of(allResults);
       }
 
       // 远程模式下本机书库不参与搜索，只问当前节点；
@@ -595,7 +598,11 @@ extension NovelLibraryActions on NovelLibraryViewModel {
 
       for (final batch in localBatches) {
         if (searchCancelled) break;
-        allResults.addAll(batch.results.map((r) => r.novel));
+        for (final result in batch.results) {
+          if (seenResultIds.add(result.novel.id)) {
+            allResults.add(result.novel);
+          }
+        }
         completed = batch.completed.toInt();
         // 本机实际书数以批次回报为准（含被跳过的不可读文件口径）
         total = batch.total.toInt() + remoteFutures.length;
@@ -619,7 +626,7 @@ extension NovelLibraryActions on NovelLibraryViewModel {
             final rawId = (payload['id'] ?? '').toString();
             if (rawId.isEmpty) continue;
             final syntheticId = 'remote:${node.id}:$rawId';
-            if (allResults.any((n) => n.id == syntheticId)) continue;
+            if (!seenResultIds.add(syntheticId)) continue;
             allResults.add(_buildRemoteNovelModel(payload, syntheticId, node));
             remoteNovelNodeId[syntheticId] = node.id;
             remoteNovelNodeName[syntheticId] = node.name;
@@ -630,17 +637,14 @@ extension NovelLibraryActions on NovelLibraryViewModel {
         }),
       );
 
-      contentSearchResults.value = allResults.toList();
+      publishProgress(force: true);
 
       if (searchCancelled) {
         showSnack('搜索', '已取消搜索');
       } else if (allResults.isEmpty) {
         showSnack('搜索结果', '没有找到包含"$query"的书籍');
       } else {
-        final suffix = searchTruncated
-            ? '（结果较多，仅展示前 $_maxContentSearchResults 本）'
-            : '';
-        showSnack('搜索结果', '找到 ${allResults.length} 本包含关键词的书籍$suffix');
+        showSnack('搜索结果', '找到 ${allResults.length} 本包含关键词的书籍');
       }
     } catch (e) {
       showSnack('错误', '搜索失败: $e');
