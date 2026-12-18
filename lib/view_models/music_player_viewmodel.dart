@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show protected;
 import 'package:get/get.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -39,7 +40,7 @@ enum PlayerPlayMode {
 }
 
 /// 音乐播放器 ViewModel
-class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
+class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState, _MusicPlayerSpeedState {
   final Loggers _logger = Loggers(name: '播放器');
 
   // ── 播放列表 ─────────────────────────────────────────────────────────────
@@ -245,6 +246,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
   void onInit() {
     super.onInit();
     _initPlayer();
+    unawaited(initPlaybackRate());
     _loadFolders();
     _loadPlaylists();
     _loadPathMappings();
@@ -370,6 +372,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
             : Uri.file(item.filePath).toString();
         await _player.open(Media(uri), play: false);
         _playerReady = true;
+        await applyPlaybackRate();
 
         // 恢复播放进度
         if (lastPosition > 0) {
@@ -1336,6 +1339,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
           : Uri.file(item.filePath).toString();
       await _player.open(Media(uri));
       _playerReady = true;
+      await applyPlaybackRate();
     } catch (e) {
       _logger.info('[播放器] 播放失败: $e');
       isPlaying.value = false;
@@ -1601,6 +1605,12 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
         }
       }
     });
+  }
+
+  /// 向播放器写入倍速，供扩展与测试覆盖。
+  @protected
+  Future<void> applyRateToPlayer(double rate) async {
+    await _player.setRate(rate);
   }
 
   /// 设置音量
