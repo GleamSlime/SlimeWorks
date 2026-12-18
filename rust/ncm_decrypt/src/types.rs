@@ -54,4 +54,7 @@ pub struct NcmFailedFile {
 pub struct NcmDecryptConfig {
     pub source_dir: String,
     pub delete_after_decrypt: bool,
+    /// 可选输出目录；为空时与源文件同目录输出，兼容旧客户端配置。
+    #[serde(default)]
+    pub output_dir: Option<String>,
 }

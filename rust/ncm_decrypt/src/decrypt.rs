@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use base64::Engine;
 use slime_logger::{sw_info, sw_warn};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::types::*;
@@ -14,14 +14,12 @@ const NCM_MAGIC: [u8; 8] = [0x43, 0x54, 0x45, 0x4E, 0x46, 0x44, 0x41, 0x4D];
 
 // 核心密钥（网易云音乐客户端内置）
 const CORE_KEY: [u8; 16] = [
-    0x68, 0x7A, 0x48, 0x52, 0x41, 0x6D, 0x73, 0x6F,
-    0x35, 0x6B, 0x49, 0x6E, 0x62, 0x61, 0x78, 0x57,
+    0x68, 0x7A, 0x48, 0x52, 0x41, 0x6D, 0x73, 0x6F, 0x35, 0x6B, 0x49, 0x6E, 0x62, 0x61, 0x78, 0x57,
 ];
 
 // 元数据密钥
 const META_KEY: [u8; 16] = [
-    0x23, 0x31, 0x34, 0x6C, 0x6A, 0x6B, 0x5F, 0x21,
-    0x5C, 0x5D, 0x26, 0x30, 0x55, 0x3C, 0x27, 0x28,
+    0x23, 0x31, 0x34, 0x6C, 0x6A, 0x6B, 0x5F, 0x21, 0x5C, 0x5D, 0x26, 0x30, 0x55, 0x3C, 0x27, 0x28,
 ];
 // 音频 RC4 密钥最小长度：过短密钥拒绝解密，避免除零 panic 与弱密钥
 const MIN_RC4_KEY_LEN: usize = 8;
@@ -51,7 +49,11 @@ pub fn scan_ncm_files(dir: &str) -> Result<Vec<NcmFileInfo>> {
         let metadata = match std::fs::metadata(file_path) {
             Ok(m) => m,
             Err(e) => {
-                sw_warn!("[ncm_decrypt] 无法读取文件元数据: {:?}, err={}", file_path, e);
+                sw_warn!(
+                    "[ncm_decrypt] 无法读取文件元数据: {:?}, err={}",
+                    file_path,
+                    e
+                );
                 continue;
             }
         };
@@ -73,8 +75,8 @@ pub fn scan_ncm_files(dir: &str) -> Result<Vec<NcmFileInfo>> {
 
 /// 解密单个 NCM 文件，返回解密后的音频数据和元数据
 pub fn decrypt_ncm_file(file_path: &str) -> Result<NcmDecryptedData> {
-    let mut file = std::fs::File::open(file_path)
-        .with_context(|| format!("无法打开文件: {}", file_path))?;
+    let mut file =
+        std::fs::File::open(file_path).with_context(|| format!("无法打开文件: {}", file_path))?;
     let mut data = Vec::new();
     file.read_to_end(&mut data)
         .with_context(|| format!("无法读取文件: {}", file_path))?;
@@ -94,7 +96,13 @@ pub fn decrypt_ncm_file(file_path: &str) -> Result<NcmDecryptedData> {
     // ===== 读取并解密 Key =====
     let key_len = read_u32_le(&data, &mut offset)?;
     if key_len == 0 || offset + key_len as usize > file_size {
-        bail!("Key 数据异常 (key_len={}, offset={}, file_size={}): {}", key_len, offset, file_size, file_path);
+        bail!(
+            "Key 数据异常 (key_len={}, offset={}, file_size={}): {}",
+            key_len,
+            offset,
+            file_size,
+            file_path
+        );
     }
     let key_data = &data[offset..offset + key_len as usize];
     offset += key_len as usize;
@@ -154,11 +162,16 @@ pub fn decrypt_ncm_file(file_path: &str) -> Result<NcmDecryptedData> {
     let audio_data = decrypt_audio(&data[offset..], &decrypted_key)?;
 
     // 从元数据中提取信息
-    let (format, title, artist, album) = if let Some(ref meta) = metadata_json {
+    let (raw_format, title, artist, album) = if let Some(ref meta) = metadata_json {
         parse_metadata(meta)
     } else {
-        let fmt = detect_audio_format(&audio_data);
-        (fmt, None, None, None)
+        (String::new(), None, None, None)
+    };
+    // 元数据里的 format 可能被伪造成路径片段或 .ncm，必须收敛到受控扩展名。
+    let format = if metadata_json.is_some() {
+        normalize_audio_format(&raw_format, &audio_data)
+    } else {
+        detect_audio_format(&audio_data)
     };
 
     Ok(NcmDecryptedData {
@@ -186,9 +199,18 @@ pub struct NcmDecryptedData {
 /// 读取小端 u32
 fn read_u32_le(data: &[u8], offset: &mut usize) -> Result<u32> {
     if *offset + 4 > data.len() {
-        bail!("数据不足，无法读取 u32 (offset={}, len={})", *offset, data.len());
+        bail!(
+            "数据不足，无法读取 u32 (offset={}, len={})",
+            *offset,
+            data.len()
+        );
     }
-    let val = u32::from_le_bytes([data[*offset], data[*offset + 1], data[*offset + 2], data[*offset + 3]]);
+    let val = u32::from_le_bytes([
+        data[*offset],
+        data[*offset + 1],
+        data[*offset + 2],
+        data[*offset + 3],
+    ]);
     *offset += 4;
     Ok(val)
 }
@@ -235,7 +257,13 @@ fn decrypt_key(key_data: &[u8]) -> Result<Vec<u8>> {
     }
 
     let key = decrypted[17..].to_vec();
-    if key.len() < MIN_RC4_KEY_LEN { bail!("Key 为空或过短: {} 字节（至少 {} 字节）", key.len(), MIN_RC4_KEY_LEN); }
+    if key.len() < MIN_RC4_KEY_LEN {
+        bail!(
+            "Key 为空或过短: {} 字节（至少 {} 字节）",
+            key.len(),
+            MIN_RC4_KEY_LEN
+        );
+    }
     sw_info!("[ncm_decrypt] 解密得到 key 长度: {} 字节", key.len());
     Ok(key)
 }
@@ -270,7 +298,13 @@ fn decrypt_metadata(meta_data: &[u8]) -> Result<String> {
 /// 然后: stream = bytes(bytearray(stream * (len(data) // 256 + 1))[1:1 + len(data)])
 fn decrypt_audio(data: &[u8], key: &[u8]) -> Result<Vec<u8>> {
     let key_len = key.len();
-    if key_len < MIN_RC4_KEY_LEN { bail!("RC4 密钥为空或过短: {} 字节（至少 {} 字节）", key_len, MIN_RC4_KEY_LEN); }
+    if key_len < MIN_RC4_KEY_LEN {
+        bail!(
+            "RC4 密钥为空或过短: {} 字节（至少 {} 字节）",
+            key_len,
+            MIN_RC4_KEY_LEN
+        );
+    }
     // RC4 KSA (Key-scheduling algorithm)
     let mut s = [0u8; 256];
     for i in 0..256 {
@@ -278,7 +312,9 @@ fn decrypt_audio(data: &[u8], key: &[u8]) -> Result<Vec<u8>> {
     }
     let mut j: u8 = 0;
     for i in 0..256usize {
-        let key_byte = *key.get(i.checked_rem(key_len).context("RC4 密钥长度非法")?).context("RC4 密钥索引越界")?;
+        let key_byte = *key
+            .get(i.checked_rem(key_len).context("RC4 密钥长度非法")?)
+            .context("RC4 密钥索引越界")?;
         j = j.wrapping_add(s[i]).wrapping_add(key_byte);
         s.swap(i, j as usize);
     }
@@ -319,6 +355,73 @@ fn detect_audio_format(data: &[u8]) -> String {
     "mp3".to_string()
 }
 
+/// 将元数据 format 收敛为受控音频扩展名，无法识别时回退到音频头探测。
+fn normalize_audio_format(raw: &str, audio_data: &[u8]) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "mp3" => "mp3".to_string(),
+        "flac" => "flac".to_string(),
+        _ => detect_audio_format(audio_data),
+    }
+}
+
+/// 校验并规范化可选输出目录；空值表示与源文件同目录。
+fn resolve_output_dir(output_dir: Option<&str>) -> Result<Option<PathBuf>> {
+    let Some(raw) = output_dir.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(raw);
+    if !path.exists() || !path.is_dir() {
+        bail!("输出目录不存在或不是有效目录: {}", raw);
+    }
+    let canonical =
+        std::fs::canonicalize(&path).with_context(|| format!("无法解析输出目录: {}", raw))?;
+    Ok(Some(canonical))
+}
+
+/// 计算源文件相对源目录的路径，拒绝包含父级跳转等非法组件。
+fn source_relative_path(source_path: &Path, source_root: &Path) -> Result<PathBuf> {
+    let relative = match source_path.strip_prefix(source_root) {
+        Ok(rel) => rel.to_path_buf(),
+        Err(_) => {
+            let canonical_source = std::fs::canonicalize(source_path)
+                .with_context(|| format!("无法解析源文件路径: {}", source_path.display()))?;
+            let canonical_root = std::fs::canonicalize(source_root)
+                .with_context(|| format!("无法解析源目录路径: {}", source_root.display()))?;
+            canonical_source
+                .strip_prefix(&canonical_root)
+                .map(Path::to_path_buf)
+                .map_err(|_| anyhow::anyhow!("源文件不在源目录内: {}", source_path.display()))?
+        }
+    };
+    if relative.as_os_str().is_empty()
+        || relative
+            .components()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
+        bail!("源文件相对路径非法: {}", source_path.display());
+    }
+    Ok(relative)
+}
+
+/// 根据输出目录配置计算目标文件路径，并按需创建中间目录。
+fn resolve_output_path(
+    source_path: &Path,
+    format: &str,
+    output_root: Option<&Path>,
+    source_root: &Path,
+) -> Result<PathBuf> {
+    let Some(root) = output_root else {
+        return Ok(source_path.with_extension(format));
+    };
+    let relative = source_relative_path(source_path, source_root)?;
+    let target = root.join(relative).with_extension(format);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("创建输出目录失败: {}", parent.display()))?;
+    }
+    Ok(target)
+}
+
 /// 从元数据 JSON 中提取信息
 fn parse_metadata(json_str: &str) -> (String, Option<String>, Option<String>, Option<String>) {
     let meta: serde_json::Value = match serde_json::from_str(json_str) {
@@ -329,12 +432,23 @@ fn parse_metadata(json_str: &str) -> (String, Option<String>, Option<String>, Op
     let format = meta["format"].as_str().unwrap_or("mp3").to_string();
     let title = meta["musicName"].as_str().map(|s| s.to_string());
     let artist = meta["artist"].as_array().and_then(|arr| {
-        let names: Vec<String> = arr.iter().filter_map(|v| {
-            if v.is_array() { v.as_array()?.first()?.as_str().map(|s| s.to_string()) }
-            else if v.is_string() { v.as_str().map(|s| s.to_string()) }
-            else { None }
-        }).collect();
-        if names.is_empty() { None } else { Some(names.join(" / ")) }
+        let names: Vec<String> = arr
+            .iter()
+            .filter_map(|v| {
+                if v.is_array() {
+                    v.as_array()?.first()?.as_str().map(|s| s.to_string())
+                } else if v.is_string() {
+                    v.as_str().map(|s| s.to_string())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if names.is_empty() {
+            None
+        } else {
+            Some(names.join(" / "))
+        }
     });
     let album = meta["album"].as_str().map(|s| s.to_string());
 
@@ -352,6 +466,21 @@ pub fn run_decrypt(
 ) -> NcmDecryptResult {
     let start_time = std::time::Instant::now();
 
+    let output_root = match resolve_output_dir(config.output_dir.as_deref()) {
+        Ok(root) => root,
+        Err(e) => {
+            return NcmDecryptResult {
+                success: false,
+                total_files: 0,
+                success_count: 0,
+                failed_count: 0,
+                elapsed_seconds: start_time.elapsed().as_secs_f64(),
+                failed_files: vec![],
+                error_message: Some(format!("输出目录无效: {}", e)),
+            };
+        }
+    };
+
     progress_callback(NcmDecryptProgress {
         total_files: 0,
         current_file_index: 0,
@@ -365,9 +494,13 @@ pub fn run_decrypt(
         Ok(f) => f,
         Err(e) => {
             return NcmDecryptResult {
-                success: false, total_files: 0, success_count: 0, failed_count: 0,
+                success: false,
+                total_files: 0,
+                success_count: 0,
+                failed_count: 0,
                 elapsed_seconds: start_time.elapsed().as_secs_f64(),
-                failed_files: vec![], error_message: Some(format!("扫描目录失败: {}", e)),
+                failed_files: vec![],
+                error_message: Some(format!("扫描目录失败: {}", e)),
             };
         }
     };
@@ -375,9 +508,13 @@ pub fn run_decrypt(
     let total = ncm_files.len() as u32;
     if total == 0 {
         return NcmDecryptResult {
-            success: true, total_files: 0, success_count: 0, failed_count: 0,
+            success: true,
+            total_files: 0,
+            success_count: 0,
+            failed_count: 0,
             elapsed_seconds: start_time.elapsed().as_secs_f64(),
-            failed_files: vec![], error_message: None,
+            failed_files: vec![],
+            error_message: None,
         };
     }
 
@@ -417,13 +554,22 @@ pub fn run_decrypt(
             status: NcmDecryptStatus::Decrypting,
         });
 
-        match decrypt_and_save(ncm_file, config.delete_after_decrypt) {
+        match decrypt_and_save(
+            ncm_file,
+            config.delete_after_decrypt,
+            output_root.as_deref(),
+            Path::new(&config.source_dir),
+        ) {
             Ok(_) => {
                 success_count += 1;
                 sw_info!("[ncm_decrypt] 解密成功: {}", ncm_file.file_name);
             }
             Err(e) => {
-                sw_warn!("[ncm_decrypt] 解密失败: {}, 原因: {}", ncm_file.file_name, e);
+                sw_warn!(
+                    "[ncm_decrypt] 解密失败: {}, 原因: {}",
+                    ncm_file.file_name,
+                    e
+                );
                 failed_files.push(NcmFailedFile {
                     path: ncm_file.path.clone(),
                     reason: e.to_string(),
@@ -441,37 +587,62 @@ pub fn run_decrypt(
         current_file_name: String::new(),
         total_progress: 100.0,
         elapsed_seconds: start_time.elapsed().as_secs_f64(),
-        status: if success { NcmDecryptStatus::Completed } else { NcmDecryptStatus::Failed },
+        status: if success {
+            NcmDecryptStatus::Completed
+        } else {
+            NcmDecryptStatus::Failed
+        },
     });
 
     NcmDecryptResult {
-        success, total_files: total, success_count, failed_count,
+        success,
+        total_files: total,
+        success_count,
+        failed_count,
         elapsed_seconds: start_time.elapsed().as_secs_f64(),
         failed_files,
-        error_message: if failed_count > 0 { Some(format!("{} 个文件解密失败", failed_count)) } else { None },
+        error_message: if failed_count > 0 {
+            Some(format!("{} 个文件解密失败", failed_count))
+        } else {
+            None
+        },
     }
 }
 
-/// 解密单个 NCM 文件并保存到同目录
-fn decrypt_and_save(ncm_file: &NcmFileInfo, delete_after: bool) -> Result<()> {
+/// 解密单个 NCM 文件并保存到源目录或指定输出目录
+fn decrypt_and_save(
+    ncm_file: &NcmFileInfo,
+    delete_after: bool,
+    output_root: Option<&Path>,
+    source_root: &Path,
+) -> Result<()> {
     let decrypted = decrypt_ncm_file(&ncm_file.path)?;
 
     let source_path = Path::new(&ncm_file.path);
-    let output_path = source_path.with_extension(&decrypted.format);
+    let output_path =
+        resolve_output_path(source_path, &decrypted.format, output_root, source_root)?;
+    if output_path == source_path {
+        bail!("输出路径与源文件相同，拒绝覆盖: {}", output_path.display());
+    }
 
     std::fs::write(&output_path, &decrypted.audio_data)
         .with_context(|| format!("写入音频文件失败: {}", output_path.display()))?;
 
     if let Some(ref cover_data) = decrypted.cover_data {
         if !cover_data.is_empty() {
-            let cover_path = source_path.with_extension("jpg");
+            let cover_path = output_path.with_extension("jpg");
             let _ = std::fs::write(&cover_path, cover_data);
         }
     }
 
+    // 只有输出写入成功后才删除源文件；源/输出同目录时也不会误删刚写好的音频。
     if delete_after {
         if let Err(e) = std::fs::remove_file(source_path) {
-            sw_warn!("[ncm_decrypt] 删除源文件失败: {}, 原因: {}", ncm_file.path, e);
+            sw_warn!(
+                "[ncm_decrypt] 删除源文件失败: {}, 原因: {}",
+                ncm_file.path,
+                e
+            );
         } else {
             sw_info!("[ncm_decrypt] 已删除源文件: {}", ncm_file.path);
         }
@@ -491,20 +662,34 @@ mod tests {
     #[test]
     fn test_scan_ncm_files() {
         let dir = get_test_ncm_dir();
-        if !dir.exists() { eprintln!("测试目录不存在，跳过"); return; }
+        if !dir.exists() {
+            eprintln!("测试目录不存在，跳过");
+            return;
+        }
         let files = scan_ncm_files(dir.to_str().unwrap()).unwrap();
         println!("扫描到 {} 个 NCM 文件", files.len());
-        if files.is_empty() { eprintln!("目录中没有 NCM 文件，跳过内容断言"); return; }
-        for f in &files { println!("  - {} ({} bytes)", f.file_name, f.file_size); }
+        if files.is_empty() {
+            eprintln!("目录中没有 NCM 文件，跳过内容断言");
+            return;
+        }
+        for f in &files {
+            println!("  - {} ({} bytes)", f.file_name, f.file_size);
+        }
         assert!(!files.is_empty());
     }
 
     #[test]
     fn test_decrypt_ncm_file() {
         let dir = get_test_ncm_dir();
-        if !dir.exists() { eprintln!("测试目录不存在，跳过"); return; }
+        if !dir.exists() {
+            eprintln!("测试目录不存在，跳过");
+            return;
+        }
         let files = scan_ncm_files(dir.to_str().unwrap()).unwrap();
-        if files.is_empty() { eprintln!("没有 NCM 文件可测试"); return; }
+        if files.is_empty() {
+            eprintln!("没有 NCM 文件可测试");
+            return;
+        }
 
         for ncm_file in &files {
             println!("正在解密: {}", ncm_file.file_name);
@@ -515,25 +700,37 @@ mod tests {
                     println!("  音频数据大小: {} bytes", decrypted.audio_data.len());
                     let head = &decrypted.audio_data[..16.min(decrypted.audio_data.len())];
                     println!("  头部字节: {:02X?}", head);
-                    if let Some(title) = &decrypted.title { println!("  标题: {}", title); }
-                    if let Some(artist) = &decrypted.artist { println!("  艺术家: {}", artist); }
-                    if let Some(album) = &decrypted.album { println!("  专辑: {}", album); }
+                    if let Some(title) = &decrypted.title {
+                        println!("  标题: {}", title);
+                    }
+                    if let Some(artist) = &decrypted.artist {
+                        println!("  艺术家: {}", artist);
+                    }
+                    if let Some(album) = &decrypted.album {
+                        println!("  专辑: {}", album);
+                    }
 
                     if decrypted.format == "mp3" {
                         assert!(
                             decrypted.audio_data.len() >= 3
                                 && (&decrypted.audio_data[..3] == b"ID3"
-                                    || (decrypted.audio_data[0] == 0xFF && (decrypted.audio_data[1] & 0xE0) == 0xE0)),
-                            "MP3 文件头不匹配: {:02X?}", &decrypted.audio_data[..4.min(decrypted.audio_data.len())]
+                                    || (decrypted.audio_data[0] == 0xFF
+                                        && (decrypted.audio_data[1] & 0xE0) == 0xE0)),
+                            "MP3 文件头不匹配: {:02X?}",
+                            &decrypted.audio_data[..4.min(decrypted.audio_data.len())]
                         );
                     } else if decrypted.format == "flac" {
                         assert!(
-                            decrypted.audio_data.len() >= 4 && &decrypted.audio_data[..4] == b"fLaC",
-                            "FLAC 文件头不匹配: {:02X?}", &decrypted.audio_data[..4.min(decrypted.audio_data.len())]
+                            decrypted.audio_data.len() >= 4
+                                && &decrypted.audio_data[..4] == b"fLaC",
+                            "FLAC 文件头不匹配: {:02X?}",
+                            &decrypted.audio_data[..4.min(decrypted.audio_data.len())]
                         );
                     }
                 }
-                Err(e) => { panic!("解密失败: {} - {}", ncm_file.file_name, e); }
+                Err(e) => {
+                    panic!("解密失败: {} - {}", ncm_file.file_name, e);
+                }
             }
         }
     }
@@ -542,259 +739,7 @@ mod tests {
 /// 合成用例：不依赖本机真实曲库，在测试内用同 crate 的 AES/RC4 逻辑
 /// 构造微型合法 .ncm 字节，覆盖解密、落盘与错误分支。
 #[cfg(test)]
-mod synthetic_tests {
-    use super::*;
-    use aes::cipher::BlockEncrypt;
+mod synthetic_tests;
 
-    /// PKCS7 填充（与解密端 unpad_pkcs7 对称）
-    fn pkcs7_pad(data: &[u8]) -> Vec<u8> {
-        let pad = 16 - (data.len() % 16);
-        let mut out = data.to_vec();
-        out.resize(data.len() + pad, pad as u8);
-        out
-    }
-
-    /// AES-128-ECB 加密（生产代码只解密，这里反向构造合法密文用）
-    fn aes_ecb_encrypt(key: &[u8; 16], data: &[u8]) -> Vec<u8> {
-        let cipher = Aes128::new_from_slice(key).expect("AES key 长度错误");
-        let mut result = Vec::with_capacity(data.len());
-        for chunk in data.chunks(16) {
-            assert_eq!(chunk.len(), 16, "ECB 加密输入必须是整块");
-            let mut block = [0u8; 16];
-            block.copy_from_slice(chunk);
-            cipher.encrypt_block((&mut block).into());
-            result.extend_from_slice(&block);
-        }
-        result
-    }
-
-    /// RC4 音频 key（16 字节即可，真实长度也不固定）
-    const SYNTH_RC4_KEY: &[u8] = b"0123456789abcdef";
-
-    /// 构造一个结构完整、可被本模块解开的微型 .ncm 文件。
-    /// 返回 (ncm 字节, 原始明文字节) 供解密后比对。
-    fn build_synthetic_ncm(audio: &[u8], cover: Option<&[u8]>) -> Vec<u8> {
-        // ===== Key blob：neteasecloudmusic + rc4key，PKCS7 填充后 AES 加密再 XOR 0x64 =====
-        let mut key_plain_vec = b"neteasecloudmusic".to_vec();
-        key_plain_vec.extend_from_slice(SYNTH_RC4_KEY);
-        let key_cipher = aes_ecb_encrypt(&CORE_KEY, &pkcs7_pad(&key_plain_vec));
-        let key_blob: Vec<u8> = key_cipher.iter().map(|b| b ^ 0x64).collect();
-
-        // ===== 元数据：music: + JSON，AES 加密后 base64，加 22 字节前导再 XOR 0x63 =====
-        let json = r#"{"format":"mp3","musicName":"合成测试曲","artist":[["测试歌手","0"]],"album":"合成专辑"}"#;
-        let mut meta_plain = b"music:".to_vec();
-        meta_plain.extend_from_slice(json.as_bytes());
-        let meta_cipher = aes_ecb_encrypt(&META_KEY, &pkcs7_pad(&meta_plain));
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&meta_cipher);
-        let mut meta_payload = b"163 key(Don't modify):".to_vec();
-        meta_payload.extend_from_slice(b64.as_bytes());
-        let meta_blob: Vec<u8> = meta_payload.iter().map(|b| b ^ 0x63).collect();
-
-        // ===== 音频：RC4 修改流是按字节异或的对称变换，加密=解密 =====
-        let encrypted_audio = decrypt_audio(audio, SYNTH_RC4_KEY).unwrap();
-
-        let (image_space, image_size, cover_bytes) = match cover {
-            Some(c) => (c.len() as u32, c.len() as u32, c.to_vec()),
-            None => (0, 0, Vec::new()),
-        };
-
-        let mut buf = Vec::new();
-        buf.extend_from_slice(&NCM_MAGIC);
-        buf.extend_from_slice(&[0x00, 0x00]); // 8 字节魔数后的 2 字节间隔
-        buf.extend_from_slice(&(key_blob.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&key_blob);
-        buf.extend_from_slice(&(meta_blob.len() as u32).to_le_bytes());
-        buf.extend_from_slice(&meta_blob);
-        buf.extend_from_slice(&[0u8; 5]); // CRC 占位（解析器只跳过）
-        buf.extend_from_slice(&image_space.to_le_bytes());
-        buf.extend_from_slice(&image_size.to_le_bytes());
-        buf.extend_from_slice(&cover_bytes);
-        buf.extend_from_slice(&encrypted_audio);
-        buf
-    }
-
-    fn temp_ncm_path(label: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "sw_ncm_{}_{}",
-            std::process::id(),
-            label
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("song.ncm");
-        std::fs::write(&path, bytes).unwrap();
-        path
-    }
-
-    fn cleanup(path: &std::path::Path) {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
-
-    /// NcmDecryptedData 未实现 Debug，无法直接 unwrap_err，这里手工取错误
-    fn decrypt_err(path: &std::path::Path) -> anyhow::Error {
-        match decrypt_ncm_file(path.to_str().unwrap()) {
-            Err(e) => e,
-            Ok(_) => panic!("预期解密失败的输入却成功了"),
-        }
-    }
-
-    #[test]
-    fn decrypt_synthetic_ncm_roundtrip() {
-        let audio: Vec<u8> = b"ID3".iter().copied().chain(0u8..64).collect();
-        let cover = vec![0xFFu8, 0xD8, 0x12, 0x34, 0x56, 0xD9];
-        let ncm = build_synthetic_ncm(&audio, Some(&cover));
-        let path = temp_ncm_path("roundtrip", &ncm);
-
-        let decrypted = decrypt_ncm_file(path.to_str().unwrap()).unwrap();
-        // 音频字节必须逐字节还原
-        assert_eq!(decrypted.audio_data, audio);
-        // 元数据链路：JSON 解析出标题/艺术家/专辑/格式
-        assert_eq!(decrypted.format, "mp3");
-        assert_eq!(decrypted.title.as_deref(), Some("合成测试曲"));
-        assert_eq!(decrypted.artist.as_deref(), Some("测试歌手"));
-        assert_eq!(decrypted.album.as_deref(), Some("合成专辑"));
-        assert_eq!(decrypted.cover_data.as_deref(), Some(&cover[..]));
-        assert!(decrypted
-            .metadata_json
-            .as_deref()
-            .unwrap()
-            .contains("合成测试曲"));
-
-        cleanup(&path);
-    }
-
-    #[test]
-    fn run_decrypt_writes_audio_and_cleans_source() {
-        let audio = vec![0xFFu8, 0xFB, 0x90, 0x00, 7, 8, 9, 10];
-        let ncm = build_synthetic_ncm(&audio, None);
-        let path = temp_ncm_path("run", &ncm);
-        let dir = path.parent().unwrap();
-
-        // 默认不删源文件：同目录落盘 .mp3，字节与合成前完全一致
-        let config = NcmDecryptConfig {
-            source_dir: dir.to_str().unwrap().to_string(),
-            delete_after_decrypt: false,
-        };
-        let result = run_decrypt(&config, &|_| {}, &|| false);
-        assert!(result.success, "error: {:?}", result.error_message);
-        assert_eq!((result.total_files, result.success_count, result.failed_count), (1, 1, 0));
-        let mp3 = dir.join("song.mp3");
-        assert_eq!(std::fs::read(&mp3).unwrap(), audio);
-        // 无封面时不应产出 jpg
-        assert!(!dir.join("song.jpg").exists());
-
-        // 开启删源后再跑一轮：源 .ncm 被删除
-        let config_delete = NcmDecryptConfig {
-            source_dir: dir.to_str().unwrap().to_string(),
-            delete_after_decrypt: true,
-        };
-        let result2 = run_decrypt(&config_delete, &|_| {}, &|| false);
-        assert!(result2.success);
-        assert!(!path.exists(), "delete_after_decrypt 应删除源文件");
-
-        cleanup(&path);
-    }
-
-    #[test]
-    fn bad_magic_is_rejected() {
-        let ncm = build_synthetic_ncm(b"some-audio-bytes", None);
-        let mut broken = ncm.clone();
-        broken[0] = b'X'; // 破坏 CTENFDAM 首字节
-        let path = temp_ncm_path("bad_magic", &broken);
-        let err = decrypt_err(&path);
-        assert!(err.to_string().contains("文件头不匹配"), "got: {err}");
-
-        // 小于 16 字节的碎片直接按"太小"拒绝
-        let tiny_path = temp_ncm_path("too_small", &ncm[..10]);
-        let err2 = decrypt_err(&tiny_path);
-        assert!(err2.to_string().contains("文件太小"), "got: {err2}");
-
-        cleanup(&path);
-        cleanup(&tiny_path);
-    }
-
-    #[test]
-    fn truncated_file_is_rejected() {
-        let ncm = build_synthetic_ncm(&[1u8; 48], None);
-        // 截断到只剩 key_len 字段和 6 字节数据、放不下完整 key：必须报"Key 数据异常"
-        let cut = &ncm[..20];
-        let path = temp_ncm_path("truncated", cut);
-        let err = decrypt_err(&path);
-        let msg = err.to_string();
-        assert!(
-            msg.contains("Key 数据异常") || msg.contains("数据不足"),
-            "got: {msg}"
-        );
-
-        // 音频段被完全截掉（offset 已到文件尾）：报"无音频数据"
-        // 构造一个 meta/crc/image 都完整但音频为空的非法文件更容易触发前面的
-        // 长度校验，因此这里只保证不 panic 且返回 Err
-        let no_audio = &ncm[..ncm.len() - 48];
-        let path2 = temp_ncm_path("no_audio", no_audio);
-        assert!(decrypt_ncm_file(path2.to_str().unwrap()).is_err());
-
-        cleanup(&path);
-        cleanup(&path2);
-    }
-
-    // ── 纯函数补充：unpad_pkcs7 / detect_audio_format ─────────────────────
-
-    #[test]
-    fn unpad_pkcs7_cases() {
-        // 空输入原样返回
-        assert_eq!(unpad_pkcs7(vec![]), Vec::<u8>::new());
-        // 标准填充：3 字节数据 + 13 个 0x0D
-        let mut padded = b"abc".to_vec();
-        padded.extend(std::iter::repeat(0x0D).take(13));
-        assert_eq!(unpad_pkcs7(padded), b"abc".to_vec());
-        // 满块填充：数据本身占满 16 字节，额外一块 16 个 0x10
-        let mut full = vec![0xABu8; 16];
-        full.extend(std::iter::repeat(0x10).take(16));
-        assert_eq!(unpad_pkcs7(full), vec![0xABu8; 16]);
-        // pad 字节不一致：视为非法，原样返回而不是误删数据
-        let mut bogus = vec![1u8; 15];
-        bogus.push(9);
-        assert_eq!(unpad_pkcs7(bogus.clone()), bogus);
-        // pad 值越界（>16）：同样原样返回
-        let loud: Vec<u8> = vec![0u8; 15].into_iter().chain(std::iter::once(17u8)).collect();
-        assert_eq!(unpad_pkcs7(loud.clone()), loud);
-    }
-
-    #[test]
-    fn detect_audio_format_cases() {
-        // ID3v2 头 → mp3
-        assert_eq!(detect_audio_format(b"ID3\x04\x00\x00\x00"), "mp3");
-        // 帧同步头（0xFF Ex）→ mp3
-        assert_eq!(detect_audio_format(&[0xFF, 0xFB, 0x90, 0x00]), "mp3");
-        // fLaC 魔数 → flac
-        assert_eq!(detect_audio_format(b"fLaC\x00\x00\x00\x22"), "flac");
-        // 未知头部按现行策略默认 mp3（与真实解密链路行为一致）
-        assert_eq!(detect_audio_format(&[0x00, 0x01, 0x02, 0x03]), "mp3");
-        // 超短数据不越界
-        assert_eq!(detect_audio_format(&[0xFF]), "mp3");
-    }
-
-    #[test]
-    fn parse_metadata_variants() {
-        // 完整字段
-        let (fmt, title, artist, album) = parse_metadata(
-            r#"{"format":"flac","musicName":"曲名","artist":[["A","1"],["B","2"]],"album":"专"}"#,
-        );
-        assert_eq!(fmt, "flac");
-        assert_eq!(title.as_deref(), Some("曲名"));
-        assert_eq!(artist.as_deref(), Some("A / B"));
-        assert_eq!(album.as_deref(), Some("专"));
-        // 非法 JSON：整体回退默认值而不是报错
-        let (fmt2, title2, artist2, album2) = parse_metadata("{坏数据");
-        assert_eq!(fmt2, "mp3");
-        assert_eq!(title2, None);
-        assert_eq!(artist2, None);
-        assert_eq!(album2, None);
-        // 字符串数组形式的 artist 也要能拼出来
-        let (_, _, artist3, _) = parse_metadata(r#"{"artist":["C","D"]}"#);
-        assert_eq!(artist3.as_deref(), Some("C / D"));
-    }
-}
-
-#[cfg(test)] mod security_tests;
+#[cfg(test)]
+mod security_tests;
