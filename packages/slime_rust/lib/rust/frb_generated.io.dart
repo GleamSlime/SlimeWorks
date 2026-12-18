@@ -378,6 +378,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NovelSearchResult> dco_decode_list_novel_search_result(dynamic raw);
 
   @protected
+  List<String?> dco_decode_list_opt_String(dynamic raw);
+
+  @protected
   List<PathMappingNodeInfo> dco_decode_list_path_mapping_node_info(dynamic raw);
 
   @protected
@@ -940,6 +943,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NovelSearchResult> sse_decode_list_novel_search_result(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<String?> sse_decode_list_opt_String(SseDeserializer deserializer);
 
   @protected
   List<PathMappingNodeInfo> sse_decode_list_path_mapping_node_info(
@@ -1635,6 +1641,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<NovelSearchResult> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_opt_String(List<String?> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_path_mapping_node_info(

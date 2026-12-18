@@ -1027,6 +1027,8 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
         await Future.delayed(const Duration(milliseconds: 100));
         await loadData();
       }
+      // 清空书库同时清掉客户端封面缓存（本地 Rust 清理 + 远程落盘/内存登记）
+      NovelCoverCacheService.instance.clearAll();
       chapterCountMap.clear();
       await saveChapterCounts();
       showSnack('成功', '已清空所有书籍');
@@ -1188,23 +1190,36 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
           novelId: rawId,
           imagePath: imagePath,
         );
+        // 清掉该书的远程磁盘缓存并只驱逐受影响 ImageProvider，再拉新版本
+        await NovelCoverCacheService.instance.invalidateRemoteNovel(
+          novelId: novelId,
+          nodeId: nodeId,
+          rawId: rawId,
+        );
         await refreshRemoteNovels();
         return;
       }
 
-      // 主动清除旧封面缓存，避免 Flutter 返回旧图
+      // 换封面只驱逐受影响的 ImageProvider（含 ResizeImage 实际 key），
+      // 不再全量 imageCache.clear() 误伤其它页面图片。
       final oldCover = novels
           .firstWhereOrNull((n) => n.id == novelId)
           ?.coverPath;
-      if (oldCover != null) {
-        try {
-          FileImage(File(oldCover)).evict();
-        } catch (_) {}
-      }
       await rust_api.updateNovelCover(novelId: novelId, imagePath: imagePath);
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
+      await NovelCoverCacheService.instance.invalidateLocalNovel(
+        novelId,
+        oldCoverPath: oldCover,
+      );
       await loadNovels();
+      final newCover = novels
+          .firstWhereOrNull((n) => n.id == novelId)
+          ?.coverPath;
+      if (newCover != null && newCover != oldCover) {
+        await NovelCoverCacheService.instance.invalidateLocalNovel(
+          novelId,
+          newCoverPath: newCover,
+        );
+      }
     } catch (e) {
       showSnack('错误', '更新封面失败: $e');
     }

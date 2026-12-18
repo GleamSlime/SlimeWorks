@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +11,8 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_detail_sections.dart';
@@ -547,41 +547,15 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   }
 
   Widget? _coverImage(NovelMetadata novel) {
-    final raw = (novel.coverPath ?? '').trim();
-    if (raw.isEmpty) return null;
-    Widget fallback(BuildContext context, Object error, StackTrace? stack) =>
-        NovelTextCover(title: novel.title, fontSize: 42);
-    if (raw.startsWith('data:image')) {
-      try {
-        final comma = raw.indexOf(',');
-        if (comma > 0) {
-          final bytes = base64Decode(raw.substring(comma + 1));
-          return Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: fallback,
-          );
-        }
-      } catch (_) {
-        return null;
-      }
-    }
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return Image.network(
-        raw,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: fallback,
-      );
-    }
-    final file = File(raw);
-    if (!file.existsSync()) return null;
-    return Image.file(
-      file,
+    if ((novel.coverPath ?? '').trim().isEmpty) return null;
+    // 详情页使用 480 档位缩略图（与列表 240 档位分开缓存），回退源封面由组件内部处理
+    return NovelCoverImage(
+      novel: novel,
+      coverWidth: kNovelCoverDetailWidth,
       fit: BoxFit.cover,
       gaplessPlayback: true,
-      errorBuilder: fallback,
+      fallbackBuilder: (context) =>
+          NovelTextCover(title: novel.title, fontSize: 42),
     );
   }
 

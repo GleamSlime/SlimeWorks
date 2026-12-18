@@ -12,6 +12,7 @@ extension NodeSettingsServiceImageUrls on NodeSettingsService {
     required String novelId,
     int? width,
     int? cacheBuster,
+    String? coverVersion,
   }) {
     final node = getNodeById(nodeId);
     if (node == null) return null;
@@ -20,9 +21,12 @@ extension NodeSettingsServiceImageUrls on NodeSettingsService {
     if (width != null && width > 0) {
       params['width'] = width.toString();
     }
-    // 封面被替换后节点按 id 覆盖写同名文件，URL 不变会导致客户端缓存旧图；
-    // 用书籍 modified_at 作为缓存版本号拼进 URL
-    if (cacheBuster != null && cacheBuster > 0) {
+    // 封面版本优先用节点返回的 cover_version（封面文件 mtime_ns+size）；
+    // 旧节点没有该字段时回退书籍 modified_at，保持 URL 缓存失效能力。
+    final version = coverVersion?.trim();
+    if (version != null && version.isNotEmpty) {
+      params['v'] = version;
+    } else if (cacheBuster != null && cacheBuster > 0) {
       params['v'] = cacheBuster.toString();
     }
     final digest = _authDigestForUrl(normalized);
@@ -33,6 +37,42 @@ extension NodeSettingsServiceImageUrls on NodeSettingsService {
       '$normalized/node/novel_cover',
     ).replace(queryParameters: params);
     return uri.toString();
+  }
+
+  /// 拉取远程小说封面字节（供客户端磁盘 L2 缓存落盘）。
+  ///
+  /// URL 复用 `buildNodeNovelCoverUrl`（含 width 档位、cover_version 版本与 sw_auth），
+  /// 不走响应缓存拦截器，失败由调用方回退 Image.network。
+  Future<Uint8List> fetchNodeNovelCoverBytes({
+    required String nodeId,
+    required String novelId,
+    required int width,
+    String? coverVersion,
+    int? cacheBuster,
+  }) async {
+    final url = buildNodeNovelCoverUrl(
+      nodeId: nodeId,
+      novelId: novelId,
+      width: width,
+      coverVersion: coverVersion,
+      cacheBuster: cacheBuster,
+    );
+    if (url == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+    final response = await _dio.get<List<int>>(
+      url,
+      options: Options(
+        responseType: ResponseType.bytes,
+        receiveTimeout: const Duration(seconds: 20),
+      ),
+    );
+    final data = response.data;
+    if (data == null || data.isEmpty) {
+      throw StateError('节点返回空封面');
+    }
+    _recordAppTraffic(txBytes: 0, rxBytes: data.length);
+    return Uint8List.fromList(data);
   }
 
   /// 构造远程 EPUB 章节图片的按需 URL（GET /node/novel_epub_image）。

@@ -17,6 +17,8 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_append.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
@@ -1465,34 +1467,31 @@ class _CollectionLibraryScreenState
       final double w = scaleW(100);
       final double h = w / 0.65;
 
+      Widget placeholderCover() => Container(
+        color: s.border,
+        child: Center(
+          child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
+        ),
+      );
       Widget cover;
       final dragCoverPath = meta.coverPath;
       if (FakeCover.enabled && dragCoverPath != null) {
         // 伪封面：拖拽浮影是最容易被旁人看到的一处，同样不能带出真实封面
         cover = const FakeCover();
-      } else if (dragCoverPath != null &&
-          (dragCoverPath.startsWith('http://') || dragCoverPath.startsWith('https://'))) {
-        // 远程封面按需 URL：浮影同样流式取，失败回退占位
-        cover = Image.network(
-          dragCoverPath,
-          fit: BoxFit.cover,
-          cacheWidth: 200,
-          errorBuilder: (_, _, _) => Container(
-            color: s.border,
-            child: Center(
-              child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
-            ),
-          ),
-        );
-      } else if (dragCoverPath != null && File(dragCoverPath).existsSync()) {
+      } else if (dragCoverPath != null && dragCoverPath.trim().isNotEmpty) {
         final privacyOn = getIt.isRegistered<MediaPrefsService>()
             ? getIt<MediaPrefsService>().privacyMode.value
             : false;
         final blurSigma = getIt.isRegistered<MediaPrefsService>()
             ? getIt<MediaPrefsService>().privacyBlurSigma.value
             : 15.0;
-        // 拖拽反馈只有 100px 宽，按显示尺寸解码避免整张封面进内存
-        final rawCover = Image.file(File(meta.coverPath!), fit: BoxFit.cover, cacheWidth: 200);
+        // 拖拽浮影同样走列表 240 档位缩略图与固定 cacheWidth
+        final rawCover = NovelCoverImage(
+          novel: meta,
+          coverWidth: kNovelCoverListWidth,
+          fit: BoxFit.cover,
+          fallbackBuilder: (_) => placeholderCover(),
+        );
         cover = privacyOn
             ? ClipRRect(
                 child: Stack(
@@ -1509,12 +1508,7 @@ class _CollectionLibraryScreenState
             : rawCover;
       } else {
         // 占位封面要压得住它上面那枚白图标，所以底色走实心的 border 档
-        cover = Container(
-          color: s.border,
-          child: Center(
-            child: DrawIcon(StrokeIcons.book, size: scaleW(28), color: s.onMediaSecondary),
-          ),
-        );
+        cover = placeholderCover();
       }
 
       return Transform.translate(
