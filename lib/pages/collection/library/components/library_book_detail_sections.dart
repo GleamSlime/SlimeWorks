@@ -160,13 +160,16 @@ Widget buildLibraryBookDetailStatsGrid(
   required int Function() readingSeconds,
 }) {
   final m = AppTheme.metrics;
-  final columns = maxWidth >= 900
+  final safeWidth = maxWidth > 0 ? maxWidth : 0.0;
+  final columns = safeWidth >= 900
       ? 4
-      : maxWidth >= 560
+      : safeWidth >= 560
       ? 3
       : 2;
   final spacing = m.kSpace12;
-  final itemWidth = (maxWidth - spacing * (columns - 1)) / columns;
+  final itemWidth = ((safeWidth - spacing * (columns - 1)) / columns)
+      .clamp(0.0, double.infinity)
+      .toDouble();
   final valueStyle = AppTextStyles.role(
     context,
     fontSize: m.fontSize18,
@@ -216,6 +219,7 @@ Widget buildLibraryBookDetailStatsGrid(
     children: [
       for (final stat in stats)
         SizedBox(
+          key: ValueKey('detail-stat-${stat.label}'),
           width: itemWidth,
           child: LibraryDetailFrostedPanel(
             padding: EdgeInsets.all(m.kSpace14),
