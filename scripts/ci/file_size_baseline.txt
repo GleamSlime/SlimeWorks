@@ -84,7 +84,6 @@
 2582 rust/novel_reader/src/api/mod.rs
 960 rust/novel_reader/src/parser/parser_docx.rs
 2131 rust/novel_reader/src/parser/parser_epub.rs
-1549 rust/sentry_log/src/storage.rs
 1473 rust/src/api/media_collection.rs
 843 rust/src/api/music_player.rs
 1961 rust/src/node_server/debug_logs.rs
