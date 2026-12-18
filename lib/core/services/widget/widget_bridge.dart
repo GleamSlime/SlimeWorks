@@ -8,17 +8,33 @@ import 'widget_snapshot.dart';
 enum WidgetReloadKind {
   power('PowerWidget'),
   mijiaOverview('MijiaOverviewWidget'),
-  mijiaDevice('MijiaDeviceWidget');
+  mijiaDevice('MijiaDeviceWidget'),
+  libraryFavorites('LibraryFavoritesWidget'),
+  libraryLongest('LibraryLongestWidget'),
+  libraryRecent('LibraryRecentWidget'),
+  libraryContinue('LibraryContinueWidget'),
+  libraryRecentImports('LibraryRecentImportsWidget');
 
   const WidgetReloadKind(this.nativeName);
 
   final String nativeName;
 
-  static WidgetReloadKind? fromSnapshotKind(String kind) {
+  /// 一个快照 kind 可能对应多个原生组件（书库五类共享 library 快照）。
+  static List<WidgetReloadKind> fromSnapshotKind(String kind) {
     return switch (kind) {
-      'power' => WidgetReloadKind.power,
-      'mijia' => WidgetReloadKind.mijiaOverview,
-      _ => null,
+      'power' => const [WidgetReloadKind.power],
+      'mijia' => const [
+        WidgetReloadKind.mijiaOverview,
+        WidgetReloadKind.mijiaDevice,
+      ],
+      'library' => const [
+        WidgetReloadKind.libraryFavorites,
+        WidgetReloadKind.libraryLongest,
+        WidgetReloadKind.libraryRecent,
+        WidgetReloadKind.libraryContinue,
+        WidgetReloadKind.libraryRecentImports,
+      ],
+      _ => const [],
     };
   }
 }
@@ -28,6 +44,7 @@ abstract interface class WidgetBridge {
   Future<void> updateSnapshots({
     required Map<String, dynamic>? power,
     required Map<String, dynamic>? mijia,
+    Map<String, dynamic>? library,
     required Map<String, Map<String, dynamic>> nodes,
     required bool privacyHidden,
   });
@@ -88,12 +105,14 @@ class MethodChannelWidgetBridge implements WidgetBridge {
   Future<void> updateSnapshots({
     required Map<String, dynamic>? power,
     required Map<String, dynamic>? mijia,
+    Map<String, dynamic>? library,
     required Map<String, Map<String, dynamic>> nodes,
     required bool privacyHidden,
   }) async {
     await _invoke(WidgetBridgeContract.updateSnapshots, <String, dynamic>{
       'power': power,
       'mijia': mijia,
+      'library': library,
       'nodes': nodes,
       // 兼容旧原生读取单一 node；新原生优先使用 nodes。
       if (nodes['power'] != null) 'node': nodes['power'],
@@ -106,7 +125,7 @@ class MethodChannelWidgetBridge implements WidgetBridge {
     final result = await _invoke(WidgetBridgeContract.getNodeIds);
     if (result is! Map) return null;
     return <String, String>{
-      for (final kind in ['power', 'mijia'])
+      for (final kind in kWidgetSnapshotKinds)
         if (result[kind] is String) kind: result[kind] as String,
     };
   }

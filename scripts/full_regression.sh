@@ -372,7 +372,7 @@ if want C; then
     done
 
     # Widget 只读快照也必须在冷启动时完成模块兜底初始化；空态不能伪装成全 0。
-    for kind in power mijia; do
+    for kind in power mijia library; do
       j="$(call widget_get_snapshot "{\"kind\":\"$kind\",\"did\":\"\"}")"
       state="$(jget "$j" "(d['data'].get('state') if isinstance(d.get('data'),dict) and 'state' in d['data'] else (d['data'].get('data') or {}).get('state'))")"
       if is_ok "$j"; then
