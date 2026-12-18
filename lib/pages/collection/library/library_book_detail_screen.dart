@@ -8,8 +8,10 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
@@ -114,39 +116,42 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     return persisted > cached ? persisted : cached;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final cover = _coverImage(widget.novel);
-    return Scaffold(
-      backgroundColor: const Color(0xFF0E0F15),
-      body: Stack(
-        fit: StackFit.expand,
+  void _goBack(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/collection/library');
+    }
+  }
+
+  Widget? _favoriteBadge(BuildContext context) {
+    if (!widget.novel.isFavorite) return null;
+    final m = AppTheme.metrics;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace10,
+        vertical: m.kSpace6,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: m.radiusPill,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          if (cover != null)
-            ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 46, sigmaY: 46),
-              child: Transform.scale(scale: 1.22, child: cover),
-            ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.28),
-                  const Color(0xFF101219).withValues(alpha: 0.82),
-                  const Color(0xFF0D0F16).withValues(alpha: 0.96),
-                ],
-                stops: const [0, 0.52, 1],
-              ),
-            ),
+          DrawIcon(
+            StrokeIcons.favorite,
+            size: m.kSpace14,
+            color: const Color(0xFFFF7A9A),
           ),
-          SafeArea(
-            child: Column(
-              children: [
-                _buildTopBar(context),
-                Expanded(child: _buildContent(context)),
-              ],
+          SizedBox(width: m.kSpace4),
+          Text(
+            '已收藏',
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize12,
+              color: Colors.white.withValues(alpha: 0.9),
             ),
           ),
         ],
@@ -154,8 +159,68 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     );
   }
 
+  ScreenChromeData _buildChromeData(BuildContext context) {
+    final badge = _favoriteBadge(context);
+    return ScreenChromeData(
+      title: '书籍详情',
+      enableMobileImmersiveMode: true,
+      leading: IconButton(
+        key: const ValueKey('detail-back'),
+        tooltip: '返回',
+        icon: DrawIcon(StrokeIcons.arrowBack),
+        onPressed: () => _goBack(context),
+      ),
+      actions: badge == null ? const <Widget>[] : <Widget>[badge],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = _coverImage(widget.novel);
+    final localChrome = useLocalScreenChrome();
+    return ScreenChrome(
+      data: _buildChromeData(context),
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0E0F15),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (cover != null)
+              ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 46, sigmaY: 46),
+                child: Transform.scale(scale: 1.22, child: cover),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.28),
+                    const Color(0xFF101219).withValues(alpha: 0.82),
+                    const Color(0xFF0D0F16).withValues(alpha: 0.96),
+                  ],
+                  stops: const [0, 0.52, 1],
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Column(
+                children: [
+                  if (localChrome) _buildTopBar(context),
+                  Expanded(child: _buildContent(context)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTopBar(BuildContext context) {
     final m = AppTheme.metrics;
+    final badge = _favoriteBadge(context);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: m.kSpace12,
@@ -167,13 +232,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
             key: const ValueKey('detail-back'),
             icon: StrokeIcons.arrowBack,
             tooltip: '返回',
-            onTap: () {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go('/collection/library');
-              }
-            },
+            onTap: () => _goBack(context),
           ),
           SizedBox(width: m.kSpace8),
           Expanded(
@@ -187,37 +246,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
               ),
             ),
           ),
-          if (widget.novel.isFavorite)
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: m.kSpace10,
-                vertical: m.kSpace6,
-              ),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.14),
-                borderRadius: m.radiusPill,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DrawIcon(
-                    StrokeIcons.favorite,
-                    size: m.kSpace14,
-                    color: const Color(0xFFFF7A9A),
-                  ),
-                  SizedBox(width: m.kSpace4),
-                  Text(
-                    '已收藏',
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: m.fontSize12,
-                      color: Colors.white.withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          ?badge,
         ],
       ),
     );
