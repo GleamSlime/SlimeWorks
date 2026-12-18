@@ -8,7 +8,7 @@
 - **邮件自动入账**：按规则每天收取账单邮件（招商银行信用卡每日账单为内置模板），解析 HTML 正文成多笔流水，进**待确认队列**，用户逐笔确认后才计入统计；规则勾了 `auto_apply` 则直接入账
 - 收件协议 **IMAP / POP3** 已实现，**SMTP** 只用于连接自检（明确拒绝用它收信），**Exchange(EAS) / CardDAV** 保留配置入口但诚实报"尚未实现"
 - 统计：自由区间（预设 + 自定义）、按日/周/月/年聚合轴切换、按类别、按商户 TopN、区间收支汇总与资产趋势折线，全部是自定义 `CustomPainter`，不引图表库
-- 记账类型四种：支出 / 收入 / 转账 / 余额调整；类别支持两级；一笔可挂多个标签。转账、标签、模板、定时这几样的**后端存储还没接**，见"记账增强的边界"
+- 记账类型四种：支出 / 收入 / 转账 / 余额调整；类别支持两级；一笔可挂多个标签。标签、模板、定时、附件与备份记录均已落账本库并在本机/节点双端持久化；转账与余额调整仍受 `transactions` 缺 `type` 列限制
 
 ---
 
@@ -29,7 +29,8 @@ lib/
     components/                     - 共享组件（tab/底部导航/月份条/图表/各类编辑器）
     models/ledger_models.dart       - Dart 侧模型 + 月份/金额 helper
   core/services/ledger_service.dart - GetIt 单例：FFI 包装 + 口令安全存储 + 节点中转
-  core/services/ledger_stub_store.dart - 后端未接入那几样的进程级桩仓库（见下方边界）
+  core/services/ledger_service_extras.dart - 标签/模板/定时/附件/备份与旧数据迁移
+  pages/ledger/models/ledger_csv.dart - CSV 编解码与导入预览
   view_models/ledger/               - 9 个页面 VM
   core/routes/routes/ledger_routes.dart - 9 条 typed route（part of app_routes.dart）
   packages/slime_rust/lib/rust/api/ledger.dart - FRB 生成（独立 path 包，勿改）
@@ -65,35 +66,29 @@ rust/
 
 ---
 
-## 记账增强的边界：哪些是真数据，哪些是桩
-
-这一轮按"先铺 UI 骨架、后端下一轮补"推进，分界线就一条：**后端已经有的继续打 Rust，后端没有的走 `LedgerStubStore`**。
+## 记账增强的持久化边界（#55 后）
 
 | 数据 | 来源 | 说明 |
 |------|------|------|
-| 流水 / 账户 / 类别 | `LedgerService` → Rust | 真实数据，邮件账单链路已在跑 |
-| 标签、标签分组 | `LedgerStubStore`（进程级单例 + `SharedPreferences`） | 演示数据，页面上挂 `LedgerStubMark` 水印 |
-| 记账模板、定时规则 | 同上 | 演示数据，但**按模板记下来的那一笔走的是真账**（`ledgerCheckDuplicate` → `ledgerAddTransaction`），所以水印只写在模板与规则那两块，不写"这笔账是假的" |
-| 附件、备份记录 | 同上 | 同上 |
-| CSV/JSON 导入导出 | 编解码在 `LedgerStubStore`（纯文本），**读写的两头都是真账** | 导出打 `ledgerListTransactions`，导入逐笔 `ledgerAddTransaction`；整页不挂水印，只有"标签那一列导进来会丢"单独说清——后端还没有标签表，那是真存不住 |
+| 流水 / 账户 / 类别 | `LedgerService` → Rust / 节点 | 真实数据，邮件账单链路已在跑 |
+| 标签、标签分组 | `tag_groups` / `tags` / `transaction_tags` | 真实持久化；流水筛选 `tag_ids` 走 SQL，删除解除关联并返回笔数，支持标签合并 |
+| 记账模板、定时规则 | `tx_templates` / `tx_template_tags` / `schedules` / `schedule_runs` | 真实持久化；按模板记一笔写流水并累加使用次数；删除模板级联规则；调度执行按 `run_key` 幂等 |
+| 附件、备份记录 | `attachments` + `attachments/` 目录 / `backup_records` | 附件限制 MIME 白名单与 10MB、清洗路径穿越文件名，删除流水同步清理；备份记录只保留最近 20 条；整库快照恢复未实现 |
+| CSV/JSON 导入导出 | `ledger_csv.dart`（纯文本） + `LedgerService` | 导出读真账；导入按标签名匹配或补建标签后逐笔落库 |
 
-模板与规则把账户与类别**按名字也存了一份**（`accountName` / `categoryName`）：桩阶段没有外键拦着，类别与账户随时会被删，只存 id 的那一半就会指错。`showLedgerTxEditor` 拿到草稿先按 id 认一次，认不到再按名字认一次，两边都对不上就留空让用户自己选——预选一个不相干的类别比空着更糟。这条回认在真库上同样成立，接后端时不用改界面。
+- 旧 SharedPreferences `ledger_stub_data` 在 `LedgerService` 初始化时一次性调用 `ledger_import_legacy` 迁移，成功后清键；重复旧 ID 跳过，失败保留待下次重试。
+- 节点侧所有新增 action 都落在 `rust/src/node_server/handlers.rs`，数据保存在节点 `--data-dir` 的账本库与 `attachments/` 目录；`ensure_ledger_ready()` 后由节点启动调度线程，客户端不重复触发。
+- 模板与规则仍按名字保存账户/类别展示名，`showLedgerTxEditor` 先按 id 回认再按名回认，均失败留空由用户选择。
+- 账户被模板或邮件规则引用时禁止删除并给出引用数量；删除类别会把模板里的引用改到兜底类别；删除标签/分组级联解除流水与模板关联。
 
-桩仓库的方法名与签名按未来的 FFI 契约写（`Future` + 同名动词），下一轮把方法体换成 `rust_api.ledgerXxx()` 即可，界面代码一行不用改。测试里必须 `await LedgerStubStore.instance.resetForTest()`——它是进程级单例，不清零会上一个用例建的分组漏到下一个。
+### 仍未接的后端边界
 
-### 下一轮补 Rust 时的清单
-
-- **`categories` 缺 `parent_id` 与 `color` 两列**：两级分类和"图表按用户挑的颜色取色"今天在真库里存不住。界面已经按 `hasSubLevels`（库里是否已存在非根类别）决定要不要画"上级类别"栏与"添加子类"按钮，所以后端补列之前不会摆一排点了不生效的控件；补完之后界面不用动。
-- **`transactions` 缺 `type` 列**：转账与余额调整现在只能回落成支出/收入（见 `ledger_models.dart` 的 `kLedgerTxType*` 注释）。转账还需要"另一侧账户"字段，一笔记成两行还是一行两账户要在建表前定死。
-- **`upsert_category` 按 `name` 命中就 UPDATE**：用户新建的子类若与内置类同名，会**改写内置类**而不是新建一条。补 `parent_id` 时唯一键要一起改成 `(name, direction, parent_id)` 之类，并在迁移里处理既有冲突。
-- **`init_db` 只有 `CREATE TABLE IF NOT EXISTS`**：加列不会作用到已存在的库，必须先做一套版本化迁移（`PRAGMA user_version` 起步即可），否则老用户升级后界面读到缺列。
-- **缺 `tx_templates` 与 `schedules` 两张表**：模板要存 `title / tx_type / direction / amount / dest_amount / account_id / category_id / tag_ids / merchant / note / use_count`，规则要存 `template_id / repeat / day_of_month / weekday / time_of_day / start_date / end_date / enabled / last_run_at / next_run_at`。规则的 `next_run_at` 由调度器写，界面里那个 `_guessNextRun` 只是撑住"下次"这一行的近似值，接上后端就该删。定时执行仍然只在本机调度器上跑，远程节点不跑（与收信规则同一口径）。
-- **`tag_ids` 需要一张 `transaction_tags` 关联表**：流水与标签是多对多，`transactions` 里塞不下；标签与分组本身也要 `tags` / `tag_groups` 两张表。
-- 桩仓库的 `enabled` / `setEnabled` 目前只有存储一侧，list 方法还没判 `_enabled`，设置页也还没有那个开关：要么补完"关掉就退回空态"，要么把这三处死代码删掉。
-- **导入的类别解析要挪回 Rust**：`LedgerDataViewModel._resolveCategory` 现在把"父/子"两级名字在 Dart 里认（先父后子、只给一层就先当父类再退化成任意同名），账户同理（停用账户一律算"对不上"）。补上 `parent_id` 之后这套仍然成立，但名字撞车时该由后端按 `(name, direction, parent_id)` 唯一键来定，而不是 Dart 取 `firstOrNull`。
-- **导入的标签列**：`bind()` 现在把 `tagIds` 一律写成空表——写进去就是一串指向空气的外键。`transaction_tags` 建好之后，导入要把 `标签` 那一列按名 upsert 成标签再落关联，回执里那句"标签暂时存不住，已丢掉"跟着删。
-- **备份与恢复还没做**：后端存不住整库快照，所以导入导出页不摆"备份/恢复"两个点了也不生效的按钮。
-- **测试 fixture 的类别名与真库内建名不是一套**：`test/ledger_render_test.dart` 用的是短名（餐饮/交通/居家…），Rust 的 `BUILTIN_CATEGORIES` 是全名（餐饮美食/交通出行/居家缴费…），默认账户真库只有"现金"。桩数据 `_seed()` 按**真库名**写，所以真机上名字回认能命中；代价是测试里那几个短名回认不中——测回认机制要用例自己造模板，别去断言 seed 的回认结果。
+- **`categories` 缺 `parent_id` 与 `color` 两列**：两级分类和自定义颜色在真库里存不住，界面按 `hasSubLevels` 决定是否展示两级 UI。
+- **`transactions` 缺 `type` 列**：转账与余额调整回落成支出/收入，双边记账未实现。
+- **`upsert_category` 按 `name` 命中就 UPDATE**：用户新建的子类若与内置类同名会改写内置类，需补唯一键与迁移。
+- **`init_db` 仍无版本号迁移**：本轮新表均 `CREATE TABLE IF NOT EXISTS`，后续加列需补 `PRAGMA user_version`。
+- **导入的类别/账户解析仍在 Dart**：名字撞车时由 Dart `firstOrNull` 决定，补 `parent_id` 后应下沉 Rust。
+- **整库备份/恢复**：只持久化备份记录元数据，不生成整库快照，界面不摆无效按钮。
 
 ---
 
@@ -109,6 +104,12 @@ rust/
 | `emails` | 已收取邮件的存档 + 溯源信息（笔数、可用额度、积分、告警） | UNIQUE `(rule_id, message_uid)` |
 | `fetch_logs` | 每次抓取的耗时/新邮件/新流水/跳过笔数/详情 | |
 | `merchant_memory` | 商户 → 类别的记账习惯，确认一次后同类商户自动归类 | |
+| `tag_groups` / `tags` | 标签分组与标签，`tags(name, group_id)` 唯一 | 删除分组级联标签与关联；`use_count` 实时统计 |
+| `transaction_tags` | 流水 ↔ 标签多对多关联 | 两侧外键 `ON DELETE CASCADE`；单笔上限 20 个标签 |
+| `tx_templates` / `tx_template_tags` | 记账模板与模板标签关联 | 删除模板级联模板标签与定时规则 |
+| `schedules` / `schedule_runs` | 定时记账规则与执行记录 | `schedule_runs(schedule_id, run_key)` 唯一，保证同一计划时刻只记一笔 |
+| `attachments` | 附件元数据（`rel_path` 相对账本目录） | 文件落 `<账本目录>/attachments/`；删除流水同步清文件 |
+| `backup_records` | 导出备份记录元信息 | 只保留最近 20 条 |
 
 ### 去重是三层
 
@@ -177,7 +178,7 @@ Rust 的 SQLite/线程在移动端跑不动后台收信，所以：
 - `LedgerService` 有 `isLocal`（`selectedNodeId` 为空）与 `currentNodeBaseUrl`，非本地时每个 FFI 调用改走 `POST /node/call`，`action` 就是同名 `ledger_*`
 - `rust/src/node_server/handlers.rs` 把 `ledger_` 前缀的动作收口在一个分支里，先 `ensure_ledger_ready()`（节点自己按 `ledger/ledger.db` 建库），再按返回类型套 `ledger_json / ledger_text / ledger_scalar / ledger_flag / ledger_void` 五种包装
 - **不转发**的五个：`ledger_init / is_ready / version`（节点自己初始化，不该由远端指定库路径）、`ledger_set_rule_password`（只热本机内存，远程口令一律随单次请求带过去）、`ledger_rule_detail`（UI 未用）。`ledger_list_folders` 也不单列，由 `ledger_test_connection(want_folders=true)` 覆盖
-- 定时调度、口令预热这类"常驻"能力只在本机模式下有效，UI 上明确标注
+- 定时调度与口令预热由当前账本宿主执行：本机模式由客户端初始化时拉起，远程模式由节点常驻托管
 
 ---
 

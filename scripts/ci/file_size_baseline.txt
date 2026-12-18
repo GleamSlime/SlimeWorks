@@ -4,7 +4,6 @@
 834 lib/components/dropdown/gooey_dropdown_shader.dart
 869 lib/core/services/app_update_service.dart
 821 lib/core/services/ledger_service.dart
-803 lib/core/services/ledger_stub_store.dart
 3385 lib/core/services/node/node_settings_service.dart
 1179 lib/core/theme/app_theme.dart
 842 lib/core/utils/reader_paginator.dart

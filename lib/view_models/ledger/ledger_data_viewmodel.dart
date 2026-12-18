@@ -4,16 +4,11 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
+import 'package:slime_works/pages/ledger/models/ledger_csv.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 
-/// 数据导入导出页。
-///
-/// 这一页两头都是**真账**：导出读的是 Rust 的流水表，导入写的也是。CSV 的编解码
-/// 暂时住在 [LedgerStubStore]（纯文本处理，放在哪儿都不影响界面），所以整页不挂
-/// "演示数据"水印——只有"标签那一列导进来会丢"这一条得单独说清楚，因为后端还
-/// 没有标签表，那是真的存不住。
+/// 数据导入导出页：导出读账本库，导入写账本库，标签按名称匹配或补建后挂到流水上。
 class LedgerDataViewModel extends BaseViewModel {
   final LedgerService _service = GetIt.instance.get<LedgerService>();
 
@@ -34,6 +29,7 @@ class LedgerDataViewModel extends BaseViewModel {
 
   final RxList<LedgerAccount> accounts = <LedgerAccount>[].obs;
   final RxList<LedgerCategory> categories = <LedgerCategory>[].obs;
+  final RxList<LedgerTag> tags = <LedgerTag>[].obs;
   final Rx<LedgerCsvPreview?> preview = Rx<LedgerCsvPreview?>(null);
   final RxString fileName = ''.obs;
 
@@ -52,22 +48,20 @@ class LedgerDataViewModel extends BaseViewModel {
   @override
   Future<void> onInitAsync() async {
     await _service.ensureInitialized();
-    await _store.init();
     await reload();
     super.onInitAsync();
   }
-
-  LedgerStubStore get _store => LedgerStubStore.instance;
 
   Future<void> reload() async {
     setLoading(true);
     try {
       accounts.assignAll(await _service.listAccounts());
       categories.assignAll(await _service.listCategories());
+      tags.assignAll(await _service.listTags());
       await refreshExportCount();
       clearError();
     } catch (e) {
-      setError('读取账户与类别失败: $e');
+      setError('读取账户、类别与标签失败: $e');
     } finally {
       setLoading(false);
     }
@@ -141,7 +135,7 @@ class LedgerDataViewModel extends BaseViewModel {
         rows.map((LedgerTx r) => r.toJson()).toList(),
       );
     }
-    return LedgerStubStore.encodeCsv(rows);
+    return LedgerCsv.encode(rows);
   }
 
   String get exportFileName {
@@ -164,7 +158,7 @@ class LedgerDataViewModel extends BaseViewModel {
     busy.value = false;
     fileName.value = name;
     importNote.value = '';
-    final parsed = LedgerStubStore.decodeCsv(text);
+    final parsed = LedgerCsv.decode(text);
     // 解析器说"这份表根本对不上"时不建预览：一块写着"能读 0 笔"的空表
     // 远不如一句"至少要能对上日期和金额两列"有用
     if (parsed.error != null) {
@@ -223,14 +217,20 @@ class LedgerDataViewModel extends BaseViewModel {
   LedgerTx bind(LedgerTx row) {
     final account = _resolveAccount(row);
     final category = _resolveCategory(row);
+    final tagIds = <int>[];
+    for (final raw in row.tagNames) {
+      final name = raw.trim();
+      if (name.isEmpty) continue;
+      final hit = tags.where((t) => t.name == name).firstOrNull;
+      if (hit != null && !tagIds.contains(hit.id)) tagIds.add(hit.id);
+    }
     return row.copyWith(
       accountId: account.id,
       accountName: account.name,
       categoryId: category.id,
       categoryName: category.name,
       categoryIcon: category.icon,
-      // 标签表还没接后端：带着 tagIds 写进去是一串指向空气的外键
-      tagIds: const <int>[],
+      tagIds: tagIds,
     );
   }
 
@@ -288,11 +288,22 @@ class LedgerDataViewModel extends BaseViewModel {
 
   /// 导入：逐笔写进 Rust 的账本。返回给界面显示的回执，null 表示没写成。
   Future<String?> importAll() async {
-    final rows = resolvedRows;
-    if (rows.isEmpty) return null;
+    if (_rows.isEmpty) return null;
     busy.value = true;
     final insertedIds = <int>[];
     try {
+      // 先按名称补建不存在的标签，再绑定流水，避免外键指向空气
+      final byName = <String, int>{for (final t in tags) t.name: t.id};
+      for (final row in _rows) {
+        for (final raw in row.tagNames) {
+          final name = raw.trim();
+          if (name.isEmpty || byName.containsKey(name)) continue;
+          final created = await _service.upsertTagByName(name);
+          byName[name] = created.id;
+          tags.add(created);
+        }
+      }
+      final rows = resolvedRows;
       for (final row in rows) {
         final id = await _service.addTransaction(row);
         insertedIds.add(id);
@@ -301,7 +312,7 @@ class LedgerDataViewModel extends BaseViewModel {
       final tail = <String>[
         if (preview.value!.skipped > 0) '跳过 ${preview.value!.skipped} 行读不出日期的',
         if (uncategorizedCount > 0) '$uncategorizedCount 笔没落类别',
-        if (taggedCount > 0) '标签暂时存不住，已丢掉',
+        if (taggedCount > 0) '$taggedCount 笔带标签',
       ];
       lastMessage.value = '已导入 $done 笔${tail.isEmpty ? '' : ' · ${tail.join(' · ')}'}';
       clearPreview();
