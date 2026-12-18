@@ -481,6 +481,33 @@ void main() {
     expect(_currentPage(tester), currentPage);
   });
 
+  testWidgets('章节加载失败时退出沉浸并提供返回与重试', (tester) async {
+    await _mountReader(
+      tester,
+      firstChapter: '第一页正文。',
+      configure: (service) => service.chapterFailures[1] = 1,
+    );
+    // 先进入沉浸模式，模拟用户在沉浸阅读中翻到加载失败的章节。
+    await _tapReader(tester, _phoneSize.width / 2);
+    expect(_toolbarOffsets(tester).any((offset) => offset.dy != 0), isTrue);
+    await _tapReader(tester, _phoneSize.width * 0.9);
+    expect(find.textContaining('加载章节失败'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('remote-reader-error-back')).hitTestable(),
+      findsOneWidget,
+    );
+    // 报错页强制退出沉浸，顶栏恢复可点。
+    expect(_toolbarOffsets(tester), everyElement(Offset.zero));
+    expect(find.byTooltip('更多').hitTestable(), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey('remote-reader-error-retry')).hitTestable(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('加载章节失败'), findsNothing);
+    expect(find.textContaining('第二章正文很短'), findsWidgets);
+  });
+
   testWidgets('拖动时页面跟手位移，末页继续滑动切下一章', (tester) async {
     final service = await _mountReader(tester);
     final pageView = tester.widget<PageView>(

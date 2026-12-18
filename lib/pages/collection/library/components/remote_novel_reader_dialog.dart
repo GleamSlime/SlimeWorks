@@ -630,6 +630,74 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     }
   }
 
+  bool get _hasReaderError => _error != null || _chapterError != null;
+
+  /// 章节/书籍加载失败后重试：保留原章节定位，清掉错误并重新进入加载态。
+  Future<void> _retryReaderLoad() async {
+    if (_error != null) {
+      setState(() {
+        _error = null;
+        _loading = true;
+      });
+      await _load();
+      return;
+    }
+    if (_chapterError != null) {
+      await _loadChapter(_selected);
+    }
+  }
+
+  Widget _buildReaderErrorView(String message) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(m.kSpace24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DrawIcon(
+              StrokeIcons.errorOutline,
+              size: m.iconSize64,
+              color: s.danger.color,
+            ),
+            SizedBox(height: m.kSpace16),
+            Text(
+              message,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize15,
+                color: s.danger.color,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            SizedBox(height: m.kSpace16),
+            Wrap(
+              spacing: m.kSpace12,
+              runSpacing: m.kSpace8,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  key: const ValueKey('remote-reader-error-retry'),
+                  onPressed: _retryReaderLoad,
+                  icon: DrawIcon(StrokeIcons.refresh),
+                  label: const Text('重试'),
+                ),
+                // 报错页必须自带返回：沉浸层异常时用户也不能被困在阅读页。
+                OutlinedButton.icon(
+                  key: const ValueKey('remote-reader-error-back'),
+                  onPressed: _closeReader,
+                  icon: DrawIcon(StrokeIcons.arrowBack),
+                  label: const Text('返回书库'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 停留 30 秒无操作且没有选区/面板时自动进入沉浸。
   void _scheduleImmersiveIdle() => _immersive.scheduleIdle();
 
@@ -1695,6 +1763,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         _error = e.toString();
         _loading = false;
       });
+      // 打开书籍/章节目录失败时退出沉浸，防止停在无返回入口的错误页。
+      _setImmersive(false);
     }
   }
 
@@ -1775,6 +1845,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         _chapterError = e.toString();
         _chapterLoading = false;
       });
+      // 报错时强制退出沉浸，否则移动端顶栏被隐藏、无法返回书库列表页。
+      _setImmersive(false);
       return false;
     }
   }
@@ -2064,7 +2136,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   Widget _buildDesktopReader(BuildContext context, AppSemantic s) {
     return Obx(() {
-      final immersive = _isImmersive.value;
+      final immersive = _isImmersive.value && !_hasReaderError;
       return Stack(
           fit: StackFit.expand,
           children: [
@@ -2072,18 +2144,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
               child: Container(
                 color: _readerBgColor,
                 child: ReaderCenterTapRegion(
-                  onTap: () => _setImmersive(!immersive),
+                  onTap: () {
+                    if (!_hasReaderError) _setImmersive(!immersive);
+                  },
                   child: Stack(
                     children: [
                       Positioned.fill(
                         child: _loading
                             ? const Center(child: CircularProgressIndicator())
                             : _error != null
-                            ? Center(child: Text('加载失败: $_error'))
+                            ? _buildReaderErrorView('加载失败: $_error')
                             : _chapterLoading
                             ? const Center(child: CircularProgressIndicator())
                             : _chapterError != null
-                            ? Center(child: Text('加载章节失败: $_chapterError'))
+                            ? _buildReaderErrorView('加载章节失败: $_chapterError')
                             : LayoutBuilder(
                                 builder: (context, constraints) =>
                                     _buildPagedReader(context, constraints),
@@ -2202,14 +2276,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       child: Builder(
         builder: (context) => Obx(
           () => ReaderImmersiveSystemUi(
-            immersive: _isImmersive.value,
+            immersive: _isImmersive.value && !_hasReaderError,
             child: ScreenChrome(
               data: const ScreenChromeData(enableMobileImmersiveMode: true),
               child: Scaffold(
                 key: _scaffoldKey,
                 backgroundColor: _readerBgColor,
                 body: Obx(() {
-                  final isImmersive = _isImmersive.value;
+                  final isImmersive = _isImmersive.value && !_hasReaderError;
                   final s2 = AppSemantic.of(context);
                   if (_desktopLayout) {
                     return _buildDesktopReader(context, s2);
@@ -2229,15 +2303,15 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     child: CircularProgressIndicator(),
                                   )
                                 : _error != null
-                                ? Center(child: Text('加载失败: $_error'))
+                                ? _buildReaderErrorView('加载失败: $_error')
                                 : _chapterLoading
                                 ? const Center(
                                     child: CircularProgressIndicator(),
                                   )
                                 : _chapterError != null
-                                  ? Center(
-                                      child: Text('加载章节失败: $_chapterError'),
-                                    )
+                                ? _buildReaderErrorView(
+                                    '加载章节失败: $_chapterError',
+                                  )
                                 : Container(
                                     color: _readerBgColor,
                                     child: _buildPagedReader(
