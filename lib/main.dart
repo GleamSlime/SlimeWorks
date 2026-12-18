@@ -56,8 +56,12 @@ import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'package:slime_works/core/feedback/compression_task_adapter.dart';
+import 'package:slime_works/core/feedback/extract_task_adapter.dart';
+import 'package:slime_works/core/feedback/manga_download_task_adapter.dart';
+import 'package:slime_works/core/feedback/ncm_decrypt_task_adapter.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/system_notification_event_bridge.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
@@ -104,6 +108,8 @@ Future<void> main([List<String> args = const []]) async {
   await MockMode.load();
 
   getItInit();
+  // 尽早订阅安全/更新领域事件，避免启动期事件落在桥接层就绪之前。
+  getIt<SystemNotificationEventBridge>();
 
   // 初始化桌面窗口管理器
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
@@ -165,6 +171,10 @@ Future<void> main([List<String> args = const []]) async {
   await getIt<NodeSettingsService>().init();
   // 节点选择恢复后再启动压缩轮询，避免首帧前用错本机/远程作用域。
   getIt<CompressionTaskAdapter>();
+  // 其余长任务队列适配器：只监听业务队列快照，不改变原执行逻辑。
+  getIt<MangaDownloadTaskAdapter>();
+  getIt<ExtractTaskAdapter>();
+  getIt<NcmDecryptTaskAdapter>();
   final debugLog = getIt<DebugLogService>();
   await debugLog.init();
   NodeSettingsService.debugActionSink =
@@ -589,7 +599,18 @@ class _MyAppState extends State<MyApp>
       getIt<TranscriptionTaskAdapter>().cancel(id);
       return;
     }
-    await getIt<CompressionTaskAdapter>().cancel(id);
+    if (id.startsWith('compression-')) {
+      await getIt<CompressionTaskAdapter>().cancel(id);
+      return;
+    }
+    if (id == ExtractTaskAdapter.groupId) {
+      await getIt<ExtractTaskAdapter>().cancel(id);
+      return;
+    }
+    if (id == NcmDecryptTaskAdapter.groupId) {
+      await getIt<NcmDecryptTaskAdapter>().cancel(id);
+      return;
+    }
   }
 
   /// 返回 false 表示不拦截：只是旁听，按键照常交给 Focus 树处理。
@@ -756,7 +777,7 @@ class _MyAppState extends State<MyApp>
               }
               return FeedbackPortal(
                 taskCenter: getIt<TaskCenter>(),
-                onTaskCancel: getIt<TranscriptionTaskAdapter>().cancel,
+                onTaskCancel: _cancelGlobalTask,
                 child: EasyLoading.init()(context, child),
               );
             },

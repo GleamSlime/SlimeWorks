@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/sensitive_text.dart';
 
 enum SystemNotificationCategory {
   taskComplete,
@@ -62,12 +63,16 @@ class SystemNotificationService extends ChangeNotifier {
   static const int _idBase = 210000;
   static const int _idSpan = 900;
 
+  /// 通知深链白名单；点击与事件路由都只允许进入这两个页面。
+  static const Set<String> allowedRoutes = {'/settings', '/notifications'};
+
   final SystemNotificationSender _sender;
   SharedPreferences? _prefs;
   Future<SharedPreferences>? _prefsFuture;
   final SupportedNotificationPlatform platform;
   final Duration dedupWindow;
   final Map<String, DateTime> _lastShown = {};
+  final Set<String> _inFlight = {};
   final Map<SystemNotificationCategory, bool> _enabled = {
     for (final category in SystemNotificationCategory.values) category: true,
   };
@@ -76,10 +81,12 @@ class SystemNotificationService extends ChangeNotifier {
   Future<void>? _initializing;
   bool _foreground = true;
   bool _soundEnabled = true;
+  bool _permissionGranted = true;
 
   Map<SystemNotificationCategory, bool> get enabledCategories =>
       Map.unmodifiable(_enabled);
   bool get soundEnabled => _soundEnabled;
+  bool get permissionGranted => _permissionGranted;
   bool get isSupported => platform != SupportedNotificationPlatform.unsupported;
 
   Future<SharedPreferences> _preferences() {
@@ -123,7 +130,9 @@ class SystemNotificationService extends ChangeNotifier {
   Future<bool> requestPermission() async {
     if (!isSupported) return false;
     await init();
-    return _sender.requestPermission();
+    final granted = await _sender.requestPermission();
+    _permissionGranted = granted;
+    return granted;
   }
 
   Future<void> setCategoryEnabled(
@@ -174,23 +183,34 @@ class SystemNotificationService extends ChangeNotifier {
     );
   }
 
-  Future<void> notifySecurityAlert({required String title, String? body}) {
+  Future<void> notifySecurityAlert({
+    required String title,
+    String? body,
+    String? entityId,
+    String? route = '/settings',
+  }) {
     return _emit(
-      entityId: title,
+      entityId: entityId ?? title,
       category: SystemNotificationCategory.security,
       title: title,
       body: body,
-      route: '/settings',
+      route: route,
     );
   }
 
-  Future<void> notifyUpdateReady({required String version}) {
+  Future<void> notifyUpdateReady({
+    required String version,
+    String? entityId,
+    String? route = '/settings',
+  }) {
+    final normalized = version.trim();
+    if (normalized.isEmpty) return Future.value();
     return _emit(
-      entityId: version,
+      entityId: entityId ?? normalized,
       category: SystemNotificationCategory.update,
       title: '新版本已准备好',
-      body: 'SlimeWorks $version 可在空闲时安装。',
-      route: '/settings',
+      body: 'SlimeWorks $normalized 可在空闲时安装。',
+      route: route,
     );
   }
 
@@ -201,8 +221,9 @@ class SystemNotificationService extends ChangeNotifier {
     String? body,
     String? route,
   }) async {
-    if (!isSupported || _foreground) return;
+    if (!isSupported || _foreground || !_permissionGranted) return;
     final dedupKey = '${category.name}:$entityId';
+    if (_inFlight.contains(dedupKey)) return;
     final now = DateTime.now();
     final last = _lastShown[dedupKey];
     if (last != null && now.difference(last) < dedupWindow) return;
@@ -210,7 +231,10 @@ class SystemNotificationService extends ChangeNotifier {
       _lastShown.removeWhere((_, time) => now.difference(time) > dedupWindow);
     }
 
+    final safeTitle = _safeText(title, maxLength: 80);
+    if (safeTitle.isEmpty) return;
     final id = _stableId(category, entityId);
+    _inFlight.add(dedupKey);
     try {
       await init();
       if (!(_enabled[category] ?? false)) return;
@@ -218,9 +242,9 @@ class SystemNotificationService extends ChangeNotifier {
         SystemNotificationRequest(
           id: id,
           category: category,
-          title: title,
+          title: safeTitle,
           body: _safeBody(body),
-          route: route,
+          route: _safeRoute(route),
           silent: !_soundEnabled,
         ),
       );
@@ -228,6 +252,8 @@ class SystemNotificationService extends ChangeNotifier {
     } catch (error) {
       // 系统权限/平台异常不能反向影响任务或节点业务；下次事件允许重试。
       logger.info('系统通知展示失败（${error.runtimeType}）');
+    } finally {
+      _inFlight.remove(dedupKey);
     }
   }
 
@@ -243,13 +269,12 @@ class SystemNotificationService extends ChangeNotifier {
   }
 
   void _handleTap(String? route) {
-    if (route == null || (route != '/settings' && route != '/notifications')) {
-      return;
-    }
+    final safeRoute = _safeRoute(route);
+    if (safeRoute == null) return;
     if (onOpenRoute == null) {
-      pendingRoute = route;
+      pendingRoute = safeRoute;
     } else {
-      onOpenRoute?.call(route);
+      onOpenRoute?.call(safeRoute);
     }
   }
 
@@ -266,14 +291,16 @@ class SystemNotificationService extends ChangeNotifier {
 
   static String? _safeBody(String? body) {
     if (body == null) return null;
-    // 系统通知可能出现在锁屏/通知中心，不展示 URL、绝对路径或异常原文。
-    var safe = body.replaceAll(RegExp(r'https?://\S+'), '[地址已隐藏]');
-    safe = safe.replaceAll(
-      RegExp(r'(?:/Users/|/Volumes/|[A-Za-z]:\\)[^\s]+'),
-      '[路径已隐藏]',
-    );
-    if (safe.length > 160) safe = '${safe.substring(0, 157)}…';
-    return safe;
+    // 系统通知可能出现在锁屏/通知中心，不展示 URL、绝对路径、凭据或异常原文。
+    return _safeText(body, maxLength: 160);
+  }
+
+  static String _safeText(String value, {required int maxLength}) =>
+      sanitizeSensitiveText(value, maxLength: maxLength);
+
+  static String? _safeRoute(String? route) {
+    if (route == null) return null;
+    return allowedRoutes.contains(route) ? route : null;
   }
 
   static SupportedNotificationPlatform _detectPlatform() {

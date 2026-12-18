@@ -52,6 +52,7 @@ class AppTask {
     this.route,
     this.autoRemove = true,
     this.onTogglePause,
+    this.onRetry,
   });
 
   final String id;
@@ -81,6 +82,9 @@ class AppTask {
   /// 暂停 / 继续动作；为 null 时任务行不显示该按钮。回调只能捕获业务服务，
   /// 禁止捕获 BuildContext 或页面 State（与 FeedbackAction 约定一致）。
   final void Function()? onTogglePause;
+
+  /// 重试动作；只对可重试任务显示，回调同样只捕获业务服务与任务标识。
+  final void Function()? onRetry;
 
   bool get finished =>
       status == AppTaskStatus.done ||
@@ -112,6 +116,7 @@ class AppTask {
     String? route,
     bool? autoRemove,
     void Function()? onTogglePause,
+    void Function()? onRetry,
   }) {
     return AppTask(
       id: id,
@@ -130,6 +135,7 @@ class AppTask {
       route: route ?? this.route,
       autoRemove: autoRemove ?? this.autoRemove,
       onTogglePause: onTogglePause ?? this.onTogglePause,
+      onRetry: onRetry ?? this.onRetry,
     );
   }
 }

@@ -580,6 +580,8 @@ class TaskRow extends StatelessWidget {
                     goRouter.go(task.route!);
                   },
                 ),
+              if (task.onRetry != null)
+                _TaskAction(label: '重试', onTap: task.onRetry),
               if (task.canCancel)
                 _TaskAction(label: '取消', onTap: () => onCancel?.call(task.id)),
               if (task.finished) _TaskAction(label: '移除', onTap: onRemove),
