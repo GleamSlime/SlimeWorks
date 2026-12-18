@@ -17,7 +17,7 @@ slime_logger = { path = "../slime_logger" }
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1.0"
 lazy_static = "1.5"
-parking_lot = "0.12"
+parking_lot = "0.13"
 # HTTP 抓取（萌娘百科 / 2DFan）
 reqwest = { version = "0.12", features = [
     "blocking",
