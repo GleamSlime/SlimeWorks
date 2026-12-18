@@ -24,9 +24,22 @@ pub const COVER_HEIGHT: u32 = 800;
 /// JPEG 质量：卡片级别预览，兼顾体积与清晰度。
 const JPEG_QUALITY: u8 = 82;
 
-/// 网格行列数：3 列 × 2 行（与 UI 六宫格排布一致）。
+/// 网格最大行列数：3 列 × 2 行（与 UI 六宫格排布一致）。
 const GRID_COLS: u32 = 3;
 const GRID_ROWS: u32 = 2;
+
+/// 按文件夹内实际书籍数量计算封面网格的（列数，行数）。
+///
+/// 1 本铺满，2 本左右各半，3 本三等分，4 本 2×2，5 本及以上沿用 3×2。
+pub fn grid_layout_for_book_count(book_count: usize) -> (u32, u32) {
+    match book_count {
+        0 | 1 => (1, 1),
+        2 => (2, 1),
+        3 => (3, 1),
+        4 => (2, 2),
+        _ => (GRID_COLS, GRID_ROWS),
+    }
+}
 
 /// 空位/损坏封面占位的底色。
 fn placeholder_color() -> Rgb<u8> {
@@ -264,6 +277,7 @@ pub fn regenerate_with_snapshot(
     }
 
     let subtree = collect_subtree_folder_ids(folder_id, folders);
+    let book_count = count_subtree_books(&subtree, novels);
     let candidates = collect_cover_candidates(&subtree, novels);
 
     let mut covers = Vec::new();
@@ -281,9 +295,23 @@ pub fn regenerate_with_snapshot(
         return Ok(None);
     }
 
-    let encoded = encode_grid(&covers)?;
+    let encoded = encode_grid_with_count(&covers, book_count)?;
     write_atomic(&cache_path, &encoded)?;
     Ok(Some(cache_path))
+}
+
+/// 统计子树内实际书籍数量（含无封面格式），用于决定封面网格铺法。
+fn count_subtree_books(subtree: &[String], novels: &[NovelMetadata]) -> usize {
+    let scope: HashSet<&str> = subtree.iter().map(String::as_str).collect();
+    novels
+        .iter()
+        .filter(|novel| {
+            novel
+                .folder_id
+                .as_deref()
+                .map_or(false, |folder_id| scope.contains(folder_id))
+        })
+        .count()
 }
 
 /// 按子树顺序收集前 N 个候选封面路径（保留书籍顺序，跳过空路径）。
@@ -316,9 +344,14 @@ fn load_cover_image(path: &Path) -> Result<DynamicImage> {
     Ok(image)
 }
 
-/// 把 ≤6 张封面合成 3×2 网格 JPEG。
+/// 把 ≤6 张封面按封面数计算网格并编码为 JPEG。
 pub fn encode_grid(covers: &[DynamicImage]) -> Result<Vec<u8>> {
-    let canvas = compose_grid(covers);
+    encode_grid_with_count(covers, covers.len())
+}
+
+/// 把 ≤6 张封面按文件夹实际书籍数量计算网格并编码为 JPEG。
+pub fn encode_grid_with_count(covers: &[DynamicImage], book_count: usize) -> Result<Vec<u8>> {
+    let canvas = compose_grid_with_count(covers, book_count);
     let mut bytes = Vec::new();
     let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY);
     encoder.encode_image(&DynamicImage::ImageRgb8(canvas))?;
@@ -326,19 +359,29 @@ pub fn encode_grid(covers: &[DynamicImage]) -> Result<Vec<u8>> {
 }
 
 /// 纯内存合成网格（便于单测）：每格按 `BoxFit.cover` 居中裁切铺满，
-/// 不足 6 张或单张损坏时保留占位底色。
+/// 网格行列按实际书籍数量铺满，缺封面或单张损坏时保留占位底色。
 pub fn compose_grid(covers: &[DynamicImage]) -> RgbImage {
+    compose_grid_with_count(covers, covers.len())
+}
+
+/// 按实际书籍数量合成网格；不足的空位保留占位底色（含无封面格式）。
+pub fn compose_grid_with_count(covers: &[DynamicImage], book_count: usize) -> RgbImage {
+    let total_books = book_count.max(covers.len());
+    let (cols, rows) = grid_layout_for_book_count(total_books);
+    let max_cells = (cols * rows) as usize;
     let mut canvas = RgbImage::from_pixel(COVER_WIDTH, COVER_HEIGHT, placeholder_color());
-    for (index, cover) in covers.iter().take(MAX_GRID_BOOKS).enumerate() {
-        let col = (index as u32) % GRID_COLS;
-        let row = (index as u32) / GRID_COLS;
-        if row >= GRID_ROWS {
-            break;
-        }
-        let x0 = col * COVER_WIDTH / GRID_COLS;
-        let x1 = (col + 1) * COVER_WIDTH / GRID_COLS;
-        let y0 = row * COVER_HEIGHT / GRID_ROWS;
-        let y1 = (row + 1) * COVER_HEIGHT / GRID_ROWS;
+    for (index, cover) in covers
+        .iter()
+        .take(MAX_GRID_BOOKS)
+        .take(max_cells)
+        .enumerate()
+    {
+        let col = (index as u32) % cols;
+        let row = (index as u32) / cols;
+        let x0 = col * COVER_WIDTH / cols;
+        let x1 = (col + 1) * COVER_WIDTH / cols;
+        let y0 = row * COVER_HEIGHT / rows;
+        let y1 = (row + 1) * COVER_HEIGHT / rows;
         let cell_width = x1 - x0;
         let cell_height = y1 - y0;
         if cell_width == 0 || cell_height == 0 {
@@ -444,16 +487,90 @@ mod tests {
     }
 
     #[test]
-    fn compose_grid_fills_missing_cells_with_placeholder() {
+    fn compose_grid_single_cover_fills_canvas() {
         let canvas = compose_grid(&[solid(80, 120, [230, 40, 40])]);
-        let placeholder = placeholder_color();
-        // 有 1 张封面：第 0 格为封面，其余 5 格为占位底色
-        let first = sample_pixel(&canvas, 1.0 / 6.0, 0.25);
-        assert!(first[0] > 180 && first[1] < 90 && first[2] < 90);
-        for (rx, ry) in [(0.5, 0.25), (5.0 / 6.0, 0.25), (1.0 / 6.0, 0.75)] {
+        for (rx, ry) in [(0.05, 0.05), (0.5, 0.5), (0.95, 0.95)] {
             let pixel = sample_pixel(&canvas, rx, ry);
-            assert_eq!(pixel, placeholder, "不足 6 张时缺失格应填占位底色");
+            assert!(
+                pixel[0] > 180 && pixel[1] < 90 && pixel[2] < 90,
+                "单本封面应铺满整张卡片，({}, {}) 实际 {:?}",
+                rx,
+                ry,
+                pixel
+            );
         }
+    }
+
+    #[test]
+    fn compose_grid_splits_by_actual_book_count() {
+        let red = solid(120, 180, [220, 30, 30]);
+        let green = solid(120, 180, [30, 200, 30]);
+        let blue = solid(120, 180, [30, 30, 210]);
+        let yellow = solid(120, 180, [210, 190, 30]);
+
+        // 2 本：左右各 1/2
+        let two = compose_grid(&[red.clone(), green.clone()]);
+        assert!(sample_pixel(&two, 0.25, 0.5)[0] > 180);
+        assert!(sample_pixel(&two, 0.75, 0.5)[1] > 150);
+
+        // 3 本：三列各 1/3 且铺满高度
+        let three = compose_grid(&[red.clone(), green.clone(), blue.clone()]);
+        assert!(sample_pixel(&three, 1.0 / 6.0, 0.5)[0] > 180);
+        assert!(sample_pixel(&three, 0.5, 0.5)[1] > 150);
+        assert!(sample_pixel(&three, 5.0 / 6.0, 0.5)[2] > 150);
+        assert!(sample_pixel(&three, 0.5, 0.95)[1] > 150, "三本应铺满整高");
+
+        // 4 本：2×2
+        let four = compose_grid(&[
+            red.clone(),
+            green.clone(),
+            blue.clone(),
+            yellow.clone(),
+        ]);
+        assert!(sample_pixel(&four, 0.25, 0.25)[0] > 180);
+        assert!(sample_pixel(&four, 0.75, 0.25)[1] > 150);
+        assert!(sample_pixel(&four, 0.25, 0.75)[2] > 150);
+        assert!(sample_pixel(&four, 0.75, 0.75)[0] > 150 && sample_pixel(&four, 0.75, 0.75)[1] > 130);
+
+        // 5 本：3×2，最后一格占位
+        let five = compose_grid(&[
+            red,
+            green,
+            blue,
+            yellow,
+            solid(120, 180, [30, 200, 200]),
+        ]);
+        assert_eq!(
+            sample_pixel(&five, 5.0 / 6.0, 0.75),
+            placeholder_color(),
+            "五本时第六格应为占位底色"
+        );
+    }
+
+    #[test]
+    fn compose_grid_uses_book_count_for_mixed_format_placeholders() {
+        // 混合格式：1 本 EPUB 有封面 + 1 本 TXT 无封面，共 2 本 → 左右各半，
+        // 右格留占位而不是把唯一封面铺满整张卡片。
+        let red = solid(120, 180, [220, 30, 30]);
+        let canvas = compose_grid_with_count(&[red], 2);
+        assert!(sample_pixel(&canvas, 0.25, 0.5)[0] > 180);
+        assert_eq!(
+            sample_pixel(&canvas, 0.75, 0.5),
+            placeholder_color(),
+            "无封面格式应保留占位格"
+        );
+    }
+
+    #[test]
+    fn grid_layout_matches_book_count() {
+        assert_eq!(grid_layout_for_book_count(0), (1, 1));
+        assert_eq!(grid_layout_for_book_count(1), (1, 1));
+        assert_eq!(grid_layout_for_book_count(2), (2, 1));
+        assert_eq!(grid_layout_for_book_count(3), (3, 1));
+        assert_eq!(grid_layout_for_book_count(4), (2, 2));
+        assert_eq!(grid_layout_for_book_count(5), (3, 2));
+        assert_eq!(grid_layout_for_book_count(6), (3, 2));
+        assert_eq!(grid_layout_for_book_count(20), (3, 2));
     }
 
     #[test]
