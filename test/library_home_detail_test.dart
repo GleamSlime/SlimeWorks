@@ -148,10 +148,48 @@ void main() {
     expect(find.text('12.3 万字'), findsWidgets);
     expect(find.text('示例出版社'), findsOneWidget);
     expect(find.text('一段内容简介'), findsOneWidget);
-    expect(find.byKey(const ValueKey('detail-start-reading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-start-reading')), findsNothing);
     expect(find.byKey(const ValueKey('detail-resume-reading')), findsOneWidget);
+    expect(find.text('阅读 第一章 启程'), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-chapter-list')), findsOneWidget);
     expect(find.text('第一章 启程'), findsOneWidget);
+  });
+
+  testWidgets('详情页阅读按钮未读显示开始阅读、读过显示最后阅读章节', (tester) async {
+    const details = NovelDetailsData(
+      novelId: 'book-1',
+      readingSeconds: 60,
+      wordCount: 1000,
+      chapterCount: 2,
+      chapters: <NovelChapterSummary>[
+        NovelChapterSummary(index: 0, title: '第一章 启程'),
+        NovelChapterSummary(index: 1, title: '第二章 星海'),
+      ],
+    );
+    getIt.registerSingleton<NovelDetailsService>(
+      _FakeDetailsService(details),
+    );
+    getIt.registerSingleton<NovelReadingStatsService>(
+      NovelReadingStatsService(),
+    );
+    final vm = Get.put(NovelLibraryViewModel());
+    final unread = _book('book-1', '测试之书', author: '作者甲');
+    vm.novels.assignAll(<NovelMetadata>[unread]);
+    await pumpAppPage(tester, LibraryBookDetailScreen(novel: unread));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('detail-start-reading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-resume-reading')), findsNothing);
+    expect(find.text('开始阅读'), findsOneWidget);
+
+    // 模拟阅读器保存进度后返回：详情页即使仍持有旧的 widget.novel，也要按 VM 实时进度显示最后章节。
+    vm.applyReadingProgress(novelId: unread.id, progress: 0.6);
+    await pumpAppPage(tester, LibraryBookDetailScreen(novel: unread));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('detail-start-reading')), findsNothing);
+    expect(find.byKey(const ValueKey('detail-resume-reading')), findsOneWidget);
+    expect(find.text('阅读 第二章 星海'), findsOneWidget);
   });
 
   testWidgets('详情页磨砂背景跟随主题背景主色并在切换主题时同步', (tester) async {
