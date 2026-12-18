@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
@@ -15,12 +16,16 @@ class LibraryHomeSection extends StatelessWidget {
     required this.icon,
     required this.child,
     this.subtitle,
+    this.onMore,
   });
 
   final String title;
   final String? subtitle;
   final StrokeIcon icon;
   final Widget child;
+
+  /// 右侧「更多」入口；为空时不展示。
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +73,38 @@ class LibraryHomeSection extends StatelessWidget {
                 ],
               ),
             ),
+            if (onMore != null)
+              TextButton(
+                key: ValueKey('library-home-more-$title'),
+                onPressed: onMore,
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: m.kSpace8,
+                    vertical: m.kSpace4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '更多',
+                      style: AppTextStyles.role(
+                        context,
+                        fontSize: m.fontSize12,
+                        weight: FontWeight.w500,
+                        color: s.accent,
+                      ),
+                    ),
+                    DrawIcon(
+                      StrokeIcons.chevronRight,
+                      size: m.kSpace14,
+                      color: s.accent,
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
         SizedBox(height: m.kSpace12),
@@ -76,6 +113,14 @@ class LibraryHomeSection extends StatelessWidget {
     );
   }
 }
+
+/// 按累计阅读时长倒序筛选出有阅读记录的书。
+List<NovelMetadata> libraryMostReadBooks(
+  List<NovelMetadata> books,
+  int Function(String novelId) secondsFor,
+) =>
+    books.where((book) => secondsFor(book.id) > 0).toList()
+      ..sort((a, b) => secondsFor(b.id).compareTo(secondsFor(a.id)));
 
 /// 首页空状态提示。
 class LibraryHomeEmptyHint extends StatelessWidget {

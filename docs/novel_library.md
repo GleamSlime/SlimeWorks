@@ -19,6 +19,7 @@
 | 层 | 文件 |
 |----|------|
 | 书库入口 | `lib/pages/collection/library/collection_library_screen.dart` |
+| 首页更多列表页 | `lib/pages/collection/library/library_home_collection_screen.dart` |
 | 旧版书库页 | `lib/pages/novel_library/novel_library_page.dart` |
 | 阅读器 | `lib/pages/novel_reader/novel_reader_page.dart` |
 | | `lib/pages/novel_reader/` (子组件) |
@@ -233,7 +234,8 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 ## 书库首页与书籍详情
 
 - **根页面页签**：`CollectionLibraryScreen` 根目录提供「首页 / 全部书籍」两个页签，默认进入首页；页签通过 `ScreenChromeData.centerWidget` 居中显示在顶栏，进入文件夹后隐藏页签并沿用原列表视图。顶栏右侧「当前书籍：N 本」统计当前范围（根目录全书库、文件夹子树）内本机与远程合并、经标签/收藏/搜索筛选后的书籍总数。
-- **首页**：展示总览（藏书、已开始阅读、累计阅读时长）、最近阅读（按 `lastReadAt` 倒序）、阅读时间最长（按累计阅读时长倒序）与底部「为你推荐」纵向列表；推荐列表滚动到底部自动加载下一页，带加载中、没有更多、空状态与失败重试；点击卡片进入书籍详情页。旧节点不支持 `recommend_novels` 时该节点推荐置空，不静默回退本机。
+- **首页**：展示总览（藏书、已开始阅读、累计阅读时长）、我的收藏（本机与远程收藏书籍合并）、最近阅读（按 `lastReadAt` 倒序）、阅读时间最长（按累计阅读时长倒序）与底部「为你推荐」纵向列表；推荐列表滚动到底部自动加载下一页，带加载中、没有更多、空状态与失败重试；点击卡片进入书籍详情页。旧节点不支持 `recommend_novels` 时该节点推荐置空，不静默回退本机。
+- **首页「更多」完整列表页**：我的收藏、最近阅读、阅读时间最长三个区块右侧均有「更多」入口，打开 `/collection/library/home/:kind`（`favorites` / `most-read` / `recent`）对应的 `LibraryHomeCollectionScreen`；列表每页 50 本，上拉加载更多直至「没有更多了」，顶部显示总数与排序说明，空态区分三类来源。收藏页沿用 `isFavorite` 收藏数据与书库排序规则；阅读时间最长按累计阅读时长倒序并显示「累计阅读 X」；最近阅读按 `lastReadAt` 倒序且展示全部记录（首页与阅读历史弹层仍裁剪到上限）。
 - **推荐核心**：本机 FFI `get_novel_recommendations` 与节点 action `recommend_novels` 共用 Rust `api_recommend`：取最近阅读前 20 本作种子，按标签 IDF 加权 Jaccard + 同作者 + 同文件夹（按夹大小降权）+ 标题字符 bigram Dice 打分；排除种子书、已读完降权并返回中文理由。倒排索引懒构建，仅随标签/作者/文件夹/标题/增删书等结构性变更重建；排序结果按「库 revision + 种子签名」缓存（单条），分页 offset/limit 复用同一排序结果保证不重复不遗漏；排序后按 `novel_id` 去重并保留稳定顺序。客户端按代际号丢弃过期请求，远程模式按已启用节点并行分页归并，归并输出时按还原后的原始书籍 ID 去重，同一本书跨来源只保留分数排序更靠前的一条。
 - **书籍详情页**：`LibraryBookDetailScreen`（路由 `/collection/library/book-detail`，`$extra` 传入 `NovelMetadata`）。有封面时以封面高斯模糊 + 暗色渐变作为全屏背景，前景采用 `BackdropFilter` 磨砂卡片；展示封面、标题、作者、格式/标签、阅读状态/进度、阅读时长、字数、文件大小、路径、添加/最后阅读时间、EPUB 扩展元数据（出版社、语言、出版日期、系列、标识/ISBN、主题、内容简介）以及章节目录；提供「开始阅读」「阅读 当前章节」与章节点击入口，均跳转到对应阅读器章节。
 - **详情数据接口**：新增 Rust `get_novel_details(novel_id)` 与本机/节点共用的 `get_novel_details` action，返回 JSON：`reading_seconds`、`word_count`、`chapter_count`、`chapters`（最多 500 条）、`epub`（出版社/语言/出版日期/标识/简介/系列/主题）。字数基于统一搜索文本统计（非空白字符数）；结果按 `novel_id` + 修改时间 + 文件大小缓存在 `novel_details_cache` 表，文件变化自动失效。

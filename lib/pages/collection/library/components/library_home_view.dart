@@ -9,11 +9,12 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/utils/format.dart';
+import 'package:slime_works/core/models/library_home_collection.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_book_strip.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_widgets_area.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
@@ -231,6 +232,13 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
     super.dispose();
   }
 
+  /// 打开对应区块的完整列表页。
+  void _openCollection(BuildContext context, LibraryHomeCollectionKind kind) {
+    CollectionLibraryHomeCollectionRoute(
+      kind: kind.routeValue,
+    ).push<void>(context);
+  }
+
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
     final metrics = notification.metrics;
@@ -254,15 +262,13 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
         ...viewModel.novels,
         ...viewModel.remoteNovels,
       ];
+      final favorites = viewModel.favoriteNovels
+          .take(8)
+          .toList(growable: false);
       final recent = viewModel.readingHistory.take(8).toList(growable: false);
       final recentLoading = viewModel.recentReadingLoading.value;
       int secondsFor(String id) => stats?.secondsOf(id) ?? 0;
-      final mostRead = allBooks
-          .where((book) => secondsFor(book.id) > 0)
-          .toList(growable: false)
-        ..sort(
-          (a, b) => secondsFor(b.id).compareTo(secondsFor(a.id)),
-        );
+      final mostRead = libraryMostReadBooks(allBooks, secondsFor);
       final topRead = mostRead.take(8).toList(growable: false);
       final readCount = allBooks
           .where((book) => book.progress > 0)
@@ -307,9 +313,40 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
               LibraryHomeWidgetsArea(onOpenLibrary: onBrowseAll),
               SizedBox(height: m.kSpace24),
               LibraryHomeSection(
+                title: '我的收藏',
+                subtitle: favorites.isEmpty ? null : '标记喜欢的书都在这里',
+                icon: StrokeIcons.favorite,
+                onMore: () => _openCollection(
+                  context,
+                  LibraryHomeCollectionKind.favorites,
+                ),
+                child: favorites.isEmpty
+                    ? LibraryHomeEmptyHint(
+                        icon: StrokeIcons.favoriteBorder,
+                        text: '还没有收藏的书籍，给喜欢的书点上收藏吧',
+                      )
+                    : LibraryHomeBookStrip(
+                        children: [
+                          for (final novel in favorites)
+                            LibraryHomeBookCard(
+                              novel: novel,
+                              onTap: () => openLibraryBookDetail(
+                                context,
+                                novel,
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+              SizedBox(height: m.kSpace24),
+              LibraryHomeSection(
                 title: '最近阅读',
                 subtitle: recent.isEmpty ? null : '继续上次停下的章节',
                 icon: StrokeIcons.history,
+                onMore: () => _openCollection(
+                  context,
+                  LibraryHomeCollectionKind.recent,
+                ),
                 child: recent.isEmpty && recentLoading
                     ? const LibraryRecentReadingSkeleton()
                     : recent.isEmpty
@@ -321,10 +358,10 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                         actionLabel: allBooks.isEmpty ? '前往全部书籍' : null,
                         onAction: allBooks.isEmpty ? onBrowseAll : null,
                       )
-                    : _HorizontalBookStrip(
+                    : LibraryHomeBookStrip(
                         children: [
                           for (var i = 0; i < recent.length; i++)
-                            _RecentBookCard(
+                            LibraryHomeBookCard(
                               novel: recent[i],
                               rank: null,
                               onTap: () => openLibraryBookDetail(
@@ -340,6 +377,10 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 title: '阅读时间最长',
                 subtitle: topRead.isEmpty ? null : '陪伴你最多的故事',
                 icon: StrokeIcons.schedule,
+                onMore: () => _openCollection(
+                  context,
+                  LibraryHomeCollectionKind.mostRead,
+                ),
                 child: topRead.isEmpty
                     ? LibraryHomeEmptyHint(
                         icon: StrokeIcons.timer,
@@ -347,10 +388,10 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                             ? '导入书籍后这里会记录你的阅读时长'
                             : '开始阅读后，这里会按累计阅读时长为你排名',
                       )
-                    : _HorizontalBookStrip(
+                    : LibraryHomeBookStrip(
                         children: [
                           for (var i = 0; i < topRead.length; i++)
-                            _RecentBookCard(
+                            LibraryHomeBookCard(
                               novel: topRead[i],
                               rank: i + 1,
                               readingSeconds: secondsFor(topRead[i].id),
@@ -589,156 +630,5 @@ class _OverviewStat extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _HorizontalBookStrip extends StatelessWidget {
-  const _HorizontalBookStrip({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: scaleH(250),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: children.length,
-        separatorBuilder: (_, _) => SizedBox(width: AppTheme.metrics.kSpace12),
-        itemBuilder: (context, index) => children[index],
-      ),
-    );
-  }
-}
-
-class _RecentBookCard extends StatelessWidget {
-  const _RecentBookCard({
-    required this.novel,
-    required this.onTap,
-    this.rank,
-    this.readingSeconds,
-  });
-
-  final NovelMetadata novel;
-  final VoidCallback onTap;
-  final int? rank;
-  final int? readingSeconds;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    final width = scaleW(132);
-    final subtitle = rank != null
-        ? formatReadingDuration(readingSeconds ?? 0)
-        : (novel.lastReadAt != null
-              ? _relativeTime(
-                  libraryEpochMillis(novel.lastReadAt!.toInt()),
-                )
-              : readingStatusLabel(novel.progress));
-    final progress = novel.progress.clamp(0.0, 1.0);
-    return SizedBox(
-      width: width,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: m.radius16,
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: m.radius12,
-                    child: AspectRatio(
-                      aspectRatio: 2 / 3,
-                      child: LibraryHomeCover(novel: novel),
-                    ),
-                  ),
-                  if (rank != null)
-                    Positioned(
-                      left: m.kSpace6,
-                      top: m.kSpace6,
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: m.kSpace8,
-                          vertical: m.kSpace2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.62),
-                          borderRadius: m.radiusPill,
-                        ),
-                        child: Text(
-                          '#$rank',
-                          style: AppTextStyles.role(
-                            context,
-                            fontSize: m.fontSize11,
-                            weight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (novel.progress > 0)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.vertical(
-                          bottom: Radius.circular(m.kSpace12),
-                        ),
-                        child: LinearProgressIndicator(
-                          value: progress,
-                          minHeight: 4,
-                          backgroundColor: Colors.black.withValues(alpha: 0.35),
-                          valueColor: AlwaysStoppedAnimation<Color>(s.accent),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              SizedBox(height: m.kSpace8),
-              PrivateText(
-                novel.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: m.fontSize13,
-                  weight: FontWeight.w600,
-                  color: s.textPrimary,
-                  height: 1.25,
-                ),
-              ),
-              SizedBox(height: m.kSpace2),
-              PrivateText(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: m.fontSize11,
-                  color: rank != null ? s.accent : s.textTertiary,
-                  weight: rank != null ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  static String _relativeTime(int millis) {
-    final time = DateTime.fromMillisecondsSinceEpoch(millis);
-    final diff = DateTime.now().difference(time);
-    if (diff.inMinutes < 1) return '刚刚阅读';
-    if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
-    if (diff.inDays < 1) return '${diff.inHours} 小时前';
-    if (diff.inDays < 30) return '${diff.inDays} 天前';
-    return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
   }
 }
