@@ -61,6 +61,7 @@ import 'package:slime_works/core/feedback/manga_download_task_adapter.dart';
 import 'package:slime_works/core/feedback/ncm_decrypt_task_adapter.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/system_notification_event_bridge.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
@@ -107,6 +108,8 @@ Future<void> main([List<String> args = const []]) async {
   await MockMode.load();
 
   getItInit();
+  // 尽早订阅安全/更新领域事件，避免启动期事件落在桥接层就绪之前。
+  getIt<SystemNotificationEventBridge>();
 
   // 初始化桌面窗口管理器
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {

@@ -7,6 +7,8 @@ import 'package:slime_works/core/feedback/manga_download_task_adapter.dart';
 import 'package:slime_works/core/feedback/ncm_decrypt_task_adapter.dart';
 import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/feedback/plugin_system_notification_sender.dart';
+import 'package:slime_works/core/feedback/system_notification_event_bridge.dart';
+import 'package:slime_works/core/feedback/system_notification_event_bus.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
@@ -77,9 +79,18 @@ void getItInit() {
   }
 
   getIt.registerLazySingleton<FeedbackCenter>(FeedbackCenter.new);
+  getIt.registerLazySingleton<SystemNotificationEventBus>(
+    SystemNotificationEventBus.new,
+  );
   getIt.registerLazySingleton<SystemNotificationService>(
     () => SystemNotificationService(sender: PluginSystemNotificationSender()),
   );
+  getIt.registerLazySingleton<SystemNotificationEventBridge>(() {
+    return SystemNotificationEventBridge(
+      notifications: getIt<SystemNotificationService>(),
+      bus: getIt<SystemNotificationEventBus>(),
+    )..start();
+  });
 
   getIt.registerLazySingleton<DesktopScreenProvider>(
     () => DesktopScreenProviderImpl(),
@@ -233,7 +244,9 @@ void getItInit() {
 
   // 应用更新服务
   getIt.registerLazySingleton<AppUpdateService>(() => AppUpdateService());
-  getIt.registerLazySingleton<OtaUpdateService>(() => OtaUpdateService());
+  getIt.registerLazySingleton<OtaUpdateService>(
+    () => OtaUpdateService(eventBus: getIt<SystemNotificationEventBus>()),
+  );
 
   // 语音识别任务队列与全局任务坞；适配器只监听队列，不改变执行逻辑。
   getIt.registerLazySingleton<TranscriptionTaskQueue>(
