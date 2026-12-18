@@ -415,6 +415,21 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                   },
                 ),
               ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('music_menu_ab_repeat'),
+                  leading: DrawIcon(StrokeIcons.eventRepeat),
+                  title: const Text('A-B 复读'),
+                  trailing: Text(
+                    viewModel.abRepeatActive ? '已设置' : '未设置',
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showABRepeatSheet(context, viewModel);
+                  },
+                ),
+              ),
               const AppDivider(),
               // 危险项整行染色：混在一列普通操作里最容易被顺手点到。
               ListTile(
