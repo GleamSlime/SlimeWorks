@@ -8,6 +8,10 @@ abstract final class NodeActions {
 
   /// 小说库：按需补生成文件夹合成封面（缓存缺失时批量触发一次）。
   static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
+  /// 小说库正文分页搜索（FTS5 侧车索引，未就绪时节点自动降级扫描）。
+  static const String searchAllNovelsPage = 'search_all_novels_page';
+  static const String getNovelSearchIndexStatus = 'get_novel_search_index_status';
+  static const String ensureNovelSearchIndex = 'ensure_novel_search_index';
   static const String listRecentNovels = 'list_recent_novels';
   // ── 书库标签管理与全库扫描 ──
   static const String listNovelTagRules = 'list_novel_tag_rules';
@@ -249,7 +253,9 @@ abstract final class NodeActionTimeouts {
       );
     }
     // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。
-    if (action == 'search_in_novel' || action == 'search_all_novels') {
+    if (action == 'search_in_novel' ||
+        action == 'search_all_novels' ||
+        action == 'search_all_novels_page') {
       return Options(
         sendTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 90),

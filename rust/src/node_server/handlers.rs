@@ -1389,6 +1389,30 @@ async fn dispatch_action_inner(
             .map_err(|e| format!("搜索小说任务失败: {}", e))?
         }
 
+        "search_all_novels_page" => {
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::search_all_novels_page_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("分页搜索小说任务失败: {}", e))?
+        }
+
+        "get_novel_search_index_status" => {
+            tokio::task::spawn_blocking(super::novel_read::get_novel_search_index_status_blocking)
+                .await
+                .map_err(|e| format!("读取搜索索引状态任务失败: {}", e))?
+        }
+
+        "ensure_novel_search_index" => {
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::ensure_novel_search_index_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("启动搜索索引构建任务失败: {}", e))?
+        }
+
         "search_in_novel" => {
             let raw_path = params["file_path"].as_str().unwrap_or("");
             let file_path = validate_novel_file_path(raw_path, "搜索小说内容失败", true)?;

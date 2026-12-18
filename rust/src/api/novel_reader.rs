@@ -97,7 +97,7 @@ pub async fn get_novel_recommendations(offset: usize, limit: usize) -> Result<St
 }
 
 // 转换辅助函数
-fn convert_metadata(meta: novel_reader::types::NovelMetadata) -> NovelMetadata {
+pub(crate) fn convert_metadata(meta: novel_reader::types::NovelMetadata) -> NovelMetadata {
     NovelMetadata {
         id: meta.id,
         title: meta.title,
@@ -529,6 +529,7 @@ pub fn search_in_all_novels(
         .map_err(|e| anyhow::anyhow!(e))?;
     Ok(results.into_iter().map(convert_search_result).collect())
 }
+
 
 /// 扫描批次结果
 #[derive(Debug, Clone)]
