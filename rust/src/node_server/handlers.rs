@@ -76,6 +76,8 @@ fn ensure_ledger_ready() -> Result<(), String> {
     let path = get_app_data_path("ledger/ledger.db");
     let cfg = json!({ "db_path": path.to_string_lossy().to_string() });
     ledger_module::api::ledger_init(cfg.to_string())?;
+    // 节点常驻：账本初始化后由节点侧统一托管邮件与定时记账调度，客户端不重复触发
+    let _ = ledger_module::api::ledger_scheduler_start();
     Ok(())
 }
 
@@ -2859,6 +2861,31 @@ async fn dispatch_action_inner(
             ledger_module::api::ledger_delete_category(i_field(&params, "id")),
             "删除类别",
         ),
+        "ledger_list_tag_groups" => ledger_json(ledger_module::api_extras::ledger_list_tag_groups(), "获取标签分组"),
+        "ledger_list_tags" => ledger_json(ledger_module::api_extras::ledger_list_tags(i_field(&params, "group_id")), "获取标签"),
+        "ledger_upsert_tag_group" => ledger_scalar(ledger_module::api_extras::ledger_upsert_tag_group(s_field(&params, "group_json")), "id", "保存标签分组"),
+        "ledger_delete_tag_group" => ledger_text(ledger_module::api_extras::ledger_delete_tag_group(i_field(&params, "id")), "删除标签分组"),
+        "ledger_upsert_tag" => ledger_scalar(ledger_module::api_extras::ledger_upsert_tag(s_field(&params, "tag_json")), "id", "保存标签"),
+        "ledger_upsert_tag_by_name" => ledger_json(ledger_module::api_extras::ledger_upsert_tag_by_name(s_field(&params, "name"), i_field(&params, "group_id")), "按名称保存标签"),
+        "ledger_delete_tag" => ledger_text(ledger_module::api_extras::ledger_delete_tag(i_field(&params, "id")), "删除标签"),
+        "ledger_merge_tag" => ledger_text(ledger_module::api_extras::ledger_merge_tag(i_field(&params, "from_id"), i_field(&params, "to_id")), "合并标签"),
+        "ledger_list_tx_templates" => ledger_json(ledger_module::api_extras::ledger_list_tx_templates(), "获取记账模板"),
+        "ledger_upsert_tx_template" => ledger_scalar(ledger_module::api_extras::ledger_upsert_tx_template(s_field(&params, "template_json")), "id", "保存记账模板"),
+        "ledger_delete_tx_template" => ledger_text(ledger_module::api_extras::ledger_delete_tx_template(i_field(&params, "id")), "删除记账模板"),
+        "ledger_mark_template_used" => ledger_void(ledger_module::api_extras::ledger_mark_template_used(i_field(&params, "id")), "标记模板使用"),
+        "ledger_list_schedules" => ledger_json(ledger_module::api_extras::ledger_list_schedules(), "获取定时规则"),
+        "ledger_upsert_schedule" => ledger_scalar(ledger_module::api_extras::ledger_upsert_schedule(s_field(&params, "schedule_json")), "id", "保存定时规则"),
+        "ledger_set_schedule_enabled" => ledger_void(ledger_module::api_extras::ledger_set_schedule_enabled(i_field(&params, "id"), b_field(&params, "enabled")), "切换定时规则"),
+        "ledger_delete_schedule" => ledger_void(ledger_module::api_extras::ledger_delete_schedule(i_field(&params, "id")), "删除定时规则"),
+        "ledger_run_due_schedules" => ledger_json(ledger_module::api_extras::ledger_run_due_schedules(), "执行到点定时规则"),
+        "ledger_list_attachments" => ledger_json(ledger_module::api_extras::ledger_list_attachments(s_field(&params, "tx_ids_json")), "获取流水附件"),
+        "ledger_add_attachment" => ledger_json(ledger_module::api_extras::ledger_add_attachment(i_field(&params, "tx_id"), s_field(&params, "file_name"), s_field(&params, "mime_type"), s_field(&params, "data_base64")), "保存流水附件"),
+        "ledger_get_attachment" => ledger_json(ledger_module::api_extras::ledger_get_attachment(i_field(&params, "id")), "读取流水附件"),
+        "ledger_delete_attachment" => ledger_void(ledger_module::api_extras::ledger_delete_attachment(i_field(&params, "id")), "删除流水附件"),
+        "ledger_list_backups" => ledger_json(ledger_module::api_extras::ledger_list_backups(), "获取备份记录"),
+        "ledger_add_backup" => ledger_scalar(ledger_module::api_extras::ledger_add_backup(s_field(&params, "backup_json")), "id", "保存备份记录"),
+        "ledger_delete_backup" => ledger_void(ledger_module::api_extras::ledger_delete_backup(i_field(&params, "id")), "删除备份记录"),
+        "ledger_import_legacy" => ledger_json(ledger_module::api_extras::ledger_import_legacy(s_field(&params, "legacy_json")), "迁移旧账本数据"),
         "ledger_list_merchant_memory" => ledger_json(
             ledger_module::api::ledger_list_merchant_memory(),
             "获取商户记忆",

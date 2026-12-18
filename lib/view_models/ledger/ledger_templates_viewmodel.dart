@@ -2,18 +2,12 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 
-/// 模板与定时记账页。
-///
-/// 两样都在 [LedgerStubStore]：后端还没有 `tx_templates` / `schedules` 两张表，
-/// 界面上必须挂"演示数据"水印。但它们要记的那笔账是真的——点模板记下来的流水
-/// 直接进 Rust 的账本，所以这一页不能整页标成演示，只有模板和规则那两块要标。
+/// 模板与定时记账页：模板、定时规则都由账本库持久化，节点模式下走节点调度执行。
 class LedgerTemplatesViewModel extends BaseViewModel {
   final LedgerService _service = GetIt.instance.get<LedgerService>();
-  final LedgerStubStore _store = LedgerStubStore.instance;
 
   final RxList<LedgerTxTemplate> templates = <LedgerTxTemplate>[].obs;
   final RxList<LedgerSchedule> schedules = <LedgerSchedule>[].obs;
@@ -27,24 +21,15 @@ class LedgerTemplatesViewModel extends BaseViewModel {
   @override
   Future<void> onInitAsync() async {
     await _service.ensureInitialized();
-    await _store.init();
     await reload();
     super.onInitAsync();
-  }
-
-  /// 远程节点模式下模板/定时规则还没有节点侧 action，写操作必须显式拒绝。
-  /// 静默写本机再提示「已保存」就是假成功（用户切回本机才看得到）。
-  bool _blockedInRemoteMode(String what) {
-    if (!_service.isRemoteNodeMode) return false;
-    setError('$what暂不支持远程节点：该功能还没有节点侧实现，请切换到「本机」后再操作');
-    return true;
   }
 
   Future<void> reload() async {
     setLoading(true);
     try {
-      templates.assignAll(await _store.listTxTemplates());
-      schedules.assignAll(await _store.listSchedules());
+      templates.assignAll(await _service.listTxTemplates());
+      schedules.assignAll(await _service.listSchedules());
       accounts.assignAll(await _service.listAccounts());
       categories.assignAll(await _service.listCategories());
       clearError();
@@ -85,7 +70,7 @@ class LedgerTemplatesViewModel extends BaseViewModel {
     return null;
   }
 
-  /// 模板里存的账户可能已经被删了（桩阶段没有外键拦着），这时候按名字也认一次
+  /// 模板里存的账户可能已经被停用或改名，按 id 认不到时再按名字认一次
   LedgerAccount? accountOfTemplate(LedgerTxTemplate t) {
     final byId = accountOf(t.accountId);
     if (byId != null) return byId;
@@ -99,13 +84,8 @@ class LedgerTemplatesViewModel extends BaseViewModel {
   bool canUse(LedgerTxTemplate t) => t.accountId == 0 || accountOfTemplate(t) != null;
 
   Future<bool> deleteTemplate(LedgerTxTemplate template) async {
-    if (_blockedInRemoteMode('删除模板')) return false;
     try {
-      final tied = schedulesOf(template.id).length;
-      await _store.deleteTxTemplate(template.id);
-      lastMessage.value = tied > 0
-          ? '模板「${template.title}」已删除，挂在它上面的 $tied 条定时规则一起删了'
-          : '模板「${template.title}」已删除';
+      lastMessage.value = await _service.deleteTxTemplate(template.id);
       await reload();
       return true;
     } catch (e) {
@@ -125,8 +105,7 @@ class LedgerTemplatesViewModel extends BaseViewModel {
   }
 
   Future<void> markUsed(LedgerTxTemplate template) async {
-    if (_blockedInRemoteMode('标记模板使用')) return;
-    await _store.markTemplateUsed(template.id);
+    await _service.markTemplateUsed(template.id);
     await reload();
   }
 
@@ -149,9 +128,8 @@ class LedgerTemplatesViewModel extends BaseViewModel {
   int get runningSchedules => schedules.where((s) => s.enabled).length;
 
   Future<bool> saveSchedule(LedgerSchedule schedule) async {
-    if (_blockedInRemoteMode('定时规则')) return false;
     try {
-      await _store.upsertSchedule(schedule);
+      await _service.upsertSchedule(schedule);
       lastMessage.value = schedule.id > 0
           ? '规则「${schedule.name}」已更新'
           : '规则「${schedule.name}」已添加';
@@ -164,9 +142,8 @@ class LedgerTemplatesViewModel extends BaseViewModel {
   }
 
   Future<bool> toggleSchedule(LedgerSchedule schedule) async {
-    if (_blockedInRemoteMode('切换定时规则')) return false;
     try {
-      await _store.setScheduleEnabled(schedule.id, !schedule.enabled);
+      await _service.setScheduleEnabled(schedule.id, !schedule.enabled);
       lastMessage.value = schedule.enabled
           ? '规则「${schedule.name}」已停用，到点不会记账'
           : '规则「${schedule.name}」已启用';
@@ -179,9 +156,8 @@ class LedgerTemplatesViewModel extends BaseViewModel {
   }
 
   Future<bool> deleteSchedule(LedgerSchedule schedule) async {
-    if (_blockedInRemoteMode('删除定时规则')) return false;
     try {
-      await _store.deleteSchedule(schedule.id);
+      await _service.deleteSchedule(schedule.id);
       lastMessage.value = '规则「${schedule.name}」已删除';
       await reload();
       return true;
