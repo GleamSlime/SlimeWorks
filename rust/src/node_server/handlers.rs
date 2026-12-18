@@ -13,7 +13,13 @@ use std::path::{Path, PathBuf};
 mod path_validation;
 use path_validation::*;
 
+pub use super::novel_file::read_novel_file_bytes;
 pub use super::novel_image::{read_novel_epub_image_bytes, NovelCoverError};
+
+/// 供节点小说文件下载接口复用的已登记路径校验（拒绝符号链接与未入库路径）。
+pub(super) fn validate_registered_novel_file(raw: &str) -> Result<String, String> {
+    validate_novel_file_path(raw, "读取小说文件失败", true)
+}
 
 // ── 流水账（ledger）动作的公共收口 ────────────────────────────────────────────
 
