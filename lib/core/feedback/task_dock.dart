@@ -27,11 +27,15 @@ class TaskDock extends StatefulWidget {
     this.onOpenNotifications,
     this.router,
     this.routeObserver,
+    this.hidden = false,
   });
 
   final TaskCenter center;
   final ValueChanged<String>? onCancel;
   final VoidCallback? onOpenNotifications;
+
+  /// 弹窗打开时仅隐藏而不卸载，保留固定展开等组件状态。
+  final bool hidden;
 
   /// 用于判断阅读器隐藏；为空时取最近 GoRouter，再回退全局路由。
   final GoRouter? router;
@@ -70,6 +74,11 @@ class _TaskDockState extends State<TaskDock> {
     if (!identical(oldWidget.center, widget.center)) {
       oldWidget.center.removeListener(_onChanged);
       widget.center.addListener(_onChanged);
+    }
+    if (widget.hidden && !oldWidget.hidden) {
+      // 弹窗打开时清理悬停态，关闭后只恢复用户固定展开的状态。
+      _closeTimer?.cancel();
+      _hovered = false;
     }
     _bindRouter();
     _bindRouteObserver(widget.routeObserver ?? TaskDockRouteObserver.shared);
@@ -161,6 +170,7 @@ class _TaskDockState extends State<TaskDock> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.hidden) return const SizedBox.shrink();
     if (!taskDockVisibleForLocation(_location) ||
         (_routeObserver?.readerIn(
               _router?.routerDelegate.navigatorKey.currentState,
@@ -264,7 +274,11 @@ class _TaskDockState extends State<TaskDock> {
             child: Row(
               mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
               children: [
-                _TaskStatusIcon(running: running, failed: failed, paused: paused),
+                _TaskStatusIcon(
+                  running: running,
+                  failed: failed,
+                  paused: paused,
+                ),
                 SizedBox(width: m.kSpace8),
                 if (!mobile)
                   Expanded(

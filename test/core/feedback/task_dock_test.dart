@@ -6,6 +6,8 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
+import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 import 'package:slime_works/core/feedback/task_dock.dart';
 import 'package:slime_works/core/routes/app_routes.dart' show navigatorKey;
@@ -232,9 +234,55 @@ void main() {
     center.upsert(_task('mobile', AppTaskStatus.running, indeterminate: true));
 
     await tester.pumpWidget(_app(center));
-    final rect = tester.getRect(find.byKey(const ValueKey('task-dock-trigger')));
+    final rect = tester.getRect(
+      find.byKey(const ValueKey('task-dock-trigger')),
+    );
     // 底部主导航高 56，安全区 34；任务坞底边应留在二者之上。
     expect(rect.bottom, lessThanOrEqualTo(812 - 34 - 56));
+    await drainTimers(tester);
+  });
+
+  testWidgets('弹窗打开后关闭仍保留任务坞固定展开状态', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final feedback = FeedbackCenter();
+    FeedbackStore.overrideForTest(feedback);
+    addTearDown(() {
+      FeedbackStore.overrideForTest(null);
+      feedback.dispose();
+    });
+    center.upsert(_task('pinned', AppTaskStatus.running, indeterminate: true));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: FeedbackPortal(
+          taskCenter: center,
+          child: const Scaffold(body: SizedBox.expand()),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('任务中心'), findsOneWidget);
+
+    feedback.setModalOpen(true);
+    await tester.pump();
+    expect(find.text('任务中心'), findsNothing);
+
+    feedback.setModalOpen(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('任务中心'), findsOneWidget);
     await drainTimers(tester);
   });
 
