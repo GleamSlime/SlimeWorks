@@ -23,6 +23,7 @@ import 'package:slime_works/pages/collection/picture/components/media_card_conte
 import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
+import 'package:slime_works/pages/collection/library/components/library_root_tab_switcher.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
@@ -983,61 +984,83 @@ class _CollectionLibraryScreenState
                       final isSelecting = viewModel.isSelecting.value;
                       final inFolder = viewModel.currentFolderId.value != null;
                       final showRootTabs = !inFolder;
-                      final content = showRootTabs && _libraryTabIndex == 0
-                          ? LibraryHomeView(
-                              viewModel: viewModel,
-                              onBrowseAll: () =>
-                                  setState(() => _libraryTabIndex = 1),
-                              onRefresh: _refreshAll,
+                      final content = showRootTabs
+                          ? LibraryRootTabSwitcher(
+                              tabIndex: _libraryTabIndex,
+                              home: LibraryHomeView(
+                                viewModel: viewModel,
+                                onBrowseAll: () =>
+                                    setState(() => _libraryTabIndex = 1),
+                                onRefresh: _refreshAll,
+                              ),
+                              grid: _buildGrid(isSelecting, inFolder),
                             )
                           : _buildGrid(isSelecting, inFolder);
 
-                      return Column(
-                        children: [
-                          if (showRootTabs)
-                            Padding(
-                              // 根页签是固定头部：顶栏/安全区高度只在此处让一次，
-                              // 下方滚动内容不再重复补顶栏 inset。
-                              padding: EdgeInsets.only(top: topInset),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
+                      if (showRootTabs) {
+                        // 根页签悬浮在内容之上：不占布局高度，内容滚到页签后面；
+                        // 内容自身 padding 只补一次页签高度，顶栏 inset 仍由外壳处理一次。
+                        return Column(
+                          children: [
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
                                 children: [
-                                  LibraryLoadErrorBanner(
-                                    viewModel: viewModel,
-                                    initializationError: initializationError,
-                                    onRetry: () => unawaited(_refreshAll()),
-                                    includeTopInset: false,
+                                  LibraryContentTopInset(
+                                    value: LibraryRootTabs.preferredHeight(
+                                      bodyContext,
+                                    ),
+                                    child: content,
                                   ),
-                                  LibraryRootTabs(
-                                    index: _libraryTabIndex,
-                                    onChanged: (index) {
-                                      setState(() => _libraryTabIndex = index);
-                                      if (index == 0) {
-                                        unawaited(_refreshReadingStats());
-                                      }
-                                    },
+                                  Positioned(
+                                    top: topInset,
+                                    left: 0,
+                                    right: 0,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        LibraryLoadErrorBanner(
+                                          viewModel: viewModel,
+                                          initializationError:
+                                              initializationError,
+                                          onRetry: () =>
+                                              unawaited(_refreshAll()),
+                                          includeTopInset: false,
+                                        ),
+                                        LibraryRootTabs(
+                                          index: _libraryTabIndex,
+                                          onChanged: (index) {
+                                            setState(
+                                              () => _libraryTabIndex = index,
+                                            );
+                                            if (index == 0) {
+                                              unawaited(
+                                                _refreshReadingStats(),
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),
-                            )
-                          else ...[
-                            LibraryLoadErrorBanner(
-                              viewModel: viewModel,
-                              initializationError: initializationError,
-                              onRetry: () => unawaited(_refreshAll()),
                             ),
-                            // 文件夹内仍保留一条呼吸间距，顶栏返回键负责回到根目录
-                            SizedBox(height: appMetrics.kSpace8),
+                            if (isSelecting)
+                              LibrarySelectionBar(viewModel: viewModel),
                           ],
-                          Expanded(
-                            child: showRootTabs && topInset > 0
-                                ? MediaQuery.removePadding(
-                                    context: bodyContext,
-                                    removeTop: true,
-                                    child: content,
-                                  )
-                                : content,
+                        );
+                      }
+                      return Column(
+                        children: [
+                          LibraryLoadErrorBanner(
+                            viewModel: viewModel,
+                            initializationError: initializationError,
+                            onRetry: () => unawaited(_refreshAll()),
                           ),
+                          // 文件夹内仍保留一条呼吸间距，顶栏返回键负责回到根目录
+                          SizedBox(height: appMetrics.kSpace8),
+                          Expanded(child: content),
                           if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
                         ],
                       );
@@ -1151,7 +1174,15 @@ class _CollectionLibraryScreenState
       final gridView = GridView.custom(
         key: _gridKey,
         controller: _scrollController,
-        padding: mobileContentPadding(context, EdgeInsets.all(AppTheme.metrics.kSpace12)),
+        padding: mobileContentPadding(
+          context,
+          EdgeInsets.fromLTRB(
+            AppTheme.metrics.kSpace12,
+            AppTheme.metrics.kSpace12 + LibraryContentTopInset.of(context),
+            AppTheme.metrics.kSpace12,
+            AppTheme.metrics.kSpace12,
+          ),
+        ),
         // cacheExtent 已迁移 scrollCacheExtent（Flutter 3.41 起废弃旧参数）
         scrollCacheExtent: const ScrollCacheExtent.pixels(500),
         physics: const BouncingScrollPhysics(),
