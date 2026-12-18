@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
@@ -151,6 +152,7 @@ Future<_StubNodeSettingsService> _mountReader(
   TargetPlatform? targetPlatform,
   VoidCallback? onCloseFloatingWindow,
   VoidCallback? onEscapeFloatingWindow,
+  void Function(_StubNodeSettingsService service)? configure,
 }) async {
   if (targetPlatform != null) {
     debugDefaultTargetPlatformOverride = targetPlatform;
@@ -167,6 +169,7 @@ Future<_StubNodeSettingsService> _mountReader(
     secondChapter: secondChapter,
     failFavorite: failFavorite,
   );
+  configure?.call(service);
   getIt.registerSingleton<NodeSettingsService>(service);
 
   final metadata = NovelMetadata(
@@ -1161,6 +1164,46 @@ void main() {
       _scrollFraction(_imagePageController(tester, 0)),
       closeTo(0.35, 0.03),
     );
+    await unmountPage(tester);
+  });
+
+  testWidgets('远程含图 HTML 后续页面批注按整章偏移渲染', (tester) async {
+    final chapter = _overflowingImageChapter(pageCount: 4);
+    final map = ReaderHtmlTextMap.fromHtml(chapter);
+    const quote = '第2页图文';
+    final start = map.text.indexOf(quote);
+    expect(start, greaterThan(0));
+    await _mountReader(
+      tester,
+      firstChapter: chapter,
+      configure: (service) {
+        service.annotations['remote-page-ann'] = <String, dynamic>{
+          'id': 'remote-page-ann',
+          'novel_id': 'raw-book',
+          'chapter_id': '',
+          'chapter_index': 0,
+          'start': start,
+          'end': start + quote.length,
+          'quote': quote,
+          'kind': 'highlight',
+          'color': 0xFF8165F5,
+          'note': null,
+          'created_at': '2026-01-01T00:00:00.000Z',
+          'updated_at': '2026-01-01T00:00:00.000Z',
+        };
+      },
+    );
+    final pages = _totalPages(tester);
+    expect(pages, greaterThan(1));
+    var found = false;
+    for (var page = 1; page < pages; page++) {
+      await _tapReader(tester, _phoneSize.width * 0.9);
+      if (find.byType(ReaderAnnotationMark).evaluate().isNotEmpty) {
+        found = true;
+        break;
+      }
+    }
+    expect(found, isTrue);
     await unmountPage(tester);
   });
 

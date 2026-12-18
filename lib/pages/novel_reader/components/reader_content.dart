@@ -600,8 +600,10 @@ class ReaderContentState extends State<ReaderContent> {
     }
     _chunkVisibleOffsets = List<int>.filled(_contentChunks.length + 1, 0);
     for (int i = 0; i < _contentChunks.length; i++) {
+      // HTML 选区/批注坐标与分页一致，统一用折叠空白后的 map.text 偏移，
+      // 否则 XHTML 缩进空白会让后续分块的批注整体错位。
       final int length = isHtml
-          ? readerHtmlVisibleText(_contentChunks[i]).length
+          ? ReaderHtmlTextMap.fromHtml(_contentChunks[i]).text.length
           : _contentChunks[i].length;
       _chunkVisibleOffsets[i + 1] = _chunkVisibleOffsets[i] + length;
     }
@@ -2122,25 +2124,19 @@ class ReaderContentState extends State<ReaderContent> {
     final pageText = _pageHtmlAnalysisFor(html);
     final visible = pageText.visibleText;
     final visibleLength = pageText.map.text.length;
-    final localAnnotations = _currentAnnotations()
+    final chapterAnnotations = _currentAnnotations()
         .where(
           (annotation) =>
               annotation.end > baseOffset &&
               annotation.start < baseOffset + visibleLength,
         )
-        .map(
-          (annotation) => annotation.copyWith(
-            start: (annotation.start - baseOffset).clamp(0, visibleLength),
-            end: (annotation.end - baseOffset).clamp(0, visibleLength),
-          ),
-        )
         .toList();
-    final annotations = localAnnotations.isEmpty
+    final annotations = chapterAnnotations.isEmpty
         ? const <NovelAnnotation>[]
         : readerHtmlSourceAnnotations(
                 html: controller.currentContent.value,
                 textMap: _chapterTextMapFor(controller.currentContent.value),
-                annotations: localAnnotations,
+                annotations: chapterAnnotations,
                 visibleBaseOffset: baseOffset,
               )
               .map(
@@ -2590,23 +2586,17 @@ class ReaderContentState extends State<ReaderContent> {
   ) {
     final base = _chunkVisibleOffsets[chunkIndex];
     final end = _chunkVisibleOffsets[chunkIndex + 1];
-    final annotations = _currentAnnotations()
+    final chapterAnnotations = _currentAnnotations()
         .where((annotation) => annotation.start < end && annotation.end > base)
-        .map(
-          (annotation) => annotation.copyWith(
-            start: (annotation.start - base).clamp(0, end - base).toInt(),
-            end: (annotation.end - base).clamp(0, end - base).toInt(),
-          ),
-        )
         .toList();
-    final annotatedHtml = annotations.isEmpty
+    final annotatedHtml = chapterAnnotations.isEmpty
         ? htmlChunk
         : applyReaderAnnotationsToHtml(
             htmlChunk,
             readerHtmlSourceAnnotations(
               html: controller.currentContent.value,
               textMap: _chapterTextMapFor(controller.currentContent.value),
-              annotations: annotations,
+              annotations: chapterAnnotations,
               visibleBaseOffset: base,
             ),
           );
