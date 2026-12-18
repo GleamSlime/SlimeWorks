@@ -90,11 +90,20 @@ struct CachedRanking {
     items: Vec<RecommendedNovel>,
 }
 
-/// 单个全局缓存状态：倒排索引 + 最近一次完整排序结果（只保留一条，避免无界增长）。
+/// 按书库版本缓存最近阅读种子及其签名，避免每次推荐请求都扫描 10 万条元数据。
+#[derive(Clone)]
+struct CachedSeeds {
+    library_revision: u64,
+    indices: Vec<usize>,
+    signature: u64,
+}
+
+/// 单个全局缓存状态：倒排索引 + 最近一次完整排序结果 + 种子缓存（均为固定单条，避免无界增长）。
 #[derive(Default)]
 struct RecommendationState {
     index: Option<RecommendationIndex>,
     ranking: Option<CachedRanking>,
+    seeds: Option<CachedSeeds>,
 }
 
 static RECOMMENDATION_STATE: OnceLock<Mutex<RecommendationState>> = OnceLock::new();
@@ -114,13 +123,33 @@ pub fn get_novel_recommendations_page(
     let mut state = recommendation_state()
         .lock()
         .map_err(|e| format!("获取推荐缓存失败: {}", e))?;
-    Ok(recommend_page_with_state(
+    // 种子列表与签名只随书库 revision 变化，命中缓存时无需再扫描整库元数据。
+    if state
+        .seeds
+        .as_ref()
+        .is_none_or(|cached| cached.library_revision != revision)
+    {
+        let indices = collect_seed_indices(&library);
+        let signature = if indices.is_empty() {
+            0
+        } else {
+            seed_signature(&library, &indices)
+        };
+        state.seeds = Some(CachedSeeds {
+            library_revision: revision,
+            indices,
+            signature,
+        });
+    }
+    let seeds = state.seeds.clone();
+    Ok(recommend_page_with_state_seeded(
         &library,
         offset,
         limit,
         &mut state,
         revision,
         structure_revision,
+        seeds.as_ref(),
     ))
 }
 
@@ -139,6 +168,7 @@ pub(crate) fn reset_recommendation_cache() {
 }
 
 /// 在给定缓存状态下计算推荐分页：校验限制、选种子、按需重建索引与排序。
+#[cfg(test)]
 fn recommend_page_with_state(
     library: &[NovelMetadata],
     offset: usize,
@@ -147,18 +177,49 @@ fn recommend_page_with_state(
     library_revision: u64,
     structure_revision: u64,
 ) -> RecommendationPage {
+    recommend_page_with_state_seeded(
+        library,
+        offset,
+        limit,
+        state,
+        library_revision,
+        structure_revision,
+        None,
+    )
+}
+
+/// 带可选种子缓存的推荐分页实现；None 时按传入书库现场计算种子。
+fn recommend_page_with_state_seeded(
+    library: &[NovelMetadata],
+    offset: usize,
+    limit: usize,
+    state: &mut RecommendationState,
+    library_revision: u64,
+    structure_revision: u64,
+    cached_seeds: Option<&CachedSeeds>,
+) -> RecommendationPage {
     let limit = limit.clamp(1, MAX_RECOMMEND_LIMIT);
     if library.is_empty() {
         return empty_page(offset, limit);
     }
 
-    let seed_indices = collect_seed_indices(library);
+    let (seed_indices, seed_signature) = match cached_seeds {
+        Some(cached) => (cached.indices.clone(), cached.signature),
+        None => {
+            let indices = collect_seed_indices(library);
+            let signature = if indices.is_empty() {
+                0
+            } else {
+                seed_signature(library, &indices)
+            };
+            (indices, signature)
+        }
+    };
     if seed_indices.is_empty() {
         // 没有阅读历史时清掉旧排序缓存：即使库没动，重新读一本后也要立即重新算。
         state.ranking = None;
         return empty_page(offset, limit);
     }
-    let seed_signature = seed_signature(library, &seed_indices);
     let key = RankingKey {
         library_revision,
         seed_signature,
