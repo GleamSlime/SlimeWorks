@@ -273,3 +273,135 @@ pub fn ledger_get_logs(limit: i64) -> Result<String, String> {
 pub fn ledger_clear_logs() -> Result<(), String> {
     ledger_module::api::ledger_clear_logs()
 }
+
+// ── 标签、模板、定时规则、附件与备份 ─────────────────────────────────────────
+
+#[frb(sync)]
+pub fn ledger_list_tag_groups() -> Result<String, String> {
+    ledger_module::api_extras::ledger_list_tag_groups()
+}
+
+#[frb(sync)]
+pub fn ledger_list_tags(group_id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_list_tags(group_id)
+}
+
+#[frb(sync)]
+pub fn ledger_upsert_tag_group(group_json: String) -> Result<i64, String> {
+    ledger_module::api_extras::ledger_upsert_tag_group(group_json)
+}
+
+#[frb(sync)]
+pub fn ledger_delete_tag_group(id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_delete_tag_group(id)
+}
+
+#[frb(sync)]
+pub fn ledger_upsert_tag(tag_json: String) -> Result<i64, String> {
+    ledger_module::api_extras::ledger_upsert_tag(tag_json)
+}
+
+#[frb(sync)]
+pub fn ledger_upsert_tag_by_name(name: String, group_id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_upsert_tag_by_name(name, group_id)
+}
+
+#[frb(sync)]
+pub fn ledger_delete_tag(id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_delete_tag(id)
+}
+
+#[frb(sync)]
+pub fn ledger_merge_tag(from_id: i64, to_id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_merge_tag(from_id, to_id)
+}
+
+#[frb(sync)]
+pub fn ledger_list_tx_templates() -> Result<String, String> {
+    ledger_module::api_extras::ledger_list_tx_templates()
+}
+
+#[frb(sync)]
+pub fn ledger_upsert_tx_template(template_json: String) -> Result<i64, String> {
+    ledger_module::api_extras::ledger_upsert_tx_template(template_json)
+}
+
+#[frb(sync)]
+pub fn ledger_delete_tx_template(id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_delete_tx_template(id)
+}
+
+#[frb(sync)]
+pub fn ledger_mark_template_used(id: i64) -> Result<(), String> {
+    ledger_module::api_extras::ledger_mark_template_used(id)
+}
+
+#[frb(sync)]
+pub fn ledger_list_schedules() -> Result<String, String> {
+    ledger_module::api_extras::ledger_list_schedules()
+}
+
+#[frb(sync)]
+pub fn ledger_upsert_schedule(schedule_json: String) -> Result<i64, String> {
+    ledger_module::api_extras::ledger_upsert_schedule(schedule_json)
+}
+
+#[frb(sync)]
+pub fn ledger_set_schedule_enabled(id: i64, enabled: bool) -> Result<(), String> {
+    ledger_module::api_extras::ledger_set_schedule_enabled(id, enabled)
+}
+
+#[frb(sync)]
+pub fn ledger_delete_schedule(id: i64) -> Result<(), String> {
+    ledger_module::api_extras::ledger_delete_schedule(id)
+}
+
+#[frb(sync)]
+pub fn ledger_run_due_schedules() -> Result<String, String> {
+    ledger_module::api_extras::ledger_run_due_schedules()
+}
+
+#[frb(sync)]
+pub fn ledger_list_attachments(tx_ids_json: String) -> Result<String, String> {
+    ledger_module::api_extras::ledger_list_attachments(tx_ids_json)
+}
+
+#[frb(sync)]
+pub fn ledger_add_attachment(
+    tx_id: i64,
+    file_name: String,
+    mime_type: String,
+    data_base64: String,
+) -> Result<String, String> {
+    ledger_module::api_extras::ledger_add_attachment(tx_id, file_name, mime_type, data_base64)
+}
+
+#[frb(sync)]
+pub fn ledger_get_attachment(id: i64) -> Result<String, String> {
+    ledger_module::api_extras::ledger_get_attachment(id)
+}
+
+#[frb(sync)]
+pub fn ledger_delete_attachment(id: i64) -> Result<(), String> {
+    ledger_module::api_extras::ledger_delete_attachment(id)
+}
+
+#[frb(sync)]
+pub fn ledger_list_backups() -> Result<String, String> {
+    ledger_module::api_extras::ledger_list_backups()
+}
+
+#[frb(sync)]
+pub fn ledger_add_backup(backup_json: String) -> Result<i64, String> {
+    ledger_module::api_extras::ledger_add_backup(backup_json)
+}
+
+#[frb(sync)]
+pub fn ledger_delete_backup(id: i64) -> Result<(), String> {
+    ledger_module::api_extras::ledger_delete_backup(id)
+}
+
+#[frb(sync)]
+pub fn ledger_import_legacy(legacy_json: String) -> Result<String, String> {
+    ledger_module::api_extras::ledger_import_legacy(legacy_json)
+}

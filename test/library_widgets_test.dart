@@ -107,17 +107,22 @@ class _StubNodeSettingsService extends NodeSettingsService {
   }
 }
 
-NovelMetadata _book(String id, String title) => NovelMetadata(
+NovelMetadata _book(
+  String id,
+  String title, {
+  NovelFormat format = NovelFormat.txt,
+  List<String> tags = const <String>[],
+}) => NovelMetadata(
   id: id,
   title: title,
   filePath: '/books/$id.txt',
-  format: NovelFormat.txt,
+  format: format,
   fileSize: BigInt.from(1024),
   modifiedAt: 0,
   addedAt: 0,
   progress: 0,
   isFavorite: false,
-  tags: const <String>[],
+  tags: tags,
 );
 
 void main() {
@@ -189,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('移动端书库首页页签与总览卡避开顶栏且不重复补留白', (tester) async {
+  testWidgets('移动端书库根页签在顶栏内居中且总览卡不重复补留白', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     registerPageServices();
     getIt<DesktopScreenProvider>().setWidth(390);
@@ -204,21 +209,61 @@ void main() {
     final appBarRect = tester.getRect(find.byType(AppBar));
     final tabsRect = tester.getRect(find.byType(LibraryRootTabs));
     expect(
-      tabsRect.top,
-      greaterThanOrEqualTo(appBarRect.bottom - 0.5),
-      reason: '根页签必须避开顶栏，不能藏在标题栏和工具图标行下面',
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(LibraryRootTabs),
+      ),
+      findsOneWidget,
+      reason: '根页签必须显示在移动端顶栏内',
+    );
+    expect(tabsRect.top, greaterThanOrEqualTo(appBarRect.top - 0.5));
+    expect(tabsRect.bottom, lessThanOrEqualTo(appBarRect.bottom + 0.5));
+    expect(
+      tabsRect.center.dx,
+      closeTo(390 / 2, 2.0),
+      reason: '根页签应在顶栏水平居中',
     );
 
     final titleRect = tester.getRect(find.text('我的书库'));
     final m = AppTheme.metrics;
     expect(
-      titleRect.top - tabsRect.bottom,
+      titleRect.top - appBarRect.bottom,
       closeTo(m.kSpace8 + m.kSpace20, 1.0),
       reason: '总览卡只保留列表原有顶部留白，不能重复叠加顶栏高度',
     );
   });
 
-  testWidgets('顶部页签透明悬浮不占布局高度，内容滚动后仍可见可点', (tester) async {
+  testWidgets('桌面端书库根页签在顶栏正中显示', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      withTopBar: true,
+    );
+    await tester.pumpAndSettle();
+
+    final barRect = tester.getRect(find.byType(DesktopTopBar));
+    final tabsRect = tester.getRect(find.byType(LibraryRootTabs));
+    expect(
+      find.descendant(
+        of: find.byType(DesktopTopBar),
+        matching: find.byType(LibraryRootTabs),
+      ),
+      findsOneWidget,
+      reason: '根页签应显示在桌面顶栏内',
+    );
+    expect(
+      tabsRect.center.dx,
+      closeTo(barRect.center.dx, 1.0),
+      reason: '根页签应在整条顶栏水平居中',
+    );
+    expect(tabsRect.top, greaterThanOrEqualTo(barRect.top - 0.5));
+    expect(tabsRect.bottom, lessThanOrEqualTo(barRect.bottom + 0.5));
+  });
+
+  testWidgets('根页签固定在顶栏内，内容滚动后仍可见可点', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
     registerPageServices();
     getIt<DesktopScreenProvider>().setWidth(390);
@@ -230,8 +275,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
+    final appBarRect = tester.getRect(find.byType(AppBar));
     final tabsRect = tester.getRect(find.byType(LibraryRootTabs));
-    final homeRect = tester.getRect(find.byType(LibraryHomeView));
     final capsule = tester.widget<Container>(
       find.byKey(const ValueKey('library-root-tabs-capsule')),
     );
@@ -241,13 +286,13 @@ void main() {
       lessThan(1.0),
       reason: '页签胶囊应保持半透明，不能是实心不透明背景',
     );
-    expect(
-      homeRect.top,
-      lessThan(tabsRect.top),
-      reason: '页签悬浮在内容上方，不应把内容整体向下推',
-    );
 
     final titleBefore = tester.getRect(find.text('我的书库'));
+    expect(
+      titleBefore.top,
+      greaterThanOrEqualTo(appBarRect.bottom),
+      reason: '正文首屏应在顶栏下方开始',
+    );
     await tester.drag(find.byType(LibraryHomeView), const Offset(0, -220));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -255,12 +300,12 @@ void main() {
     expect(
       titleAfter.top,
       lessThan(titleBefore.top),
-      reason: '内容应能滚动到页签后方',
+      reason: '内容应能滚动到透明顶栏下方',
     );
     expect(
       tester.getRect(find.byType(LibraryRootTabs)).top,
       closeTo(tabsRect.top, 0.5),
-      reason: '内容滚动时页签应悬浮固定在原位置',
+      reason: '内容滚动时页签应固定在顶栏内',
     );
 
     await tester.tap(
@@ -274,13 +319,19 @@ void main() {
     expect(
       find.byKey(const ValueKey('library-root-tab-grid')),
       findsOneWidget,
-      reason: '内容滚到页签后方后页签仍可点击切换',
+      reason: '内容滚动后顶栏页签仍可点击切换',
     );
   });
 
   testWidgets('顶部页签切换时指示器平滑移动且内容淡入切换', (tester) async {
     await tester.runAsync(() => vm.onInitAsync());
-    await pumpAppPage(tester, const CollectionLibraryScreen());
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      withTopBar: true,
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -299,6 +350,8 @@ void main() {
       ),
     );
     await tester.pump();
+    // 顶栏配置经 ScreenChrome 帧后发布到全局顶栏，再推进一帧让滑块开始动画。
+    await tester.pump(const Duration(milliseconds: 16));
     await tester.pump(const Duration(milliseconds: 70));
     final midLeft = tester.getRect(indicator).left;
     expect(
@@ -564,6 +617,83 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('搜索结果页支持格式/分类/标签组合筛选并保留空结果态', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    vm.novels.assignAll([
+      _book(
+        'a',
+        '星海一',
+        format: NovelFormat.txt,
+        tags: const <String>['科幻', '热血'],
+      ),
+      _book(
+        'b',
+        '星海二',
+        format: NovelFormat.epub,
+        tags: const <String>['玄幻'],
+      ),
+      _book(
+        'c',
+        '星海三',
+        format: NovelFormat.pdf,
+        tags: const <String>['科幻'],
+      ),
+    ]);
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpLibraryWithSearchRoute(tester);
+
+    await tester.tap(find.byTooltip('搜索书籍'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == '搜索书名',
+      ),
+      '星海',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('找到 3 本书籍'), findsOneWidget);
+    expect(find.text('类型'), findsOneWidget);
+    expect(find.text('格式'), findsOneWidget);
+    expect(find.text('分类'), findsOneWidget);
+    expect(find.text('标签'), findsOneWidget);
+
+    // 格式筛选：仅保留 EPUB
+    await tester.tap(find.byKey(const ValueKey('library-search-format-epub')));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 本书籍'), findsOneWidget);
+    expect(find.text('星海二'), findsOneWidget);
+    expect(find.text('星海一'), findsNothing);
+
+    // 与标签组合：EPUB + 科幻 → 空结果态
+    await tester.tap(find.byKey(const ValueKey('library-search-filter-tag')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('library-search-tag-科幻')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 0 本书籍'), findsOneWidget);
+    expect(find.text('没有找到匹配的书籍'), findsOneWidget);
+
+    // 清空后按分类（类型分类）筛选
+    await tester.tap(find.byKey(const ValueKey('library-search-filter-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 3 本书籍'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('library-search-filter-category')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('library-search-category-genre:玄幻')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 本书籍'), findsOneWidget);
+    expect(find.text('星海二'), findsOneWidget);
   });
 
   for (final dark in <bool>[false, true]) {

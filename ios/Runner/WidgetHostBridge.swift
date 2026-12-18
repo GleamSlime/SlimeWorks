@@ -82,13 +82,13 @@ final class WidgetHostBridge: NSObject {
       result(FlutterError(code: "invalid_args", message: "快照参数无效", details: nil))
       return
     }
-    // 设备响应由扩展独立保存；宿主只拥有 power/mijia 两个总览键。
+    // 设备响应由扩展独立保存；宿主只拥有 power/mijia/library 三个总览键。
     // 不读取或保留任何 `mijia.device.*`，避免删除扩展缓存或回写旧 did。
     var snapshots = existingSnapshots()
     for key in snapshots.keys where key.hasPrefix("mijia.device.") {
       snapshots.removeValue(forKey: key)
     }
-    for kind in ["power", "mijia"] {
+    for kind in ["power", "mijia", "library"] {
       if let value = args[kind] as? [String: Any] {
         snapshots[kind] = value
       }
@@ -199,7 +199,7 @@ final class WidgetHostBridge: NSObject {
       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let nodes = object["nodes"] as? [String: Any] else { return nil }
     var ids: [String: String] = [:]
-    for kind in ["power", "mijia"] {
+    for kind in ["power", "mijia", "library"] {
       if let node = nodes[kind] as? [String: Any] {
         ids[kind] = node["id"] as? String ?? node["node_id"] as? String
       }

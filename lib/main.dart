@@ -45,8 +45,6 @@ import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
-import 'package:slime_works/core/services/transcription_task_queue.dart';
-import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/windows_update_installer.dart';
 import 'package:slime_works/core/services/initialize/ffmpeg.dart';
@@ -58,16 +56,12 @@ import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'package:slime_works/core/feedback/compression_task_adapter.dart';
-import 'package:slime_works/core/feedback/extract_task_adapter.dart';
-import 'package:slime_works/core/feedback/manga_download_task_adapter.dart';
-import 'package:slime_works/core/feedback/ncm_decrypt_task_adapter.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/system_notification_event_bridge.dart';
 import 'package:slime_works/core/feedback/system_notification_service.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
-import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
+import 'package:slime_works/core/feedback/task_dock_bootstrap.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -172,16 +166,8 @@ Future<void> main([List<String> args = const []]) async {
 
   // 在 UI 启动前完成 NodeSettingsService 初始化，避免 ViewModel 与 _postAppInit 并发竞争
   await getIt<NodeSettingsService>().init();
-  // 先恢复任务坞记忆，再启动各适配器，避免已清理/已移除记录被重新加回。
-  await getIt<TaskCenter>().restore();
-  // 桌面端与移动端都需要语音适配器监听队列，不能依赖取消回调懒加载。
-  getIt<TranscriptionTaskAdapter>();
-  // 节点选择恢复后再启动压缩轮询，避免首帧前用错本机/远程作用域。
-  getIt<CompressionTaskAdapter>();
-  // 其余长任务队列适配器：只监听业务队列快照，不改变原执行逻辑。
-  getIt<MangaDownloadTaskAdapter>();
-  getIt<ExtractTaskAdapter>();
-  getIt<NcmDecryptTaskAdapter>();
+  // 恢复任务坞记忆并初始化各业务适配器，顺序保持在节点配置恢复之后。
+  await bootstrapTaskDockBeforeUi();
   final debugLog = getIt<DebugLogService>();
   await debugLog.init();
   NodeSettingsService.debugActionSink =
@@ -211,7 +197,7 @@ Future<void> main([List<String> args = const []]) async {
   // 初始化语音识别设置（内网大模型列表 + 本地引擎部署状态，纯本地读取）
   await getIt<AsrSettingsService>().init();
   // 恢复上次未结束的语音识别/翻译任务并重新排队。
-  await getIt<TranscriptionTaskQueue>().restore();
+  await restoreTranscriptionQueue();
 
   // 提前加载持久化主题配置（仅解析输入参数，不依赖度量）
   await AppTheme.loadSavedTheme();
@@ -340,18 +326,6 @@ Future<void> _checkUpdatesAfterStartup() async {
   }
 }
 
-/// 启动后恢复书库 AI 任务到任务坞；只读取活跃/暂停任务，不触发书库刷新。
-Future<void> _restoreNovelAiTaskDock() async {
-  try {
-    final vm = Get.isRegistered<NovelLibraryViewModel>()
-        ? Get.find<NovelLibraryViewModel>()
-        : Get.put(NovelLibraryViewModel(), permanent: true);
-    await vm.refreshNovelAiTasks(restoreOnly: true);
-  } catch (error) {
-    _logger.log('[任务坞] 恢复书库 AI 任务失败: $error');
-  }
-}
-
 Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 日志目录：桌面端（macOS）显式传入系统 Logs 目录，slime_logger 会在其下
   // 再建 logs 子目录，最终日志落在 ~/Library/Logs/史莱姆工坊/logs/slime_works_<日期>.log。
@@ -369,7 +343,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 这些只在 Dart 侧的日志，以前 release 版完全不落文件，排查性能问题时
   // 会被误判成"队列没生效"。
   Loggers.enableFileLogging();
-  unawaited(_restoreNovelAiTaskDock());
+  unawaited(restoreNovelAiTaskDock());
   if (Platform.isWindows) {
     // 回读上一次自动更新接力结果，避免“关闭后没装上”完全无据可查。
     unawaited(WindowsUpdateInstaller.reportPreviousAttempt(_logger));
@@ -598,26 +572,6 @@ class _MyAppState extends State<MyApp>
     _updater?.markUserActive();
   }
 
-  /// 任务中心只传组 ID，由各业务适配器识别自己的前缀并执行原有取消逻辑。
-  Future<void> _cancelGlobalTask(String id) async {
-    if (id.startsWith('transcription-')) {
-      getIt<TranscriptionTaskAdapter>().cancel(id);
-      return;
-    }
-    if (id.startsWith('compression-')) {
-      await getIt<CompressionTaskAdapter>().cancel(id);
-      return;
-    }
-    if (id == ExtractTaskAdapter.groupId) {
-      await getIt<ExtractTaskAdapter>().cancel(id);
-      return;
-    }
-    if (id == NcmDecryptTaskAdapter.groupId) {
-      await getIt<NcmDecryptTaskAdapter>().cancel(id);
-      return;
-    }
-  }
-
   /// 返回 false 表示不拦截：只是旁听，按键照常交给 Focus 树处理。
   bool _onKeyEvent(KeyEvent event) {
     _onUserActivity();
@@ -760,7 +714,7 @@ class _MyAppState extends State<MyApp>
                 // 且不占用任何页面内容高度。
                 Widget content = FeedbackPortal(
                   taskCenter: getIt<TaskCenter>(),
-                  onTaskCancel: _cancelGlobalTask,
+                  onTaskCancel: cancelGlobalTask,
                   child: EasyLoading.init()(
                     context,
                     DesktopScaffold(child: child),
@@ -782,7 +736,7 @@ class _MyAppState extends State<MyApp>
               }
               return FeedbackPortal(
                 taskCenter: getIt<TaskCenter>(),
-                onTaskCancel: _cancelGlobalTask,
+                onTaskCancel: cancelGlobalTask,
                 child: EasyLoading.init()(context, child),
               );
             },

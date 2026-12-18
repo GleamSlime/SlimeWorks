@@ -8,8 +8,8 @@ import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/pages/ledger/models/ledger_csv.dart';
 import 'package:slime_works/pages/ledger/components/ledger_manage_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
@@ -17,10 +17,8 @@ import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_templates_viewmodel.dart';
 
-/// 模板与定时记账：把"每个月都要重填一遍的那几笔"从手工里拿出来。
-///
-/// 两样数据都还在 [LedgerStubStore]，所以块头挂水印；但点模板记下来的那一笔走的是
-/// 真账（Rust 的账本），水印只说"模板这张草稿是演示的"，不说"记的账是假的"。
+/// 模板与定时记账：模板、规则都持久化在账本库，定时执行由 Rust 调度线程独占，
+/// 按执行时刻幂等，避免本机与节点双端重复记账。
 class LedgerTemplatesScreen extends BasePage<LedgerTemplatesViewModel> {
   const LedgerTemplatesScreen({super.key});
 
@@ -199,10 +197,6 @@ class _LedgerTemplatesScreenState
             icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
             label: const Text('新建规则'),
           ),
-        ),
-        SizedBox(height: m.kSpace8),
-        const LedgerStubMark(
-          text: '模板与规则是演示数据 · 后端未接入；按模板记下来的那一笔是真账',
         ),
         SizedBox(height: m.kSpace12),
         if (vm.schedules.isEmpty)
