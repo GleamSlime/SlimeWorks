@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:get/get.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/page_container.dart';
@@ -12,6 +11,7 @@ import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/pages/sentry_log/components/sentry_bookmark_button.dart';
 
 class SentryLogEventDetail extends StatelessWidget {
   final Map<String, dynamic> event;
@@ -230,20 +230,11 @@ class SentryLogEventDetail extends StatelessWidget {
             ),
           ),
           if ((event['event_id']?.toString() ?? '').isNotEmpty)
-            Obx(() {
-              final eventId = event['event_id'].toString();
-              final marked = viewModel.isBookmarked(eventId);
-              return IconButton(
-                icon: DrawIcon(
-                  marked ? StrokeIcons.star : StrokeIcons.starBorder,
-                  size: m.iconSize20,
-                  color: marked ? s.warning.color : s.textTertiary,
-                ),
-                onPressed: () => viewModel.toggleBookmark(eventId),
-                tooltip: marked ? '取消标记重要日志' : '标记重要日志',
-                visualDensity: VisualDensity.compact,
-              );
-            }),
+            SentryBookmarkButton(
+              viewModel: viewModel,
+              eventId: event['event_id'].toString(),
+              iconSize: m.iconSize20,
+            ),
           IconButton(
             icon: DrawIcon(StrokeIcons.close, size: m.iconSize20, color: s.textTertiary),
             onPressed: () => Navigator.pop(context),
