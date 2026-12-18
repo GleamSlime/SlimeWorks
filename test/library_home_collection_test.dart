@@ -123,7 +123,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('我的收藏'), findsOneWidget);
+    // 首页小组件默认也含「我的收藏」，区块标题与小组件标题同时存在。
+    expect(find.text('我的收藏'), findsWidgets);
     expect(find.text('收藏之书'), findsWidgets);
     expect(
       find.byKey(const ValueKey('library-home-more-我的收藏')),
