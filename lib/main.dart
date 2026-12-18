@@ -53,6 +53,7 @@ import 'package:slime_works/core/services/initialize/ffmpeg.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/platform/native_glass.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
+import 'package:slime_works/core/utils/easy_loading_config.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/macos_secure_store_config.dart';
 import 'package:window_manager/window_manager.dart';
@@ -462,23 +463,6 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   );
 
   desktopTest.end();
-}
-
-/// 配置 EasyLoading
-void configLoading() {
-  EasyLoading.instance
-    ..displayDuration = const Duration(milliseconds: 2000)
-    ..indicatorType = EasyLoadingIndicatorType.fadingCircle
-    ..loadingStyle = EasyLoadingStyle.dark
-    ..indicatorSize = 45.0
-    ..radius = 10.0
-    ..progressColor = Colors.red
-    ..backgroundColor = Colors.green
-    ..indicatorColor = Colors.red
-    ..textColor = Colors.red
-    ..maskColor = Colors.blue.withAlpha(255 ~/ 2)
-    ..userInteractions = false
-    ..dismissOnTap = false;
 }
 
 /// 注册 ffmpeg/ffprobe 路径到 Rust 端 media_collection 模块。
