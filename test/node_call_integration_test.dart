@@ -5,13 +5,13 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/core/provider/main.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
-import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
 import 'helpers/fake_node_server.dart';
 
@@ -860,6 +860,46 @@ void main() {
       final requests = server.requests.where((r) => r.action == 'create_novel_ai_task').toList();
       expect(requests.last.params['ignore_cache'], isTrue);
       expect(requests.last.params['novel_ids'], <String>['n1']);
+    });
+  });
+
+  // ── 本机回环不按远程节点探测 ──────────────────────────────────────────────
+
+  group('本机回环调用', () {
+    test('成功调用不写入远程节点连通状态', () async {
+      final service = await createService();
+      service.localNodePort.value = Uri.parse(server.baseUrl).port;
+      server.responder = (req) =>
+          FakeNodeReply.successData(<String, dynamic>{'cpu_usage_percent': 1});
+
+      final response = await service.callLocalNodeAction(
+        action: 'get_system_metrics',
+      );
+
+      expect(response['success'], isTrue);
+      expect(service.nodeConnectivity.containsKey('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivityError.containsKey('__local_loopback__'), isFalse);
+      expect(service.isNodeCircuitBreaked('__local_loopback__'), isFalse);
+    });
+
+    test('失败调用不熔断、不写连通错误且不做远程探测', () async {
+      final service = await createService();
+      final deadPort = await freeLoopbackPort();
+      service.localNodePort.value = deadPort;
+
+      await expectLater(
+        service.callLocalNodeAction(action: 'get_system_metrics', silent: false),
+        throwsA(isA<DioException>()),
+      );
+      expect(service.isNodeCircuitBreaked('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivityError.containsKey('__local_loopback__'), isFalse);
+      expect(service.nodeConnectivity.containsKey('__local_loopback__'), isFalse);
+
+      // 再次调用仍是普通网络异常，而不是被远程熔断拦下。
+      await expectLater(
+        service.callLocalNodeAction(action: 'get_system_metrics', silent: false),
+        throwsA(isA<DioException>()),
+      );
     });
   });
 

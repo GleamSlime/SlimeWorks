@@ -15,9 +15,9 @@ import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_widgets_area.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
 import 'package:slime_works/pages/collection/library/components/library_recent_reading_skeleton.dart';
-import 'package:slime_works/pages/collection/library/components/library_root_tab_switcher.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/view_models/novel_recommendation_controller.dart';
@@ -27,8 +27,8 @@ export 'package:slime_works/pages/collection/library/components/library_home_com
 
 /// 书库根页签：首页 / 全部书籍。
 ///
-/// 选中态是一枚独立滑块，切换时用 [AnimatedPositioned] 在页签之间平滑移动，
-/// 文字/图标同步做颜色与字重过渡保持原有视觉。
+/// 页签胶囊直接放进顶栏居中槽位；选中态是一枚独立滑块，切换时用
+/// [AnimatedPositioned] 在页签之间平滑移动，文字/图标同步做颜色与字重过渡。
 class LibraryRootTabs extends StatelessWidget {
   const LibraryRootTabs({
     super.key,
@@ -38,31 +38,6 @@ class LibraryRootTabs extends StatelessWidget {
 
   final int index;
   final ValueChanged<int> onChanged;
-
-  /// 页签整体高度（含外层留白），供滚动内容一次性预留顶部避让。
-  static double preferredHeight(BuildContext context) {
-    final m = AppTheme.metrics;
-    final s = AppSemantic.of(context);
-    final style = AppTextStyles.role(
-      context,
-      fontSize: m.fontSize14,
-      weight: FontWeight.w600,
-      color: s.textPrimary,
-    );
-    final painter = TextPainter(
-      text: TextSpan(text: '首页', style: style),
-      textDirection: TextDirection.ltr,
-      textScaler: MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling,
-    )..layout();
-    final rowHeight = painter.height > m.kSpace16 ? painter.height : m.kSpace16;
-    // 容器上下各 1px 描边也参与布局尺寸，需一并计入。
-    return m.kSpace12 +
-        m.kSpace4 +
-        m.kSpace4 * 2 +
-        m.kSpace8 * 2 +
-        rowHeight +
-        2.0;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,66 +54,58 @@ class LibraryRootTabs extends StatelessWidget {
       _segmentWidth(context, '全部书籍', textStyle, m),
     ];
     final indicatorLeft = index <= 0 ? 0.0 : widths.first;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        m.kSpace16,
-        m.kSpace12,
-        m.kSpace16,
-        m.kSpace4,
+    return Container(
+      key: const ValueKey('library-root-tabs-capsule'),
+      padding: EdgeInsets.all(m.kSpace4),
+      decoration: BoxDecoration(
+        color: s.surfaceRaised.withValues(alpha: 0.72),
+        borderRadius: m.radiusPill,
+        border: Border.all(color: s.border.withValues(alpha: 0.6)),
       ),
-      child: Container(
-        key: const ValueKey('library-root-tabs-capsule'),
-        padding: EdgeInsets.all(m.kSpace4),
-        decoration: BoxDecoration(
-          color: s.surfaceRaised.withValues(alpha: 0.72),
-          borderRadius: m.radiusPill,
-          border: Border.all(color: s.border.withValues(alpha: 0.6)),
-        ),
-        child: Stack(
-          children: [
-            AnimatedPositioned(
-              duration: AppMotion.base,
-              curve: AppMotion.decelerate,
-              left: indicatorLeft,
-              top: 0,
-              bottom: 0,
-              width: widths[index.clamp(0, 1)],
-              child: DecoratedBox(
-                key: const ValueKey('library-root-tab-indicator'),
-                decoration: BoxDecoration(
-                  color: s.accentSolid,
-                  borderRadius: m.radiusPill,
-                  boxShadow: [
-                    BoxShadow(
-                      color: s.accent.withValues(alpha: 0.26),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
+      child: Stack(
+        children: [
+          AnimatedPositioned(
+            duration: AppMotion.base,
+            curve: AppMotion.decelerate,
+            left: indicatorLeft,
+            top: 0,
+            bottom: 0,
+            width: widths[index.clamp(0, 1)],
+            child: DecoratedBox(
+              key: const ValueKey('library-root-tab-indicator'),
+              decoration: BoxDecoration(
+                color: s.accentSolid,
+                borderRadius: m.radiusPill,
+                boxShadow: [
+                  BoxShadow(
+                    color: s.accent.withValues(alpha: 0.26),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
               ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _LibraryTabButton(
-                  label: '首页',
-                  icon: StrokeIcons.home,
-                  selected: index == 0,
-                  width: widths[0],
-                  onTap: () => onChanged(0),
-                ),
-                _LibraryTabButton(
-                  label: '全部书籍',
-                  icon: StrokeIcons.libraryBooks,
-                  selected: index == 1,
-                  width: widths[1],
-                  onTap: () => onChanged(1),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _LibraryTabButton(
+                label: '首页',
+                icon: StrokeIcons.home,
+                selected: index == 0,
+                width: widths[0],
+                onTap: () => onChanged(0),
+              ),
+              _LibraryTabButton(
+                label: '全部书籍',
+                icon: StrokeIcons.libraryBooks,
+                selected: index == 1,
+                width: widths[1],
+                onTap: () => onChanged(1),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -310,6 +277,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
         child: AppPullRefresh(
           onRefresh: () async {
             await widget.onRefresh();
+            await refreshLibraryWidgets();
             if (mounted) await _recommendController.reload();
           },
           child: ListView(
@@ -319,7 +287,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
               context,
               EdgeInsets.fromLTRB(
                 m.kSpace16,
-                m.kSpace8 + LibraryContentTopInset.of(context),
+                m.kSpace8,
                 m.kSpace16,
                 m.kSpace32,
               ),
@@ -335,6 +303,8 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 onOpenCached: () =>
                     CollectionLibraryCachedRoute().push<void>(context),
               ),
+              SizedBox(height: m.kSpace24),
+              LibraryHomeWidgetsArea(onOpenLibrary: onBrowseAll),
               SizedBox(height: m.kSpace24),
               LibraryHomeSection(
                 title: '最近阅读',

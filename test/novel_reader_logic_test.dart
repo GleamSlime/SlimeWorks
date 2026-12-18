@@ -1244,6 +1244,11 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await tester.pumpAndSettle();
+    // 单元测试遗留的 post-frame 提示会落入全局居中浮层，先关闭以免挡住正文手势。
+    while (find.byTooltip('关闭提示').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('关闭提示').first);
+      await tester.pumpAndSettle();
+    }
     final content = tester.state<ReaderContentState>(
       find.byType(ReaderContent),
     );

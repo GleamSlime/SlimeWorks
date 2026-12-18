@@ -18,11 +18,9 @@ const BACKFILL_FETCH_LIMIT: u64 = 200;
 fn json<T: serde::Serialize>(v: &T) -> Result<String, String> {
     serde_json::to_string(v).map_err(|e| format!("序列化失败: {}", e))
 }
-
 fn from_json<T: serde::de::DeserializeOwned>(s: &str, what: &str) -> Result<T, String> {
     serde_json::from_str(s).map_err(|e| format!("解析{}失败: {}", what, e))
 }
-
 fn today() -> String {
     Local::now().format("%Y-%m-%d").to_string()
 }
@@ -116,6 +114,7 @@ pub fn ledger_list_transactions(filter_json: String) -> Result<String, String> {
     let filter: TxFilter = parse_filter(&filter_json)?;
     json(&storage::list_transactions(&filter).map_err(|e| e.to_string())?)
 }
+
 
 pub fn ledger_count_transactions(filter_json: String) -> Result<i64, String> {
     let filter: TxFilter = parse_filter(&filter_json)?;
@@ -232,6 +231,7 @@ fn parse_filter(filter_json: &str) -> Result<TxFilter, String> {
         source: str_of(&v, "source"),
         status: str_of(&v, "status"),
         keyword: str_of(&v, "keyword"),
+        tag_ids: v.get("tag_ids").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|n| n.as_i64()).collect()).unwrap_or_default(),
         limit: i64_of(&v, "limit"),
         offset: i64_of(&v, "offset"),
     })
@@ -1006,7 +1006,7 @@ mod tests {
             account_name: String::new(),
             category_name: String::new(),
             category_icon: String::new(),
-            category_direction: String::new(),
+            category_direction: String::new(), ..Default::default()
         };
 
         let batch = vec![mk("咖啡", 18.0), mk("地铁", 6.0), mk("超市", 88.0)];

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:get_it/get_it.dart';
 
+import 'package:slime_works/core/services/node/node_alert_policy.dart';
+
 import 'app_feedback.dart';
 import 'feedback_center.dart';
 import 'system_notification_event_bus.dart';
@@ -21,6 +23,8 @@ abstract final class NodeFeedback {
     required String nodeId,
     required String nodeName,
   }) {
+    // 本机模式下不展示节点断开/重连失败类提示。
+    if (!NodeAlertPolicy.allowsCurrentNodeStatusAlerts) return;
     final key = _unavailableKey(nodeId);
     AppFeedback.showMessage(
       key: key,
@@ -48,6 +52,13 @@ abstract final class NodeFeedback {
   /// 探测恢复或确认只是授权问题时，移除对应的断线警告。
   static void clearUnavailable(String nodeId) {
     AppFeedback.clearMessage(_unavailableKey(nodeId));
+  }
+
+  /// 切到本机模式时清理所有远程节点遗留的断线提示。
+  static void clearUnavailableForNodes(Iterable<String> nodeIds) {
+    for (final nodeId in nodeIds) {
+      AppFeedback.clearMessage(_unavailableKey(nodeId));
+    }
   }
 
   /// 节点授权失效需要用户处理：应用内常驻警告，并经事件总线转成安全告警通知。

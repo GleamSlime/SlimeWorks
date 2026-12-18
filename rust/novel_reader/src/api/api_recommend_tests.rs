@@ -232,6 +232,26 @@
     }
 
     #[test]
+    fn duplicate_book_ids_are_deduped_keeping_stable_order() {
+        let mut state = RecommendationState::default();
+        let library = vec![
+            book("seed", "种子书", Some("作者"), &["科幻"], None, 0.3, Some(ts(1000))),
+            book("dup", "重复候选一", Some("作者"), &["科幻"], None, 0.1, None),
+            book("dup", "重复候选二", Some("作者"), &["科幻"], None, 0.1, None),
+            book("other", "其他候选", None, &["科幻"], None, 0.1, None),
+        ];
+        let page = recommend_page_with_state(&library, 0, 10, &mut state, 40, 40);
+        let ids = titles(&page);
+        assert_eq!(
+            ids.iter().filter(|id| id.as_str() == "dup").count(),
+            1,
+            "相同书籍 ID 只能出现一次"
+        );
+        assert!(ids.contains(&"other".to_string()), "去重不得丢掉其他候选");
+        assert_eq!(page.total, ids.len());
+    }
+
+    #[test]
     fn cache_key_tracks_revision_and_seed_signature() {
         let mut state = RecommendationState::default();
         let library_a = vec![

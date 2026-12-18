@@ -2,6 +2,27 @@ part of 'novel_library_viewmodel.dart';
 
 /// 多选批量操作、拖拽排序、内容搜索
 extension NovelLibraryActions on NovelLibraryViewModel {
+  /// 顶栏「当前书籍」计数：本机与远程合并，根目录统计全书库、文件夹内统计其子树，
+  /// 并按当前标签、收藏与搜索条件过滤，不受根目录只列直属书籍的视图限制。
+  int get filteredBookCount {
+    final query = searchQuery.value;
+    final filterTags = selectedFilterTags.toSet();
+    final favoritesOnly = showFavoritesOnly.value;
+    List<NovelMetadata> results;
+    if (query.isNotEmpty && searchByContent.value) {
+      results = contentSearchResults.toList();
+    } else {
+      results = scopeNovelsToCurrentFolder([...novels, ...remoteNovels]);
+      if (query.isNotEmpty) {
+        final lq = query.toLowerCase();
+        results = results
+            .where((n) => n.title.toLowerCase().contains(lq))
+            .toList();
+      }
+    }
+    return _filterByTagsAndFavorites(results, filterTags, favoritesOnly).length;
+  }
+
   // ─────────────────────────────────────────
   // 多选批量操作
   // ─────────────────────────────────────────

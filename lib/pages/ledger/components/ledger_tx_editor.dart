@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 
@@ -11,7 +12,6 @@ import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/pages/ledger/components/ledger_amount_field.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
@@ -56,7 +56,8 @@ Future<bool> ledgerCommitTx(BuildContext context, LedgerTx tx) async {
     );
     if (!keep) return false;
   }
-  await service.addTransaction(tx);
+  final id = await service.addTransaction(tx);
+  await service.savePendingAttachments(id, tx.attachments);
   if (!context.mounted) return true;
   AppFeedback.success('已记下一笔');
   return true;
@@ -72,8 +73,8 @@ Future<bool> ledgerCommitTx(BuildContext context, LedgerTx tx) async {
 /// 保存时直接把这张模板按新字段覆盖回去，返回值只当作"改完了，刷新一下"的信号。
 /// 同一套字段值得复用这个表单，另开一个模板编辑器只会让两边改得不一样。
 ///
-/// 标签与附件是例外：它们直接读写 [LedgerStubStore]，因为后端还没有这两张表。
-/// "存为模板"同理——勾上它就往模板仓库里多写一条，流水本身照旧走调用方。
+/// 标签、附件与模板都走 [LedgerService]：编辑已有流水时附件立即上传，
+/// 新建流水的附件先暂存字节，由调用方在落库后统一上传。
 Future<LedgerTx?> showLedgerTxEditor(
   BuildContext context, {
   LedgerTx? initial,
@@ -99,16 +100,13 @@ class _LedgerTxEditor extends StatefulWidget {
   });
 
   final LedgerTx? initial;
-
   /// 非空 = 模板编辑模式
   final LedgerTxTemplate? asTemplate;
   final List<LedgerAccount> accounts;
   final List<LedgerCategory> categories;
-
   @override
   State<_LedgerTxEditor> createState() => _LedgerTxEditorState();
 }
-
 class _LedgerTxEditorState extends State<_LedgerTxEditor> {
   final Object _feedbackOwner = Object();
   final GlobalKey _localFeedbackKey = GlobalKey();
@@ -128,7 +126,6 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
   late final TextEditingController _note = TextEditingController(
     text: widget.initial?.note ?? '',
   );
-
   late String _txType = widget.initial?.effectiveType ?? kLedgerTxTypeExpense;
   late int _accountId = _pickAccount(widget.initial?.accountId ?? 0, widget.initial?.accountName ?? '');
   late int _destAccountId = _pickAccount(
@@ -149,41 +146,33 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
   ];
   bool _saveAsTemplate = false;
   bool _invalidAmount = false;
-
   /// 模板编辑模式：标题、按钮文案和保存去处都跟着换一套
   bool get _isTemplate => widget.asTemplate != null;
-
-  /// 标签仓库里的全量标签：选中项要按 id 找回名字显示
+  /// 账本库里的全量标签：选中项要按 id 找回名字显示
   List<LedgerTag> _allTags = const <LedgerTag>[];
-
+  LedgerService get _service => GetIt.instance.get<LedgerService>();
   bool get _isEdit => widget.initial != null && widget.initial!.id > 0;
-
   /// 转账与余额调整不属于收支，走的是"账户之间挪钱"的另一套口径
   bool get _isFlow => _txType == kLedgerTxTypeExpense || _txType == kLedgerTxTypeIncome;
-
   String get _direction => _txType == kLedgerTxTypeIncome
       ? kLedgerDirectionIncome
       : kLedgerDirectionExpense;
-
   @override
   void initState() {
     super.initState();
     _loadTags();
   }
-
   Future<void> _loadTags() async {
-    await LedgerStubStore.instance.init();
-    final tags = await LedgerStubStore.instance.listTags();
+    await _service.ensureInitialized();
+    final tags = await _service.listTags();
     if (!mounted) return;
     setState(() => _allTags = tags);
   }
-
   int _parentOf(int categoryId) {
     if (categoryId == 0) return 0;
     final self = widget.categories.where((c) => c.id == categoryId).firstOrNull;
     return self?.parentId ?? 0;
   }
-
   /// 模板与 CSV 带回来的常常只有名字：那条账户或类别被删过之后，
   /// 存的 id 要么指错、要么是 0。先按 id 认，认不到再按名字认一次，
   /// 两边都对不上就留空让用户自己选——比预选一个错的更诚实。
@@ -192,7 +181,6 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
     if (name.isEmpty) return 0;
     return widget.accounts.where((a) => a.name == name).firstOrNull?.id ?? 0;
   }
-
   int _pickCategory(int id, String name) {
     if (id > 0 && widget.categories.any((c) => c.id == id)) return id;
     if (name.isEmpty) return 0;
@@ -299,16 +287,88 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
       );
     }
     setState(() => _tagIds = picked.take(kLedgerTagLimit).toSet());
-    final tags = await LedgerStubStore.instance.listTags();
+    final tags = await _service.listTags();
     if (!mounted) return;
     setState(() => _allTags = tags);
   }
 
+  /// 仅允许常见图片、PDF 与纯文本，与 Rust 侧白名单保持一致
+  static String? _mimeForFile(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.txt')) return 'text/plain';
+    return null;
+  }
+
+  void _warn(String message) {
+    final feedbackContext = _localFeedbackKey.currentContext;
+    if (feedbackContext == null || !feedbackContext.mounted) return;
+    AppFeedback.of(feedbackContext).warningLocal(message);
+  }
+
   Future<void> _addAttachment() async {
-    // TODO(#55): 接入真实文件选择、上传与流水关联；当前只生成演示附件元数据。
-    final att = await LedgerStubStore.instance.addAttachment();
+    const maxBytes = 10 * 1024 * 1024;
+    final result = await FilePicker.platform.pickFiles(withData: true);
+    final file = result?.files.firstOrNull;
+    if (file == null) return;
+    final bytes = file.bytes;
+    if (bytes == null) {
+      _warn('读不到文件内容，请重新选择');
+      return;
+    }
+    if (bytes.isEmpty) {
+      _warn('附件内容为空');
+      return;
+    }
+    if (bytes.length > maxBytes) {
+      _warn('附件超过 10MB 上限');
+      return;
+    }
+    final mime = _mimeForFile(file.name);
+    if (mime == null) {
+      _warn('仅支持 JPG/PNG/WebP/GIF/PDF/TXT 附件');
+      return;
+    }
+    if (_isEdit) {
+      try {
+        final saved = await _service.addAttachment(
+          txId: widget.initial!.id,
+          fileName: file.name,
+          mimeType: mime,
+          bytes: bytes,
+        );
+        if (!mounted) return;
+        setState(() => _attachments = <LedgerAttachment>[..._attachments, saved]);
+      } catch (e) {
+        _warn('上传附件失败: $e');
+      }
+      return;
+    }
+    final pending = LedgerAttachment(
+      id: -(_attachments.length + 1),
+      fileName: file.name,
+      mimeType: mime,
+      sizeBytes: bytes.length,
+      bytes: bytes,
+    );
+    setState(() => _attachments = <LedgerAttachment>[..._attachments, pending]);
+  }
+
+  Future<void> _removeAttachment(int id) async {
+    if (id > 0 && _isEdit) {
+      try {
+        await _service.deleteAttachment(id);
+      } catch (e) {
+        _warn('删除附件失败: $e');
+        return;
+      }
+    }
     if (!mounted) return;
-    setState(() => _attachments = <LedgerAttachment>[..._attachments, att]);
+    setState(() => _attachments = _attachments.where((a) => a.id != id).toList());
   }
 
   Future<void> _submit() async {
@@ -363,19 +423,17 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
       hidden: _hidden,
     );
     if (_isTemplate) {
-      // 改模板只回写模板仓库，不产生流水；id 与使用次数由 basedOn 带回去。
-      // 返回值在这里只是"改完了，刷新一遍"的信号，调用方别拿它去记账。
-      // 等它写完再关窗：调用方一拿到返回值就 reload，抢先返回会让列表慢一拍。
-      await LedgerStubStore.instance.upsertTxTemplate(
-        LedgerStubStore.templateOf(tx, basedOn: widget.asTemplate),
+      // 改模板只回写模板表，不产生流水；id 与使用次数由 basedOn 带回去
+      await _service.upsertTxTemplate(
+        LedgerTxTemplate.fromTx(tx, basedOn: widget.asTemplate),
       );
       if (!mounted) return;
       Navigator.of(context).pop(tx);
       return;
     }
     if (_saveAsTemplate) {
-      await LedgerStubStore.instance.upsertTxTemplate(
-        LedgerStubStore.templateOf(tx, title: _merchant.text.trim()),
+      await _service.upsertTxTemplate(
+        LedgerTxTemplate.fromTx(tx, title: _merchant.text.trim()),
       );
     }
     if (!mounted) return;
@@ -431,7 +489,7 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
               _TypeRow(txType: _txType, onChanged: _setType),
               if (!_isFlow) ...<Widget>[
                 SizedBox(height: m.kSpace12),
-                LedgerStubMark(
+                LedgerNotice(
                   text: _txType == kLedgerTxTypeTransfer
                       ? '转账的双边记账要等后端建表：这笔先按转出侧的单边保存，统计里暂计入支出'
                       : '余额调整要等后端建表：这笔先按普通流水保存，统计里暂计入支出',
@@ -532,14 +590,14 @@ class _LedgerTxEditorState extends State<_LedgerTxEditor> {
                 onRemove: (id) => setState(() => _tagIds = _tagIds.difference(<int>{id})),
               ),
               SizedBox(height: m.kSpace16),
-              _AttachmentRow(
-                attachments: _attachments,
-                onAdd: _addAttachment,
-                onRemove: (id) => setState(
-                  () => _attachments = _attachments.where((a) => a.id != id).toList(),
+              if (!_isTemplate) ...<Widget>[
+                _AttachmentRow(
+                  attachments: _attachments,
+                  onAdd: _addAttachment,
+                  onRemove: _removeAttachment,
                 ),
-              ),
-              SizedBox(height: m.kSpace16),
+                SizedBox(height: m.kSpace16),
+              ],
               AppTextField(
                 controller: _merchant,
                 textInputAction: TextInputAction.next,
@@ -751,7 +809,7 @@ class _TagRow extends StatelessWidget {
   }
 }
 
-/// 附件那一行。桩阶段只能"选"出一个假文件，为的是把缩略位与计数画全
+/// 附件那一行：选择真实文件、显示大小与删除入口
 class _AttachmentRow extends StatelessWidget {
   const _AttachmentRow({
     required this.attachments,
@@ -820,7 +878,7 @@ class _AttachmentRow extends StatelessWidget {
                 ],
               ),
             ),
-          LedgerStubMark(text: '附件只存了文件名与大小，真正的文件要等后端接入'),
+
         ],
       ],
     );
