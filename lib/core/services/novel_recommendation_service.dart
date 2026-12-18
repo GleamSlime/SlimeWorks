@@ -16,6 +16,7 @@ class NovelRecommendationItem {
   final double score;
   final String reason;
 
+  /// 从节点/FFI 返回的 JSON 解析单条推荐，缺失字段按空值与 0 分兜底。
   factory NovelRecommendationItem.fromJson(Map<String, dynamic> raw) {
     final scoreValue = raw['score'];
     return NovelRecommendationItem(
@@ -44,6 +45,7 @@ class NovelRecommendationPage {
   final int total;
   final bool hasMore;
 
+  /// 构造空推荐页，保留请求的 offset 与 limit。
   factory NovelRecommendationPage.empty({
     required int offset,
     required int limit,
@@ -55,6 +57,7 @@ class NovelRecommendationPage {
     hasMore: false,
   );
 
+  /// 解析推荐分页 JSON，过滤空 id 并兼容缺失字段与 has_more 回退。
   factory NovelRecommendationPage.fromJson(
     Map<String, dynamic> raw, {
     required int requestedOffset,
@@ -88,6 +91,7 @@ class NovelRecommendationPage {
     );
   }
 
+  /// 解析推荐分页 JSON 字符串，非对象时返回空页。
   factory NovelRecommendationPage.fromJsonString(
     String raw, {
     required int requestedOffset,
@@ -107,6 +111,7 @@ class NovelRecommendationPage {
     );
   }
 
+  /// 将 JSON 数字或字符串解析为整数，失败时使用兜底值。
   static int _parseInt(Object? raw, int fallback) {
     if (raw is num) return raw.toInt();
     return int.tryParse(raw?.toString() ?? '') ?? fallback;

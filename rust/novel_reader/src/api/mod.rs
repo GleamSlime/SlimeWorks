@@ -665,6 +665,8 @@ pub(super) fn get_novel_content_without_prewarm(
     get_novel_content_impl(file_path, false, true)
 }
 
+/// 读取并缓存书籍内容；`prewarm_disk` 控制是否后台预热磁盘缓存，
+/// `store_in_cache` 控制是否写入内存 LRU。
 pub(super) fn get_novel_content_impl(
     file_path: String,
     prewarm_disk: bool,

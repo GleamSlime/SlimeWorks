@@ -115,6 +115,8 @@ pub(super) fn is_under_any_root(real: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| real.strip_prefix(root).is_ok())
 }
 
+/// 校验并规范化小说文件路径：拒绝符号链接，仅允许媒体库根目录或
+/// （`allow_registered` 时）已登记书库中的文件。
 pub(super) fn validate_novel_file_path(
     raw: &str,
     what: &str,

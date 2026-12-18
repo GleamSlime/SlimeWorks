@@ -14,6 +14,7 @@ fn require_novel_id(params: &Value) -> Result<String, String> {
     Ok(novel_id.to_string())
 }
 
+/// 分发小说详情、阅读时长与推荐相关的节点 action，未命中返回 None。
 pub async fn try_handle(action: &str, params: &Value) -> Option<Result<Value, String>> {
     match action {
         "get_novel_details" => Some(handle_get_novel_details(params).await),
@@ -51,6 +52,7 @@ async fn handle_get_reading_stats() -> Result<Value, String> {
         .map_err(|e| format!("读取阅读时长后台任务失败: {}", e))?
 }
 
+/// 在后台线程计算推荐分页并序列化为 JSON。
 async fn handle_recommend_novels(params: &Value) -> Result<Value, String> {
     let raw_offset = params["offset"].as_u64().unwrap_or(0);
     let raw_limit = params["limit"].as_u64().unwrap_or(12);
