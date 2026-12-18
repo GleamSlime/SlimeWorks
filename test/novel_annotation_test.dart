@@ -11,6 +11,7 @@ import 'package:slime_works/core/utils/reader_annotation_render.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_annotation_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_chrome.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_content.dart';
+import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/view_models/novel_reader_viewmodel.dart';
@@ -607,6 +608,100 @@ void main() {
     expect(find.text('复制'), findsNothing);
     await unmountPage(tester);
     vm.onClose();
+  });
+
+  testWidgets('分页 EPUB HTML 后续页面仍能渲染批注标记', (tester) async {
+    final paragraphs = List.generate(
+      120,
+      (i) => '<p>第$i段：这是用于验证分页后批注偏移的正文内容，长度足够翻到下一页。</p>',
+    );
+    final html =
+        '${paragraphs.join()}<p>末页目标标记</p>'
+        '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" height="40"/>';
+    final map = ReaderHtmlTextMap.fromHtml(html);
+    final start = map.text.indexOf('末页目标标记');
+    expect(start, greaterThanOrEqualTo(0));
+    final repository = _MemoryAnnotationRepository();
+    final saved = _annotation(
+      id: 'last-page',
+      quote: '末页目标标记',
+      start: start,
+      end: start + '末页目标标记'.length,
+    );
+    await repository.upsert(saved);
+    final reader = await _mountGestureReader(
+      tester,
+      const Size(390, 844),
+      paginated: true,
+      content: html,
+      repository: repository,
+    );
+    final content = tester.state<ReaderContentState>(
+      find.byType(ReaderContent),
+    );
+    expect(content.pageCount, greaterThan(1));
+    final pageView = tester.widget<PageView>(
+      find.byKey(const ValueKey<String>('local-reader-pages')),
+    );
+    var found = false;
+    for (var page = 0; page < content.pageCount; page++) {
+      pageView.controller!.jumpToPage(page);
+      await tester.pumpAndSettle();
+      if (find.byType(ReaderAnnotationMark).evaluate().isNotEmpty) {
+        found = true;
+        break;
+      }
+    }
+    expect(found, isTrue);
+    await unmountPage(tester);
+    reader.vm.onClose();
+  });
+
+  testWidgets('远程分页 HTML 后续页面批注按整章偏移正确渲染', (tester) async {
+    const first = '<p>第一页正文内容。</p>';
+    const second = '<p>第二页批注标记。</p>';
+    final fullHtml = '$first$second';
+    final map = ReaderHtmlTextMap.fromHtml(fullHtml);
+    final start = map.text.indexOf('批注标记');
+    final repository = _MemoryAnnotationRepository();
+    await repository.upsert(
+      _annotation(
+        id: 'remote-page',
+        quote: '批注标记',
+        start: start,
+        end: start + '批注标记'.length,
+      ),
+    );
+    final controller = NovelAnnotationController(
+      repository: repository,
+      novelId: 'novel-annotation-test',
+    );
+    await controller.load();
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => buildRemoteChapterBody(
+            context,
+            second,
+            preserveWhitespace: true,
+            fullContent: fullHtml,
+            fullContentMap: () => map,
+            annotations: controller.forChapter(0),
+            annotationController: controller,
+            chapterIndex: 0,
+            chapterId: 'chapter-0',
+            baseOffset: ReaderHtmlTextMap.fromHtml(first).text.length,
+            selectionNotifier: SelectionListenerNotifier(),
+          ),
+        ),
+      ),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderAnnotationMark), findsOneWidget);
+    await unmountPage(tester);
   });
 
   testWidgets('HTML 跨节点批注通过浮动菜单保存', (tester) async {

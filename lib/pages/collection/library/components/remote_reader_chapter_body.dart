@@ -325,31 +325,56 @@ Widget buildRemoteChapterBody(
       final pageText = analyzeReaderHtml(bodySource);
       final visibleText = pageText.visibleText;
       final visibleLength = pageText.map.text.length;
-      final localAnnotations = annotations
+      final chapterAnnotations = annotations
           .where(
             (annotation) =>
                 annotation.end > baseOffset &&
                 annotation.start < baseOffset + visibleLength,
           )
-          .map(
-            (annotation) => annotation.copyWith(
-              start: (annotation.start - baseOffset).clamp(0, visibleLength),
-              end: (annotation.end - baseOffset).clamp(0, visibleLength),
-            ),
-          )
           .toList();
       // 没有批注时别解析整章：readerHtmlSourceAnnotations 会为换算坐标
-      // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源
-      final annotatedHtml = localAnnotations.isEmpty
+      // 把 fullContent 整章建成映射，翻页时每页都做一次就是明显的掉帧来源。
+      // 返回的是相对当前页 HTML 节点的偏移，必须用整章坐标传入
+      // visibleBaseOffset 换算，不能先减 baseOffset（会二次偏移导致批注消失）。
+      final sourceAnnotations = chapterAnnotations.isEmpty
+          ? const <NovelAnnotation>[]
+          : fullContent == null
+          ? readerHtmlSourceAnnotations(
+              html: source,
+              annotations: chapterAnnotations
+                  .map(
+                    (annotation) => annotation.copyWith(
+                      start: (annotation.start - baseOffset).clamp(
+                        0,
+                        visibleLength,
+                      ),
+                      end: (annotation.end - baseOffset).clamp(
+                        0,
+                        visibleLength,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              visibleBaseOffset: 0,
+            )
+          : readerHtmlSourceAnnotations(
+              html: fullContent,
+              textMap: fullContentMap?.call(),
+              annotations: chapterAnnotations,
+              visibleBaseOffset: baseOffset,
+            );
+      final annotatedHtml = sourceAnnotations.isEmpty
           ? bodySource
           : applyReaderAnnotationsToHtml(
               bodySource,
-              readerHtmlSourceAnnotations(
-                html: fullContent ?? source,
-                textMap: fullContentMap?.call(),
-                annotations: localAnnotations,
-                visibleBaseOffset: baseOffset,
-              ),
+              sourceAnnotations
+                  .map(
+                    (annotation) => annotation.copyWith(
+                      start: annotation.start.clamp(0, visibleText.length),
+                      end: annotation.end.clamp(0, visibleText.length),
+                    ),
+                  )
+                  .toList(),
             );
       if (annotationController != null && selectionNotifier != null) {
         body = ReaderAnnotatedHtmlBody(
