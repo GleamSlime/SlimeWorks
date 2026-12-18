@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
@@ -178,11 +179,15 @@ class LibraryHomeView extends StatelessWidget {
         onRefresh: onRefresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(
-            m.kSpace16,
-            m.kSpace8,
-            m.kSpace16,
-            m.kSpace32,
+          // 与网格视图共用安全区口径：避开顶栏、悬浮底栏与底部安全区。
+          padding: mobileContentPadding(
+            context,
+            EdgeInsets.fromLTRB(
+              m.kSpace16,
+              m.kSpace8,
+              m.kSpace16,
+              m.kSpace32,
+            ),
           ),
           children: [
             _HomeOverviewCard(

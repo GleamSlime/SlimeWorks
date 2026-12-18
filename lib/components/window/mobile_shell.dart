@@ -27,6 +27,15 @@ class _MobileBodyBehindAppBarScope extends InheritedWidget {
   bool updateShouldNotify(_MobileBodyBehindAppBarScope oldWidget) => false;
 }
 
+/// 正文铺到 AppBar 背后时需要补的顶部高度（含状态栏与工具栏）。
+///
+/// 非局部顶栏页面（桌面宽屏）没有这层遮挡，返回 0。
+double mobileTopInset(BuildContext context) {
+  return _MobileBodyBehindAppBarScope.of(context)
+      ? MediaQuery.paddingOf(context).top
+      : 0;
+}
+
 /// 给页面自己的滚动 padding 补上 Shell 全局导航 / 安全区高度。
 ///
 /// `ScrollView.padding` 一旦非空，Flutter 就不会再自动合并 MediaQuery 底部
@@ -37,9 +46,8 @@ class _MobileBodyBehindAppBarScope extends InheritedWidget {
 /// 同时补上顶栏高度，让首屏内容避开顶栏、滚动时再从模糊顶栏下方经过。
 EdgeInsets mobileContentPadding(BuildContext context, EdgeInsets padding) {
   final media = MediaQuery.paddingOf(context);
-  final behindAppBar = _MobileBodyBehindAppBarScope.of(context);
   return padding.copyWith(
-    top: padding.top + (behindAppBar ? media.top : 0),
+    top: padding.top + mobileTopInset(context),
     bottom: padding.bottom + media.bottom,
   );
 }
