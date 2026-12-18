@@ -26,6 +26,7 @@ import 'widgets/markdown_dialogs.dart';
 import 'widgets/markdown_rich_editor.dart';
 import 'widgets/markdown_renderer.dart';
 import 'widgets/markdown_toolbar.dart';
+import 'widgets/markdown_upload_bar.dart';
 import 'package:slime_works/pages/markdown/markdown_document_skeleton.dart';
 
 class MarkdownDocumentScreen extends BasePage<MarkdownDocumentViewModel> {
@@ -267,7 +268,12 @@ class _MarkdownDocumentScreenState
                     onResolve: _showConflictDialog,
                   ),
                 if (vm.uploadingImage.value)
-                  _ImageUploadingBar(fileName: vm.uploadingImageName.value),
+                  MarkdownUploadBar(
+                    fileName: vm.uploadingImageName.value,
+                    progress: vm.uploadProgress.value,
+                    cancelling: vm.uploadCancelling.value,
+                    onCancel: vm.cancelUpload,
+                  ),
                 SizedBox(height: AppTheme.metrics.kSpace12),
                 Expanded(
                   child: ContentContainer(
@@ -289,6 +295,7 @@ class _MarkdownDocumentScreenState
                                     ? vm.richEditor.canRedo
                                     : vm.undoController.value.canRedo,
                                 uploading: vm.uploadingImage.value,
+                                uploadProgress: vm.uploadProgress.value,
                                 onUndo: mode == MarkdownEditorMode.edit
                                     ? vm.richEditor.undo
                                     : vm.undoController.undo,
@@ -505,6 +512,7 @@ class _MarkdownDocumentScreenState
           filePath: path,
           fileName: file.name,
         );
+        if (viewModel.lastUploadCancelled) break;
         if (!ok && mounted) _showImageError();
       }
     } catch (_) {
@@ -517,7 +525,7 @@ class _MarkdownDocumentScreenState
     if (!mounted) return;
     if (bytes != null && bytes.isNotEmpty) {
       final ok = await viewModel.uploadImageBytes(bytes, 'clipboard.png');
-      if (!ok && mounted) _showImageError();
+      if (!ok && mounted && !viewModel.lastUploadCancelled) _showImageError();
       return;
     }
     // 剪贴板没有图片时不能吞掉文本粘贴，继续交给当前输入框处理。
@@ -554,7 +562,7 @@ class _MarkdownDocumentScreenState
         return;
       }
       final ok = await viewModel.uploadImageBytes(bytes, 'clipboard.png');
-      if (!ok && mounted) _showImageError();
+      if (!ok && mounted && !viewModel.lastUploadCancelled) _showImageError();
     } catch (_) {
       if (mounted) _showImageError();
     }
@@ -872,46 +880,6 @@ class _DocumentFooter extends StatelessWidget {
             style: Theme.of(
               context,
             ).textTheme.labelSmall?.copyWith(color: s.textTertiary),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ImageUploadingBar extends StatelessWidget {
-  const _ImageUploadingBar({required this.fileName});
-
-  final String fileName;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return Container(
-      key: const ValueKey('markdown-image-uploading'),
-      margin: EdgeInsets.only(top: AppTheme.metrics.kSpace8),
-      padding: EdgeInsets.symmetric(
-        horizontal: AppTheme.metrics.kSpace12,
-        vertical: AppTheme.metrics.kSpace8,
-      ),
-      decoration: BoxDecoration(
-        color: s.accentContainer,
-        borderRadius: AppTheme.metrics.radiusControl,
-      ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: scaleW(14),
-            height: scaleW(14),
-            child: const CircularProgressIndicator(strokeWidth: 2),
-          ),
-          SizedBox(width: AppTheme.metrics.kSpace8),
-          Expanded(
-            child: Text(
-              '正在上传附件${fileName.isEmpty ? '' : '：$fileName'}，成功后才会插入正文',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
           ),
         ],
       ),
