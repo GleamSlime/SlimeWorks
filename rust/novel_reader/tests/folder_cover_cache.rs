@@ -10,7 +10,7 @@ use novel_reader::folder_cover::{
 };
 use novel_reader::{
     add_novel_to_folder, clear_all_novels, create_child_folder, create_folder, delete_folder,
-    get_all_folders, get_all_novels, move_novel_to_folder, move_novels_to_folder_batch,
+    get_all_novels, move_novel_to_folder, move_novels_to_folder_batch,
     remove_novel, update_novel_cover,
 };
 use std::fs;
@@ -49,9 +49,6 @@ fn serial_guard(case: &str) -> TestGuard {
     let lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     isolated_home();
     clear_all_novels(true).expect("清空书库失败");
-    for folder in get_all_folders().unwrap_or_default() {
-        let _ = delete_folder(folder.id);
-    }
     let dir = std::env::temp_dir().join(format!(
         "novel_folder_cover_it_{}_{}",
         case,
