@@ -250,6 +250,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('无线后端已就绪'), findsOneWidget);
 
+    // 居中 Toast 浮层可能覆盖居中的“准备设备”按钮，先关闭提示再点击。
+    while (find.byTooltip('关闭提示').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('关闭提示').first);
+      await tester.pumpAndSettle();
+    }
     final prepareButton = find.widgetWithText(OutlinedButton, '准备设备');
     await Scrollable.ensureVisible(
       tester.element(prepareButton),
