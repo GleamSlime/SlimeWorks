@@ -66,6 +66,21 @@ void main() {
     expect(vm.remoteLibraryError.value, isNotNull);
     expect(vm.localLibraryError, isNull);
     expect(vm.browseLibraryError, isNull);
+    expect(vm.browseInlineError, isNull);
+    expect(vm.showBrowseInlineError, isFalse);
+  });
+
+  test('本机模式即使有节点快照也不展示节点内联提示', () async {
+    nodeService.includeSnapshot = true;
+    await vm.refreshRemoteLibrary();
+    expect(vm.remoteFolders, isNotEmpty);
+
+    nodeService.failMetadata = true;
+    await vm.refreshRemoteLibrary();
+
+    expect(vm.remoteLibraryError.value, isNotNull);
+    expect(vm.browseInlineError, isNull);
+    expect(vm.showBrowseInlineError, isFalse);
   });
 
   test('节点独占模式：旧本机错误不能覆盖当前节点错误', () async {
@@ -127,5 +142,7 @@ void main() {
 
     final message = AppError.from(vm.remoteLibraryError.value).message;
     expect(message, contains('已保留上次可用数据'));
+    expect(vm.browseInlineError, same(vm.remoteLibraryError.value));
+    expect(vm.showBrowseInlineError, isTrue);
   });
 }

@@ -516,7 +516,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
               // 远程取书失败提示：节点离线 / 地址错 / 授权码错
               // 以前只打日志，用户只看到「空书库」，分不清是没书还是没连上。
               Obx(() {
-                final remoteError = controller.remoteErrorMessage.value;
+                final remoteError = controller.visibleRemoteErrorMessage;
                 final localError = controller.libraryLoadError;
                 if (!controller.hasLibraryData || (remoteError.isEmpty && localError == null)) {
                   return const SizedBox.shrink();
@@ -541,7 +541,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                   // 空状态应看合并后的渲染源 filteredItems。
                   if (controller.filteredItems.isEmpty) {
                     final error = controller.libraryLoadError;
-                    final remoteError = controller.remoteErrorMessage.value;
+                    final remoteError = controller.visibleRemoteErrorMessage;
                     if (controller.isLoadingRemoteNovels.value && !controller.hasLibraryData) {
                       return NovelLibraryGridSkeleton(isNarrow: isNarrow);
                     }
