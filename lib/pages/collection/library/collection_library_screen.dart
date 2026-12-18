@@ -240,10 +240,17 @@ class _CollectionLibraryScreenState
             )
           : null,
       titleWidget: _buildLibraryTitleWidget(context),
+      // 根目录把「首页 / 全部书籍」页签放进顶栏正中，进入文件夹后让位给文件夹标题。
+      centerWidget: inFolder
+          ? null
+          : LibraryRootTabs(
+              index: _libraryTabIndex,
+              onChanged: _onRootTabChanged,
+            ),
       toolbarHeight: AppTheme.metrics.kSpace32,
       actions: [
         Obx(() {
-          final currentBookCount = viewModel.filteredItems.whereType<LibraryBookItem>().length;
+          final currentBookCount = viewModel.filteredBookCount;
           return Text(
             '当前书籍：$currentBookCount 本',
             style: AppTextStyles.role(
@@ -253,7 +260,6 @@ class _CollectionLibraryScreenState
             ),
           );
         }),
-        SizedBox(width: AppTheme.metrics.kSpace16),
       ],
       toolbar: Obx(() {
         final activeTagCount = viewModel.selectedFilterTags.length;
@@ -371,6 +377,14 @@ class _CollectionLibraryScreenState
         );
       }),
     );
+  }
+
+  /// 切换根页签：从全部书籍回到首页时刷新阅读统计。
+  void _onRootTabChanged(int index) {
+    setState(() => _libraryTabIndex = index);
+    if (index == 0) {
+      unawaited(_refreshReadingStats());
+    }
   }
 
   /// Tag 下拉多选（定位至按钮下方）
@@ -924,49 +938,25 @@ class _CollectionLibraryScreenState
                           : _buildGrid(isSelecting, inFolder);
 
                       if (showRootTabs) {
-                        // 根页签悬浮在内容之上：不占布局高度，内容滚到页签后面；
-                        // 内容自身 padding 只补一次页签高度，顶栏 inset 仍由外壳处理一次。
+                        // 根页签已移入顶栏居中，正文顶部只由外壳补一次顶栏 inset。
                         return Column(
                           children: [
                             Expanded(
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  LibraryContentTopInset(
-                                    value: LibraryRootTabs.preferredHeight(
-                                      bodyContext,
-                                    ),
-                                    child: content,
-                                  ),
+                                  content,
                                   Positioned(
                                     top: topInset,
                                     left: 0,
                                     right: 0,
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        LibraryLoadErrorBanner(
-                                          viewModel: viewModel,
-                                          initializationError:
-                                              initializationError,
-                                          onRetry: () =>
-                                              unawaited(_refreshAll()),
-                                          includeTopInset: false,
-                                        ),
-                                        LibraryRootTabs(
-                                          index: _libraryTabIndex,
-                                          onChanged: (index) {
-                                            setState(
-                                              () => _libraryTabIndex = index,
-                                            );
-                                            if (index == 0) {
-                                              unawaited(
-                                                _refreshReadingStats(),
-                                              );
-                                            }
-                                          },
-                                        ),
-                                      ],
+                                    child: LibraryLoadErrorBanner(
+                                      viewModel: viewModel,
+                                      initializationError:
+                                          initializationError,
+                                      onRetry: () =>
+                                          unawaited(_refreshAll()),
+                                      includeTopInset: false,
                                     ),
                                   ),
                                 ],
@@ -1087,7 +1077,7 @@ class _CollectionLibraryScreenState
           context,
           EdgeInsets.fromLTRB(
             AppTheme.metrics.kSpace12,
-            AppTheme.metrics.kSpace12 + LibraryContentTopInset.of(context),
+            AppTheme.metrics.kSpace12,
             AppTheme.metrics.kSpace12,
             AppTheme.metrics.kSpace12,
           ),
