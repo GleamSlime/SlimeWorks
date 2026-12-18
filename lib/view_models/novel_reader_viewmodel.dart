@@ -12,6 +12,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart';
+import 'package:slime_works/view_models/novel_reader_reading_sync.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
@@ -111,10 +112,14 @@ class NovelReaderViewModel extends GetxController {
             .clamp(0.0, 1.0);
     try {
       updateReadingProgress(novelId: novel.id, progress: progress);
+      syncNovelReadingProgress(novel.id, progress);
     } catch (e) {
       _logger.info('[Novel UI] Failed to save progress: $e');
     }
   }
+
+  /// 退出前主动落一次当前进度。
+  void flushProgress() => _saveProgress();
 
   void updateChapterFraction(double fraction) {
     final next = fraction.isFinite ? fraction.clamp(0.0, 1.0) : 0.0;

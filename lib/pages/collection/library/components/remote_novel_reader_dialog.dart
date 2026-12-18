@@ -38,6 +38,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_more_panel.dart
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/view_models/novel_reader_reading_sync.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 
@@ -188,6 +189,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
       // 进度保存失败不该打断阅读，但要留痕（这是「下次打开还在原处」的保证）
       debugPrint('保存远程阅读进度失败: $e');
     }
+    syncNovelReadingProgress(widget.metadata.id, progress.clamp(0.0, 1.0));
   }
 
   /// 从合成 id 取节点侧原始 novel id：`remote:<nodeId>:<rawId>` → `<rawId>`。
@@ -1701,6 +1703,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       } catch (e) {
         debugPrint('保存远程阅读进度失败: $e');
       }
+      syncNovelReadingProgress(widget.metadata.id, progress);
     });
     return _progressWrites;
   }
