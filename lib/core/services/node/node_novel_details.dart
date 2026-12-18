@@ -51,6 +51,32 @@ extension NodeNovelDetailsOps on NodeSettingsService {
     return result;
   }
 
+  /// 获取节点推荐分页。
+  ///
+  /// 旧节点不认识 `recommend_novels` 时应把推荐置空而不是把节点标成故障，
+  /// 因此走 `silent: true`，由调用方识别「不支持的动作」并降级为空状态。
+  Future<Map<String, dynamic>> fetchNodeNovelRecommendations({
+    required String nodeId,
+    required int offset,
+    required int limit,
+  }) async {
+    final node = getNodeById(nodeId);
+    if (node == null) {
+      throw StateError('节点不存在: $nodeId');
+    }
+    final response = await _callNode(
+      node: node,
+      action: NodeActions.recommendNovels,
+      params: <String, dynamic>{'offset': offset, 'limit': limit},
+      silent: true,
+    );
+    final data = response['data'];
+    if (data is! Map) {
+      return <String, dynamic>{};
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
   Future<int> addNodeNovelReadingSeconds({
     required String nodeId,
     required String novelId,

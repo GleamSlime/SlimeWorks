@@ -90,6 +90,11 @@ pub async fn get_novel_reading_stats() -> Result<String, String> {
     novel_reader::api::get_novel_reading_stats()
 }
 
+/// 获取书籍推荐分页 JSON（异步执行，避免 10 万级书库排序阻塞 UI）。
+pub async fn get_novel_recommendations(offset: usize, limit: usize) -> Result<String, String> {
+    novel_reader::api::get_novel_recommendations_json(offset, limit)
+}
+
 // 转换辅助函数
 fn convert_metadata(meta: novel_reader::types::NovelMetadata) -> NovelMetadata {
     NovelMetadata {
