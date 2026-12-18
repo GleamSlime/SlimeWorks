@@ -2,10 +2,10 @@ import 'package:flutter/widgets.dart';
 
 import 'package:slime_works/components/window/mobile_navigation.dart';
 
-/// 跟踪不改变 GoRouter location 的根 Navigator 阅读器路由。
+/// 跟踪不改变 GoRouter location 的根 Navigator 非书库路由。
 ///
 /// 搜索页、远程阅读器等直接通过根 Navigator push，URL 仍停留在下层页面；
-/// 任务坞除了监听 GoRouter，还要确认阅读器是否仍在根导航栈中。Shell 内的
+/// 任务坞除了监听 GoRouter，还要确认根导航栈顶是否仍是书库页面。Shell 内的
 /// 路由由 GoRouter location 统一处理，这里只接收根 Navigator 自己的回调，
 /// 避免某个后台分支保留阅读器时误隐藏当前页面的任务坞。
 class TaskDockRouteObserver extends NavigatorObserver with ChangeNotifier {
@@ -28,8 +28,12 @@ class TaskDockRouteObserver extends NavigatorObserver with ChangeNotifier {
       identical(route.navigator, navigator);
 
   void _syncTop(Route<dynamic> route) {
-    if (!_isRootNavigator(route) || route is PopupRoute) return;
-    if (taskDockVisibleForLocation(route.settings.name ?? '')) return;
+    if (!_isRootNavigator(route) || route is PopupRoute || route.isFirst) {
+      return;
+    }
+    final name = route.settings.name ?? '';
+    // 根栈顶是书库命名路由时继续显示；其余覆盖路由（含无名页）一律隐藏。
+    if (name.isNotEmpty && taskDockVisibleForLocation(name)) return;
     if (_readers.add(route)) notifyListeners();
   }
 
