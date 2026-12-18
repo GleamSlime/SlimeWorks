@@ -62,6 +62,13 @@ void main() {
       expect(invalidParents, isEmpty, reason: invalidParents.join(', '));
     });
 
+    test('已移除图片工具占位路由且不再默认隐藏侧栏', () {
+      for (final path in ['/image-tools', '/image-toolbox']) {
+        expect(AppRoutes.routeAt(path), isNull, reason: path);
+        expect(sidebarDefaultHidden(path), isFalse, reason: path);
+      }
+    });
+
     test('非 typed 路由登记表不与 typed 元数据重复', () {
       // typed 路由的权限写在 RouteData.routePermission 里；出现在登记表说明
       // 元数据缺失，权限会出现两份来源。
@@ -123,6 +130,7 @@ void main() {
       for (final path in [
         '/lan-transfer',
         '/ncm-decrypt',
+        '/local-tools',
         '/capture',
       ]) {
         expect(
@@ -135,6 +143,22 @@ void main() {
           reason: path,
         );
       }
+    });
+
+    test('本地小工具路由登记权限与远程隐藏前缀', () {
+      final route = AppRoutes.routeAt('/local-tools');
+      expect(route, isA<LocalToolsRoute>());
+      expect(route!.permission, Permission.accessTools);
+      expect(route.desktopOnly, isTrue);
+      expect(remoteUnsupportedPath('/local-tools'), isTrue);
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/local-tools',
+          remoteMode: false,
+          canAccess: (_) => true,
+        ),
+        isNull,
+      );
     });
 
     test('压缩任务页与本机工具页在远程模式可进入（页面内再按能力过滤卡片）', () {

@@ -19,23 +19,6 @@ class ReaderLoadTiming {
     );
   }
 
-  /// 测量整章 HTML 转纯文本耗时，并返回转换结果。
-  static String measureHtmlText({
-    required int chapter,
-    required int inputChars,
-    required String Function() run,
-  }) {
-    final watch = Stopwatch()..start();
-    final output = run();
-    htmlText(
-      chapter: chapter,
-      inputChars: inputChars,
-      outputChars: output.length,
-      elapsed: watch.elapsed,
-    );
-    return output;
-  }
-
   static List<T> measurePagination<T>({
     required int chapter,
     required int sourceLength,

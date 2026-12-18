@@ -150,13 +150,6 @@ const kExportRoutes = <ExportRoute>[
     slug: 'module_management',
     waitMs: 3000,
   ),
-  ExportRoute('/image-tools', '图片工具（占位）', slug: 'image_tools', waitMs: 1800),
-  ExportRoute(
-    '/image-toolbox',
-    '图片工具盒（占位）',
-    slug: 'image_toolbox',
-    waitMs: 1800,
-  ),
   ExportRoute(
     '/media-library',
     '媒体库（路由别名）',

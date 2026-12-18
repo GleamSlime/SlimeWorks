@@ -10,6 +10,7 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
@@ -240,6 +241,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
   @override
   void initState() {
     super.initState();
+    unawaited(bookCacheService.ensureLoaded());
     _recommendController = NovelRecommendationController(
       viewModel: widget.viewModel,
     )..start();
@@ -279,6 +281,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
     final stats = GetIt.I.isRegistered<NovelReadingStatsService>()
         ? GetIt.I<NovelReadingStatsService>()
         : null;
+    final cache = bookCacheService;
     return Obx(() {
       final allBooks = <NovelMetadata>[
         ...viewModel.novels,
@@ -326,7 +329,11 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 totalBooks: allBooks.length,
                 readBooks: readCount,
                 totalDuration: formatReadingDuration(totalSeconds),
+                cachedCount: cache.cachedBooks.length,
+                cachedSize: formatFileSize(BigInt.from(cache.totalBytes)),
                 onBrowseAll: onBrowseAll,
+                onOpenCached: () =>
+                    CollectionLibraryCachedRoute().push<void>(context),
               ),
               SizedBox(height: m.kSpace24),
               LibraryHomeSection(
@@ -403,13 +410,19 @@ class _HomeOverviewCard extends StatelessWidget {
     required this.totalBooks,
     required this.readBooks,
     required this.totalDuration,
+    required this.cachedCount,
+    required this.cachedSize,
     required this.onBrowseAll,
+    required this.onOpenCached,
   });
 
   final int totalBooks;
   final int readBooks;
   final String totalDuration;
+  final int cachedCount;
+  final String cachedSize;
   final VoidCallback onBrowseAll;
+  final VoidCallback onOpenCached;
 
   @override
   Widget build(BuildContext context) {
@@ -492,7 +505,13 @@ class _HomeOverviewCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  SizedBox(width: m.kSpace12),
+                ],
+              ),
+              SizedBox(height: m.kSpace16),
+              Wrap(
+                spacing: m.kSpace8,
+                runSpacing: m.kSpace8,
+                children: [
                   OutlinedButton.icon(
                     key: const ValueKey('library-home-browse-all'),
                     onPressed: onBrowseAll,
@@ -513,9 +532,29 @@ class _HomeOverviewCard extends StatelessWidget {
                     ),
                     label: const Text('全部书籍'),
                   ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('library-home-cached-books'),
+                    onPressed: onOpenCached,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.42),
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: m.kSpace12,
+                        vertical: m.kSpace8,
+                      ),
+                    ),
+                    icon: DrawIcon(
+                      StrokeIcons.storage,
+                      size: m.kSpace16,
+                      color: Colors.white,
+                    ),
+                    label: const Text('已缓存书籍'),
+                  ),
                 ],
               ),
-              SizedBox(height: m.kSpace20),
+              SizedBox(height: m.kSpace16),
               Wrap(
                 spacing: m.kSpace12,
                 runSpacing: m.kSpace8,
@@ -523,6 +562,10 @@ class _HomeOverviewCard extends StatelessWidget {
                   _OverviewStat(label: '藏书', value: '$totalBooks 本'),
                   _OverviewStat(label: '已开始阅读', value: '$readBooks 本'),
                   _OverviewStat(label: '累计阅读', value: totalDuration),
+                  _OverviewStat(
+                    label: '已缓存',
+                    value: cachedCount > 0 ? '$cachedCount 本 · $cachedSize' : '0 本',
+                  ),
                 ],
               ),
             ],

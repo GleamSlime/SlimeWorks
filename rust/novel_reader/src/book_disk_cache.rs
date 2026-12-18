@@ -91,6 +91,10 @@ pub(crate) fn cleanup_expired() {
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_string();
+        // 用户主动下载的书籍缓存放在 downloads/ 下，不受解压缓存 TTL 回收影响
+        if name == "downloads" {
+            continue;
+        }
         if name.starts_with(".tmp-") {
             let expired = last_access_time(&path)
                 .map(|t| {

@@ -11,6 +11,7 @@ import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+import 'package:slime_works/pages/sentry_log/components/sentry_bookmark_button.dart';
 
 class SentryLogEventDetail extends StatelessWidget {
   final Map<String, dynamic> event;
@@ -228,6 +229,12 @@ class SentryLogEventDetail extends StatelessWidget {
               ],
             ),
           ),
+          if ((event['event_id']?.toString() ?? '').isNotEmpty)
+            SentryBookmarkButton(
+              viewModel: viewModel,
+              eventId: event['event_id'].toString(),
+              iconSize: m.iconSize20,
+            ),
           IconButton(
             icon: DrawIcon(StrokeIcons.close, size: m.iconSize20, color: s.textTertiary),
             onPressed: () => Navigator.pop(context),

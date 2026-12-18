@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
-import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_list_tile.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/view_models/novel_recommendation_controller.dart';
@@ -160,107 +159,18 @@ class _RecommendBookRow extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final novel = entry.novel;
-    final author = (novel.author ?? '').trim();
-    final progress = novel.progress.clamp(0.0, 1.0);
-    return Material(
+    return LibraryBookListTile(
       key: ValueKey('library-home-recommend-item-${novel.id}'),
-      color: s.surface,
+      metadata: novel,
+      onTap: () => openLibraryBookDetail(context, novel),
+      reason: entry.reason.isEmpty ? '相似阅读偏好' : entry.reason,
+      backgroundColor: s.surface,
       borderRadius: m.radius16,
-      child: InkWell(
-        borderRadius: m.radius16,
-        onTap: () => openLibraryBookDetail(context, novel),
-        child: Container(
-          padding: EdgeInsets.all(m.kSpace10),
-          decoration: BoxDecoration(
-            borderRadius: m.radius16,
-            border: Border.all(color: s.border.withValues(alpha: 0.7)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: m.radius10,
-                child: SizedBox(
-                  width: scaleW(64),
-                  child: AspectRatio(
-                    aspectRatio: 2 / 3,
-                    child: LibraryHomeCover(novel: novel),
-                  ),
-                ),
-              ),
-              SizedBox(width: m.kSpace12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    PrivateText(
-                      novel.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.role(
-                        context,
-                        fontSize: m.fontSize14,
-                        weight: FontWeight.w600,
-                        color: s.textPrimary,
-                        height: 1.25,
-                      ),
-                    ),
-                    if (author.isNotEmpty) ...[
-                      SizedBox(height: m.kSpace2),
-                      PrivateText(
-                        author,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.role(
-                          context,
-                          fontSize: m.fontSize12,
-                          color: s.textTertiary,
-                        ),
-                      ),
-                    ],
-                    SizedBox(height: m.kSpace6),
-                    Row(
-                      children: [
-                        DrawIcon(
-                          StrokeIcons.autoAwesome,
-                          size: m.kSpace12,
-                          color: s.accent,
-                        ),
-                        SizedBox(width: m.kSpace4),
-                        Expanded(
-                          child: Text(
-                            entry.reason.isEmpty ? '相似阅读偏好' : entry.reason,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.role(
-                              context,
-                              fontSize: m.fontSize11,
-                              color: s.accent,
-                              weight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (progress > 0) ...[
-                      SizedBox(height: m.kSpace6),
-                      ClipRRect(
-                        borderRadius: m.radiusPill,
-                        child: LinearProgressIndicator(
-                          value: progress,
-                          minHeight: 3,
-                          backgroundColor: s.border.withValues(alpha: 0.5),
-                          valueColor: AlwaysStoppedAnimation<Color>(s.accent),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      border: Border.all(color: s.border.withValues(alpha: 0.7)),
+      padding: EdgeInsets.all(m.kSpace10),
+      coverWidth: scaleW(64),
+      coverHeight: scaleW(96),
+      showArrow: false,
     );
   }
 }
