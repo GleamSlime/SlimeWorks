@@ -13,6 +13,7 @@
 
 pub mod api;
 pub mod capabilities_cache;
+pub mod fault;
 pub mod fingerprint;
 pub mod paths;
 pub mod pipeline;
