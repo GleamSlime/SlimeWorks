@@ -11,6 +11,7 @@ import 'package:slime_works/core/services/novel_recommendation_service.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/view_models/novel_recommendation_controller.dart';
 
+/// 可控推荐服务替身，按 handler 返回分页并记录调用。
 class _FakeRecommendationService extends NovelRecommendationService {
   _FakeRecommendationService({this.localHandler, this.nodeHandler});
 
@@ -24,6 +25,7 @@ class _FakeRecommendationService extends NovelRecommendationService {
   int localCalls = 0;
   final List<String> nodeCalls = <String>[];
 
+  /// 记录本机调用次数并委托 localHandler，未设置时返回空页。
   @override
   Future<NovelRecommendationPage> fetchLocal({
     required int offset,
@@ -39,6 +41,7 @@ class _FakeRecommendationService extends NovelRecommendationService {
     return handler(offset, limit);
   }
 
+  /// 记录节点调用参数并委托 nodeHandler，未设置时返回空页。
   @override
   Future<NovelRecommendationPage> fetchFromNode({
     required String nodeId,
@@ -56,6 +59,7 @@ class _FakeRecommendationService extends NovelRecommendationService {
   }
 }
 
+/// 构造测试用书籍元数据。
 NovelMetadata _book(String id, {String? title}) => NovelMetadata(
   id: id,
   title: title ?? '书籍 $id',
@@ -72,10 +76,12 @@ NovelMetadata _book(String id, {String? title}) => NovelMetadata(
   coverPath: null,
 );
 
+/// 构造推荐条目。
 NovelRecommendationItem _item(String id, double score, [String reason = '相似标签']) {
   return NovelRecommendationItem(novelId: id, score: score, reason: reason);
 }
 
+/// 按 offset/limit 从全量推荐中切出一页。
 NovelRecommendationPage _slicePage(
   List<NovelRecommendationItem> all,
   int offset,
@@ -100,6 +106,7 @@ NovelRecommendationPage _slicePage(
   );
 }
 
+/// 反复让出事件循环，等待异步回调执行完。
 Future<void> _flush() async {
   for (var i = 0; i < 8; i++) {
     await Future<void>.delayed(Duration.zero);
