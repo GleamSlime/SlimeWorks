@@ -207,11 +207,15 @@ class LibraryLoadErrorBanner extends StatelessWidget {
     required this.viewModel,
     required this.initializationError,
     required this.onRetry,
+    this.includeTopInset = true,
   });
 
   final NovelLibraryViewModel viewModel;
   final Object? initializationError;
   final VoidCallback onRetry;
+
+  /// 顶栏高度是否由错误条自己让出；根页签等固定头部已统一让出时传 false。
+  final bool includeTopInset;
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +229,9 @@ class LibraryLoadErrorBanner extends StatelessWidget {
       }
       return Padding(
         // 正文延伸到顶栏背后时，错误条同样要让开顶栏高度。
-        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+        padding: EdgeInsets.only(
+          top: includeTopInset ? MediaQuery.paddingOf(context).top : 0,
+        ),
         child: ErrorBanner(
           message: initError != null
               ? AppError.from(initError).message
