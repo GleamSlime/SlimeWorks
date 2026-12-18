@@ -11,6 +11,7 @@ import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_filter_bar.dart';
+import 'package:slime_works/pages/sentry_log/components/sentry_log_list.dart';
 import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -167,6 +168,46 @@ void main() {
       expect(size.width, closeTo(expected, 0.01), reason: icon.icon.name);
       expect(size.height, closeTo(expected, 0.01), reason: icon.icon.name);
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('事件卡片可切换书签并反馈标记状态', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    registerPageServices();
+    GetIt.instance.registerSingleton<SentrySettingsService>(
+      SentrySettingsService(),
+    );
+    final viewModel = SentryLogViewModel();
+    viewModel.events.value = [
+      {
+        'event_id': 'bookmark-event-1',
+        'message': '需要重点关注的异常',
+        'timestamp': DateTime.now().toIso8601String(),
+        'level': 'error',
+        'platform': 'flutter',
+        'environment': 'production',
+      },
+    ];
+    viewModel.totalEvents.value = 1;
+
+    await pumpAppPage(
+      tester,
+      Scaffold(body: SentryLogList(viewModel: viewModel)),
+      size: const Size(1440, 900),
+      designSize: const Size(1440, 900),
+    );
+    await advance(tester, steps: 40);
+
+    expect(find.byTooltip('标记重要日志'), findsOneWidget);
+    await tester.tap(find.byTooltip('标记重要日志'));
+    await tester.pump();
+    expect(viewModel.isBookmarked('bookmark-event-1'), isTrue);
+    expect(find.byTooltip('取消标记重要日志'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('取消标记重要日志'));
+    await tester.pump();
+    expect(viewModel.isBookmarked('bookmark-event-1'), isFalse);
+    expect(viewModel.events, isNotEmpty);
     expect(tester.takeException(), isNull);
   });
 }
