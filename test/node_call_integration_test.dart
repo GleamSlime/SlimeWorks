@@ -598,6 +598,17 @@ void main() {
       expect(uri.queryParameters['v'], '42');
       expect(uri.queryParameters['sw_auth'], sha256.convert(utf8.encode('ABCD-1234')).toString());
 
+      // cover_version 优先于旧 modified_at，并支持详情 480 档位
+      final versioned = Uri.parse(service.buildNodeNovelCoverUrl(
+        nodeId: 'node-a',
+        novelId: 'raw-id:with:colon',
+        width: 480,
+        coverVersion: '1700000000000000000-12345',
+        cacheBuster: 42,
+      )!);
+      expect(versioned.queryParameters['width'], '480');
+      expect(versioned.queryParameters['v'], '1700000000000000000-12345');
+
       // 无授权码节点：不带 sw_auth；未知节点：null（调用方显示占位）
       service.remoteNodes.add(const NodeEndpoint(
         id: 'node-b',

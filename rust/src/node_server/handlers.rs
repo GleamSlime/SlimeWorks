@@ -3451,6 +3451,9 @@ pub fn build_novel_list_json(
                 None
             };
             let cover_ext = extract_image_ext(n.cover_path.as_deref().unwrap_or("")).to_string();
+            // 封面文件版本：mtime_ns + size；无封面为 null。客户端拼 URL 的 v 与
+            // 远程缩略图磁盘缓存 key 都用它，旧节点缺该字段时客户端回退 modified_at。
+            let cover_version = novel_reader::cover_cache::cover_version(n.cover_path.as_deref());
             json!({
                 "id": n.id,
                 "title": n.title,
@@ -3466,6 +3469,7 @@ pub fn build_novel_list_json(
                 "last_read_at": n.last_read_at.map(|t| t.timestamp()),
                 "cover_path": n.cover_path,
                 "cover_base64": cover_base64,
+                "cover_version": cover_version,
                 "cover_ext": cover_ext,
                 "folder_id": n.folder_id,
                 "folder_name": n.folder_id.as_ref().and_then(|fid| folder_map.get(fid).cloned()),
@@ -3504,6 +3508,8 @@ pub fn read_novel_cover_bytes(
         return Err(NovelCoverError::NoCover);
     };
     let canonical_cover = validated_path.to_string_lossy().to_string();
+    // 宽度封顶：防止客户端传超大 width 让节点生成巨图耗尽内存/带宽
+    let width = novel_reader::cover_cache::clamp_cover_width(width);
     if width > 0 {
         if let Some(bytes) =
             media_api::generate_thumbnail_bytes(canonical_cover.clone(), width)

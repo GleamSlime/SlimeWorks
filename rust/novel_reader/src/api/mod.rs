@@ -649,6 +649,7 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     drop(library);
     api_details::clear_all_details_data()?;
     crate::folder_cover::clear_all_folder_cover_caches();
+    crate::cover_cache::clear_all_cover_caches();
     if clear_ai_cache {
         crate::ai_tasks::clear_novel_ai_tag_cache()?;
     }

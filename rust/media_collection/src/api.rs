@@ -1553,11 +1553,6 @@ pub fn generate_thumbnail_bytes(file_path: String, width: u32) -> Option<Vec<u8>
         return None;
     }
 
-    let key = format!("{}|{}", file_path, width);
-    if let Some(cached) = node_thumb_get(&key) {
-        return Some(cached);
-    }
-
     let src_meta = std::fs::metadata(&file_path).ok();
     let orig_size = src_meta.as_ref().map(|m| m.len()).unwrap_or(0);
     // 磁盘缓存：源文件身份没变就直接读文件，跳过整条解码/转码链路。
@@ -1565,6 +1560,12 @@ pub fn generate_thumbnail_bytes(file_path: String, width: u32) -> Option<Vec<u8>
     let source_identity = src_meta.as_ref().map(file_identity).unwrap_or_default();
     // 自定义封面（用户截图）变化也要让负缓存/磁盘缓存换 key。
     let identity = node_thumb_identity(&file_path, width, &source_identity);
+    // 内存缓存 key 必须带上源文件 identity：同一路径内容被替换（如更新书封）
+    // 后 identity 变化，不能再把旧缩略图当命中返回。
+    let key = format!("{}|{}|{}", file_path, identity, width);
+    if let Some(cached) = node_thumb_get(&key) {
+        return Some(cached);
+    }
     // 负缓存：同身份下已经判定过「生成不出来」就直接返回，别再跑一遍 ffmpeg
     if node_thumb_fail_get(&key, &identity) {
         sw_debug!(
@@ -7203,7 +7204,7 @@ mod tests {
             .map(|m| file_identity(&m))
             .unwrap_or_default();
         let identity = node_thumb_identity(&src_str, 240, &source_identity);
-        let key = format!("{}|{}", src_str, 240);
+        let key = format!("{}|{}|{}", src_str, identity, 240);
 
         // 第一轮失败后应当留下负缓存
         assert!(
@@ -7374,7 +7375,9 @@ mod tests {
         let img = root.join("plain.bmp");
         write_test_image(&img);
         let img_str = img.to_string_lossy().into_owned();
-        let key = format!("{}|200", img_str);
+        let source_identity = file_identity(&std::fs::metadata(&img).unwrap());
+        let identity = node_thumb_identity(&img_str, 200, &source_identity);
+        let key = format!("{}|{}|{}", img_str, identity, 200);
 
         // 首次：唯一路径必然未命中内存缓存，走纯 Rust 缩放（BMP 属位图，不经过 ffmpeg）
         let bytes = generate_thumbnail_bytes(img_str.clone(), 200).expect("应能生成缩略图字节");
@@ -7407,6 +7410,37 @@ mod tests {
             generate_thumbnail_bytes(root.join("x.txt").to_string_lossy().into_owned(), 200)
                 .is_none()
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn generate_thumbnail_bytes_memory_key_tracks_source_identity() {
+        // 同一路径文件被替换（如更新书封）后，内存缓存 key 必须随 identity 变化，
+        // 不能把旧图当命中返回。
+        let root = fake_media_root("node_thumb_identity_mem");
+        let img = root.join("replace.bmp");
+        write_test_image(&img);
+        let img_str = img.to_string_lossy().into_owned();
+        let first = generate_thumbnail_bytes(img_str.clone(), 200).expect("首图应生成");
+        assert!(!first.is_empty());
+
+        let meta = std::fs::metadata(&img).unwrap();
+        let identity = node_thumb_identity(&img_str, 200, &file_identity(&meta));
+        let old_key = format!("{}|{}|{}", img_str, identity, 200);
+        let probe = b"__old_identity_probe__".to_vec();
+        node_thumb_put(&old_key, probe.clone());
+        // 同身份下仍命中内存哨兵（证明 key 构造与生产一致）
+        assert_eq!(
+            generate_thumbnail_bytes(img_str.clone(), 200).unwrap(),
+            probe
+        );
+
+        // 替换同路径文件（尺寸变大，identity 必然变化）
+        let replaced = image::RgbImage::from_pixel(300, 220, image::Rgb([9, 8, 7]));
+        replaced.save(&img).unwrap();
+        let new_bytes = generate_thumbnail_bytes(img_str.clone(), 200).expect("替换后应重新生成");
+        assert_ne!(new_bytes, probe, "旧 identity 的内存缓存不得命中");
+        assert!(new_bytes.len() > 2 && new_bytes[0] == 0xFF && new_bytes[1] == 0xD8);
         let _ = std::fs::remove_dir_all(&root);
     }
 

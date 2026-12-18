@@ -17,6 +17,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/services/novel_detection_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_models.dart';
 import 'package:file_picker/file_picker.dart';
@@ -1323,6 +1324,8 @@ class NovelLibraryViewModel extends BaseViewModel
     remoteFolderRows.assignAll(nextFolderRows);
     librarySnapshotLoaded = true;
     unawaited(_persistRecentReadingCache());
+    // 清理已从书库消失的远程封面登记与磁盘缓存
+    NovelCoverCacheService.instance.pruneRemoteRefs(nodeIdMap.keys.toSet());
     _logger.log(
       '[RemoteDebug] 汇总: remoteNovels=${allRemote.length}, remoteFolders=${remoteFolderNames.length}',
       name: '书库',
@@ -1439,23 +1442,20 @@ class NovelLibraryViewModel extends BaseViewModel
         ? 'data:image/$coverExt;base64,$coverBase64'
         : null;
     final rawCoverPath = payload['cover_path']?.toString();
-    String? coverPath = coverDataUri;
+    var coverPath = coverDataUri;
     if (coverPath == null &&
         node != null &&
         rawCoverPath != null &&
         rawCoverPath.isNotEmpty) {
-      final rawId = (payload['id'] ?? '').toString();
-      try {
-        // 封面被替换后节点按 id 覆盖写同名文件，URL 不变会命中客户端旧图缓存；
-        // 把书籍 modified_at 拼成版本号，换封面后 URL 随之变化
-        coverPath = nodeSettingsService.buildNodeNovelCoverUrl(
-          nodeId: node.id,
-          novelId: rawId,
-          cacheBuster: modifiedAt,
-        );
-      } catch (_) {
-        coverPath = null;
-      }
+      coverPath =
+          NovelCoverCacheService.instance.resolveRemoteCoverPathForPayload(
+            novelId: syntheticId,
+            nodeId: node.id,
+            rawId: (payload['id'] ?? '').toString(),
+            payload: payload,
+            modifiedAt: modifiedAt,
+            nodeSettingsService: nodeSettingsService,
+          );
     }
     // 旧口径回退：无法拼 URL 时保留节点侧路径（与改动前行为一致）
     coverPath ??= rawCoverPath;
