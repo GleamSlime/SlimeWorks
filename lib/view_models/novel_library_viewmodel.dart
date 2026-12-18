@@ -131,6 +131,8 @@ class NovelLibraryViewModel extends BaseViewModel
   String? _novelAiTaskId;
   int _novelAiTaskGeneration = 0;
   bool _novelAiTaskPollInFlight = false;
+  bool _pageVisible = true;
+  bool _resumeNovelAiTaskPollOnVisible = false;
 
   /// 全量 AI 任务列表拉取失败后的退避次数。
   /// 该响应可能有十余 MB，不能在节点不支持时每 3 秒重试一次。
@@ -1182,13 +1184,31 @@ class NovelLibraryViewModel extends BaseViewModel
     ]);
   }
 
+  /// 页面可见性变化：离开书库立即停止 AI 任务轮询，回到书库时恢复。
+  @override
+  void onPageVisibilityChanged(bool visible) {
+    if (_pageVisible == visible) return;
+    _pageVisible = visible;
+    if (!visible) {
+      _resumeNovelAiTaskPollOnVisible =
+          _novelAiTaskId != null || isDetecting.value ||
+          isAiTaskPaused.value || isScanning.value;
+      _stopNovelAiTaskPolling();
+      return;
+    }
+    if (_resumeNovelAiTaskPollOnVisible) {
+      _resumeNovelAiTaskPollOnVisible = false;
+      unawaited(refreshNovelAiTasks());
+    }
+  }
+
   @override
   void onClose() {
     _nodeMutationWorker?.dispose();
     _nodeMutationWorker = null;
     _remoteRefreshDebounceTimer?.cancel();
     _remoteRefreshDebounceTimer = null;
-    _novelAiTaskPollTimer?.cancel();
+    _stopNovelAiTaskPolling();
     _activeNodeWorker?.dispose();
     _activeNodeWorker = null;
     if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
