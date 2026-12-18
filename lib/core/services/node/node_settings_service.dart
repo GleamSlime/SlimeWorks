@@ -19,6 +19,7 @@ import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 
 import 'node_actions.dart';
+import 'novel_list_pagination.dart';
 import 'node_json.dart';
 import 'node_models.dart';
 import 'node_protocol.dart';
@@ -1565,21 +1566,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     //（500 本 ≈ 20~40MB JSON 是远程书架首屏卡顿主因）。封面改由
     // buildNodeNovelCoverUrl 按需流式取。旧节点不认识该参数会忽略之，
     // 仍回内嵌 base64——客户端两条来源都兼容。
-    final response = await _callNode(
-      node: node,
-      action: 'list_novels',
-      params: const <String, dynamic>{'with_cover': false},
+    return fetchPagedNodeNovels(
+      (action, params) => _callNode(node: node, action: action, params: params),
     );
-
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
   }
 
   /// 构造远程小说封面的按需 URL（GET /node/novel_cover）。
@@ -2348,7 +2337,8 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     final response = await _callNode(
       node: node,
       action: 'search_all_novels',
-      params: <String, dynamic>{'keyword': keyword},
+      // 新节点跳过命中书的封面嵌入（封面按 id 走 URL 流式取）；旧节点忽略该参数。
+      params: <String, dynamic>{'keyword': keyword, 'with_cover': false},
     );
 
     final data = response['data'];
