@@ -19,6 +19,7 @@ import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/services/game_library_metadata_api.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/novel_recommendation_service.dart';
 import 'package:slime_works/core/services/reader_window_service.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/ios_quick_actions_service.dart';
@@ -92,6 +93,9 @@ void getItInit() {
   // 节点设置服务
   getIt.registerLazySingleton<NodeSettingsService>(() => NodeSettingsService());
   getIt.registerLazySingleton<NovelDetailsService>(() => NovelDetailsService());
+  getIt.registerLazySingleton<NovelRecommendationService>(
+    () => NovelRecommendationService(),
+  );
   getIt.registerLazySingleton<NovelReadingStatsService>(
     () => NovelReadingStatsService(),
   );

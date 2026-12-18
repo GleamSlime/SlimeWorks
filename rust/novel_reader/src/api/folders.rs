@@ -8,7 +8,7 @@ use flutter_rust_bridge::frb;
 use super::api_metadata::{create_child_folder, create_folder};
 use super::{
     apply_tag_keywords, get_all_folders, get_app_data_dir, get_folder_list, get_library,
-    merge_parsed_novel,
+    merge_parsed_novel, note_library_structure_mutation,
 };
 use crate::folder_cover;
 use crate::scanner::DirectoryScanner;
@@ -56,6 +56,10 @@ pub(super) fn add_novel_core(file_paths: Vec<String>) -> Result<Vec<NovelMetadat
         }
     }
 
+    if !added.is_empty() {
+        note_library_structure_mutation();
+    }
+
     Ok(added)
 }
 
@@ -79,6 +83,7 @@ pub(super) fn remove_novel_core(novel_id: &str) -> Result<(bool, Option<String>)
         db_module::db_delete("novels".to_string(), novel_id.to_string())
             .map_err(|e| format!("删除小说记录失败: {}", e))?;
         library.retain(|n| n.id != novel_id);
+        note_library_structure_mutation();
         (true, cover, folder_id)
     };
     if removed {
@@ -123,6 +128,7 @@ fn move_novel_to_folder_locked(
         novel.folder_id = previous;
         return Err(format!("移动书籍失败: {}", e));
     }
+    note_library_structure_mutation();
     Ok(true)
 }
 
@@ -196,6 +202,7 @@ pub fn delete_folder(folder_id: String) -> Result<bool, String> {
                         .map_err(|e| format!("更新书籍文件夹失败({}): {}", novel.id, e))?;
                 }
             }
+            note_library_structure_mutation();
         }
         folder_cover::remove_folder_cover_cache(&folder_id);
         if let Some(parent_id) = parent_id.filter(|id| !id.is_empty()) {

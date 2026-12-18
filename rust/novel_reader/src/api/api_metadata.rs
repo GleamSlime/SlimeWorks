@@ -2,7 +2,10 @@ use flutter_rust_bridge::frb;
 
 use crate::types::NovelFolder;
 
-use super::{get_app_data_dir, get_folder_list, get_library, move_novel_to_folder};
+use super::{
+    get_app_data_dir, get_folder_list, get_library, move_novel_to_folder, note_library_mutation,
+    note_library_structure_mutation,
+};
 
 /// 更新阅读进度
 #[frb(sync)]
@@ -17,6 +20,7 @@ pub fn update_reading_progress(novel_id: String, progress: f32) -> Result<bool, 
         db_module::db_set("novels".to_string(), updated.id.clone(), json)
             .map_err(|e| e.to_string())?;
         *novel = updated;
+        note_library_mutation();
         Ok(true)
     } else {
         Ok(false)
@@ -63,6 +67,7 @@ pub fn set_novel_favorite(novel_id: String, is_favorite: bool) -> Result<bool, S
         let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
         db_module::db_set("novels".to_string(), novel.id.clone(), json)
             .map_err(|e| e.to_string())?;
+        note_library_mutation();
         Ok(true)
     } else {
         Ok(false)
@@ -78,6 +83,7 @@ pub fn update_novel_tags(novel_id: String, tags: Vec<String>) -> Result<bool, St
         let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
         db_module::db_set("novels".to_string(), novel.id.clone(), json)
             .map_err(|e| e.to_string())?;
+        note_library_structure_mutation();
         Ok(true)
     } else {
         Ok(false)
@@ -112,6 +118,7 @@ pub fn rename_novel(novel_id: String, title: String) -> Result<bool, String> {
         let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
         db_module::db_set("novels".to_string(), novel.id.clone(), json)
             .map_err(|e| e.to_string())?;
+        note_library_structure_mutation();
         Ok(true)
     } else {
         Ok(false)
@@ -207,6 +214,7 @@ pub fn update_novel_author(novel_id: String, author: String) -> Result<(), Strin
         let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
         db_module::db_set("novels".to_string(), novel.id.clone(), json)
             .map_err(|e| e.to_string())?;
+        note_library_structure_mutation();
     }
     Ok(())
 }
@@ -252,6 +260,7 @@ pub fn update_novel_info(
         let json = serde_json::to_string(novel).map_err(|e| e.to_string())?;
         db_module::db_set("novels".to_string(), novel.id.clone(), json)
             .map_err(|e| e.to_string())?;
+        note_library_structure_mutation();
     }
     Ok(())
 }
