@@ -19,6 +19,7 @@ import 'package:slime_works/pages/music_player/components/playlist_sidebar.dart'
 import 'package:slime_works/pages/music_player/components/bottom_player_bar.dart';
 import 'package:slime_works/pages/music_player/components/eq_panel.dart';
 import 'package:slime_works/pages/music_player/components/immersive_player_screen.dart';
+import 'package:slime_works/pages/music_player/components/player_tool_sheets.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -379,6 +380,21 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                   Navigator.pop(ctx);
                   viewModel.transcribeAllItems();
                 },
+              ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('music_menu_speed'),
+                  leading: DrawIcon(StrokeIcons.speed),
+                  title: const Text('播放速度'),
+                  trailing: Text(
+                    formatPlaybackRate(viewModel.playbackRate.value),
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showPlaybackSpeedSheet(context, viewModel);
+                  },
+                ),
               ),
               const AppDivider(),
               // 危险项整行染色：混在一列普通操作里最容易被顺手点到。
