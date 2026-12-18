@@ -2,8 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 
@@ -77,7 +75,7 @@ class ReaderMobileLayout {
   /// 切换工具栏都会重新分页、页码跳变。因此两种模式共用同一套上下面距：
   /// - 顶部只为状态栏 + 顶栏让位，不再额外叠加 8/16dp 空白；
   /// - 底部只为底栏 + home indicator 让位，安全区只计一次，底栏上方留
-  ///   [scaleW(4)] 呼吸位；翻页页码已并入底栏，不再额外占一行高度。
+  ///   [scaleW(4)] 呼吸位；底栏只保留导航项，不再额外占一行高度。
   static EdgeInsets mobileContentPadding(MediaQueryData media) {
     return resolvePadding(
       media,
@@ -134,69 +132,3 @@ class ReaderPageIndicator extends StatelessWidget {
   }
 }
 
-/// 非沉浸模式嵌入底栏的紧凑页码与前后翻页按钮。
-class ReaderPageControls extends StatelessWidget {
-  const ReaderPageControls({
-    super.key,
-    required this.page,
-    required this.pageCount,
-    required this.fontSize,
-    required this.color,
-    required this.background,
-    required this.onPrevious,
-    required this.onNext,
-    this.indicatorKey = const ValueKey<String>('reader-page-indicator'),
-  });
-
-  final int page;
-  final int pageCount;
-  final double fontSize;
-  final Color color;
-  final Color background;
-  final VoidCallback onPrevious;
-  final VoidCallback onNext;
-  final Key indicatorKey;
-
-  @override
-  Widget build(BuildContext context) {
-    if (pageCount <= 0) return const SizedBox.shrink();
-    return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(12),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          IconButton(
-            tooltip: '上一页',
-            onPressed: onPrevious,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(
-              width: scaleW(44),
-              height: scaleW(44),
-            ),
-            icon: DrawIcon(StrokeIcons.chevronLeft, size: scaleW(20)),
-          ),
-          Text(
-            '$page/$pageCount',
-            key: indicatorKey,
-            style: TextStyle(
-              fontSize: fontSize,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          IconButton(
-            tooltip: '下一页',
-            onPressed: onNext,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(
-              width: scaleW(44),
-              height: scaleW(44),
-            ),
-            icon: DrawIcon(StrokeIcons.chevronRight, size: scaleW(20)),
-          ),
-        ],
-      ),
-    );
-  }
-}

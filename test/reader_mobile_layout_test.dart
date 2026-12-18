@@ -186,35 +186,32 @@ void main() {
     );
   });
 
-  testWidgets('底栏内嵌页码与翻页按钮，不额外占用正文高度', (tester) async {
-    var previous = 0;
-    var next = 0;
+  testWidgets('底栏只保留导航项，不内嵌翻页器', (tester) async {
+    var catalog = 0;
+    var notes = 0;
+    var settings = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: ReaderBottomBar(
-            onCatalogPressed: () {},
-            onNotesPressed: () {},
-            onSettingsPressed: () {},
-            trailing: ReaderPageControls(
-              page: 3,
-              pageCount: 20,
-              fontSize: 12,
-              color: const Color(0xFF000000),
-              background: const Color(0xFFFFFFFF),
-              onPrevious: () => previous++,
-              onNext: () => next++,
-            ),
+            onCatalogPressed: () => catalog++,
+            onNotesPressed: () => notes++,
+            onSettingsPressed: () => settings++,
           ),
         ),
       ),
     );
-    expect(find.text('3/20'), findsOneWidget);
     expect(find.text('目录'), findsOneWidget);
+    expect(find.text('笔记'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
-    await tester.tap(find.byTooltip('上一页'));
-    await tester.tap(find.byTooltip('下一页'));
-    expect(previous, 1);
-    expect(next, 1);
+    expect(find.byTooltip('上一页'), findsNothing);
+    expect(find.byTooltip('下一页'), findsNothing);
+    expect(find.textContaining('/'), findsNothing);
+    await tester.tap(find.text('目录'));
+    await tester.tap(find.text('笔记'));
+    await tester.tap(find.text('设置'));
+    expect(catalog, 1);
+    expect(notes, 1);
+    expect(settings, 1);
   });
 }

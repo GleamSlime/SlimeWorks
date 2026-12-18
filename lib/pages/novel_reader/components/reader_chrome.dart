@@ -170,7 +170,6 @@ class ReaderBottomBar extends StatelessWidget {
     this.onExplainPressed,
     this.onSettingsPressed,
     this.selectedIndex = -1,
-    this.trailing,
   });
 
   final Color? backgroundColor;
@@ -184,9 +183,6 @@ class ReaderBottomBar extends StatelessWidget {
 
   /// 当前显示项的索引；未显示“讲解”时按四项索引传入。
   final int selectedIndex;
-
-  /// 贴在底栏右侧的附加控件（例如内嵌的页码/翻页胶囊）。
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -237,14 +233,6 @@ class ReaderBottomBar extends StatelessWidget {
                     items[index],
                     selected: selectedIndex == index,
                   ),
-                ),
-              if (trailing != null)
-                Padding(
-                  padding: EdgeInsets.only(
-                    top: metrics.kSpace8,
-                    right: metrics.kSpace8,
-                  ),
-                  child: trailing!,
                 ),
             ],
           ),
