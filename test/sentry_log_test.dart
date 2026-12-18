@@ -1,7 +1,67 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/sentry_settings_service.dart';
+import 'package:slime_works/mock/data/sentry_mock_data.dart';
+import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('SentryLogViewModel 自动刷新', () {
+    testWidgets('按设置定时刷新，页面不可见时暂停并在恢复后立即刷新', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final originalEvents = List<Map<String, dynamic>>.from(
+        MockSentryData.instance.events,
+      );
+      await MockMode.setRuntimeEnabled(true);
+      final settings = SentrySettingsService();
+      await settings.init();
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      addTearDown(() async {
+        Get.delete<SentryLogViewModel>(force: true);
+        await GetIt.instance.reset();
+        MockSentryData.instance.events
+          ..clear()
+          ..addAll(originalEvents);
+        await MockMode.setRuntimeEnabled(false);
+      });
+
+      final vm = Get.put(SentryLogViewModel());
+      await vm.loadInitialData();
+      expect(vm.events, isNotEmpty);
+      final template = Map<String, dynamic>.from(vm.events.first);
+
+      settings.refreshIntervalSeconds.value = 1;
+      await settings.setAutoRefresh(true);
+      MockSentryData.instance.events.insert(0, {
+        ...template,
+        'event_id': 'timer-new',
+        'message': '定时刷新新增事件',
+      });
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(vm.events.any((e) => e['event_id'] == 'timer-new'), isTrue);
+
+      vm.setPageActive(false);
+      MockSentryData.instance.events.insert(0, {
+        ...template,
+        'event_id': 'timer-hidden',
+        'message': '隐藏期间新增事件',
+      });
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(vm.events.any((e) => e['event_id'] == 'timer-hidden'), isFalse);
+
+      vm.setPageActive(true);
+      await tester.pump();
+      await tester.pump();
+      expect(vm.events.any((e) => e['event_id'] == 'timer-hidden'), isTrue);
+    });
+  });
+
   group('SentryLogViewModel 时间范围筛选', () {
     test('自定义时间范围转换为 UTC ISO 字符串', () {
       final viewModel = SentryLogViewModel();
