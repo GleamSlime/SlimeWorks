@@ -130,6 +130,7 @@ void main() {
       for (final path in [
         '/lan-transfer',
         '/ncm-decrypt',
+        '/local-tools',
         '/capture',
       ]) {
         expect(
@@ -142,6 +143,22 @@ void main() {
           reason: path,
         );
       }
+    });
+
+    test('本地小工具路由登记权限与远程隐藏前缀', () {
+      final route = AppRoutes.routeAt('/local-tools');
+      expect(route, isA<LocalToolsRoute>());
+      expect(route!.permission, Permission.accessTools);
+      expect(route.desktopOnly, isTrue);
+      expect(remoteUnsupportedPath('/local-tools'), isTrue);
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/local-tools',
+          remoteMode: false,
+          canAccess: (_) => true,
+        ),
+        isNull,
+      );
     });
 
     test('压缩任务页与本机工具页在远程模式可进入（页面内再按能力过滤卡片）', () {
