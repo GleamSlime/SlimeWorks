@@ -9,6 +9,7 @@ mod api_search_index;
 mod api_tags;
 mod epub_content_cache;
 mod folders;
+mod library_widgets;
 mod novel_paging;
 mod recent_novels;
 
@@ -20,6 +21,7 @@ pub use api_search::*;
 pub use api_search_index::*;
 pub use api_tags::*;
 pub use folders::*;
+pub use library_widgets::*;
 pub use novel_paging::*;
 pub use recent_novels::*;
 

@@ -14,6 +14,21 @@ abstract final class DashboardWidgets {
   static const powerInsight = 'insight_power';
   static const mijiaInsight = 'insight_mijia';
 
+  // 书库 App 内小组件：与书库首页小组件共用同一组 snapshot 分类。
+  static const libraryFavorites = 'library_favorites';
+  static const libraryLongest = 'library_longest';
+  static const libraryRecent = 'library_recent';
+  static const libraryContinue = 'library_continue';
+  static const libraryRecentImports = 'library_recent_imports';
+
+  static const Set<String> libraryWidgetIds = {
+    libraryFavorites,
+    libraryLongest,
+    libraryRecent,
+    libraryContinue,
+    libraryRecentImports,
+  };
+
   static const capture = 'feature_capture';
   static const ledger = 'feature_ledger';
   static const markdown = 'feature_markdown';
@@ -132,6 +147,46 @@ abstract final class DashboardWidgetCatalog {
       icon: StrokeIcons.devices,
       kind: DashboardWidgetKind.insight,
       route: MijiaRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.libraryFavorites,
+      title: '我的收藏',
+      description: '书库中收藏的书籍',
+      icon: StrokeIcons.star,
+      kind: DashboardWidgetKind.insight,
+      route: CollectionLibraryRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.libraryLongest,
+      title: '阅读时间最长',
+      description: '按累计阅读时长排行的书籍',
+      icon: StrokeIcons.schedule,
+      kind: DashboardWidgetKind.insight,
+      route: CollectionLibraryRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.libraryRecent,
+      title: '最近阅读',
+      description: '最近打开并阅读过的书籍',
+      icon: StrokeIcons.history,
+      kind: DashboardWidgetKind.insight,
+      route: CollectionLibraryRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.libraryContinue,
+      title: '继续阅读',
+      description: '读到一半、可以接着读的书籍',
+      icon: StrokeIcons.book,
+      kind: DashboardWidgetKind.insight,
+      route: CollectionLibraryRoute(),
+    ),
+    DashboardWidgetDefinition(
+      id: DashboardWidgets.libraryRecentImports,
+      title: '最近导入',
+      description: '最近加入书库的书籍',
+      icon: StrokeIcons.fileDownload,
+      kind: DashboardWidgetKind.insight,
+      route: CollectionLibraryRoute(),
     ),
     DashboardWidgetDefinition(
       id: DashboardWidgets.capture,
