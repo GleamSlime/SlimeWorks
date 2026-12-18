@@ -126,6 +126,9 @@ class NovelAiTaskSnapshot {
   final int completedSamples;
   final String currentTitle;
   final String modelLabel;
+
+  /// 当前运行中的书籍摘要：摘要响应优先读它，旧节点可能没有该字段。
+  final NovelAiTaskItemSnapshot? currentItem;
   final List<NovelAiTaskItemSnapshot> items;
 
   const NovelAiTaskSnapshot({
@@ -140,6 +143,7 @@ class NovelAiTaskSnapshot {
     required this.completedSamples,
     required this.currentTitle,
     required this.modelLabel,
+    this.currentItem,
     required this.items,
   });
 
@@ -147,6 +151,7 @@ class NovelAiTaskSnapshot {
     final task = json['task'] is Map
         ? Map<String, dynamic>.from(json['task'] as Map)
         : json;
+    final currentItemRaw = task['current_item'];
     return NovelAiTaskSnapshot(
       id: task['id'] as String? ?? '',
       status: task['status'] as String? ?? 'queued',
@@ -159,6 +164,11 @@ class NovelAiTaskSnapshot {
       completedSamples: (task['completed_samples'] as num?)?.toInt() ?? 0,
       currentTitle: task['current_title'] as String? ?? '',
       modelLabel: task['model_label'] as String? ?? '',
+      currentItem: currentItemRaw is Map
+          ? NovelAiTaskItemSnapshot.fromJson(
+              Map<String, dynamic>.from(currentItemRaw),
+            )
+          : null,
       items: (task['items'] as List? ?? const [])
           .whereType<Map>()
           .map(
@@ -174,13 +184,24 @@ class NovelAiTaskSnapshot {
   bool get isPaused => status == 'paused';
   bool get isTerminal => !isActive && !isPaused;
 
+  /// 当前正在处理的书籍：优先 `current_item`，再找 `items` 里的 running 条目
+  /// （兼容旧节点返回全量 items 与新节点摘要单条 items）。
+  NovelAiTaskItemSnapshot? get runningItem {
+    final current = currentItem;
+    if (current != null && current.status == 'running') return current;
+    for (final item in items) {
+      if (item.status == 'running') return item;
+    }
+    return null;
+  }
+
   double get progress {
     if (totalBooks <= 0) return 0;
     final finished = (completedBooks + failedBooks).clamp(0, totalBooks);
-    final running = items.where((item) => item.status == 'running');
-    final currentFraction = running.isEmpty || running.first.totalSamples <= 0
+    final running = runningItem;
+    final currentFraction = running == null || running.totalSamples <= 0
         ? 0.0
-        : running.first.completedSamples / running.first.totalSamples;
+        : running.completedSamples / running.totalSamples;
     return ((finished + currentFraction) / totalBooks)
         .clamp(0.0, 1.0)
         .toDouble();
