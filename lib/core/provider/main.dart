@@ -2,6 +2,9 @@ import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/compression_task_adapter.dart';
+import 'package:slime_works/core/feedback/extract_task_adapter.dart';
+import 'package:slime_works/core/feedback/manga_download_task_adapter.dart';
+import 'package:slime_works/core/feedback/ncm_decrypt_task_adapter.dart';
 import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/feedback/plugin_system_notification_sender.dart';
 import 'package:slime_works/core/feedback/system_notification_event_bridge.dart';
@@ -271,6 +274,27 @@ void getItInit() {
     () => NovelImportTaskAdapter(
       center: getIt<TaskCenter>(),
       privacyMode: getIt<MediaPrefsService>().privacyMode,
+    ),
+  );
+  getIt.registerLazySingleton<MangaDownloadTaskAdapter>(
+    () => MangaDownloadTaskAdapter(
+      service: getIt<MangaDownloadService>(),
+      center: getIt<TaskCenter>(),
+    ),
+  );
+  // 解压/NCM 为本机工具队列：远程节点模式按既有入口规则隐藏任务。
+  getIt.registerLazySingleton<ExtractTaskAdapter>(
+    () => ExtractTaskAdapter(
+      service: getIt<ExtractService>(),
+      center: getIt<TaskCenter>(),
+      activeNodeId: getIt<NodeSettingsService>().activeNodeId,
+    ),
+  );
+  getIt.registerLazySingleton<NcmDecryptTaskAdapter>(
+    () => NcmDecryptTaskAdapter(
+      service: getIt<NcmDecryptService>(),
+      center: getIt<TaskCenter>(),
+      activeNodeId: getIt<NodeSettingsService>().activeNodeId,
     ),
   );
 
