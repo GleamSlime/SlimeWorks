@@ -278,6 +278,35 @@ public struct MijiaOverviewTimelineProvider: TimelineProvider {
     }
 }
 
+/// 五类书库组件共用同一个 library 快照与刷新策略。
+public struct LibraryTimelineProvider: TimelineProvider {
+    public typealias Entry = SlimeWidgetEntry
+    private let kind: WidgetKind
+    private let loader = SlimeTimelineProvider()
+
+    public init(kind: WidgetKind) {
+        self.kind = kind
+    }
+
+    public func placeholder(in context: Context) -> Entry { staticEntry(kind) }
+
+    public func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
+        let loader = self.loader
+        let box = WidgetCompletionBox(value: completion)
+        Task { box.value(await loader.entry(kind: kind)) }
+    }
+
+    public func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
+        let loader = self.loader
+        let box = WidgetCompletionBox(value: completion)
+        Task {
+            let now = Date()
+            let entry = await loader.entry(kind: kind, now: now)
+            box.value(Timeline(entries: [entry], policy: .after(WidgetRefreshPolicy.nextRefresh(after: now))))
+        }
+    }
+}
+
 @available(iOS 17.0, macOS 14.0, *)
 public struct MijiaDeviceTimelineProvider: AppIntentTimelineProvider {
     public typealias Entry = SlimeWidgetEntry
@@ -308,14 +337,4 @@ private func staticEntry(_ kind: WidgetKind, did: String? = nil) -> SlimeWidgetE
             selectedDID: did
         )
     )
-}
-
-public extension WidgetKind {
-    var displayName: String {
-        switch self {
-        case .power: return "电力"
-        case .mijiaOverview: return "米家总览"
-        case .mijiaDevice: return "米家设备"
-        }
-    }
 }

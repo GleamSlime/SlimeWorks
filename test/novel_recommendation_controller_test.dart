@@ -401,6 +401,67 @@ void main() {
     expect(controller.hasMore.value, isFalse);
   });
 
+  test('本机模式远程推荐来源失败不展示节点错误', () async {
+    nodeService.remoteNodes.assignAll([
+      const NodeEndpoint(
+        id: 'n1',
+        name: '节点A',
+        apiBaseUrl: 'http://127.0.0.1:1',
+      ),
+    ]);
+    vm.novels.assignAll([_book('l1')]);
+    vm.remoteNovels.assignAll([_book('remote:n1:r1')]);
+    final fake = _FakeRecommendationService(
+      localHandler: (offset, limit) async => NovelRecommendationPage(
+        items: <NovelRecommendationItem>[_item('l1', 0.9)],
+        offset: offset,
+        limit: limit,
+        total: 1,
+        hasMore: false,
+      ),
+      nodeHandler: (nodeId, offset, limit) async {
+        throw Exception('节点连接中断');
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 2,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(controller.items.map((e) => e.novel.id).toList(), ['l1']);
+    expect(controller.error.value, isEmpty);
+    expect(controller.loadMoreError.value, isEmpty);
+  });
+
+  test('远程模式远程推荐来源失败仍展示节点错误', () async {
+    nodeService.remoteNodes.assignAll([
+      const NodeEndpoint(
+        id: 'n1',
+        name: '节点A',
+        apiBaseUrl: 'http://127.0.0.1:1',
+      ),
+    ]);
+    nodeService.activeNodeId.value = 'n1';
+    vm.remoteNovels.assignAll([_book('remote:n1:r1')]);
+    final fake = _FakeRecommendationService(
+      nodeHandler: (nodeId, offset, limit) async {
+        throw Exception('节点连接中断');
+      },
+    );
+    final controller = NovelRecommendationController(
+      viewModel: vm,
+      service: fake,
+      pageSize: 2,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reload();
+    expect(controller.error.value, contains('节点连接中断'));
+  });
+
   test('书架列表变化后自动刷新推荐', () async {
     vm.novels.assignAll([_book('a'), _book('b')]);
     var version = 0;

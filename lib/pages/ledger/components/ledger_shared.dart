@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
@@ -8,7 +9,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
+import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/pages/ledger/components/ledger_icons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
@@ -180,12 +181,9 @@ class LedgerTagChip extends StatelessWidget {
   }
 }
 
-/// "这一页现在是桩数据"的水印。
-///
-/// 后端还没接的那几样（标签、模板、定时、附件）必须自带这句话，
-/// 否则用户会把演示数据当成自己的账，等到真记账时才发现对不上。
-class LedgerStubMark extends StatelessWidget {
-  const LedgerStubMark({super.key, this.text = '演示数据 · 后端未接入'});
+/// 账本页内的说明条，用于提示暂未支持的记账类型等限制。
+class LedgerNotice extends StatelessWidget {
+  const LedgerNotice({super.key, this.text = ''});
 
   final String text;
 
@@ -838,9 +836,11 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
     _load();
   }
 
+  LedgerService get _service => GetIt.instance.get<LedgerService>();
+
   Future<void> _load() async {
-    await LedgerStubStore.instance.init();
-    final groups = await LedgerStubStore.instance.listTagGroups();
+    await _service.ensureInitialized();
+    final groups = await _service.listTagGroups();
     if (!mounted) return;
     setState(() {
       _groups = groups;
@@ -858,9 +858,9 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
   Future<void> _create() async {
     final name = _newTag.text.trim();
     if (name.isEmpty) return;
-    final created = await LedgerStubStore.instance.upsertTagByName(name, groupId: _targetGroupId);
+    final created = await _service.upsertTagByName(name, groupId: _targetGroupId);
     _newTag.clear();
-    final groups = await LedgerStubStore.instance.listTagGroups();
+    final groups = await _service.listTagGroups();
     if (!mounted) return;
     setState(() {
       _groups = groups;
@@ -895,8 +895,6 @@ class LedgerTagPickerState extends State<LedgerTagPicker> {
                   ),
                 ],
               ),
-              SizedBox(height: m.kSpace8),
-              const LedgerStubMark(text: '标签是演示数据，后端接入后才会跟着流水入库'),
               SizedBox(height: m.kSpace12),
               Flexible(
                 child: ListView(

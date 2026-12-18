@@ -18,7 +18,6 @@ import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_chips.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
@@ -417,7 +416,310 @@ const List<Map<String, dynamic>> _merchantMemory = <Map<String, dynamic>>[
   <String, dynamic>{'merchant_key': '京东商城', 'category_id': 3},
 ];
 
+// 标签/模板/定时/附件改由真实账本接口提供，这里用内存状态模拟节点返回
+final List<Map<String, dynamic>> _tagGroupsState = <Map<String, dynamic>>[];
+final List<Map<String, dynamic>> _tagsState = <Map<String, dynamic>>[];
+final List<Map<String, dynamic>> _tplState = <Map<String, dynamic>>[];
+final List<Map<String, dynamic>> _schedState = <Map<String, dynamic>>[];
+int _extraId = 1001;
+
+Map<String, dynamic> _newTagRow(String name, int groupId, int sortOrder, {int useCount = 0}) =>
+    <String, dynamic>{
+      'id': _extraId++,
+      'name': name,
+      'group_id': groupId,
+      'color': '',
+      'sort_order': sortOrder,
+      'use_count': useCount,
+      'created_at': '2026-03-01 09:00:00',
+    };
+
+void _seedLedgerExtras() {
+  _tagGroupsState.clear();
+  _tagsState.clear();
+  _tplState.clear();
+  _schedState.clear();
+  _extraId = 1001;
+  const groupDefs = <(String, String, List<String>)>[
+    ('工作', '#5B8FF9', <String>['出差', '客户名：张三', '可报销', '项目 A']),
+    ('家庭', '#61DDAA', <String>['家庭日常', '父母', '孩子']),
+    ('习惯', '#F6BD16', <String>['咖啡', '健身', '订阅服务']),
+    ('待办核销', '#E8684A', <String>['待报销', '已平账']),
+  ];
+  for (final (name, color, names) in groupDefs) {
+    final gid = _extraId++;
+    _tagGroupsState.add(<String, dynamic>{
+      'id': gid,
+      'name': name,
+      'color': color,
+      'sort_order': _tagGroupsState.length,
+      'created_at': '2026-03-01 09:00:00',
+    });
+    for (var i = 0; i < names.length; i++) {
+      final tag = _newTagRow(names[i], gid, i, useCount: (i * 7 + 3) % 19);
+      tag['color'] = color;
+      _tagsState.add(tag);
+    }
+  }
+  const tplDefs = <(String, String, String, double, String, String)>[
+    ('午餐', '餐饮美食', 'restaurant', 32, '现金', '外卖/堂食'),
+    ('咖啡', '餐饮美食', 'restaurant', 18, '现金', '咖啡'),
+    ('地铁通勤', '交通出行', 'bus', 6, '现金', '地铁'),
+    ('房租', '居家缴费', 'home', 3200, '', '每月房租'),
+    ('视频会员', '休闲娱乐', 'game', 25, '', '自动续费'),
+    ('话费充值', '通讯网络', 'deviceSimChat', 50, '', '中国移动'),
+  ];
+  for (final (title, catName, catIcon, amount, accountName, merchant) in tplDefs) {
+    _tplState.add(<String, dynamic>{
+      'id': _extraId++,
+      'title': title,
+      'tx_type': 'expense',
+      'direction': 'expense',
+      'amount': amount,
+      'dest_amount': 0,
+      'account_id': 0,
+      'dest_account_id': 0,
+      'category_id': 0,
+      'tag_ids': <int>[],
+      'tag_names': <String>[],
+      'merchant': merchant,
+      'note': '',
+      'use_count': title.length * 3,
+      'created_at': '2026-03-01 09:00:00',
+      'updated_at': '2026-03-01 09:00:00',
+      'account_name': accountName,
+      'category_name': catName,
+      'category_icon': catIcon,
+    });
+  }
+  int templateIdOf(String title) =>
+      (_tplState.firstWhere((t) => t['title'] == title)['id'] as num).toInt();
+  _schedState.addAll(<Map<String, dynamic>>[
+    <String, dynamic>{
+      'id': _extraId++,
+      'name': '每月房租',
+      'template_id': templateIdOf('房租'),
+      'repeat': 'monthly',
+      'day_of_month': 1,
+      'weekday': 1,
+      'time_of_day': '09:00',
+      'start_date': '2026-03-01',
+      'end_date': '',
+      'enabled': true,
+      'last_run_at': '',
+      'next_run_at': '2026-04-01 09:00',
+      'created_at': '2026-03-01 09:00:00',
+      'updated_at': '2026-03-01 09:00:00',
+    },
+    <String, dynamic>{
+      'id': _extraId++,
+      'name': '视频会员续费',
+      'template_id': templateIdOf('视频会员'),
+      'repeat': 'monthly',
+      'day_of_month': 15,
+      'weekday': 1,
+      'time_of_day': '10:30',
+      'start_date': '2026-03-15',
+      'end_date': '2027-03-14',
+      'enabled': false,
+      'last_run_at': '',
+      'next_run_at': '2026-04-15 10:30',
+      'created_at': '2026-03-01 09:00:00',
+      'updated_at': '2026-03-01 09:00:00',
+    },
+  ]);
+}
+
+Map<String, dynamic> _upsertTagByName(String name, {int groupId = 0}) {
+  final hit = _tagsState
+      .where((t) => t['name'] == name && t['group_id'] == groupId)
+      .firstOrNull;
+  if (hit != null) return hit;
+  final tag = _newTagRow(name, groupId, _tagsState.length);
+  _tagsState.add(tag);
+  return tag;
+}
+
+void _upsertTemplateRow(Map<String, dynamic> raw) {
+  final id = (raw['id'] as num?)?.toInt() ?? 0;
+  final existing = id > 0 ? _tplState.where((t) => t['id'] == id).firstOrNull : null;
+  final row = <String, dynamic>{
+    'id': id > 0 ? id : _extraId++,
+    'title': raw['title'] ?? '',
+    'tx_type': raw['tx_type'] ?? 'expense',
+    'direction': raw['direction'] ?? 'expense',
+    'amount': raw['amount'] ?? 0,
+    'dest_amount': raw['dest_amount'] ?? 0,
+    'account_id': raw['account_id'] ?? 0,
+    'dest_account_id': raw['dest_account_id'] ?? 0,
+    'category_id': raw['category_id'] ?? 0,
+    'tag_ids': raw['tag_ids'] ?? <int>[],
+    'tag_names': raw['tag_names'] ?? <String>[],
+    'merchant': raw['merchant'] ?? '',
+    'note': raw['note'] ?? '',
+    'use_count': existing?['use_count'] ?? raw['use_count'] ?? 0,
+    'created_at': existing?['created_at'] ?? '2026-03-28 12:00:00',
+    'updated_at': '2026-03-28 12:00:00',
+    'account_name': raw['account_name'] ?? '',
+    'category_name': raw['category_name'] ?? '',
+    'category_icon': raw['category_icon'] ?? '',
+  };
+  _tplState.removeWhere((t) => t['id'] == row['id']);
+  _tplState.add(row);
+}
+
+void _installExtraResponders() {
+  _api.responders[fn('ledgerListTags')] = (args) {
+    final groupId = (args[#groupId] as num?)?.toInt() ?? 0;
+    final list = groupId == 0
+        ? _tagsState
+        : _tagsState.where((t) => t['group_id'] == groupId).toList();
+    return _json(list.cast<Map<String, dynamic>>());
+  };
+  _api.responders[fn('ledgerListTagGroups')] = (_) => _json(<Map<String, dynamic>>[
+    for (final g in _tagGroupsState)
+      <String, dynamic>{
+        ...g,
+        'tags': _tagsState.where((t) => t['group_id'] == g['id']).toList(),
+      },
+  ]);
+  _api.responders[fn('ledgerUpsertTagGroup')] = (args) {
+    final raw = jsonDecode(args[#groupJson] as String) as Map<String, dynamic>;
+    final id = (raw['id'] as num?)?.toInt() ?? 0;
+    if (id > 0) {
+      final row = _tagGroupsState.where((g) => g['id'] == id).firstOrNull;
+      if (row != null) {
+        row['name'] = raw['name'];
+        row['color'] = raw['color'] ?? '';
+        row['sort_order'] = raw['sort_order'] ?? row['sort_order'];
+      }
+      return id;
+    }
+    final created = <String, dynamic>{
+      'id': _extraId++,
+      'name': raw['name'],
+      'color': raw['color'] ?? '',
+      'sort_order': raw['sort_order'] ?? _tagGroupsState.length,
+      'created_at': '2026-03-28 12:00:00',
+    };
+    _tagGroupsState.add(created);
+    return created['id'];
+  };
+  _api.responders[fn('ledgerDeleteTagGroup')] = (args) {
+    final id = (args[#id] as num).toInt();
+    final group = _tagGroupsState.where((g) => g['id'] == id).firstOrNull;
+    final count = _tagsState.where((t) => t['group_id'] == id).length;
+    _tagGroupsState.removeWhere((g) => g['id'] == id);
+    _tagsState.removeWhere((t) => t['group_id'] == id);
+    return '分组「${group?['name'] ?? ''}」和组里的 $count 个标签已删除（0 笔流水已解除关联）';
+  };
+  _api.responders[fn('ledgerUpsertTag')] = (args) {
+    final raw = jsonDecode(args[#tagJson] as String) as Map<String, dynamic>;
+    final id = (raw['id'] as num?)?.toInt() ?? 0;
+    if (id > 0) {
+      final row = _tagsState.where((t) => t['id'] == id).firstOrNull;
+      if (row != null) {
+        row['name'] = raw['name'];
+        row['group_id'] = raw['group_id'] ?? 0;
+        row['color'] = raw['color'] ?? '';
+      }
+      return id;
+    }
+    final created = _newTagRow(
+      raw['name'],
+      (raw['group_id'] as num?)?.toInt() ?? 0,
+      _tagsState.length,
+    );
+    _tagsState.add(created);
+    return created['id'];
+  };
+  _api.responders[fn('ledgerUpsertTagByName')] = (args) => jsonEncode(
+    _upsertTagByName(
+      (args[#name] ?? '').toString(),
+      groupId: (args[#groupId] as num?)?.toInt() ?? 0,
+    ),
+  );
+  _api.responders[fn('ledgerDeleteTag')] = (args) {
+    final id = (args[#id] as num).toInt();
+    final tag = _tagsState.where((t) => t['id'] == id).firstOrNull;
+    _tagsState.removeWhere((t) => t['id'] == id);
+    return '标签「${tag?['name'] ?? ''}」已删除（${tag?['use_count'] ?? 0} 笔流水已解除关联）';
+  };
+  _api.responders[fn('ledgerMergeTag')] = (_) => '标签已合并';
+  _api.responders[fn('ledgerListTxTemplates')] = (_) => _json(_tplState);
+  _api.responders[fn('ledgerUpsertTxTemplate')] = (args) {
+    final raw = jsonDecode(args[#templateJson] as String) as Map<String, dynamic>;
+    _upsertTemplateRow(raw);
+    return _tplState.firstWhere((t) => t['title'] == (raw['title'] ?? ''))['id'];
+  };
+  _api.responders[fn('ledgerDeleteTxTemplate')] = (args) {
+    final id = (args[#id] as num).toInt();
+    final tpl = _tplState.where((t) => t['id'] == id).firstOrNull;
+    final tied = _schedState.where((s) => s['template_id'] == id).length;
+    _tplState.removeWhere((t) => t['id'] == id);
+    _schedState.removeWhere((s) => s['template_id'] == id);
+    return tied > 0
+        ? '模板「${tpl?['title'] ?? ''}」已删除，挂在它上面的 $tied 条定时规则一起删了'
+        : '模板「${tpl?['title'] ?? ''}」已删除';
+  };
+  _api.responders[fn('ledgerMarkTemplateUsed')] = (args) {
+    final id = (args[#id] as num).toInt();
+    final tpl = _tplState.where((t) => t['id'] == id).firstOrNull;
+    if (tpl != null) {
+      tpl['use_count'] = ((tpl['use_count'] as num?)?.toInt() ?? 0) + 1;
+    }
+    return null;
+  };
+  _api.responders[fn('ledgerListSchedules')] = (_) => _json(<Map<String, dynamic>>[
+    for (final s in _schedState)
+      <String, dynamic>{
+        ...s,
+        'template_title': _tplState
+                .where((t) => t['id'] == s['template_id'])
+                .map((t) => t['title'])
+                .firstOrNull ??
+            '',
+      },
+  ]);
+  _api.responders[fn('ledgerUpsertSchedule')] = (args) {
+    final raw = jsonDecode(args[#scheduleJson] as String) as Map<String, dynamic>;
+    final id = (raw['id'] as num?)?.toInt() ?? 0;
+    final row = <String, dynamic>{
+      ...raw,
+      'id': id > 0 ? id : _extraId++,
+      'repeat': raw['repeat'] ?? 'monthly',
+      'day_of_month': raw['day_of_month'] ?? 1,
+      'weekday': raw['weekday'] ?? 1,
+      'time_of_day': raw['time_of_day'] ?? '09:00',
+      'enabled': raw['enabled'] ?? true,
+      'last_run_at': raw['last_run_at'] ?? '',
+      'next_run_at': raw['next_run_at'] ?? '2026-04-01 09:00',
+      'created_at': '2026-03-28 12:00:00',
+      'updated_at': '2026-03-28 12:00:00',
+    };
+    _schedState.removeWhere((s) => s['id'] == row['id']);
+    _schedState.add(row);
+    return row['id'];
+  };
+  _api.responders[fn('ledgerSetScheduleEnabled')] = (args) {
+    final id = (args[#id] as num).toInt();
+    final row = _schedState.where((s) => s['id'] == id).firstOrNull;
+    if (row != null) row['enabled'] = args[#enabled] == true;
+    return null;
+  };
+  _api.responders[fn('ledgerDeleteSchedule')] = (args) {
+    _schedState.removeWhere((s) => s['id'] == (args[#id] as num).toInt());
+    return null;
+  };
+  _api.responders[fn('ledgerListAttachments')] = (_) => '[]';
+  _api.responders[fn('ledgerAddAttachment')] = (_) => '{}';
+  _api.responders[fn('ledgerDeleteAttachment')] = (_) => null;
+  _api.responders[fn('ledgerImportLegacy')] =
+      (_) => '{"groups":0,"tags":0,"templates":0,"schedules":0}';
+}
+
 void _seedFull() {
+  _seedLedgerExtras();
   _api.responses
     ..clear()
     ..addAll(<String, Object?>{
@@ -479,6 +781,7 @@ void _seedFull() {
       return true;
     }).length;
   };
+  _installExtraResponders();
 }
 
 void _seedEmpty() {
@@ -1199,8 +1502,8 @@ void main() {
   // 两半的"能不能删、删了会怎样"口径完全不同，所以分别钉一遍。
   group('分类与标签页', () {
     setUp(() async {
-      // 桩仓库是进程级单例，用例之间必须清零，否则上一条建的分组会串进来
-      await LedgerStubStore.instance.resetForTest();
+      // 每个用例从同一份标签/分组状态起步
+      _seedLedgerExtras();
     });
 
     Future<void> openOrganize(WidgetTester tester) async {
@@ -1279,11 +1582,11 @@ void main() {
       await unmountPage(tester);
     });
 
-    testWidgets('标签那一半来自桩仓库，页面上要写明', (tester) async {
+    testWidgets('标签来自真实关联表，不再显示演示水印', (tester) async {
       await openOrganize(tester);
-      expect(find.textContaining('标签是演示数据'), findsOneWidget);
+      expect(find.textContaining('演示数据'), findsNothing);
       expect(find.text('工作'), findsOneWidget);
-      // 种子里"出差"排在组内第 0 个，useCount=(0*7+3)%19=3
+      // 标签用例里"出差"排在组内第 0 个，useCount=(0*7+3)%19=3
       expect(find.text('出差 · 3笔'), findsOneWidget);
       expect(find.text('未分组'), findsNothing);
       await unmountPage(tester);
@@ -1327,10 +1630,8 @@ void main() {
     });
 
     testWidgets('没归组的标签单独一块，不会静默藏起来', (tester) async {
-      final store = LedgerStubStore.instance;
-      await store.init();
       // 挑标签的对话框就地新建、当时还没有任何分组，就会落在 groupId=0
-      await store.upsertTagByName('临时标签');
+      _upsertTagByName('临时标签');
       await openOrganize(tester);
       // 这块排在所有分组卡片下面，不滚过去根本没建出来
       await reveal(tester, find.text('未分组'));
@@ -1374,7 +1675,7 @@ void main() {
   // 所以这一组既钉"演示的那半"（回写模板、规则开关），也钉"真的那半"（查重→入账→计数）。
   group('模板与定时页', () {
     setUp(() async {
-      await LedgerStubStore.instance.resetForTest();
+      _seedLedgerExtras();
     });
 
     Future<void> openTemplates(WidgetTester tester) async {
@@ -1453,11 +1754,7 @@ void main() {
       expect(dyOf('地铁通勤'), lessThan(dyOf('视频会员')), reason: '同为 12 次时按名字排');
       expect(dyOf('视频会员'), lessThan(dyOf('话费充值')));
       expect(dyOf('话费充值'), lessThan(dyOf('午餐')), reason: '12 次的整组都在 6 次的前面');
-      // 两块各自说明自己是不是演示数据，别让水印盖到真账那半
-      expect(
-        find.text('模板与规则是演示数据 · 后端未接入；按模板记下来的那一笔是真账'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('演示数据'), findsNothing);
       await unmountPage(tester);
     });
 
@@ -1478,17 +1775,13 @@ void main() {
     });
 
     testWidgets('模板只带名字时按名字回认账户与类别，对不上就留空', (tester) async {
-      final store = LedgerStubStore.instance;
-      await store.init();
-      // '餐饮'/'现金钱包' 是这批桩数据里真有的名字，'居家缴费' 不在
-      await store.upsertTxTemplate(
-        const LedgerTxTemplate(
-          title: '打卡咖啡',
-          amount: 21,
-          categoryName: '餐饮',
-          accountName: '现金钱包',
-        ),
-      );
+      // '餐饮'/'现金钱包' 是这批数据里真有的名字，'居家缴费' 不在
+      _upsertTemplateRow(<String, dynamic>{
+        'title': '打卡咖啡',
+        'amount': 21,
+        'category_name': '餐饮',
+        'account_name': '现金钱包',
+      });
       await openTemplates(tester);
 
       await tapCard(tester, '打卡咖啡');
@@ -1611,11 +1904,8 @@ void main() {
     });
 
     testWidgets('一张模板都没有时，新建规则先把人领去记一笔', (tester) async {
-      final store = LedgerStubStore.instance;
-      await store.init();
-      for (final t in await store.listTxTemplates()) {
-        await store.deleteTxTemplate(t.id);
-      }
+      _tplState.clear();
+      _schedState.clear();
       await openTemplates(tester);
       expect(find.text('还没有模板'), findsOneWidget);
       await tester.tap(find.text('新建规则'));
@@ -1746,7 +2036,7 @@ void main() {
       expect(find.text('第 5 行：日期或金额读不出来'), findsOneWidget);
       expect(find.text('1 笔对不上类别，会落在未分类'), findsOneWidget);
       expect(find.text('1 笔没写账户'), findsOneWidget);
-      expect(find.text('标签那一列暂时存不住，导进来会丢掉'), findsOneWidget);
+      expect(find.text('标签列会按名称匹配，缺失的自动新建'), findsOneWidget);
       // 表里写的是"交通/打车"：认回父类还得带上子类，预览里这一对就是真要写进库的那一对
       expect(find.text('现金钱包 · 打车 · 滴滴打车'), findsOneWidget);
       expect(find.text('没有账户 · 未分类 · 旧书店'), findsOneWidget);
@@ -1779,7 +2069,7 @@ void main() {
 
       // 回执同时挂在页顶和 SnackBar 上（滚走的人回来还看得见），所以是 findsWidgets
       expect(
-        find.textContaining('已导入 3 笔 · 跳过 1 行读不出日期的 · 1 笔没落类别 · 标签暂时存不住，已丢掉'),
+        find.textContaining('已导入 3 笔 · 跳过 1 行读不出日期的 · 1 笔没落类别 · 2 笔带标签'),
         findsWidgets,
       );
       expect(find.text('选择 CSV 文件'), findsOneWidget, reason: '导完了就别让人再按一次同一个导入');

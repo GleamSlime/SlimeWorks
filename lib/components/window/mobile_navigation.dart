@@ -98,12 +98,15 @@ bool shellFullscreenRouteForLocation(String location) {
   return _matchesRoutePrefix(kMobileNavHiddenPrefixes, location);
 }
 
-/// 右下角任务坞是否允许在 [location] 显示。
-///
-/// 进入漫画阅读器 `/manga/read/...` 与书库阅读器 `/novel-reader/...` 时隐藏，
-/// 离开后恢复；其余页面（含 `/music`、`/markdown/document`）不受影响。
+/// 任务坞只在书库相关路由显示。
+const List<String> kTaskDockRoutePrefixes = <String>[
+  '/collection/library',
+  '/novel-library',
+];
+
+/// 任务坞是否允许在 [location] 显示：仅书库及其子页面。
 bool taskDockVisibleForLocation(String location) {
-  return !_matchesRoutePrefix(kReaderImmersiveRoutePrefixes, location);
+  return _matchesRoutePrefix(kTaskDockRoutePrefixes, location);
 }
 
 bool mobileBottomNavVisibleForLocation(String location, {Object? extra}) {

@@ -14,6 +14,7 @@ import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/node/node_alert_policy.dart';
 import 'package:slime_works/core/services/node/node_log_reporter.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/node/novel_search_node_service.dart';
@@ -111,6 +112,13 @@ class NovelLibraryViewModel extends BaseViewModel
   /// 地址填错 / 授权码不对，用户看到的都只是「书库是空的」，
   /// 完全分不清是「节点上真没书」还是「根本没连上」。
   final RxString remoteErrorMessage = ''.obs;
+
+  /// 对界面可见的远程节点错误；本机模式下过滤节点断开类提示。
+  String get visibleRemoteErrorMessage => NodeAlertPolicy.filterStatusMessage(
+    nodeSettingsService,
+    remoteErrorMessage.value,
+  );
+
   final isScanning = false.obs;
   final isDetecting = false.obs;
 
@@ -131,6 +139,8 @@ class NovelLibraryViewModel extends BaseViewModel
   String? _novelAiTaskId;
   int _novelAiTaskGeneration = 0;
   bool _novelAiTaskPollInFlight = false;
+  bool _pageVisible = true;
+  bool _resumeNovelAiTaskPollOnVisible = false;
 
   /// 全量 AI 任务列表拉取失败后的退避次数。
   /// 该响应可能有十余 MB，不能在节点不支持时每 3 秒重试一次。
@@ -1183,12 +1193,17 @@ class NovelLibraryViewModel extends BaseViewModel
   }
 
   @override
+  void onPageVisibilityChanged(bool visible) {
+    _handlePageVisibility(visible);
+  }
+
+  @override
   void onClose() {
     _nodeMutationWorker?.dispose();
     _nodeMutationWorker = null;
     _remoteRefreshDebounceTimer?.cancel();
     _remoteRefreshDebounceTimer = null;
-    _novelAiTaskPollTimer?.cancel();
+    _stopNovelAiTaskPolling();
     _activeNodeWorker?.dispose();
     _activeNodeWorker = null;
     if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
@@ -1312,7 +1327,8 @@ class NovelLibraryViewModel extends BaseViewModel
       }
     });
 
-    // 全部节点都失败、且一条书都没拿到 → 把原因摆在界面上。
+    // 全部节点都失败、且一条书都没拿到 → 远程模式下把原因摆在界面上；
+    // 本机模式由 visibleRemoteErrorMessage 过滤，不展示节点断开提示。
     // 但只有「本来就没数据可显示」时才清空：从阅读器返回会触发后台刷新，
     // 节点短暂超时就把用户眼前的书架抹掉会表现成「书全没了只剩文件夹」。
     final allFailed = failures.isNotEmpty && allRemote.isEmpty;
