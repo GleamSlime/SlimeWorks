@@ -712,6 +712,12 @@
       "endpoint": "novel_list",
       "method": "POST /node/call"
     },
+    "list_recent_novels": {
+      "read_only": true,
+      "module": "list",
+      "endpoint": null,
+      "reason": "最近阅读只读聚合接口，当前压测未单独设置端点"
+    },
     "list_smart_folders": {
       "read_only": true,
       "module": "list",
