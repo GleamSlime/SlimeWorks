@@ -32,6 +32,7 @@ import 'package:slime_works/view_models/novel_library_folder_cover_mixin.dart';
 
 part 'novel_library_viewmodel_novel.dart';
 part 'novel_library_viewmodel_actions.dart';
+part 'novel_library_search_filters.dart';
 part 'novel_library_vm_load_state.dart';
 part 'novel_library_chapter_counts.dart';
 part 'novel_library_recent_reading.dart';
@@ -185,6 +186,11 @@ class NovelLibraryViewModel extends BaseViewModel
 
   // Tag 过滤
   final selectedFilterTags = <String>[].obs;
+
+  // 搜索结果页筛选：格式、分类（文件夹/类型）与标签，与关键词组合生效
+  final searchResultFormats = <String>[].obs;
+  final searchResultCategories = <String>[].obs;
+  final searchResultTags = <String>[].obs;
 
   // 收藏筛选
   final showFavoritesOnly = false.obs;
@@ -802,6 +808,7 @@ class NovelLibraryViewModel extends BaseViewModel
               });
       }
       results = _filterByTagsAndFavorites(results, filterTags, favoritesOnly);
+      results = applySearchResultFilters(results);
       return results.map<LibraryItem>((n) => LibraryBookItem(n)).toList();
     }
 
@@ -889,32 +896,6 @@ class NovelLibraryViewModel extends BaseViewModel
       .whereType<LibraryBookItem>()
       .map((item) => item.metadata)
       .toList(growable: false);
-
-  /// 按书名搜索（不写入任何 Rx 搜索状态）。
-  ///
-  /// 独立搜索页用它实时出结果，避免把 [searchQuery] 写进主列表的过滤条件——
-  /// 搜索页盖在列表上时，下层网格不应跟着每次键入重建。
-  List<NovelMetadata> searchNovelsByTitle(String value) {
-    final query = value.trim().toLowerCase();
-    if (query.isEmpty) return const <NovelMetadata>[];
-    final merged = scopeNovelsToCurrentFolder([
-      ...novels,
-      ...remoteNovels,
-    ]);
-    return merged.where((n) => n.title.toLowerCase().contains(query)).toList()
-      ..sort((a, b) {
-        final at = a.title.toLowerCase();
-        final bt = b.title.toLowerCase();
-        int rank(String title) {
-          if (title == query) return 0;
-          if (title.startsWith(query)) return 1;
-          return 2;
-        }
-
-        final byRank = rank(at).compareTo(rank(bt));
-        return byRank != 0 ? byRank : at.compareTo(bt);
-      });
-  }
 
   /// 把关键词写入搜索历史（搜索页提交/打开结果时调用）。
   void recordLibrarySearchHistory(String value) {

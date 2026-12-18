@@ -107,17 +107,22 @@ class _StubNodeSettingsService extends NodeSettingsService {
   }
 }
 
-NovelMetadata _book(String id, String title) => NovelMetadata(
+NovelMetadata _book(
+  String id,
+  String title, {
+  NovelFormat format = NovelFormat.txt,
+  List<String> tags = const <String>[],
+}) => NovelMetadata(
   id: id,
   title: title,
   filePath: '/books/$id.txt',
-  format: NovelFormat.txt,
+  format: format,
   fileSize: BigInt.from(1024),
   modifiedAt: 0,
   addedAt: 0,
   progress: 0,
   isFavorite: false,
-  tags: const <String>[],
+  tags: tags,
 );
 
 void main() {
@@ -612,6 +617,83 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('搜索结果页支持格式/分类/标签组合筛选并保留空结果态', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    vm.novels.assignAll([
+      _book(
+        'a',
+        '星海一',
+        format: NovelFormat.txt,
+        tags: const <String>['科幻', '热血'],
+      ),
+      _book(
+        'b',
+        '星海二',
+        format: NovelFormat.epub,
+        tags: const <String>['玄幻'],
+      ),
+      _book(
+        'c',
+        '星海三',
+        format: NovelFormat.pdf,
+        tags: const <String>['科幻'],
+      ),
+    ]);
+    Get.put(SidebarController());
+    addTearDown(() => Get.delete<SidebarController>(force: true));
+    await pumpLibraryWithSearchRoute(tester);
+
+    await tester.tap(find.byTooltip('搜索书籍'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == '搜索书名',
+      ),
+      '星海',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('找到 3 本书籍'), findsOneWidget);
+    expect(find.text('类型'), findsOneWidget);
+    expect(find.text('格式'), findsOneWidget);
+    expect(find.text('分类'), findsOneWidget);
+    expect(find.text('标签'), findsOneWidget);
+
+    // 格式筛选：仅保留 EPUB
+    await tester.tap(find.byKey(const ValueKey('library-search-format-epub')));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 本书籍'), findsOneWidget);
+    expect(find.text('星海二'), findsOneWidget);
+    expect(find.text('星海一'), findsNothing);
+
+    // 与标签组合：EPUB + 科幻 → 空结果态
+    await tester.tap(find.byKey(const ValueKey('library-search-filter-tag')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('library-search-tag-科幻')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 0 本书籍'), findsOneWidget);
+    expect(find.text('没有找到匹配的书籍'), findsOneWidget);
+
+    // 清空后按分类（类型分类）筛选
+    await tester.tap(find.byKey(const ValueKey('library-search-filter-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 3 本书籍'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('library-search-filter-category')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('library-search-category-genre:玄幻')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 本书籍'), findsOneWidget);
+    expect(find.text('星海二'), findsOneWidget);
   });
 
   for (final dark in <bool>[false, true]) {
