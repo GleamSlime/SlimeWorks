@@ -1,6 +1,37 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 
 void main() {
+  group('SentryLogViewModel 时间范围筛选', () {
+    test('自定义时间范围转换为 UTC ISO 字符串', () {
+      final viewModel = SentryLogViewModel();
+      viewModel.setTimeRange(
+        DateTime.utc(2026, 12, 18, 1, 2, 3),
+        DateTime.utc(2026, 12, 18, 5, 6, 7),
+      );
+
+      expect(viewModel.startTimeIso, '2026-12-18T01:02:03.000Z');
+      expect(viewModel.endTimeIso, '2026-12-18T05:06:07.000Z');
+
+      viewModel.setQuickTimeRange(null);
+      expect(viewModel.startTimeIso, isNull);
+      expect(viewModel.endTimeIso, isNull);
+    });
+
+    test('快捷时间范围以当前时间结束并保持固定时长', () {
+      final viewModel = SentryLogViewModel();
+      final before = DateTime.now();
+      viewModel.setQuickTimeRange(const Duration(hours: 1));
+      final after = DateTime.now();
+
+      final start = viewModel.startTime.value!;
+      final end = viewModel.endTime.value!;
+      expect(end.difference(start), const Duration(hours: 1));
+      expect(end.isBefore(before), isFalse);
+      expect(end.isAfter(after), isFalse);
+    });
+  });
+
   group('SentryLogFilter 参数构建', () {
     test('空筛选条件返回 null 参数', () {
       const projectId = '';
