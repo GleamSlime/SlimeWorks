@@ -69,6 +69,11 @@ pub(crate) fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
 
+    // 纯文本 TXT 占绝大多数：没有标签/实体时直接返回，避免每本书 1 次正则 + 6 次 replace 分配。
+    if !html.contains('<') && !html.contains('&') {
+        return html.to_string();
+    }
+
     static TAG_REGEX: OnceLock<Regex> = OnceLock::new();
     let tag_regex = TAG_REGEX.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
     let result = tag_regex.replace_all(html, "");
@@ -215,6 +220,15 @@ pub fn cancel_search() -> Result<(), String> {
     Ok(())
 }
 
+/// 全库搜索单本命中统计：优先复用搜索章节的内存/磁盘缓存（未命中会构建并落盘
+/// `search_text.json`），避免 10 万本书搜索及后续展开概览时重复解压/解析整本书。
+/// 压测侧新增的无标签纯文本直读、去日志与不写内容 LRU 优化也保留在这条路径上。
+fn count_matches_for_file(file_path: &str, keyword_lower: &str) -> usize {
+    match get_search_chapters(file_path, None, true) {
+        Ok(chapters) => count_matches_in_chapters(&chapters, keyword_lower),
+        Err(_) => 0,
+    }
+}
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
 /// `folder_id` 为空时搜索全书库；指定文件夹时仅搜索该文件夹及其子文件夹。
 pub fn search_in_all_novels_batched(
@@ -282,19 +296,12 @@ pub fn search_in_all_novels_batched(
                 }
             }
 
-            // 命中去标签纯文本缓存则无需再次解压/克隆整本书；
-            // 未命中时落盘，后续整库搜索/展开概览直接读 search_text.json
-            match get_search_chapters(&novel.file_path, None, true) {
-                Ok(chapters) => {
-                    let match_count = count_matches_in_chapters(&chapters, &keyword_lower);
-                    if match_count > 0 {
-                        batch_results.push(NovelSearchResult {
-                            novel: novel.clone(),
-                            match_count,
-                        });
-                    }
-                }
-                Err(_) => continue,
+            let match_count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if match_count > 0 {
+                batch_results.push(NovelSearchResult {
+                    novel: novel.clone(),
+                    match_count,
+                });
             }
         }
 
@@ -344,19 +351,14 @@ pub fn search_in_all_novels(
     let search_results: Vec<_> = novels
         .par_iter()
         .filter_map(|novel| {
-            match get_search_chapters(&novel.file_path, None, true) {
-                Ok(chapters) => {
-                    let match_count = count_matches_in_chapters(&chapters, &keyword_lower);
-                    if match_count > 0 {
-                        Some(NovelSearchResult {
-                            novel: novel.clone(),
-                            match_count,
-                        })
-                    } else {
-                        None
-                    }
-                }
-                Err(_) => None,
+            let match_count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if match_count > 0 {
+                Some(NovelSearchResult {
+                    novel: novel.clone(),
+                    match_count,
+                })
+            } else {
+                None
             }
         })
         .collect();

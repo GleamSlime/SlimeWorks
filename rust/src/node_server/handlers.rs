@@ -386,7 +386,7 @@ fn ledger_void(raw: Result<(), String>, what: &str) -> Result<Value, String> {
 // 翻成带具体 id 的中文错误，避免再逐个漏掉。
 
 /// 必填 ID 参数校验：空 id 直接报错，别让错误文案里留一个空 id
-fn require_id(id: &str, subject: &str) -> Result<(), String> {
+pub(crate) fn require_id(id: &str, subject: &str) -> Result<(), String> {
     if id.trim().is_empty() {
         return Err(format!("{} ID 不能为空", subject));
     }
@@ -1334,23 +1334,11 @@ async fn dispatch_action_inner(
         // ── 小说操作 ─────────────────────────────────────────────────────────
         "list_novels" => {
             // with_cover 默认 true：旧客户端不带该参数时行为完全不变（列表内嵌封面 base64）。
-            // 新客户端传 false 时跳过逐本封面读盘 + base64 编码——N 本 × ~40KB 的列表
-            // 传输是远程书架首屏卡顿的主因；封面改由 GET /node/novel_cover 按需流式取。
-            // 读库/组装 JSON 都是同步阻塞操作，移出 async worker，避免首屏并发请求互相排队。
+            // 新客户端传 false 时跳过逐本封面读盘 + base64 编码；另支持可选 limit/offset 分页
+            // （不传 limit 仍返回全量，保持旧契约）。读库/组装 JSON 全部在阻塞线程池执行。
             let params = params.clone();
             tokio::task::spawn_blocking(move || {
-                let novels =
-                    novel_api::get_all_novels().map_err(|e| format!("获取小说列表失败: {}", e))?;
-                let folders = novel_api::get_all_folders()
-                    .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-                let folder_map: std::collections::HashMap<_, _> = folders
-                    .into_iter()
-                    .map(|f| (f.id.clone(), f.name))
-                    .collect();
-                let chapter_counts = load_chapter_count_map();
-
-                let result = build_novel_list_json(novels, &folder_map, &chapter_counts, &params);
-                Ok::<Value, String>(json!(result))
+                super::novel_read::list_novels_blocking(params)
             })
             .await
             .map_err(|e| format!("获取小说列表任务失败: {}", e))?
@@ -1360,49 +1348,11 @@ async fn dispatch_action_inner(
         // 客户端在远程模式下按批调用（每批 limit 本），逐批回填卡片上的「章节 N」。
         // 只补没有记录的 id；解析失败的也不写伪值，让卡片继续显示「--」留待下次重试。
         "compute_chapter_counts" => {
-            let limit = params["limit"]
-                .as_u64()
-                .unwrap_or(10)
-                .clamp(1, 200) as usize;
             // 逐本解析属于 CPU/IO 重活：放进阻塞线程池，且只统计章节数不产生正文内容。
+            // 全量已命中时只扫一遍 id 并立即返回，不再每批克隆 10 万条元数据/读盘解析 JSON。
+            let params = params.clone();
             tokio::task::spawn_blocking(move || {
-                let novels = novel_api::get_all_novels()
-                    .map_err(|e| format!("获取小说列表失败: {}", e))?;
-                let mut counts = load_chapter_count_map();
-                let mut computed = 0usize;
-                let mut remaining = 0usize;
-                let mut fresh = serde_json::Map::new();
-                for novel in novels {
-                    if counts.contains_key(&novel.id) {
-                        continue;
-                    }
-                    if computed >= limit {
-                        remaining += 1;
-                        continue;
-                    }
-                    match novel_api::count_novel_chapters(novel.file_path.clone()) {
-                        Ok(count) => {
-                            counts.insert(novel.id.clone(), count);
-                            fresh.insert(novel.id.clone(), json!(count));
-                            computed += 1;
-                        }
-                        Err(error) => {
-                            crate::api::logger::log_error(&format!(
-                                "解析章节数失败 {}: {}",
-                                novel.file_path, error
-                            ));
-                            remaining += 1;
-                        }
-                    }
-                }
-                if computed > 0 {
-                    save_chapter_count_map(&counts)?;
-                }
-                Ok::<Value, String>(json!({
-                    "computed": computed,
-                    "remaining": remaining,
-                    "counts": fresh,
-                }))
+                super::novel_read::compute_chapter_counts_blocking(&params)
             })
             .await
             .map_err(|e| format!("章节数补齐任务失败: {}", e))?
@@ -1413,32 +1363,14 @@ async fn dispatch_action_inner(
             if keyword.is_empty() {
                 return Ok(json!([]));
             }
-            let folder_id = params["folder_id"]
-                .as_str()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string);
-            // 复用 list_novels 的 JSON 组装：同样支持 with_cover=false 跳过逐本封面
-            // 读盘/base64（旧客户端不带参数仍内嵌封面，保持兼容）。
-            let params_for_json = params.clone();
-            // 全书库搜索会解压 EPUB、组装元数据，必须移出 tokio worker
+            // 全库扫描本身是重 CPU/IO，且旧实现直接跑在 async 分发线程上；
+            // 这里统一进阻塞线程池，并支持 folder_id 与 with_cover=false 跳过命中书封面读盘/编码。
+            let params = params.clone();
             tokio::task::spawn_blocking(move || {
-                let results = novel_api::search_in_all_novels(keyword, folder_id)
-                    .map_err(|e| format!("搜索小说失败: {}", e))?;
-                let folders = novel_api::get_all_folders()
-                    .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
-                let folder_map: std::collections::HashMap<_, _> = folders
-                    .into_iter()
-                    .map(|f| (f.id.clone(), f.name))
-                    .collect();
-                let chapter_counts = load_chapter_count_map();
-                let novels: Vec<_> = results.into_iter().map(|r| r.novel).collect();
-                let result =
-                    build_novel_list_json(novels, &folder_map, &chapter_counts, &params_for_json);
-                Ok::<Value, String>(json!(result))
+                super::novel_read::search_all_novels_blocking(keyword, &params)
             })
             .await
-            .map_err(|e| format!("搜索小说后台任务失败: {}", e))?
+            .map_err(|e| format!("搜索小说任务失败: {}", e))?
         }
 
         "search_in_novel" => {
@@ -1738,36 +1670,14 @@ async fn dispatch_action_inner(
         // 缓存缺失时客户端按需触发补生成（批量一次请求，不按书逐本发）。
         // 只刷新请求的文件夹自身，祖先链失效重生成仍由内容变更写路径负责。
         "ensure_novel_folder_covers" => {
-            let folder_ids: Vec<String> = params["folder_ids"]
-                .as_array()
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| item.as_str().map(str::trim))
-                        .filter(|id| !id.is_empty())
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
-            if folder_ids.is_empty() {
-                return Err("生成小说文件夹封面失败: folder_ids 不能为空".to_string());
-            }
-            let mut versions = serde_json::Map::new();
-            let mut seen = std::collections::HashSet::new();
-            for folder_id in folder_ids {
-                if !seen.insert(folder_id.clone()) {
-                    continue;
-                }
-                ensure_novel_folder_exists(&folder_id, "生成小说文件夹封面")?;
-                let version = novel_reader::folder_cover::ensure_folder_cover(&folder_id);
-                versions.insert(
-                    folder_id,
-                    version
-                        .map(Value::from)
-                        .unwrap_or(Value::Null),
-                );
-            }
-            Ok(json!({"cover_versions": versions}))
+            // 旧实现逐个文件夹重新克隆 10 万条元数据且在 async 线程同步生成；
+            // 现在整批只取一次快照并移入阻塞线程池。
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::ensure_folder_covers_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("生成小说文件夹封面任务失败: {}", e))?
         }
 
         "create_novel_folder" => {
@@ -3358,15 +3268,9 @@ pub async fn handle_upload(_req: Request<Body>) -> Result<Response<Body>, Infall
 
 // ── 工具函数 ─────────────────────────────────────────────────────────────────
 
-/// 读取章节计数缓存
-pub fn load_chapter_count_map() -> std::collections::HashMap<String, i32> {
-    let path = get_app_data_path("chapter_counts.json");
-    if let Ok(content) = fs::read_to_string(&path) {
-        if let Ok(map) = serde_json::from_str(&content) {
-            return map;
-        }
-    }
-    std::collections::HashMap::new()
+/// 读取章节计数缓存（进程内按路径+长度+mtime 缓存，避免每次列表都重读 10 万条 JSON）
+pub fn load_chapter_count_map() -> std::sync::Arc<std::collections::HashMap<String, i32>> {
+    super::novel_read::load_chapter_count_map_shared()
 }
 
 /// 写回章节计数缓存（与客户端本机 chapter_counts.json 同一口径：id → 章节数）
@@ -3378,7 +3282,10 @@ pub fn save_chapter_count_map(
         fs::create_dir_all(parent).map_err(|e| format!("创建章节数据目录失败: {}", e))?;
     }
     let content = serde_json::to_string(map).map_err(|e| format!("序列化章节数失败: {}", e))?;
-    fs::write(&path, content).map_err(|e| format!("写入章节数失败: {}", e))
+    fs::write(&path, content).map_err(|e| format!("写入章节数失败: {}", e))?;
+    // 写入后立刻失效缓存，下一次读取必须看到新内容。
+    super::novel_read::invalidate_chapter_count_cache();
+    Ok(())
 }
 
 /// 获取应用数据路径
