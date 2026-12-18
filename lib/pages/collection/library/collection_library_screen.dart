@@ -33,7 +33,9 @@ import 'package:slime_works/pages/collection/library/components/library_async_st
 import 'package:slime_works/pages/collection/library/components/library_reading_history.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_painter.dart';
 import 'package:slime_works/pages/collection/library/components/library_selection_bar.dart';
+import 'package:slime_works/pages/collection/library/components/library_tag_filter_menu.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
+import 'package:slime_works/pages/collection/library/library_tag_management_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -371,131 +373,30 @@ class _CollectionLibraryScreenState
     );
   }
 
-  /// Tag 下拉多选（定位至按钞下方）
+  /// Tag 下拉多选（定位至按钮下方）
   void _showTagFilterMenu(BuildContext btnCtx) {
     final navigatorContext = navigatorKey.currentContext;
-    if (navigatorContext == null) {
-      return;
+    if (navigatorContext == null) return;
+    showLibraryTagFilterMenu(
+      navigatorContext: navigatorContext,
+      buttonContext: btnCtx,
+      viewModel: viewModel,
+      onOpenTagManagement: _openTagManagementPage,
+    );
+  }
+
+  /// 打开独立标签管理页，返回时刷新书库列表与标签统计。
+  Future<void> _openTagManagementPage() async {
+    final router = AppRoutes.router;
+    if (router != null) {
+      await router.push<void>('/collection/library/tags');
+    } else if (mounted) {
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(builder: (_) => const LibraryTagManagementScreen()),
+      );
     }
-
-    final RenderBox button = btnCtx.findRenderObject()! as RenderBox;
-    final RenderBox overlay =
-        Overlay.of(navigatorContext, rootOverlay: true).context.findRenderObject()! as RenderBox;
-
-    final Offset overlayTopLeft = overlay.localToGlobal(Offset.zero);
-    final Offset buttonTopLeft = button.localToGlobal(Offset.zero);
-    final Offset buttonBottomRight = button.localToGlobal(button.size.bottomRight(Offset.zero));
-
-    final Offset topLeft = buttonTopLeft - overlayTopLeft;
-    final Offset bottomRight = buttonBottomRight - overlayTopLeft;
-
-    final RelativeRect position = RelativeRect.fromLTRB(
-      topLeft.dx,
-      bottomRight.dy + 4,
-      overlay.size.width - bottomRight.dx,
-      0,
-    );
-
-    showMenu<void>(
-      context: navigatorContext,
-      useRootNavigator: true,
-      position: position,
-      // 标签筛选菜单的固有宽度区间：300 是浮层自身的布局约束，不是正文 maxWidth
-      constraints: const BoxConstraints(minWidth: 240, maxWidth: 300),
-      items: [
-        PopupMenuItem<void>(
-          enabled: false,
-          padding: EdgeInsets.zero,
-          child: StatefulBuilder(
-            builder: (menuCtx, setMenuState) {
-              final allTags = viewModel.allAvailableTags;
-              final tagCounts = viewModel.allTagCounts;
-              final m = AppTheme.metrics;
-              final s = AppSemantic.of(context);
-              return DefaultTextStyle(
-                style: AppTextStyles.body(context),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '按标签筛选',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: m.fontSize13,
-                                weight: FontWeight.w600,
-                                height: 1.5,
-                                color: s.textSecondary,
-                              ),
-                            ),
-                          ),
-                          if (viewModel.selectedFilterTags.isNotEmpty)
-                            TextButton(
-                              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                              onPressed: () {
-                                viewModel.selectedFilterTags.clear();
-                                setMenuState(() {});
-                              },
-                              child: Text(
-                                '清除',
-                                style: AppTextStyles.role(
-                                  context,
-                                  fontSize: m.fontSize12,
-                                  weight: FontWeight.w500,
-                                  height: 1.2,
-                                  letterSpacing: 0.2,
-                                  color: s.accentText,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (allTags.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
-                        child: Text('暂无标签，请先为书籍添加标签。'),
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 320),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: allTags.map((tag) {
-                              final isSelected = viewModel.selectedFilterTags.contains(tag);
-                              final count = tagCounts[tag] ?? 0;
-                              return CheckboxListTile(
-                                value: isSelected,
-                                dense: true,
-                                title: Text('$tag ($count)', style: AppTextStyles.body(context)),
-                                onChanged: (_) {
-                                  if (isSelected) {
-                                    viewModel.selectedFilterTags.remove(tag);
-                                  } else {
-                                    viewModel.selectedFilterTags.add(tag);
-                                  }
-                                  setMenuState(() {});
-                                },
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ),
-                    SizedBox(height: AppTheme.metrics.kSpace4),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
+    if (!mounted) return;
+    unawaited(viewModel.refreshLibrary());
   }
 
   /// 排序菜单
