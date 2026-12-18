@@ -791,27 +791,17 @@ class NovelLibraryViewModel extends BaseViewModel
                 return byRank != 0 ? byRank : at.compareTo(bt);
               });
       }
-      if (filterTags.isNotEmpty) {
-        results = results
-            .where((n) => n.tags.any((t) => filterTags.contains(t)))
-            .toList();
-      }
-      if (favoritesOnly) {
-        results = results.where((n) => n.isFavorite).toList();
-      }
+      results = _filterByTagsAndFavorites(results, filterTags, favoritesOnly);
       return results.map<LibraryItem>((n) => LibraryBookItem(n)).toList();
     }
 
     if (fid != null) {
       var folderBooks = _getBooksInFolder(fid);
-      if (filterTags.isNotEmpty) {
-        folderBooks = folderBooks
-            .where((n) => n.tags.any((t) => filterTags.contains(t)))
-            .toList();
-      }
-      if (favoritesOnly) {
-        folderBooks = folderBooks.where((n) => n.isFavorite).toList();
-      }
+      folderBooks = _filterByTagsAndFavorites(
+        folderBooks,
+        filterTags,
+        favoritesOnly,
+      );
       _sortBooks(folderBooks);
       // 远程夹里的子夹也要能进（节点支持父子层级；本地夹走 folders 表那一套）
       // 标签筛选只剔除不匹配的书，子树里还有命中书籍的子夹继续展示
@@ -843,14 +833,11 @@ class NovelLibraryViewModel extends BaseViewModel
     rootBooks.addAll(
       remoteNovels.where((n) => n.folderId == null || n.folderId!.isEmpty),
     );
-    if (filterTags.isNotEmpty) {
-      rootBooks = rootBooks
-          .where((n) => n.tags.any((t) => filterTags.contains(t)))
-          .toList();
-    }
-    if (favoritesOnly) {
-      rootBooks = rootBooks.where((n) => n.isFavorite).toList();
-    }
+    rootBooks = _filterByTagsAndFavorites(
+      rootBooks,
+      filterTags,
+      favoritesOnly,
+    );
     _sortBooks(rootBooks);
 
     return [
@@ -868,6 +855,24 @@ class NovelLibraryViewModel extends BaseViewModel
           .map<LibraryItem>((f) => LibraryFolderItem(f)),
       ...rootBooks.map<LibraryItem>((n) => LibraryBookItem(n)),
     ];
+  }
+
+  /// 按标签与收藏筛选书籍，列表与顶栏计数共用同一口径。
+  List<NovelMetadata> _filterByTagsAndFavorites(
+    List<NovelMetadata> source,
+    Set<String> filterTags,
+    bool favoritesOnly,
+  ) {
+    var result = source;
+    if (filterTags.isNotEmpty) {
+      result = result
+          .where((n) => n.tags.any((t) => filterTags.contains(t)))
+          .toList();
+    }
+    if (favoritesOnly) {
+      result = result.where((n) => n.isFavorite).toList();
+    }
+    return result;
   }
 
   List<NovelMetadata> get librarySearchResults => filteredItems
