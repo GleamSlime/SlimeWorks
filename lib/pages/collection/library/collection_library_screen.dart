@@ -53,6 +53,13 @@ class _CollectionLibraryScreenState
   /// 外部文件拖拽悬停状态
   bool _isExternalDropHovering = false;
 
+  /// 后台初始化失败原因（不阻塞首屏，供顶部错误横幅展示）。
+  Object? _backgroundInitError;
+
+  @override
+  Object? get initializationError =>
+      _backgroundInitError ?? super.initializationError;
+
   /// 书库根页签：0 首页（默认），1 全部书籍
   int _libraryTabIndex = 0;
 
@@ -908,8 +915,24 @@ class _CollectionLibraryScreenState
   }
 
   Future<void> _refreshAll() async {
+    if (_backgroundInitError != null && mounted) {
+      setState(() => _backgroundInitError = null);
+    }
     await viewModel.refreshLibrary();
     await _refreshReadingStats();
+  }
+
+  @override
+  Future<void> onPageInit() async {
+    await viewModel.prepareForPageShell();
+    if (viewModel.isInitialized) return;
+    unawaited(
+      viewModel.onInitAsync().catchError((Object error, StackTrace stack) {
+        if (mounted) {
+          setState(() => _backgroundInitError = error);
+        }
+      }),
+    );
   }
 
   @override

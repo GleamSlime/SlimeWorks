@@ -14,6 +14,7 @@ import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
+import 'package:slime_works/pages/collection/library/components/library_recent_reading_skeleton.dart';
 import 'package:slime_works/pages/collection/library/components/library_root_tab_switcher.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -283,6 +284,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
         ...viewModel.remoteNovels,
       ];
       final recent = viewModel.readingHistory.take(8).toList(growable: false);
+      final recentLoading = viewModel.recentReadingLoading.value;
       int secondsFor(String id) => stats?.secondsOf(id) ?? 0;
       final mostRead = allBooks
           .where((book) => secondsFor(book.id) > 0)
@@ -330,7 +332,9 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 title: '最近阅读',
                 subtitle: recent.isEmpty ? null : '继续上次停下的章节',
                 icon: StrokeIcons.history,
-                child: recent.isEmpty
+                child: recent.isEmpty && recentLoading
+                    ? const LibraryRecentReadingSkeleton()
+                    : recent.isEmpty
                     ? LibraryHomeEmptyHint(
                         icon: StrokeIcons.autoStories,
                         text: allBooks.isEmpty

@@ -8,6 +8,7 @@ mod api_search_cache;
 mod epub_content_cache;
 mod folders;
 mod novel_paging;
+mod recent_novels;
 
 pub use api_annotations::*;
 pub use api_details::*;
@@ -16,6 +17,7 @@ pub use api_recommend::*;
 pub use api_search::*;
 pub use folders::*;
 pub use novel_paging::*;
+pub use recent_novels::*;
 
 use chrono::{DateTime, Utc};
 use flutter_rust_bridge::frb;

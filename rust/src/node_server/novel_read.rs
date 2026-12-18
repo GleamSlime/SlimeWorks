@@ -22,6 +22,38 @@ use novel_reader::api as novel_api;
 /// 单页列表上限：避免客户端传入超大 limit 重新把节点拖回“一次返回 10 万条”。
 pub const MAX_NOVEL_PAGE_LIMIT: usize = 2000;
 
+/// 最近阅读单次返回上限（首页只展示前几条，默认 50）。
+pub const MAX_RECENT_NOVEL_LIMIT: usize = 200;
+
+/// 解析 list_recent_novels 的 limit：默认 50，夹到 1..=MAX_RECENT_NOVEL_LIMIT。
+pub fn parse_recent_novel_limit(params: &Value) -> usize {
+    params
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|value| (value as usize).clamp(1, MAX_RECENT_NOVEL_LIMIT))
+        .unwrap_or(50)
+}
+
+/// list_recent_novels 的阻塞实现：只取最近阅读的少量书，不读章节数、不内嵌封面。
+pub fn list_recent_novels_blocking(params: &Value) -> Result<Value, String> {
+    let limit = parse_recent_novel_limit(params);
+    let novels = novel_api::get_recent_novels(limit)
+        .map_err(|e| format!("获取最近阅读失败: {}", e))?;
+    let folders = novel_api::get_all_folders()
+        .map_err(|e| format!("获取小说文件夹失败: {}", e))?;
+    let folder_map: HashMap<_, _> = folders
+        .into_iter()
+        .map(|f| (f.id.clone(), f.name))
+        .collect();
+    let chapter_counts: HashMap<String, i32> = HashMap::new();
+    let mut payload_params = params.clone();
+    if let Value::Object(ref mut map) = payload_params {
+        map.insert("with_cover".to_string(), Value::Bool(false));
+    }
+    let result = build_novel_list_json(novels, &folder_map, &chapter_counts, &payload_params);
+    Ok(json!(result))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NovelPage {
     /// None 表示旧客户端语义：不传 limit 时返回全量。
@@ -321,6 +353,18 @@ mod tests {
                 offset: 0
             }
         );
+    }
+
+    #[test]
+    fn parse_recent_novel_limit_defaults_and_clamps() {
+        assert_eq!(parse_recent_novel_limit(&json!({})), 50);
+        assert_eq!(parse_recent_novel_limit(&json!({"limit": 0})), 1);
+        assert_eq!(parse_recent_novel_limit(&json!({"limit": 12})), 12);
+        assert_eq!(
+            parse_recent_novel_limit(&json!({"limit": 999999})),
+            MAX_RECENT_NOVEL_LIMIT
+        );
+        assert_eq!(parse_recent_novel_limit(&json!({"limit": "bad"})), 50);
     }
 
     #[test]

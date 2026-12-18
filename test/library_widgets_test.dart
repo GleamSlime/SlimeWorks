@@ -60,6 +60,14 @@ class _StubNodeSettingsService extends NodeSettingsService {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    return <Map<String, dynamic>>[];
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> fetchNodeNovelContent({
     required String nodeId,
     required String filePath,
@@ -309,6 +317,36 @@ void main() {
       find.byKey(const ValueKey('library-root-tab-home')),
       findsNothing,
     );
+  });
+
+  testWidgets('最近阅读加载中展示骨架而不是空态', (tester) async {
+    vm.recentReadingLoading.value = true;
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: LibraryHomeView(
+          viewModel: vm,
+          onBrowseAll: () {},
+          onRefresh: () async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.byKey(const ValueKey('library-home-recent-skeleton')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('还没有阅读记录'), findsNothing);
+
+    vm.recentReadingLoading.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.byKey(const ValueKey('library-home-recent-skeleton')),
+      findsNothing,
+    );
+    expect(find.textContaining('书库还是空的'), findsOneWidget);
   });
 
   testWidgets('进入书库文件夹后顶栏返回键出现，退出后消失', (tester) async {
