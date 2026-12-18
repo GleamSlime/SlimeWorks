@@ -145,6 +145,122 @@ void main() {
     expect(sender.requests, isEmpty);
   });
 
+  test('失败与长期结束记录持久化并在重启后恢复，不重放通知', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final first = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    await first.restore();
+    first.upsert(
+      const AppTask(
+        id: 'failed-1',
+        title: '字幕失败',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.failed,
+        detail: '识别引擎不可用',
+      ),
+    );
+    first.upsert(
+      const AppTask(
+        id: 'long-done',
+        title: '压缩完成',
+        kind: AppTaskKind.processing,
+        status: AppTaskStatus.done,
+        autoRemove: false,
+      ),
+    );
+    first.upsert(
+      const AppTask(
+        id: 'short-done',
+        title: '成功摘要',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.done,
+      ),
+    );
+    await first.flushPersistence();
+    first.dispose();
+
+    final restoredFeedback = FeedbackCenter();
+    addTearDown(restoredFeedback.dispose);
+    final restored = TaskCenter(
+      feedback: restoredFeedback,
+      successRetention: const Duration(hours: 1),
+    );
+    addTearDown(restored.dispose);
+    await restored.restore();
+
+    expect(restored.visibleTasks.map((task) => task.id), [
+      'failed-1',
+      'long-done',
+    ]);
+    expect(restored.failedGroups, 1);
+    expect(restoredFeedback.history, isEmpty);
+    expect(restoredFeedback.toasts, isEmpty);
+  });
+
+  test('已移除与已清理记录重启后仍被记住，forgetDismissed 后可重新显示', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final first = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    await first.restore();
+    first.upsert(
+      const AppTask(
+        id: 'removed-failure',
+        title: '失败 A',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.failed,
+      ),
+    );
+    first.remove('removed-failure');
+    first.upsert(
+      const AppTask(
+        id: 'cleared-failure',
+        title: '失败 B',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.failed,
+      ),
+    );
+    first.clearFinished();
+    await first.flushPersistence();
+    first.dispose();
+
+    final restoredFeedback = FeedbackCenter();
+    addTearDown(restoredFeedback.dispose);
+    final restored = TaskCenter(
+      feedback: restoredFeedback,
+      successRetention: const Duration(hours: 1),
+    );
+    addTearDown(restored.dispose);
+    await restored.restore();
+    expect(restored.visibleTasks, isEmpty);
+
+    restored.upsert(
+      const AppTask(
+        id: 'removed-failure',
+        title: '失败 A 再次上报',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.failed,
+      ),
+    );
+    expect(restored.visibleTasks, isEmpty);
+
+    restored.forgetDismissed('removed-failure');
+    restored.upsert(
+      const AppTask(
+        id: 'removed-failure',
+        title: '新一轮失败 A',
+        kind: AppTaskKind.speech,
+        status: AppTaskStatus.failed,
+      ),
+    );
+    expect(restored.visibleTasks.single.id, 'removed-failure');
+  });
+
   test('同 id 更新不重复建组，活动任务和失败记录均有容量上限', () {
     for (var i = 0; i < TaskCenter.maxRetainedGroups + 5; i++) {
       tasks.upsert(
