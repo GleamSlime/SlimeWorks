@@ -8,6 +8,7 @@ import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/page_container.dart';
 import 'markdown_attachment.dart';
+import 'markdown_download_dialog.dart';
 import 'markdown_image.dart';
 
 class MarkdownRenderer extends StatelessWidget {
@@ -48,12 +49,32 @@ class MarkdownRenderer extends StatelessWidget {
     String fileName,
     String ref,
   ) async {
-    try {
-      await MarkdownAttachmentSaver(
-        service,
-      ).downloadAndSave(documentId: documentId, ref: ref, fileName: fileName);
-    } catch (error) {
-      AppFeedback.error('附件下载失败：$error');
+    final displayName = preferredMarkdownAttachmentName(
+      fileName: fileName,
+      ref: ref,
+    );
+    final outcome = await showDialog<MarkdownDownloadOutcome>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => MarkdownDownloadProgressDialog(
+        fileName: displayName,
+        runner:
+            ({
+              required onProgress,
+              required cancelToken,
+              required onDownloaded,
+            }) => MarkdownAttachmentSaver(service).downloadAndSave(
+              documentId: documentId,
+              ref: ref,
+              fileName: fileName,
+              onProgress: onProgress,
+              cancelToken: cancelToken,
+              onDownloaded: onDownloaded,
+            ),
+      ),
+    );
+    if (outcome?.error != null) {
+      AppFeedback.error('附件下载失败：${outcome!.error}');
     }
   }
 
