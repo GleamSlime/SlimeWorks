@@ -16,6 +16,7 @@ from isolation import (
 )
 
 
+# 校验隔离根后递归删除，拒绝触碰生产目录。
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--isolation-root", required=True, help="待清理的隔离根目录")

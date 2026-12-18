@@ -262,6 +262,7 @@ mod tests {
     use chrono::Utc;
     use novel_reader::types::{NovelFormat, NovelMetadata};
 
+    /// 构造节点只读接口测试用书籍元数据。
     fn sample_novel(id: &str) -> NovelMetadata {
         NovelMetadata {
             id: id.to_string(),
