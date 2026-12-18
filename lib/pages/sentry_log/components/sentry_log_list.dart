@@ -13,6 +13,7 @@ import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_skeleton.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_event_detail.dart';
+import 'package:slime_works/pages/sentry_log/components/sentry_bookmark_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -295,26 +296,14 @@ class SentryLogList extends StatelessWidget {
                   ),
                 ),
               ),
-              Obx(() {
-                final marked = viewModel.isBookmarked(eventId);
-                return Padding(
-                  padding: EdgeInsets.only(right: m.kSpace2),
-                  child: IconButton(
-                    icon: DrawIcon(
-                      marked ? StrokeIcons.star : StrokeIcons.starBorder,
-                      size: m.iconSize16,
-                      color: marked ? s.warning.color : s.textTertiary,
-                    ),
-                    onPressed: eventId.isEmpty
-                        ? null
-                        : () => viewModel.toggleBookmark(eventId),
-                    tooltip: marked ? '取消标记重要日志' : '标记重要日志',
-                    visualDensity: VisualDensity.compact,
-                    constraints: BoxConstraints(minWidth: m.kSpace32, minHeight: m.kSpace32),
-                    padding: EdgeInsets.zero,
-                  ),
-                );
-              }),
+              SentryBookmarkButton(
+                viewModel: viewModel,
+                eventId: eventId,
+                iconSize: m.iconSize16,
+                margin: EdgeInsets.only(right: m.kSpace2),
+                constraints: BoxConstraints(minWidth: m.kSpace32, minHeight: m.kSpace32),
+                padding: EdgeInsets.zero,
+              ),
               Padding(
                 padding: EdgeInsets.only(right: m.kSpace4),
                 child: IconButton(
