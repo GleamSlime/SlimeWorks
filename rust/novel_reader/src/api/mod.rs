@@ -1,11 +1,13 @@
 use slime_logger::{sw_info, sw_warn};
 mod api_annotations;
+mod api_details;
 mod api_metadata;
 mod api_search;
 mod api_search_cache;
 mod folders;
 
 pub use api_annotations::*;
+pub use api_details::*;
 pub use api_metadata::*;
 pub use api_search::*;
 pub use folders::*;
@@ -206,6 +208,8 @@ pub(crate) fn bind_novel_tables() -> String {
         "novel_ai_tasks".to_string(),
         // AI 标签缓存：key=书籍文件内容 md5，value=已解析出的类型标签，跨清库复用
         "novel_ai_tag_cache".to_string(),
+        "novel_reading_stats".to_string(),
+        "novel_details_cache".to_string(),
     ] {
         let _ = db_module::db_bind_table(table, db_path_str.clone());
     }
@@ -560,6 +564,7 @@ pub fn add_novel(file_paths: Vec<String>) -> Result<Vec<NovelMetadata>, String> 
 pub fn remove_novel(novel_id: String) -> Result<bool, String> {
     let (removed, folder_id) = folders::remove_novel_core(&novel_id)?;
     if removed {
+        api_details::cleanup_novel_details_data(&novel_id);
         if let Some(folder_id) = folder_id.filter(|id| !id.is_empty()) {
             crate::folder_cover::refresh_folder_covers(&[folder_id]);
         }
@@ -605,6 +610,7 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
     }
     library.clear();
     drop(library);
+    api_details::clear_all_details_data()?;
     crate::folder_cover::clear_all_folder_cover_caches();
     if clear_ai_cache {
         crate::ai_tasks::clear_novel_ai_tag_cache()?;

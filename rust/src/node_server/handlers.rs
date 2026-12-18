@@ -546,6 +546,9 @@ async fn dispatch_action_inner(
         novel_reader::resume_novel_ai_tasks()
             .map_err(|error| format!("恢复小说 AI 检测任务失败: {}", error))?;
     }
+    if let Some(result) = super::novel_details::try_handle(action, &params).await {
+        return result;
+    }
     // 动作分发完成后统一收尾：会改变库目录的动作必须让路径白名单立刻重算。
     // 不失效的话，刚导入的集合在 TTL 内会被判成「越界」，客户端封面一片空白。
     let result = match action {

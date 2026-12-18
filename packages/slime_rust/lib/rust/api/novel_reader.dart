@@ -9,6 +9,23 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `convert_chapter`, `convert_content`, `convert_folder`, `convert_keyword_apply_batch_result`, `convert_keyword_rule_input`, `convert_metadata`, `convert_scan_batch_result`, `convert_search_batch_result`, `convert_search_match`, `convert_search_result`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
+/// 获取书籍详情 JSON（字数、章节、阅读时长、EPUB 扩展元数据）。
+Future<String> getNovelDetails({required String novelId}) =>
+    RustLib.instance.api.crateApiNovelReaderGetNovelDetails(novelId: novelId);
+
+/// 累加书籍阅读时长（秒），返回累计秒数。
+Future<BigInt> addNovelReadingSeconds({
+  required String novelId,
+  required BigInt seconds,
+}) => RustLib.instance.api.crateApiNovelReaderAddNovelReadingSeconds(
+  novelId: novelId,
+  seconds: seconds,
+);
+
+/// 获取全部书籍阅读时长 JSON（novelId → seconds）。
+Future<String> getNovelReadingStats() =>
+    RustLib.instance.api.crateApiNovelReaderGetNovelReadingStats();
+
 /// 扫描文件夹获取书籍列表
 List<NovelMetadata> scanNovelsFolder({required String folderPath}) => RustLib
     .instance

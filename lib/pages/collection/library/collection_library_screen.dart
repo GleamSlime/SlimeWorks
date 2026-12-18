@@ -16,11 +16,14 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_append.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
+import 'package:get_it/get_it.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/pages/collection/library/components/library_perf_monitor.dart';
 import 'package:slime_works/pages/collection/library/components/library_async_states.dart';
@@ -48,6 +51,9 @@ class _CollectionLibraryScreenState
     extends BasePageState<NovelLibraryViewModel, CollectionLibraryScreen> {
   /// 外部文件拖拽悬停状态
   bool _isExternalDropHovering = false;
+
+  /// 书库根页签：0 首页（默认），1 全部书籍
+  int _libraryTabIndex = 0;
 
   /// 框选相关状态
   Offset? _selectionBoxStart;
@@ -892,13 +898,26 @@ class _CollectionLibraryScreenState
     return const LibraryGridSkeleton();
   }
 
+  Future<void> _refreshReadingStats() async {
+    if (!GetIt.I.isRegistered<NovelReadingStatsService>()) return;
+    await GetIt.I<NovelReadingStatsService>().refreshFromLibrary([
+      ...viewModel.novels,
+      ...viewModel.remoteNovels,
+    ]);
+  }
+
+  Future<void> _refreshAll() async {
+    await viewModel.refreshLibrary();
+    await _refreshReadingStats();
+  }
+
   @override
-  Future<void> fetchData() => viewModel.refreshLibrary();
+  Future<void> fetchData() => _refreshAll();
 
   @override
   Future<void> retryInitialization() async {
     // permanent VM 的初始化有幂等标记，失败页重试必须真正重拉数据。
-    await viewModel.refreshLibrary();
+    await _refreshAll();
     if (mounted) await super.retryInitialization();
   }
 
@@ -966,11 +985,33 @@ class _CollectionLibraryScreenState
                       LibraryLoadErrorBanner(
                         viewModel: viewModel,
                         initializationError: initializationError,
-                        onRetry: () => unawaited(viewModel.refreshLibrary()),
+                        onRetry: () => unawaited(_refreshAll()),
                       ),
-                      // 书籍数量与阅读历史入口都搬去了顶栏，这里只留一条呼吸间距
-                      SizedBox(height: appMetrics.kSpace8),
-                      Expanded(child: _buildGrid(isSelecting, inFolder)),
+                      if (viewModel.currentFolderId.value == null)
+                        LibraryRootTabs(
+                          index: _libraryTabIndex,
+                          onChanged: (index) {
+                            setState(() => _libraryTabIndex = index);
+                            if (index == 0) {
+                              unawaited(_refreshReadingStats());
+                            }
+                          },
+                        )
+                      else
+                        // 文件夹内仍保留一条呼吸间距，顶栏返回键负责回到根目录
+                        SizedBox(height: appMetrics.kSpace8),
+                      Expanded(
+                        child:
+                            viewModel.currentFolderId.value == null &&
+                                _libraryTabIndex == 0
+                            ? LibraryHomeView(
+                                viewModel: viewModel,
+                                onBrowseAll: () =>
+                                    setState(() => _libraryTabIndex = 1),
+                                onRefresh: _refreshAll,
+                              )
+                            : _buildGrid(isSelecting, inFolder),
+                      ),
                       if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
                     ],
                   );
@@ -1068,7 +1109,7 @@ class _CollectionLibraryScreenState
         if (!viewModel.hasLibraryData && (error != null || remoteError.isNotEmpty)) {
           return LibraryInitialErrorView(
             error: error ?? StateError(remoteError),
-            onRefresh: viewModel.refreshLibrary,
+            onRefresh: _refreshAll,
           );
         }
         return LibraryEmptyView(

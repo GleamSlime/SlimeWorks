@@ -220,3 +220,11 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 | DOCX 解析 | ✅ | ✅ | ✅ |
 | PDF 文字层解析 | ✅ | ✅ | ✅ |
 | 远程节点访问 | ✅ | ✅ | ✅ |
+
+## 书库首页与书籍详情
+
+- **根页面页签**：`CollectionLibraryScreen` 根目录提供「首页 / 全部书籍」两个页签，默认进入首页；进入文件夹后隐藏页签并沿用原列表视图。
+- **首页**：展示总览（藏书、已开始阅读、累计阅读时长）、最近阅读（按 `lastReadAt` 倒序）与阅读时间最长（按累计阅读时长倒序）两组书籍卡片；点击卡片进入书籍详情页。
+- **书籍详情页**：`LibraryBookDetailScreen`（路由 `/collection/library/book-detail`，`$extra` 传入 `NovelMetadata`）。有封面时以封面高斯模糊 + 暗色渐变作为全屏背景，前景采用 `BackdropFilter` 磨砂卡片；展示封面、标题、作者、格式/标签、阅读状态/进度、阅读时长、字数、文件大小、路径、添加/最后阅读时间、EPUB 扩展元数据（出版社、语言、出版日期、系列、标识/ISBN、主题、内容简介）以及章节目录；提供「开始阅读」「阅读 当前章节」与章节点击入口，均跳转到对应阅读器章节。
+- **详情数据接口**：新增 Rust `get_novel_details(novel_id)` 与本机/节点共用的 `get_novel_details` action，返回 JSON：`reading_seconds`、`word_count`、`chapter_count`、`chapters`（最多 500 条）、`epub`（出版社/语言/出版日期/标识/简介/系列/主题）。字数基于统一搜索文本统计（非空白字符数）；结果按 `novel_id` + 修改时间 + 文件大小缓存在 `novel_details_cache` 表，文件变化自动失效。
+- **阅读时长统计**：`add_novel_reading_seconds` / `get_novel_reading_stats`（本机 FFI 与节点 action 同名），数据按 `novel_id` 存入 `novel_reading_stats` 表；删除书籍、清空书库时同步清理。客户端在 `openLibraryNovel` 包装一次阅读会话的停留秒数并在返回后上报；本地与远程节点分别持久化，失败时保留乐观缓存不影响阅读。

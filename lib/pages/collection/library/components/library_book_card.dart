@@ -6,12 +6,14 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/pages/collection/picture/components/lost_badge.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_context_menu.dart';
@@ -42,6 +44,18 @@ Future<void> openLibraryNovel(
   String? searchKeyword,
   int? searchPosition,
 }) async {
+  final stopwatch = Stopwatch()..start();
+  final stats = GetIt.I.isRegistered<NovelReadingStatsService>()
+      ? GetIt.I<NovelReadingStatsService>()
+      : null;
+  Future<void> recordSession() async {
+    if (stats == null) return;
+    await stats.recordSession(
+      novel: metadata,
+      seconds: stopwatch.elapsed.inSeconds,
+    );
+  }
+
   if (viewModel.isRemoteNovel(metadata.id)) {
     // 桌面端与移动端统一走**全屏页面**。
     // 旧实现桌面端用 showDialog 弹窗，导致同一本书「本机打开是全屏阅读器、
@@ -85,6 +99,7 @@ Future<void> openLibraryNovel(
           ),
         )
         .whenComplete(viewModel.refreshRemoteNovels);
+    await recordSession();
     return;
   }
   if (useRootNavigator) {
@@ -100,10 +115,12 @@ Future<void> openLibraryNovel(
       ),
     );
     await viewModel.loadNovels();
+    await recordSession();
     return;
   }
   await NovelReaderRoute($extra: metadata).push<void>(context);
   await viewModel.loadNovels();
+  await recordSession();
 }
 
 class LibraryBookCard extends StatefulWidget {
@@ -157,7 +174,9 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
       widget.viewModel.toggleSelection(widget.metadata.id);
       return;
     }
-    openLibraryNovel(context, widget.viewModel, widget.metadata);
+    CollectionLibraryBookDetailRoute(
+      $extra: widget.metadata,
+    ).push<void>(context);
   }
 
   void _onLongPress() {
