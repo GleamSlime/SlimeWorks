@@ -1,0 +1,547 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
+import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/widgets/novel_text_cover.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_book_detail_sections.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+
+/// 打书籍详情页。
+void openLibraryBookDetail(BuildContext context, NovelMetadata novel) {
+  CollectionLibraryBookDetailRoute($extra: novel).push<void>(context);
+}
+
+/// 书籍详情页：高斯模糊封面背景 + 磨砂信息卡片，展示阅读统计、元数据与章节目录。
+class LibraryBookDetailScreen extends StatefulWidget {
+  const LibraryBookDetailScreen({super.key, required this.novel});
+
+  final NovelMetadata novel;
+
+  @override
+  State<LibraryBookDetailScreen> createState() =>
+      _LibraryBookDetailScreenState();
+}
+
+class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
+  NovelDetailsData? _details;
+  String? _error;
+  bool _loading = true;
+
+  NovelDetailsService get _detailsService =>
+      GetIt.I.isRegistered<NovelDetailsService>()
+      ? GetIt.I<NovelDetailsService>()
+      : NovelDetailsService();
+
+  NovelReadingStatsService? get _statsService =>
+      GetIt.I.isRegistered<NovelReadingStatsService>()
+      ? GetIt.I<NovelReadingStatsService>()
+      : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final details = await _detailsService.fetch(widget.novel);
+      if (!mounted) return;
+      setState(() {
+        _details = details;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  NovelLibraryViewModel get _libraryViewModel =>
+      Get.isRegistered<NovelLibraryViewModel>()
+      ? Get.find<NovelLibraryViewModel>()
+      : Get.put(NovelLibraryViewModel());
+
+  Future<void> _openReader({int? chapterIndex}) async {
+    await openLibraryNovel(
+      context,
+      _libraryViewModel,
+      widget.novel,
+      initialChapterIndex: chapterIndex,
+    );
+    if (!mounted) return;
+    await _load();
+  }
+
+  int _resumeChapterIndex() {
+    final chapters = _details?.chapters ?? const <NovelChapterSummary>[];
+    if (chapters.isEmpty) return 0;
+    final progress = widget.novel.progress.clamp(0.0, 1.0);
+    if (progress <= 0) return 0;
+    return (progress * chapters.length)
+        .floor()
+        .clamp(0, chapters.length - 1);
+  }
+
+  String _resumeChapterLabel() {
+    final chapters = _details?.chapters ?? const <NovelChapterSummary>[];
+    if (chapters.isEmpty) return '阅读';
+    final index = _resumeChapterIndex();
+    final title = chapters[index].title.trim();
+    return '阅读 ${title.isEmpty ? '第${index + 1}章' : title}';
+  }
+
+  int _effectiveReadingSeconds(NovelDetailsData? details) {
+    final persisted = details?.readingSeconds ?? 0;
+    final cached = _statsService?.secondsOf(widget.novel.id) ?? 0;
+    return persisted > cached ? persisted : cached;
+  }
+
+  void _goBack(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/collection/library');
+    }
+  }
+
+  Widget? _favoriteBadge(BuildContext context) {
+    if (!widget.novel.isFavorite) return null;
+    final m = AppTheme.metrics;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace10,
+        vertical: m.kSpace6,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: m.radiusPill,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DrawIcon(
+            StrokeIcons.favorite,
+            size: m.kSpace14,
+            color: const Color(0xFFFF7A9A),
+          ),
+          SizedBox(width: m.kSpace4),
+          Text(
+            '已收藏',
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize12,
+              color: Colors.white.withValues(alpha: 0.9),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  ScreenChromeData _buildChromeData(BuildContext context) {
+    final badge = _favoriteBadge(context);
+    return ScreenChromeData(
+      title: '书籍详情',
+      enableMobileImmersiveMode: true,
+      leading: IconButton(
+        key: const ValueKey('detail-back'),
+        tooltip: '返回',
+        icon: DrawIcon(StrokeIcons.arrowBack),
+        onPressed: () => _goBack(context),
+      ),
+      actions: badge == null ? const <Widget>[] : <Widget>[badge],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cover = _coverImage(widget.novel);
+    final localChrome = useLocalScreenChrome();
+    return ScreenChrome(
+      data: _buildChromeData(context),
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0E0F15),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (cover != null)
+              ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 46, sigmaY: 46),
+                child: Transform.scale(scale: 1.22, child: cover),
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.28),
+                    const Color(0xFF101219).withValues(alpha: 0.82),
+                    const Color(0xFF0D0F16).withValues(alpha: 0.96),
+                  ],
+                  stops: const [0, 0.52, 1],
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Column(
+                children: [
+                  if (localChrome) _buildTopBar(context),
+                  Expanded(child: _buildContent(context)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar(BuildContext context) {
+    final m = AppTheme.metrics;
+    final badge = _favoriteBadge(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: m.kSpace12,
+        vertical: m.kSpace8,
+      ),
+      child: Row(
+        children: [
+          LibraryDetailGlassIconButton(
+            key: const ValueKey('detail-back'),
+            icon: StrokeIcons.arrowBack,
+            tooltip: '返回',
+            onTap: () => _goBack(context),
+          ),
+          SizedBox(width: m.kSpace8),
+          Expanded(
+            child: Text(
+              '书籍详情',
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize17,
+                weight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          ?badge,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
+    if (_loading) {
+      return const Center(
+        child: CircularProgressIndicator(color: Colors.white),
+      );
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(AppTheme.metrics.kSpace24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DrawIcon(
+                StrokeIcons.errorOutline,
+                size: AppTheme.metrics.iconSize64,
+                color: Colors.white70,
+              ),
+              SizedBox(height: AppTheme.metrics.kSpace12),
+              Text(
+                '加载书籍详情失败\n$_error',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.role(
+                  context,
+                  fontSize: AppTheme.metrics.fontSize14,
+                  color: Colors.white70,
+                ),
+              ),
+              SizedBox(height: AppTheme.metrics.kSpace16),
+              Wrap(
+                spacing: AppTheme.metrics.kSpace12,
+                children: [
+                  ElevatedButton(
+                    key: const ValueKey('detail-retry'),
+                    onPressed: _load,
+                    child: const Text('重试'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () {
+                      if (context.canPop()) {
+                        context.pop();
+                      } else {
+                        context.go('/collection/library');
+                      }
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white38),
+                    ),
+                    child: const Text('返回书库'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final details = _details;
+    if (details == null) return const SizedBox.shrink();
+    final m = AppTheme.metrics;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 900;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            isWide ? scaleW(40) : m.kSpace16,
+            m.kSpace8,
+            isWide ? scaleW(40) : m.kSpace16,
+            m.kSpace40,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeroCard(context, details, isWide: isWide),
+                  SizedBox(height: m.kSpace16),
+                  buildLibraryBookDetailStatsGrid(
+                    context,
+                    novel: widget.novel,
+                    details: details,
+                    maxWidth: constraints.maxWidth,
+                    readingSeconds: () => _effectiveReadingSeconds(details),
+                  ),
+                  SizedBox(height: m.kSpace16),
+                  buildLibraryBookDetailInfoCard(
+                    context,
+                    novel: widget.novel,
+                    details: details,
+                  ),
+                  if (details.epub != null && !details.epub!.isEmpty) ...[
+                    SizedBox(height: m.kSpace16),
+                    buildLibraryBookDetailEpubCard(context, details.epub!),
+                  ],
+                  SizedBox(height: m.kSpace16),
+                  buildLibraryBookDetailChaptersCard(
+                    context,
+                    details: details,
+                    currentChapterIndex: _resumeChapterIndex(),
+                    onChapterTap: (index) => _openReader(chapterIndex: index),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHeroCard(
+    BuildContext context,
+    NovelDetailsData details, {
+    required bool isWide,
+  }) {
+    final m = AppTheme.metrics;
+    final novel = widget.novel;
+    final author = (novel.author ?? '').trim();
+    final cover = _coverImage(novel);
+    final coverWidth = isWide ? scaleW(220) : scaleW(144);
+    final coverCard = Container(
+      width: coverWidth,
+      decoration: BoxDecoration(
+        borderRadius: m.radius16,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 26,
+            offset: const Offset(0, 14),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: m.radius16,
+        child: AspectRatio(
+          aspectRatio: 2 / 3,
+          child: cover ?? NovelTextCover(title: novel.title, fontSize: 42),
+        ),
+      ),
+    );
+    final info = Column(
+      crossAxisAlignment: isWide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        Text(
+          novel.title,
+          textAlign: isWide ? TextAlign.start : TextAlign.center,
+          style: AppTextStyles.role(
+            context,
+            fontSize: isWide ? m.fontSize24 : m.fontSize20,
+            weight: FontWeight.w700,
+            color: Colors.white,
+            height: 1.2,
+          ),
+        ),
+        SizedBox(height: m.kSpace8),
+        Wrap(
+          alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
+          spacing: m.kSpace8,
+          runSpacing: m.kSpace6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              author.isEmpty ? '未知作者' : author,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize14,
+                color: Colors.white.withValues(alpha: 0.8),
+              ),
+            ),
+            LibraryDetailChipLabel(text: novel.format.name.toUpperCase()),
+            Obx(() {
+              _effectiveReadingSeconds(details);
+              return LibraryDetailChipLabel(
+                text: readingStatusLabel(novel.progress),
+                color: novel.progress >= 0.98
+                    ? const Color(0xFF58D6A0)
+                    : const Color(0xFFB79CFF),
+              );
+            }),
+            if (novel.tags.isNotEmpty)
+              for (final tag in novel.tags.take(4))
+                LibraryDetailChipLabel(text: tag),
+          ],
+        ),
+        SizedBox(height: m.kSpace16),
+        Wrap(
+          alignment: isWide ? WrapAlignment.start : WrapAlignment.center,
+          spacing: m.kSpace12,
+          runSpacing: m.kSpace8,
+          children: [
+            FilledButton.icon(
+              key: const ValueKey('detail-start-reading'),
+              onPressed: () => _openReader(chapterIndex: 0),
+              style: FilledButton.styleFrom(
+                padding: EdgeInsets.symmetric(
+                  horizontal: m.kSpace18,
+                  vertical: m.kSpace12,
+                ),
+              ),
+              icon: DrawIcon(StrokeIcons.menuBook, size: m.kSpace18),
+              label: const Text('开始阅读'),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey('detail-resume-reading'),
+              onPressed: () =>
+                  _openReader(chapterIndex: _resumeChapterIndex()),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.32)),
+                padding: EdgeInsets.symmetric(
+                  horizontal: m.kSpace16,
+                  vertical: m.kSpace12,
+                ),
+              ),
+              icon: DrawIcon(StrokeIcons.book, size: m.kSpace18),
+              label: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: scaleW(220)),
+                child: Text(
+                  _resumeChapterLabel(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    return LibraryDetailFrostedPanel(
+      padding: EdgeInsets.all(isWide ? m.kSpace24 : m.kSpace16),
+      child: isWide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                coverCard,
+                SizedBox(width: m.kSpace24),
+                Expanded(child: info),
+              ],
+            )
+          : Column(
+              children: [
+                coverCard,
+                SizedBox(height: m.kSpace16),
+                info,
+              ],
+            ),
+    );
+  }
+
+  Widget? _coverImage(NovelMetadata novel) {
+    final raw = (novel.coverPath ?? '').trim();
+    if (raw.isEmpty) return null;
+    Widget fallback(BuildContext context, Object error, StackTrace? stack) =>
+        NovelTextCover(title: novel.title, fontSize: 42);
+    if (raw.startsWith('data:image')) {
+      try {
+        final comma = raw.indexOf(',');
+        if (comma > 0) {
+          final bytes = base64Decode(raw.substring(comma + 1));
+          return Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: fallback,
+          );
+        }
+      } catch (_) {
+        return null;
+      }
+    }
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return Image.network(
+        raw,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: fallback,
+      );
+    }
+    final file = File(raw);
+    if (!file.existsSync()) return null;
+    return Image.file(
+      file,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: fallback,
+    );
+  }
+
+}

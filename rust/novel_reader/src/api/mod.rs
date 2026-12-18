@@ -1,11 +1,21 @@
 use slime_logger::{sw_info, sw_warn};
 mod api_annotations;
+mod api_details;
 mod api_metadata;
+mod api_recommend;
 mod api_search;
+mod api_search_cache;
+mod epub_content_cache;
+mod folders;
+mod novel_paging;
 
 pub use api_annotations::*;
+pub use api_details::*;
 pub use api_metadata::*;
+pub use api_recommend::*;
 pub use api_search::*;
+pub use folders::*;
+pub use novel_paging::*;
 
 use chrono::{DateTime, Utc};
 use flutter_rust_bridge::frb;
@@ -13,6 +23,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::scanner::DirectoryScanner;
@@ -25,6 +36,31 @@ static NOVEL_LIBRARY: OnceLock<Arc<Mutex<Vec<NovelMetadata>>>> = OnceLock::new()
 
 // 全局存储的文件夹列表
 static FOLDER_LIST: OnceLock<Arc<Mutex<Vec<NovelFolder>>>> = OnceLock::new();
+
+// 书籍库版本号：推荐排序缓存按「库 revision + 种子签名」失效。
+// 结构性版本号只随标签/作者/文件夹/标题/增删书变化，用于决定是否重建倒排索引；
+// 阅读进度等高频写入只递增总版本号，不触发索引重建。
+static LIBRARY_REVISION: AtomicU64 = AtomicU64::new(1);
+static LIBRARY_STRUCTURE_REVISION: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn library_revision() -> u64 {
+    LIBRARY_REVISION.load(Ordering::SeqCst)
+}
+
+pub(crate) fn library_structure_revision() -> u64 {
+    LIBRARY_STRUCTURE_REVISION.load(Ordering::SeqCst)
+}
+
+/// 标记书籍元数据发生变化（阅读进度、收藏等非结构字段）。
+pub(crate) fn note_library_mutation() {
+    LIBRARY_REVISION.fetch_add(1, Ordering::SeqCst);
+}
+
+/// 标记书籍结构/特征发生变化（标签、作者、文件夹、标题、增删书）。
+pub(crate) fn note_library_structure_mutation() {
+    LIBRARY_REVISION.fetch_add(1, Ordering::SeqCst);
+    LIBRARY_STRUCTURE_REVISION.fetch_add(1, Ordering::SeqCst);
+}
 
 // ─────────────────────────────────────────────────────────────
 // 获取应用数据目录
@@ -203,6 +239,8 @@ pub(crate) fn bind_novel_tables() -> String {
         "novel_ai_tasks".to_string(),
         // AI 标签缓存：key=书籍文件内容 md5，value=已解析出的类型标签，跨清库复用
         "novel_ai_tag_cache".to_string(),
+        "novel_reading_stats".to_string(),
+        "novel_details_cache".to_string(),
     ] {
         let _ = db_module::db_bind_table(table, db_path_str.clone());
     }
@@ -514,6 +552,12 @@ pub fn scan_novels_folder(folder_path: String) -> Result<Vec<NovelMetadata>, Str
             library.push(novel.clone());
         }
     }
+    if !novels.is_empty() {
+        note_library_structure_mutation();
+    }
+    drop(library);
+    let ids: Vec<String> = novels.iter().map(|n| n.id.clone()).collect();
+    crate::folder_cover::refresh_folder_covers_for_book_ids(&ids);
 
     Ok(novels)
 }
@@ -525,84 +569,38 @@ pub fn get_all_novels() -> Result<Vec<NovelMetadata>, String> {
     Ok(library.clone())
 }
 
+/// 按 id 查找单本书（封面接口等热点路径避免克隆整库）。
+pub fn get_novel_by_id(novel_id: &str) -> Result<Option<NovelMetadata>, String> {
+    let library = get_library().lock().map_err(|e| e.to_string())?;
+    Ok(library.iter().find(|n| n.id == novel_id).cloned())
+}
+
+/// 统计单本书的章节数（不返回章节正文，供书库首屏/节点批量回填）。
+pub fn count_novel_chapters(file_path: String) -> Result<i32, String> {
+    let path = PathBuf::from(&file_path);
+    if !path.is_file() {
+        return Err(format!("Failed to read file metadata: {}", file_path));
+    }
+    crate::parser::NovelParser::count_chapters(&path).map_err(|e| e.to_string())
+}
+
 /// 添加多个书籍（支持多路径）
 #[frb(sync)]
 pub fn add_novel(file_paths: Vec<String>) -> Result<Vec<NovelMetadata>, String> {
-    let scanner = DirectoryScanner::new("novels".to_string());
-
-    let mut added = Vec::new();
-    let mut library = get_library().lock().map_err(|e| e.to_string())?;
-
-    for path in file_paths.iter() {
-        match scanner.scan_file(path) {
-            Ok(mut novel) => {
-                // 根据 tag_keyword.json 自动打标签
-                apply_tag_keywords(&mut novel);
-
-                if let Some(existing) = library.iter_mut().find(|n| n.id == novel.id) {
-                    let previous = existing.clone();
-                    let merged = merge_parsed_novel(existing, novel);
-                    *existing = merged.clone();
-                    let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
-                    if let Err(e) = db_module::db_set("novels".to_string(), merged.id.clone(), json)
-                    {
-                        if let Some(slot) = library.iter_mut().find(|n| n.id == merged.id) {
-                            *slot = previous;
-                        }
-                        return Err(format!("保存小说失败({}): {}", merged.id, e));
-                    }
-                    added.push(merged);
-                } else {
-                    let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
-                    db_module::db_set("novels".to_string(), novel.id.clone(), json)
-                        .map_err(|e| format!("保存小说失败({}): {}", novel.id, e))?;
-                    library.push(novel.clone());
-                    added.push(novel);
-                }
-            }
-            Err(e) => {
-                println!("[Novel] Failed to add {}: {}", path, e);
-                continue;
-            }
-        }
-    }
-
+    let added = folders::add_novel_core(file_paths)?;
+    let ids: Vec<String> = added.iter().map(|n| n.id.clone()).collect();
+    crate::folder_cover::refresh_folder_covers_for_book_ids(&ids);
     Ok(added)
 }
 
 /// 删除书籍
 #[frb(sync)]
 pub fn remove_novel(novel_id: String) -> Result<bool, String> {
-    let (removed, cover_path) = {
-        let mut library = get_library().lock().map_err(|e| e.to_string())?;
-        if !library.iter().any(|n| n.id == novel_id) {
-            return Ok(false);
-        }
-        let cover = library
-            .iter()
-            .find(|n| n.id == novel_id)
-            .and_then(|n| n.cover_path.clone());
-        // 与批注 upsert 共用书籍库锁：先清批注再删书，杜绝并发写入孤儿。
-        api_annotations::delete_annotations_for_novel(&novel_id)?;
-        db_module::db_delete("novels".to_string(), novel_id.clone())
-            .map_err(|e| format!("删除小说记录失败: {}", e))?;
-        library.retain(|n| n.id != novel_id);
-        (true, cover)
-    };
+    let (removed, folder_id) = folders::remove_novel_core(&novel_id)?;
     if removed {
-        if let Some(path) = cover_path {
-            let _ = std::fs::remove_file(&path);
-        }
-        // 清理相关文件（使用应用数据目录）
-        let app_dir = get_app_data_dir();
-        let epub_images_dir = app_dir.join("epub_images").join(&novel_id);
-        let _ = std::fs::remove_dir_all(&epub_images_dir);
-        let covers_dir = app_dir.join("covers");
-        for ext in &["jpg", "jpeg", "png", "webp", "gif"] {
-            let p = covers_dir.join(format!("{}.{}", novel_id, ext));
-            if p.exists() {
-                let _ = std::fs::remove_file(&p);
-            }
+        api_details::cleanup_novel_details_data(&novel_id);
+        if let Some(folder_id) = folder_id.filter(|id| !id.is_empty()) {
+            crate::folder_cover::refresh_folder_covers(&[folder_id]);
         }
     }
     Ok(removed)
@@ -645,54 +643,56 @@ pub fn clear_all_novels(clear_ai_cache: bool) -> Result<(), String> {
             .map_err(|e| format!("删除小说记录失败: {}", e))?;
     }
     library.clear();
+    note_library_structure_mutation();
     drop(library);
+    api_details::clear_all_details_data()?;
+    crate::folder_cover::clear_all_folder_cover_caches();
     if clear_ai_cache {
         crate::ai_tasks::clear_novel_ai_tag_cache()?;
     }
     Ok(())
 }
 
-/// 获取书籍内容（带缓存）
+/// 获取书籍内容（带缓存）；打开/阅读书籍时同时后台预热磁盘缓存。
 pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
+    get_novel_content_impl(file_path, true, true)
+}
+
+/// 批量搜索/标签扫描等场景只读内容缓存，不为每本书触发磁盘解压预热。
+pub(super) fn get_novel_content_without_prewarm(
+    file_path: String,
+) -> Result<NovelContent, String> {
+    get_novel_content_impl(file_path, false, true)
+}
+
+pub(super) fn get_novel_content_impl(
+    file_path: String,
+    prewarm_disk: bool,
+    store_in_cache: bool,
+) -> Result<NovelContent, String> {
     use std::fs;
-    use std::time::Instant;
-    let start_time = Instant::now();
-    sw_info!("[Novel] Starting to load novel: {}", file_path);
 
     let path = PathBuf::from(&file_path);
-
-    println!("[Novel] Checking file metadata...");
     let metadata = fs::metadata(&path).map_err(|e| {
-        println!("[Novel] Failed to read file metadata: {}", e);
         format!("Failed to read file metadata: {}", e)
     })?;
     let modified = metadata
         .modified()
         .map_err(|e| format!("Failed to get file modified time: {}", e))?;
     let modified_time: DateTime<Utc> = modified.into();
-    let file_size = metadata.len();
-    println!(
-        "[Novel] File size: {} bytes, modified: {:?}",
-        file_size, modified_time,
-    );
 
     {
-        println!("[Novel] Checking cache...");
         let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
         if let Some(entry) = cache.get(&file_path) {
             if entry.cached_at >= modified_time {
-                let elapsed = start_time.elapsed();
-                println!(
-                    "[Novel] Cache hit! Returned in {:?}, chapters: {}",
-                    elapsed,
-                    entry.content.chapters.len(),
-                );
-                return Ok(entry.content.clone());
-            } else {
-                println!("[Novel] Cache expired (file modified), will re-parse");
+                let cached_content = entry.content.clone();
+                drop(cache);
+                if prewarm_disk {
+                    crate::book_disk_cache::prewarm_epub_cache_async(&file_path);
+                    api_search_cache::prewarm_search_cache_async(file_path.clone());
+                }
+                return Ok(cached_content);
             }
-        } else {
-            println!("[Novel] Cache miss, will parse file");
         }
     }
 
@@ -701,50 +701,53 @@ pub fn get_novel_content(file_path: String) -> Result<NovelContent, String> {
         .and_then(|e| e.to_str())
         .ok_or_else(|| "Invalid file extension".to_string())?;
 
-    println!("[Novel] Parsing {} file...", ext);
-    let parse_start = Instant::now();
-    // TXT/DOCX/PDF 都是整本一次性解析（正文随 chapters 返回），EPUB 只出章节目录
+    // EPUB 解压缓存完整时直接复用章节元数据，避免重开/翻页/搜索时整本重解析
+    if let Some(cached) = epub_content_cache::try_load_from_disk(
+        &file_path, &path, modified_time, prewarm_disk, store_in_cache,
+    ) {
+        return Ok(cached);
+    }
+
+    // TXT/DOCX/PDF 都是整本一次性解析（正文随 chapters 返回），EPUB 只出章节目录。
+    // 这里属于搜索/打开书的高频路径，禁止逐本打印或写 info 日志。
     let content = match ext.to_lowercase().as_str() {
         "txt" | "epub" | "docx" | "pdf" => {
-            let result = crate::parser::NovelParser::parse(&path).map_err(|e: anyhow::Error| {
-                println!("[Novel] {} parse failed: {}", ext, e);
-                e.to_string()
-            })?;
-            println!(
-                "[Novel] {} parsed in {:?}, chapters: {}",
-                ext.to_uppercase(),
-                parse_start.elapsed(),
-                result.chapters.len(),
-            );
-            result
+            crate::parser::NovelParser::parse(&path)
+                .map_err(|e: anyhow::Error| e.to_string())?
         }
         _ => return Err(format!("Unsupported file format: {}", ext)),
     };
 
-    {
-        println!("[Novel] Updating cache...");
+    if store_in_cache {
         let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
         // 插入即触发 LRU 收敛（上限 CONTENT_CACHE_MAX_BOOKS 本）
         cache.insert(file_path.clone(), content.clone(), modified_time);
-        println!(
-            "[Novel] Cache updated, total cached novels: {}",
-            cache.len(),
-        );
     }
 
-    let total_elapsed = start_time.elapsed();
-    println!("[Novel] Total load time: {:?}", total_elapsed);
+    // 打开/阅读单本书时后台解压到缓存目录并预生成搜索文本（30 分钟滑动 TTL）
+    if prewarm_disk {
+        if ext.eq_ignore_ascii_case("epub") {
+            crate::book_disk_cache::write_content_meta(&path, &content);
+        }
+        crate::book_disk_cache::prewarm_epub_cache_async(&file_path);
+        api_search_cache::prewarm_search_cache_async(file_path.clone());
+    }
+
     Ok(content)
 }
 
 /// 获取书籍章节内容（按需加载）
 pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<String, String> {
-    use std::path::PathBuf;
+    get_chapter_content_with_options(file_path, chapter_index, true)
+}
 
-    println!(
-        "[Novel] Getting chapter {} from {}",
-        chapter_index, file_path,
-    );
+/// 获取章节内容；EPUB 可通过 `embed_images=false` 返回资源路径而非内嵌 base64。
+pub fn get_chapter_content_with_options(
+    file_path: String,
+    chapter_index: usize,
+    embed_images: bool,
+) -> Result<String, String> {
+    use std::path::PathBuf;
 
     let path = PathBuf::from(&file_path);
     let ext = path
@@ -768,30 +771,16 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
                 crate::parser::EpubParser::source_spine_index(&chapter.id).ok_or_else(|| {
                     format!("Chapter {} is missing EPUB source index", chapter.id)
                 })?;
-            println!(
-                "[Novel] Loading EPUB chapter {} (spine {}) on-demand",
-                chapter_index, spine_index
-            );
-            let result = crate::parser::EpubParser::get_chapter_content(&path, spine_index)
-                .map_err(|e| {
-                    println!("[Novel] Failed to load EPUB chapter: {}", e);
-                    e.to_string()
-                })?;
-
-            println!(
-                "[Novel] EPUB chapter {} loaded, length: {} chars",
-                chapter_index,
-                result.len(),
-            );
-            Ok(result)
+            crate::parser::EpubParser::get_chapter_content_with_options(
+                &path,
+                spine_index,
+                embed_images,
+            )
+            .map_err(|e| format!("Failed to load EPUB chapter: {}", e))
         }
         "txt" | "docx" | "pdf" => {
-            // 整本载入型格式（TXT/DOCX/PDF）：parse 时正文已全部读出，这里只从缓存切片
-            println!("[Novel] Loading {} chapter {} from cache", ext, chapter_index);
-
             // 快路径：缓存命中且未过期时，直接在锁内按章切片 clone 一章返回。
-            // 原先走 get_novel_content 会把整本书（网文常见 5~20MB）clone 一份再取
-            // 一章，切一次章付一次整书克隆 + 临时内存峰值 ×2；这里只 clone 该章。
+            // 避免为取一章 clone 整本书（网文常见 5~20MB）。
             {
                 let modified_time = std::fs::metadata(&path)
                     .and_then(|m| m.modified())
@@ -800,52 +789,27 @@ pub fn get_chapter_content(file_path: String, chapter_index: usize) -> Result<St
                 let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
                 if let Some(entry) = cache.get(&file_path) {
                     if entry.cached_at >= modified_time {
-                        let result = entry
+                        return entry
                             .content
                             .chapters
                             .get(chapter_index)
                             .and_then(|ch| ch.content.clone())
                             .ok_or_else(|| {
-                                println!(
-                                    "[Novel] Chapter {} not found or has no content",
-                                    chapter_index
-                                );
                                 format!("Chapter {} not found or has no content", chapter_index)
-                            })?;
-                        println!(
-                            "[Novel] {} chapter {} loaded from cache slice, length: {} chars",
-                            ext,
-                            chapter_index,
-                            result.len(),
-                        );
-                        return Ok(result);
+                            });
                     }
                 }
             }
 
             // 慢路径：缓存未命中/已过期，解析整书（会填充缓存），再取该章。
-            // 此处的整书 clone 每次打开只付一次，后续切章全部走上面的切片路径。
             let content = get_novel_content(file_path)?;
-
-            let result = content
+            content
                 .chapters
                 .get(chapter_index)
                 .and_then(|ch| ch.content.clone())
                 .ok_or_else(|| {
-                    println!(
-                        "[Novel] Chapter {} not found or has no content",
-                        chapter_index
-                    );
                     format!("Chapter {} not found or has no content", chapter_index)
-                })?;
-
-            println!(
-                "[Novel] {} chapter {} loaded, length: {} chars",
-                ext,
-                chapter_index,
-                result.len(),
-            );
-            Ok(result)
+                })
         }
         _ => Err(format!("Unsupported file format: {}", ext)),
     }
@@ -864,25 +828,6 @@ pub fn clear_novel_cache(file_path: String) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(epub_images_dir);
 
     Ok(())
-}
-
-/// 移动书籍到文件夹
-#[frb(sync)]
-pub fn move_novel_to_folder(novel_id: String, folder_id: Option<String>) -> Result<bool, String> {
-    let mut library = get_library().lock().map_err(|e| e.to_string())?;
-
-    if let Some(novel) = library.iter_mut().find(|n| n.id == novel_id) {
-        let previous = novel.folder_id.take();
-        novel.folder_id = folder_id;
-        let json = serde_json::to_string(&novel).map_err(|e| e.to_string())?;
-        if let Err(e) = db_module::db_set("novels".to_string(), novel.id.clone(), json) {
-            novel.folder_id = previous;
-            return Err(format!("移动书籍失败: {}", e));
-        }
-        Ok(true)
-    } else {
-        Ok(false)
-    }
 }
 
 /// 为本地模型检测提取有界正文样本，避免整本进入模型上下文。
@@ -1016,7 +961,7 @@ pub fn apply_keyword_rules_to_all_novels_batch(
     let updates: Vec<(String, Vec<String>)> = snapshot[begin..end]
         .par_iter()
         .filter_map(|novel| {
-            let content = match get_novel_content(novel.file_path.clone()) {
+            let content = match get_novel_content_without_prewarm(novel.file_path.clone()) {
                 Ok(c) => c,
                 Err(_) => return None,
             };
@@ -1056,6 +1001,7 @@ pub fn apply_keyword_rules_to_all_novels_batch(
                     .map_err(|e| format!("保存标签失败({}): {}", novel.id, e))?;
             }
         }
+        note_library_structure_mutation();
     }
 
     let completed = end;
@@ -1130,7 +1076,12 @@ pub fn scan_novels_folder_batched(
             }
             novels.push(stored);
         }
+        if !novels.is_empty() {
+            note_library_structure_mutation();
+        }
     }
+    let ids: Vec<String> = novels.iter().map(|n| n.id.clone()).collect();
+    crate::folder_cover::refresh_folder_covers_for_book_ids(&ids);
 
     // 5. 按 batch_size 分批封装返回结果（Dart 端显示进度）
     let mut all_batches = Vec::new();
@@ -1322,13 +1273,13 @@ pub(crate) mod test_env {
         ch1_body: &str,
         ch2_body: &str,
     ) -> PathBuf {
-        use zip::write::FileOptions;
+        use zip::write::SimpleFileOptions;
         use zip::CompressionMethod;
 
         let path = dir.join(format!("{}.epub", file_stem));
         let file = std::fs::File::create(&path).expect("创建 epub 文件失败");
         let mut writer = zip::ZipWriter::new(file);
-        let stored = FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Stored);
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
         // mimetype（规范要求为首个条目）
         writer.start_file("mimetype", stored).unwrap();
@@ -2463,7 +2414,7 @@ mod tests {
         let mut entries = Vec::new();
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().to_string();
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
             if name == "OEBPS/content.opf" {
@@ -2487,14 +2438,14 @@ mod tests {
         let mut writer = zip::ZipWriter::new(output);
         for (name, bytes) in entries {
             writer
-                .start_file(name, zip::write::FileOptions::<'_, ()>::default())
+                .start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(&bytes).unwrap();
         }
         writer
             .start_file(
                 "OEBPS/cover.png",
-                zip::write::FileOptions::<'_, ()>::default(),
+                zip::write::SimpleFileOptions::default(),
             )
             .unwrap();
         writer.write_all(b"not-an-image").unwrap();

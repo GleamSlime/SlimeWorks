@@ -32,7 +32,7 @@ class LocationScreen extends StatefulWidget {
   State<LocationScreen> createState() => _LocationScreenState();
 }
 
-class _LocationScreenState extends State<LocationScreen> {
+class _LocationScreenState extends State<LocationScreen> with WidgetsBindingObserver {
   static const _defaultPoint = LatLng(30.21434834, 120.21842471);
 
   final TextEditingController _searchController = TextEditingController();
@@ -68,6 +68,8 @@ class _LocationScreenState extends State<LocationScreen> {
   int _loadGeneration = 0;
   int _pollTicks = 0;
   bool _polling = false;
+  bool _pageVisible = true;
+  bool _appActive = true;
 
   /// 瓦片加载失败时显示提示，允许用户重试重建 TileLayer。
   bool _tileFailed = false;
@@ -84,15 +86,49 @@ class _LocationScreenState extends State<LocationScreen> {
         (_) => _rebuildService(),
       );
     }
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _appActive = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _rebuildService();
-    _sessionTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _pollRemoteState(),
-    );
+    _syncSessionTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _pageVisible) return;
+    _pageVisible = visible;
+    _syncSessionTimer();
+    if (_pageVisible && _appActive) unawaited(_pollRemoteState());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (active == _appActive) return;
+    _appActive = active;
+    _syncSessionTimer();
+    if (_appActive && _pageVisible) unawaited(_pollRemoteState());
+  }
+
+  /// 位置设备/会话轮询只在页面可见且应用在前台时存在；切走或切后台立即销毁 Timer。
+  void _syncSessionTimer() {
+    final shouldPoll = mounted && _pageVisible && _appActive;
+    if (shouldPoll) {
+      _sessionTimer ??= Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _pollRemoteState(),
+      );
+    } else {
+      _sessionTimer?.cancel();
+      _sessionTimer = null;
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nodeWorker?.dispose();
     _sessionTimer?.cancel();
     _searchController.dispose();
@@ -176,7 +212,7 @@ class _LocationScreenState extends State<LocationScreen> {
   /// 设备列表不是一次性数据：目标手机可能稍后才解锁、信任或接入节点。
   /// 空列表时每 5 秒重试；有设备后每 4 个周期（约 20 秒）检查热插拔。
   Future<void> _pollRemoteState() async {
-    if (!mounted || _busy || _loading || _polling) return;
+    if (!mounted || !_pageVisible || !_appActive || _busy || _loading || _polling) return;
     _polling = true;
     try {
       _pollTicks += 1;

@@ -23,7 +23,8 @@ class AdaptiveCompressionCard extends StatefulWidget {
   const AdaptiveCompressionCard({super.key});
 
   @override
-  State<AdaptiveCompressionCard> createState() => _AdaptiveCompressionCardState();
+  State<AdaptiveCompressionCard> createState() =>
+      _AdaptiveCompressionCardState();
 }
 
 class _AdaptiveCompressionCardState extends State<AdaptiveCompressionCard> {
@@ -147,11 +148,11 @@ class _AdaptiveCompressionCardState extends State<AdaptiveCompressionCard> {
   }
 
   Future<void> _openDialog() async {
-    final added = await showDialog<bool>(
+    final result = await showDialog<Object?>(
       context: context,
       builder: (_) => const AdaptiveCompressionDirectoryDialog(),
     );
-    if (!mounted || added != true) return;
+    if (!mounted || result is! Map) return;
     goRouter.go(const AdaptiveCompressionRoute().location);
   }
 }

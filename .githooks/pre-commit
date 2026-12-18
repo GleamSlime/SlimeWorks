@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# 提交前门禁：必须通过 flutter analyze --no-pub 与 flutter test --no-pub --exclude-tags golden 才能提交。
+# 启用方式：git config core.hooksPath .githooks
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+
+SDK_VERSION="$(tr -d '[:space:]' < .dart_tool/version 2>/dev/null || true)"
+FLUTTER_BIN=""
+if [ -n "$SDK_VERSION" ] && [ -x "$HOME/fvm/versions/$SDK_VERSION/bin/flutter" ]; then
+  FLUTTER_BIN="$HOME/fvm/versions/$SDK_VERSION/bin/flutter"
+elif [ -x "$ROOT/.fvm/flutter_sdk/bin/flutter" ]; then
+  FLUTTER_BIN="$ROOT/.fvm/flutter_sdk/bin/flutter"
+elif [ -n "$SDK_VERSION" ] && command -v flutter >/dev/null 2>&1 \
+  && flutter --version 2>/dev/null | grep -q "Flutter ${SDK_VERSION} "; then
+  FLUTTER_BIN="$(command -v flutter)"
+fi
+if [ -z "$FLUTTER_BIN" ]; then
+  echo "pre-commit: 找不到与 .dart_tool/version=${SDK_VERSION:-未知} 匹配的 flutter，无法运行 analyze" >&2
+  exit 1
+fi
+
+echo "pre-commit: flutter analyze --no-pub"
+if ! "$FLUTTER_BIN" analyze --no-pub; then
+  echo "pre-commit: flutter analyze --no-pub 未通过，提交已阻止" >&2
+  exit 1
+fi
+
+echo "pre-commit: flutter test --no-pub --exclude-tags golden"
+if ! "$FLUTTER_BIN" test --no-pub --exclude-tags golden --reporter compact; then
+  echo "pre-commit: flutter 单元测试未通过，提交已阻止" >&2
+  exit 1
+fi

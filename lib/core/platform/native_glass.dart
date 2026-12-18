@@ -17,16 +17,34 @@ abstract final class NativeGlass {
   static const double tabBarLabelFontSize = 9;
 
   static const MethodChannel _channel = MethodChannel('cupertino_native');
+  static const String _liquidGlassContainerViewType =
+      'CupertinoNativeLiquidGlassContainer';
 
   static Future<bool>? _pending;
   static final ValueNotifier<bool> _enabled = ValueNotifier<bool>(false);
   static bool _probed = false;
+
+  static final ValueNotifier<bool> _liquidGlassContainer =
+      ValueNotifier<bool>(false);
+  static Future<bool>? _liquidGlassContainerPending;
+  static bool _liquidGlassContainerProbed = false;
 
   /// 探测结果的可监听版本：导航在探测完成后从 Flutter 外观切到原生玻璃。
   static ValueListenable<bool> get enabled => _enabled;
 
   /// 探测结果；未探测或失败都是 false。
   static bool get available => _enabled.value;
+
+  /// 通用原生玻璃容器 `LiquidGlassContainer` 的能力探测结果。
+  ///
+  /// 与 [enabled] 只证明插件通道存在不同：旧 OTA 壳可能能返回平台版本，
+  /// 却没有注册 `CupertinoNativeLiquidGlassContainer` 平台视图工厂。
+  static ValueListenable<bool> get liquidGlassContainer =>
+      _liquidGlassContainer;
+
+  /// 通用原生玻璃容器是否可用；只有完整探测通过才会为 true。
+  static bool get liquidGlassContainerAvailable =>
+      _liquidGlassContainer.value;
 
   /// 启动时调用。重复调用复用同一个 Future。
   static Future<bool> probe() {
@@ -69,6 +87,97 @@ abstract final class NativeGlass {
     _enabled.value = false;
     _probed = true;
     _pending = null;
+    _liquidGlassContainer.value = false;
+    _liquidGlassContainerProbed = true;
+    _liquidGlassContainerPending = null;
+  }
+
+  /// 探测通用原生玻璃容器 `LiquidGlassContainer` 是否可用。
+  ///
+  /// 在确认插件通道与 iOS 版本（26+）之后，再向引擎发起一次平台视图创建
+  /// 探测并立即释放，只有 `CupertinoNativeLiquidGlassContainer` 工厂真实
+  /// 注册才算可用；任何一步失败都永久回落 Flutter 自绘玻璃，避免旧 OTA
+  /// 壳在创建视图时白屏或抛异常。
+  static Future<bool> probeLiquidGlassContainer() {
+    if (_liquidGlassContainerProbed) {
+      return Future<bool>.value(liquidGlassContainerAvailable);
+    }
+    return _liquidGlassContainerPending ??= _doProbeLiquidGlassContainer();
+  }
+
+  static Future<bool> _doProbeLiquidGlassContainer() async {
+    try {
+      if (!await probe()) {
+        return await _finishLiquidGlassContainer(false);
+      }
+      if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) {
+        return await _finishLiquidGlassContainer(false);
+      }
+      final majorVersion = await _probeIOSMajorVersion();
+      if (majorVersion == null || majorVersion < 26) {
+        return await _finishLiquidGlassContainer(false);
+      }
+      final registered = await _probeLiquidGlassContainerView();
+      return await _finishLiquidGlassContainer(registered);
+    } catch (_) {
+      return await _finishLiquidGlassContainer(false);
+    }
+  }
+
+  static Future<int?> _probeIOSMajorVersion() async {
+    try {
+      final major = await _channel
+          .invokeMethod<int>('getMajorOSVersion')
+          .timeout(const Duration(seconds: 2));
+      if (major != null) return major;
+    } catch (_) {
+      // 旧壳未必有 getMajorOSVersion，继续尝试从版本字符串解析。
+    }
+    try {
+      final version = await _channel
+          .invokeMethod<String>('getPlatformVersion')
+          .timeout(const Duration(seconds: 2));
+      if (version == null) return null;
+      final match = RegExp(r'\d+').firstMatch(version);
+      return match == null ? null : int.tryParse(match.group(0)!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> _probeLiquidGlassContainerView() async {
+    final id = platformViewsRegistry.getNextPlatformViewId();
+    try {
+      await SystemChannels.platform_views
+          .invokeMethod<void>('create', <String, dynamic>{
+            'id': id,
+            'viewType': _liquidGlassContainerViewType,
+            // 与插件 UiKitView 的默认手势策略保持一致，避免探测参数缺失。
+            'gestureBlockingPolicy': 'fallbackToPluginDefault',
+          })
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // unregistered_view_type / MissingPluginException / 超时都视为不可用。
+      return false;
+    }
+    try {
+      // iOS 平台视图 dispose 的参数就是裸 viewId，与 UiKitViewController 一致。
+      await SystemChannels.platform_views
+          .invokeMethod<void>('dispose', id)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // 释放失败不影响能力结论，引擎会回收或忽略未知 id。
+    }
+    return true;
+  }
+
+  static Future<bool> _finishLiquidGlassContainer(bool value) async {
+    // 探测期间若插件被上报不可用，迟到的成功结果也必须丢弃。
+    final effective = value && _enabled.value;
+    _liquidGlassContainer.value = effective;
+    _liquidGlassContainerProbed = true;
+    _liquidGlassContainerPending = null;
+    return effective;
   }
 
   /// 路由观察器只负责在弹窗 / 全屏路由出现时藏起原生 tab bar。
@@ -106,11 +215,47 @@ abstract final class NativeGlass {
     );
   }
 
+  /// 通用原生玻璃容器：可用时返回原生 `LiquidGlassContainer`，否则返回 null，
+  /// 由调用方回退现有 Flutter 玻璃实现。
+  ///
+  /// 原生容器只提供玻璃底层，[child] 仍由 Flutter 绘制在玻璃之上；交互始终
+  /// 交给 Flutter 内容层，避免原生视图拦截按钮点击。
+  static Widget? buildLiquidGlassContainer({
+    required Widget child,
+    required double cornerRadius,
+    required Color tint,
+  }) {
+    if (!liquidGlassContainerAvailable) return null;
+    return LiquidGlassContainer(
+      config: LiquidGlassConfig(
+        effect: CNGlassEffect.regular,
+        shape: CNGlassEffectShape.rect,
+        cornerRadius: cornerRadius,
+        tint: tint,
+        interactive: false,
+        appearance: CNGlassAppearance.adaptive,
+      ),
+      // 弹窗/全屏路由出现时由已注册的 CNTabBarRouteObserver 通知隐藏原生视图。
+      autoHideOnModal: true,
+      child: child,
+    );
+  }
+
+  @visibleForTesting
+  static void debugSetLiquidGlassContainerAvailable(bool value) {
+    _liquidGlassContainer.value = value;
+    _liquidGlassContainerProbed = true;
+    _liquidGlassContainerPending = null;
+  }
+
   @visibleForTesting
   static void debugReset() {
     _pending = null;
     _enabled.value = false;
     _probed = false;
+    _liquidGlassContainer.value = false;
+    _liquidGlassContainerPending = null;
+    _liquidGlassContainerProbed = false;
   }
 }
 

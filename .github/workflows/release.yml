@@ -19,7 +19,11 @@ concurrency:
 
 env:
   FLUTTER_VERSION: "3.50.1"
-  RUST_VERSION: "1.92.0"
+  RUST_VERSION: "1.93.0"
+  # Manga 签名密钥只走构建期环境变量注入（manga_module 已无硬编码兜底），
+  # 不再写进 .env 资源；缺失会直接编译失败。
+  MANGA_API_KEY: ${{ secrets.PICACG_API_KEY }}
+  MANGA_SIGN_KEY: ${{ secrets.PICACG_SIGN_KEY }}
   # GitHub 托管 runner 在境外，统一走官方源；lock 的 url 已指向 pub.dev，
   # 配合 pub get --enforce-lockfile 严格按 lock 版本与 hash 取包，不符直接失败。
   PUB_HOSTED_URL: "https://pub.dev"
@@ -42,7 +46,7 @@ jobs:
       build_number: ${{ steps.version.outputs.build_number }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: 提取版本号
@@ -65,28 +69,70 @@ jobs:
   # （见 test/design_system_render_test.dart 顶部注释），不适合当 CI 断言。
   test:
     runs-on: ubuntu-latest
+    # 静态守卫（含 FRB 重新生成校验）+ 代码生成 + analyze + 单元测试。
+    # 加 timeout 是为了不让卡住的 build_runner / codegen 一直占着 runner。
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
 
+      # FRB 重新生成校验（GUARDRAILS_FRB_CODEGEN=1）要跑 flutter_rust_bridge_codegen，
+      # 它会通过 cargo 解析 Rust 源码，因此这里必须先装 Rust。
+      - name: 安装 Rust（FRB codegen 用）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          # action 默认 --profile minimal，不含 rustfmt；FRB 找不到 rustfmt
+          # 时会跳过格式化，重新生成的 frb_generated.rs 与入库版本整体不一致。
+          components: rustfmt
+
+      - name: 安装与 pubspec 一致的 FRB codegen
+        run: |
+          FRB_VERSION=$(grep -E '^\s*flutter_rust_bridge:' pubspec.yaml | head -1 \
+            | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d "'\"[:space:]")
+          test -n "$FRB_VERSION"
+          echo "FRB codegen 版本: $FRB_VERSION"
+          # v2 起 codegen 不再发布到 pub.dev，改用官方 Release 预编译二进制。
+          ASSET="flutter_rust_bridge_codegen-x86_64-unknown-linux-musl-v${FRB_VERSION}"
+          BASE="https://github.com/fzyzcjy/flutter_rust_bridge/releases/download/v${FRB_VERSION}"
+          mkdir -p "$HOME/.local/bin"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/frb-codegen.tgz" "$BASE/$ASSET.tgz"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/frb-codegen.tgz.sha256" "$BASE/$ASSET.tgz.sha256"
+          (cd "$RUNNER_TEMP" && echo "$(cat frb-codegen.tgz.sha256)  frb-codegen.tgz" | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/frb-codegen.tgz" -C "$HOME/.local/bin" flutter_rust_bridge_codegen
+          chmod +x "$HOME/.local/bin/flutter_rust_bridge_codegen"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: 安装 cargo-expand（FRB 展开 Rust 源码用）
+        # FRB 在 cargo expand 缺失时会自动安装最新版；cargo-expand 1.0.128+
+        # 要求 rustc 1.96，而仓库固定 RUST_VERSION=1.92，自动安装必然失败。
+        # 固定到官方明确支持 1.90 的 1.0.127；升级 Rust 时再同步评估此版本。
+        run: cargo install cargo-expand --version 1.0.127 --locked
+
+      - name: Flutter 依赖（FRB 格式化需要语言版本）
+        # FRB 会调用 dart format。缺少 package_config.json 时格式化器无法读到
+        # slime_rust 的语言版本（3.11），会按最新语法版本排版 import，导致
+        # 所有生成文件都被误判为漂移；必须在 FRB 一致性检查前先 pub get。
+        run: flutter pub get --enforce-lockfile
+
       - name: 轻量静态守卫
         env:
           GUARDRAILS_PRIVATE_BASE: ${{ github.event.before || 'HEAD~1' }}
+          # 顺手校验 FRB 生成代码没有漂移（codegen 版本已与 pubspec 对齐）。
+          GUARDRAILS_FRB_CODEGEN: "1"
         run: bash scripts/guardrails.sh static
 
-      - name: Flutter 依赖 + 代码生成
+      - name: Flutter 代码生成
         shell: bash
         run: |
-          # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
-          flutter pub get --enforce-lockfile
           # 描边图标是构建期产物，*.g.dart 不入库，缺了它编译直接断
           # build_runner 在构建脚本刚生成/变化时会以 75 要求重跑：仅 75 重试一次
           for attempt in 1 2; do
@@ -102,12 +148,16 @@ jobs:
           dart run tool/stroke_icons/generate.dart
 
       - name: 创建 .env 文件（非凭据占位）
-        # .env 在 pubspec.yaml 里是随包分发的 asset，任何人都能解包产物读到它，
-        # 因此这里只放让构建通过的占位内容；需要注入的密钥一律走 env/secret。
+        # .env 已不再作为 Flutter 资源随包分发；这里只留占位文件，密钥一律走 env/secret。
         run: |
           cat > .env << 'ENVEOF'
           APP_NAME = 史莱姆工坊
           ENVEOF
+
+      - name: Flutter 静态分析
+        # analyze 是本地已有的提交前门禁，这里补到发布链路上：类型错误/未使用导入
+        # 这类问题不该等到打包阶段才炸。
+        run: flutter analyze --no-pub
 
       - name: Flutter 单元测试
         run: |
@@ -149,7 +199,7 @@ jobs:
     # apt 下载最多重试 3 次，单次 install 上限 300s；给最坏情况下的重试和 Rust 测试留足预算。
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -162,12 +212,12 @@ jobs:
         run: sudo apt-get install -y ffmpeg
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -176,9 +226,17 @@ jobs:
           key: ${{ runner.os }}-cargo-test-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-test-
 
+      - name: 生成依赖漏洞报告（OSV，非阻塞）
+        continue-on-error: true
+        env:
+          OSV_REPORT_PATH: ${{ runner.temp }}/cargo-osv-report.json
+        run: python3 scripts/ci/osv_cargo_report.py --lockfile rust/Cargo.lock --output "$OSV_REPORT_PATH"
+
       - name: cargo test --workspace
         working-directory: rust
-        run: cargo test --workspace --no-fail-fast
+        # --locked：依赖解析必须与仓库里的 Cargo.lock 一致，防止发布包里混进
+        # 与本地/上次构建不同的依赖版本。
+        run: cargo test --workspace --no-fail-fast --locked
 
   # ===== build-headless-*：无头节点（纯 Rust，无 Flutter） =====
   # NAS / 服务器场景只需要节点服务本身；产物是单文件可执行程序，
@@ -189,18 +247,18 @@ jobs:
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-darwin
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -214,10 +272,14 @@ jobs:
           # 自更新靠这一串判断线上版本是否更新，必须与 tag 去 v 后一致
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+          # 漫画签名密钥由 workflow 顶层 env 从 secrets 注入（manga_module 用 env! 读取），
+          # 缺了编译直接失败；这里按必需项再校验一次，挡住空 secret。
         run: |
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           # bindgen 需要 libclang；runner 上 Xcode 目录带版本号，现取
           export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
-          cargo build --release --bin slime_node --bin slime_node_updater
+          cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
 
       - name: 打包
@@ -236,7 +298,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-macos --include '*.tar.gz' --github-output "$GITHUB_OUTPUT"
 
       - name: 上传无头节点产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: headless-macos
           path: |
@@ -250,7 +312,7 @@ jobs:
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -258,13 +320,13 @@ jobs:
         run: bash scripts/ci/install_linux_rust_deps.sh
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-unknown-linux-gnu
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -277,7 +339,11 @@ jobs:
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-        run: cargo build --release --bin slime_node --bin slime_node_updater
+          # 同 macOS：密钥由 workflow 顶层 env 注入，这里只做非空校验。
+        run: |
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
+          cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
 
       - name: 打包
@@ -295,7 +361,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-linux --include '*.tar.gz' --github-output "$GITHUB_OUTPUT"
 
       - name: 上传无头节点产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: headless-linux
           path: |
@@ -309,18 +375,18 @@ jobs:
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-pc-windows-msvc
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -333,7 +399,12 @@ jobs:
         env:
           SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-        run: cargo build --release --bin slime_node --bin slime_node_updater
+          # 同 macOS：密钥由 workflow 顶层 env 注入，这里只做非空校验。
+        run: |
+          if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
+          }
+          cargo build --release --locked --bin slime_node --bin slime_node_updater
         working-directory: rust
 
       - name: 打包
@@ -353,7 +424,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root out --name headless-windows --include '*.zip' --github-output "$GITHUB_OUTPUT"
 
       - name: 上传无头节点产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: headless-windows
           path: |
@@ -375,14 +446,14 @@ jobs:
     env:
       MACOS_WIDGET_ENABLED: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       # video_player_avfoundation 的 #isolation 需要 Xcode 26+；固定 26.3，
       # 避免 macos-26 镜像默认 Xcode 升级到 26.6 后引入未验证的编译器变化。
       - name: 选择 Xcode 26.3
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: "26.3"
 
@@ -395,13 +466,13 @@ jobs:
         run: swift test --package-path widgets/WidgetCore
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -411,7 +482,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -485,7 +556,7 @@ jobs:
       # 92 字节错误页而本地能正常下到 16MB），有这个缓存就能直接跳过下载。
       # key 里带 Makefile 的版本号+校验和，上游换版本会自动失效重建。
       - name: 缓存 libmpv tarball（macOS）
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/slimeworks-libmpv/macos
           key: libmpv-macos-v0.6.0-84d2ad98
@@ -609,8 +680,12 @@ jobs:
         env:
           # 内嵌 Rust 节点与 FFI 定位模块使用编译期高德 Web Key。
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+          # cargokit 在 fastforge/flutter build 期间编译 Rust 静态库，漫画签名密钥
+          # 由 workflow 顶层 env 注入，这里按必需项拦截空值。
         run: |
           set -euo pipefail
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           python3 scripts/ci/widget_release.py prepare-macos-release \
             --project macos/Runner.xcodeproj/project.pbxproj \
             --github-env "$GITHUB_ENV"
@@ -796,7 +871,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root dist --name macos-dmg --include '*.dmg' --output dist/macos-dmg.sha256.json --github-output "$GITHUB_OUTPUT"
 
       - name: 上传 macOS 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos-dmg
           path: |
@@ -805,7 +880,7 @@ jobs:
           retention-days: 7
 
       - name: 上传 Sparkle 签名
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sparkle-signature
           path: dist/sparkle_ed_signature.txt
@@ -823,20 +898,20 @@ jobs:
           git config --global core.longpaths true
           git config --global core.autocrlf input
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           lfs: true
 
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-pc-windows-msvc
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -850,7 +925,7 @@ jobs:
         run: choco install unzip --no-progress -y
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -935,7 +1010,11 @@ jobs:
       - name: 打包 Windows EXE
         env:
           AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+          # 同 macOS：漫画签名密钥是 Rust 编译期必需项
         run: |
+          if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
+          }
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
 
@@ -945,7 +1024,7 @@ jobs:
         run: python scripts/ci/artifact_manifest.py create --root dist --name windows-exe --include '*.exe' --output dist/windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
 
       - name: 上传 Windows 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-exe
           path: |
@@ -987,12 +1066,12 @@ jobs:
       # 不读取此输出，避免 build-ios 排队或失败阻塞既有宿主的热修复。
       ota_ready: ${{ steps.ota_baseline.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 选择最新 Xcode（latest-stable；16.4 实验已证伪：exit 65 编译失败，工程依赖 Xcode 26 SDK）
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
 
@@ -1008,13 +1087,13 @@ jobs:
           sudo defaults write /.Spotlight-V100/VolumeConfiguration Exclusions -array "/Users/runner" 2>&1 || true
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: aarch64-apple-ios
 
       - name: 缓存 Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -1024,7 +1103,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-app-ios-${{ env.RUST_VERSION }}-
 
       - name: 安装 Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
@@ -1039,8 +1118,8 @@ jobs:
       - name: Flutter 依赖 + 代码生成
         shell: bash
         run: |
-          # .env 已声明为 Flutter 资源，必须先于 build_runner 创建，否则
-          # FlutterGen 会删掉入库 assets.gen.dart 中的 Assets.aEnv。
+          # .env 已不是 Flutter 资源，build_runner 不再读它；这里保留占位文件，
+          # 只为让后续 --dart-define-from-file 与宿主上下文哈希拿到同一份编译参数。
           printf 'APP_NAME = 史莱姆工坊\n' > .env
           # enforce-lockfile：严格按 lock 的版本与 hash 取包，不符直接失败
           flutter pub get --enforce-lockfile
@@ -1249,7 +1328,7 @@ jobs:
 
       # 同 macOS：跨 run 复用 tarball，避免被 GitHub Releases 的降级/限流卡住。
       - name: 缓存 libmpv tarball（iOS）
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/slimeworks-libmpv/ios
           key: libmpv-ios-v0.6.0-a95bc185
@@ -1430,8 +1509,12 @@ jobs:
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           IOS_MAIN_PROFILE_NAME: ${{ env.IOS_MAIN_PROFILE_NAME }}
           IOS_WIDGET_PROFILE_NAME: ${{ env.IOS_WIDGET_PROFILE_NAME }}
+          # archive 阶段的 Run Script 会通过 cargokit 编译 Rust，漫画签名密钥
+          # 由 workflow 顶层 env 注入，这里校验非空。
         run: |
           set -euo pipefail
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings build.keychain
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
@@ -1556,7 +1639,7 @@ jobs:
         run: python3 scripts/ci/artifact_manifest.py create --root build/ios/ipa --name ios-ipa --include '*.ipa' --github-output "$GITHUB_OUTPUT"
 
       - name: 提前上传常规 IPA（供蒲公英发布，不等待 OTA）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-ipa
           path: |
@@ -1611,7 +1694,10 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           FLUTTER_PATCHER_KEYS: ""
+          # 同常规 archive：OTA 宿主同样要编译 Rust 静态库，密钥来自 workflow 顶层 env。
         run: |
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
           # 解锁 keychain 确保私钥可访问
           security unlock-keychain -p "$IOS_KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings build.keychain
@@ -1788,7 +1874,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           # 生成更新说明要回溯提交范围（与 GitHub Release 正文同源）
@@ -1837,7 +1923,7 @@ jobs:
           exit 1
 
       - name: 下载 iOS IPA
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ios-ipa
           path: ipa/
@@ -1868,6 +1954,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: 上传 iOS 到蒲公英
+        id: pgyer-upload
         # COS 上传与后台解析分开进行；解析超过 30 分钟会失败并保留排查信息，
         # 不自动重传，避免旧请求稍后发布后产生重复版本。
         timeout-minutes: 40
@@ -1879,18 +1966,35 @@ jobs:
           processingTimeout: 1800
           prComment: false
 
+      # 蒲公英按「账户 + 平台 + 包名」匹配应用；上传接口或密钥归属变化时可能落到
+      # 自动新建的另一个应用，导致发布地址漂移。这里硬校验本次命中的短链，
+      # 与客户端/README 中的发布地址保持一致，避免继续把新包发到错误应用。
+      - name: 校验蒲公英目标应用
+        env:
+          EXPECTED_PGYER_URL: https://www.pgyer.com/SlimeWork
+          ACTUAL_PGYER_URL: ${{ steps.pgyer-upload.outputs.appPgyerURL }}
+          ACTUAL_PGYER_SHORTCUT: ${{ steps.pgyer-upload.outputs.buildShortcutUrl }}
+        run: |
+          EXPECTED_SHORTCUT="${EXPECTED_PGYER_URL##*/}"
+          if [ -z "$ACTUAL_PGYER_URL" ] || [ "$ACTUAL_PGYER_URL" != "$EXPECTED_PGYER_URL" ] \
+            || [ "$ACTUAL_PGYER_SHORTCUT" != "$EXPECTED_SHORTCUT" ]; then
+            echo "::error::蒲公英上传命中了错误应用：url=${ACTUAL_PGYER_URL:-<空>} shortcut=${ACTUAL_PGYER_SHORTCUT:-<空>}，期望 ${EXPECTED_PGYER_URL}。请检查 PGYER_API_KEY 所属账号、IPA 的 Bundle ID 与蒲公英后台应用是否匹配。"
+            exit 1
+          fi
+          echo "✅ 蒲公英目标应用校验通过：${ACTUAL_PGYER_URL}"
+
   verify-release:
     needs: [detect-version, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: 下载所有待发布产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist/
           merge-multiple: true
@@ -1926,12 +2030,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: 下载已验证的发布产物
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist/
           merge-multiple: true
@@ -1954,7 +2058,7 @@ jobs:
         run: bash scripts/ci_release_body.sh release_body.md "${{ needs.detect-version.outputs.version }}" "${{ needs.detect-version.outputs.build_number }}"
 
       - name: 创建或更新 GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.detect-version.outputs.tag }}
           name: "SlimeWorks v${{ needs.detect-version.outputs.version }}"
@@ -1990,73 +2094,30 @@ jobs:
             echo "::error::缺少 Sparkle 签名文件 dist/sparkle_ed_signature.txt"
             exit 1
           fi
-          # macOS 的 sparkle:version 用纯数字构建号（与 CFBundleVersion 同源）；
-          # Windows 的 WinSparkle 读 exe 的 4 段文件版本，所以补成 1.0.0.N
-          WIN_VERSION="${VERSION}.${BUILD_CODE}"
-
-          # 两个 item 分别用 sparkle:os 标记平台，避免 Windows 端抓到 macOS 的 DMG
-          cat > docs/appcast.xml << EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-            <channel>
-              <title>SlimeWorks</title>
-              <language>zh-CN</language>
-              <link>https://github.com/${REPO}</link>
-              <item>
-                <title>${VERSION}</title>
-                <description>
-                  <![CDATA[Auto build v${VERSION}+${BUILD_NUMBER}]]>
-                </description>
-                <pubDate>${DATE}</pubDate>
-                <sparkle:version>${BUILD_CODE}</sparkle:version>
-                <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
-                <enclosure
-                  url="https://github.com/${REPO}/releases/download/${TAG}/${DMG_FILENAME}"
-                  sparkle:os="macos"
-                  sparkle:edSignature="${ED_SIGNATURE}"
-                  length="${DMG_SIZE}"
-                  type="application/octet-stream" />
-              </item>
-              <item>
-                <title>${VERSION}</title>
-                <pubDate>${DATE}</pubDate>
-                <enclosure
-                  url="https://github.com/${REPO}/releases/download/${TAG}/${EXE_FILENAME}"
-                  sparkle:os="windows"
-                  sparkle:version="${WIN_VERSION}"
-                  sparkle:shortVersionString="${VERSION}"
-                  length="${EXE_SIZE}"
-                  type="application/octet-stream" />
-              </item>
-            </channel>
-          </rss>
-          EOF
+          # Windows 的 WinSparkle 读 exe 的 4 段文件版本，由脚本补成 1.0.0.N。
+          python3 scripts/ci/appcast_update.py render \
+            --repo "$REPO" \
+            --version "$VERSION" \
+            --build-label "$BUILD_NUMBER" \
+            --build-code "$BUILD_CODE" \
+            --tag "$TAG" \
+            --dmg-filename "$DMG_FILENAME" \
+            --exe-filename "$EXE_FILENAME" \
+            --dmg-size "$DMG_SIZE" \
+            --exe-size "$EXE_SIZE" \
+            --ed-signature "$ED_SIGNATURE" \
+            --date "$DATE" \
+            --output "$RUNNER_TEMP/appcast-candidate.xml"
 
       - name: 提交 appcast.xml 到 main 分支
         run: |
-          # 发版运行期间可能有人推送其他提交，直接 commit+push 会被 non-fast-forward
-          # 拒绝，导致整条 Release 判失败、appcast 也不再更新。这里改为提交后
-          # fetch + rebase 重试；只动 docs/appcast.xml，冲突概率极低。
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/appcast.xml
-          if git diff --cached --quiet; then
-            echo "appcast.xml 无变化，跳过提交"
-            exit 0
-          fi
-          git commit -m "docs: 更新 appcast.xml for ${{ needs.detect-version.outputs.tag }}"
-          for attempt in 1 2 3 4 5; do
-            git fetch origin main
-            if git rebase origin/main && git push origin HEAD:main; then
-              echo "✅ appcast.xml 已推送"
-              exit 0
-            fi
-            git rebase --abort 2>/dev/null || true
-            echo "第 ${attempt} 次推送失败，10 秒后重试"
-            sleep 10
-          done
-          echo "::error::appcast.xml 推送多次失败"
-          exit 1
+          python3 scripts/ci/appcast_update.py publish \
+            --repo . \
+            --candidate "$RUNNER_TEMP/appcast-candidate.xml" \
+            --message "docs: 更新 appcast.xml for ${{ needs.detect-version.outputs.tag }}"
 
   # ===== ota-auto-patch：为最近旧宿主自动发布当前累计修复 =====
   # 新宿主 baseline 已在 build-ios 中归档；这里只决定是否给更早宿主补补丁。
@@ -2077,7 +2138,7 @@ jobs:
       skip_reason: ${{ steps.decide.outputs.skip_reason }}
       host_commit: ${{ steps.decide.outputs.host_commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0

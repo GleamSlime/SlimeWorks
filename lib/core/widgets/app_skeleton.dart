@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 
 /// 列表首屏骨架。所有块按真实卡片结构排布，避免用几个大灰块代替内容。
 class AppSkeleton extends StatefulWidget {
@@ -327,7 +328,12 @@ class GridSkeleton extends StatelessWidget {
   }
 }
 
-/// 仪表盘/统计页：概览卡、图表和列表分段，而非单一居中 spinner。
+/// 概览页首屏骨架：与真实 DashboardScreen 对齐。
+///
+/// 头部标题/副标题、三个分区标题与默认组件网格保持同样的顺序和行高：
+/// 系统状态（2 列 150 高）、业务概览（整行 184 高）、功能模块（桌面 2/3 宽、
+/// 窄屏 2 列，196 高）。自定义布局加载完成后会替换为真实卡片，但骨架阶段
+/// 不再出现与真实结构无关的柱状图/列表大块。
 class DashboardSkeleton extends StatelessWidget {
   const DashboardSkeleton({super.key});
 
@@ -336,98 +342,237 @@ class DashboardSkeleton extends StatelessWidget {
     final m = AppTheme.metrics;
     return AppSkeleton(
       child: SingleChildScrollView(
+        key: const ValueKey('dashboard-skeleton'),
         physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.all(m.kSpace20),
+        padding: EdgeInsets.symmetric(
+          horizontal: m.kSpace12,
+          vertical: m.kSpace16,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SkeletonLine(width: 156, height: 20),
-            SizedBox(height: m.kSpace20),
-            Row(
-              children: List.generate(3, (index) {
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      right: index == 2 ? 0 : m.kSpace12,
-                    ),
-                    child: const SkeletonCard(
-                      height: 104,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          SkeletonLine(width: 64, height: 10),
-                          SkeletonLine(width: 88, height: 22),
-                          SkeletonLine(width: 104, height: 9),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
+            // 头部：工坊系统 + 副标题
+            SkeletonLine(
+              width: scaleW(156),
+              height: m.fontSize32 * 1.25,
+              radius: m.radius4,
             ),
-            SizedBox(height: m.kSpace20),
-            SkeletonCard(
-              height: 230,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SkeletonLine(width: 112, height: 13),
-                  SizedBox(height: m.kSpace20),
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: List.generate(12, (index) {
-                        return Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: m.kSpace4,
-                            ),
-                            child: FractionallySizedBox(
-                              heightFactor: 0.25 + (index % 5) * 0.13,
-                              child: SkeletonLine(
-                                width: double.infinity,
-                                height: double.infinity,
-                                radius: m.radius6,
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
+            SizedBox(height: m.kSpace6),
+            SkeletonLine(width: scaleW(220), height: m.fontSize13),
+            SizedBox(height: m.kSpace24),
+            const _DashboardSectionSkeleton(
+              titleWidth: 64,
+              children: [
+                _DashboardMetricGrid(count: 5),
+              ],
+            ),
+            SizedBox(height: m.kSpace24),
+            _DashboardSectionSkeleton(
+              titleWidth: 64,
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  _DashboardCardSkeleton(
+                    key: ValueKey('dashboard-skeleton-insight-$i'),
+                    height: 184,
+                    lines: 3,
                   ),
+                  if (i < 2) SizedBox(height: m.kSpace12),
                 ],
-              ),
+              ],
             ),
-            SizedBox(height: m.kSpace20),
-            ...List.generate(
-              3,
-              (index) => Padding(
-                padding: EdgeInsets.only(bottom: m.kSpace10),
-                child: const SkeletonCard(
-                  height: 76,
-                  child: Row(
-                    children: [
-                      SkeletonCircle(size: 40),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SkeletonLine(width: 140, height: 12),
-                            SizedBox(height: 10),
-                            SkeletonLine(width: 220, height: 9),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            SizedBox(height: m.kSpace24),
+            const _DashboardSectionSkeleton(
+              titleWidth: 64,
+              children: [
+                _DashboardFeatureGrid(count: 6),
+              ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DashboardSectionSkeleton extends StatelessWidget {
+  const _DashboardSectionSkeleton({
+    required this.titleWidth,
+    required this.children,
+  });
+
+  final double titleWidth;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            SkeletonLine(
+              width: scaleW(3),
+              height: scaleW(16),
+              radius: m.radius4,
+            ),
+            SizedBox(width: m.kSpace8),
+            SkeletonLine(width: scaleW(titleWidth), height: m.fontSize15),
+          ],
+        ),
+        SizedBox(height: m.kSpace12),
+        ...children,
+      ],
+    );
+  }
+}
+
+/// 系统状态默认 5 张指标卡：桌面 6 列网格中每张占 3 列，窄屏 4 列中占 2 列，
+/// 两种断点下都是每行 2 张、行高 150。
+class _DashboardMetricGrid extends StatelessWidget {
+  const _DashboardMetricGrid({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final rows = <Widget>[];
+    for (var i = 0; i < count; i += 2) {
+      final hasSecond = i + 1 < count;
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: i + 2 < count ? m.kSpace12 : 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(
+                child: _DashboardCardSkeleton(
+                  key: ValueKey('dashboard-skeleton-metric-0'),
+                  height: 150,
+                  lines: 3,
+                ),
+              ),
+              SizedBox(width: m.kSpace12),
+              Expanded(
+                child: hasSecond
+                    ? const _DashboardCardSkeleton(
+                        key: ValueKey('dashboard-skeleton-metric-1'),
+                        height: 150,
+                        lines: 3,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
+}
+
+/// 功能模块默认 6 张卡：窄屏（≤600）每行 2 张；桌面 6 列网格中占 4 列，
+/// 即每行 1 张、宽 2/3，行高 196。
+class _DashboardFeatureGrid extends StatelessWidget {
+  const _DashboardFeatureGrid({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth <= 600;
+        if (compact) {
+          final rows = <Widget>[];
+          for (var i = 0; i < count; i += 2) {
+            rows.add(
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: i + 2 < count ? m.kSpace12 : 0.0,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Expanded(
+                      child: _DashboardCardSkeleton(
+                        height: 196,
+                        lines: 2,
+                      ),
+                    ),
+                    SizedBox(width: m.kSpace12),
+                    Expanded(
+                      child: i + 1 < count
+                          ? const _DashboardCardSkeleton(
+                              height: 196,
+                              lines: 2,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          return Column(children: rows);
+        }
+        return Column(
+          children: [
+            for (var i = 0; i < count; i++)
+              Padding(
+                padding: EdgeInsets.only(
+                  bottom: i + 1 < count ? m.kSpace12 : 0.0,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: 2 / 3,
+                    child: const _DashboardCardSkeleton(
+                      height: 196,
+                      lines: 2,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _DashboardCardSkeleton extends StatelessWidget {
+  const _DashboardCardSkeleton({
+    super.key,
+    required this.height,
+    required this.lines,
+  });
+
+  final double height;
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    return SkeletonCard(
+      height: height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SkeletonLine(width: 64, height: 10),
+          SizedBox(height: m.kSpace8),
+          const SkeletonLine(width: 88, height: 22),
+          SizedBox(height: m.kSpace8),
+          for (var i = 0; i < lines; i++) ...[
+            FractionallySizedBox(
+              widthFactor: i == 0 ? 1 : (i == 1 ? 0.78 : 0.56),
+              child: SkeletonLine(height: m.fontSize11),
+            ),
+            if (i + 1 < lines) SizedBox(height: m.kSpace6),
+          ],
+        ],
       ),
     );
   }

@@ -8,6 +8,7 @@ import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
 
 class GameCategoryDetailScreen extends BasePage<GameLibraryViewModel> {
   const GameCategoryDetailScreen({super.key, required this.categoryId});
@@ -38,12 +39,17 @@ class _GameCategoryDetailScreenState
   ScreenChromeData _buildChromeData() {
     return ScreenChromeData(
       title: '分类详情',
+      mobileBodyHandlesInsets: true,
       leading: IconButton(
         icon: DrawIcon(StrokeIcons.arrowBack),
         onPressed: () => goBackOrDashboard(context),
       ),
     );
   }
+
+  @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const GameCategoryDetailSkeleton();
 
   @override
   Widget buildContent(BuildContext context) {
@@ -62,7 +68,7 @@ class _GameCategoryDetailScreenState
           }
 
           return ListView.separated(
-            padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+            padding: mobileContentPadding(ctx, EdgeInsets.all(AppTheme.metrics.kSpace16)),
             itemCount: display.length,
             separatorBuilder: (_, _) => SizedBox(height: AppTheme.metrics.kSpace8),
             itemBuilder: (BuildContext context, int index) {

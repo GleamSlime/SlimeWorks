@@ -63,6 +63,21 @@ fn get_thumb_progress_returns_string_counters() {
 // ── 未知 action 与参数校验分支 ─────────────────────────────────────────
 
 #[test]
+fn ensure_novel_folder_covers_rejects_empty_folder_ids() {
+    // 空列表/全空白在触达 novel DB 之前短路报错，避免空请求触发全量扫描
+    let err = call("ensure_novel_folder_covers", json!({"folder_ids": []})).unwrap_err();
+    assert!(err.contains("folder_ids 不能为空"), "实际错误: {}", err);
+    let err = call(
+        "ensure_novel_folder_covers",
+        json!({"folder_ids": ["  ", ""]}),
+    )
+    .unwrap_err();
+    assert!(err.contains("folder_ids 不能为空"), "实际错误: {}", err);
+    let err = call("ensure_novel_folder_covers", json!({})).unwrap_err();
+    assert!(err.contains("folder_ids 不能为空"), "实际错误: {}", err);
+}
+
+#[test]
 fn unknown_action_returns_unsupported_error() {
     // 未知 action 走 match 兜底分支，错误文案含原 action 名
     let err = call("no_such_action", json!({"foo": 1})).unwrap_err();
@@ -108,6 +123,61 @@ fn update_novel_cover_base64_param_validation_before_any_db_write() {
 
 // ── list_directories：纯文件系统分支（不查库） ─────────────────────────
 
+
+#[test]
+fn novel_read_and_waveform_reject_symlink_and_forbidden_paths() {
+    // 小说任意文件读取：系统目录/越界路径在触达解析器之前拒绝
+    #[cfg(unix)]
+    {
+        let err = call("get_novel_content", json!({"file_path": "/etc/passwd"}))
+            .expect_err("读取系统文件必须拒绝");
+        assert!(err.contains("小说文件不存在或路径非法"), "实际: {err}");
+    }
+
+    let dir = fresh_temp_dir("reject_link");
+    let real_book = dir.join("book.txt");
+    fs::write(&real_book, b"hello").unwrap();
+    let link = dir.join("link.txt");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real_book, &link).unwrap();
+    #[cfg(windows)]
+    {
+        let _ = &link;
+    }
+    #[cfg(unix)]
+    {
+        let err = call(
+            "get_novel_content",
+            json!({"file_path": link.to_string_lossy()}),
+        )
+        .expect_err("符号链接小说必须拒绝");
+        assert!(err.contains("拒绝跟随符号链接"), "实际: {err}");
+    }
+
+    // 波形：符号链接输入与越界路径在起 ffmpeg 之前拒绝
+    let mp4 = dir.join("clip.mp4");
+    fs::write(&mp4, b"fake").unwrap();
+    let mp4_link = dir.join("escape.mp4");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&mp4, &mp4_link).unwrap();
+        let err = call(
+            "ensure_media_waveform",
+            json!({"file_path": mp4_link.to_string_lossy(), "bins": 64}),
+        )
+        .expect_err("符号链接媒体必须拒绝");
+        assert!(err.contains("不在已配置的媒体库根目录内") || err.contains("不存在、为符号链接"), "实际: {err}");
+
+        let err = call(
+            "ensure_media_waveform",
+            json!({"file_path": "/etc/passwd", "bins": 64}),
+        )
+        .expect_err("非媒体路径必须拒绝");
+        assert!(err.contains("不存在、为符号链接"), "实际: {err}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn list_directories_nonexistent_path_returns_error() {
     // 5a76787 起不再静默返回空数组：路径不存在必须报错，否则前端会把
@@ -142,6 +212,51 @@ fn list_directories_returns_sorted_dirs_only() {
     );
 
     fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn import_rejects_filesystem_root_home_and_system_dirs() {
+    #[cfg(unix)]
+    {
+        let err = call("import_media_folder", json!({"folder_path": "/"}))
+            .expect_err("导入 / 必须拒绝");
+        assert!(err.contains("拒绝导入根目录、家目录或系统目录"), "实际: {err}");
+        let err = call("import_media_folder", json!({"folder_path": "/etc"}))
+            .expect_err("导入系统目录必须拒绝");
+        assert!(err.contains("拒绝导入"), "实际: {err}");
+    }
+    for key in ["HOME", "USERPROFILE"] {
+        if let Some(home) = std::env::var_os(key) {
+            let home = home.to_string_lossy().to_string();
+            if !home.trim().is_empty() {
+                let err = call("import_media_folder", json!({"folder_path": home}))
+                    .expect_err("导入家目录必须拒绝");
+                assert!(
+                    err.contains("拒绝导入根目录、家目录或系统目录"),
+                    "实际: {err}"
+                );
+            }
+        }
+    }
+    let err = call("import_media_folder", json!({"folder_path": "relative/folder"}))
+        .expect_err("相对路径必须拒绝");
+    assert!(err.contains("绝对路径"), "实际: {err}");
+}
+
+#[test]
+fn media_library_roots_config_rejects_dangerous_roots() {
+    #[cfg(unix)]
+    {
+        let err = call("set_media_library_roots", json!({"roots": ["/"]}))
+            .expect_err("拒绝把 / 配成媒体库根");
+        assert!(err.contains("拒绝加入") || err.contains("拒绝"), "实际: {err}");
+        let err = call("set_media_library_roots", json!({"roots": ["/etc"]}))
+            .expect_err("拒绝把系统目录配成媒体库根");
+        assert!(err.contains("拒绝"), "实际: {err}");
+    }
+    let err = call("set_media_library_roots", json!({"roots": "not-array"}))
+        .expect_err("roots 类型错误应拒绝");
+    assert!(err.contains("字符串数组"), "实际: {err}");
 }
 
 #[test]

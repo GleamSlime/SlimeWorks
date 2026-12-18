@@ -335,9 +335,11 @@ bash scripts/release.sh 1.0.1 26
 展示用 `CiBuildInfo.buildNumber` 仍是 `YYYYMMDD.commit`，`buildCode` 与
 OTA `versionCode` 都是 `run_number`，不要把两者混为一谈。常规 Release 的
 `.env` 使用 `APP_NAME` 占位并追加 `AMAP_IOS_KEY`，context 标记为
-`app_name_amap_ci_v2`；独立 `ota-host` 使用 `picacg_amap_ci_v2`，两者的
-defines 不能交叉复现。旧 `app_name_ci_v1` / `picacg_ci_v1` 仅用于恢复历史
-宿主上下文。`AMAP_WEB_KEY` 仅由 Release 中编译桌面 App 与无头节点的步骤
+`app_name_amap_ci_v2`；独立 `ota-host` 的 `.env` 只含 `AMAP_IOS_KEY`，
+context 标记为 `amap_ci_v3`（Manga 密钥只走 Rust 构建期环境变量，不进
+`.env`），两者的 defines 不能交叉复现。旧 `app_name_ci_v1` 仅用于恢复历史
+宿主上下文；`picacg_*` 旧 profile 的 `.env` 曾写入真实 Manga 密钥，现已
+停止复现，这类宿主必须重新出宿主后才能发补丁。`AMAP_WEB_KEY` 仅由 Release 中编译桌面 App 与无头节点的步骤
 注入 Rust 编译期默认值，**会进入这些客户端和节点二进制，可被提取**；
 iOS 控制端不编译定位 Rust 模块，无需接收该 Secret。节点仍可用进程环境
 变量 `AMAP_WEB_KEY`，或 `slime_node` JSON 配置的 `amap_web_key` /

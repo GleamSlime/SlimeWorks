@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart'
     show goRouter, navigatorKey;
@@ -14,6 +16,7 @@ import 'package:slime_works/core/widgets/glass_surface.dart';
 
 import 'app_sheet.dart';
 import 'task_center.dart';
+import 'task_dock_route_observer.dart';
 
 /// 全局任务坞：N/N 为已结束任务组（含失败）/ 总任务组。
 class TaskDock extends StatefulWidget {
@@ -22,11 +25,19 @@ class TaskDock extends StatefulWidget {
     required this.center,
     this.onCancel,
     this.onOpenNotifications,
+    this.router,
+    this.routeObserver,
   });
 
   final TaskCenter center;
   final ValueChanged<String>? onCancel;
   final VoidCallback? onOpenNotifications;
+
+  /// 用于判断阅读器隐藏；为空时取最近 GoRouter，再回退全局路由。
+  final GoRouter? router;
+
+  /// 根 Navigator 直接 push 的阅读器观察器。
+  final TaskDockRouteObserver? routeObserver;
 
   @override
   State<TaskDock> createState() => _TaskDockState();
@@ -36,11 +47,21 @@ class _TaskDockState extends State<TaskDock> {
   bool _pinned = false;
   bool _hovered = false;
   Timer? _closeTimer;
+  GoRouter? _router;
+  TaskDockRouteObserver? _routeObserver;
+  String _location = '';
 
   @override
   void initState() {
     super.initState();
     widget.center.addListener(_onChanged);
+    _bindRouteObserver(widget.routeObserver ?? TaskDockRouteObserver.shared);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindRouter();
   }
 
   @override
@@ -50,11 +71,48 @@ class _TaskDockState extends State<TaskDock> {
       oldWidget.center.removeListener(_onChanged);
       widget.center.addListener(_onChanged);
     }
+    _bindRouter();
+    _bindRouteObserver(widget.routeObserver ?? TaskDockRouteObserver.shared);
+  }
+
+  void _bindRouteObserver(TaskDockRouteObserver next) {
+    if (identical(next, _routeObserver)) return;
+    _routeObserver?.removeListener(_onReaderRoutesChanged);
+    _routeObserver = next..addListener(_onReaderRoutesChanged);
+  }
+
+  void _bindRouter() {
+    final next = widget.router ?? GoRouter.maybeOf(context) ?? goRouter;
+    if (identical(next, _router)) return;
+    _router?.routerDelegate.removeListener(_onRouteChanged);
+    _router = next;
+    _router?.routerDelegate.addListener(_onRouteChanged);
+    _location = _readLocation();
+  }
+
+  String _readLocation() {
+    final configuration = _router?.routerDelegate.currentConfiguration;
+    return configuration != null && configuration.isNotEmpty
+        ? configuration.uri.path
+        : '';
+  }
+
+  void _onRouteChanged() {
+    if (!mounted) return;
+    final next = _readLocation();
+    if (next == _location) return;
+    setState(() => _location = next);
+  }
+
+  void _onReaderRoutesChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _closeTimer?.cancel();
+    _router?.routerDelegate.removeListener(_onRouteChanged);
+    _routeObserver?.removeListener(_onReaderRoutesChanged);
     widget.center.removeListener(_onChanged);
     super.dispose();
   }
@@ -103,6 +161,13 @@ class _TaskDockState extends State<TaskDock> {
 
   @override
   Widget build(BuildContext context) {
+    if (!taskDockVisibleForLocation(_location) ||
+        (_routeObserver?.readerIn(
+              _router?.routerDelegate.navigatorKey.currentState,
+            ) ??
+            false)) {
+      return const SizedBox.shrink();
+    }
     final tasks = widget.center;
     if (tasks.totalGroups == 0) return const SizedBox.shrink();
     final mobile = !isDesktop || MediaQuery.sizeOf(context).width <= 600;
@@ -169,16 +234,16 @@ class _TaskDockState extends State<TaskDock> {
     final s = AppSemantic.of(context);
     final center = widget.center;
     final failed = center.hasFailures;
-    final running = center.activeTasks.isNotEmpty;
+    final active = center.activeTasks;
+    final running = active.any((task) => task.status != AppTaskStatus.paused);
+    final paused = active.isNotEmpty && !running;
     final allFinished = center.finishedGroups == center.totalGroups;
     final title = failed
-        ? (running ? '后台任务 · 有失败项' : '任务已结束 · 有待处理失败')
+        ? (active.isNotEmpty ? '后台任务 · 有失败项' : '任务已结束 · 有待处理失败')
         : allFinished
         ? '后台任务已完成'
         : '后台任务';
-    final current = center.activeTasks.isEmpty
-        ? null
-        : center.activeTasks.first;
+    final current = active.isEmpty ? null : active.first;
 
     return Material(
       color: Colors.transparent,
@@ -199,7 +264,7 @@ class _TaskDockState extends State<TaskDock> {
             child: Row(
               mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
               children: [
-                _TaskStatusIcon(running: running, failed: failed),
+                _TaskStatusIcon(running: running, failed: failed, paused: paused),
                 SizedBox(width: m.kSpace8),
                 if (!mobile)
                   Expanded(
@@ -481,12 +546,20 @@ class TaskRow extends StatelessWidget {
                 child: Text(
                   task.failed
                       ? '失败项已保留，可查看日志后处理'
-                      : '${task.doneItems}/${task.totalItems} 项',
+                      : task.totalItems > 0
+                      ? '${task.doneItems}/${task.totalItems} 项'
+                      : '',
                   style: AppTextStyles.caption(
                     context,
                   ).copyWith(color: s.textTertiary),
                 ),
               ),
+              if (task.onTogglePause != null)
+                _TaskAction(
+                  key: ValueKey('task-toggle-pause-${task.id}'),
+                  label: task.status == AppTaskStatus.paused ? '继续' : '暂停',
+                  onTap: task.onTogglePause,
+                ),
               if (task.route != null)
                 _TaskAction(
                   label: '查看',
@@ -511,7 +584,7 @@ class TaskRow extends StatelessWidget {
 }
 
 class _TaskAction extends StatelessWidget {
-  const _TaskAction({required this.label, this.onTap});
+  const _TaskAction({super.key, required this.label, this.onTap});
 
   final String label;
   final VoidCallback? onTap;
@@ -531,10 +604,15 @@ class _TaskAction extends StatelessWidget {
 }
 
 class _TaskStatusIcon extends StatefulWidget {
-  const _TaskStatusIcon({required this.running, required this.failed});
+  const _TaskStatusIcon({
+    required this.running,
+    required this.failed,
+    required this.paused,
+  });
 
   final bool running;
   final bool failed;
+  final bool paused;
 
   @override
   State<_TaskStatusIcon> createState() => _TaskStatusIconState();
@@ -573,6 +651,13 @@ class _TaskStatusIconState extends State<_TaskStatusIcon>
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final color = widget.failed ? s.danger.color : s.accent;
+    if (widget.paused && !widget.running) {
+      return DrawIcon(
+        StrokeIcons.pauseCircleOutline,
+        size: AppTheme.metrics.iconSize16,
+        color: color,
+      );
+    }
     if (!widget.running) {
       return DrawIcon(
         widget.failed ? StrokeIcons.errorOutline : StrokeIcons.checkCircle,

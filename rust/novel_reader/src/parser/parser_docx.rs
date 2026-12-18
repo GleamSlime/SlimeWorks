@@ -690,7 +690,7 @@ fn image_tag(
     }
     let mut bytes = Vec::new();
     entry.read_to_end(&mut bytes).ok()?;
-    let mime = super::parser_epub::guess_image_mime(&lower);
+    let mime = super::parser_epub_images::guess_image_mime(&lower);
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     let tag = format!("<img src=\"data:{};base64,{}\"/>", mime, encoded);
     if tag.len() > *image_budget {
@@ -706,7 +706,7 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Write;
     use std::path::PathBuf;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
     use zip::CompressionMethod;
 
     fn tmp_dir(tag: &str) -> PathBuf {
@@ -721,7 +721,7 @@ pub(crate) mod tests {
         let file = File::create(&path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         let options =
-            FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Deflated);
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
         writer.start_file("word/document.xml", options).unwrap();
         write!(
@@ -790,7 +790,7 @@ pub(crate) mod tests {
         let file = File::create(&path).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         let options =
-            FileOptions::<'_, ()>::default().compression_method(CompressionMethod::Deflated);
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         writer.start_file("word/document.xml", options).unwrap();
         write!(writer, "<w:document><w:body>{}</w:body></w:document>", body).unwrap();
         writer
@@ -910,7 +910,7 @@ pub(crate) mod tests {
         let file = File::create(&broken).unwrap();
         let mut writer = zip::ZipWriter::new(file);
         writer
-            .start_file("word/settings.xml", FileOptions::<'_, ()>::default())
+            .start_file("word/settings.xml", SimpleFileOptions::default())
             .unwrap();
         writer.write_all(b"<w:settings/>").unwrap();
         writer.finish().unwrap();

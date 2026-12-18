@@ -13,7 +13,7 @@ import 'package:slime_works/core/services/lan_transfer_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 /// 局域网传输页面 ViewModel
-class LanTransferViewModel extends BaseViewModel {
+class LanTransferViewModel extends BaseViewModel with VisibilityPolling {
   final LanTransferService _service = GetIt.instance.get<LanTransferService>();
   final Loggers _logger = const Loggers(name: '局域网互传');
 
@@ -48,9 +48,6 @@ class LanTransferViewModel extends BaseViewModel {
 
   // 信任设备
   final RxList<TrustedDevice> trustedDevices = <TrustedDevice>[].obs;
-
-  // 定时器
-  Timer? _refreshTimer;
 
   // 已弹窗的 transferId，避免同一请求重复弹窗
   final Set<String> _shownRequestIds = {};
@@ -1053,20 +1050,20 @@ class LanTransferViewModel extends BaseViewModel {
 
 
 
-  /// 启动自动刷新
+  /// 启动自动刷新（页面不可见时只记录需求，不创建 Timer）
   void _startAutoRefresh() {
-    _stopAutoRefresh();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-      if (isScanning.value) refreshDevices();
-      loadTransferHistory();
-    });
+    stopPolling();
+    startPolling(
+      const Duration(seconds: 3),
+      () {
+        if (isScanning.value) refreshDevices();
+        loadTransferHistory();
+      },
+    );
   }
 
   /// 停止自动刷新
-  void _stopAutoRefresh() {
-    _refreshTimer?.cancel();
-    _refreshTimer = null;
-  }
+  void _stopAutoRefresh() => stopPolling();
 
   /// 错误处理辅助方法
   void handleError(dynamic error, String message) {

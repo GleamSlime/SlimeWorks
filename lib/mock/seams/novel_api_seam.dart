@@ -95,6 +95,25 @@ void clearAllNovels({required bool clearAiCache}) {
   rust.clearAllNovels(clearAiCache: clearAiCache);
 }
 
+Future<String> getNovelRecommendations({
+  required int offset,
+  required int limit,
+}) async {
+  if (MockMode.enabled) {
+    return jsonEncode(<String, dynamic>{
+      'items': const <Map<String, dynamic>>[],
+      'offset': offset,
+      'limit': limit,
+      'total': 0,
+      'has_more': false,
+    });
+  }
+  return rust.getNovelRecommendations(
+    offset: BigInt.from(offset),
+    limit: BigInt.from(limit),
+  );
+}
+
 Future<NovelContent> getNovelContent({required String filePath}) async {
   if (MockMode.enabled) {
     final content = _m.contents[filePath];
@@ -103,6 +122,15 @@ Future<NovelContent> getNovelContent({required String filePath}) async {
     return _m.contents[meta.filePath]!;
   }
   return rust.getNovelContent(filePath: filePath);
+}
+
+/// 只取章节数，不把整本正文序列化回 Dart。
+Future<int> countNovelChapters({required String filePath}) async {
+  if (MockMode.enabled) {
+    final content = await getNovelContent(filePath: filePath);
+    return content.chapters.length;
+  }
+  return rust.countNovelChapters(filePath: filePath);
 }
 
 Future<NovelDetectionDocument> sampleNovelForDetection({
@@ -233,6 +261,12 @@ void moveNovelToFolder({required String novelId, String? folderId}) {
     return;
   }
   rust.moveNovelToFolder(novelId: novelId, folderId: folderId);
+}
+
+/// 按需补生成文件夹合成封面缓存（缓存缺失时触发；异步执行不阻塞 UI）。
+Future<void> ensureNovelFolderCovers({required List<String> folderIds}) async {
+  if (MockMode.enabled || folderIds.isEmpty) return;
+  await rust.ensureNovelFolderCovers(folderIds: folderIds);
 }
 
 void updateNovelOrder({required String novelId, required int order}) {
@@ -370,13 +404,42 @@ void cancelSearch() {
   rust.cancelSearch();
 }
 
+Set<String>? _mockFolderScope(String? folderId) {
+  if (folderId == null || folderId.isEmpty) return null;
+  final children = <String, List<String>>{};
+  for (final folder in _m.folders) {
+    final parentId = folder.parentId;
+    if (parentId == null || parentId.isEmpty) continue;
+    (children[parentId] ??= <String>[]).add(folder.id);
+  }
+  final scope = <String>{folderId};
+  final stack = <String>[folderId];
+  while (stack.isNotEmpty) {
+    final current = stack.removeLast();
+    for (final child in children[current] ?? const <String>[]) {
+      if (scope.add(child)) stack.add(child);
+    }
+  }
+  return scope;
+}
+
+List<NovelMetadata> _mockNovelsInScope(String? folderId) {
+  final scope = _mockFolderScope(folderId);
+  if (scope == null) return _m.novels;
+  return _m.novels
+      .where((n) => n.folderId != null && scope.contains(n.folderId))
+      .toList();
+}
+
 Future<List<SearchBatchResult>> searchInAllNovelsBatched({
   required String keyword,
   required BigInt batchSize,
+  String? folderId,
 }) async {
   if (MockMode.enabled) {
+    final books = _mockNovelsInScope(folderId);
     final results = <NovelSearchResult>[];
-    for (final novel in _m.novels) {
+    for (final novel in books) {
       final hits = _m.searchIn(novel, keyword);
       if (hits.isNotEmpty) {
         results.add(
@@ -387,20 +450,25 @@ Future<List<SearchBatchResult>> searchInAllNovelsBatched({
     return <SearchBatchResult>[
       SearchBatchResult(
         results: results,
-        completed: BigInt.from(_m.novels.length),
-        total: BigInt.from(_m.novels.length),
+        completed: BigInt.from(books.length),
+        total: BigInt.from(books.length),
         isFinished: true,
       ),
     ];
   }
-  return rust.searchInAllNovelsBatched(keyword: keyword, batchSize: batchSize);
+  return rust.searchInAllNovelsBatched(
+    keyword: keyword,
+    batchSize: batchSize,
+    folderId: folderId,
+  );
 }
 
 Future<List<NovelSearchResult>> searchInAllNovels({
   required String keyword,
+  String? folderId,
 }) async {
   if (MockMode.enabled) {
-    return _m.novels
+    return _mockNovelsInScope(folderId)
         .where((n) => _m.searchIn(n, keyword).isNotEmpty)
         .map(
           (n) => NovelSearchResult(
@@ -410,7 +478,7 @@ Future<List<NovelSearchResult>> searchInAllNovels({
         )
         .toList();
   }
-  return rust.searchInAllNovels(keyword: keyword);
+  return rust.searchInAllNovels(keyword: keyword, folderId: folderId);
 }
 
 Future<List<ScanBatchResult>> scanNovelsFolderBatched({

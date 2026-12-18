@@ -6,6 +6,7 @@ import '../../../core/feedback/app_feedback.dart';
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/page_container.dart';
 import 'markdown_attachment.dart';
 import 'markdown_image.dart';
 
@@ -90,7 +91,7 @@ class MarkdownRenderer extends StatelessWidget {
         }
         if (uri.scheme == 'http' || uri.scheme == 'https') {
           return ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
             child: Image.network(
               uri.toString(),
               errorBuilder: (context, error, stackTrace) =>

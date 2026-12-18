@@ -1,9 +1,11 @@
 use anyhow::{Context, Result};
 use chardetng::EncodingDetector;
 use encoding_rs::Encoding;
+use regex::Regex;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use crate::types::{NovelChapter, NovelContent, NovelFormat, NovelMetadata};
 
@@ -24,102 +26,74 @@ pub struct TxtParser;
 impl TxtParser {
     /// 解析 txt 文件，自动检测编码
     pub fn parse<P: AsRef<Path>>(path: P) -> Result<NovelContent> {
-        use std::time::Instant;
-        let start_time = Instant::now();
-
         let path = path.as_ref();
-        println!("[TxtParser] Starting to parse: {:?}", path);
-
-        let open_start = Instant::now();
-        let mut file = File::open(path).context("Failed to open txt file")?;
-        println!("[TxtParser] File opened in {:?}", open_start.elapsed());
-
-        // 读取文件内容
-        println!("[TxtParser] Reading file into memory...");
-        let read_start = Instant::now();
-        let mut buffer = Vec::new();
-        file.read_to_end(&mut buffer)
-            .context("Failed to read txt file")?;
-        println!(
-            "[TxtParser] Read {} bytes in {:?}",
-            buffer.len(),
-            read_start.elapsed()
-        );
-
-        // 先尝试 UTF-8，无效或存在替换字符时尝试回退到其他常见编码
-        println!("[TxtParser] Decoding content...");
-        let decode_start = Instant::now();
-        let content = Self::robust_decode(&buffer);
-        println!(
-            "[TxtParser] Decoded {} chars in {:?}",
-            content.len(),
-            decode_start.elapsed()
-        );
+        let content = Self::read_file_text(path)?;
 
         // 从文件名提取书籍ID（使用文件路径的 hash）
         let novel_id = format!("{:x}", md5::compute(path.to_string_lossy().as_bytes()));
-
-        // 尝试自动识别章节
-        println!("[TxtParser] Detecting chapters...");
-        let chapter_detect_start = Instant::now();
         let chapters = Self::detect_chapters(&novel_id, &content);
-        println!(
-            "[TxtParser] Detected {} chapters in {:?}",
-            chapters.len(),
-            chapter_detect_start.elapsed()
-        );
-
-        let total_time = start_time.elapsed();
-        println!("[TxtParser] Total parse time: {:?}", total_time);
 
         Ok(NovelContent { novel_id, chapters })
     }
 
-    /// 自动检测并拆分章节
-    fn detect_chapters(novel_id: &str, content: &str) -> Vec<NovelChapter> {
-        use regex::Regex;
+    /// 读取并解码 TXT 文本（只做一次编码回退），供搜索等只读场景复用，
+    /// 不构造章节对象、不打逐本日志，避免全库搜索时被日志/切片拖垮。
+    pub(crate) fn read_file_text<P: AsRef<Path>>(path: P) -> Result<String> {
+        let mut file = File::open(path.as_ref()).context("Failed to open txt file")?;
+        let mut buffer = Vec::new();
+        file.read_to_end(&mut buffer)
+            .context("Failed to read txt file")?;
+        Ok(Self::robust_decode(&buffer))
+    }
 
-        // 常见章节标题模式 - 允许行首空白字符（包括全角空格）
-        let patterns = vec![
-            r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+章[^\n]{0,40}",
-            r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+节[^\n]{0,40}",
-            r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+回[^\n]{0,40}",
-            r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+卷[^\n]{0,40}",
-            r"(?m)^\s*Chapter [0-9]+[^\n]{0,40}",
-            r"(?m)^\s*[0-9]+\.[^\n]{1,40}",
-        ];
+    /// 轻量统计 TXT 章节数：只读取/解码一次并匹配标题位置，
+    /// 不构造章节正文，供书库首屏回填章节数使用。
+    pub fn count_chapters<P: AsRef<Path>>(path: P) -> Result<i32> {
+        let path = path.as_ref();
+        let mut file = File::open(path).context("Failed to open txt file")?;
+        let mut buffer = Vec::new();
+        file.read_to_end(&mut buffer)
+            .context("Failed to read txt file")?;
+        let content = Self::robust_decode(&buffer);
+        let chapter_positions = Self::detect_chapter_positions(&content);
+        if chapter_positions.is_empty() {
+            return Ok(1);
+        }
+        let has_prologue = chapter_positions
+            .first()
+            .map(|(pos, _)| {
+                let safe_first_pos = clamp_char_boundary(&content, *pos);
+                safe_first_pos > 0 && !content[..safe_first_pos].trim().is_empty()
+            })
+            .unwrap_or(false);
+        Ok(chapter_positions.len() as i32 + i32::from(has_prologue))
+    }
+
+    /// 识别章节标题位置（解析正文与只统计章节数共用，避免两套规则漂移）。
+    fn detect_chapter_positions(content: &str) -> Vec<(usize, String)> {
+        // 6 条正则只编译一次：旧实现每个文件都 Regex::new 6 次，全库章节统计/搜索时
+        // 10 万本书就是 60 万次正则编译，是远程搜索与章节数回填的主要 CPU 热点之一。
+        static CHAPTER_PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+        let patterns = CHAPTER_PATTERNS.get_or_init(|| {
+            [
+                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+章[^\n]{0,40}",
+                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+节[^\n]{0,40}",
+                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+回[^\n]{0,40}",
+                r"(?m)^\s*第[零一二三四五六七八九十百千万0-9]+卷[^\n]{0,40}",
+                r"(?m)^\s*Chapter [0-9]+[^\n]{0,40}",
+                r"(?m)^\s*[0-9]+\.[^\n]{1,40}",
+            ]
+            .iter()
+            .filter_map(|pattern| Regex::new(pattern).ok())
+            .collect()
+        });
 
         let mut chapter_positions: Vec<(usize, String)> = Vec::new();
-
-        for pattern in &patterns {
-            if let Ok(re) = Regex::new(pattern) {
-                let matches: Vec<_> = re.find_iter(content).collect();
-                if !matches.is_empty() {
-                    println!(
-                        "[TxtParser] Pattern matched {} times: {}",
-                        matches.len(),
-                        pattern
-                    );
-                }
-                for mat in matches {
-                    let title = mat.as_str().trim().to_string();
-                    chapter_positions.push((mat.start(), title));
-                }
+        for re in patterns {
+            for mat in re.find_iter(content) {
+                let title = mat.as_str().trim().to_string();
+                chapter_positions.push((mat.start(), title));
             }
-        }
-
-        // 如果没找到章节，返回整篇文章
-        if chapter_positions.is_empty() {
-            println!(
-                "[TxtParser] No chapters detected, using full text (content length: {} chars)",
-                content.len()
-            );
-            return vec![NovelChapter {
-                id: format!("{}_chapter_0", novel_id),
-                title: "全文".to_string(),
-                index: 0,
-                content: Some(content.to_string()),
-            }];
         }
 
         // 按位置排序
@@ -140,20 +114,24 @@ impl TxtParser {
             deduplicated.push((*pos, title.clone()));
         }
 
-        println!(
-            "[TxtParser] After deduplication: {} chapters (from {} raw matches)",
-            deduplicated.len(),
-            chapter_positions.len()
-        );
+        deduplicated
+    }
 
-        let chapter_positions = deduplicated;
+    /// 自动检测并拆分章节
+    fn detect_chapters(novel_id: &str, content: &str) -> Vec<NovelChapter> {
+        let chapter_positions = Self::detect_chapter_positions(content);
+
+        // 如果没找到章节，返回整篇文章
+        if chapter_positions.is_empty() {
+            return vec![NovelChapter {
+                id: format!("{}_chapter_0", novel_id),
+                title: "全文".to_string(),
+                index: 0,
+                content: Some(content.to_string()),
+            }];
+        }
 
         let mut chapters = Vec::new();
-
-        println!(
-            "[TxtParser] Creating {} chapter objects...",
-            chapter_positions.len()
-        );
 
         let mut chapter_idx = 0;
 
@@ -207,41 +185,19 @@ impl TxtParser {
 
     /// 更鲁棒的解码：优先 UTF-8，仅在失败时尝试其他编码
     fn robust_decode(buffer: &[u8]) -> String {
-        use std::time::Instant;
-        let start = Instant::now();
-
         // 优先尝试直接作为 UTF-8（最快）
-        println!("[TxtParser] Trying UTF-8...");
         if let Ok(s) = std::str::from_utf8(buffer) {
-            println!(
-                "[TxtParser] UTF-8 decode succeeded in {:?}",
-                start.elapsed()
-            );
             return s.to_string();
         }
-        println!("[TxtParser] UTF-8 failed, trying detector...");
 
         // UTF-8 失败，尝试使用检测器
-        let detect_start = Instant::now();
         let enc = Self::detect_encoding(buffer);
-        println!(
-            "[TxtParser] Detected encoding: {} in {:?}",
-            enc.name(),
-            detect_start.elapsed()
-        );
-
         let (decoded, _, had_errors) = enc.decode(buffer);
 
         // 如果检测的编码解码成功且没有替换字符，直接返回
         if !had_errors && !decoded.contains('\u{FFFD}') {
-            println!(
-                "[TxtParser] Decoded with {} in {:?}",
-                enc.name(),
-                start.elapsed()
-            );
             return decoded.to_string();
         }
-        println!("[TxtParser] Detected encoding had errors, trying fallbacks...");
 
         // 仅在检测失败时才尝试常见编码（大多数情况不会到达这里）
         let fallbacks: [&'static Encoding; 2] = [
@@ -252,17 +208,11 @@ impl TxtParser {
         for fb in &fallbacks {
             let (s, _, _) = fb.decode(buffer);
             if !s.contains('\u{FFFD}') {
-                println!(
-                    "[TxtParser] Fallback decode succeeded with {} in {:?}",
-                    fb.name(),
-                    start.elapsed()
-                );
                 return s.to_string();
             }
         }
 
         // 最后使用lossy转换（总是成功）
-        println!("[TxtParser] All encodings failed, using lossy conversion");
         String::from_utf8_lossy(buffer).to_string()
     }
 
@@ -525,4 +475,27 @@ mod tests {
         assert!(err.is_err(), "不存在的文件应报错");
         std::fs::remove_dir_all(&dir).ok();
     }
+    #[test]
+    fn test_count_chapters_matches_parse() {
+        // 轻量统计必须与完整解析的章节数一致（含序言/前言）。
+        let dir = make_temp_dir("count_chapters");
+        let path = dir.join("带序言.txt");
+        let text = "简介段落。\n\n第一章 起风\n正文一。\n\n第二章 过客\n正文二。";
+        std::fs::write(&path, text.as_bytes()).unwrap();
+
+        let parsed = TxtParser::parse(&path).expect("完整解析应成功");
+        let counted = TxtParser::count_chapters(&path).expect("章节数统计应成功");
+        assert_eq!(counted as usize, parsed.chapters.len());
+        assert_eq!(counted, 3, "序言 + 2 章应为 3");
+
+        let plain = dir.join("无章节.txt");
+        std::fs::write(&plain, "只有一段正文。".as_bytes()).unwrap();
+        let parsed_plain = TxtParser::parse(&plain).expect("无章节文本应回退全文");
+        let counted_plain = TxtParser::count_chapters(&plain).expect("无章节文本统计应成功");
+        assert_eq!(counted_plain as usize, parsed_plain.chapters.len());
+        assert_eq!(counted_plain, 1);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
 }

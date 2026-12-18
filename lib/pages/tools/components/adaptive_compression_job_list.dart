@@ -22,9 +22,11 @@ class AdaptiveCompressionJobList extends StatelessWidget {
     super.key,
     required this.viewModel,
     this.readOnly = false,
+    this.title = '文件任务',
   });
 
   final CompressionTaskViewModel viewModel;
+  final String title;
 
   /// iOS 只读：不显示取消/重试。
   final bool readOnly;
@@ -38,7 +40,7 @@ class AdaptiveCompressionJobList extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text('文件任务', style: AppTextStyles.sectionTitle(context)),
+              child: Text(title, style: AppTextStyles.sectionTitle(context)),
             ),
             if (!readOnly)
               TextButton(
@@ -310,11 +312,16 @@ class _JobRow extends StatelessWidget {
               runSpacing: m.kSpace2,
               children: [
                 Text(
-                  '原 ${CompressionFormat.bytes(job.sourceBytes)} → 新 ${CompressionFormat.bytes(job.outputBytes)}',
+                  job.hasRetainedOutput
+                      ? '原 ${CompressionFormat.bytes(job.sourceBytes)} → 新 ${CompressionFormat.bytes(job.outputBytes)}'
+                      : '原 ${CompressionFormat.bytes(job.sourceBytes)} · 未生成成品',
                   style: AppTextStyles.caption(context),
                 ),
                 Text(
-                  '节省 ${CompressionFormat.savedRatio(job.effectiveSavedRatio)}',
+                  job.hasRetainedOutput
+                      ? '节省 ${CompressionFormat.savedRatio(job.effectiveSavedRatio)}'
+                      : '无成品压缩率',
+                  key: ValueKey('compression-savings-${job.id}'),
                   style: AppTextStyles.caption(context).copyWith(
                     color: (job.effectiveSavedRatio ?? 0) > 0
                         ? s.success.color

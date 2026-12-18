@@ -226,6 +226,10 @@ class MockMediaData {
           path: '/mock/media/$seed/track_${index.toString().padLeft(2, '0')}.flac',
           suffix: 'FLAC',
         ),
+        MediaKind.book => (
+          path: '/mock/media/$seed/book_${index.toString().padLeft(2, '0')}.txt',
+          suffix: 'TXT',
+        ),
       };
       generated.add(
         MediaItem(

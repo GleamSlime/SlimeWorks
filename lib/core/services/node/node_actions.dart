@@ -5,6 +5,13 @@ import 'package:dio/dio.dart';
 /// 新增 action 时先在这里登记，避免调用点和日志各自拼裸字符串。
 abstract final class NodeActions {
   static const String listMediaFolders = 'list_media_folders';
+
+  /// 小说库：按需补生成文件夹合成封面（缓存缺失时批量触发一次）。
+  static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
+  static const String getNovelDetails = 'get_novel_details';
+  static const String addNovelReadingSeconds = 'add_novel_reading_seconds';
+  static const String getNovelReadingStats = 'get_novel_reading_stats';
+  static const String recommendNovels = 'recommend_novels';
   static const String listSmartFolders = 'list_smart_folders';
   static const String getMediaCollectionItems = 'get_media_collection_items';
   static const String checkMediaPathsExist = 'check_media_paths_exist';
@@ -164,6 +171,7 @@ abstract final class NodeActionTimeouts {
       'ledger_fetch_emails',
       'ledger_test_connection',
       'mijia_login',
+      NodeActions.addNovelReadingSeconds,
     };
     if (sensitiveActions.contains(action)) return true;
     if (action.startsWith('ledger_')) {
@@ -217,11 +225,24 @@ abstract final class NodeActionTimeouts {
         receiveTimeout: const Duration(seconds: 45),
       );
     }
+    // 推荐：10 万本书首次懒建倒排索引可能略慢，但结果只返回当页少量 id。
+    if (action == NodeActions.recommendNovels) {
+      return Options(
+        sendTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+      );
+    }
     // 全文搜索：节点要解压 EPUB 并逐章扫描，慢盘/大书上远超默认 12s。
     if (action == 'search_in_novel' || action == 'search_all_novels') {
       return Options(
         sendTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 90),
+      );
+    }
+    if (action == NodeActions.ensureNovelFolderCovers) {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(minutes: 2),
       );
     }
     if (action == 'scan_novel_folder' ||
@@ -237,6 +258,17 @@ abstract final class NodeActionTimeouts {
       return Options(
         sendTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(minutes: 2),
+      );
+    }
+    // 打开书籍取章节目录、按章取正文不设超时上限：大篇幅章节/慢盘/慢网下
+    // 固定 2 分钟仍会误杀正常解析。Dio 的 Options 需要显式 Duration.zero 才能
+    // 覆盖 BaseOptions 的 12 秒默认值（传 null 会继续继承），<=0 时不启动接收计时器。
+    if (action == 'get_novel_content' ||
+        action == 'get_chapter_content' ||
+        action == NodeActions.getNovelDetails) {
+      return Options(
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: Duration.zero,
       );
     }
     if (action.startsWith('manga_')) {

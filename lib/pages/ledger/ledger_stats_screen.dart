@@ -1,18 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
-
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/pages/ledger/components/ledger_charts.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_stats_viewmodel.dart';
-
 /// 统计页：区间预设 + 聚合轴趋势三线 + 类别占比环 + 商户排行 + 净资产曲线。
 ///
 /// 区间和聚合轴是这一页的两个自由度，其余卡片都跟着区间走；方向游标只影响
@@ -23,7 +23,6 @@ class LedgerStatsScreen extends BasePage<LedgerStatsViewModel> {
   @override
   State<LedgerStatsScreen> createState() => _LedgerStatsScreenState();
 }
-
 class _LedgerStatsScreenState
     extends BasePageState<LedgerStatsViewModel, LedgerStatsScreen> {
   @override
@@ -32,12 +31,13 @@ class _LedgerStatsScreenState
   LedgerStatsViewModel createViewModel() => LedgerStatsViewModel();
   @override
   Future<void> fetchData() => viewModel.reload();
+  @override Widget buildLoadingSkeleton(BuildContext context) => const LedgerStatsSkeleton();
   @override
   Widget buildContent(BuildContext context) {
     final m = AppTheme.metrics;
     return ScreenChrome(
       data: ScreenChromeData(
-        title: '记账统计',
+        title: '记账统计', mobileBodyHandlesInsets: true,
         toolbar: ledgerBottomNavMode(context)
             ? null
             : const LedgerTabs(current: '/ledger/stats'),
@@ -58,7 +58,7 @@ class _LedgerStatsScreenState
       ),
       child: RefreshIndicator(
         onRefresh: viewModel.reload,
-        child: Obx(() => _buildBody(context)),
+        child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
       ),
     );
   }
@@ -66,7 +66,7 @@ class _LedgerStatsScreenState
   Widget _buildBody(BuildContext context) {
     final m = AppTheme.metrics;
     return ListView(
-      padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+      padding: mobileContentPadding(context, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
       children: <Widget>[
         _RangeBar(vm: viewModel),
         SizedBox(height: m.kSpace12),
@@ -578,7 +578,7 @@ class _CategoryCard extends StatelessWidget {
                     alignment: Alignment.centerLeft,
                     child: ConstrainedBox(
                       // 图例拉到整张卡那么宽，名字和金额之间就只剩一段没人看的空白
-                      constraints: BoxConstraints(maxWidth: scaleW(480)),
+                      constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth),
                       child: Column(children: legend),
                     ),
                   ),

@@ -88,6 +88,12 @@ python3 tool/figma_export/serve.py
 4. 点击 **读取**；
 5. 点击 **生成到 Figma**。
 
+导入时会创建或复用 **SlimeWorks UI Kit** 页面：`Icon / <名称>`、`Button / <类型> / <圆角>`、`Input / text / <圆角>`、`Card / surface / <圆角>` 均为主组件，页面中放置对应 Instance。相同视觉样式复用同一主组件；按钮 Label、Show Label 和输入框 State 通过组件属性暴露。复杂按钮、输入框和卡片只把背景放入组件，真实文字、图标与内容仍保留在页面 Frame 中，因此修改主组件底色、圆角或描边可以联动所有实例，而不会吞掉页面内容。
+
+如果 Figma Starter 等套餐已达到文件页数上限，插件无法新建独立 Kit 页或批次页：此时会在当前页的负坐标区域创建带 `slimeKitContainer` 共享元数据的隔离 Kit 容器，并在当前页现有内容下方追加新稿，**不会改名或清空当前页**。Kit 可跨批次页恢复复用；在可重建的 `App Pages Desktop/Mobile` 批次页中重导时，也会保留该页的 Kit 容器。导入结束必须检查跳过节点警告；存在警告时不能视为完整导入。
+
+旧批次中的位图图标和普通矩形不会自动转换成 Instance，需要用本版本重新生成一批页面。若要调整图标映射，只修改 `tool/stroke_icons/data/icon_map.json` 并运行 `dart run tool/stroke_icons/generate.dart`；Material 与 Cupertino 按各自字体生成码点索引，不能混用码点。
+
 每批结果放在独立的 `App Pages Desktop <时间>` 或 `App Pages Mobile <时间>` 页面中，不会覆盖其他 Figma 页面；同一类插件批次页可在再次导入时原地重建。每页包含：
 
 - `NN · 页面名`：与导出视口一致的 Frame（桌面 1440×900，移动 390×844）；
@@ -99,7 +105,7 @@ python3 tool/figma_export/serve.py
 
 ## 5. 已知限制
 
-- 自绘描边图标、`CustomPaint`、网络图片、封面、图表、视频和粒子等主要依赖截图对照，尚不能全部转成矢量图层；
+- 项目 `DrawIcon` 和已建立映射的 Material/Cupertino `Icon` 会导出为可复用矢量组件；未映射的 Icon 不会作为私有字体文本导出，而会尝试生成局部截图补丁。自绘 `CustomPaint`、网络图片、封面、图表、视频和粒子等仍可能依赖局部截图或位图；
 - 只导出当前布局和视口内可见内容，不自动滚动拼接长页；
 - 漫画/小说/游戏等详情使用内置 Mock 数据，空列表不代表真实账号没有内容；
 - 音乐页为避免测试进程加载 `Mpv.framework`，使用不初始化播放器的 ViewModel 导出空播放列表外观；
@@ -114,4 +120,6 @@ python3 -m unittest tool/figma_export/test_merge.py -v
 .fvm/flutter_sdk/bin/flutter analyze tool/figma_export
 python3 -m py_compile tool/figma_export/merge.py tool/figma_export/serve.py
 node --check tool/figma_export/figma_plugin/code.js
+node --test tool/figma_export/figma_plugin/code.test.js
+dart run tool/stroke_icons/generate.dart --check
 ```

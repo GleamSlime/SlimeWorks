@@ -6,6 +6,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_skeleton.dart';
 
 /// 书库完全为空时的引导；移动端提示先连接节点。
 class NovelLibraryEmptyView extends StatelessWidget {
@@ -91,6 +92,121 @@ class NovelLibraryEmptyView extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 书库网格首屏骨架：与真实 `NovelCard` 的网格列数、比例、间距和卡片
+/// 结构（封面、标题、作者、进度、底部删除操作入口）保持一致。
+class NovelLibraryGridSkeleton extends StatelessWidget {
+  const NovelLibraryGridSkeleton({
+    super.key,
+    required this.isNarrow,
+    this.itemCount = 12,
+  });
+
+  final bool isNarrow;
+  final int itemCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
+    final spacing = isNarrow ? m.kSpace12 : m.kSpace16;
+    return AppSkeleton(
+      child: GridView.builder(
+        key: const ValueKey('novel-library-grid-skeleton'),
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: isNarrow ? scaleW(150) : scaleW(200),
+          childAspectRatio: 0.65,
+          mainAxisSpacing: spacing,
+          crossAxisSpacing: spacing,
+        ),
+        itemCount: itemCount,
+        itemBuilder: (context, index) => const _NovelCardSkeleton(),
+      ),
+    );
+  }
+}
+
+class _NovelCardSkeleton extends StatelessWidget {
+  const _NovelCardSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Container(
+      key: const ValueKey('novel-card-skeleton'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: s.surface,
+        borderRadius: m.radius12,
+        border: Border.all(color: s.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AspectRatio(
+            aspectRatio: 0.85,
+            child: SkeletonLine(
+              width: double.infinity,
+              height: double.infinity,
+              radius: BorderRadius.zero,
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // 网格较矮时真实卡片也只露出标题；骨架保持同样紧凑，
+                // 避免在固定比例的槽位里溢出。
+                if (constraints.maxHeight < 72) {
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: m.kSpace8,
+                      vertical: m.kSpace4,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SkeletonLine(
+                        width: scaleW(96),
+                        height: m.fontSize13,
+                      ),
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: EdgeInsets.all(m.kSpace12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SkeletonLine(
+                        width: double.infinity,
+                        height: 12,
+                      ),
+                      SizedBox(height: m.kSpace6),
+                      SkeletonLine(width: scaleW(72), height: m.fontSize10),
+                      SizedBox(height: m.kSpace4),
+                      SkeletonLine(width: scaleW(56), height: m.fontSize9),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          // 底部删除操作入口
+          Container(
+            height: m.kSpace40,
+            alignment: Alignment.centerRight,
+            padding: EdgeInsets.symmetric(horizontal: m.kSpace12),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: s.hairline)),
+            ),
+            child: const SkeletonCircle(size: 20),
           ),
         ],
       ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,13 +11,21 @@ import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_seam;
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_cover_decode_width.dart';
+import 'package:slime_works/pages/collection/library/components/library_search_book_matches.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
@@ -44,6 +53,13 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   final RxBool _contentSearch = false.obs;
   final RxBool _contentScanned = false.obs;
 
+  // 展开的书籍正文匹配概览；按关键词缓存，换词/重搜时清空。
+  final Map<String, List<LibrarySearchBookMatch>> _bookMatches = {};
+  final Map<String, String> _matchKeywords = {};
+  final Set<String> _expandedBooks = {};
+  final Set<String> _loadingBooks = {};
+  final Map<String, String> _bookMatchErrors = {};
+
   @override
   void initState() {
     super.initState();
@@ -64,7 +80,16 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     if (_contentSearch.value) {
       // 全文搜索需要显式提交，输入过程中只回到未搜索状态。
       _contentScanned.value = false;
+      _resetExpansion();
     }
+  }
+
+  void _resetExpansion() {
+    _bookMatches.clear();
+    _matchKeywords.clear();
+    _expandedBooks.clear();
+    _loadingBooks.clear();
+    _bookMatchErrors.clear();
   }
 
   Future<void> _submit() async {
@@ -73,6 +98,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     _focusNode.unfocus();
     _viewModel.recordLibrarySearchHistory(keyword);
     if (!_contentSearch.value) return;
+    _resetExpansion();
     _contentScanned.value = true;
     await _viewModel.searchInContent(keyword);
   }
@@ -82,7 +108,109 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     setState(() {
       _contentSearch.value = content;
       _contentScanned.value = false;
+      _resetExpansion();
     });
+  }
+
+  Future<List<LibrarySearchBookMatch>> _fetchBookMatches(
+    NovelMetadata metadata,
+    String keyword,
+  ) async {
+    if (_viewModel.isRemoteNovel(metadata.id)) {
+      final nodeId = _viewModel.getRemoteNodeId(metadata.id);
+      if (nodeId == null) throw StateError('远程节点信息缺失');
+      final raw = await getIt<NodeSettingsService>().searchInNodeNovel(
+        nodeId: nodeId,
+        filePath: metadata.filePath,
+        keyword: keyword,
+      );
+      return raw.map(LibrarySearchBookMatch.fromNodePayload).toList();
+    }
+    final matches = await novel_seam.searchInNovel(
+      filePath: metadata.filePath,
+      keyword: keyword,
+    );
+    return matches
+        .map(
+          (m) => LibrarySearchBookMatch(
+            chapterIndex: m.chapterIndex.toInt(),
+            chapterTitle: m.chapterTitle,
+            position: m.position.toInt(),
+            snippet: m.snippet.trim(),
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> _loadBookMatches(NovelMetadata metadata) async {
+    final keyword = _query.value;
+    if (keyword.isEmpty || _matchKeywords[metadata.id] == keyword) return;
+    if (_loadingBooks.contains(metadata.id)) return;
+    setState(() {
+      _loadingBooks.add(metadata.id);
+      _bookMatchErrors.remove(metadata.id);
+    });
+    try {
+      final matches = await _fetchBookMatches(metadata, keyword);
+      if (!mounted || _query.value != keyword) return;
+      setState(() {
+        _bookMatches[metadata.id] = matches;
+        _matchKeywords[metadata.id] = keyword;
+      });
+    } catch (e) {
+      if (!mounted || _query.value != keyword) return;
+      setState(() => _bookMatchErrors[metadata.id] = '$e');
+    } finally {
+      if (mounted && _query.value == keyword) {
+        setState(() => _loadingBooks.remove(metadata.id));
+      }
+    }
+  }
+
+  void _toggleBookExpanded(NovelMetadata metadata) {
+    final id = metadata.id;
+    final willExpand = !_expandedBooks.contains(id);
+    setState(() {
+      if (willExpand) {
+        _expandedBooks.add(id);
+      } else {
+        _expandedBooks.remove(id);
+      }
+    });
+    if (willExpand) unawaited(_loadBookMatches(metadata));
+  }
+
+  void _toggleAllExpanded(List<NovelMetadata> results) {
+    final allExpanded =
+        results.isNotEmpty && results.every((m) => _expandedBooks.contains(m.id));
+    setState(() {
+      if (allExpanded) {
+        _expandedBooks.clear();
+      } else {
+        _expandedBooks.addAll(results.map((m) => m.id));
+      }
+    });
+    if (!allExpanded) {
+      for (final metadata in results) {
+        unawaited(_loadBookMatches(metadata));
+      }
+    }
+  }
+
+  Future<void> _openMatch(
+    NovelMetadata metadata,
+    LibrarySearchBookMatch match,
+  ) async {
+    _viewModel.recordLibrarySearchHistory(_query.value);
+    await openLibraryNovel(
+      context,
+      _viewModel,
+      metadata,
+      useRootNavigator: true,
+      initialChapterIndex: match.chapterIndex,
+      searchKeyword: _query.value,
+      searchPosition: match.position,
+    );
   }
 
   void _useHistory(String keyword) {
@@ -106,20 +234,14 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   Widget build(BuildContext context) {
     final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    return Scaffold(
-      backgroundColor: semantic.canvas,
-      appBar: AppBar(
-        backgroundColor: semantic.canvas,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
+    return ScreenChrome(
+      data: ScreenChromeData(
         leading: IconButton(
           tooltip: '返回',
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
-        titleSpacing: 0,
-        title: Padding(
+        titleWidget: Padding(
           padding: EdgeInsets.only(right: metrics.kSpace16),
           child: _buildSearchField(semantic, metrics),
         ),
@@ -128,48 +250,65 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
           SizedBox(width: metrics.kSpace8),
         ],
       ),
-      body: SafeArea(
+      child: SafeArea(
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: scaleW(980)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
-                  child: Row(
-                    children: [
-                      _ScopeChip(
-                        label: '书名',
-                        selected: !_contentSearch.value,
-                        onTap: () => _switchScope(false),
-                      ),
-                      SizedBox(width: metrics.kSpace8),
-                      _ScopeChip(
-                        label: '全文',
-                        selected: _contentSearch.value,
-                        onTap: () => _switchScope(true),
-                      ),
-                      const Spacer(),
-                      Obx(() {
-                        final count = _results.length;
-                        if (_query.value.isEmpty) {
-                          return const SizedBox.shrink();
-                        }
-                        return Text(
-                          '找到 $count 本书籍',
-                          style: AppTextStyles.caption(context),
-                        );
-                      }),
-                    ],
-                  ),
+        child: ContentContainer(
+          width: ContentWidth.regular,
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: metrics.kSpace16),
+                child: Row(
+                  children: [
+                    _ScopeChip(
+                      label: '书名',
+                      selected: !_contentSearch.value,
+                      onTap: () => _switchScope(false),
+                    ),
+                    SizedBox(width: metrics.kSpace8),
+                    _ScopeChip(
+                      label: '全文',
+                      selected: _contentSearch.value,
+                      onTap: () => _switchScope(true),
+                    ),
+                    const Spacer(),
+                    Obx(() {
+                      final results = _results;
+                      final count = results.length;
+                      if (_query.value.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      final showExpand = _contentSearch.value &&
+                          _contentScanned.value &&
+                          !_viewModel.isSearching.value &&
+                          results.isNotEmpty;
+                      final allExpanded = showExpand &&
+                          results.every((m) => _expandedBooks.contains(m.id));
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '找到 $count 本书籍',
+                            style: AppTextStyles.caption(context),
+                          ),
+                          if (showExpand)
+                            TextButton(
+                              key: const ValueKey('library-search-expand-all'),
+                              onPressed: () => _toggleAllExpanded(results),
+                              child: Text(allExpanded ? '全部收起' : '全部展开'),
+                            ),
+                        ],
+                      );
+                    }),
+                  ],
                 ),
-                SizedBox(height: metrics.kSpace8),
-                Divider(height: 1, color: semantic.border),
-                Expanded(child: _buildBody(semantic, metrics)),
-              ],
-            ),
+              ),
+              SizedBox(height: metrics.kSpace8),
+              Divider(height: 1, color: semantic.border),
+              Expanded(child: _buildBody(semantic, metrics)),
+            ],
           ),
         ),
       ),
@@ -179,6 +318,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
   Widget _buildSearchField(AppSemantic semantic, ThemeMetrics metrics) {
     return Obx(() {
       final privacyHidden = privacyModeEnabled();
+      final folderName = _viewModel.currentFolderName;
       return AppTextField(
         controller: _controller,
         focusNode: _focusNode,
@@ -188,7 +328,9 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
         onSubmitted: (_) => _submit(),
         obscureText: privacyHidden,
         decoration: InputDecoration(
-          hintText: _contentSearch.value ? '搜索正文，回车开始' : '搜索书名',
+          hintText: folderName.isEmpty
+              ? (_contentSearch.value ? '搜索正文，回车开始' : '搜索书名')
+              : '搜索「$folderName」${_contentSearch.value ? '正文' : '书名'}',
           prefixIcon: Padding(
             padding: EdgeInsets.all(metrics.kSpace10),
             child: DrawIcon(StrokeIcons.search, size: metrics.kSpace18),
@@ -254,10 +396,34 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
           endIndent: metrics.kSpace16,
           color: semantic.border.withValues(alpha: 0.5),
         ),
-        itemBuilder: (_, index) => _SearchResultTile(
-          metadata: results[index],
-          onTap: () => _openNovel(results[index]),
-        ),
+        itemBuilder: (_, index) {
+          final metadata = results[index];
+          final contentMode = _contentSearch.value;
+          final expanded =
+              contentMode && _expandedBooks.contains(metadata.id);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LibrarySearchResultTile(
+                metadata: metadata,
+                onTap: () => _openNovel(metadata),
+                expandable: contentMode,
+                expanded: expanded,
+                onToggleExpand: contentMode
+                    ? () => _toggleBookExpanded(metadata)
+                    : null,
+              ),
+              if (expanded)
+                LibrarySearchExpandedPanel(
+                  keyword: _query.value,
+                  loading: _loadingBooks.contains(metadata.id),
+                  matches: _bookMatches[metadata.id] ?? const [],
+                  error: _bookMatchErrors[metadata.id],
+                  onTapMatch: (match) => _openMatch(metadata, match),
+                ),
+            ],
+          );
+        },
       );
     });
   }
@@ -405,11 +571,21 @@ class _ScopeChip extends StatelessWidget {
   }
 }
 
-class _SearchResultTile extends StatelessWidget {
-  const _SearchResultTile({required this.metadata, required this.onTap});
+class LibrarySearchResultTile extends StatelessWidget {
+  const LibrarySearchResultTile({
+    super.key,
+    required this.metadata,
+    required this.onTap,
+    this.expandable = false,
+    this.expanded = false,
+    this.onToggleExpand,
+  });
 
   final NovelMetadata metadata;
   final VoidCallback onTap;
+  final bool expandable;
+  final bool expanded;
+  final VoidCallback? onToggleExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -442,7 +618,7 @@ class _SearchResultTile extends StatelessWidget {
                       if ((metadata.author ?? '').trim().isNotEmpty)
                         metadata.author!.trim(),
                       metadata.format.name.toUpperCase(),
-                      if (metadata.isFavorite) '已收藏',
+                      formatFileSize(metadata.fileSize),
                     ].join(' · '),
                     maxLines: 1,
                     style: AppTextStyles.caption(context),
@@ -460,6 +636,21 @@ class _SearchResultTile extends StatelessWidget {
                 ],
               ),
             ),
+            if (metadata.isFavorite)
+              _SearchFavoriteStatus(accent: semantic.accent),
+            if (expandable) ...[
+              SizedBox(width: metrics.kSpace4),
+              IconButton(
+                key: ValueKey('library-search-toggle-${metadata.id}'),
+                tooltip: expanded ? '收起正文结果' : '展开正文结果',
+                onPressed: onToggleExpand,
+                icon: DrawIcon(
+                  expanded ? StrokeIcons.expandLess : StrokeIcons.expandMore,
+                  size: metrics.kSpace18,
+                  color: semantic.textSecondary,
+                ),
+              ),
+            ],
             SizedBox(width: metrics.kSpace12),
             DrawIcon(
               StrokeIcons.arrowForward,
@@ -473,6 +664,45 @@ class _SearchResultTile extends StatelessWidget {
   }
 }
 
+class _SearchFavoriteStatus extends StatelessWidget {
+  const _SearchFavoriteStatus({required this.accent});
+
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = getIt.isRegistered<MediaPrefsService>()
+        ? getIt<MediaPrefsService>()
+        : null;
+    if (prefs == null) return _buildContent(context);
+    return Obx(() {
+      if (prefs.privacyMode.value) return const SizedBox.shrink();
+      return _buildContent(context);
+    });
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final metrics = AppTheme.metrics;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(width: metrics.kSpace8),
+        DrawIcon(
+          StrokeIcons.favorite,
+          key: const ValueKey('library-search-favorite'),
+          size: metrics.kSpace16,
+          color: accent,
+        ),
+        SizedBox(width: metrics.kSpace4),
+        Text(
+          '已收藏',
+          style: AppTextStyles.caption(context).copyWith(color: accent),
+        ),
+      ],
+    );
+  }
+}
+
 class _SearchCover extends StatelessWidget {
   const _SearchCover({required this.metadata});
 
@@ -480,23 +710,13 @@ class _SearchCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final semantic = AppSemantic.of(context);
     final metrics = AppTheme.metrics;
-    final width = scaleW(42);
-    final height = scaleW(58);
     final radius = BorderRadius.circular(metrics.kSpace6);
 
-    Widget fallback() => Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(color: semantic.surface, borderRadius: radius),
-      child: Center(
-        child: DrawIcon(
-          StrokeIcons.menuBook,
-          size: metrics.kSpace20,
-          color: semantic.textTertiary,
-        ),
-      ),
+    Widget fallback([bool privacy = false]) => NovelTextCover(
+      title: privacy ? '' : metadata.title,
+      fontSize: metrics.kSpace20,
+      borderRadius: radius,
     );
 
     final prefs = getIt.isRegistered<MediaPrefsService>()
@@ -505,7 +725,7 @@ class _SearchCover extends StatelessWidget {
     if (prefs == null) return _buildCoverImage(context, fallback);
     return Obx(() {
       // 隐私态不创建 ImageProvider，避免封面在列表里重新发起请求。
-      if (prefs.privacyMode.value) return fallback();
+      if (prefs.privacyMode.value) return fallback(true);
       return _buildCoverImage(context, fallback);
     });
   }
@@ -563,6 +783,7 @@ class _SearchCover extends StatelessWidget {
     }
 
     return ClipRRect(
+      key: const ValueKey('library-search-cover'),
       borderRadius: radius,
       child: SizedBox(width: width, height: height, child: cover ?? fallback()),
     );

@@ -185,7 +185,7 @@ R8 已经把那套校验逻辑搬到了生产路径，**功能上不再是缺口
 
 ```bash
 # Dart 静态检查（本机 flutter wrapper 在沙箱里会写 engine.stamp，用 dart-sdk 直调）
-/Users/shilaimu/development/flutter/bin/cache/dart-sdk/bin/dart analyze lib/
+/Users/example/development/flutter/bin/cache/dart-sdk/bin/dart analyze lib/
 
 # Rust 构建 + 测试
 cd rust && cargo build --workspace && cargo test --workspace

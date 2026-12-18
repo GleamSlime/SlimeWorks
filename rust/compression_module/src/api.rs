@@ -15,7 +15,7 @@ use crate::types::{
     JobRow, JobState, Preset, SourcePolicy, MAX_CONCURRENCY, COMPRESSION_RULES_VERSION,
 };
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Node / FFI 共用 action 白名单（PRD §4.8）。
@@ -97,8 +97,9 @@ pub fn add_directory(params: &Value) -> Result<Value, String> {
     let root_key = root.to_string_lossy().to_string();
     // 重复/嵌套目录：同一源文件不能进入两个并发批次
     for existing in dirs::list_directories()? {
-        let existing_path = PathBuf::from(&existing.root_path);
-        if existing.root_path == root_key {
+        let existing_path = paths::canonical_or_literal(&existing.root_path)
+            .unwrap_or_else(|| PathBuf::from(&existing.root_path));
+        if same_directory_path(&existing_path, &root) {
             let result = json!({
                 "directory": directory_json(&existing, false),
                 "created": false,
@@ -107,6 +108,7 @@ pub fn add_directory(params: &Value) -> Result<Value, String> {
             return Ok(result);
         }
         if paths::dirs_overlap(&existing_path, &root) {
+            // 完全相同的目录（含 /tmp -> /private/tmp 等别名）已在上面按规范化路径返回。
             return Err(format!(
                 "目录与已有目录重叠: {}",
                 existing.root_path
@@ -125,6 +127,14 @@ pub fn add_directory(params: &Value) -> Result<Value, String> {
     });
     index::save_request(&request_id, "compression_add_directory", &result.to_string())?;
     Ok(result)
+}
+
+fn same_directory_path(existing: &Path, root: &Path) -> bool {
+    let existing = paths::canonical_or_literal(&existing.to_string_lossy())
+        .unwrap_or_else(|| existing.to_path_buf());
+    let root = paths::canonical_or_literal(&root.to_string_lossy())
+        .unwrap_or_else(|| root.to_path_buf());
+    paths::path_key(&existing) == paths::path_key(&root)
 }
 
 /// 修改目录偏好：仅作用于尚未开始的文件。
@@ -705,6 +715,22 @@ mod tests {
             Some(3_000_000)
         );
         assert_eq!(s_field(&params, &["missing"]), "");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn same_directory_path_accepts_tmp_symlink_alias() {
+        let unique = format!(
+            "slime-comp-alias-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        );
+        let literal = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&literal).unwrap();
+        let canonical = std::fs::canonicalize(&literal).unwrap();
+        assert!(same_directory_path(&literal, &canonical));
+        assert!(same_directory_path(&canonical, &literal));
+        std::fs::remove_dir_all(literal).unwrap();
     }
 
     #[test]

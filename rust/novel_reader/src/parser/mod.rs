@@ -1,5 +1,6 @@
 ﻿pub(crate) mod parser_docx;
 mod parser_epub;
+mod parser_epub_images;
 pub(crate) mod parser_pdf;
 mod parser_txt;
 
@@ -30,6 +31,29 @@ impl NovelParser {
             Some(NovelFormat::Epub) => EpubParser::parse(path),
             Some(NovelFormat::Docx) => DocxParser::parse(path),
             Some(NovelFormat::Pdf) => PdfParser::parse(path),
+            None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
+        }
+    }
+
+    /// 只统计章节数，不返回章节正文。
+    pub fn count_chapters<P: AsRef<Path>>(path: P) -> Result<i32> {
+        let path = path.as_ref();
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| anyhow::anyhow!("No file extension"))?;
+
+        match NovelFormat::from_extension(ext) {
+            Some(NovelFormat::Txt) => TxtParser::count_chapters(path),
+            Some(NovelFormat::Epub) => {
+                Ok(EpubParser::parse(path)?.chapters.len() as i32)
+            }
+            Some(NovelFormat::Docx) => {
+                Ok(DocxParser::parse(path)?.chapters.len() as i32)
+            }
+            Some(NovelFormat::Pdf) => {
+                Ok(PdfParser::parse(path)?.chapters.len() as i32)
+            }
             None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
         }
     }

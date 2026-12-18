@@ -149,10 +149,9 @@ class MediaPrefsService with WidgetsBindingObserver {
   /// 无上限时这个 map 会跟着看过的每一集一路长下去、每次落盘也整体 jsonEncode。
   static const int resumeMaxEntries = 500;
 
-  /// 伪封面的出厂默认图：只是开发机上的一张壁纸，换台机器读不到时封面退成实色底，
-  /// 在媒体设置里换成任意本地图片即可。
-  static const String defaultFakeCoverPath =
-      r'C:\Users\47888\OneDrive\图片\ROG-OLED-Monitor-Wallpaper_16x9.jpg';
+  /// 伪封面的出厂默认路径：留空表示未指定，此时伪封面渲染为纯色底，
+  /// 绝不回落到真实封面；用户可在媒体设置里换成任意本地图片。
+  static const String defaultFakeCoverPath = '';
 
   final fileCheckDepth = FileCheckDepth.coverOnly.obs;
 

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/pages/collection/library/components/remote_reader_chapter_body.dart';
 
 import 'helpers/fake_node_server.dart';
 
@@ -197,6 +198,23 @@ void main() {
       final recorded = requestFor(server, 'list_novels');
       expect(recorded, isNotNull);
       // 审计 #3：列表取数显式关闭内嵌封面（旧节点不认识该参数会忽略，行为兼容）
+      expect(recorded.params['with_cover'], false);
+    });
+
+    test('searchNodeNovels 显式带 with_cover=false，避免整库搜索响应内嵌所有封面', () async {
+      final service = await createService();
+      final node = mountNode(service, apiBaseUrl: server.baseUrl);
+      server.responder = (req) => FakeNodeReply.successData(<dynamic>[
+            <String, dynamic>{'id': 'n1', 'title': '命中书'},
+          ]);
+
+      final rows = await service.searchNodeNovels(node, '潮水');
+      expect(rows, <Map<String, dynamic>>[
+        <String, dynamic>{'id': 'n1', 'title': '命中书'}
+      ]);
+      final recorded = requestFor(server, 'search_all_novels');
+      expect(recorded, isNotNull);
+      expect(recorded.params['keyword'], '潮水');
       expect(recorded.params['with_cover'], false);
     });
   });
@@ -589,6 +607,81 @@ void main() {
       final noAuth = Uri.parse(service.buildNodeNovelCoverUrl(nodeId: 'node-b', novelId: 'x')!);
       expect(noAuth.queryParameters.containsKey('sw_auth'), isFalse);
       expect(service.buildNodeNovelCoverUrl(nodeId: 'ghost', novelId: 'x'), isNull);
+    });
+
+    test('buildNodeNovelEpubImageUrl：按需图片 URL 带 novel_id/resource/版本号/sw_auth', () {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final service = NodeSettingsService();
+      service.remoteNodes.add(
+        NodeEndpoint(
+          id: 'node-a',
+          name: '测试节点',
+          apiBaseUrl: 'http://127.0.0.1:17888',
+          authCode: 'ABCD-1234',
+        ),
+      );
+
+      final url = service.buildNodeNovelEpubImageUrl(
+        nodeId: 'node-a',
+        novelId: 'raw-id:with:colon',
+        resource: 'OEBPS/img/ch1.png',
+        cacheBuster: 42,
+      );
+      expect(url, isNotNull);
+      final uri = Uri.parse(url!);
+      expect(uri.path, '/node/novel_epub_image');
+      expect(uri.queryParameters['novel_id'], 'raw-id:with:colon');
+      expect(uri.queryParameters['resource'], 'OEBPS/img/ch1.png');
+      expect(uri.queryParameters['v'], '42');
+      expect(
+        uri.queryParameters['sw_auth'],
+        sha256.convert(utf8.encode('ABCD-1234')).toString(),
+      );
+      expect(
+        service.buildNodeNovelEpubImageUrl(
+          nodeId: 'node-a',
+          novelId: 'x',
+          resource: '',
+        ),
+        isNull,
+      );
+      expect(
+        service.buildNodeNovelEpubImageUrl(
+          nodeId: 'ghost',
+          novelId: 'x',
+          resource: 'OEBPS/img/ch1.png',
+        ),
+        isNull,
+      );
+    });
+
+    test('rewriteRemoteChapterImageUrls 只改写相对图片地址，保留 data/http', () {
+      const html =
+          "<p>正文</p>"
+          '<img src="../img/a.png" alt="图"/>'
+          "<img src='OEBPS/img/b.png'>"
+          '<img src="data:image/png;base64,AA==">'
+          '<img src="https://example.com/c.png">';
+      final out = rewriteRemoteChapterImageUrls(
+        html,
+        (src) =>
+            'http://node.example.com/node/novel_epub_image?novel_id=n&resource=${Uri.encodeQueryComponent(src)}&sw_auth=abc',
+      );
+      expect(
+        out,
+        contains(
+          'src="http://node.example.com/node/novel_epub_image?novel_id=n&amp;resource=..%2Fimg%2Fa.png&amp;sw_auth=abc"',
+        ),
+      );
+      expect(
+        out,
+        contains(
+          "src='http://node.example.com/node/novel_epub_image?novel_id=n&amp;resource=OEBPS%2Fimg%2Fb.png&amp;sw_auth=abc'",
+        ),
+      );
+      expect(out, contains('src="data:image/png;base64,AA=="'));
+      expect(out, contains('src="https://example.com/c.png"'));
+      expect(out, contains('<p>正文</p>'));
     });
   });
 

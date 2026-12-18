@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -11,13 +10,20 @@ import 'package:slime_works/core/build_info.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
+import 'package:slime_works/core/services/app_update_release.dart';
+
+export 'package:slime_works/core/services/app_update_release.dart'
+    show
+        AppUpdateInfo,
+        LatestReleaseFetchResult,
+        LatestReleaseFetchStatus,
+        UpdatePlatform;
 import 'package:slime_works/core/services/macos_update_installer.dart';
 import 'windows_update_installer.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
-import 'package:slime_works/core/utils/system_proxy.dart';
 import 'package:slime_works/core/widgets/app_update_action_button.dart';
 import 'package:slime_works/core/widgets/app_update_markdown.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
@@ -33,8 +39,6 @@ import 'package:url_launcher/url_launcher.dart';
 /// - 不再调用 auto_updater（Sparkle/WinSparkle）：WinSparkle 0.8.1 因缺少 DSA
 ///   签名恒报"更新失败"，Sparkle 交互流程也无法做到无人值守全自动。
 class AppUpdateService {
-  static const String _repo = 'GleamSlime/SlimeWorks';
-  static const String _apiBase = 'https://api.github.com';
   static const String _iosDownloadUrl = 'https://www.pgyer.com/SlimeWork';
 
   // 自动更新偏好键
@@ -45,13 +49,16 @@ class AppUpdateService {
   static const Duration _idlePollInterval = Duration(minutes: 1);
 
   final Loggers _logger = Loggers(name: '应用更新');
-  final Dio _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 20),
-      headers: {'User-Agent': 'SlimeWorks-Updater'},
-    ),
-  );
+  late final AppUpdateReleaseClient _releaseClient;
+
+  AppUpdateService({Dio? dio, bool useSystemProxy = true}) {
+    _releaseClient = AppUpdateReleaseClient(
+      dio: dio,
+      useSystemProxy: useSystemProxy,
+      nowProvider: () => nowProvider(),
+      logger: _logger,
+    );
+  }
 
   final RxBool isChecking = false.obs;
   final Rx<AppUpdateInfo?> updateInfo = Rx<AppUpdateInfo?>(null);
@@ -286,16 +293,21 @@ class AppUpdateService {
     isChecking.value = true;
     lastCheckHadUpdate = false;
     try {
-      final info = await _fetchLatestRelease();
-      if (info == null) {
+      final result = await _fetchLatestReleaseResult();
+      final info = result.info;
+      if (result.status == LatestReleaseFetchStatus.failed || info == null) {
         _logger.info('[应用更新] 检查：无法获取 Release 信息（网络不可达或解析失败）');
         // 自动检查失败要退避：否则每分钟一次的闲置轮询会把失败请求反复打到 GitHub
         if (autoInstall) registerCheckFailure();
         return;
       }
-      // 拿到应答就清掉退避：失败计数只用于连续失败
+      // 拿到应答（包括 304）就清掉退避：失败计数只用于连续失败
       _checkBackoff = Duration.zero;
       _backoffUntil = null;
+
+      if (result.status == LatestReleaseFetchStatus.notModified) {
+        _logger.info('[应用更新] Release 未变化（ETag 304，不消耗 API 额度）');
+      }
 
       if (!_isNewer(info)) {
         _logger.info(
@@ -329,99 +341,32 @@ class AppUpdateService {
 
   // ───────────────────────── GitHub Release 获取与解析 ─────────────────────────
 
-  /// 通过 GitHub REST API 获取最新 Release，组装各平台所需信息。
-  Future<AppUpdateInfo?> _fetchLatestRelease() async {
-    try {
-      // GitHub 在部分网络环境需走代理：每次检查前自适应探测系统代理
-      // （env 变量 → macOS scutil → Windows 注册表），带 TTL 缓存，
-      // 用户中途开关代理也能在下一次缓存过期后跟上。
-      final proxy = SystemProxy.applyToDio(_dio);
-      _logger.info('[应用更新] 检查更新，代理: ${proxy ?? '直连'}');
-      final resp = await _dio.get<dynamic>(
-        '$_apiBase/repos/$_repo/releases/latest',
-        options: Options(responseType: ResponseType.plain),
-      );
-      if (resp.statusCode != 200 || resp.data == null) return null;
-      return parseRelease(
-        jsonDecode(resp.data as String) as Map<String, dynamic>,
-      );
-    } catch (e) {
-      _logger.error('[应用更新] 获取 Release 失败: $e');
-      return null;
-    }
-  }
+  /// 通过 GitHub REST API 获取最新 Release；限流或 API 不可用时回退网页。
+  Future<LatestReleaseFetchResult> _fetchLatestReleaseResult() =>
+      _releaseClient.fetch();
+
+  @visibleForTesting
+  Future<LatestReleaseFetchResult> fetchLatestReleaseForTesting() =>
+      _releaseClient.fetch();
+
+  @visibleForTesting
+  static AppUpdateInfo? parseReleaseHtml({
+    required String releaseHtml,
+    required String assetsHtml,
+    required String tag,
+    required String releaseUrl,
+  }) => AppUpdateReleaseClient.parseReleaseHtml(
+    releaseHtml: releaseHtml,
+    assetsHtml: assetsHtml,
+    tag: tag,
+    releaseUrl: releaseUrl,
+  );
 
   /// 解析 Release JSON：tag 形如 `v1.0.0+20261107.ae4a4a2`；
   /// macOS 取 `*-macos.dmg` 资产（带 sha256 digest），其余平台只需页面链接。
   /// 公开为 static 供单元测试直接校验解析规则。
-  static AppUpdateInfo? parseRelease(Map<String, dynamic> json) {
-    final tag = json['tag_name'] as String? ?? '';
-    if (tag.isEmpty) return null;
-    final versionMatch = RegExp(r'^v(\d[\w.\-]*)\+(.+)$').firstMatch(tag);
-    final version = versionMatch?.group(1) ?? tag;
-    final ciBuildNumber = versionMatch?.group(2) ?? '';
-
-    // 提交清单正文（Release body 由 CI 用同一份"本次推送提交记录"写入）
-    final body = (json['body'] as String? ?? '').trim();
-
-    String? dmgUrl;
-    String? dmgSha256;
-    int? assetBuildCode;
-    String? exeUrl;
-    String? exeSha256;
-    var hasIpa = false;
-    var hasApk = false;
-    for (final asset in (json['assets'] as List? ?? const [])) {
-      final name = (asset['name'] as String? ?? '');
-      final lower = name.toLowerCase();
-      final digest = asset['digest'] as String?;
-      final sha = digest != null && digest.startsWith('sha256:')
-          ? digest.substring(7)
-          : null;
-      // 资产名形如 slime_works-1.0.0+155-macos.dmg：+ 后的纯数字即 CI run_number
-      final codeMatch = RegExp(r'\+(\d+)[^/]*-macos\.dmg$').firstMatch(name);
-      if (lower.endsWith('.dmg') && (dmgUrl == null || codeMatch != null)) {
-        dmgUrl = asset['browser_download_url'] as String?;
-        dmgSha256 = sha;
-        if (codeMatch != null) {
-          assetBuildCode = int.tryParse(codeMatch.group(1)!);
-        }
-      }
-      // Windows 安装包名形如 _1.0.0+155_windows_x64.exe（fastforge 产物）
-      if (lower.endsWith('.exe') && lower.contains('windows')) {
-        exeUrl = asset['browser_download_url'] as String?;
-        exeSha256 = sha;
-        final windowsCode = RegExp(r'\+(\d+)[_-]windows').firstMatch(name);
-        if (windowsCode != null) {
-          assetBuildCode ??= int.tryParse(windowsCode.group(1)!);
-        }
-      }
-      // iOS/Android 的包由各自平台的打包 job 产出；缺失说明该平台这一轮没打成，
-      // 不能把它当成可更新版本（否则用户会被引导到不存在的安装包）。
-      if (lower.endsWith('.ipa')) hasIpa = true;
-      if (lower.endsWith('.apk')) hasApk = true;
-    }
-
-    final releaseUrl = json['html_url'] as String? ??
-        'https://github.com/$_repo/releases/latest';
-
-    return AppUpdateInfo(
-      version: version,
-      buildNumber: ciBuildNumber,
-      title: json['name'] as String? ?? 'SlimeWorks v$version',
-      description: body,
-      downloadUrl: dmgUrl ?? releaseUrl,
-      releaseUrl: releaseUrl,
-      windowsDownloadUrl: exeUrl,
-      windowsSha256: exeSha256,
-      remoteBuildCode: assetBuildCode,
-      sha256: dmgSha256,
-      hasDmg: dmgUrl != null,
-      hasWindowsInstaller: exeUrl != null,
-      hasIpa: hasIpa,
-      hasApk: hasApk,
-    );
-  }
+  static AppUpdateInfo? parseRelease(Map<String, dynamic> json) =>
+      parseAppUpdateRelease(json);
 
   /// 版本比较：优先用 CI 数字构建号（GitHub run_number，注入在 CiBuildInfo/资产名里），
   /// 拿不到时退回 tag 的 YYYYMMDD 前缀比较，再退回版本号比较。
@@ -800,61 +745,3 @@ class AppUpdateService {
     );
   }
 }
-
-class AppUpdateInfo {
-  final String version;
-  final String buildNumber;
-  final String title;
-  final String description;
-
-  /// macOS 为 DMG 下载地址；其余平台回退为 Release 页面
-  final String downloadUrl;
-
-  /// GitHub Release 页面（Windows/Android"立即更新"跳转目标）
-  final String releaseUrl;
-
-  /// Windows Inno 安装包直链（*_windows_x64.exe），拿不到为 null；
-  /// 仅 Windows 自动安装使用（其余平台仍走 downloadUrl/页面跳转）
-  final String? windowsDownloadUrl;
-
-  /// Windows 安装包的 sha256（GitHub API digest），拿不到为 null
-  final String? windowsSha256;
-
-  /// CI 数字构建号（从 DMG/Windows 资产名的 +N 解出），拿不到为 null
-  final int? remoteBuildCode;
-
-  /// DMG 的 sha256（GitHub API digest），拿不到为 null
-  final String? sha256;
-
-  /// 该 Release 是否带 macOS DMG
-  final bool hasDmg;
-
-  /// 该 Release 是否带 Windows 安装包
-  final bool hasWindowsInstaller;
-
-  /// 该 Release 是否带 iOS ipa（由 build-ios 产出，缺失说明这一轮 iOS 没打成）
-  final bool hasIpa;
-
-  /// 该 Release 是否带 Android apk（Android 打包暂停期间恒为 false）
-  final bool hasApk;
-
-  const AppUpdateInfo({
-    required this.version,
-    required this.buildNumber,
-    required this.title,
-    required this.description,
-    required this.downloadUrl,
-    required this.releaseUrl,
-    this.windowsDownloadUrl,
-    this.windowsSha256,
-    this.remoteBuildCode,
-    this.sha256,
-    required this.hasDmg,
-    required this.hasWindowsInstaller,
-    required this.hasIpa,
-    required this.hasApk,
-  });
-}
-
-/// 应用内更新支持的平台；每个平台只认自己那份安装包资产。
-enum UpdatePlatform { macos, windows, ios, android }

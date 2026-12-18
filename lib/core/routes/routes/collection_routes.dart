@@ -23,6 +23,50 @@ class CollectionLibraryRoute extends AppRouteData with $CollectionLibraryRoute {
   }
 }
 
+class CollectionLibrarySearchRoute extends AppRouteData
+    with $CollectionLibrarySearchRoute {
+  const CollectionLibrarySearchRoute();
+
+  @override
+  String get title => '搜索书籍';
+
+  static const Permission routePermission = Permission.accessCollection;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const LibrarySearchScreen());
+  }
+}
+
+class CollectionLibraryBookDetailRoute extends AppRouteData
+    with $CollectionLibraryBookDetailRoute {
+  const CollectionLibraryBookDetailRoute({this.$extra});
+
+  final NovelMetadata? $extra;
+
+  @override
+  String get title => '书籍详情';
+
+  static const Permission routePermission = Permission.accessCollection;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    final novel = $extra;
+    if (novel == null) {
+      return AppRoutes.buildPage(
+        context,
+        state,
+        const CollectionLibraryScreen(),
+      );
+    }
+    return AppRoutes.buildPage(
+      context,
+      state,
+      LibraryBookDetailScreen(novel: novel),
+    );
+  }
+}
+
 class CollectionPictureRoute extends AppRouteData with $CollectionPictureRoute {
   const CollectionPictureRoute();
 

@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
@@ -39,6 +40,7 @@ class _MangaDownloadsScreenState
     return ScreenChrome(
       data: ScreenChromeData(
         title: '下载管理',
+        mobileBodyHandlesInsets: true,
         leading: IconButton(
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () {
@@ -97,8 +99,8 @@ class _MangaDownloadsScreenState
 
         final list = entries.values.toList()..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-        return ListView.builder(
-          padding: EdgeInsets.all(appMetrics.kSpace16),
+        return Builder(builder: (bodyContext) => ListView.builder(
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(appMetrics.kSpace16)),
           itemCount: list.length,
           itemBuilder: (ctx, i) => _DownloadComicCard(
             entry: list[i],
@@ -112,7 +114,7 @@ class _MangaDownloadsScreenState
               epsTitle: list[i].episodes[epsOrder]?.epsTitle ?? '第$epsOrder话',
             ).push(context),
           ),
-        );
+        ));
       }),
     );
   }
@@ -161,14 +163,13 @@ class _DownloadComicCardState extends State<_DownloadComicCard> {
     final entry = widget.entry;
     final metrics = appMetrics;
 
-    return Card(
-      margin: EdgeInsets.only(bottom: metrics.kSpace12),
-      child: InkWell(
+    return Padding(
+      padding: EdgeInsets.only(bottom: metrics.kSpace12),
+      child: AppCard(
         borderRadius: metrics.radius12,
         onTap: widget.onOpenDetail,
-        child: Padding(
-          padding: EdgeInsets.all(metrics.kSpace12),
-          child: Column(
+        padding: EdgeInsets.all(metrics.kSpace12),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -272,8 +273,7 @@ class _DownloadComicCardState extends State<_DownloadComicCard> {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

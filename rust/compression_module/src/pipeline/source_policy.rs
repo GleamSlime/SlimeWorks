@@ -173,6 +173,31 @@ fn finish_or_policy(
     }
 }
 
+/// 删除/改名前的最后一道路径复核：集合根必须可解析且安全，
+/// 目标不得是符号链接，canonical 后必须仍位于该压缩目录根之下。
+fn validate_path_under_root(dir: &DirectoryRow, target: &Path) -> Result<PathBuf, String> {
+    let root = std::fs::canonicalize(&dir.root_path)
+        .map_err(|e| format!("压缩根目录不可访问: {}", e))?;
+    if db_module::path_safety::is_forbidden_root(&root) {
+        return Err("压缩根目录位于禁止操作的位置".to_string());
+    }
+    let meta = std::fs::symlink_metadata(target)
+        .map_err(|e| format!("目标不可访问 {}: {}", target.display(), e))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("拒绝跟随符号链接: {}", target.display()));
+    }
+    if !meta.is_file() {
+        return Err(format!("目标不是普通文件: {}", target.display()));
+    }
+    let real = target
+        .canonicalize()
+        .map_err(|e| format!("目标路径解析失败 {}: {}", target.display(), e))?;
+    if real.strip_prefix(&root).is_err() {
+        return Err(format!("目标不在压缩目录根内: {}", real.display()));
+    }
+    Ok(real)
+}
+
 /// 执行「删除/回收源文件 → 成品改回原名」。每一步都先落库，崩溃可续。
 pub fn remove_source_and_restore_name(
     job: &JobRow,
@@ -199,8 +224,22 @@ pub fn remove_source_and_restore_name(
         );
     }
     jobs::set_delete_state(&job.id, "running", "")?;
+    // 删除前重新校验路径：源文件必须是压缩根内的普通文件，拒绝符号链接/越界目标
+    let validated_source = match validate_path_under_root(dir, source) {
+        Ok(real) => real,
+        Err(err) => {
+            jobs::set_delete_state(&job.id, "failed", "")?;
+            return finish(
+                job,
+                JobState::NeedsAttention,
+                Stage::Done,
+                "source_path_denied",
+                &format!("删除源文件前路径校验拒绝: {}", err),
+            );
+        }
+    };
     // 删除前再次核对源身份：体积/mtime/内容指纹任一不符都不删
-    let metadata = match std::fs::metadata(source) {
+    let metadata = match std::fs::symlink_metadata(&validated_source) {
         Ok(meta) => meta,
         Err(err) => {
             jobs::set_delete_state(&job.id, "failed", "")?;
@@ -213,7 +252,7 @@ pub fn remove_source_and_restore_name(
             );
         }
     };
-    let current_fp = content_fingerprint(source, &metadata).unwrap_or_default();
+    let current_fp = content_fingerprint(&validated_source, &metadata).unwrap_or_default();
     if metadata.len() as i64 != job.source_size
         || (!job.source_fingerprint.is_empty() && current_fp != job.source_fingerprint)
     {
@@ -228,8 +267,8 @@ pub fn remove_source_and_restore_name(
     }
 
     let delete_result = match policy {
-        crate::types::SourcePolicy::Trash => trash::move_to_trash(source),
-        _ => std::fs::remove_file(source)
+        crate::types::SourcePolicy::Trash => trash::move_to_trash(&validated_source),
+        _ => std::fs::remove_file(&validated_source)
             .map(|_| "已永久删除源文件".to_string())
             .map_err(|e| format!("删除源文件失败: {}", e)),
     };
@@ -300,7 +339,37 @@ fn restore_name_only(
             "成品文件不存在，无法改回原名",
         );
     }
-    if let Err(err) = std::fs::rename(&final_path, source) {
+    // 改回原名属于写路径，同样要复核源/成品都在压缩根内且不是符号链接
+    let validated_final = match validate_path_under_root(dir, &final_path) {
+        Ok(real) => real,
+        Err(err) => {
+            return finish(
+                job,
+                JobState::NeedsAttention,
+                Stage::Done,
+                "artifact_path_denied",
+                &format!("成品改回原名路径校验拒绝: {}", err),
+            );
+        }
+    };
+    let source_parent = source
+        .parent()
+        .and_then(|parent| std::fs::canonicalize(parent).ok());
+    let root_real = std::fs::canonicalize(&dir.root_path).ok();
+    let source_ok = source_parent
+        .zip(root_real)
+        .map(|(parent, root)| parent.strip_prefix(&root).is_ok())
+        .unwrap_or(false);
+    if !source_ok {
+        return finish(
+            job,
+            JobState::NeedsAttention,
+            Stage::Done,
+            "restore_path_denied",
+            "还原目标目录不在压缩根目录内，已保留成品供人工处理",
+        );
+    }
+    if let Err(err) = std::fs::rename(&validated_final, source) {
         return finish(
             job,
             JobState::NeedsAttention,

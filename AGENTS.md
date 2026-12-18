@@ -117,7 +117,7 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 - **回归面与测试有效性**：完成前列出被改变的既有文件、运行路径及原因，只保留必要改动；缺陷回归测试针对所报告行为，能在修复前失败、修复后通过，断言用户可见结果或对外 API，不绑定私有状态和调用顺序。新增测试须确认被实际 CI 命令覆盖，仅特定 feature/平台运行的要在对应 workflow 显式启用。
 - **提交前做熵检**：是否让同一规则多出第二份副本？是否新增没有清理计划的 fallback/开关？是否有被替代的旧代码可删？是否把业务规则写进了 UI 或脚本？任一项为“是”，先收敛再提交。
 
-轻量守卫统一从 `bash scripts/guardrails.sh static` 进入（FRB 元数据、文件规模、私密信息与 CI 脚本测试，CI 必跑）；`bash scripts/guardrails.sh contracts` 运行路由、Node action、无头节点和 Widget 契约测试，`all` 两者都跑。需要验证 FRB 重新生成无漂移时设置 `GUARDRAILS_FRB_CODEGEN=1`，codegen 版本必须与 `pubspec.yaml` 一致。
+轻量守卫统一从 `bash scripts/guardrails.sh static` 进入（FRB 元数据、文件规模、私密信息、page 层导入与 CI 脚本测试，CI 必跑）。page 层导入守卫 `scripts/ci/check_page_imports.py` 按 `scripts/ci/page_rust_import_baseline.txt` 只降不升：`lib/pages/**` 新增 `package:slime_rust` 导入一律失败，页面要拿数据请走 service/viewmodel。`bash scripts/guardrails.sh contracts` 运行路由、Node action、无头节点和 Widget 契约测试，`all` 两者都跑。需要验证 FRB 重新生成无漂移时设置 `GUARDRAILS_FRB_CODEGEN=1`，codegen 版本必须与 `pubspec.yaml` 一致。
 
 手写 Dart/Rust 文件以 **800 行为拆分目标、1500 行为新文件硬上限**；FRB 与 `.g.dart` 等生成文件不计。`scripts/ci/file_size_baseline.txt` 登记存量大文件，只允许下降，原有文件增长或新增超标文件会被守卫拒绝；降到 800 行以内后删除基线条目。超过 1500 行的存量文件按模块在后续重构中逐步消化，不为过线进行机械拆分或无关重写。
 
@@ -153,7 +153,7 @@ bash scripts/full_regression.sh --list           # 列出小节
 
 ## 校验与提交（硬性门槛）
 
-默认工作流是：完成必要的代码自查后直接提交、推送，再由 **GitHub Actions** 编译、测试、打包并作最终验收。**不要求在本地 macOS 先行执行 `flutter build`、`cargo build`、Xcode 构建或 `fastforge` 打包，也不要求跑完整测试套件作为提交前置**；不得因等待本地 macOS 编译或打包而阻塞提交，也不得用本地构建成功替代 Actions 结论。本地 analyze、定向测试和脚本只用于复现、快速反馈与排查；涉及下面明确列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`，依赖/锁文件校验仍按下文执行。本地 `scripts/precommit_gate.sh` 和全量 golden 基线比对同样不是提交前置条件。
+默认工作流是：完成必要的代码自查后直接提交、推送，再由 **GitHub Actions** 编译、测试、打包并作最终验收。提交前由 `.githooks/pre-commit` 强制执行 `flutter analyze --no-pub` 与 `flutter test --no-pub --exclude-tags golden`（仓库启用方式：`git config core.hooksPath .githooks`），未通过不得提交。**不要求在本地 macOS 先行执行 `flutter build`、`cargo build`、Xcode 构建或 `fastforge` 打包，也不要求跑完整测试套件作为提交前置**；不得因等待本地 macOS 编译或打包而阻塞提交，也不得用本地构建成功替代 Actions 结论。除 analyze 外的本地定向测试和脚本只用于复现、快速反馈与排查；涉及下面明确列出的节点高风险区域时，仍必须运行 `scripts/full_regression.sh`，依赖/锁文件校验仍按下文执行。本地 `scripts/precommit_gate.sh` 和全量 golden 基线比对同样不是提交前置条件。
 
 **只提交本次改动（硬性）**：工作区经常同时存在并行任务和用户尚未提交的改动。提交前先按下面步骤收窄范围，**不要因为文件"看起来相关"或"反正要提交"就整批带上**：
 

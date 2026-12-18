@@ -18,6 +18,12 @@ class ScreenChromeData {
   final Widget? bottomBar;
   final double? bottomBarHeight;
   final bool enableMobileImmersiveMode;
+
+  /// 移动端正文是否自行处理顶部 Insets。
+  ///
+  /// 为 true 时正文铺到 AppBar 背后，滚动内容经过顶栏下方并被高斯模糊透出；
+  /// 页面需通过 [mobileContentPadding]（在 ScreenChrome 子树内取 context，如包一层
+  /// `Builder`）为滚动内容补上顶栏高度，否则首屏内容会被顶栏盖住。
   final bool mobileBodyHandlesInsets;
   final EdgeInsets mobileImmersivePadding;
 

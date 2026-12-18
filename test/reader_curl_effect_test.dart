@@ -59,7 +59,7 @@ void main() {
     expect(find.byType(CustomPaint), findsWidgets);
   });
 
-  testWidgets('折起纸背完全遮住下一页，不与当前页文字重叠', (tester) async {
+  testWidgets('当前页只显示未翻部分，纸背不透明，下一页在底层露出', (tester) async {
     final effectKey = GlobalKey<ReaderCurlEffectState>();
     final boundaryKey = GlobalKey();
     final current = await _image(const Color(0xFFFFFFFF));
@@ -109,25 +109,41 @@ void main() {
       return data!;
     });
     final fold = ReaderCurlFold(const Offset(110, 300), const Size(200, 400));
-    var checked = 0;
-    for (var y = 320; y < 400; y += 8) {
-      for (var x = 120; x < 200; x += 8) {
-        if (!fold.flapPath().contains(Offset(x.toDouble(), y.toDouble()))) {
-          continue;
-        }
-        final offset = (y * 200 + x) * 4;
-        final red = bytes!.getUint8(offset);
-        final green = bytes.getUint8(offset + 1);
-        final blue = bytes.getUint8(offset + 2);
-        final alpha = bytes.getUint8(offset + 3);
-        expect(alpha, 255, reason: '纸背 ($x,$y) 必须不透明');
-        expect(blue, greaterThan(90), reason: '下一页绿色透到了纸背 ($x,$y)');
-        expect(red, greaterThan(150), reason: '纸背 ($x,$y) 不是纸张底色');
-        expect(green, lessThan(245), reason: '下一页绿色透到了纸背 ($x,$y)');
-        checked++;
-      }
-    }
-    expect(checked, greaterThan(3));
+    int pixel(int x, int y) => (y * 200 + x) * 4;
+    int channel(int x, int y, int offset) =>
+        bytes!.getUint8(pixel(x, y) + offset);
+
+    // 折起纸背区域必须不透明且为纸张底色，不能透出下一页绿色。
+    final flapPoint = Offset(
+      (fold.a.x + fold.e.x + fold.h.x) / 3,
+      (fold.a.y + fold.e.y + fold.h.y) / 3,
+    );
+    expect(fold.flapPath().contains(flapPoint), isTrue);
+    final fx = flapPoint.dx.round();
+    final fy = flapPoint.dy.round();
+    expect(channel(fx, fy, 3), 255, reason: '纸背必须不透明');
+    expect(channel(fx, fy, 0), greaterThan(150), reason: '纸背不是纸张底色');
+    expect(channel(fx, fy, 1), lessThan(245), reason: '下一页绿色透到了纸背');
+    expect(channel(fx, fy, 2), greaterThan(90), reason: '纸背不是纸张底色');
+
+    // 折角露出的区域应显示下一层页面（绿色），而不是当前页残留。
+    final exposedPoint = Offset(
+      (fold.f.x + fold.e.x + fold.h.x) / 3,
+      (fold.f.y + fold.e.y + fold.h.y) / 3,
+    );
+    expect(fold.exposedPath().contains(exposedPoint), isTrue);
+    expect(fold.frontPath().contains(exposedPoint), isFalse);
+    final ex = exposedPoint.dx.round();
+    final ey = exposedPoint.dy.round();
+    expect(channel(ex, ey, 0), lessThan(60), reason: '露出区域仍残留当前页');
+    expect(channel(ex, ey, 1), greaterThan(180), reason: '下一页未在底层露出');
+    expect(channel(ex, ey, 2), lessThan(60), reason: '露出区域仍残留当前页');
+
+    // 未翻区域仍显示当前页白色快照。
+    expect(fold.frontPath().contains(const Offset(20, 20)), isTrue);
+    expect(channel(20, 20, 0), greaterThan(230));
+    expect(channel(20, 20, 1), greaterThan(230));
+    expect(channel(20, 20, 2), greaterThan(230));
   });
 
   testWidgets('向后翻页保留同一当前页快照并镜像折角', (tester) async {
@@ -162,6 +178,132 @@ void main() {
       ),
     );
     expect(painter.paperColor.a, 1.0);
+  });
+
+  test('侧边折痕与裁剪边缘共用同一条曲线，阴影不会退化成直线', () {
+    const size = Size(240, 420);
+    final fold = ReaderCurlFold.sideDrag(
+      touch: const Offset(150, 210),
+      start: const Offset(220, 210),
+      size: size,
+    );
+
+    final top = fold.creasePointAt(0);
+    final mid = fold.creasePointAt(0.5);
+    final bottom = fold.creasePointAt(1);
+    expect(top.dx, closeTo(fold.sideFoldX, 0.01));
+    expect(bottom.dx, closeTo(fold.sideFoldX, 0.01));
+    expect(mid.dy, closeTo(210, 1));
+    expect(
+      mid.dx,
+      greaterThan(fold.sideFoldX + 1),
+      reason: '侧边折痕必须是弧线，否则阴影会与翻页边缘错位',
+    );
+
+    // 弧线右侧是露出的下一页，纸背内侧是弧形折页，未翻当前页在其左侧。
+    expect(
+      fold.exposedPath().contains(Offset(mid.dx + 3, mid.dy)),
+      isTrue,
+    );
+    expect(
+      fold.flapPath().contains(Offset(fold.sideFoldX - 4, mid.dy)),
+      isTrue,
+    );
+    expect(
+      fold.frontPath().contains(Offset(fold.sideFoldX - fold.sideCurlWidth - 3, mid.dy)),
+      isTrue,
+    );
+    expect(
+      fold.frontPath().contains(Offset(mid.dx + 3, mid.dy)),
+      isFalse,
+    );
+  });
+
+  test('左侧起手向后翻页整体镜像，右侧仍保留未翻当前页', () {
+    const size = Size(240, 420);
+    final fold = ReaderCurlFold.sideDrag(
+      touch: const Offset(90, 210),
+      start: const Offset(20, 210),
+      size: size,
+    );
+    expect(fold.sideFoldX, closeTo(170, 0.001));
+    final mirrorClip = ReaderCurlFrontClipper(
+      fold,
+      mirror: true,
+    ).getClip(size);
+    expect(mirrorClip.contains(const Offset(239, 210)), isTrue);
+    expect(mirrorClip.contains(const Offset(5, 210)), isFalse);
+  });
+
+  test('右上角与右下角使用不同卷曲方向、曲率与阴影高度', () {
+    const size = Size(240, 420);
+    final bottom = ReaderCurlFold.sideDrag(
+      touch: const Offset(150, 350),
+      start: const Offset(220, 390),
+      size: size,
+    );
+    final top = ReaderCurlFold.sideDrag(
+      touch: const Offset(150, 70),
+      start: const Offset(220, 30),
+      size: size,
+    );
+
+    expect(bottom.region, ReaderCurlFoldRegion.bottomCorner);
+    expect(bottom.f.y, size.height);
+    expect(bottom.isTopCorner, isFalse);
+    expect(top.region, ReaderCurlFoldRegion.topCorner);
+    expect(top.f.y, 0);
+    expect(top.isTopCorner, isTrue);
+    expect(top.curvature, lessThan(bottom.curvature));
+    expect(top.shadowElevation, lessThan(bottom.shadowElevation));
+
+    // 上角卷曲移除右上区域，下角保留右上区域。
+    expect(bottom.frontPath().contains(const Offset(239, 1)), isTrue);
+    expect(top.frontPath().contains(const Offset(239, 1)), isFalse);
+    expect(top.frontPath().contains(const Offset(239, 419)), isTrue);
+    expect(bottom.frontPath().contains(const Offset(239, 419)), isFalse);
+
+    // 上下折角的纸背与露出区域都必须有有限路径，阴影点同步翻转。
+    for (final fold in <ReaderCurlFold>[top, bottom]) {
+      expect(fold.flapPath().getBounds().isFinite, isTrue);
+      expect(fold.exposedPath().getBounds().isFinite, isTrue);
+      expect(fold.creasePath.getBounds().isFinite, isTrue);
+      expect(fold.p1.x.isFinite && fold.p1.y.isFinite, isTrue);
+      expect(fold.p2.x.isFinite && fold.p2.y.isFinite, isTrue);
+    }
+  });
+
+  test('同一折页状态复用路径缓存，避免每帧重复构造', () {
+    final fold = ReaderCurlFold(const Offset(110, 300), const Size(200, 400));
+    expect(identical(fold.flapPath(), fold.flapPath()), isTrue);
+    expect(identical(fold.exposedPath(), fold.exposedPath()), isTrue);
+    expect(identical(fold.frontPath(), fold.frontPath()), isTrue);
+    expect(identical(fold.creasePath, fold.creasePath), isTrue);
+  });
+
+  testWidgets('更新进度只刷新折页绘制层，不重建页面快照图层', (tester) async {
+    final key = GlobalKey<ReaderCurlEffectState>();
+    final current = await _image(const Color(0xFFFFFFFF));
+    final next = await _image(const Color(0xFFEEEEEE));
+    addTearDown(current.dispose);
+    addTearDown(next.dispose);
+    await _mount(tester, key);
+
+    key.currentState!.begin(
+      direction: ReaderCurlDirection.forward,
+      turningPage: current,
+      targetPage: next,
+      touchPosition: const Offset(180, 300),
+    );
+    await tester.pump();
+    final before = tester.widgetList<RawImage>(find.byType(RawImage)).toList();
+    key.currentState!.updateProgress(0.2, touchPosition: const Offset(160, 300));
+    await tester.pump();
+    final after = tester.widgetList<RawImage>(find.byType(RawImage)).toList();
+
+    expect(after, hasLength(2));
+    expect(identical(before[0], after[0]), isTrue, reason: '下一页底图被重建');
+    expect(identical(before[1], after[1]), isTrue, reason: '当前页快照被重建');
   });
 
   test('右侧中部横向拖动从右侧掀起，不折向页面右下角', () {

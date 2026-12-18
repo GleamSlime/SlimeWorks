@@ -5,6 +5,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/compression/compression_status.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -48,13 +49,13 @@ class _AdaptiveCompressionReadonlyScreenState
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     return ScreenChrome(
-      data: const ScreenChromeData(title: '节点压缩任务'),
+      data: const ScreenChromeData(title: '节点压缩任务', mobileBodyHandlesInsets: true),
       child: RefreshIndicator(
         onRefresh: () => _status.refresh(showLoading: false),
         child: Obx(() {
           final status = _status.status.value;
-          return ListView(
-            padding: EdgeInsets.all(m.kSpace16),
+          return Builder(builder: (bodyContext) => ListView(
+            padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               if (_status.paused.value)
@@ -103,7 +104,7 @@ class _AdaptiveCompressionReadonlyScreenState
                 ],
               SizedBox(height: m.kSpace24),
             ],
-          );
+          ));
         }),
       ),
     );

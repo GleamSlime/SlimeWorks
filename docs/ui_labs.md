@@ -16,6 +16,10 @@
 
 三页的定位完全一致：**看的东西，不是用的东西**。每一格复刻参考稿的一个组件，尺寸/圆角/颜色/时长/弹簧参数全部自带，不读也不写任何全局主题。
 
+三页与另外两个 demo 页（`/gooey-demo`、`/viewmodel-demo`）、风格总览（`/style-showcase`）一起登记在
+`kDevOnlyPathPrefixes`（`lib/core/routes/app_sidebars.dart`）：**release 构建里既不进侧栏、也不接受深链直达**，
+只有 debug/profile 构建能打开。新增开发用页面时要同时进这份清单。
+
 三页的分工：
 
 - 动效实验室——"一个属性怎么从 A 补间到 B"，点一下 `Animate` 就成立。
@@ -222,15 +226,15 @@ DefaultTextStyle(style: *Text.body)            // 少了这行，无 Material �
 
 ```bash
 # 出图（首次或改了视觉）
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test --update-goldens -t golden test/motion_lab_all_cases_test.dart
 # 复验
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test -t golden test/motion_lab_all_cases_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test -t golden test/motion_lab_all_cases_test.dart
 # 单格
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test --plain-name '4. Metal button'
+/Users/example/fvm/versions/3.41.5/bin/flutter test --plain-name '4. Metal button'
 # 逐帧扫（排除 golden）
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test --exclude-tags golden test/motion_lab_all_cases_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test --exclude-tags golden test/motion_lab_all_cases_test.dart
 # 表面页
-/Users/shilaimu/fvm/versions/3.41.5/bin/flutter test test/surface_lab_case04_metal_button_test.dart
+/Users/example/fvm/versions/3.41.5/bin/flutter test test/surface_lab_case04_metal_button_test.dart
 ```
 
 审计：`idle` 与 `mid` 的 golden 哈希必须不同——相同就说明这格的动效没被拍到。

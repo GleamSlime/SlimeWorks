@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
@@ -9,14 +11,16 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/pages/music_player/components/eq_panel.dart';
-import 'package:slime_works/pages/music_player/components/vinyl_disc_animation.dart';
 import 'package:slime_works/pages/music_player/components/player_controls.dart';
 import 'package:slime_works/pages/music_player/components/waveform_seek_bar.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
+
+part 'immersive_player_lyrics.dart';
 
 /// 沉浸式页面画在封面模糊层上，底色恒为深色，所以这一页的文字/轨道色不走主题语义色：
 /// 语义色（textSecondary 等）是按"压在浅色表面上"设计的，放到深色 art 上会直接看不见。
@@ -24,9 +28,8 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 /// 保证同一层信息在页面各处是同一个白度。
 ///
 /// 档位全部从媒体 chrome 令牌取（DESIGN §2.7）：逐字节对上命名档的就用命名档
-/// （primary→`onMedia`、muted→`onMediaSecondary`、hairline→`immersiveBorder`、
-/// panel→`scrim`），对不上的（80%/40%/90%/30% 白）按原像素写算式，
-/// 不往邻近档靠——收编是治理，改了渲染像素就算失败。
+/// （primary→`onMedia`、muted→`onMediaSecondary`），对不上的（40%/90%/30% 白）
+/// 按原像素写算式，不往邻近档靠——收编是治理，改了渲染像素就算失败。
 /// 之所以是"由 [AppSemantic] 构造出来的实例"而不是 static const 一族：
 /// 取色入口必须留在 `s.` 上，业务侧不需要知道这族不跟主题走。
 final class _OnArt {
@@ -36,9 +39,6 @@ final class _OnArt {
 
   /// 主字/主图标（恒白）
   Color get primary => _s.onMedia;
-
-  /// 80%，图标与需要分量的文字
-  Color get secondary => _s.onMedia.withValues(alpha: .8);
 
   /// 70%，说明文字与未选中态
   Color get muted => _s.onMediaSecondary;
@@ -51,27 +51,26 @@ final class _OnArt {
 
   /// 30%，滑块与波形的未走段
   Color get trackDim => _s.onMedia.withValues(alpha: .3);
-
-  /// 白 15% 发丝描边（沉浸式黑玻璃浮层那一档）
-  Color get hairline => _s.immersiveBorder;
-
-  /// 70% 黑，浮层底
-  Color get panel => _s.scrim;
 }
 
 /// 当前主题解析出来的 art 档位表
 _OnArt _onArt(BuildContext context) => _OnArt(AppSemantic.of(context));
 
-/// 压在 art 上的滑块：进度条和音量浮层用同一份轨道口径
+/// 压在 art 上的滑块：进度条和音量条用同一份轨道口径
+///
+/// 截图里的进度/音量条没有独立圆形滑块，已播放段与未播放段直接拼接成一条
+/// 圆角轨道；这里把 thumb 收到 0，只保留 overlay 作为拖拽热区。
 SliderThemeData _onArtSliderTheme(AppSemantic s) {
   final art = _OnArt(s);
   return SliderThemeData(
-    trackHeight: scaleW(3),
-    thumbShape: RoundSliderThumbShape(enabledThumbRadius: scaleW(6)),
-    overlayShape: RoundSliderOverlayShape(overlayRadius: scaleW(12)),
-    activeTrackColor: art.track,
+    trackHeight: scaleW(6),
+    trackShape: const RoundedRectSliderTrackShape(),
+    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 0),
+    overlayShape: RoundSliderOverlayShape(overlayRadius: scaleW(14)),
+    activeTrackColor: art.muted,
     inactiveTrackColor: art.trackDim,
-    thumbColor: art.primary,
+    thumbColor: art.muted,
+    overlayColor: art.primary.withValues(alpha: 0.12),
   );
 }
 
@@ -79,9 +78,15 @@ SliderThemeData _onArtSliderTheme(AppSemantic s) {
 TextStyle _artCaption(BuildContext context) =>
     AppTextStyles.caption(context).copyWith(color: _onArt(context).muted);
 
+/// 把 `formatDuration` 的 `01:03` 去掉分钟前导零，贴合截图里的 `1:03` 口径。
+String _displayClock(String value) =>
+    value.startsWith('0') ? value.substring(1) : value;
+
 /// 沉浸式播放器页面（全屏唱片机）
 ///
-/// 点击底部播放栏展开，无侧边栏，专注播放体验
+/// 点击底部播放栏展开，无侧边栏，专注播放体验。
+/// 视觉按「封面 + 歌曲信息 + 进度 + 播放控制 + 音量 + 次要入口」纵向排布，
+/// 桌面端限制内容最大宽度居中，窄窗/矮窗回退为可滚动，避免溢出。
 class ImmersivePlayerScreen extends StatelessWidget {
   final MusicPlayerViewModel viewModel;
 
@@ -89,148 +94,193 @@ class ImmersivePlayerScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() {
-      final coverPath = viewModel.currentCoverPath.value;
-      final title = viewModel.currentTitle.value;
-      final artist = viewModel.currentArtist.value;
-      final album = viewModel.currentAlbum.value;
-      final playing = viewModel.isPlaying.value;
-
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          // 半透明黑色高斯模糊背景
-          Positioned.fill(
-            child: _BlurredBackground(coverPath: coverPath),
-          ),
-          // 内容
-          SafeArea(
-            child: Column(
-              children: [
-                // 顶部工具栏
-                _buildTopBar(context),
-                // 中间唱片机区域（白色背景）
-                Expanded(child: _buildVinylArea(context, coverPath, playing)),
-                // 底部信息 + 控制区
-                _buildBottomArea(context, title, artist, album),
-              ],
-            ),
-          ),
-        ],
-      );
-    });
-  }
-
-  /// 顶部工具栏
-  Widget _buildTopBar(BuildContext context) {
-    final m = AppTheme.metrics;
     final art = _onArt(context);
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace4),
-      child: Row(
-        children: [
-          // 返回按钮
-          IconButton(
-            onPressed: viewModel.exitImmersiveMode,
-            icon: DrawIcon(StrokeIcons.keyboardArrowDown),
-            iconSize: m.iconSize28,
-            color: art.primary,
-            tooltip: '收起',
-          ),
-          const Spacer(),
-          // 更多操作
-          IconButton(
-            onPressed: () {
-              _showMoreOptions(context);
-            },
-            icon: DrawIcon(StrokeIcons.moreVert),
-            color: art.primary,
-            tooltip: '更多',
-          ),
-        ],
-      ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Obx(() {
+        final coverPath = viewModel.currentCoverPath.value;
+        final title = viewModel.currentTitle.value;
+        final artist = viewModel.currentArtist.value;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // 封面高斯模糊背景 + 上下压暗渐变
+            Positioned.fill(child: _BlurredBackground(coverPath: coverPath)),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final pageWidth = math.min(constraints.maxWidth, scaleW(520));
+                  // 封面按截图约占内容宽度 64%，同时受可用高度约束，矮窗不把按钮顶出去
+                  final coverSize = math.min(
+                    math.min(pageWidth * 0.64, constraints.maxHeight * 0.32),
+                    scaleW(340),
+                  );
+
+                  return SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                      child: Center(
+                        child: SizedBox(
+                          width: pageWidth,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: scaleW(28)),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildGrabber(context),
+                                SizedBox(height: scaleH(64)),
+                                _buildArtworkArea(context, coverPath, coverSize),
+                                SizedBox(height: scaleH(56)),
+                                _buildTrackInfo(context, title, artist),
+                                SizedBox(height: scaleH(20)),
+                                _buildProgressBar(context),
+                                SizedBox(height: scaleH(24)),
+                                // 播放控制（紧凑模式：仅上一首/播放/下一首，白色图标）
+                                PlayerControls(
+                                  viewModel: viewModel,
+                                  compact: true,
+                                  color: art.primary,
+                                ),
+                                SizedBox(height: scaleH(28)),
+                                _buildVolumeRow(context),
+                                SizedBox(height: scaleH(16)),
+                                _buildBottomActions(context),
+                                SizedBox(height: scaleH(20)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      }),
     );
   }
 
-  /// 中间唱片机区域或歌词面板
-  Widget _buildVinylArea(BuildContext context, String? coverPath, bool playing) {
-    final s = AppSemantic.of(context);
+  /// 顶部抓条：截图里没有返回按钮，点抓条/下滑区域收起全屏
+  Widget _buildGrabber(BuildContext context) {
+    final art = _onArt(context);
     final m = AppTheme.metrics;
-    return Obx(() {
-      final showLyrics = viewModel.showLyricsPanel.value;
-      if (showLyrics && viewModel.currentLyrics.isNotEmpty) {
-        return _LyricsPanel(viewModel: viewModel);
-      }
-      final plateSize = scaleW(320);
-      // 默认显示唱片机
-      return Center(
-        child: Container(
-          width: plateSize,
-          height: plateSize,
-          decoration: BoxDecoration(
-            // 白色唱片垫是有意跨明暗保持不变的：黑胶本体是深色物理质感，
-            // 换成主题表面色后暗色模式下盘面会糊进背景里。
-            // 这一档正是媒体 chrome 的恒白（`onMedia`），不参与明暗解析。
-            color: s.onMedia,
-            borderRadius: m.radiusOverlay,
-            boxShadow: s.elevation(Elevation.card),
-          ),
-          child: Center(
-            child: VinylDiscAnimation(
-              coverPath: coverPath,
-              isPlaying: playing,
-              size: scaleW(260),
+    return Padding(
+      padding: EdgeInsets.only(top: scaleW(4)),
+      child: Semantics(
+        button: true,
+        label: '收起播放器',
+        child: Tooltip(
+          message: '收起',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: viewModel.exitImmersiveMode,
+            child: SizedBox(
+              width: scaleW(88),
+              height: scaleW(24),
+              child: Center(
+                child: Container(
+                  key: const ValueKey('immersive-grabber'),
+                  width: scaleW(52),
+                  height: scaleW(4),
+                  decoration: BoxDecoration(
+                    color: art.primary.withValues(alpha: 0.35),
+                    borderRadius: m.radiusPill,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
-      );
-    });
-  }
-
-  /// 底部信息 + 控制区
-  Widget _buildBottomArea(BuildContext context, String title, String? artist, String? album) {
-    final m = AppTheme.metrics;
-    final art = _onArt(context);
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: m.kSpace24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 歌曲信息
-          Text(
-            title.isEmpty ? '未选择歌曲' : title,
-            style: AppTextStyles.pageTitle(context).copyWith(color: art.primary),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          if (artist != null || album != null)
-            Padding(
-              padding: EdgeInsets.only(top: m.kSpace8),
-              child: Text(
-                [?artist, ?album].join(' · '),
-                style: AppTextStyles.body(context).copyWith(color: art.muted),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          SizedBox(height: m.kSpace24),
-          // 进度条
-          _buildProgressBar(context),
-          SizedBox(height: m.kSpace16),
-          // 播放控制（紧凑模式：仅上一首/播放/下一首，白色图标）
-          PlayerControls(viewModel: viewModel, compact: true, color: art.primary),
-          SizedBox(height: m.kSpace16),
-          // 底部功能按钮
-          _buildBottomActions(context),
-          SizedBox(height: m.kSpace16),
-        ],
       ),
     );
   }
 
-  /// 进度条（普通模式或波形模式）
+  /// 中间主区域：封面或歌词面板
+  Widget _buildArtworkArea(
+    BuildContext context,
+    String? coverPath,
+    double size,
+  ) {
+    return Obx(() {
+      final showLyrics = viewModel.showLyricsPanel.value;
+      if (showLyrics && viewModel.currentLyrics.isNotEmpty) {
+        return SizedBox(
+          height: size,
+          child: GlassSurface(
+            asPanel: true,
+            padding: EdgeInsets.symmetric(vertical: scaleW(8)),
+            child: _LyricsPanel(viewModel: viewModel),
+          ),
+        );
+      }
+      return _AlbumArt(coverPath: coverPath, size: size);
+    });
+  }
+
+  /// 歌曲标题、作者与「更多」入口
+  Widget _buildTrackInfo(BuildContext context, String title, String? artist) {
+    final m = AppTheme.metrics;
+    final art = _onArt(context);
+    final hasArtist = artist != null && artist.trim().isNotEmpty;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title.isEmpty ? '未选择歌曲' : title,
+                key: const ValueKey('immersive-title'),
+                style: AppTextStyles.role(
+                  context,
+                  fontSize: m.fontSize22,
+                  weight: FontWeight.w600,
+                  color: art.primary,
+                  height: 1.25,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (hasArtist) ...[
+                SizedBox(height: m.kSpace4),
+                Text(
+                  artist,
+                  key: const ValueKey('immersive-artist'),
+                  style: AppTextStyles.role(
+                    context,
+                    fontSize: m.fontSize15,
+                    color: art.muted,
+                    height: 1.35,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(width: m.kSpace8),
+        IconButton(
+          key: const ValueKey('immersive-more'),
+          onPressed: () => _showMoreOptions(context),
+          icon: DrawIcon(StrokeIcons.moreHoriz, size: m.iconSize24, color: art.primary),
+          tooltip: '更多',
+          padding: EdgeInsets.zero,
+          constraints: BoxConstraints(minWidth: scaleW(40), minHeight: scaleW(40)),
+          visualDensity: VisualDensity.compact,
+        ),
+      ],
+    );
+  }
+
+  /// 进度条（普通模式或波形模式）+ 已播放 / 剩余时间
   Widget _buildProgressBar(BuildContext context) {
     final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
@@ -241,12 +291,13 @@ class ImmersivePlayerScreen extends StatelessWidget {
       final showWaveform = viewModel.showWaveformMode.value;
       final waveform = viewModel.currentWaveform;
       final isLoading = viewModel.isWaveformLoading.value;
+      final canSeek = duration > 0;
+      final remaining = math.max(0, duration - position);
 
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (showWaveform && (waveform.isNotEmpty || isLoading))
-            // 波形进度模式
             WaveformSeekBar(
               waveform: waveform,
               positionMs: position,
@@ -257,23 +308,30 @@ class ImmersivePlayerScreen extends StatelessWidget {
               isLoading: isLoading,
             )
           else
-            // 普通进度条
             SliderTheme(
               data: _onArtSliderTheme(s),
               child: Slider(
-                value: duration > 0 ? position.clamp(0, duration).toDouble() : 0,
+                key: const ValueKey('immersive-progress'),
+                value: canSeek ? position.clamp(0, duration).toDouble() : 0,
                 min: 0,
-                max: duration.toDouble(),
-                onChanged: (v) => viewModel.seekTo(v.toInt()),
+                max: canSeek ? duration.toDouble() : 1,
+                onChanged: canSeek ? (v) => viewModel.seekTo(v.toInt()) : null,
               ),
             ),
           SizedBox(height: m.kSpace4),
-          // 时间显示
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(viewModel.formatDuration(position), style: _artCaption(context)),
-              Text(viewModel.formatDuration(duration), style: _artCaption(context)),
+              Text(
+                _displayClock(viewModel.formatDuration(position)),
+                key: const ValueKey('immersive-elapsed'),
+                style: _artCaption(context),
+              ),
+              Text(
+                '-${_displayClock(viewModel.formatDuration(remaining))}',
+                key: const ValueKey('immersive-remaining'),
+                style: _artCaption(context),
+              ),
             ],
           ),
         ],
@@ -281,56 +339,78 @@ class ImmersivePlayerScreen extends StatelessWidget {
     });
   }
 
-  /// 底部功能按钮
+  /// 音量行：低音量图标（可静音） + 滑块 + 高音量图标
+  Widget _buildVolumeRow(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final art = _OnArt(s);
+    return Obx(() {
+      final volume = viewModel.volume.value;
+      return Row(
+        children: [
+          IconButton(
+            key: const ValueKey('immersive-mute'),
+            onPressed: () => viewModel.setVolume(volume > 0 ? 0 : 100),
+            icon: DrawIcon(
+              volume == 0 ? StrokeIcons.volumeOff : StrokeIcons.volumeDown,
+              size: m.iconSize20,
+              color: art.muted,
+            ),
+            tooltip: volume == 0 ? '取消静音' : '静音',
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints(minWidth: scaleW(36), minHeight: scaleW(36)),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: _onArtSliderTheme(s),
+              child: Slider(
+                key: const ValueKey('immersive-volume'),
+                value: volume.toDouble().clamp(0, 100).toDouble(),
+                min: 0,
+                max: 100,
+                onChanged: (v) => viewModel.setVolume(v.toInt()),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(left: m.kSpace6, right: m.kSpace4),
+            child: DrawIcon(
+              StrokeIcons.volumeUp,
+              size: m.iconSize24,
+              color: art.muted,
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  /// 底部次要入口：歌词 / 均衡器 / 播放队列
   Widget _buildBottomActions(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        // 播放模式
-        Obx(() {
-          final mode = viewModel.playMode.value;
-          return _ActionButton(
-            icon: mode.icon,
-            label: mode.label,
-            active: mode != PlayerPlayMode.sequential,
-            onTap: viewModel.cyclePlayMode,
-          );
-        }),
-        // 收藏
-        Obx(() {
-          final item = viewModel.currentItem;
-          final isFav = item?.isFavorite ?? false;
-          return _ActionButton(
-            // 选中态靠"空心→实心"区分，不额外染红：原先的 Colors.redAccent
-            // 既不在状态色体系里，也不在这页的白色口径里。
-            icon: isFav ? StrokeIcons.favorite : StrokeIcons.favoriteBorder,
-            label: '收藏',
-            active: isFav,
-            onTap: item != null ? () => viewModel.toggleFavorite(item.id) : null,
-          );
-        }),
-        // 歌词
-        Obx(() => _ActionButton(
-          icon: StrokeIcons.lyrics,
-          label: '歌词',
-          active: viewModel.showLyricsPanel.value,
-          onTap: viewModel.toggleLyricsPanel,
-        )),
-        // 波形进度
-        Obx(() => _ActionButton(
-          icon: StrokeIcons.graphicEq,
-          label: '波形',
-          active: viewModel.showWaveformMode.value,
-          onTap: viewModel.toggleWaveformMode,
-        )),
-        // 均衡器
+        Obx(
+          () => _ActionButton(
+            key: const ValueKey('immersive-lyrics'),
+            icon: StrokeIcons.lyrics,
+            tooltip: '歌词',
+            active: viewModel.showLyricsPanel.value,
+            onTap: viewModel.toggleLyricsPanel,
+          ),
+        ),
         _ActionButton(
+          key: const ValueKey('immersive-equalizer'),
           icon: StrokeIcons.equalizer,
-          label: '均衡器',
+          tooltip: '均衡器',
           onTap: () => _showEqPanel(context),
         ),
-        // 音量
-        _VolumeSlider(viewModel: viewModel),
+        _ActionButton(
+          key: const ValueKey('immersive-queue'),
+          icon: StrokeIcons.queueMusic,
+          tooltip: '播放队列',
+          onTap: () => _showQueueSheet(context),
+        ),
       ],
     );
   }
@@ -338,27 +418,151 @@ class ImmersivePlayerScreen extends StatelessWidget {
   void _showMoreOptions(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: DrawIcon(StrokeIcons.share),
-              title: const Text('分享'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-            ListTile(
-              leading: DrawIcon(StrokeIcons.playlistAdd),
-              title: const Text('添加到播放列表'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-            ListTile(
-              leading: DrawIcon(StrokeIcons.infoOutline),
-              title: const Text('歌曲信息'),
-              onTap: () => Navigator.pop(ctx),
-            ),
-          ],
-        ),
+      showDragHandle: true,
+      builder: (ctx) {
+        final mode = viewModel.playMode.value;
+        final item = viewModel.currentItem;
+        final isFav = item?.isFavorite ?? false;
+        final waveformOn = viewModel.showWaveformMode.value;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: DrawIcon(mode.icon),
+                title: const Text('播放模式'),
+                trailing: Text(mode.label, style: AppTextStyles.caption(ctx)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  viewModel.cyclePlayMode();
+                },
+              ),
+              ListTile(
+                leading: DrawIcon(isFav ? StrokeIcons.favorite : StrokeIcons.favoriteBorder),
+                title: Text(isFav ? '取消收藏' : '收藏'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  if (item != null) viewModel.toggleFavorite(item.id);
+                },
+              ),
+              ListTile(
+                leading: DrawIcon(StrokeIcons.graphicEq),
+                title: const Text('波形进度'),
+                trailing: Text(
+                  waveformOn ? '已开启' : '关闭',
+                  style: AppTextStyles.caption(ctx),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  viewModel.toggleWaveformMode();
+                },
+              ),
+              ListTile(
+                leading: DrawIcon(StrokeIcons.equalizer),
+                title: const Text('均衡器'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showEqPanel(context);
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: DrawIcon(StrokeIcons.share),
+                title: const Text('分享'),
+                onTap: () => Navigator.pop(ctx),
+              ),
+              ListTile(
+                leading: DrawIcon(StrokeIcons.playlistAdd),
+                title: const Text('添加到播放列表'),
+                onTap: () => Navigator.pop(ctx),
+              ),
+              ListTile(
+                leading: DrawIcon(StrokeIcons.infoOutline),
+                title: const Text('歌曲信息'),
+                onTap: () => Navigator.pop(ctx),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// 播放队列抽屉：直接复用 currentItems 与 playItem，不复制播放逻辑
+  void _showQueueSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.55,
+        minChildSize: 0.3,
+        maxChildSize: 0.85,
+        expand: false,
+        builder: (_, scrollController) => Obx(() {
+          final items = viewModel.currentItems;
+          final currentIndex = viewModel.currentIndex.value;
+          final s = AppSemantic.of(ctx);
+          final m = AppTheme.metrics;
+          return Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.all(m.kSpace16),
+                child: Row(
+                  children: [
+                    DrawIcon(StrokeIcons.queueMusic, size: m.iconSize18, color: s.accent),
+                    SizedBox(width: m.kSpace8),
+                    Text('播放队列', style: AppTextStyles.sectionTitle(ctx)),
+                    const Spacer(),
+                    Text('${items.length} 首', style: AppTextStyles.caption(ctx)),
+                  ],
+                ),
+              ),
+              const Divider(),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(child: Text('暂无歌曲', style: AppTextStyles.caption(ctx)))
+                    : ListView.builder(
+                        controller: scrollController,
+                        itemCount: items.length,
+                        itemBuilder: (_, index) {
+                          final item = items[index];
+                          final selected = index == currentIndex;
+                          return ListTile(
+                            dense: true,
+                            selected: selected,
+                            leading: DrawIcon(
+                              StrokeIcons.musicNote,
+                              size: m.iconSize18,
+                              color: selected ? s.accent : s.textTertiary,
+                            ),
+                            title: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.rowTitle(ctx).copyWith(
+                                color: selected ? s.accentText : null,
+                              ),
+                            ),
+                            subtitle: item.artist != null && item.artist!.isNotEmpty
+                                ? Text(
+                                    item.artist!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.caption(ctx),
+                                  )
+                                : null,
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              viewModel.playItem(index);
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        }),
       ),
     );
   }
@@ -374,6 +578,57 @@ class ImmersivePlayerScreen extends StatelessWidget {
   }
 }
 
+/// 专辑封面（方形圆角）
+class _AlbumArt extends StatelessWidget {
+  final String? coverPath;
+  final double size;
+
+  const _AlbumArt({this.coverPath, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final hasCover = coverPath != null && File(coverPath!).existsSync();
+
+    return Container(
+      key: const ValueKey('immersive-cover'),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: m.radiusCard,
+        color: s.surfaceSunken,
+        boxShadow: s.elevation(Elevation.card),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: hasCover
+          ? Image.file(
+              File(coverPath!),
+              fit: BoxFit.cover,
+              width: size,
+              height: size,
+              errorBuilder: (_, _, _) => _buildPlaceholder(context, size),
+            )
+          : _buildPlaceholder(context, size),
+    );
+  }
+
+  Widget _buildPlaceholder(BuildContext context, double size) {
+    final s = AppSemantic.of(context);
+    return Container(
+      color: s.surfaceSunken,
+      child: Center(
+        child: DrawIcon(
+          StrokeIcons.musicNote,
+          size: size * 0.3,
+          color: s.onMedia.withValues(alpha: 0.4),
+          trigger: StrokeTrigger.none,
+        ),
+      ),
+    );
+  }
+}
+
 /// 半透明黑色高斯模糊背景
 class _BlurredBackground extends StatelessWidget {
   final String? coverPath;
@@ -381,11 +636,15 @@ class _BlurredBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final hasCover = coverPath != null && File(coverPath!).existsSync();
     return Stack(
       fit: StackFit.expand,
       children: [
+        // 无封面时兜底为媒体舞台黑，保证压在 art 上的白色文字始终可读
+        ColoredBox(color: s.mediaStage),
         // 封面模糊层（如果有封面）
-        if (coverPath != null && File(coverPath!).existsSync())
+        if (hasCover)
           ImageFiltered(
             // 压成"化成一团"的重模糊，量级超出 AppGlass 的三档玻璃，走 blurArtwork
             imageFilter: ImageFilter.blur(
@@ -397,28 +656,36 @@ class _BlurredBackground extends StatelessWidget {
               fit: BoxFit.cover,
               width: double.infinity,
               height: double.infinity,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
-        // 半透明遮罩：把封面压暗到能看清白色文字，档位用全局 scrim 而不是本地再调一次
-        BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: AppGlass.blurMedium, sigmaY: AppGlass.blurMedium),
-          child: ColoredBox(color: AppSemantic.of(context).scrim),
+        // 上下渐变压暗：顶部保留氛围色，底部压到足够深以托住进度/按钮/说明文字
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [s.mediaScrimSoft, s.mediaScrimMedium, s.scrim],
+              stops: const [0, 0.55, 1],
+            ),
+          ),
         ),
       ],
     );
   }
 }
 
-/// 功能按钮
+/// 功能按钮（沉浸式页面底部入口只用图标）
 class _ActionButton extends StatelessWidget {
   final StrokeIcon icon;
-  final String label;
   final bool active;
   final VoidCallback? onTap;
+  final String? tooltip;
 
   const _ActionButton({
+    super.key,
     required this.icon,
-    required this.label,
+    this.tooltip,
     this.active = false,
     this.onTap,
   });
@@ -431,320 +698,10 @@ class _ActionButton extends StatelessWidget {
     final color = active ? art.primary : art.muted;
     final m = AppTheme.metrics;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: onTap,
-          icon: DrawIcon(icon, size: m.iconSize24),
-          color: color,
-        ),
-        Text(label, style: _artCaption(context).copyWith(color: color)),
-      ],
+    final button = IconButton(
+      onPressed: onTap,
+      icon: DrawIcon(icon, size: m.iconSize24, color: color),
     );
-  }
-}
-
-/// 音量按钮（点击弹出浮层调节音量）
-class _VolumeSlider extends StatelessWidget {
-  final MusicPlayerViewModel viewModel;
-  const _VolumeSlider({required this.viewModel});
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    final art = _onArt(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          onPressed: () => _showVolumePopup(context),
-          icon: Obx(() {
-            final vol = viewModel.volume.value;
-            return DrawIcon(
-              vol == 0
-                  ? StrokeIcons.volumeOff
-                  : vol < 50
-                      ? StrokeIcons.volumeDown
-                      : StrokeIcons.volumeUp,
-              size: m.iconSize24,
-            );
-          }),
-          color: art.muted,
-        ),
-        Text('音量', style: _artCaption(context)),
-      ],
-    );
-  }
-
-  void _showVolumePopup(BuildContext context) {
-    final overlay = Overlay.of(context);
-    final renderBox = context.findRenderObject() as RenderBox;
-    final size = renderBox.size;
-    final offset = renderBox.localToGlobal(Offset.zero);
-
-    late OverlayEntry entry;
-    entry = OverlayEntry(
-      builder: (ctx) => _VolumePopupOverlay(
-        viewModel: viewModel,
-        anchorOffset: offset,
-        anchorSize: size,
-        onClose: () => entry.remove(),
-      ),
-    );
-
-    overlay.insert(entry);
-  }
-}
-
-/// 音量浮层
-class _VolumePopupOverlay extends StatelessWidget {
-  final MusicPlayerViewModel viewModel;
-  final Offset anchorOffset;
-  final Size anchorSize;
-  final VoidCallback onClose;
-
-  const _VolumePopupOverlay({
-    required this.viewModel,
-    required this.anchorOffset,
-    required this.anchorSize,
-    required this.onClose,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final art = _OnArt(s);
-    final m = AppTheme.metrics;
-    final popupWidth = scaleW(200);
-    final popupHeight = scaleW(48);
-    // 浮层居中于音量按钮上方
-    final left = (anchorOffset.dx + anchorSize.width / 2 - popupWidth / 2)
-        .clamp(m.kSpace16, MediaQuery.of(context).size.width - popupWidth - m.kSpace16);
-    final top = anchorOffset.dy - popupHeight - m.kSpace12;
-
-    return Stack(
-      children: [
-        // 点击背景关闭
-        Positioned.fill(
-          child: GestureDetector(
-            onTap: onClose,
-            behavior: HitTestBehavior.opaque,
-            child: Container(color: Colors.transparent),
-          ),
-        ),
-        // 浮层
-        Positioned(
-          left: left,
-          top: top,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              width: popupWidth,
-              height: popupHeight,
-              decoration: BoxDecoration(
-                color: art.panel,
-                borderRadius: m.radiusPill,
-                border: Border.all(color: art.hairline, width: AppTheme.metrics.strokeHairline),
-                boxShadow: s.elevation(Elevation.overlay),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: m.kSpace16),
-                child: Row(
-                  children: [
-                    // 静音按钮
-                    Obx(() {
-                      final vol = viewModel.volume.value;
-                      return GestureDetector(
-                        onTap: () => viewModel.setVolume(vol > 0 ? 0 : 100),
-                        child: DrawIcon(
-                          vol == 0
-                              ? StrokeIcons.volumeOff
-                              : vol < 50
-                                  ? StrokeIcons.volumeDown
-                                  : StrokeIcons.volumeUp,
-                          size: m.iconSize20,
-                          color: art.secondary,
-                        ),
-                      );
-                    }),
-                    SizedBox(width: m.kSpace8),
-                    // 音量滑块
-                    Expanded(
-                      child: Obx(() {
-                        final vol = viewModel.volume.value;
-                        return SliderTheme(
-                          data: _onArtSliderTheme(s),
-                          child: Slider(
-                            value: vol.toDouble(),
-                            min: 0,
-                            max: 100,
-                            onChanged: (v) => viewModel.setVolume(v.toInt()),
-                          ),
-                        );
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 歌词面板（沉浸式播放器内使用）
-class _LyricsPanel extends StatefulWidget {
-  final MusicPlayerViewModel viewModel;
-  const _LyricsPanel({required this.viewModel});
-
-  @override
-  State<_LyricsPanel> createState() => _LyricsPanelState();
-}
-
-class _LyricsPanelState extends State<_LyricsPanel> {
-  final ScrollController _scrollController = ScrollController();
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _scrollToIndex(int index) {
-    if (!_scrollController.hasClients) return;
-    // 行高必须和 ListView 的 itemExtent 取同一个 token，否则高亮行会越滚越偏
-    final itemHeight = AppTheme.metrics.kSpace48;
-    final targetOffset =
-        (index * itemHeight) - (_scrollController.position.viewportDimension / 2) +
-            (itemHeight / 2);
-    final clamped = targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent);
-    _scrollController.animateTo(
-      clamped,
-      duration: AppMotion.slow,
-      curve: AppMotion.decelerate,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    final art = _onArt(context);
-    return Obx(() {
-      final lyrics = widget.viewModel.currentLyrics;
-      final currentIndex = widget.viewModel.currentLyricIndex.value;
-      final translatedLyrics = widget.viewModel.translatedLyrics;
-      final isTranslating = widget.viewModel.isTranslatingLyrics.value;
-      final hasTranslation = translatedLyrics.isNotEmpty && translatedLyrics.any((t) => t != null);
-
-      // 当高亮索引变化时自动滚动
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (currentIndex >= 0) _scrollToIndex(currentIndex);
-      });
-
-      if (lyrics.isEmpty) {
-        return Center(
-          child: Text(
-            '暂无歌词',
-            style: AppTextStyles.body(context).copyWith(color: art.muted),
-          ),
-        );
-      }
-
-      return Column(
-        children: [
-          // 翻译按钮
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: m.kSpace24, vertical: m.kSpace4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (isTranslating)
-                  Padding(
-                    padding: EdgeInsets.only(right: m.kSpace8),
-                    child: SizedBox(
-                      width: m.iconSize14,
-                      height: m.iconSize14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: AppTheme.metrics.strokeRegular,
-                        color: art.muted,
-                      ),
-                    ),
-                  ),
-                TextButton.icon(
-                  onPressed: isTranslating ? null : widget.viewModel.translateLyrics,
-                  // 这页恒压在深色 art 上，选中态用白色而不是强调色：
-                  // 亮色主题的 accent 是深色，落在 art 上等于把按钮关掉。
-                  icon: DrawIcon(StrokeIcons.translate,
-                    size: m.iconSize16,
-                    color: hasTranslation ? art.primary : art.muted,
-                  ),
-                  label: Text(
-                    hasTranslation ? '显示原文' : '翻译为中文',
-                    // 走 role 而不是裸 TextStyle：裸构造会丢掉 fontFamily，
-                    // 中西文混排时这行会跳回系统字体。
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: m.fontSize12,
-                      height: 1.2,
-                      color: hasTranslation ? art.primary : art.muted,
-                    ),
-                  ),
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.symmetric(horizontal: m.kSpace8, vertical: m.kSpace2),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // 歌词列表
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: m.kSpace24),
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: EdgeInsets.symmetric(
-                  vertical: MediaQuery.of(context).size.height * 0.15,
-                ),
-                itemCount: lyrics.length,
-                // 行高与 _scrollToIndex 的居中计算必须同一个值，否则高亮行会越滚越偏
-                itemExtent: m.kSpace48,
-                itemBuilder: (context, index) {
-                  final isCurrent = index == currentIndex;
-                  final track = lyrics[index];
-                  final translated = index < translatedLyrics.length ? translatedLyrics[index] : null;
-                  final displayText = (hasTranslation && translated != null) ? translated : track.title;
-                  return GestureDetector(
-                    onTap: () => widget.viewModel.seekTo(track.startMs.toInt()),
-                    child: Center(
-                      // 逐行淡入淡出而不是硬切：歌词高亮每隔几秒换一次，
-                      // 瞬时切换在暗背景上会闪一下。动画时长走全局 AppMotion。
-                      child: AnimatedDefaultTextStyle(
-                        duration: AppMotion.base,
-                        curve: AppMotion.standard,
-                        style: AppTextStyles.body(context).copyWith(
-                          color: isCurrent ? art.primary : art.faint,
-                          fontSize: isCurrent ? m.fontSize18 : m.fontSize15,
-                          fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
-                        ),
-                        child: Text(
-                          displayText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        ],
-      );
-    });
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
   }
 }

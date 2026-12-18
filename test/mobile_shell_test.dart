@@ -15,6 +15,7 @@ import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/widgets/screen_chrome_title.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -178,6 +179,42 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('移动外壳标题在纯文字与自定义 titleWidget 下字号一致', (tester) async {
+    const titleStyle = TextStyle(
+      fontSize: 21,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFF112233),
+    );
+
+    TextStyle? resolvedTitleStyle(String text) {
+      final richText = tester.widget<RichText>(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)),
+      );
+      return richText.text.style;
+    }
+
+    Widget buildShell(ScreenChromeData chrome) => MaterialApp(
+      theme: ThemeData(appBarTheme: const AppBarTheme(titleTextStyle: titleStyle)),
+      home: MobileChromeScaffold(
+        location: '/settings',
+        chrome: chrome,
+        child: const SizedBox.shrink(),
+      ),
+    );
+
+    await tester.pumpWidget(buildShell(const ScreenChromeData(title: '设置')));
+    final plainStyle = resolvedTitleStyle('设置');
+    expect(plainStyle?.fontSize, 21);
+
+    await tester.pumpWidget(
+      buildShell(const ScreenChromeData(titleWidget: ScreenChromeTitleText('书库'))),
+    );
+    final customStyle = resolvedTitleStyle('书库');
+    expect(customStyle?.fontSize, plainStyle?.fontSize);
+    expect(customStyle?.fontWeight, plainStyle?.fontWeight);
+    expect(customStyle?.color, plainStyle?.color);
+  });
+
   testWidgets('统一外壳只渲染 AppBar 与页面状态条，不再携带全局 tab', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -197,6 +234,41 @@ void main() {
     expect(find.text('页面正文'), findsOneWidget);
     expect(find.text('附近设备'), findsOneWidget);
     expect(find.byType(MobileBottomNav), findsNothing);
+
+    // 顶栏改为透明底 + 半透明着色 + 高斯模糊。
+    final appBar = tester.widget<AppBar>(find.byType(AppBar));
+    expect(appBar.backgroundColor, Colors.transparent);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    // 模糊层必须撑满 AppBar，否则透明底会变成没有模糊也没有着色。
+    expect(tester.getSize(find.byType(BackdropFilter)).height, kToolbarHeight);
+  });
+
+  testWidgets('声明自行处理 Insets 的页面正文延伸到顶栏背后并取得顶栏高度', (tester) async {
+    double? bodyTopInset;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MobileChromeScaffold(
+          location: '/collection/library',
+          chrome: const ScreenChromeData(
+            title: '书库',
+            mobileBodyHandlesInsets: true,
+          ),
+          child: Builder(
+            builder: (context) {
+              bodyTopInset = MediaQuery.paddingOf(context).top;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.extendBodyBehindAppBar, isTrue);
+    expect(bodyTopInset, kToolbarHeight);
   });
 
   testWidgets('可返回的子页使用统一的描边返回按钮', (tester) async {

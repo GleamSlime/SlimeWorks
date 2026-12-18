@@ -72,6 +72,29 @@ pub struct NovelDetectionDocument {
     pub samples: Vec<NovelDetectionSample>,
 }
 
+/// 获取书籍详情 JSON（字数、章节、阅读时长、EPUB 扩展元数据）。
+pub async fn get_novel_details(novel_id: String) -> Result<String, String> {
+    novel_reader::api::get_novel_details(novel_id)
+}
+
+/// 累加书籍阅读时长（秒），返回累计秒数。
+pub async fn add_novel_reading_seconds(
+    novel_id: String,
+    seconds: u64,
+) -> Result<u64, String> {
+    novel_reader::api::add_novel_reading_seconds(novel_id, seconds)
+}
+
+/// 获取全部书籍阅读时长 JSON（novelId → seconds）。
+pub async fn get_novel_reading_stats() -> Result<String, String> {
+    novel_reader::api::get_novel_reading_stats()
+}
+
+/// 获取书籍推荐分页 JSON（异步执行，避免 10 万级书库排序阻塞 UI）。
+pub async fn get_novel_recommendations(offset: usize, limit: usize) -> Result<String, String> {
+    novel_reader::api::get_novel_recommendations_json(offset, limit)
+}
+
 // 转换辅助函数
 fn convert_metadata(meta: novel_reader::types::NovelMetadata) -> NovelMetadata {
     NovelMetadata {
@@ -188,6 +211,11 @@ pub fn delete_novel_annotation(annotation_id: String) -> anyhow::Result<bool> {
 pub fn get_novel_content(file_path: String) -> anyhow::Result<NovelContent> {
     let content = novel_reader::get_novel_content(file_path).map_err(|e| anyhow::anyhow!(e))?;
     Ok(convert_content(content))
+}
+
+/// 只统计书籍章节数（不返回章节正文，避免首屏加载整本内容）。
+pub fn count_novel_chapters(file_path: String) -> anyhow::Result<i32> {
+    novel_reader::count_novel_chapters(file_path).map_err(|e| anyhow::anyhow!(e))
 }
 
 /// 获取特定章节的内容
@@ -472,11 +500,13 @@ pub fn cancel_search() -> anyhow::Result<()> {
 }
 
 /// 在所有书籍中搜索关键词（批量搜索，支持进度反馈和取消）
+/// `folder_id` 为空表示全书库搜索；指定文件夹时仅搜索该文件夹及子文件夹。
 pub fn search_in_all_novels_batched(
     keyword: String,
     batch_size: usize,
+    folder_id: Option<String>,
 ) -> anyhow::Result<Vec<SearchBatchResult>> {
-    let results = novel_reader::search_in_all_novels_batched(keyword, batch_size)
+    let results = novel_reader::search_in_all_novels_batched(keyword, batch_size, folder_id)
         .map_err(|e| anyhow::anyhow!(e))?;
     Ok(results
         .into_iter()
@@ -485,8 +515,12 @@ pub fn search_in_all_novels_batched(
 }
 
 /// 在所有书籍中搜索关键词（批量搜索，性能优化）
-pub fn search_in_all_novels(keyword: String) -> anyhow::Result<Vec<NovelSearchResult>> {
-    let results = novel_reader::search_in_all_novels(keyword).map_err(|e| anyhow::anyhow!(e))?;
+pub fn search_in_all_novels(
+    keyword: String,
+    folder_id: Option<String>,
+) -> anyhow::Result<Vec<NovelSearchResult>> {
+    let results = novel_reader::search_in_all_novels(keyword, folder_id)
+        .map_err(|e| anyhow::anyhow!(e))?;
     Ok(results.into_iter().map(convert_search_result).collect())
 }
 
@@ -635,4 +669,10 @@ pub fn add_novel_to_folder(
     let novels =
         novel_reader::add_novel_to_folder(file_paths, folder_id).map_err(|e| anyhow::anyhow!(e))?;
     Ok(novels.into_iter().map(convert_metadata).collect())
+}
+
+/// 按需补生成书库文件夹的合成封面（缓存缺失时由客户端触发，异步执行不阻塞 UI）
+pub fn ensure_novel_folder_covers(folder_ids: Vec<String>) -> anyhow::Result<()> {
+    novel_reader::folder_cover::ensure_folder_covers(&folder_ids);
+    Ok(())
 }

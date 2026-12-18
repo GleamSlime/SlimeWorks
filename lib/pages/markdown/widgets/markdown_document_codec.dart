@@ -238,7 +238,7 @@ class MarkdownDocumentCodec {
     var attempt = 0;
     while (source.contains(prefix)) {
       attempt++;
-      prefix = '${base}${attempt}_';
+      prefix = '$base${attempt}_';
     }
     return prefix;
   }

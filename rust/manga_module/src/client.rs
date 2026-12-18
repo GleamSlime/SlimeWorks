@@ -2177,7 +2177,7 @@ mod tests {
 
     /// `/manga/img` 的 file_server 来自 query，白名单外一律回落到本机配置的镜像
     #[test]
-    fn 图片host只认白名单() {
+    fn image_host_allows_only_whitelist() {
         // 内网/链路本地地址不能被透传，否则节点成了任意 URL 代理
         for evil in [
             "http://169.254.169.254",
@@ -2208,7 +2208,7 @@ mod tests {
 
     /// path 里的 `..` 不能把请求抬出 /static
     #[test]
-    fn 图片路径留在static之下() {
+    fn image_path_stays_under_static() {
         assert_eq!(MangaClient::normalize_image_path("/a/b/c.jpg"), "a/b/c.jpg");
         assert_eq!(MangaClient::normalize_image_path("a//./b"), "a/b");
         assert_eq!(MangaClient::normalize_image_path(""), "");

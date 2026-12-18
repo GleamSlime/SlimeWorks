@@ -20,11 +20,11 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/section_header.dart';
+import 'package:slime_works/pages/settings/components/node_settings_skeleton.dart';
 
 part 'node_editor_dialog.dart';
 
@@ -115,7 +115,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
       _headlessWarning = binary == null;
       _headlessHint = binary == null
           ? '未找到 ${HeadlessNodeLauncher.executableName}，请指定路径，'
-              '或把无头节点包解压后放到 /usr/local/bin（Windows 可放到程序目录）'
+                '或把无头节点包解压后放到 /usr/local/bin（Windows 可放到程序目录）'
           : saved != null
           ? '使用上次保存的路径'
           : '已自动找到可执行文件';
@@ -276,10 +276,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         title: const Text('已切换为无头模式'),
         content: Text('${result.message}\n\n点击下方按钮结束界面进程，节点会继续在后台运行。'),
         actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('退出界面'),
-          ),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('退出界面')),
         ],
       ),
     );
@@ -340,7 +337,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
   Widget build(BuildContext context) {
     final service = _service;
     if (_loading && service == null) {
-      return const ListSkeleton(compact: true);
+      return const NodeSettingsSkeleton();
     }
     if (_initError != null && service == null) {
       return RefreshableEmptyView(
@@ -351,10 +348,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
     if (service == null) {
       return RefreshableEmptyView(
         onRefresh: _init,
-        child: AsyncErrorView(
-          error: StateError('节点服务尚未就绪'),
-          onRetry: _init,
-        ),
+        child: AsyncErrorView(error: StateError('节点服务尚未就绪'), onRetry: _init),
       );
     }
 
@@ -363,7 +357,10 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
 
     final content = SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: mobileContentPadding(context, EdgeInsets.all(m.kSpace16)),
+      padding: mobileContentPadding(
+        context,
+        EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace16),
+      ),
       child: Obx(
         () => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,10 +370,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
             Container(
               width: double.infinity,
               padding: EdgeInsets.all(m.kSpace16),
-              decoration: AppCard.glassDecoration(
-                context,
-                borderRadius: m.radius12,
-              ),
+              decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -389,20 +383,14 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                           color: s.accentContainer,
                           borderRadius: m.radius8,
                         ),
-                        child: DrawIcon(
-                          StrokeIcons.computer,
-                          size: m.iconSize16,
-                          color: s.accent,
-                        ),
+                        child: DrawIcon(StrokeIcons.computer, size: m.iconSize16, color: s.accent),
                       ),
                       SizedBox(width: m.kSpace10),
-                      Expanded(
-                        child: Text(
-                          '本机节点服务',
-                          style: AppTextStyles.cardTitle(context),
-                        ),
+                      Expanded(child: Text('本机节点服务', style: AppTextStyles.cardTitle(context))),
+                      AppSwitch(
+                        value: service.localNodeEnabled.value,
+                        onChanged: _saveLocalSettings,
                       ),
-                      AppSwitch(value: service.localNodeEnabled.value, onChanged: _saveLocalSettings),
                     ],
                   ),
                   SizedBox(height: m.kSpace12),
@@ -430,10 +418,10 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                             service.localNodeAuthCode.value.isEmpty
                                 ? '未设置'
                                 : service.localNodeAuthCode.value,
-                            style: AppTextStyles.mono(context, size: m.fontSize13).copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: s.textPrimary,
-                            ),
+                            style: AppTextStyles.mono(
+                              context,
+                              size: m.fontSize13,
+                            ).copyWith(fontWeight: FontWeight.w600, color: s.textPrimary),
                           ),
                         ),
                         IconButton(
@@ -605,26 +593,18 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                 decoration: BoxDecoration(
                   color: s.surfaceSunken,
                   borderRadius: m.radius12,
-                  border: Border.all(
-                    color: s.hairline,
-                  ),
+                  border: Border.all(color: s.hairline),
                 ),
                 child: Column(
                   children: [
                     Container(
                       width: m.kSpace40,
                       height: m.kSpace40,
-                      decoration: BoxDecoration(
-                        color: s.accentContainer,
-                        borderRadius: m.radius10,
-                      ),
+                      decoration: BoxDecoration(color: s.accentContainer, borderRadius: m.radius10),
                       child: DrawIcon(StrokeIcons.cloudOff, size: m.iconSize20, color: s.accent),
                     ),
                     SizedBox(height: m.kSpace12),
-                    Text(
-                      '暂无远程节点',
-                      style: AppTextStyles.cardTitle(context),
-                    ),
+                    Text('暂无远程节点', style: AppTextStyles.cardTitle(context)),
                     SizedBox(height: m.kSpace4),
                     Text(
                       '点击右上角 + 添加远程节点',
@@ -652,15 +632,12 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                     : '不可达';
                 return Container(
                   margin: EdgeInsets.only(bottom: m.kSpace8),
-                  decoration: AppCard.glassDecoration(
-                    context,
-                    borderRadius: m.radius12,
-                  ),
+                  decoration: AppCard.glassDecoration(context, borderRadius: m.radius12),
                   child: ClipRRect(
                     borderRadius: m.radius12,
                     child: Row(
                       children: [
-                        Container(width: m.kSpace4, height: scaleH(72), color: statusRole.color),
+                        // Container(width: m.kSpace4, height: scaleH(72), color: statusRole.color),
                         Expanded(
                           child: ListTile(
                             title: Row(
@@ -705,7 +682,7 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  node.apiBaseUrl,
+                                  '外网: ${node.apiBaseUrl}',
                                   style: AppTextStyles.role(
                                     context,
                                     fontSize: m.fontSize12,
@@ -765,9 +742,6 @@ class _NodeSettingsTabState extends State<NodeSettingsTab> {
         ),
       ),
     );
-    return AppPullRefresh(
-      onRefresh: service.refreshNodeConnectivity,
-      child: content,
-    );
+    return AppPullRefresh(onRefresh: service.refreshNodeConnectivity, child: content);
   }
 }

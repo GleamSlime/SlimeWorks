@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:super_editor/super_editor.dart';
 
 import '../../../core/services/markdown_library_service.dart';
 import '../../../core/theme/app_semantics.dart';
+import '../../../core/widgets/page_container.dart';
 import 'markdown_document_codec.dart';
 import 'markdown_image.dart';
 
@@ -437,7 +438,7 @@ class _MarkdownRichEditorState extends State<MarkdownRichEditor> {
         rules: [
           StyleRule(BlockSelector.all, (doc, node) {
             return {
-              Styles.maxWidth: 860.0,
+              Styles.maxWidth: ContentWidth.regular.rawMaxWidth,
               Styles.padding: const CascadingPadding.all(0),
               Styles.textStyle: base,
             };

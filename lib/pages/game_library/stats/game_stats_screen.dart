@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_stats_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
 
 class GameStatsScreen extends BasePage<GameLibraryStatsViewModel> {
   const GameStatsScreen({super.key});
@@ -26,6 +28,7 @@ class _GameStatsScreenState extends BasePageState<GameLibraryStatsViewModel, Gam
   ScreenChromeData _buildChromeData() {
     return ScreenChromeData(
       title: '游玩统计',
+      mobileBodyHandlesInsets: true,
       actions: <Widget>[
         FilledButton.icon(
           onPressed: _pickRange,
@@ -53,6 +56,10 @@ class _GameStatsScreenState extends BasePageState<GameLibraryStatsViewModel, Gam
   }
 
   @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const GameStatsSkeleton();
+
+  @override
   Widget buildContent(BuildContext context) {
     return ScreenChrome(
       data: _buildChromeData(),
@@ -68,8 +75,8 @@ class _GameStatsScreenState extends BasePageState<GameLibraryStatsViewModel, Gam
                   .map((DayPlayTime e) => e.durationSec)
                   .reduce((int a, int b) => a > b ? a : b);
 
-        return ListView(
-          padding: EdgeInsets.all(AppTheme.metrics.kSpace16),
+        return Builder(builder: (bodyContext) => ListView(
+          padding: mobileContentPadding(bodyContext, EdgeInsets.all(AppTheme.metrics.kSpace16)),
           children: <Widget>[
             Card(
               child: Padding(
@@ -120,7 +127,7 @@ class _GameStatsScreenState extends BasePageState<GameLibraryStatsViewModel, Gam
                 ),
               ),
           ],
-        );
+        ));
       }),
     );
   }

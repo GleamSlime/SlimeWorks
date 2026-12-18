@@ -62,6 +62,17 @@ void main() {
   final routes = allRoutes
       .where((route) => onlyPaths == null || onlyPaths.contains(route.path))
       .toList();
+  if (onlyPaths != null && routes.length != onlyPaths.length) {
+    final known = allRoutes.map((route) => route.path).toSet();
+    throw ArgumentError.value(
+      onlyPaths.where((path) => !known.contains(path)).join(', '),
+      'only',
+      '包含未登记的导出路由；可用路由见 tool/figma_export/routes.dart',
+    );
+  }
+  if (routes.isEmpty) {
+    throw ArgumentError.value(only, 'only', '没有匹配到任何导出路由');
+  }
 
   setUpAll(() async {
     PathProviderPlatform.instance = _ExportPathProvider();
@@ -147,8 +158,12 @@ void main() {
             ? MockNovelData.instance.novels.first
             : null,
       );
-      getIt<DesktopScreenProvider>().setWidth(designSize.width);
-      getIt<DesktopScreenProvider>().setHeight(designSize.height);
+      final screenProvider = getIt<DesktopScreenProvider>();
+      screenProvider.setWidth(designSize.width);
+      screenProvider.setHeight(designSize.height);
+      // 阅读器、看图页会进入桌面沉浸模式。路由测试共用 GetIt 单例，换页时
+      // 必须恢复外壳，否则后续页面截图和节点会缺少侧栏/顶栏。
+      screenProvider.desktopImmersiveMode.value = false;
       if (route.extraKey == 'lan-chat-vm') {
         // 聊天页复用互传页的 GetX 实例；直达该路由时测试需补上同一依赖。
         Get.put(LanTransferViewModel());

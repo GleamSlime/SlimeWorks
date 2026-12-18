@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
 import 'package:slime_works/core/feedback/app_feedback.dart';
+import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
@@ -21,10 +22,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:slime_works/pages/collection/library/components/library_item.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart';
 import 'package:slime_works/mock/seams/novel_api_seam.dart' as rust_api;
+import 'package:slime_works/view_models/novel_library_folder_cover_mixin.dart';
 
 part 'novel_library_viewmodel_novel.dart';
 part 'novel_library_viewmodel_actions.dart';
 part 'novel_library_vm_load_state.dart';
+part 'novel_library_chapter_counts.dart';
 
 const Loggers _logger = Loggers(name: '书库');
 
@@ -70,7 +73,9 @@ class _FolderCoverCandidates {
 }
 
 /// 书库 ViewModel
-class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
+class NovelLibraryViewModel extends BaseViewModel
+    with _NovelLibraryLoadErrors, NovelFolderCoverCacheMixin {
+  @override
   final NodeSettingsService nodeSettingsService = getIt<NodeSettingsService>();
   Worker? _nodeMutationWorker;
 
@@ -134,6 +139,7 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   final isClearingNovels = false.obs;
 
   // 文件夹数据
+  @override
   final folders = <NovelFolder>[].obs;
 
   /// 当前文件夹 ID，null = 根目录
@@ -170,6 +176,9 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   /// 远程章节数补齐是否在跑：刷新/导入可能并发触发，只允许一轮在途
   bool _remoteChapterCountsInFlight = false;
 
+  /// 本机章节数补齐是否在跑：同一时间只允许一轮，翻页触发的重复调用直接跳过
+  bool _localChapterCountsInFlight = false;
+
   // 远程节点映射
   final remoteNovelNodeId = <String, String>{}.obs;
   final remoteNovelNodeName = <String, String>{}.obs;
@@ -183,6 +192,7 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   /// 旧节点没有 `list_novel_folders` 时保持空表，退回归结到书籍反推。
   /// ★ 用 RxMap 而非普通 Map：它是 filteredItems 的输入之一，
   ///   普通 Map 变化不会通知 Obx，「新建空文件夹后列表不刷新」就是这么来的。
+  @override
   final remoteFolderRows = <String, Map<String, dynamic>>{}.obs;
 
   // 排序相关
@@ -390,10 +400,12 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   }
 
   /// 远程文件夹的节点 ID（本地文件夹返回 null）
+  @override
   String? getRemoteFolderNodeId(String folderId) =>
       parseRemoteFolderSyntheticId(folderId)?.$1;
 
   /// 远程文件夹在节点侧的原始 ID（本地文件夹返回 null）
+  @override
   String? getRemoteFolderRawId(String folderId) =>
       parseRemoteFolderSyntheticId(folderId)?.$2;
 
@@ -407,7 +419,6 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     // 索引在 novels/remoteNovels 下一次变更时整体重建
     return <NovelMetadata>[];
   }
-
   // ── 文件夹→书籍 派生缓存（审计 #5） ────────────────────────────────────────
   // 原实现每张文件夹卡 build 期间做 O(全部书籍) 过滤 + 逐封面 existsSync，
   // SMB/外置卷上每次重建近百次网络 stat。改为：novels/remoteNovels/映射表变更
@@ -477,6 +488,7 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   /// 缓存失效通知：Obx 里读它即可在数据/存在性变化后重建。
   /// ★ 只允许在 build/Obx 中读取；勿在 initState 里读 .value
   ///（GetX 4.7.3 会把父 Obx 注册成依赖导致整树反复重建）。
+  @override
   final coverCheckEpoch = 0.obs;
 
   /// 数据源变更时挂失效标记（ever worker 回调，不主动 rebuild UI）。
@@ -484,6 +496,7 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     _folderBooksCacheDirty = true;
     // 虚拟目录树由同一批数据源推导，必须一并失效
     _remoteVirtualFoldersCache = null;
+    onFolderCoverDataChanged();
   }
 
   /// 缓存命中时补读一次输入 Rx。
@@ -742,7 +755,10 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
         results = contentSearchResults.toList();
       } else {
         final lq = query.toLowerCase();
-        final merged = <NovelMetadata>[...novels, ...remoteNovels];
+        final merged = scopeNovelsToCurrentFolder([
+          ...novels,
+          ...remoteNovels,
+        ]);
         results =
             merged.where((n) => n.title.toLowerCase().contains(lq)).toList()
               ..sort((a, b) {
@@ -849,7 +865,10 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   List<NovelMetadata> searchNovelsByTitle(String value) {
     final query = value.trim().toLowerCase();
     if (query.isEmpty) return const <NovelMetadata>[];
-    final merged = <NovelMetadata>[...novels, ...remoteNovels];
+    final merged = scopeNovelsToCurrentFolder([
+      ...novels,
+      ...remoteNovels,
+    ]);
     return merged.where((n) => n.title.toLowerCase().contains(query)).toList()
       ..sort((a, b) {
         final at = a.title.toLowerCase();
@@ -944,11 +963,6 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
 
   /// 是否可以加载更多
   bool get canLoadMore => filteredItems.length > displayedItemCount.value;
-
-  /// 加载更多项目
-  void loadMoreItems() {
-    if (canLoadMore) _increaseDisplayedCount(filteredItems.length);
-  }
 
   /// 重置分页（切换文件夹或筛选时调用）
   void resetPagination() {
@@ -1059,6 +1073,9 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
   /// 数据变更挂钩是否已安装（幂等）
   bool _dataHooksInstalled = false;
 
+  /// 书库导入 / AI 解析在全局任务坞中的映射适配器（未注册时为空）。
+  NovelImportTaskAdapter? _importTaskAdapter;
+
   /// 安装派生缓存失效 + 封面存在性检查的数据源挂钩。
   ///
   /// ★ 不能只放 onInitAsync：那是 BasePage 的页面级钩子，VM 被直接使用
@@ -1100,6 +1117,10 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     _activeNodeWorker ??= ever<String>(nodeSettingsService.activeNodeId, (_) {
       unawaited(refreshNovelAiTasks());
     });
+    if (getIt.isRegistered<NovelImportTaskAdapter>()) {
+      _importTaskAdapter = getIt<NovelImportTaskAdapter>();
+      _importTaskAdapter!.attach(this);
+    }
   }
 
   @override
@@ -1158,6 +1179,8 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
       _novelAiTaskCompletion?.complete();
     }
+    _importTaskAdapter?.detach(this);
+    _importTaskAdapter = null;
     super.onClose();
   }
 
@@ -1449,11 +1472,7 @@ class NovelLibraryViewModel extends BaseViewModel with _NovelLibraryLoadErrors {
     );
   }
 
-  void showSnack(
-    String title,
-    String message, {
-    Duration? duration,
-  }) {
+  void showSnack(String title, String message, {Duration? duration}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       AppFeedback.legacyTitle(
         title,

@@ -7,6 +7,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -81,13 +82,13 @@ class SentryLogStatsPanel extends StatelessWidget {
             _buildOverviewRow(theme, m, s, totalEvents, projects.length),
             SizedBox(height: m.kSpace16),
             if (levelCounts.isNotEmpty) ...[
-              _buildSectionTitle(theme, m, s, '级别分布'),
+              SectionHeader(title: '级别分布', dense: true, leading: _buildAccentBar(m, s), padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildLevelDistribution(theme, m, s, levelCounts),
               SizedBox(height: m.kSpace16),
             ],
             if (projects.isNotEmpty) ...[
-              _buildSectionTitle(theme, m, s, '项目列表'),
+              SectionHeader(title: '项目列表', dense: true, leading: _buildAccentBar(m, s), padding: EdgeInsets.zero),
               SizedBox(height: m.kSpace8),
               _buildProjectGrid(context, theme, m, s, projects),
             ],
@@ -97,33 +98,22 @@ class SentryLogStatsPanel extends StatelessWidget {
     });
   }
 
-  /// 构建分区标题
-  Widget _buildSectionTitle(ThemeData theme, ThemeMetrics m, AppSemantic s, String title) {
-    return Row(
-      children: [
-        Container(
-          width: m.kSpace3,
-          height: m.kSpace14,
-          decoration: BoxDecoration(
-            color: s.accent,
-            borderRadius: m.radius2,
-            boxShadow: [
-              BoxShadow(
-                color: s.accent.withAlpha(40),
-                blurRadius: scaleW(4),
-                offset: Offset(scaleW(2), 0),
-              ),
-            ],
+  /// 统计面板的语义色竖条，保留视觉上的根节点标识
+  Widget _buildAccentBar(ThemeMetrics m, AppSemantic s) {
+    return Container(
+      width: m.kSpace3,
+      height: m.kSpace14,
+      decoration: BoxDecoration(
+        color: s.accent,
+        borderRadius: m.radius2,
+        boxShadow: [
+          BoxShadow(
+            color: s.accent.withAlpha(40),
+            blurRadius: scaleW(4),
+            offset: Offset(scaleW(2), 0),
           ),
-        ),
-        SizedBox(width: m.kSpace8),
-        Text(
-          title,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

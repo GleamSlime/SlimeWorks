@@ -6,11 +6,13 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
+import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_pending_viewmodel.dart';
 
@@ -37,11 +39,16 @@ class _LedgerPendingScreenState
   Future<void> fetchData() => viewModel.reload();
 
   @override
+  Widget buildLoadingSkeleton(BuildContext context) =>
+      const LedgerPendingSkeleton();
+
+  @override
   Widget buildContent(BuildContext context) {
     final m = AppTheme.metrics;
     return ScreenChrome(
       data: ScreenChromeData(
         title: '待确认账单',
+        mobileBodyHandlesInsets: true,
         toolbar: ledgerBottomNavMode(context)
             ? null
             : const LedgerTabs(current: '/ledger/pending'),
@@ -102,7 +109,7 @@ class _LedgerPendingScreenState
           ),
         ],
       ),
-      child: Obx(() => _buildBody(context)),
+      child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
     );
   }
 
@@ -121,7 +128,7 @@ class _LedgerPendingScreenState
         label: const Text('去设置邮箱账单'),
       ),
       child: ListView(
-        padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+        padding: mobileContentPadding(context, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
         children: <Widget>[
           Row(
             children: <Widget>[

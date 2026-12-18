@@ -10,7 +10,7 @@ import '../../core/utils/app_error.dart';
 import '../../core/viewmodels/base_viewmodel.dart';
 import '../../pages/markdown/models/markdown_models.dart';
 
-class MarkdownLibraryViewModel extends BaseViewModel {
+class MarkdownLibraryViewModel extends BaseViewModel with VisibilityPolling {
   MarkdownLibraryViewModel({MarkdownLibraryService? service})
     : _service = service ?? GetIt.instance<MarkdownLibraryService>();
 
@@ -26,7 +26,6 @@ class MarkdownLibraryViewModel extends BaseViewModel {
 
   /// 需要密码的目录；由页面弹出密码框，不在 VM 中保存密码。
   final Rx<MarkdownFolder?> pendingUnlockFolder = Rx<MarkdownFolder?>(null);
-  Timer? _pollTimer;
   Worker? _nodeWorker;
   AppLifecycleListener? _appLifecycle;
   bool _loading = false;
@@ -97,9 +96,14 @@ class MarkdownLibraryViewModel extends BaseViewModel {
       currentFolderId.value = '';
       reload();
     });
-    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (!busy.value) reload(silent: true);
-    });
+    // 15 秒文档库同步轮询只在页面可见时存在；切走销毁，切回立即刷新一次。
+    startPolling(
+      const Duration(seconds: 15),
+      () {
+        if (!busy.value) unawaited(reload(silent: true));
+      },
+      onVisible: () => unawaited(reload(silent: true)),
+    );
     _appLifecycle = AppLifecycleListener(onResume: () => reload(silent: true));
     await reload();
     super.onInitAsync();
@@ -357,7 +361,6 @@ class MarkdownLibraryViewModel extends BaseViewModel {
 
   @override
   void onClose() {
-    _pollTimer?.cancel();
     _appLifecycle?.dispose();
     _nodeWorker?.dispose();
     super.onClose();

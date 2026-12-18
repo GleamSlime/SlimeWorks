@@ -25,6 +25,8 @@
     fn state_machine_blocks_late_events_after_cancel() {
         assert!(JobState::Queued.can_transition_to(JobState::Running));
         assert!(JobState::Running.can_transition_to(JobState::Cancelled));
+        // 探测后、进入编码前也可能判定无需压缩并直接跳过。
+        assert!(JobState::Running.can_transition_to(JobState::Skipped));
         // 取消后迟到的进程事件不能把任务写回 completed
         assert!(!JobState::Cancelled.can_transition_to(JobState::Completed));
         assert!(!JobState::Completed.can_transition_to(JobState::Queued));

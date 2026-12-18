@@ -8,6 +8,21 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 
+/// 当前是否使用页面内本地顶栏（移动端 / 桌面窄窗）。
+///
+/// 桌面宽屏由全局顶栏统一渲染；自绘可隐藏顶栏的沉浸页也要按这一判据
+/// 决定是否自己画顶栏，避免与全局顶栏叠成两层。
+bool useLocalScreenChrome({bool fallback = false}) {
+  if (Platform.isAndroid || Platform.isIOS) return true;
+  if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+    // 应用/测试销毁时 GetIt 可能先于 widget tree 重置；此时沿用调用方
+    // 提供的最后一次结果，不能在这里重新查找已注销的 provider。
+    if (!getIt.isRegistered<DesktopScreenProvider>()) return fallback;
+    return getIt<DesktopScreenProvider>().isMobile.value;
+  }
+  return false;
+}
+
 /// 页面 Chrome 管理器
 ///
 /// - **桌面端宽屏**：将 [ScreenChromeData] 注册到 [DesktopScreenProvider]，
@@ -37,17 +52,10 @@ class _ScreenChromeState extends State<ScreenChrome> {
 
   /// 是否使用本地 Scaffold 渲染（移动端 或 桌面端窄屏模式）
   bool get _useLocalChrome {
-    if (Platform.isAndroid || Platform.isIOS) return true;
-    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      // 应用/测试销毁时 GetIt 可能先于 widget tree 重置；此时沿用最后一次
-      // 渲染形态，不能在 dispose 里重新查找已经注销的 provider。
-      if (!getIt.isRegistered<DesktopScreenProvider>()) {
-        return _lastUseLocalChrome;
-      }
-      _lastUseLocalChrome = getIt<DesktopScreenProvider>().isMobile.value;
-      return _lastUseLocalChrome;
-    }
-    return false;
+    // 应用/测试销毁时 GetIt 可能先于 widget tree 重置；此时沿用最后一次
+    // 渲染形态，不能在 dispose 里重新查找已经注销的 provider。
+    _lastUseLocalChrome = useLocalScreenChrome(fallback: _lastUseLocalChrome);
+    return _lastUseLocalChrome;
   }
 
   @override

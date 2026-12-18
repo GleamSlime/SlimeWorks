@@ -18,6 +18,7 @@ import 'package:slime_works/core/services/reader_window_launcher.dart';
 import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:slime_works/core/services/screen_wake_lock.dart';
 import 'package:slime_works/core/utils/reader_annotation_render.dart';
+import 'package:slime_works/core/utils/reader_load_timing.dart';
 import 'package:slime_works/core/utils/reader_paginator.dart';
 import 'package:slime_works/core/utils/reader_immersive_controller.dart';
 import 'package:slime_works/core/utils/reader_keyboard.dart';
@@ -29,6 +30,7 @@ import 'package:slime_works/pages/novel_reader/components/reader_annotation_pane
 import 'package:slime_works/pages/novel_reader/components/reader_catalog_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_curl_page_view.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_mobile_layout.dart';
+import 'package:slime_works/pages/novel_reader/components/reader_pagination_loading.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_settings_sheet.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
@@ -137,7 +139,7 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
       // 旧请求晚回来：丢掉，不能把新章正文覆盖成上一章。
       if (!mounted || requestId != _chapterRequestId) return;
       setState(() {
-        _chapterText = content;
+        _chapterText = _rewriteChapterImages(content);
         _chapterLoading = false;
       });
       _lastSuccessfulIndex = index;
@@ -196,6 +198,23 @@ class _RemoteNovelReaderDialogState extends State<RemoteNovelReaderDialog> {
     final rest = id.substring(prefix.length);
     final sep = rest.indexOf(':');
     return sep < 0 ? rest : rest.substring(sep + 1);
+  }
+
+  /// 章节里的相对图片地址改走节点按需图片接口（新节点返回资源路径时生效）。
+  String _rewriteChapterImages(String html) {
+    final novelId = _rawNovelIdFor(widget.metadata.id);
+    final version = int.tryParse('${widget.metadata.modifiedAt}');
+    return rewriteRemoteChapterImageUrls(
+      html,
+      (src) =>
+          _service.buildNodeNovelEpubImageUrl(
+            nodeId: widget.nodeId,
+            novelId: novelId,
+            resource: src,
+            cacheBuster: version,
+          ) ??
+          '',
+    );
   }
 
   @override
@@ -316,6 +335,11 @@ class RemoteNovelReaderPage extends StatefulWidget {
   final VoidCallback? onCloseFloatingWindow;
   final VoidCallback? onEscapeFloatingWindow;
 
+  /// 从书库全文搜索概览点入时的初始定位。
+  final int? initialChapterIndex;
+  final String? searchKeyword;
+  final int? searchPosition;
+
   const RemoteNovelReaderPage({
     super.key,
     required this.metadata,
@@ -325,6 +349,9 @@ class RemoteNovelReaderPage extends StatefulWidget {
     this.floatingWindow = false,
     this.onCloseFloatingWindow,
     this.onEscapeFloatingWindow,
+    this.initialChapterIndex,
+    this.searchKeyword,
+    this.searchPosition,
   });
 
   @override
@@ -558,33 +585,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     return title;
   }
 
-  double _mobileReaderBottomBarHeight() {
-    return scaleW(60) + MediaQuery.paddingOf(context).bottom;
-  }
-
   /// 正文区的内边距。
   ///
   /// 顶栏/底栏是覆盖层，不占布局空间，但这里仍按“常驻工具栏”预留固定区域：
   /// 沉浸切换只做覆盖层动画，绝不能让排版尺寸变化。否则每次点屏幕中央都会
   /// 重新分页、页码跳变，阅读位置也跟着漂。
-  EdgeInsets _mobileReaderContentPadding(BuildContext context) {
-    final insets = MediaQuery.paddingOf(context);
-    final horizontal = math.max(appMetrics.kSpace12, 0.0);
-    return EdgeInsets.fromLTRB(
-      math.max(horizontal, insets.left),
-      insets.top + scaleW(44) + AppTheme.metrics.kSpace8,
-      math.max(horizontal, insets.right),
-      insets.bottom + _mobileReaderBottomBarHeight(),
-    );
-  }
-
   EdgeInsets _readerContentPadding(
     BuildContext context,
     BoxConstraints constraints, {
     bool twoColumns = false,
   }) {
     if (!_desktopLayout) {
-      return _mobileReaderContentPadding(context);
+      return ReaderMobileLayout.mobileContentPadding(
+        MediaQuery.of(context),
+      );
     }
     final insets = MediaQuery.paddingOf(context);
     // 左右按可读区真实宽度居中，行宽随窗口铺开；上下预留顶栏/底栏与安全区，
@@ -595,10 +609,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     );
     return EdgeInsets.fromLTRB(
       horizontal,
-      insets.top + scaleW(44) + AppTheme.metrics.kSpace24,
+      insets.top +
+          ReaderMobileLayout.topBarHeight +
+          AppTheme.metrics.kSpace24,
       horizontal,
-      // scaleW(60) 是底栏高度，安全区已由 insets.bottom 计入
-      insets.bottom + scaleW(60) + AppTheme.metrics.kSpace24,
+      // ReaderMobileLayout.bottomBarHeight 是底栏高度，安全区已由 insets.bottom 计入
+      insets.bottom +
+          ReaderMobileLayout.bottomBarHeight +
+          AppTheme.metrics.kSpace24,
     );
   }
 
@@ -610,6 +628,74 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _immersive.exit();
       _scheduleImmersiveIdle();
     }
+  }
+
+  bool get _hasReaderError => _error != null || _chapterError != null;
+
+  /// 章节/书籍加载失败后重试：保留原章节定位，清掉错误并重新进入加载态。
+  Future<void> _retryReaderLoad() async {
+    if (_error != null) {
+      setState(() {
+        _error = null;
+        _loading = true;
+      });
+      await _load();
+      return;
+    }
+    if (_chapterError != null) {
+      await _loadChapter(_selected);
+    }
+  }
+
+  Widget _buildReaderErrorView(String message) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(m.kSpace24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DrawIcon(
+              StrokeIcons.errorOutline,
+              size: m.iconSize64,
+              color: s.danger.color,
+            ),
+            SizedBox(height: m.kSpace16),
+            Text(
+              message,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize15,
+                color: s.danger.color,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            SizedBox(height: m.kSpace16),
+            Wrap(
+              spacing: m.kSpace12,
+              runSpacing: m.kSpace8,
+              alignment: WrapAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  key: const ValueKey('remote-reader-error-retry'),
+                  onPressed: _retryReaderLoad,
+                  icon: DrawIcon(StrokeIcons.refresh),
+                  label: const Text('重试'),
+                ),
+                // 报错页必须自带返回：沉浸层异常时用户也不能被困在阅读页。
+                OutlinedButton.icon(
+                  key: const ValueKey('remote-reader-error-back'),
+                  onPressed: _closeReader,
+                  icon: DrawIcon(StrokeIcons.arrowBack),
+                  label: const Text('返回书库'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// 停留 30 秒无操作且没有选区/面板时自动进入沉浸。
@@ -750,7 +836,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     final hasImages =
         _looksLikeReaderHtml(trimmed) &&
         RegExp(r'<img\b', caseSensitive: false).hasMatch(trimmed);
+    final watch = Stopwatch()..start();
     final source = hasImages ? trimmed : _readerMobileSource(trimmed);
+    if (!hasImages && _looksLikeReaderHtml(trimmed)) {
+      ReaderLoadTiming.htmlText(
+        chapter: _selected,
+        inputChars: trimmed.length,
+        outputChars: source.length,
+        elapsed: watch.elapsed,
+      );
+    }
     _mobileSourceChapter = chapterText;
     _mobileSourceContent = source;
     _mobileSourceHasImages = hasImages;
@@ -790,77 +885,53 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
     report(0);
     final future =
-        (hasImages
-                ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
-                    html: source,
-                    size: viewport,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  )
-                : ReaderPaginator.paginateWithOffsetsAsync(
-                    text: source,
-                    size: viewport,
-                    style: style,
-                    scaler: scaler,
-                    isCancelled: cancelled,
-                    onProgress: report,
-                  ))
-            .then((pages) {
-              if (cancelled() || pages.isEmpty) return;
-              setState(() {
-                _syncPagination(
-                  key,
-                  pages,
-                  htmlPages: hasImages,
-                  columns: columns,
-                );
-              });
-            });
+        ReaderLoadTiming.measurePaginationAsync(
+          chapter: _selected,
+          sourceLength: source.length,
+          html: hasImages,
+          run: () => hasImages
+              ? ReaderPaginator.paginateHtmlWithOffsetsAsync(
+                  html: source,
+                  size: viewport,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                )
+              : ReaderPaginator.paginateWithOffsetsAsync(
+                  text: source,
+                  size: viewport,
+                  style: style,
+                  scaler: scaler,
+                  isCancelled: cancelled,
+                  onProgress: report,
+                ),
+        ).then((pages) {
+          if (cancelled() || pages.isEmpty) return;
+          setState(() {
+            _syncPagination(
+              key,
+              pages,
+              htmlPages: hasImages,
+              columns: columns,
+              async: true,
+            );
+          });
+        });
     unawaited(future);
   }
 
-  Widget _buildPaginationLoading(BuildContext context) {
-    final semantic = AppSemantic.of(context);
-    return Center(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _paginationProgress,
-        builder: (context, progress, _) {
-          final percent = (progress * 100).clamp(0, 100).round();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: semantic.accent,
-                  value: percent >= 100 ? 1 : null,
-                ),
-              ),
-              SizedBox(height: appMetrics.kSpace12),
-              Text(
-                '正在分页 $percent%',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: appMetrics.fontSize12,
-                  color: semantic.textSecondary,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildPaginationLoading(BuildContext context) => ReaderPaginationLoading(
+    progress: _paginationProgress,
+    fontSize: appMetrics.fontSize12,
+  );
 
   void _syncPagination(
     Object key,
     List<({String text, int startOffset})> nextPages, {
     required bool htmlPages,
     required int columns,
+    required bool async,
   }) {
     if (_paginationKey == key) return;
     _paginationGeneration++;
@@ -955,6 +1026,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       _pageIndex = targetScreen;
       _schedulePageJump(targetScreen);
     }
+    final frameWatch = Stopwatch()..start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _paginationKey != key) return;
+        ReaderLoadTiming.firstFrame(
+          chapter: _selected,
+          pages: nextPages.length,
+          pageIndex: targetColumn,
+          async: async,
+          elapsed: frameWatch.elapsed,
+        );
+      });
+    });
     if (pageCountChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
@@ -1442,26 +1527,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       onJump: (annotation) async =>
           _annotationController.requestJump(annotation),
     ),
-    ReaderPanelKind.settings: (context) => ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: ColoredBox(
-        color: _readerBgColor,
-        child: ReaderSettingsSheet(
-          fontSize: _readerFontSize,
-          lineHeightPixels: _readerLineHeight * _readerFontSize,
-          paperColor: _readerBgColor,
-          onFontSizeChanged: _setReaderFontSize,
-          onLineHeightChanged: _setReaderLineHeight,
-          onPaperColorChanged: (color) {
-            setState(() => _readerBgColor = color);
-            unawaited(ReaderPreferences.savePaperColor(color));
-          },
-          curlPageTurn: _curlPageTurn,
-          onCurlPageTurnChanged: (value) {
-            setState(() => _curlPageTurn = value);
-            unawaited(ReaderPreferences.saveCurlPageTurn(value));
-          },
-        ),
+    ReaderPanelKind.settings: (context) => ColoredBox(
+      color: _readerBgColor,
+      child: ReaderSettingsSheet(
+        fontSize: _readerFontSize,
+        lineHeightPixels: _readerLineHeight * _readerFontSize,
+        paperColor: _readerBgColor,
+        onFontSizeChanged: _setReaderFontSize,
+        onLineHeightChanged: _setReaderLineHeight,
+        onPaperColorChanged: (color) {
+          setState(() => _readerBgColor = color);
+          unawaited(ReaderPreferences.savePaperColor(color));
+        },
+        curlPageTurn: _curlPageTurn,
+        onCurlPageTurnChanged: (value) {
+          setState(() => _curlPageTurn = value);
+          unawaited(ReaderPreferences.saveCurlPageTurn(value));
+        },
       ),
     ),
     ReaderPanelKind.more: (context) => ReaderMorePanel(
@@ -1563,6 +1645,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     return sep < 0 ? rest : rest.substring(sep + 1);
   }
 
+  /// 章节里的相对图片地址改走节点按需图片接口（新节点返回资源路径时生效）。
+  String _rewriteChapterImages(String html) {
+    final novelId = _rawNovelIdFor(widget.metadata.id);
+    final version = int.tryParse('${widget.metadata.modifiedAt}');
+    return rewriteRemoteChapterImageUrls(
+      html,
+      (src) =>
+          _service.buildNodeNovelEpubImageUrl(
+            nodeId: widget.nodeId,
+            novelId: novelId,
+            resource: src,
+            cacheBuster: version,
+          ) ??
+          '',
+    );
+  }
+
   /// 切换收藏：先本地乐观更新（按钮立刻响应），再落节点。
   /// 失败则回滚并提示，避免"看起来收藏了其实没存"。
   Future<void> _toggleFavorite() async {
@@ -1635,12 +1734,12 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         filePath: widget.metadata.filePath,
       );
       if (!mounted) return;
-      // 恢复到上次读到的章节。此前这里硬编码 _selected = 0，
-      // 于是每次打开都从头开始（用户报的「没有阅读历史」）。
-      final resume = _chapterIndexForProgress(
-        chapters.length,
-        widget.metadata.progress,
-      );
+      // 恢复到上次读到的章节；从全文搜索概览点入则直达命中章节。
+      // 此前这里硬编码 _selected = 0，于是每次打开都从头开始（用户报的「没有阅读历史」）。
+      final initialChapter = widget.initialChapterIndex;
+      final resume = initialChapter == null
+          ? _chapterIndexForProgress(chapters.length, widget.metadata.progress)
+          : initialChapter.clamp(0, chapters.length - 1);
       setState(() {
         _chapters = chapters;
         _loading = false;
@@ -1650,11 +1749,13 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       if (chapters.isNotEmpty) {
         final rawPosition =
             widget.metadata.progress.clamp(0.0, 1.0) * chapters.length;
-        final pageFraction =
-            resume == chapters.length - 1 && rawPosition >= chapters.length
+        final pageFraction = initialChapter != null
+            ? 0.0
+            : resume == chapters.length - 1 && rawPosition >= chapters.length
             ? 1.0
             : rawPosition - resume;
         await _loadChapter(resume, pageFraction: pageFraction.clamp(0.0, 1.0));
+        await _applyInitialSearchJump(resume);
       }
     } catch (e) {
       if (!mounted) return;
@@ -1662,7 +1763,38 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         _error = e.toString();
         _loading = false;
       });
+      // 打开书籍/章节目录失败时退出沉浸，防止停在无返回入口的错误页。
+      _setImmersive(false);
     }
+  }
+
+  /// 从书库全文搜索概览点入：记录单条命中并滚动到对应位置。
+  Future<void> _applyInitialSearchJump(int chapterIndex) async {
+    if (!mounted || chapterIndex < 0 || chapterIndex >= _chapters.length) {
+      return;
+    }
+    final keyword = widget.searchKeyword?.trim() ?? '';
+    if (keyword.isEmpty) return;
+    final position = widget.searchPosition ?? 0;
+    final title = '${_chapters[chapterIndex]['title'] ?? ''}'.trim();
+    setState(() {
+      _searchQuery = keyword;
+      _searchResults = [
+        <String, dynamic>{
+          'chapter_index': chapterIndex,
+          'chapter_title': title,
+          'snippet': '',
+          'position': position,
+          'result_index': 0,
+        },
+      ];
+      _activeSearchIndex = 0;
+    });
+    if (position <= 0 || _selected != chapterIndex) return;
+    final searchText = _readerSearchText(_chapterText);
+    if (searchText.isEmpty) return;
+    _pendingPageFraction = (position / searchText.runes.length).clamp(0.0, 1.0);
+    _scheduleProgressSave();
   }
 
   Future<bool> _loadChapter(
@@ -1702,7 +1834,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       );
       if (!mounted || requestId != _chapterRequestId) return false;
       setState(() {
-        _chapterText = content;
+        _chapterText = _rewriteChapterImages(content);
         _chapterLoading = false;
       });
       return true;
@@ -1713,6 +1845,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         _chapterError = e.toString();
         _chapterLoading = false;
       });
+      // 报错时强制退出沉浸，否则移动端顶栏被隐藏、无法返回书库列表页。
+      _setImmersive(false);
       return false;
     }
   }
@@ -1778,24 +1912,31 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
         }
         return _buildPaginationLoading(context);
       }
-      final pages = hasImages
-          ? ReaderPaginator.paginateHtmlWithOffsets(
-              html: source,
-              size: viewport,
-              style: textStyle,
-              scaler: textScaler,
-            )
-          : ReaderPaginator.paginateWithOffsets(
-              text: source,
-              size: viewport,
-              style: textStyle,
-              scaler: textScaler,
-            );
+      final pages = ReaderLoadTiming.measurePagination(
+        chapter: _selected,
+        sourceLength: source.length,
+        html: hasImages,
+        async: false,
+        run: () => hasImages
+            ? ReaderPaginator.paginateHtmlWithOffsets(
+                html: source,
+                size: viewport,
+                style: textStyle,
+                scaler: textScaler,
+              )
+            : ReaderPaginator.paginateWithOffsets(
+                text: source,
+                size: viewport,
+                style: textStyle,
+                scaler: textScaler,
+              ),
+      );
       _syncPagination(
         paginationKey,
         pages,
         htmlPages: hasImages,
         columns: columns,
+        async: false,
       );
     } else if (_paginationInProgress) {
       return _buildPaginationLoading(context);
@@ -1876,6 +2017,8 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                           ),
                           scrollController: imageScrollController,
                           preserveWhitespace: true,
+                          fullContent: _chapterText,
+                          fullContentMap: () => _chapterMapFor(_chapterText),
                           annotations: _annotationController.forChapter(
                             _selected,
                           ),
@@ -1993,7 +2136,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
 
   Widget _buildDesktopReader(BuildContext context, AppSemantic s) {
     return Obx(() {
-      final immersive = _isImmersive.value;
+      final immersive = _isImmersive.value && !_hasReaderError;
       return Stack(
           fit: StackFit.expand,
           children: [
@@ -2001,18 +2144,20 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
               child: Container(
                 color: _readerBgColor,
                 child: ReaderCenterTapRegion(
-                  onTap: () => _setImmersive(!immersive),
+                  onTap: () {
+                    if (!_hasReaderError) _setImmersive(!immersive);
+                  },
                   child: Stack(
                     children: [
                       Positioned.fill(
                         child: _loading
                             ? const Center(child: CircularProgressIndicator())
                             : _error != null
-                            ? Center(child: Text('加载失败: $_error'))
+                            ? _buildReaderErrorView('加载失败: $_error')
                             : _chapterLoading
                             ? const Center(child: CircularProgressIndicator())
                             : _chapterError != null
-                            ? Center(child: Text('加载章节失败: $_chapterError'))
+                            ? _buildReaderErrorView('加载章节失败: $_chapterError')
                             : LayoutBuilder(
                                 builder: (context, constraints) =>
                                     _buildPagedReader(context, constraints),
@@ -2131,14 +2276,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       child: Builder(
         builder: (context) => Obx(
           () => ReaderImmersiveSystemUi(
-            immersive: _isImmersive.value,
+            immersive: _isImmersive.value && !_hasReaderError,
             child: ScreenChrome(
               data: const ScreenChromeData(enableMobileImmersiveMode: true),
               child: Scaffold(
                 key: _scaffoldKey,
                 backgroundColor: _readerBgColor,
                 body: Obx(() {
-                  final isImmersive = _isImmersive.value;
+                  final isImmersive = _isImmersive.value && !_hasReaderError;
                   final s2 = AppSemantic.of(context);
                   if (_desktopLayout) {
                     return _buildDesktopReader(context, s2);
@@ -2158,15 +2303,15 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     child: CircularProgressIndicator(),
                                   )
                                 : _error != null
-                                ? Center(child: Text('加载失败: $_error'))
+                                ? _buildReaderErrorView('加载失败: $_error')
                                 : _chapterLoading
                                 ? const Center(
                                     child: CircularProgressIndicator(),
                                   )
                                 : _chapterError != null
-                                  ? Center(
-                                      child: Text('加载章节失败: $_chapterError'),
-                                    )
+                                ? _buildReaderErrorView(
+                                    '加载章节失败: $_chapterError',
+                                  )
                                 : Container(
                                     color: _readerBgColor,
                                     child: _buildPagedReader(
@@ -2221,25 +2366,16 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                               child: _buildSearchNavigator(s2),
                             ),
 
-                          if (_pages.isNotEmpty)
+                          if (_pages.isNotEmpty && isImmersive)
                             ReaderPageIndicator(
                               page: _pageIndex + 1,
                               pageCount: _screenCount,
-                              immersive: isImmersive,
-                                safeBottom: MediaQuery.paddingOf(
-                                  context,
-                                ).bottom,
+                              safeBottom: MediaQuery.paddingOf(context).bottom,
                               safeLeft: MediaQuery.paddingOf(context).left,
-                              safeRight: MediaQuery.paddingOf(context).right,
-                              bottom:
-                                  _mobileReaderBottomBarHeight() + scaleW(8),
                               fontSize: appMetrics.fontSize12,
                               color: AppReaderPaper.foregroundFor(
                                 _readerBgColor,
                               ),
-                              background: _readerBgColor.withAlpha(220),
-                              onPrevious: () => _turnPage(-1),
-                              onNext: () => _turnPage(1),
                             ),
 
                           // ── 底部 BottomBar 覆盖层（沉浸时下滑隐藏）──────────────
@@ -2263,8 +2399,23 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                     backgroundColor: _readerBgColor,
                                     onCatalogPressed: _openCatalog,
                                     onNotesPressed: _showAnnotationPanel,
-                                      onSettingsPressed:
-                                          _showReaderSettingsSheet,
+                                    onSettingsPressed:
+                                        _showReaderSettingsSheet,
+                                    trailing:
+                                        !isImmersive && _pages.isNotEmpty
+                                        ? ReaderPageControls(
+                                            page: _pageIndex + 1,
+                                            pageCount: _screenCount,
+                                            fontSize: appMetrics.fontSize12,
+                                            color: AppReaderPaper.foregroundFor(
+                                              _readerBgColor,
+                                            ),
+                                            background: _readerBgColor
+                                                .withAlpha(220),
+                                            onPrevious: () => _turnPage(-1),
+                                            onNext: () => _turnPage(1),
+                                          )
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -2347,6 +2498,8 @@ Widget _buildChapterContent(
   TextScaler? textScaler,
   ScrollController? scrollController,
   bool preserveWhitespace = false,
+  String? fullContent,
+  ReaderHtmlTextMap Function()? fullContentMap,
   List<NovelAnnotation> annotations = const <NovelAnnotation>[],
   NovelAnnotationController? annotationController,
   int? chapterIndex,
@@ -2372,6 +2525,8 @@ Widget _buildChapterContent(
       textColor: textColor,
       textScaler: textScaler,
       preserveWhitespace: preserveWhitespace,
+      fullContent: fullContent,
+      fullContentMap: fullContentMap,
       annotations: annotations,
       annotationController: annotationController,
       chapterIndex: chapterIndex,

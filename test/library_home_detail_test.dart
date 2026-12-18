@@ -1,0 +1,191 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
+import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
+import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+
+import 'helpers/page_golden.dart';
+
+class _FakeDetailsService extends NovelDetailsService {
+  _FakeDetailsService(this.details);
+
+  final NovelDetailsData details;
+
+  @override
+  Future<NovelDetailsData> fetch(NovelMetadata novel) async => details;
+}
+
+NovelMetadata _book(
+  String id,
+  String title, {
+  String? author,
+  NovelFormat format = NovelFormat.epub,
+  double progress = 0,
+  int? lastReadAt,
+  String? coverPath,
+}) => NovelMetadata(
+  id: id,
+  title: title,
+  author: author,
+  filePath: '/books/$id.${format.name}',
+  format: format,
+  fileSize: BigInt.from(2 * 1024 * 1024),
+  modifiedAt: 0,
+  addedAt: 0,
+  progress: progress,
+  lastReadAt: lastReadAt,
+  isFavorite: false,
+  tags: const <String>['科幻'],
+  coverPath: coverPath,
+);
+
+const _pixelPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await getIt.reset();
+    getIt.registerSingleton<NodeSettingsService>(NodeSettingsService());
+  });
+
+  tearDown(() async {
+    Get.delete<NovelLibraryViewModel>(force: true);
+    await getIt.reset();
+  });
+
+  test('解析远程合成 ID 与展示格式', () {
+    final remote = parseRemoteNovelId('remote:node-a:raw-book-1');
+    expect(remote?.nodeId, 'node-a');
+    expect(remote?.rawId, 'raw-book-1');
+    expect(parseRemoteNovelId('local-book'), isNull);
+    expect(formatReadingDuration(0), '暂未阅读');
+    expect(formatReadingDuration(30), '不足 1 分钟');
+    expect(formatReadingDuration(125), '2 分钟');
+    expect(formatReadingDuration(3660), '1 小时 1 分钟');
+    expect(readingStatusLabel(0), '未读');
+    expect(readingStatusLabel(0.3), '在读');
+    expect(readingStatusLabel(1), '已读完');
+  });
+
+  test('书籍详情 JSON 解析包含字数、章节、EPUB 元数据与阅读时长', () {
+    final details = NovelDetailsData.fromJson(<String, dynamic>{
+      'novel_id': 'book-1',
+      'reading_seconds': 3660,
+      'word_count': 123456,
+      'chapter_count': 2,
+      'chapters': <Map<String, dynamic>>[
+        <String, dynamic>{'index': 0, 'title': '第一章 启程'},
+        <String, dynamic>{'index': 1, 'title': '第二章 星海'},
+      ],
+      'epub': <String, dynamic>{
+        'publisher': '示例出版社',
+        'language': 'zh-CN',
+        'published_date': '2026-01-01',
+        'identifier': 'isbn:9780000000001',
+        'description': '一段内容简介',
+        'subjects': <String>['科幻', '冒险'],
+      },
+    });
+    expect(details.readingSeconds, 3660);
+    expect(details.wordCount, 123456);
+    expect(details.chapters.length, 2);
+    expect(details.epub?.publisher, '示例出版社');
+    expect(details.epub?.subjects, <String>['科幻', '冒险']);
+  });
+
+  testWidgets('书籍详情页展示高斯模糊封面背景、统计与章节入口', (tester) async {
+    const details = NovelDetailsData(
+      novelId: 'book-1',
+      readingSeconds: 3660,
+      wordCount: 123456,
+      chapterCount: 2,
+      chapters: <NovelChapterSummary>[
+        NovelChapterSummary(index: 0, title: '第一章 启程'),
+        NovelChapterSummary(index: 1, title: '第二章 星海'),
+      ],
+      epub: NovelEpubExtras(
+        publisher: '示例出版社',
+        language: 'zh-CN',
+        publishedDate: '2026-01-01',
+        description: '一段内容简介',
+        subjects: <String>['科幻', '冒险'],
+      ),
+    );
+    getIt.registerSingleton<NovelDetailsService>(
+      _FakeDetailsService(details),
+    );
+    getIt.registerSingleton<NovelReadingStatsService>(
+      NovelReadingStatsService(),
+    );
+    final novel = _book(
+      'book-1',
+      '测试之书',
+      author: '作者甲',
+      progress: 0.35,
+      coverPath: _pixelPng,
+    );
+    await pumpAppPage(tester, LibraryBookDetailScreen(novel: novel));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ImageFiltered), findsWidgets);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(find.text('测试之书'), findsWidgets);
+    expect(find.text('作者甲'), findsWidgets);
+    expect(find.text('1 小时 1 分钟'), findsWidgets);
+    expect(find.text('12.3 万字'), findsWidgets);
+    expect(find.text('示例出版社'), findsOneWidget);
+    expect(find.text('一段内容简介'), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-start-reading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-resume-reading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-chapter-list')), findsOneWidget);
+    expect(find.text('第一章 启程'), findsOneWidget);
+  });
+
+  testWidgets('书库首页展示最近阅读与阅读时间最长的书籍', (tester) async {
+    final vm = Get.put(NovelLibraryViewModel());
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final recentBook = _book(
+      'recent-book',
+      '最近读的书',
+      progress: 0.4,
+      lastReadAt: now,
+    );
+    final longBook = _book(
+      'long-book',
+      '读得最久的书',
+      progress: 0.6,
+      lastReadAt: now - 10000,
+    );
+    vm.novels.assignAll(<NovelMetadata>[recentBook, longBook]);
+    final stats = NovelReadingStatsService();
+    stats.readingSeconds[recentBook.id] = 600;
+    stats.readingSeconds[longBook.id] = 7200;
+    getIt.registerSingleton<NovelReadingStatsService>(stats);
+
+    await pumpAppPage(
+      tester,
+      LibraryHomeView(
+        viewModel: vm,
+        onBrowseAll: () {},
+        onRefresh: () async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('最近阅读'), findsOneWidget);
+    expect(find.text('阅读时间最长'), findsOneWidget);
+    expect(find.text('最近读的书'), findsWidgets);
+    expect(find.text('读得最久的书'), findsWidgets);
+    expect(find.text('2 小时'), findsWidgets);
+    expect(find.byType(LibraryRootTabs), findsNothing);
+  });
+}

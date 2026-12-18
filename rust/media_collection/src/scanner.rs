@@ -147,8 +147,10 @@ impl MediaFolderScanner {
         }
 
         let mut directories = Vec::new();
+        // 不跟随符号链接：库内软链可以指向任意外部目录，跟随会把库外文件
+        // 当成本库条目，也会让后续删除越过集合边界。
         for entry in WalkDir::new(root)
-            .follow_links(true)
+            .follow_links(false)
             .into_iter()
             .filter_entry(|entry| !is_hidden_entry(entry))
         {
@@ -167,7 +169,11 @@ impl MediaFolderScanner {
             let has_media = match fs::read_dir(entry.path()) {
                 Ok(read_dir) => {
                     let found = read_dir.filter_map(Result::ok).any(|child| {
-                        child.path().is_file() && Self::is_supported_media_file(&child.path())
+                        child
+                            .file_type()
+                            .map(|file_type| file_type.is_file())
+                            .unwrap_or(false)
+                            && Self::is_supported_media_file(&child.path())
                     });
                     println!("[media_scan] dir {:?} has_media={}", entry.path(), found);
                     found
@@ -205,7 +211,7 @@ impl MediaFolderScanner {
         let mut media_paths = Vec::new();
         if recursive {
             for entry in WalkDir::new(folder)
-                .follow_links(true)
+                .follow_links(false)
                 .into_iter()
                 .filter_entry(|entry| !is_hidden_entry(entry))
             {
@@ -217,7 +223,8 @@ impl MediaFolderScanner {
                     }
                 };
                 let path = entry.path();
-                if path.is_file() && Self::is_supported_media_file(path) {
+                // file_type() 来自 dirent，不跟随符号链接；软链即使指向库内也跳过
+                if entry.file_type().is_file() && Self::is_supported_media_file(path) {
                     media_paths.push(path.to_path_buf());
                 }
             }
@@ -241,7 +248,11 @@ impl MediaFolderScanner {
                     }
                 };
                 let path = entry.path();
-                if path.is_file() && !is_hidden_path(&path) && Self::is_supported_media_file(&path)
+                let is_regular_file = entry
+                    .file_type()
+                    .map(|file_type| file_type.is_file())
+                    .unwrap_or(false);
+                if is_regular_file && !is_hidden_path(&path) && Self::is_supported_media_file(&path)
                 {
                     media_paths.push(path);
                 }
@@ -325,7 +336,10 @@ mod tests {
 
     #[test]
     fn supported_media_files_are_recognised() {
-        for name in &["photo.jpg", "clip.mp4", "track.flac", "img.png"] {
+        for name in &[
+            "photo.jpg", "clip.mp4", "track.flac", "img.png", "book.txt", "book.epub",
+            "book.docx", "book.pdf",
+        ] {
             let path = PathBuf::from(name);
             assert!(
                 MediaFolderScanner::is_supported_media_file(&path),
@@ -336,7 +350,7 @@ mod tests {
 
     #[test]
     fn non_media_files_are_rejected() {
-        for name in &["doc.pdf", "archive.zip", "script.sh", "README.md", "no_ext"] {
+        for name in &["doc.doc", "book.chm", "book.mobi", "archive.zip", "README.md", "no_ext"] {
             let path = PathBuf::from(name);
             assert!(
                 !MediaFolderScanner::is_supported_media_file(&path),
@@ -381,12 +395,12 @@ mod tests {
         let root = make_temp_dir();
         let docs_dir = root.path().join("docs");
         fs::create_dir(&docs_dir).unwrap();
-        fs::write(docs_dir.join("readme.txt"), b"text").unwrap();
+        fs::write(docs_dir.join("notes.md"), b"text").unwrap();
 
         let dirs = MediaFolderScanner::scan_media_directories(root.path()).unwrap();
         assert!(
             !dirs.contains(&docs_dir),
-            "docs dir should not appear when it has no media files"
+            "docs dir should not appear when it has no supported media or book files"
         );
     }
 
@@ -465,8 +479,55 @@ mod tests {
     }
 
     #[test]
+    fn collect_includes_book_without_parsing_or_media_probe() {
+        let root = make_temp_dir();
+        let book_path = root.path().join("长篇小说.txt");
+        fs::write(&book_path, "第一章 起风了\n正文").unwrap();
+        let expected_size = fs::metadata(&book_path).unwrap().len();
+
+        let items = MediaFolderScanner::collect_media_items("books", root.path(), false)
+            .expect("书籍只需扩展名和文件元数据即可登记");
+
+        assert_eq!(items.len(), 1);
+        let item = &items[0];
+        assert_eq!(item.kind, MediaKind::Book);
+        assert_eq!(item.title, "长篇小说");
+        assert_eq!(item.file_path, book_path.to_string_lossy());
+        assert_eq!(item.file_size, expected_size);
+        assert_eq!(item.width, None);
+        assert_eq!(item.height, None);
+        assert_eq!(item.duration_ms, None);
+    }
+
+    #[test]
     fn collect_returns_error_for_nonexistent_path() {
         let result = MediaFolderScanner::collect_media_items("c", Path::new("/no/such/dir"), false);
         assert!(result.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_does_not_follow_symlink_directories_or_files() {
+        use std::os::unix::fs::symlink;
+        let root = make_temp_dir();
+        let outside = make_temp_dir();
+        std::fs::write(outside.path().join("secret.jpg"), vec![0u8; 11 * 1024]).unwrap();
+        symlink(outside.path(), root.path().join("linked_dir")).unwrap();
+        symlink(
+            outside.path().join("secret.jpg"),
+            root.path().join("linked_file.jpg"),
+        )
+        .unwrap();
+
+        let dirs = MediaFolderScanner::scan_media_directories(root.path()).unwrap();
+        assert!(
+            !dirs.contains(&root.path().join("linked_dir")),
+            "符号链接目录不能被扫描进入: {dirs:?}"
+        );
+        let items = MediaFolderScanner::collect_media_items("c-symlink", root.path(), true).unwrap();
+        assert!(
+            items.is_empty(),
+            "符号链接目录与文件都不应成为库条目: {items:?}"
+        );
     }
 }

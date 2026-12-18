@@ -121,6 +121,7 @@ class DeviceLogViewModel extends GetxController {
   String? _cursor;
   int _generation = 0;
   Timer? _timer;
+  bool _pageActive = true;
   bool _refreshing = false;
   Worker? _nodeWorker;
   DateTime? start;
@@ -342,10 +343,23 @@ class DeviceLogViewModel extends GetxController {
 
   void toggleAutoRefresh(bool value) {
     autoRefresh.value = value;
-    _timer?.cancel();
-    _timer = null;
-    if (value) {
-      _timer = Timer.periodic(refreshInterval, (_) => refreshEvents());
+    _syncRefreshTimer();
+  }
+
+  /// 页面不可见或应用进入后台时销毁轮询，回到可见时按需恢复并立即补一次刷新。
+  void setPageActive(bool active) {
+    if (_pageActive == active) return;
+    _pageActive = active;
+    _syncRefreshTimer();
+    if (active && autoRefresh.value) refreshEvents();
+  }
+
+  void _syncRefreshTimer() {
+    if (autoRefresh.value && _pageActive) {
+      _timer ??= Timer.periodic(refreshInterval, (_) => refreshEvents());
+    } else {
+      _timer?.cancel();
+      _timer = null;
     }
   }
 

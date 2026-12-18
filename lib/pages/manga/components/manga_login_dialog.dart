@@ -9,6 +9,7 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/widgets/page_container.dart';
 
 /// 显示登录对话框
 ///
@@ -100,7 +101,7 @@ class _MangaLoginDialogState extends State<_MangaLoginDialog> {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: metrics.radiusOverlay),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: scaleW(380), maxHeight: scaleH(540)),
+        constraints: BoxConstraints(maxWidth: ContentWidth.narrow.rawMaxWidth, maxHeight: scaleH(540)),
         child: SingleChildScrollView(
           padding: EdgeInsets.all(metrics.kSpace20),
           child: Form(

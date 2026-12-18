@@ -25,7 +25,8 @@ pub async fn handle_connect_mitm(
 
     // 连接上游服务器
     let upstream_tcp = TcpStream::connect((host.as_str(), port)).await?;
-    let dnsname = rustls::ServerName::try_from(host.as_str()).map_err(|_| "无效的DNS名称")?;
+    let dnsname = rustls::pki_types::ServerName::try_from(host.clone())
+        .map_err(|_| "无效的DNS名称")?;
     let upstream_tls = connector.connect(dnsname, upstream_tcp).await?;
 
     // 分离读写流

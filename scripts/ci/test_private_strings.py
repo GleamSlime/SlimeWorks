@@ -28,6 +28,25 @@ class PrivateStringsTest(unittest.TestCase):
         self.assertEqual([], private.scan_line('url = "https://node.example.com"'))
         self.assertEqual([], private.scan_line("export SLIME_NODE_HOST=node.local"))
 
+    def test_detects_pgyer_ukey_and_bare_long_hex(self) -> None:
+        key = "a1b2c3d4" * 4  # 32 位 hex，模拟蒲公英上传密钥/UKey
+        self.assertIn("pgyer-ukey", private.scan_line(f'_api_key = "{key}"'))
+        self.assertIn("pgyer-ukey", private.scan_line(f"ukey: {key}"))
+        self.assertIn("long-hex", private.scan_line(f'const secret = "{key}";'))
+
+    def test_allows_digest_lines_for_long_hex(self) -> None:
+        digest = "0123456789abcdef" * 4
+        self.assertEqual([], private.scan_line(f'  sha256: "{digest}"'))
+
+    def test_detects_chinese_address_and_meter_id(self) -> None:
+        address = "测试" + "小区" + "9-8-7"
+        self.assertIn("cn-address", private.scan_line(f'address = "{address}"'))
+        self.assertIn("meter-id", private.scan_line("表号=" + "12345" + "678901"))
+
+    def test_allows_placeholder_address_and_meter_id(self) -> None:
+        self.assertEqual([], private.scan_line("示例小区1-1-101"))
+        self.assertEqual([], private.scan_line("电表号 00000000000"))
+
     def test_parses_only_added_lines_and_new_line_numbers(self) -> None:
         diff = "\n".join(
             [

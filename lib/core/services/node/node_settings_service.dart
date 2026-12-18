@@ -19,12 +19,15 @@ import 'package:slime_works/core/utils/timing_trace.dart';
 import 'package:slime_rust/rust/api/http_bridge.dart' as http_bridge_api;
 
 import 'node_actions.dart';
+import 'novel_list_pagination.dart';
 import 'node_json.dart';
 import 'node_models.dart';
 import 'node_protocol.dart';
 import 'node_transport.dart';
 
 part 'node_offline_recheck.dart';
+part 'node_novel_image_urls.dart';
+part 'node_novel_details.dart';
 
 class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
   static const String _keyRemoteNodes = 'node_remote_nodes';
@@ -1565,54 +1568,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     //（500 本 ≈ 20~40MB JSON 是远程书架首屏卡顿主因）。封面改由
     // buildNodeNovelCoverUrl 按需流式取。旧节点不认识该参数会忽略之，
     // 仍回内嵌 base64——客户端两条来源都兼容。
-    final response = await _callNode(
-      node: node,
-      action: 'list_novels',
-      params: const <String, dynamic>{'with_cover': false},
+    return fetchPagedNodeNovels(
+      (action, params) => _callNode(node: node, action: action, params: params),
     );
-
-    final data = response['data'];
-    if (data is! List) {
-      return <Map<String, dynamic>>[];
-    }
-
-    return data
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-  }
-
-  /// 构造远程小说封面的按需 URL（GET /node/novel_cover）。
-  ///
-  /// 与 buildNodeMediaUrl 同一授权口径：Image.network 注不了自定义请求头，
-  /// 摘要放 `?sw_auth=<sha256>` 查询参数；节点侧按 novel_id 反查库内封面路径，
-  /// 不接受任意文件路径。节点不存在时返回 null（调用方显示占位）。
-  String? buildNodeNovelCoverUrl({
-    required String nodeId,
-    required String novelId,
-    int? width,
-    int? cacheBuster,
-  }) {
-    final node = getNodeById(nodeId);
-    if (node == null) return null;
-    final normalized = _normalizeBaseUrl(_baseUrlFor(node));
-    final params = <String, String>{'novel_id': novelId};
-    if (width != null && width > 0) {
-      params['width'] = width.toString();
-    }
-    // 封面被替换后节点按 id 覆盖写同名文件，URL 不变会导致客户端缓存旧图；
-    // 用书籍 modified_at 作为缓存版本号拼进 URL
-    if (cacheBuster != null && cacheBuster > 0) {
-      params['v'] = cacheBuster.toString();
-    }
-    final digest = _authDigestForUrl(normalized);
-    if (digest != null) {
-      params[_authQueryParamName] = digest;
-    }
-    final uri = Uri.parse(
-      '$normalized/node/novel_cover',
-    ).replace(queryParameters: params);
-    return uri.toString();
   }
 
   Future<List<Map<String, dynamic>>> fetchNodeMediaCollections(
@@ -2343,12 +2301,20 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
 
   Future<List<Map<String, dynamic>>> searchNodeNovels(
     NodeEndpoint node,
-    String keyword,
-  ) async {
+    String keyword, {
+    String? folderId,
+  }) async {
     final response = await _callNode(
       node: node,
       action: 'search_all_novels',
-      params: <String, dynamic>{'keyword': keyword},
+      // 新节点跳过命中书的封面嵌入（封面按 id 走 URL 流式取）；旧节点忽略该参数。
+      // 与 fetchNodeNovels 同口径：搜索结果只回元数据，封面按需走
+      // buildNodeNovelCoverUrl；否则 N 本 × 封面 base64 会把响应放大到几十 MB。
+      params: <String, dynamic>{
+        'keyword': keyword,
+        'with_cover': false,
+        if (folderId != null && folderId.isNotEmpty) 'folder_id': folderId,
+      },
     );
 
     final data = response['data'];
@@ -2630,6 +2596,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     required String nodeId,
     required String filePath,
     required int chapterIndex,
+    bool inlineImages = false,
   }) async {
     final node = getNodeById(nodeId);
     if (node == null) {
@@ -2642,6 +2609,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       params: <String, dynamic>{
         'file_path': filePath,
         'chapter_index': chapterIndex,
+        // EPUB 远程阅读默认只取资源路径，图片走 /node/novel_epub_image 按需加载；
+        // 旧节点会忽略该参数并继续内嵌 base64，客户端两条路径都兼容。
+        'inline_images': inlineImages,
       },
     );
 

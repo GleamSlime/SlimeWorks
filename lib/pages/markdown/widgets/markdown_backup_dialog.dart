@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../models/markdown_backup_models.dart';
 import '../models/markdown_models.dart';
 import 'markdown_backup_dialog_sections.dart';
+import '../../../core/widgets/page_container.dart';
 
 Future<void> showMarkdownBackupDialog(
   BuildContext context, {
@@ -433,10 +434,10 @@ class _MarkdownBackupDialogState extends State<_MarkdownBackupDialog> {
     return Dialog(
       insetPadding: EdgeInsets.all(m.kSpace16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 900),
+        constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth, maxHeight: 900),
         child: SizedBox(
           key: const ValueKey('markdown-backup-dialog'),
-          width: 760,
+          width: ContentWidth.medium.rawMaxWidth,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

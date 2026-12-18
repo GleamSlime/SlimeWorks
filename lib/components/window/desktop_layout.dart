@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/components/window/collapsible_sidebar.dart';
 import 'package:slime_works/components/window/desktop_scaffold.dart';
+import 'package:slime_works/components/window/floating_player_bar.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_top_bar.dart';
 import 'package:slime_works/core/platform/native_glass.dart';
@@ -13,6 +14,8 @@ import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/theme/app_theme.dart';
+import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/atmosphere_backdrop.dart';
 import 'package:slime_works/components/window/window_backdrop.dart';
 
@@ -122,6 +125,7 @@ class _DesktopShell extends StatelessWidget {
       final isImmersive =
           getIt<DesktopScreenProvider>().desktopImmersiveMode.value;
       final contentAlpha = WindowGlass.contentAlpha;
+      final m = AppTheme.metrics;
       // 沉浸模式只把侧栏/顶栏折叠掉，**绝不更换 content 的父级链路**：
       // 页面由路由构建，换个父节点（Row → _ContentSurface）会让整页 State 重建——
       // 滚动位置回到顶部、列表重新 initAsync、封面全部重新解析。预览进出都会
@@ -158,6 +162,28 @@ class _DesktopShell extends StatelessWidget {
                     child: const SidebarResizeStrip(),
                   ),
                 ),
+                // 宽屏桌面外壳没有底部导航，悬浮条贴内容区底部居中浮起；
+                // 与移动端共用同一个宿主与播放控制器，沉浸/全屏路由同步隐藏。
+                if (!isImmersive)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: SafeArea(
+                      top: false,
+                      child: FloatingPlayerBarHost(
+                        allowLocation: (location, _) =>
+                            !shellFullscreenRouteForLocation(location),
+                        maxWidth: scaleW(560),
+                        margin: EdgeInsets.fromLTRB(
+                          m.kSpace16,
+                          0,
+                          m.kSpace16,
+                          m.kSpace16,
+                        ),
+                      ),
+                    ),
+                  ),
                 // 沉浸模式把整条顶栏收走了，而 Windows 的三颗自绘灯只挂在顶栏末尾，
                 // 结果就是音乐 / 看图 / 阅读这些沉浸页在 Windows 上没法最小化、最大化、
                 // 关闭。macOS 用的是常驻的原生灯，不受影响。
@@ -246,14 +272,56 @@ class MobileLayout extends StatelessWidget {
               child: Scaffold(
                 backgroundColor: Colors.transparent,
                 extendBody: true,
-                body: AnimatedScale(
-                  scale: sidebarExpandScale,
-                  duration:
-                      sidebarExpandScale == 1.0 || sidebarExpandScale == 0.9
-                      ? AppMotion.base
-                      : Duration.zero,
-                  curve: AppMotion.decelerate,
-                  child: child,
+                body: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: AnimatedScale(
+                        scale: sidebarExpandScale,
+                        duration:
+                            sidebarExpandScale == 1.0 ||
+                                sidebarExpandScale == 0.9
+                            ? AppMotion.base
+                            : Duration.zero,
+                        curve: AppMotion.decelerate,
+                        child: child,
+                      ),
+                    ),
+                    // 悬浮播放条浮在全局底栏上方：Scaffold 在 extendBody 下把
+                    // 底栏（含安全区）实测高度写入 body 的 MediaQuery.padding，
+                    // 这里据此让出 nav 高度；底栏隐藏时 allowLocation 同步收起。
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Builder(
+                        builder: (context) {
+                          final navInset =
+                              MediaQuery.paddingOf(context).bottom;
+                          final m = AppTheme.metrics;
+                          return Padding(
+                            padding: EdgeInsets.only(bottom: navInset),
+                            child: SafeArea(
+                              top: false,
+                              bottom: false,
+                              child: FloatingPlayerBarHost(
+                                allowLocation: (location, extra) =>
+                                    mobileBottomNavVisibleForLocation(
+                                      location,
+                                      extra: extra,
+                                    ),
+                                margin: EdgeInsets.fromLTRB(
+                                  m.kSpace16,
+                                  0,
+                                  m.kSpace16,
+                                  m.kSpace8,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
                 bottomNavigationBar: const _MobileGlobalNavigation(),
               ),

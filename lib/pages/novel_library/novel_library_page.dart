@@ -6,6 +6,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/utils/breakpoints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
@@ -23,7 +24,6 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/core/services/network_monitor.dart';
@@ -84,15 +84,23 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
         final snapshot = lifecycle.coldStartSnapshot;
         if (snapshot != null) {
           _controller.restoreBrowsePageState(
-            PageStateSnapshot.filtersForPage(
-              snapshot.filters,
-              'novel_library',
-            ),
+            PageStateSnapshot.filtersForPage(snapshot.filters, 'novel_library'),
           );
         }
       }
     }
+    final wasInitialized = _controller.isInitialized;
     await _controller.onInitAsync();
+    if (wasInitialized) {
+      // onInitAsync 对已初始化的 VM 会提前返回（不会自己再拉远程），
+      // 这里补一次且仅补一次；未初始化时 onInitAsync 内部已经触发刷新，
+      // 不能在这里重复发起（大库会重复构建一遍全部书籍模型）。
+      unawaited(
+        _controller.refreshRemoteNovels().catchError((Object e) {
+          debugPrint('书籍库远程刷新失败: $e');
+        }),
+      );
+    }
   }
 
   @override
@@ -102,17 +110,8 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     NetworkMonitor.shared.addListener(_onNetworkChanged);
     // Get.put 在 build 里也行，但放这里能保证 initState 与 controller 同一实例
     _controller = Get.put(NovelLibraryViewModel());
-    // 首次初始化在 didChangeDependencies 注册页面状态后启动。
-    // 兜底：`onInitAsync` 内部有 `if (isInitialized) return;` 的提前返回，
-    // 而 VM 是 permanent 单例、可能被别处先初始化过一次（那时节点还没选）。
-    // 此时页面进来不会再走刷新，界面就停在上一次的空结果上。
-    // `refreshRemoteNovels()` 本身幂等且带代际号防覆盖，这里显式再拉一轮，
-    // 保证「选了远程节点进入书库」一定能拿到数据。
-    unawaited(
-      _controller.refreshRemoteNovels().catchError((Object e) {
-        debugPrint('书籍库远程刷新失败: $e');
-      }),
-    );
+    // 首次初始化在 didChangeDependencies 注册页面状态后启动，
+    // 远程刷新也统一由那次初始化触发，避免与 onInitAsync 重复请求双份。
   }
 
   void _onNetworkChanged() {
@@ -194,9 +193,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
           decoration: BoxDecoration(
             color: selected ? s.surface : Colors.transparent,
             borderRadius: m.radius8,
-            border: Border.all(
-              color: selected ? s.border : Colors.transparent,
-            ),
+            border: Border.all(color: selected ? s.border : Colors.transparent),
           ),
           child: Center(
             child: Text(
@@ -245,13 +242,9 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                     icon: DrawIcon(StrokeIcons.deleteSweep),
                     tooltip: '清空所有',
                     onPressed: () async {
-                      final result = await showClearLibraryConfirmDialog(
-                        context,
-                      );
+                      final result = await showClearLibraryConfirmDialog(context);
                       if (result == null) return;
-                      await controller.clearAllNovelsAction(
-                        clearAiCache: result.clearAiCache,
-                      );
+                      await controller.clearAllNovelsAction(clearAiCache: result.clearAiCache);
                     },
                   )
                 : const SizedBox.shrink(),
@@ -264,42 +257,6 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 扫描状态提示
-              Obx(
-                () => controller.isScanning.value
-                    ? Container(
-                        padding: EdgeInsets.all(m.kSpace12),
-                        margin: EdgeInsets.only(bottom: m.kSpace16),
-                        decoration: BoxDecoration(
-                          color: s.accentContainer,
-                          borderRadius: m.radius8,
-                        ),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: m.kSpace20,
-                              height: m.kSpace20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: AppTheme.metrics.strokeRegular,
-                                valueColor: AlwaysStoppedAnimation<Color>(s.accent),
-                              ),
-                            ),
-                            SizedBox(width: m.kSpace12),
-                            Text(
-                              '正在扫描书籍文件...',
-                              style: AppTextStyles.role(
-                                context,
-                                fontSize: m.fontSize13,
-                                color: s.accentText,
-                                weight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-
               // 清空书籍进度提示
               Obx(
                 () => controller.isClearingNovels.value
@@ -342,10 +299,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                     ? Container(
                         padding: EdgeInsets.all(m.kSpace12),
                         margin: EdgeInsets.only(bottom: m.kSpace16),
-                        decoration: BoxDecoration(
-                          color: s.info.container,
-                          borderRadius: m.radius8,
-                        ),
+                        decoration: BoxDecoration(color: s.info.container, borderRadius: m.radius8),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -382,14 +336,14 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                           child: SizedBox(
                                             width: m.kSpace16,
                                             height: m.kSpace16,
-                                            child: CircularProgressIndicator(strokeWidth: AppTheme.metrics.strokeRegular),
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: AppTheme.metrics.strokeRegular,
+                                            ),
                                           ),
                                         )
                                       : TextButton.icon(
                                           onPressed: () => controller.cancelSearch(),
-                                          icon: DrawIcon(StrokeIcons.cancel,
-                                            size: m.iconSize18,
-                                          ),
+                                          icon: DrawIcon(StrokeIcons.cancel, size: m.iconSize18),
                                           label: const Text('取消'),
                                           style: TextButton.styleFrom(
                                             foregroundColor: s.danger.color,
@@ -501,9 +455,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                             ),
                                         ],
                                       ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: m.radiusField,
-                                      ),
+                                      border: OutlineInputBorder(borderRadius: m.radiusField),
                                       contentPadding: EdgeInsets.symmetric(
                                         horizontal: m.kSpace16,
                                         vertical: m.kSpace12,
@@ -545,8 +497,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                         return;
                                       }
                                       controller.searchByContent.value = true;
-                                      final query =
-                                          controller.searchQuery.value.trim();
+                                      final query = controller.searchQuery.value.trim();
                                       if (query.isNotEmpty) {
                                         controller.searchInContent(query);
                                       }
@@ -563,22 +514,19 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
               // 远程取书失败提示：节点离线 / 地址错 / 授权码错
               // 以前只打日志，用户只看到「空书库」，分不清是没书还是没连上。
-              Obx(
-                () {
-                  final remoteError = controller.remoteErrorMessage.value;
-                  final localError = controller.libraryLoadError;
-                  if (!controller.hasLibraryData ||
-                      (remoteError.isEmpty && localError == null)) {
-                    return const SizedBox.shrink();
-                  }
-                  return ErrorBanner(
-                    message: remoteError.isNotEmpty
-                        ? AppError.from(StateError(remoteError)).message
-                        : AppError.from(localError).message,
-                    onRetry: () => unawaited(controller.refreshLibrary()),
-                  );
-                },
-              ),
+              Obx(() {
+                final remoteError = controller.remoteErrorMessage.value;
+                final localError = controller.libraryLoadError;
+                if (!controller.hasLibraryData || (remoteError.isEmpty && localError == null)) {
+                  return const SizedBox.shrink();
+                }
+                return ErrorBanner(
+                  message: remoteError.isNotEmpty
+                      ? AppError.from(StateError(remoteError)).message
+                      : AppError.from(localError).message,
+                  onRetry: () => unawaited(controller.refreshLibrary()),
+                );
+              }),
 
               // 书籍列表
               Expanded(
@@ -593,18 +541,10 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                   if (controller.filteredItems.isEmpty) {
                     final error = controller.libraryLoadError;
                     final remoteError = controller.remoteErrorMessage.value;
-                    if (controller.isLoadingRemoteNovels.value &&
-                        !controller.hasLibraryData) {
-                      return GridSkeleton(
-                        crossAxisCount: (MediaQuery.sizeOf(context).width /
-                                (isNarrow ? scaleW(150) : scaleW(200)))
-                            .floor()
-                            .clamp(2, 8),
-                        childAspectRatio: 0.65,
-                      );
+                    if (controller.isLoadingRemoteNovels.value && !controller.hasLibraryData) {
+                      return NovelLibraryGridSkeleton(isNarrow: isNarrow);
                     }
-                    if (!controller.hasLibraryData &&
-                        (error != null || remoteError.isNotEmpty)) {
+                    if (!controller.hasLibraryData && (error != null || remoteError.isNotEmpty)) {
                       return RefreshableEmptyView(
                         onRefresh: controller.refreshLibrary,
                         child: AsyncErrorView(
@@ -622,10 +562,8 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                             constraints: BoxConstraints(minHeight: constraints.maxHeight),
                             child: NovelLibraryEmptyView(
                               isNarrow: isNarrow,
-                              onScanFolder: () => Get.find<NovelLibraryViewModel>()
-                                  .scanFolder(),
-                              onAddNovel: () => Get.find<NovelLibraryViewModel>()
-                                  .addSingleNovel(),
+                              onScanFolder: () => Get.find<NovelLibraryViewModel>().scanFolder(),
+                              onAddNovel: () => Get.find<NovelLibraryViewModel>().addSingleNovel(),
                             ),
                           ),
                         ),
@@ -643,30 +581,43 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                       enabled: controller.canLoadMoreNovels,
                       onLoadMore: () async => controller.loadMoreNovels(),
                       child: GridView.builder(
-                    // ★ 记住滚动位置：进书阅读后返回列表，应停留在原来的位置，
-                    // 而不是弹回顶部重新滚。PageStorage 随路由栈保存，
-                    // 页面重建（返回）时会自动还原。
-                    key: const PageStorageKey<String>('novel-library-grid'),
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: isNarrow ? scaleW(150) : scaleW(200),
-                      childAspectRatio: 0.65,
-                      crossAxisSpacing: isNarrow ? m.kSpace12 : m.kSpace16,
-                      mainAxisSpacing: isNarrow ? m.kSpace12 : m.kSpace16,
-                    ),
-                    itemCount: displayNovels.length,
-                    itemBuilder: (context, index) {
-                      final novel = displayNovels[index];
-                      return Draggable<NovelMetadata>(
-                        data: novel,
-                        feedback: Material(
-                          // canvasColor 现为透明，拖拽浮影需要自己铺底
-                          color: s.surface,
-                          elevation: 8,
-                          child: Opacity(
-                            opacity: 0.8,
-                            child: SizedBox(
-                              width: isNarrow ? scaleW(150) : scaleW(200),
+                        // ★ 记住滚动位置：进书阅读后返回列表，应停留在原来的位置，
+                        // 而不是弹回顶部重新滚。PageStorage 随路由栈保存，
+                        // 页面重建（返回）时会自动还原。
+                        key: const PageStorageKey<String>('novel-library-grid'),
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: isNarrow ? scaleW(150) : scaleW(200),
+                          childAspectRatio: 0.65,
+                          crossAxisSpacing: isNarrow ? m.kSpace12 : m.kSpace16,
+                          mainAxisSpacing: isNarrow ? m.kSpace12 : m.kSpace16,
+                        ),
+                        itemCount: displayNovels.length,
+                        itemBuilder: (context, index) {
+                          final novel = displayNovels[index];
+                          return Draggable<NovelMetadata>(
+                            data: novel,
+                            feedback: Material(
+                              // canvasColor 现为透明，拖拽浮影需要自己铺底
+                              color: s.surface,
+                              elevation: 8,
+                              child: Opacity(
+                                opacity: 0.8,
+                                child: SizedBox(
+                                  width: isNarrow ? scaleW(150) : scaleW(200),
+                                  child: NovelCard(
+                                    title: novel.title,
+                                    author: novel.author ?? '未知作者',
+                                    coverPath: novel.coverPath,
+                                    format: novel.format.toString().split('.').last.toUpperCase(),
+                                    progress: novel.progress,
+                                    interactionsEnabled: false,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            childWhenDragging: Opacity(
+                              opacity: 0.3,
                               child: NovelCard(
                                 title: novel.title,
                                 author: novel.author ?? '未知作者',
@@ -676,82 +627,71 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                                 interactionsEnabled: false,
                               ),
                             ),
-                          ),
-                        ),
-                        childWhenDragging: Opacity(
-                          opacity: 0.3,
-                          child: NovelCard(
-                            title: novel.title,
-                            author: novel.author ?? '未知作者',
-                            coverPath: novel.coverPath,
-                            format: novel.format.toString().split('.').last.toUpperCase(),
-                            progress: novel.progress,
-                            interactionsEnabled: false,
-                          ),
-                        ),
-                        child: DragTarget<NovelMetadata>(
-                          onWillAcceptWithDetails: (details) => details.data.id != novel.id,
-                          onAcceptWithDetails: (details) {
-                            // 重新排序：将拖拽的书籍移动到目标位置
-                            final draggedNovel = details.data;
-                            final draggedIndex = displayNovels.indexWhere(
-                              (n) => n.id == draggedNovel.id,
-                            );
-                            if (draggedIndex != -1 && draggedIndex != index) {
-                              controller.reorderItems(draggedIndex, index);
-                            }
-                          },
-                          builder: (context, candidateData, rejectedData) {
-                            return GestureDetector(
-                              onSecondaryTapDown: (details) {
-                                _showNovelContextMenu(context, novel, details.globalPosition);
+                            child: DragTarget<NovelMetadata>(
+                              onWillAcceptWithDetails: (details) => details.data.id != novel.id,
+                              onAcceptWithDetails: (details) {
+                                // 重新排序：将拖拽的书籍移动到目标位置
+                                final draggedNovel = details.data;
+                                final draggedIndex = displayNovels.indexWhere(
+                                  (n) => n.id == draggedNovel.id,
+                                );
+                                if (draggedIndex != -1 && draggedIndex != index) {
+                                  controller.reorderItems(draggedIndex, index);
+                                }
                               },
-                              child: NovelCard(
-                                title: novel.title,
-                                author: novel.author ?? '未知作者',
-                                coverPath: novel.coverPath,
-                                format: novel.format.toString().split('.').last.toUpperCase(),
-                                progress: novel.progress,
-                                onTap: () async {
-                                  // 远程书走远程阅读页（本机路由读的是本地 FFI，
-                                  // 打开远程书只会得到空内容）
-                                  if (controller.isRemoteNovel(novel.id)) {
-                                    final nodeId = controller.getRemoteNodeId(novel.id);
-                                    final nodeName = controller.getNovelNodeName(novel.id);
-                                    if (nodeId != null) {
-                                      await Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => RemoteNovelReaderPage(
-                                            metadata: novel,
-                                            nodeId: nodeId,
-                                            nodeName: nodeName ?? '',
-                                            onFavoriteChanged:
-                                                controller.refreshRemoteNovels,
-                                          ),
-                                        ),
-                                      );
-                                      await controller.refreshRemoteNovels();
-                                      return;
-                                    }
-                                  }
-                                  NovelReaderRoute($extra: novel).go(context);
-                                  controller.loadNovels();
-                                },
-                                onDelete: () => controller.deleteNovel(novel.id),
-                                // 移动端没有右键：长按弹操作菜单（删除/移动）
-                                onLongPress: () {
-                                  final box = context.findRenderObject() as RenderBox?;
-                                  final origin = box == null
-                                      ? Offset.zero
-                                      : box.localToGlobal(box.size.center(Offset.zero));
-                                  _showNovelContextMenu(context, novel, origin);
-                                },
-                              ),
-                            );
-                          },
-                        ),
-                      );
-                    },
+                              builder: (context, candidateData, rejectedData) {
+                                return GestureDetector(
+                                  onSecondaryTapDown: (details) {
+                                    _showNovelContextMenu(context, novel, details.globalPosition);
+                                  },
+                                  child: NovelCard(
+                                    title: novel.title,
+                                    author: novel.author ?? '未知作者',
+                                    coverPath: novel.coverPath,
+                                    format: novel.format.toString().split('.').last.toUpperCase(),
+                                    progress: novel.progress,
+                                    onTap: () async {
+                                      // 远程书走远程阅读页（本机路由读的是本地 FFI，
+                                      // 打开远程书只会得到空内容）
+                                      if (controller.isRemoteNovel(novel.id)) {
+                                        final nodeId = controller.getRemoteNodeId(novel.id);
+                                        final nodeName = controller.getNovelNodeName(novel.id);
+                                        if (nodeId != null) {
+                                          await Navigator.of(context, rootNavigator: true).push(
+                                            MaterialPageRoute<void>(
+                                              settings: const RouteSettings(
+                                                name: kNovelReaderRoutePath,
+                                              ),
+                                              builder: (_) => RemoteNovelReaderPage(
+                                                metadata: novel,
+                                                nodeId: nodeId,
+                                                nodeName: nodeName ?? '',
+                                                onFavoriteChanged: controller.refreshRemoteNovels,
+                                              ),
+                                            ),
+                                          );
+                                          await controller.refreshRemoteNovels();
+                                          return;
+                                        }
+                                      }
+                                      NovelReaderRoute($extra: novel).go(context);
+                                      controller.loadNovels();
+                                    },
+                                    onDelete: () => controller.deleteNovel(novel.id),
+                                    // 移动端没有右键：长按弹操作菜单（删除/移动）
+                                    onLongPress: () {
+                                      final box = context.findRenderObject() as RenderBox?;
+                                      final origin = box == null
+                                          ? Offset.zero
+                                          : box.localToGlobal(box.size.center(Offset.zero));
+                                      _showNovelContextMenu(context, novel, origin);
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
                       ),
                     ),
                   );
@@ -763,5 +703,4 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
       ),
     );
   }
-
 }

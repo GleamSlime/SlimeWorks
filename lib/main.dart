@@ -11,7 +11,6 @@ import 'package:slime_works/core/widgets/ota_update_dialog.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalWidgetsLocalizations;
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
@@ -23,6 +22,7 @@ import 'package:slime_works/view_models/music_player_viewmodel.dart';
 
 import 'package:slime_works/components/window/desktop_scaffold.dart';
 import 'package:slime_works/components/window/desktop_startup_reveal.dart';
+import 'package:slime_works/core/build_env.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/manga_service.dart';
 import 'package:slime_works/core/services/manga_download_service.dart';
@@ -41,7 +41,6 @@ import 'package:slime_works/core/services/page_state_lifecycle.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/system_metrics_service.dart';
 import 'package:slime_works/core/services/system_tray_service.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
@@ -96,8 +95,10 @@ Future<void> main([List<String> args = const []]) async {
   // 初始化应用信息（版本号等）
   await AppInfoService.init();
 
-  // 加载环境变量（.env 为可选文件，CI 环境可能不存在）
-  await dotenv.load(fileName: '.env', isOptional: true);
+  // .env 不再作为 Flutter 资源随包分发（任何人解包产物都能读到里面的编译参数），
+  // 仍需要的值改由 --dart-define / --dart-define-from-file 在构建期注入；
+  // 键名与默认值集中在 build_env.dart，这里只负责在其它模块读取前完成桥接。
+  await loadBuildEnv();
 
   // 演示模式开关（编译期或 debug 运行时偏好）
   await MockMode.load();
@@ -403,7 +404,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   configLoading();
 
   // 启动系统资源监控（持续采集，不依赖 Dashboard 页面是否打开）
-  getIt<SystemMetricsService>().start();
+  // SystemMetricsService 由概览页按需启停，不在应用启动时常驻轮询。
 
   // 流水账：打开数据库并把邮箱口令预热进 Rust 内存，
   // 否则"每日到点自动收账单"要等用户先进记账页面才开始生效。
@@ -617,6 +618,10 @@ class _MyAppState extends State<MyApp>
     );
     if (state == AppLifecycleState.resumed) {
       _markdownBackupScheduler?.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      _markdownBackupScheduler?.pause();
     }
     // 转发给 AppUpdateService 更新闲置时间戳（仅桌面端自动更新生效）
     if (Platform.isMacOS || Platform.isWindows) {
@@ -629,6 +634,12 @@ class _MyAppState extends State<MyApp>
           (Object _) {},
         ),
       );
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.inactive) {
+      if (getIt.isRegistered<WidgetSnapshotCoordinator>()) {
+        getIt<WidgetSnapshotCoordinator>().handleAppPaused();
+      }
     }
   }
 

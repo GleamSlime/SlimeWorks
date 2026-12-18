@@ -21,11 +21,15 @@ const _libDir = 'lib';
 /// 品牌标记那种自绘资产本来就在 assets 里，手抄 45 条 d 字符串必然和资产漂移；
 /// 让生成器去读资产，SVG 仍然是唯一来源。
 const _svgMarks = [
-  (alias: 'brandMark', name: 'brand-mark', file: 'assets/image/svg/top_bar_logo.svg'),
+  (
+    alias: 'brandMark',
+    name: 'brand-mark',
+    file: 'assets/image/svg/top_bar_logo.svg',
+  ),
 ];
 
 /// Material 图标名的风格后缀，归一化时剥掉（Tabler 只有一种笔画风格）
-final _styleSuffix = RegExp(r'_(rounded|outlined|sharp|circle|twotone)$');
+final _styleSuffix = RegExp(r'_(rounded|outlined|sharp|twotone)$');
 
 void main(List<String> args) {
   final checkOnly = args.contains('--check');
@@ -33,13 +37,22 @@ void main(List<String> args) {
   final tabler = _loadJson('$_dataDir/tabler-nodes-outline.json');
 
   final material = Map<String, String>.from(map['material'] as Map);
+  final cupertino = Map<String, String>.from(
+    map['cupertino'] as Map? ?? const {},
+  );
   final asset = Map<String, String>.from(map['asset'] as Map);
 
   final missing = <String>[];
-  for (final section in {'material': material, 'asset': asset}.entries) {
+  for (final section in {
+    'material': material,
+    'cupertino': cupertino,
+    'asset': asset,
+  }.entries) {
     for (final entry in section.value.entries) {
       if (!tabler.containsKey(entry.value)) {
-        stderr.writeln('✗ ${section.key} ${entry.key} -> "${entry.value}" 在 Tabler 里不存在');
+        stderr.writeln(
+          '✗ ${section.key} ${entry.key} -> "${entry.value}" 在 Tabler 里不存在',
+        );
         missing.add(entry.value);
       }
     }
@@ -50,6 +63,15 @@ void main(List<String> args) {
     if (unresolved.isNotEmpty) {
       stderr.writeln('✗ lib 里这些 Icons.* 没有映射，补 icon_map.json 后重跑：');
       for (final n in unresolved) {
+        stderr.writeln('    "$n": "<tabler-name>",');
+      }
+      exit(1);
+    }
+    // Cupertino 只建立 Figma 码点索引，不生成业务 StrokeIcons 别名。
+    final unresolvedCupertino = _scanUnresolvedCupertino(cupertino);
+    if (unresolvedCupertino.isNotEmpty) {
+      stderr.writeln('✗ lib 里这些 CupertinoIcons.* 没有映射，补 icon_map.json 后重跑：');
+      for (final n in unresolvedCupertino) {
         stderr.writeln('    "$n": "<tabler-name>",');
       }
       exit(1);
@@ -67,28 +89,79 @@ void main(List<String> args) {
       }
       exit(1);
     }
-    stdout.writeln('✓ 映射完整（${material.length} 条 Material + ${asset.length} 条 asset）');
+    stdout.writeln(
+      '✓ 映射完整（${material.length} Material + ${cupertino.length} Cupertino '
+      '+ ${asset.length} asset）',
+    );
     return;
   }
   if (missing.isNotEmpty) exit(1);
 
-  final source = _emit(material, asset, tabler);
+  final source = _emit(
+    material,
+    cupertino,
+    asset,
+    tabler,
+    _readIconCodePoints('material'),
+    _readIconCodePoints('cupertino'),
+  );
   File(_outFile).writeAsStringSync(source);
-  final used = {
-    ...material.values,
-    ...asset.values,
-  };
+  final used = {...material.values, ...cupertino.values, ...asset.values};
   // 测试专用清单：把 335 个别名全引一遍，用来做几何校验与出图册。
   // 它只在 test/ 下被引用，不进 app 产物，所以不会破坏"未引用不进包"。
   File(_fixtureFile).createSync(recursive: true);
   File(_fixtureFile).writeAsStringSync(_emitFixture(material, asset));
   final svgNote = _svgMarks.isEmpty ? '' : ' + ${_svgMarks.length} 个 svg 资产几何';
-  stdout.writeln('✓ 已生成 $_outFile：${used.length} 个 Tabler 图标几何$svgNote，'
-      '${material.length + asset.length + _svgMarks.length} 个别名');
+  stdout.writeln(
+    '✓ 已生成 $_outFile：${used.length} 个 Tabler 图标几何$svgNote，'
+    '${material.length + asset.length + _svgMarks.length} 个业务别名，'
+    '${cupertino.length} 个 Cupertino 导出映射',
+  );
 }
 
 Map<String, dynamic> _loadJson(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+
+/// 读取当前 Flutter SDK 的 Material 图标码点。
+///
+/// `IconData` 在运行时只保留码点，不保留 `Icons.foo` 的变量名；这里在代码
+/// 生成阶段建立精确索引，避免 Figma 导出器维护第二份图标名称/码点表。
+/// 优先使用 `.fvm/flutter_sdk`，CI 中该链接不存在时退回 `FLUTTER_ROOT`。
+Map<String, int> _readIconCodePoints(String family) {
+  final relativePath = switch (family) {
+    'material' => 'packages/flutter/lib/src/material/icons.dart',
+    'cupertino' => 'packages/flutter/lib/src/cupertino/icons.dart',
+    _ => throw ArgumentError.value(family, 'family'),
+  };
+  final candidates = [
+    '.fvm/flutter_sdk/$relativePath',
+    if (Platform.environment['FLUTTER_ROOT'] != null)
+      '${Platform.environment['FLUTTER_ROOT']}/$relativePath',
+  ];
+  File? file;
+  for (final path in candidates) {
+    final candidate = File(path);
+    if (candidate.existsSync()) {
+      file = candidate;
+      break;
+    }
+  }
+  if (file == null) {
+    stderr.writeln(
+      '⚠ 未找到 $family icons.dart，对应图标码点索引为空；'
+      '不影响 App 使用的 StrokeIcons 常量。',
+    );
+    return {};
+  }
+  final source = file.readAsStringSync();
+  final pattern = RegExp(
+    r'static const IconData ([a-zA-Z0-9_]+) = IconData\(\s*(0x[0-9a-fA-F]+|\d+)',
+  );
+  return {
+    for (final match in pattern.allMatches(source))
+      match.group(1)!: int.parse(match.group(2)!),
+  };
+}
 
 /// 扫 lib，找出没有映射的 Material 图标名（供 --check 提示补表）
 ///
@@ -106,7 +179,20 @@ List<String> _scanUnresolved(Map<String, String> material) {
   return found.difference(material.keys.toSet()).toList()..sort();
 }
 
-/// 扫 lib，找出没有别名的 StrokeIcons 引用（生成物自身跳过）
+/// 扫 lib，找出没有导出映射的 CupertinoIcons 引用。
+List<String> _scanUnresolvedCupertino(Map<String, String> cupertino) {
+  final pattern = RegExp(r'\bCupertinoIcons\.([a-zA-Z0-9_]+)');
+  final found = <String>{};
+  for (final entity in Directory(_libDir).listSync(recursive: true)) {
+    if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    found.addAll(
+      pattern.allMatches(entity.readAsStringSync()).map((m) => m.group(1)!),
+    );
+  }
+  return found.difference(cupertino.keys.toSet()).toList()..sort();
+}
+
+/// 扫 lib，找出没有别名的 StrokeIcons 引用（生成物自身跳过）。
 List<String> _scanUnresolvedStroke(Set<String> aliases) {
   final pattern = RegExp(r'\bStrokeIcons\.([a-zA-Z0-9_]+)');
   final found = <String>{};
@@ -125,7 +211,10 @@ String normalize(String materialName) =>
     materialName.replaceAll(_styleSuffix, '');
 
 String camel(String snake) {
-  final parts = snake.split(RegExp(r'[_\-]')).where((p) => p.isNotEmpty).toList();
+  final parts = snake
+      .split(RegExp(r'[_\-]'))
+      .where((p) => p.isNotEmpty)
+      .toList();
   if (parts.isEmpty) return snake;
   return parts.first.toLowerCase() +
       parts.skip(1).map((p) => p[0].toUpperCase() + p.substring(1)).join();
@@ -133,11 +222,17 @@ String camel(String snake) {
 
 String _emit(
   Map<String, String> material,
+  Map<String, String> cupertino,
   Map<String, String> asset,
   Map<String, dynamic> tabler,
+  Map<String, int> materialCodePoints,
+  Map<String, int> cupertinoCodePoints,
 ) {
-  final byTabler = (material.values.toList()..addAll(asset.values)).toSet().toList()
-    ..sort();
+  final byTabler = ({
+    ...material.values,
+    ...cupertino.values,
+    ...asset.values,
+  }).toList()..sort();
   final buffer = StringBuffer()
     ..writeln('''// GENERATED — 由 tool/stroke_icons/generate.dart 生成，请勿手改。
 // 改图标只改 tool/stroke_icons/data/icon_map.json，然后重跑生成器。
@@ -156,9 +251,9 @@ import 'stroke_geometry.dart';''');
       final attrs = (node as List)[1] as Map<String, dynamic>;
       final d = (attrs['d'] as String).replaceAll("'", r"\'");
       final solid = attrs['fill'] == 'currentColor';
-      buffer.writeln(solid
-          ? "    StrokePath.filled('$d'),"
-          : "    StrokePath('$d'),");
+      buffer.writeln(
+        solid ? "    StrokePath.filled('$d')," : "    StrokePath('$d'),",
+      );
     }
     buffer.writeln('  ],');
     buffer.writeln(');');
@@ -167,46 +262,125 @@ import 'stroke_geometry.dart';''');
   for (final mark in _svgMarks) {
     final geometry = _readSvgMark(mark.file);
     buffer.writeln();
-    buffer.writeln('/// ${mark.name}：直接读自 ${mark.file}，viewBox ${geometry.viewBox}');
+    buffer.writeln(
+      '/// ${mark.name}：直接读自 ${mark.file}，viewBox ${geometry.viewBox}',
+    );
     buffer.writeln('const StrokeIcon _\$${mark.alias} = StrokeIcon(');
     buffer.writeln("  name: '${mark.name}',");
     buffer.writeln('  viewBox: ${geometry.viewBox},');
     buffer.writeln('  paths: [');
     for (final (d, solid) in geometry.paths) {
       final escaped = d.replaceAll("'", r"\'");
-      buffer.writeln(solid
-          ? "    StrokePath.filled('$escaped'),"
-          : "    StrokePath('$escaped'),");
+      buffer.writeln(
+        solid
+            ? "    StrokePath.filled('$escaped'),"
+            : "    StrokePath('$escaped'),",
+      );
     }
     buffer.writeln('  ],');
     buffer.writeln(');');
   }
 
+  final codePointEntries = <int, String>{};
+  for (final entry in material.entries) {
+    final codePoint = materialCodePoints[entry.key];
+    if (codePoint != null) codePointEntries[codePoint] = camel(entry.key);
+    // `_circle` 可能是图标语义的一部分（如 add_circle），不能当风格后缀。
+    for (final suffix in ['rounded', 'outlined', 'sharp', 'twotone']) {
+      final styled = materialCodePoints['${entry.key}_$suffix'];
+      if (styled != null) codePointEntries[styled] = camel(entry.key);
+    }
+  }
+  final byCodePoint = <int, Set<String>>{};
+  for (final entry in material.entries) {
+    final codePoints = <int?>[
+      materialCodePoints[entry.key],
+      for (final suffix in ['rounded', 'outlined', 'sharp', 'twotone'])
+        materialCodePoints['${entry.key}_$suffix'],
+    ];
+    for (final codePoint in codePoints.whereType<int>()) {
+      byCodePoint.putIfAbsent(codePoint, () => {}).add(entry.value);
+    }
+  }
+  final conflicts = byCodePoint.entries
+      .where((entry) => entry.value.length > 1)
+      .toList();
+  if (conflicts.isNotEmpty) {
+    throw StateError(
+      'Material 码点对应多个图标映射：'
+      '${conflicts.map((entry) => '${entry.key}=${entry.value.join('/')}').join(', ')}',
+    );
+  }
+  _emitCodePointMap(
+    buffer,
+    constantName: 'kMaterialStrokeIcons',
+    description: 'Material `IconData.codePoint` 到统一描边图标的索引，包含常用风格变体。',
+    entries: {
+      for (final entry in codePointEntries.entries)
+        entry.key: 'StrokeIcons.${entry.value}',
+    },
+  );
+  _emitCodePointMap(
+    buffer,
+    constantName: 'kCupertinoStrokeIcons',
+    description: 'Cupertino `IconData.codePoint` 到统一描边图标的索引。',
+    entries: {
+      for (final entry in cupertino.entries)
+        if (cupertinoCodePoints[entry.key] != null)
+          cupertinoCodePoints[entry.key]!: '_\$${camel(entry.value)}',
+    },
+  );
   buffer.writeln();
   buffer.writeln('/// 项目里用到的描边图标集合，替代 `Icons.*` 与自绘 svg 资产。');
   buffer.writeln('abstract final class StrokeIcons {');
   final aliasKeys = _aliasKeys(material, asset);
-  for (final entry in (aliasKeys.entries.toList()
-        ..sort((a, b) => a.key.compareTo(b.key)))) {
-    buffer.writeln('  static const StrokeIcon ${entry.key} = _\$${camel(entry.value)};');
+  for (final entry
+      in (aliasKeys.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))) {
+    buffer.writeln(
+      '  static const StrokeIcon ${entry.key} = _\$${camel(entry.value)};',
+    );
   }
   for (final mark in _svgMarks) {
-    buffer.writeln('  static const StrokeIcon ${mark.alias} = _\$${mark.alias};');
+    buffer.writeln(
+      '  static const StrokeIcon ${mark.alias} = _\$${mark.alias};',
+    );
   }
   buffer.writeln('}');
   return buffer.toString();
+}
+
+void _emitCodePointMap(
+  StringBuffer buffer, {
+  required String constantName,
+  required String description,
+  required Map<int, String> entries,
+}) {
+  buffer.writeln();
+  buffer.writeln('/// $description');
+  buffer.writeln('///');
+  buffer.writeln('/// 仅供 Figma 导出等无法直接读取 IconData 常量名的开发工具使用。');
+  buffer.writeln('const Map<int, StrokeIcon> $constantName = {');
+  for (final entry
+      in entries.entries.toList()..sort((a, b) => a.key.compareTo(b.key))) {
+    buffer.writeln('  ${entry.key}: ${entry.value},');
+  }
+  buffer.writeln('};');
 }
 
 /// 从项目 svg 资产里裁出描边几何
 ///
 /// 只认 `<path>`：rect/circle 那些图元没有 d 字符串，`computeMetrics` 拿不到中心线。
 /// 笔顺按文档顺序，也就是设计师在矢量软件里的叠放顺序，读起来是对的。
-({double viewBox, List<(String d, bool solid)> paths}) _readSvgMark(String file) {
+({double viewBox, List<(String d, bool solid)> paths}) _readSvgMark(
+  String file,
+) {
   final source = File(file).readAsStringSync();
   final viewBoxMatch = RegExp(r'viewBox="[\d.\s-]+"').firstMatch(source);
   final box = viewBoxMatch == null
       ? 24.0
-      : double.parse(viewBoxMatch.group(0)!.split('"')[1].trim().split(RegExp(r'\s+'))[2]);
+      : double.parse(
+          viewBoxMatch.group(0)!.split('"')[1].trim().split(RegExp(r'\s+'))[2],
+        );
   final paths = <(String, bool)>[];
   for (final m in RegExp(r'<path\b[^>]*>').allMatches(source)) {
     final tag = m.group(0)!;
@@ -222,10 +396,16 @@ import 'stroke_geometry.dart';''');
 }
 
 /// 生成物里每个几何常量的注释：它服务哪些调用名（便于回查为什么留这个图标）
-String _commentFor(String tablerName, Map<String, String> material, Map<String, String> asset) {
+String _commentFor(
+  String tablerName,
+  Map<String, String> material,
+  Map<String, String> asset,
+) {
   final from = <String>[
     ...material.entries.where((e) => e.value == tablerName).map((e) => e.key),
-    ...asset.entries.where((e) => e.value == tablerName).map((e) => 'asset:${e.key}'),
+    ...asset.entries
+        .where((e) => e.value == tablerName)
+        .map((e) => 'asset:${e.key}'),
   ];
   if (from.length == 1) return from.single;
   if (from.length <= 4) return '用于 ${from.join(' / ')}';
