@@ -7,6 +7,7 @@
 pub mod ai_tasks;
 pub mod api;
 mod book_disk_cache;
+pub mod cover_cache;
 pub mod detection;
 pub mod folder_cover;
 pub mod http_bridge_register;

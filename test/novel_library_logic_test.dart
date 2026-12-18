@@ -310,6 +310,7 @@ void main() {
               'is_favorite': 1, // 严格 ==true 判定 → false
               'folder_id': '', // 空串 → null 归根
               'cover_path': '/node/r2.png', // 无 base64 时回退 cover_path
+              'cover_version': '1700000000000000000-12345',
             },
             {
               'id': 'r3',
@@ -354,6 +355,8 @@ void main() {
           startsWith('http://127.0.0.1:17888/node/novel_cover?'),
         );
         expect(minimal.coverPath, contains('novel_id=r2'));
+        expect(minimal.coverPath, contains('width=240'));
+        expect(minimal.coverPath, contains('v=1700000000000000000-12345'));
         expect(minimal.lastReadAt, isNull);
         expect(minimal.tags, isEmpty);
 

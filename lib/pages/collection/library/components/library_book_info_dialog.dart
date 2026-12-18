@@ -2,7 +2,6 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
@@ -12,7 +11,9 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/novel_cover_image.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/core/provider/main.dart';
@@ -161,43 +162,25 @@ class _LibraryBookInfoDialogState extends State<LibraryBookInfoDialog> {
   Widget _buildCover(BuildContext context, {bool privacyHidden = false}) {
     final s = AppSemantic.of(context);
     if (privacyHidden) return _coverPlaceholder(privacyHidden: true);
-    final coverSource = _pendingCoverPath ?? widget.metadata.coverPath;
-
-    // 封面来源分三档：远程按需 URL / data URI（旧节点内嵌 base64）/ 本地文件。
-    // 原实现只认 File.existsSync——远程书封面恒显示占位（data URI/URL 被当路径 stat）
-    Widget coverWidget;
-    if (coverSource != null && (coverSource.startsWith('http://') || coverSource.startsWith('https://'))) {
-      coverWidget = Image.network(
-        coverSource,
+    // 刚选择的新封面文件直接预览；其余统一走封面缓存组件（详情 480 档位）
+    final pendingCoverPath = _pendingCoverPath;
+    final Widget coverWidget;
+    if (pendingCoverPath != null && File(pendingCoverPath).existsSync()) {
+      coverWidget = Image.file(
+        File(pendingCoverPath),
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, _, _) => _coverPlaceholder(),
       );
-    } else if (coverSource != null && coverSource.startsWith('data:image/')) {
-      final commaIndex = coverSource.indexOf(',');
-      if (commaIndex > 0 && commaIndex < coverSource.length - 1) {
-        try {
-          final bytes = base64Decode(coverSource.substring(commaIndex + 1));
-          coverWidget = Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-            errorBuilder: (_, _, _) => _coverPlaceholder(),
-          );
-        } catch (_) {
-          coverWidget = _coverPlaceholder();
-        }
-      } else {
-        coverWidget = _coverPlaceholder();
-      }
-    } else if (coverSource != null && File(coverSource).existsSync()) {
-      coverWidget = Image.file(
-        File(coverSource),
+    } else if ((widget.metadata.coverPath ?? '').trim().isNotEmpty) {
+      coverWidget = NovelCoverImage(
+        novel: widget.metadata,
+        coverWidth: kNovelCoverDetailWidth,
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
+        fallbackBuilder: (_) => _coverPlaceholder(),
       );
     } else {
       coverWidget = _coverPlaceholder();
