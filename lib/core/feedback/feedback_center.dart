@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:slime_works/core/utils/sensitive_text.dart';
+
 /// 反馈语义。颜色与图标由 UI 层映射，状态层不依赖 Theme。
 enum FeedbackTone { success, error, warning, info, neutral }
 
@@ -402,44 +404,8 @@ class FeedbackCenter extends ChangeNotifier {
     _notify();
   }
 
-  // 脱敏检测与替换共用字段清单；中英文键名、下划线/驼峰变体都在这里收敛。
-  static const _credentialKeyPattern =
-      r'(?:access[_-]?token|auth[_-]?code|client[_-]?secret|api[_-]?key|'
-      r'token|authorization|password|passwd|secret|'
-      r'密码|口令|令牌|授权码|密钥)';
-
-  static String _safeText(String value) {
-    var safe = value
-        // 整条 URL 替换，查询参数中的令牌不会单独残留。
-        .replaceAll(RegExp(r'https?://[^\s]+'), '[地址已隐藏]')
-        .replaceAll(
-          RegExp(
-            r'(?:/Users/|/Volumes/|/private/var/|/var/folders/|[A-Za-z]:\\)[^\s]+',
-          ),
-          '[路径已隐藏]',
-        )
-        .replaceAllMapped(
-          // Authorization 后面的整段凭据都要隐藏，不能只遮住 Bearer/Basic。
-          RegExp(
-            r'\b(authorization)\s*[=:]\s*[^\r\n,;；]+',
-            caseSensitive: false,
-          ),
-          (match) => '${match[1]}=***',
-        )
-        .replaceAll(
-          RegExp(r'\bBearer\s+[A-Za-z0-9._~+/=-]+', caseSensitive: false),
-          'Bearer ***',
-        )
-        .replaceAllMapped(
-          RegExp(
-            '($_credentialKeyPattern)\\s*[=:：]\\s*[^\\s,;；]+',
-            caseSensitive: false,
-          ),
-          (match) => '${match[1]}=***',
-        );
-    if (safe.length > 500) safe = '${safe.substring(0, 497)}…';
-    return safe;
-  }
+  // 脱敏规则统一收敛在 sensitive_text.dart，系统通知与反馈中心共用同一份。
+  static String _safeText(String value) => sanitizeSensitiveText(value);
 
   FeedbackToast _sanitizeToast(FeedbackToast toast) {
     if (toast.title.length <= 500 &&
@@ -465,14 +431,8 @@ class FeedbackCenter extends ChangeNotifier {
     );
   }
 
-  static bool _containsSensitiveText(String value) {
-    return RegExp(
-      'https?://|/Users/|/Volumes/|/private/var/|/var/folders/|[A-Za-z]:\\\\'
-      r'|\bBearer\s+[A-Za-z0-9._~+/=-]+'
-      '|$_credentialKeyPattern\\s*[=:：]',
-      caseSensitive: false,
-    ).hasMatch(value);
-  }
+  static bool _containsSensitiveText(String value) =>
+      containsSensitiveText(value);
 
   void _recordToastHistory(FeedbackToast toast) {
     // 同一运行时 Toast 的重复触发只更新历史，不制造重复通知。
