@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
-import 'package:slime_rust/rust/api/novel_reader.dart';
+import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
