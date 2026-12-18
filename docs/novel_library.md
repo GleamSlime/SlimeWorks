@@ -29,8 +29,8 @@
 | | `rust/novel_reader/src/scanner.rs` |
 | | `rust/novel_reader/src/parser/parser_epub.rs` |
 | | `rust/novel_reader/src/parser/parser_txt.rs` |
-| | `rust/novel_reader/src/search.rs` |
-| | `rust/novel_reader/src/api/`（`mod.rs` / `api_metadata.rs` / `api_search.rs` / `api_annotations.rs`） |
+| | `rust/novel_reader/src/search_index/`（`mod.rs` / `builder.rs` / `store.rs` / `tokenizer.rs`，FTS5 侧车索引） |
+| | `rust/novel_reader/src/api/`（`mod.rs` / `api_metadata.rs` / `api_search.rs` / `api_search_cache.rs` / `api_search_index.rs` / `api_annotations.rs`） |
 
 ## 数据模型
 
@@ -171,7 +171,10 @@ RxString searchKeyword;                   // 搜索关键词
 | Action | 参数 | 说明 |
 |--------|------|------|
 | `list_novels` | — | 返回所有书籍元数据（含章节数、文件夹名） |
-| `search_all_novels` | `keyword, folder_id?` | 关键词搜索；`folder_id` 为空搜全书库，指定时只搜该文件夹子树 |
+| `search_all_novels` | `keyword, folder_id?` | 关键词搜索（兼容入口；节点索引就绪且无 dirty 时复用 FTS5，否则逐本扫描）；`folder_id` 为空搜全书库，指定时只搜该文件夹子树 |
+| `search_all_novels_page` | `keyword, folder_id?, cursor?, limit?, with_cover?` | 分页正文搜索：优先 FTS5 侧车索引，未就绪/损坏/含标点等自动降级有界扫描；返回 `mode/items/has_more/next_cursor/total/progress/index/degraded/degraded_reason/took_ms/stale` |
+| `get_novel_search_index_status` | — | 读取搜索侧车索引状态（`state=missing/building/ready/failed/disabled`、`generation`、`indexed_books`、`dirty_books`、构建进度） |
+| `ensure_novel_search_index` | `force?` | 请求（强制）在后台构建/重建侧车索引，立即返回状态；仅客户端搜索页首访/隔离基准显式调用 |
 | `get_novel_content` | `file_path` | 获取章节列表（不含正文） |
 | `get_chapter_content` | `file_path, chapter_index, inline_images?` | 获取指定章节正文；EPUB `inline_images=false` 时只返回资源路径，图片走 `GET /node/novel_epub_image` |
 | `delete_novel` | `novel_id` | 删除书籍 |
@@ -196,7 +199,10 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 本地搜索通过 `rust_api.searchNovels(keyword)` 调用，Rust 侧在内存中对已加载的书籍元数据（标题、作者）进行匹配。远程搜索通过节点的 `search_all_novels` action 执行。
 
 - **文件夹范围**：在文件夹内搜索时只搜索当前文件夹及子文件夹，根目录搜索全书库；本机文件夹只搜本机，远程文件夹只请求对应节点。节点 `search_all_novels` 支持可选 `folder_id`，客户端在旧节点忽略该参数时按目录子树兜底过滤。
-- **结果缓存**：阅读器内搜索/整库搜索/展开概览按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），未命中时写入书目录下的 `search_text.json`，后续搜索直接读盘；同一本书并发搜索按 key 分片去重，避免重复解压与临时文件竞争。搜索只读不写内容 LRU，不会把正在阅读的书从 5 本内容缓存中挤掉。节点 `search_all_novels` 与 `list_novels` 复用同一套 `with_cover` 约定，新客户端传 `with_cover=false` 跳过逐本封面 base64，封面改走 `/node/novel_cover` 按需加载（旧客户端不带参数仍内嵌封面）。
+- **FTS5 侧车索引（派生缓存，非权威数据）**：位于 `<应用数据目录>/.SlimeWorks/novel_search/`，按 generation 存 `gen-XXXXXXXX/index.sqlite` 并通过原子 `manifest.json` 切换；`book_fts` 为 contentless FTS5 表（不存正文），`indexed_books` 只存 `novel_id/file_path/mtime/size`。分词为 `cjk-unigram-v1`：每个 Unicode 字母数字字符转小写为单字 token，空白/标点与章节边界落哨兵 `zzsepzz`，查询用短语匹配避免跨标点/章节误命中；含标点/空白或超长关键词自动降级逐本字面扫描。索引不存书名/标签/文件夹/封面，这些元数据变化不会使正文索引失效；仅正文文件新增/修改/删除标记 dirty 并后台增量同步。
+- **生命周期与降级**：清空书库立即提升失效代数、删除 manifest、取消构建并后台删除旧 generation，绝不阻塞清空/重导；导入/扫描/单本增删改通过 hooks 标记 dirty（超过 5000 条转后台整库重建）。索引状态为 `missing/building/ready/failed/disabled`；未就绪、构建中、损坏、版本不匹配或 dirty 超阈值时，搜索请求自动降级为分页有界扫描（每次最多扫描 200 本书，返回 `mode=scan`、`degraded=true` 与 `progress`），不会报错或假空；索引损坏的当次查询降级扫描，下一次 `ensure` 自动重建。索引只读查询按 `bm25` 排序并按当前权威书库/文件夹过滤，dirty 少量书用逐本扫描叠加补齐；游标含 generation/书库 revision，过期返回 `stale=true` 由客户端从头重查。
+- **结果缓存**：阅读器内搜索/整库搜索/展开概览按路径 + mtime + 大小缓存去 HTML 后的章节纯文本（全局 32MB / 最多 8 本，LRU 淘汰），未命中时写入书目录下的 `search_text.json`，后续搜索直接读盘；同一本书并发搜索按 key 分片去重，避免重复解压与临时文件竞争。搜索只读不写内容 LRU，不会把正在阅读的书从 5 本内容缓存中挤掉。节点 `search_all_novels`/`search_all_novels_page` 与 `list_novels` 复用同一套 `with_cover` 约定，新客户端传 `with_cover=false` 跳过逐本封面 base64，封面改走 `/node/novel_cover` 按需加载（旧客户端不带参数仍内嵌封面）。
+- **本机/远程接入**：本机首次内容搜索触发一次 `ensureNovelSearchIndex`（后台构建），沿用批式搜索接口（索引就绪且无 dirty 时 Rust 内部直接走 FTS5，否则扫描）；远程节点经 `NodeSettingsService` 扩展调用 `search_all_novels_page` 按游标翻页聚合（结果超过 2000 本截断并提示），旧节点不支持该 action 时回退 `search_all_novels`。本地/远程搜索页状态与降级均由共享分页接口返回，不各自实现扫描或缓存。
 - **单本书磁盘缓存**：打开/阅读单本书时，后台把 EPUB 安全解压到应用数据目录的 `novel_book_cache/<md5(path#mtime#len)>`，保留 `.ok` 标记、格式版本 `.format`、`spine_paths.tsv`、合并 `styles.css` 与 `entries/`，并持久化 `content_meta.json`（章节元数据，缓存完整时重开/翻页免整本解析）与 `search_text.json`。本机 FFI 与节点服务共用该实现；章节 HTML、搜索文本 JSON、图片字节优先读缓存，缺失时回退 zip 并回填。大于 1MB 的缓存图片在解压写入缓存时自动压缩：JPEG 与不透明 PNG 转为长边不超过 2048 的 JPEG（质量 82），带透明通道 PNG 走无损重编码；解压缓存尚未就绪时按需取图也先压缩再返回；读取端按文件魔数嗅探真实 MIME，避免压缩后扩展名与实际格式不一致。缓存按 `.access` 刷新访问时间，最后一次访问后 30 分钟（滑动 TTL）由访问/预热触发的节流清理回收；10 分钟过短会导致用户隔十几分钟再整库搜索时逐本缓存被清理、退回全量解压。
 - **搜索概览展开**：书库全文搜索结果每本书右侧有展开按钮，加载并显示该书命中的章节标题和摘要（关键词高亮）；标题旁提供「全部展开 / 全部收起」。点击概览直接打开本机或远程阅读器并定位到命中章节与位置。
 - **远程 EPUB 图片**：`get_chapter_content` 传 `inline_images=false` 时只返回 epub 内部资源路径，客户端改写为 `GET /node/novel_epub_image?novel_id=&resource=&sw_auth=` 按需加载并进入图片缓存；旧节点仍返回 base64 时客户端保持兼容。
