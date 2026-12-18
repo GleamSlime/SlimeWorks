@@ -1,6 +1,9 @@
 ﻿pub(crate) mod parser_docx;
 mod parser_epub;
 mod parser_epub_images;
+mod parser_epub_titles;
+#[cfg(test)]
+mod parser_epub_titles_tests;
 pub(crate) mod parser_pdf;
 mod parser_txt;
 

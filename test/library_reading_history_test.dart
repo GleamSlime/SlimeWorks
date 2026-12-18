@@ -80,6 +80,37 @@ void main() {
     expect(find.text('最近读的书'), findsNothing); // 弹层已关闭
   });
 
+  testWidgets('lastReadAt 为毫秒时间戳时也能正确显示相对时间', (tester) async {
+    final books = <NovelMetadata>[
+      _book(
+        'a',
+        '毫秒时间戳书籍',
+        progress: 0.2,
+        lastReadAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    ];
+    await pumpAppPage(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => showDialog<NovelMetadata>(
+                context: context,
+                builder: (_) => LibraryReadingHistoryDialog(novels: books),
+              ),
+              child: const Text('打开历史'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开历史'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('今天'), findsOneWidget);
+    expect(find.textContaining('1970'), findsNothing);
+  });
+
   testWidgets('点击关闭按钮不返回书籍', (tester) async {
     final books = <NovelMetadata>[
       _book('a', '书一', progress: 0.1, lastReadAt: 1000),
