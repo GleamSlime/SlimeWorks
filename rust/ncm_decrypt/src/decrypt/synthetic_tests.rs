@@ -127,6 +127,7 @@ fn run_decrypt_writes_audio_and_cleans_source() {
         source_dir: dir.to_str().unwrap().to_string(),
         delete_after_decrypt: false,
         output_dir: None,
+        files: None,
     };
     let result = run_decrypt(&config, &|_| {}, &|| false);
     assert!(result.success, "error: {:?}", result.error_message);
@@ -148,6 +149,7 @@ fn run_decrypt_writes_audio_and_cleans_source() {
         source_dir: dir.to_str().unwrap().to_string(),
         delete_after_decrypt: true,
         output_dir: None,
+        files: None,
     };
     let result2 = run_decrypt(&config_delete, &|_| {}, &|| false);
     assert!(result2.success);
@@ -272,11 +274,16 @@ fn config_deserializes_with_optional_output_dir() {
         serde_json::from_str(r#"{"source_dir":"/tmp/source","delete_after_decrypt":false}"#)
             .unwrap();
     assert_eq!(legacy.output_dir, None);
+    assert_eq!(legacy.files, None);
     let with_output: NcmDecryptConfig = serde_json::from_str(
-        r#"{"source_dir":"/tmp/source","delete_after_decrypt":true,"output_dir":"/tmp/out"}"#,
+        r#"{"source_dir":"/tmp/source","delete_after_decrypt":true,"output_dir":"/tmp/out","files":["/tmp/a.ncm"]}"#,
     )
     .unwrap();
     assert_eq!(with_output.output_dir.as_deref(), Some("/tmp/out"));
+    assert_eq!(
+        with_output.files.as_deref(),
+        Some(&["/tmp/a.ncm".to_string()][..])
+    );
 }
 
 #[test]
@@ -304,6 +311,7 @@ fn run_decrypt_with_output_dir_preserves_structure_and_source() {
         source_dir: source.to_str().unwrap().to_string(),
         delete_after_decrypt: false,
         output_dir: Some(output.to_str().unwrap().to_string()),
+        files: None,
     };
     let result = run_decrypt(&config, &|_| {}, &|| false);
     assert!(result.success, "error: {:?}", result.error_message);
@@ -346,6 +354,7 @@ fn run_decrypt_output_dir_writes_cover_and_respects_delete_boundary() {
         source_dir: source.to_str().unwrap().to_string(),
         delete_after_decrypt: true,
         output_dir: Some(output.to_str().unwrap().to_string()),
+        files: None,
     };
     let result = run_decrypt(&config, &|_| {}, &|| false);
     assert!(result.success, "error: {:?}", result.error_message);
@@ -360,6 +369,7 @@ fn run_decrypt_output_dir_writes_cover_and_respects_delete_boundary() {
         source_dir: source.to_str().unwrap().to_string(),
         delete_after_decrypt: true,
         output_dir: Some(source.to_str().unwrap().to_string()),
+        files: None,
     };
     let same_result = run_decrypt(&same_config, &|_| {}, &|| false);
     assert!(
@@ -390,6 +400,7 @@ fn run_decrypt_rejects_invalid_output_dir() {
         source_dir: source.to_str().unwrap().to_string(),
         delete_after_decrypt: true,
         output_dir: Some(root.join("missing").to_str().unwrap().to_string()),
+        files: None,
     };
     let result = run_decrypt(&config, &|_| {}, &|| false);
     assert!(!result.success);
@@ -409,4 +420,106 @@ fn normalize_audio_format_blocks_unsafe_extensions() {
     assert_eq!(normalize_audio_format("MP3", b"fLaC..."), "mp3");
     assert_eq!(normalize_audio_format("../ncm", b"ID3\x04..."), "mp3");
     assert_eq!(normalize_audio_format("ncm", b"fLaC\x00\x00"), "flac");
+}
+
+#[test]
+fn run_decrypt_with_selected_files_only_decrypts_target() {
+    let root = temp_case_dir("selected_files");
+    let source = root.join("source");
+    let output = root.join("output");
+    std::fs::create_dir_all(&source).unwrap();
+    std::fs::create_dir_all(&output).unwrap();
+
+    let audio_a = vec![0xFFu8, 0xFB, 0x90, 0x00, 1, 1, 1, 1];
+    let audio_b = vec![0xFFu8, 0xFB, 0x90, 0x00, 2, 2, 2, 2];
+    let file_a = source.join("a.ncm");
+    let file_b = source.join("b.ncm");
+    std::fs::write(&file_a, build_synthetic_ncm(&audio_a, None)).unwrap();
+    std::fs::write(&file_b, build_synthetic_ncm(&audio_b, None)).unwrap();
+
+    let config = NcmDecryptConfig {
+        source_dir: source.to_str().unwrap().to_string(),
+        delete_after_decrypt: true,
+        output_dir: Some(output.to_str().unwrap().to_string()),
+        files: Some(vec![file_a.to_str().unwrap().to_string()]),
+    };
+    let result = run_decrypt(&config, &|_| {}, &|| false);
+    assert!(result.success, "error: {:?}", result.error_message);
+    assert_eq!(
+        (
+            result.total_files,
+            result.success_count,
+            result.failed_count
+        ),
+        (1, 1, 0)
+    );
+    assert_eq!(std::fs::read(output.join("a.mp3")).unwrap(), audio_a);
+    assert!(!output.join("b.mp3").exists(), "未选择的文件不应被解密");
+    assert!(!file_a.exists(), "选中文件成功后按开关删除");
+    assert!(file_b.exists(), "未选中文件必须保留");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn run_decrypt_rejects_non_ncm_selected_file() {
+    let root = temp_case_dir("selected_non_ncm");
+    let source = root.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    let txt = source.join("not_ncm.txt");
+    std::fs::write(&txt, b"plain text").unwrap();
+    let ncm = source.join("real.ncm");
+    std::fs::write(&ncm, build_synthetic_ncm(&[0xFFu8, 0xFB, 0x90, 0x00], None)).unwrap();
+
+    let config = NcmDecryptConfig {
+        source_dir: source.to_str().unwrap().to_string(),
+        delete_after_decrypt: true,
+        output_dir: None,
+        files: Some(vec![txt.to_str().unwrap().to_string()]),
+    };
+    let result = run_decrypt(&config, &|_| {}, &|| false);
+    assert!(!result.success);
+    assert_eq!(result.total_files, 0);
+    assert!(result
+        .error_message
+        .as_deref()
+        .unwrap_or_default()
+        .contains("仅支持解密 .ncm 文件"));
+    assert!(txt.exists());
+    assert!(ncm.exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn run_decrypt_rejects_symlink_selected_file() {
+    use std::os::unix::fs::symlink;
+    let root = temp_case_dir("selected_symlink");
+    let source = root.join("source");
+    std::fs::create_dir_all(&source).unwrap();
+    let real = root.join("real.ncm");
+    std::fs::write(
+        &real,
+        build_synthetic_ncm(&[0xFFu8, 0xFB, 0x90, 0x00], None),
+    )
+    .unwrap();
+    let link = source.join("link.ncm");
+    symlink(&real, &link).unwrap();
+
+    let config = NcmDecryptConfig {
+        source_dir: source.to_str().unwrap().to_string(),
+        delete_after_decrypt: false,
+        output_dir: None,
+        files: Some(vec![link.to_str().unwrap().to_string()]),
+    };
+    let result = run_decrypt(&config, &|_| {}, &|| false);
+    assert!(!result.success);
+    assert!(result
+        .error_message
+        .as_deref()
+        .unwrap_or_default()
+        .contains("符号链接"));
+
+    let _ = std::fs::remove_dir_all(&root);
 }

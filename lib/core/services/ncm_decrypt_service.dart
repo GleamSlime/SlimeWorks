@@ -156,11 +156,12 @@ class NcmDecryptService extends GetxService {
     }
   }
 
-  /// 启动解密任务；[outputDir] 为空时输出到源文件同目录。
+  /// 启动解密任务；[outputDir] 为空时输出到源文件同目录，[files] 非空时只解密指定文件。
   Future<void> startDecrypt({
     required String sourceDir,
     required bool deleteAfterDecrypt,
     String? outputDir,
+    List<String>? files,
   }) async {
     if (isDecrypting.value) return;
 
@@ -173,6 +174,7 @@ class NcmDecryptService extends GetxService {
         'source_dir': sourceDir,
         'delete_after_decrypt': deleteAfterDecrypt,
         if (outputDir != null && outputDir.trim().isNotEmpty) 'output_dir': outputDir,
+        if (files != null && files.isNotEmpty) 'files': files,
       });
 
       rust_api.ncmDecryptStart(configJson: configJson);

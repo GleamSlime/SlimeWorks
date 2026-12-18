@@ -10,6 +10,7 @@ import 'package:slime_works/pages/ncm_decrypt/components/ncm_folder_picker_dialo
 
 class _FakeFilePicker extends FilePicker {
   final List<String?> directoryResults = <String?>[];
+  PlatformFile? fileToPick;
 
   @override
   Future<String?> getDirectoryPath({
@@ -18,6 +19,26 @@ class _FakeFilePicker extends FilePicker {
     String? initialDirectory,
   }) async {
     return directoryResults.isEmpty ? null : directoryResults.removeAt(0);
+  }
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    final file = fileToPick;
+    if (file == null) return null;
+    return FilePickerResult([file]);
   }
 }
 
@@ -33,11 +54,13 @@ class _FakeNcmService extends NcmDecryptService {
     required String sourceDir,
     required bool deleteAfterDecrypt,
     String? outputDir,
+    List<String>? files,
   }) async {
     starts.add({
       'sourceDir': sourceDir,
       'deleteAfterDecrypt': deleteAfterDecrypt,
       'outputDir': outputDir,
+      'files': files,
     });
   }
 }
@@ -148,6 +171,50 @@ void main() {
     await tester.tap(find.text('开始解密'));
     await tester.pumpAndSettle();
     expect(service.starts.single['outputDir'], isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('选择单个 .ncm 文件后复用队列并只解密该文件', (tester) async {
+    picker.fileToPick = PlatformFile(
+      name: 'single.ncm',
+      size: 2048,
+      path: '/music/single.ncm',
+    );
+    await openDialog(tester);
+
+    await tester.tap(find.byKey(const ValueKey('ncm-file-pick')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('ncm-source-path'))).data,
+      '/music/single.ncm',
+    );
+    expect(find.text('已选择 1 个 NCM 文件'), findsOneWidget);
+
+    await tester.tap(find.text('开始解密'));
+    await tester.pumpAndSettle();
+    expect(service.starts.length, 1);
+    expect(service.starts.single['sourceDir'], '/music');
+    expect(service.starts.single['outputDir'], isNull);
+    expect(service.starts.single['files'], ['/music/single.ncm']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('选择非 .ncm 文件时拒绝并保留禁用状态', (tester) async {
+    picker.fileToPick = PlatformFile(
+      name: 'song.mp3',
+      size: 32,
+      path: '/music/song.mp3',
+    );
+    await openDialog(tester);
+
+    await tester.tap(find.byKey(const ValueKey('ncm-file-pick')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('仅支持解密 .ncm 文件'), findsOneWidget);
+    final startButton = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, '开始解密'),
+    );
+    expect(startButton.onPressed, isNull);
+    expect(service.starts, isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

@@ -57,4 +57,7 @@ pub struct NcmDecryptConfig {
     /// 可选输出目录；为空时与源文件同目录输出，兼容旧客户端配置。
     #[serde(default)]
     pub output_dir: Option<String>,
+    /// 可选的指定文件列表；非空时只解密这些 .ncm 文件，忽略目录扫描。
+    #[serde(default)]
+    pub files: Option<Vec<String>>,
 }
