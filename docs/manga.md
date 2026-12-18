@@ -121,6 +121,12 @@ lib/pages/manga/
 
 守这条的 test：`test/manga_chapter_list_test.dart`。
 
+### 下载任务坞接入
+
+`MangaDownloadTaskAdapter` 监听 `MangaDownloadService.entries`，按 `comicId:epsOrder` 将章节下载映射为全局任务组（`AppTaskKind.download`）。等待/下载中/完成/失败对应任务坞状态；失败保留安全文案并调用 `retryEps` 重试，成功按保留期清理；启动时忽略持久化历史终态。原下载队列无取消接口，任务坞不显示取消按钮。
+
+守这条的 test：`test/core/feedback/manga_download_task_adapter_test.dart`。
+
 ---
 
 ## 阅读器设计说明（MangaReaderScreen）
