@@ -615,7 +615,7 @@ void main() {
     await unmountPage(tester);
   });
 
-  testWidgets('本机移动端页码箭头方向正确且末页可跨章往返', (tester) async {
+  testWidgets('本机移动端左右点击翻页且末页可跨章往返', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await MockMode.setRuntimeEnabled(true);
     Get.reset();
@@ -655,21 +655,27 @@ void main() {
       find.byType(ReaderContent),
     );
     expect(content.pageCount, greaterThan(1));
+    expect(find.byTooltip('上一页'), findsNothing);
+    expect(find.byTooltip('下一页'), findsNothing);
+    final rect = tester.getRect(find.byType(ReaderContent));
+    Future<void> tapPage({required bool next}) async {
+      final x = next
+          ? rect.left + rect.width * 0.9
+          : rect.left + rect.width * 0.1;
+      await tester.tapAt(Offset(x, rect.center.dy));
+      await tester.pumpAndSettle();
+    }
 
-    await tester.tap(find.byTooltip('下一页'));
-    await tester.pumpAndSettle();
+    await tapPage(next: true);
     expect(content.currentPage, 1);
-    await tester.tap(find.byTooltip('上一页'));
-    await tester.pumpAndSettle();
+    await tapPage(next: false);
     expect(content.currentPage, 0);
 
     for (var i = 0; i < content.pageCount; i++) {
-      await tester.tap(find.byTooltip('下一页'));
-      await tester.pumpAndSettle();
+      await tapPage(next: true);
     }
     expect(readerVm.currentChapterIndex.value, 1);
-    await tester.tap(find.byTooltip('上一页'));
-    await tester.pumpAndSettle();
+    await tapPage(next: false);
     expect(readerVm.currentChapterIndex.value, 0);
     expect(content.currentPage, content.pageCount - 1);
     await unmountPage(tester);

@@ -363,6 +363,7 @@ class RemoteNovelReaderPage extends StatefulWidget {
 class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   final GlobalKey<ReaderPanelHostState> _readerPanelKey =
       GlobalKey<ReaderPanelHostState>();
+  ReaderPanelKind? _activePanel;
   final NodeSettingsService _service = getIt<NodeSettingsService>();
   late final NovelAnnotationController _annotationController;
   Worker? _annotationWorker;
@@ -1024,10 +1025,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
       }
       _pruneImagePagination(nextTexts.length);
     }
-    if (targetScreen != _pageIndex || previousColumns != columns) {
-      _pageIndex = targetScreen;
-      _schedulePageJump(targetScreen);
-    }
+    _pageIndex = targetScreen;
+    // 换章或重排后 PageView 可能恢复旧滚动位置，即使目标页等于 _pageIndex 也要同步一次。
+    _schedulePageJump(targetScreen);
     final frameWatch = Stopwatch()..start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1354,8 +1354,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
     return (_chapters[index]['id'] ?? '').toString();
   }
 
+  void _handlePanelChanged(ReaderPanelKind? panel) {
+    if (mounted && _activePanel != panel) {
+      setState(() => _activePanel = panel);
+    }
+  }
+
   void _showAnnotationPanel() =>
-      _readerPanelKey.currentState?.show(ReaderPanelKind.notes);
+      _readerPanelKey.currentState?.open(ReaderPanelKind.notes);
 
   Future<List<ReaderSearchResult>> _searchBody(String keyword) async {
     final generation = ++_searchGeneration;
@@ -1483,7 +1489,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _openCatalog() =>
-      _readerPanelKey.currentState?.show(ReaderPanelKind.catalog);
+      _readerPanelKey.currentState?.open(ReaderPanelKind.catalog);
 
   void _showBookInfoDialog() {
     final vm = Get.find<NovelLibraryViewModel>();
@@ -1495,7 +1501,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
   }
 
   void _showReaderSettingsSheet() =>
-      _readerPanelKey.currentState?.show(ReaderPanelKind.settings);
+      _readerPanelKey.currentState?.open(ReaderPanelKind.settings);
 
   void _showInBookSearch() =>
       _readerPanelKey.currentState?.show(ReaderPanelKind.search);
@@ -2243,6 +2249,9 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                   ),
                   ReaderBottomBar(
                     backgroundColor: _readerBgColor,
+                    selectedIndex: ReaderPanelHost.selectedIndexFor(
+                      _activePanel,
+                    ),
                     onCatalogPressed: _openCatalog,
                     onNotesPressed: _showAnnotationPanel,
                     onSettingsPressed: _showReaderSettingsSheet,
@@ -2254,6 +2263,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
               panelKey: _readerPanelKey,
               paperColor: _readerBgColor,
               onOpenChanged: _immersive.setPanelOpen,
+              onPanelChanged: _handlePanelChanged,
               builders: _readerPanelBuilders(),
             ),
           ],
@@ -2400,25 +2410,14 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                                   curve: _kOverlayCurve,
                                   child: ReaderBottomBar(
                                     backgroundColor: _readerBgColor,
+                                    selectedIndex:
+                                        ReaderPanelHost.selectedIndexFor(
+                                          _activePanel,
+                                        ),
                                     onCatalogPressed: _openCatalog,
                                     onNotesPressed: _showAnnotationPanel,
                                     onSettingsPressed:
                                         _showReaderSettingsSheet,
-                                    trailing:
-                                        !isImmersive && _pages.isNotEmpty
-                                        ? ReaderPageControls(
-                                            page: _pageIndex + 1,
-                                            pageCount: _screenCount,
-                                            fontSize: appMetrics.fontSize12,
-                                            color: AppReaderPaper.foregroundFor(
-                                              _readerBgColor,
-                                            ),
-                                            background: _readerBgColor
-                                                .withAlpha(220),
-                                            onPrevious: () => _turnPage(-1),
-                                            onNext: () => _turnPage(1),
-                                          )
-                                        : null,
                                   ),
                                 ),
                               ),
@@ -2428,6 +2427,7 @@ class _RemoteNovelReaderPageState extends State<RemoteNovelReaderPage> {
                             panelKey: _readerPanelKey,
                             paperColor: _readerBgColor,
                             onOpenChanged: _immersive.setPanelOpen,
+                            onPanelChanged: _handlePanelChanged,
                             builders: _readerPanelBuilders(),
                           ),
                         ],

@@ -69,19 +69,38 @@ String _readerText(WidgetTester tester) => tester
     .toPlainText();
 
 int _totalPages(WidgetTester tester) {
-  final text = tester.widget<Text>(
-    find.byKey(const ValueKey<String>('reader-page-indicator')),
+  final indicator = find.byKey(
+    const ValueKey<String>('reader-page-indicator'),
   );
-  final match = RegExp(r'\d+/(\d+)').firstMatch(text.data!);
-  return int.parse(match!.group(1)!);
+  if (indicator.evaluate().isNotEmpty) {
+    final text = tester.widget<Text>(indicator);
+    final match = RegExp(r'\d+/(\d+)').firstMatch(text.data!);
+    return int.parse(match!.group(1)!);
+  }
+  final pageView = tester.widget<PageView>(
+    find.byKey(const ValueKey<String>('remote-reader-pages')),
+  );
+  final count = pageView.childrenDelegate.estimatedChildCount;
+  expect(count, isNotNull);
+  return count!;
 }
 
 int _currentPage(WidgetTester tester) {
-  final text = tester.widget<Text>(
-    find.byKey(const ValueKey<String>('reader-page-indicator')),
+  final indicator = find.byKey(
+    const ValueKey<String>('reader-page-indicator'),
   );
-  final match = RegExp(r'(\d+)/\d+').firstMatch(text.data!);
-  return int.parse(match!.group(1)!);
+  if (indicator.evaluate().isNotEmpty) {
+    final text = tester.widget<Text>(indicator);
+    final match = RegExp(r'(\d+)/\d+').firstMatch(text.data!);
+    return int.parse(match!.group(1)!);
+  }
+  // 底栏不再内嵌翻页器，非沉浸态直接读 PageView 当前页。
+  final pageView = tester.widget<PageView>(
+    find.byKey(const ValueKey<String>('remote-reader-pages')),
+  );
+  final controller = pageView.controller!;
+  final page = controller.hasClients ? controller.page : null;
+  return (page ?? controller.initialPage.toDouble()).round() + 1;
 }
 
 ScrollController _imagePageController(WidgetTester tester, int page) {
@@ -417,7 +436,7 @@ void main() {
     expect(curl.enabled, isFalse);
   });
 
-  testWidgets('macOS 窄悬浮窗禁用仿真，点击下一页仍正常翻页', (tester) async {
+  testWidgets('macOS 窄悬浮窗禁用仿真，点击右侧仍正常翻页', (tester) async {
     await _mountReader(
       tester,
       curlPageTurn: true,
@@ -430,7 +449,7 @@ void main() {
     );
     expect(curl.enabled, isFalse);
 
-    await tester.tap(find.byTooltip('下一页'));
+    await tester.tapAt(const Offset(480 * 0.9, 720 * 0.45));
     await tester.pumpAndSettle();
 
     expect(_currentPage(tester), initial + 1);
@@ -588,30 +607,27 @@ void main() {
     expect(_totalPages(tester), firstChapterPages);
   });
 
-  testWidgets('页码胶囊左右箭头分别翻页并可跨章往返', (tester) async {
+  testWidgets('底栏不内嵌翻页器，左右点击仍可跨章往返', (tester) async {
     final service = await _mountReader(tester);
     final firstChapterPages = _totalPages(tester);
     expect(firstChapterPages, greaterThan(1));
+    expect(find.byTooltip('上一页'), findsNothing);
+    expect(find.byTooltip('下一页'), findsNothing);
 
-    await tester.tap(find.byTooltip('下一页'));
-    await tester.pumpAndSettle();
+    await _tapReader(tester, _phoneSize.width * 0.9);
     expect(_currentPage(tester), 2);
-    await tester.tap(find.byTooltip('上一页'));
-    await tester.pumpAndSettle();
+    await _tapReader(tester, _phoneSize.width * 0.1);
     expect(_currentPage(tester), 1);
 
     for (var page = 1; page < firstChapterPages; page++) {
-      await tester.tap(find.byTooltip('下一页'));
-      await tester.pumpAndSettle();
+      await _tapReader(tester, _phoneSize.width * 0.9);
     }
-    await tester.tap(find.byTooltip('下一页'));
-    await tester.pumpAndSettle();
+    await _tapReader(tester, _phoneSize.width * 0.9);
     expect(service.chapterRequests.last, 1);
     await _expectSelectedChapter(tester, '第二章');
     expect(_currentPage(tester), 1);
 
-    await tester.tap(find.byTooltip('上一页'));
-    await tester.pumpAndSettle();
+    await _tapReader(tester, _phoneSize.width * 0.1);
     expect(service.chapterRequests.last, 0);
     await _expectSelectedChapter(tester, '第一章');
     expect(_currentPage(tester), firstChapterPages);
