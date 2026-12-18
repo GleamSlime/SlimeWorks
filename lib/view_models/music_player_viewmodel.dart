@@ -18,6 +18,8 @@ import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
 import 'package:slime_works/core/services/transcription_task_queue.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/lrc_parser.dart';
+import 'package:slime_works/core/utils/text_encoding.dart';
 import 'package:slime_works/core/utils/system_proxy.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_rust/rust/api/music_player.dart' as music_api;
@@ -317,26 +319,6 @@ class MusicPlayerViewModel extends BaseViewModel
 
   // ── 播放进度持久化方法 ──────────────────────────────────────────────────
 
-  /// 保存当前播放进度到 SharedPreferences
-  void _savePlaybackPosition() {
-    // 越界守卫：切列表/删歌后 currentIndex 可能超出新列表范围，
-    // 定时器每 5 秒触发一次，不查上界会周期性抛 RangeError
-    if (currentIndex.value < 0 ||
-        currentIndex.value >= currentItems.length) {
-      return;
-    }
-    final item = currentItems[currentIndex.value];
-    final positionMs = currentPositionMs.value;
-    final durationMs = this.durationMs.value;
-    // 如果播放进度超过 95%，视为已播完，下次从头开始
-    final savePos = (durationMs > 0 && positionMs > durationMs * 0.95) ? 0 : positionMs;
-    SharedPreferences.getInstance().then((prefs) {
-      prefs.setString(_keyLastItemId, item.id);
-      prefs.setInt(_keyLastPosition, savePos);
-      prefs.setString(_keyLastPlaylistId, currentPlaylistId.value ?? '');
-    });
-  }
-
   /// 从 SharedPreferences 恢复上次播放进度
   Future<void> _restorePlaybackPosition() async {
     try {
@@ -368,7 +350,7 @@ class MusicPlayerViewModel extends BaseViewModel
         currentAlbum.value = item.album;
         currentCoverPath.value = item.coverPath;
         durationMs.value = item.durationMs != null ? item.durationMs!.toInt() : 0;
-        _loadLyrics(item.filePath);
+        loadLyricsForFile(item.filePath);
         _loadWaveform(item.filePath);
 
         // 打开音频但不自动播放
@@ -1334,7 +1316,7 @@ class MusicPlayerViewModel extends BaseViewModel
     currentPositionMs.value = 0;
     durationMs.value = item.durationMs != null ? item.durationMs!.toInt() : 0;
     _recordPlay(item.id);
-    _loadLyrics(item.filePath);
+    loadLyricsForFile(item.filePath);
     clearABRepeat();
     _loadWaveform(item.filePath);
 

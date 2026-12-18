@@ -183,21 +183,61 @@ extension MusicPlayerSpeedOps on MusicPlayerViewModel {
   }
 }
 
+/// 音乐播放器播放进度保存逻辑。
+extension _MusicPlayerLegacyPersistence on MusicPlayerViewModel {
+  /// 保存当前播放进度到 SharedPreferences
+  void _savePlaybackPosition() {
+    // 越界守卫：切列表/删歌后 currentIndex 可能超出新列表范围，
+    // 定时器每 5 秒触发一次，不查上界会周期性抛 RangeError
+    if (currentIndex.value < 0 ||
+        currentIndex.value >= currentItems.length) {
+      return;
+    }
+    final item = currentItems[currentIndex.value];
+    final positionMs = currentPositionMs.value;
+    final durationMs = this.durationMs.value;
+    // 如果播放进度超过 95%，视为已播完，下次从头开始
+    final savePos = (durationMs > 0 && positionMs > durationMs * 0.95) ? 0 : positionMs;
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString(MusicPlayerViewModel._keyLastItemId, item.id);
+      prefs.setInt(MusicPlayerViewModel._keyLastPosition, savePos);
+      prefs.setString(
+        MusicPlayerViewModel._keyLastPlaylistId,
+        currentPlaylistId.value ?? '',
+      );
+    });
+  }
+}
+
 /// 音乐播放器歌词加载与高亮逻辑。
-extension _MusicPlayerLegacyLyrics on MusicPlayerViewModel {
-  /// 加载歌词（CUE 文件）
-  void _loadLyrics(String audioFilePath) {
+extension MusicPlayerLyricsOps on MusicPlayerViewModel {
+  /// 加载同名歌词：优先原有 CUE，其次同名 LRC 文件。
+  void loadLyricsForFile(String audioFilePath) {
     currentLyrics.clear();
     currentLyricIndex.value = -1;
     translatedLyrics.clear();
+    final base = audioFilePath.replaceFirst(RegExp(r'\.[^.]+$'), '');
     try {
-      // CUE 文件与音频文件同名但扩展名为 .cue
-      final cuePath = audioFilePath.replaceFirst(RegExp(r'\.[^.]+$'), '.cue');
-      final file = File(cuePath);
-      if (file.existsSync()) {
-        final cue = music_api.parseCueFile(cuePath: cuePath);
+      final cueFile = File('$base.cue');
+      if (cueFile.existsSync()) {
+        final cue = music_api.parseCueFile(cuePath: cueFile.path);
         currentLyrics.value = cue.tracks;
-        _logger.info('[播放器] 加载歌词: $cuePath, ${cue.tracks.length} 行');
+        _logger.info('[播放器] 加载歌词: ${cueFile.path}, ${cue.tracks.length} 行');
+        return;
+      }
+      final lrcFile = File('$base.lrc');
+      if (lrcFile.existsSync()) {
+        final text = decodeTextBytes(lrcFile.readAsBytesSync());
+        final parsed = parseLrc(text);
+        currentLyrics.value = [
+          for (var i = 0; i < parsed.length; i++)
+            music_api.CueTrackInfo(
+              title: parsed[i].text,
+              startMs: BigInt.from(parsed[i].startMs),
+              trackNumber: i + 1,
+            ),
+        ];
+        _logger.info('[播放器] 加载歌词: ${lrcFile.path}, ${parsed.length} 行');
       }
     } catch (e) {
       _logger.info('[播放器] 加载歌词失败: $e');
