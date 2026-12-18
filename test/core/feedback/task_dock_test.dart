@@ -114,6 +114,36 @@ void main() {
     await drainTimers(tester);
   });
 
+  testWidgets('失败任务显示重试动作并回调，失败记录保留', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var retried = 0;
+    center.upsert(
+      AppTask(
+        id: 'manga-1',
+        title: '测试漫画 · 第1话',
+        kind: AppTaskKind.download,
+        status: AppTaskStatus.failed,
+        detail: '下载失败，可在下载管理中重试',
+        canRetry: true,
+        onRetry: () => retried++,
+      ),
+    );
+
+    await tester.pumpWidget(_app(center));
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('重试'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    expect(retried, 1);
+    expect(center.visibleTasks.single.status, AppTaskStatus.failed);
+    await drainTimers(tester);
+  });
+
   testWidgets('窄屏任务坞避开底部导航并保留安全区', (tester) async {
     tester.view.physicalSize = const Size(375, 812);
     tester.view.devicePixelRatio = 1;
