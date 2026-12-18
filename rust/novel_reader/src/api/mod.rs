@@ -6,12 +6,14 @@ mod api_search;
 mod api_search_cache;
 mod epub_content_cache;
 mod folders;
+mod novel_paging;
 
 pub use api_annotations::*;
 pub use api_details::*;
 pub use api_metadata::*;
 pub use api_search::*;
 pub use folders::*;
+pub use novel_paging::*;
 
 use chrono::{DateTime, Utc};
 use flutter_rust_bridge::frb;
@@ -637,38 +639,20 @@ pub(super) fn get_novel_content_impl(
     store_in_cache: bool,
 ) -> Result<NovelContent, String> {
     use std::fs;
-    use std::time::Instant;
-    let start_time = Instant::now();
-    sw_info!("[Novel] Starting to load novel: {}", file_path);
 
     let path = PathBuf::from(&file_path);
-
-    println!("[Novel] Checking file metadata...");
     let metadata = fs::metadata(&path).map_err(|e| {
-        println!("[Novel] Failed to read file metadata: {}", e);
         format!("Failed to read file metadata: {}", e)
     })?;
     let modified = metadata
         .modified()
         .map_err(|e| format!("Failed to get file modified time: {}", e))?;
     let modified_time: DateTime<Utc> = modified.into();
-    let file_size = metadata.len();
-    println!(
-        "[Novel] File size: {} bytes, modified: {:?}",
-        file_size, modified_time,
-    );
 
     {
-        println!("[Novel] Checking cache...");
         let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
         if let Some(entry) = cache.get(&file_path) {
             if entry.cached_at >= modified_time {
-                let elapsed = start_time.elapsed();
-                println!(
-                    "[Novel] Cache hit! Returned in {:?}, chapters: {}",
-                    elapsed,
-                    entry.content.chapters.len(),
-                );
                 let cached_content = entry.content.clone();
                 drop(cache);
                 if prewarm_disk {
@@ -676,11 +660,7 @@ pub(super) fn get_novel_content_impl(
                     api_search_cache::prewarm_search_cache_async(file_path.clone());
                 }
                 return Ok(cached_content);
-            } else {
-                println!("[Novel] Cache expired (file modified), will re-parse");
             }
-        } else {
-            println!("[Novel] Cache miss, will parse file");
         }
     }
 
@@ -696,35 +676,20 @@ pub(super) fn get_novel_content_impl(
         return Ok(cached);
     }
 
-    println!("[Novel] Parsing {} file...", ext);
-    let parse_start = Instant::now();
-    // TXT/DOCX/PDF 都是整本一次性解析（正文随 chapters 返回），EPUB 只出章节目录
+    // TXT/DOCX/PDF 都是整本一次性解析（正文随 chapters 返回），EPUB 只出章节目录。
+    // 这里属于搜索/打开书的高频路径，禁止逐本打印或写 info 日志。
     let content = match ext.to_lowercase().as_str() {
         "txt" | "epub" | "docx" | "pdf" => {
-            let result = crate::parser::NovelParser::parse(&path).map_err(|e: anyhow::Error| {
-                println!("[Novel] {} parse failed: {}", ext, e);
-                e.to_string()
-            })?;
-            println!(
-                "[Novel] {} parsed in {:?}, chapters: {}",
-                ext.to_uppercase(),
-                parse_start.elapsed(),
-                result.chapters.len(),
-            );
-            result
+            crate::parser::NovelParser::parse(&path)
+                .map_err(|e: anyhow::Error| e.to_string())?
         }
         _ => return Err(format!("Unsupported file format: {}", ext)),
     };
 
     if store_in_cache {
-        println!("[Novel] Updating cache...");
         let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
         // 插入即触发 LRU 收敛（上限 CONTENT_CACHE_MAX_BOOKS 本）
         cache.insert(file_path.clone(), content.clone(), modified_time);
-        println!(
-            "[Novel] Cache updated, total cached novels: {}",
-            cache.len(),
-        );
     }
 
     // 打开/阅读单本书时后台解压到缓存目录并预生成搜索文本（30 分钟滑动 TTL）
@@ -736,8 +701,6 @@ pub(super) fn get_novel_content_impl(
         api_search_cache::prewarm_search_cache_async(file_path.clone());
     }
 
-    let total_elapsed = start_time.elapsed();
-    println!("[Novel] Total load time: {:?}", total_elapsed);
     Ok(content)
 }
 
@@ -753,11 +716,6 @@ pub fn get_chapter_content_with_options(
     embed_images: bool,
 ) -> Result<String, String> {
     use std::path::PathBuf;
-
-    println!(
-        "[Novel] Getting chapter {} from {}",
-        chapter_index, file_path,
-    );
 
     let path = PathBuf::from(&file_path);
     let ext = path
@@ -781,34 +739,16 @@ pub fn get_chapter_content_with_options(
                 crate::parser::EpubParser::source_spine_index(&chapter.id).ok_or_else(|| {
                     format!("Chapter {} is missing EPUB source index", chapter.id)
                 })?;
-            println!(
-                "[Novel] Loading EPUB chapter {} (spine {}) on-demand",
-                chapter_index, spine_index
-            );
-            let result = crate::parser::EpubParser::get_chapter_content_with_options(
+            crate::parser::EpubParser::get_chapter_content_with_options(
                 &path,
                 spine_index,
                 embed_images,
             )
-            .map_err(|e| {
-                println!("[Novel] Failed to load EPUB chapter: {}", e);
-                e.to_string()
-            })?;
-
-            println!(
-                "[Novel] EPUB chapter {} loaded, length: {} chars",
-                chapter_index,
-                result.len(),
-            );
-            Ok(result)
+            .map_err(|e| format!("Failed to load EPUB chapter: {}", e))
         }
         "txt" | "docx" | "pdf" => {
-            // 整本载入型格式（TXT/DOCX/PDF）：parse 时正文已全部读出，这里只从缓存切片
-            println!("[Novel] Loading {} chapter {} from cache", ext, chapter_index);
-
             // 快路径：缓存命中且未过期时，直接在锁内按章切片 clone 一章返回。
-            // 原先走 get_novel_content 会把整本书（网文常见 5~20MB）clone 一份再取
-            // 一章，切一次章付一次整书克隆 + 临时内存峰值 ×2；这里只 clone 该章。
+            // 避免为取一章 clone 整本书（网文常见 5~20MB）。
             {
                 let modified_time = std::fs::metadata(&path)
                     .and_then(|m| m.modified())
@@ -817,52 +757,27 @@ pub fn get_chapter_content_with_options(
                 let mut cache = get_content_cache().lock().map_err(|e| e.to_string())?;
                 if let Some(entry) = cache.get(&file_path) {
                     if entry.cached_at >= modified_time {
-                        let result = entry
+                        return entry
                             .content
                             .chapters
                             .get(chapter_index)
                             .and_then(|ch| ch.content.clone())
                             .ok_or_else(|| {
-                                println!(
-                                    "[Novel] Chapter {} not found or has no content",
-                                    chapter_index
-                                );
                                 format!("Chapter {} not found or has no content", chapter_index)
-                            })?;
-                        println!(
-                            "[Novel] {} chapter {} loaded from cache slice, length: {} chars",
-                            ext,
-                            chapter_index,
-                            result.len(),
-                        );
-                        return Ok(result);
+                            });
                     }
                 }
             }
 
             // 慢路径：缓存未命中/已过期，解析整书（会填充缓存），再取该章。
-            // 此处的整书 clone 每次打开只付一次，后续切章全部走上面的切片路径。
             let content = get_novel_content(file_path)?;
-
-            let result = content
+            content
                 .chapters
                 .get(chapter_index)
                 .and_then(|ch| ch.content.clone())
                 .ok_or_else(|| {
-                    println!(
-                        "[Novel] Chapter {} not found or has no content",
-                        chapter_index
-                    );
                     format!("Chapter {} not found or has no content", chapter_index)
-                })?;
-
-            println!(
-                "[Novel] {} chapter {} loaded, length: {} chars",
-                ext,
-                chapter_index,
-                result.len(),
-            );
-            Ok(result)
+                })
         }
         _ => Err(format!("Unsupported file format: {}", ext)),
     }
