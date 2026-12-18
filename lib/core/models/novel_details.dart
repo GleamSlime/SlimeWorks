@@ -1,3 +1,6 @@
+export 'package:slime_rust/rust/api/novel_reader.dart'
+    show NovelFormat, NovelMetadata;
+
 /// 书籍详情页展示的数据（来自 Rust/节点的 get_novel_details）。
 class NovelChapterSummary {
   const NovelChapterSummary({required this.index, required this.title});
