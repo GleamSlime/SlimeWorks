@@ -47,6 +47,11 @@ pub(crate) fn library_revision() -> u64 {
     LIBRARY_REVISION.load(Ordering::SeqCst)
 }
 
+/// 书库内容版本号（供节点侧只读缓存判断是否失效）。
+pub fn library_revision_token() -> u64 {
+    library_revision()
+}
+
 pub(crate) fn library_structure_revision() -> u64 {
     LIBRARY_STRUCTURE_REVISION.load(Ordering::SeqCst)
 }
