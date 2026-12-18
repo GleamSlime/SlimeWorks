@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:slime_works/components/icons/draw_icon.dart';
-import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -9,12 +8,13 @@ import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart' show scaleW;
 import 'package:slime_works/core/widgets/glass_surface.dart';
 
+import 'feedback_animated_list.dart';
+import 'feedback_cards.dart';
 import 'feedback_center.dart';
+import 'feedback_overlay_layer.dart';
 import 'feedback_store.dart';
-import 'feedback_toast_list.dart';
 import 'task_center.dart';
 import 'task_dock.dart';
-import 'package:slime_works/core/widgets/page_container.dart';
 
 /// 全局反馈的唯一根级承载层，必须包在 MaterialApp.builder 中。
 ///
@@ -80,7 +80,7 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
       children: [
         widget.child,
         if (!center.modalOpen) ...[
-          _TopFeedbackStack(center: center),
+          GlobalFeedbackOverlay(center: center),
           if (widget.taskCenter != null)
             TaskDock(
               center: widget.taskCenter!,
@@ -99,435 +99,6 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
     // 都放在同一个 Overlay 下，Toast/通知 Tooltip 才有可用的 Overlay 祖先；
     // 这个 Overlay 不创建 Navigator，也不引入额外路由。
     return Overlay(initialEntries: [_portalEntry]);
-  }
-}
-
-class _FeedbackPalette {
-  const _FeedbackPalette(this.color, this.icon);
-
-  final Color color;
-  final StrokeIcon icon;
-
-  static _FeedbackPalette of(BuildContext context, FeedbackTone tone) {
-    final s = AppSemantic.of(context);
-    switch (tone) {
-      case FeedbackTone.success:
-        return _FeedbackPalette(s.success.color, StrokeIcons.checkCircle);
-      case FeedbackTone.error:
-        return _FeedbackPalette(s.danger.color, StrokeIcons.errorOutline);
-      case FeedbackTone.warning:
-        return _FeedbackPalette(s.warning.color, StrokeIcons.warning);
-      case FeedbackTone.info:
-        return _FeedbackPalette(s.info.color, StrokeIcons.infoOutline);
-      case FeedbackTone.neutral:
-        return _FeedbackPalette(s.neutral.color, StrokeIcons.assetTopBarNotice);
-    }
-  }
-}
-
-/// 顶部同一列：Message 覆盖 AppBar，Toast 自然排在 Message 下方。
-class _TopFeedbackStack extends StatelessWidget {
-  const _TopFeedbackStack({required this.center});
-
-  final FeedbackCenter center;
-
-  @override
-  Widget build(BuildContext context) {
-    final desktopLayout = isDesktop;
-    final media = MediaQuery.of(context);
-    final top = desktopLayout ? scaleW(10) : media.padding.top + scaleW(4);
-
-    return Positioned(
-      top: top,
-      left: scaleW(16),
-      right: scaleW(16),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final message in center.messages)
-                Padding(
-                  padding: EdgeInsets.only(bottom: scaleW(6)),
-                  child: _MessageCard(
-                    key: ValueKey('global-message-${message.key}'),
-                    message: message,
-                    global: true,
-                    onClose: () => center.clearMessage(message.key),
-                  ),
-                ),
-              if (center.globalFoldedMessageCount > 0)
-                _FoldedButton(
-                  count: center.globalFoldedMessageCount,
-                  label: '条消息已折叠',
-                  onTap: () => center.setNotificationOpen(true),
-                ),
-              if (center.messages.isNotEmpty) SizedBox(height: scaleW(2)),
-              // 无 Message 时用 AppBar 高度把 Toast 带到导航栏下方。
-              if (center.messages.isEmpty)
-                SizedBox(height: desktopLayout ? scaleW(56) : scaleW(40)),
-              _buildToastList(center.toasts),
-              if (center.foldedToastCount > 0)
-                _FoldedButton(
-                  count: center.foldedToastCount,
-                  label: '条提示已折叠',
-                  onTap: () => center.setNotificationOpen(true),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildToastList(List<FeedbackToast> toasts) {
-    return FeedbackToastList(
-      ids: [for (final toast in toasts) toast.id],
-      children: {
-        for (final toast in toasts)
-          toast.id: Padding(
-            key: ValueKey('toast-padding-${toast.id}'),
-            padding: EdgeInsets.only(bottom: scaleW(8)),
-            child: _ToastCard(
-              key: ValueKey('toast-card-${toast.id}'),
-              toast: toast,
-              center: center,
-            ),
-          ),
-      },
-    );
-  }
-}
-
-class _ToastCard extends StatefulWidget {
-  const _ToastCard({super.key, required this.toast, required this.center});
-
-  final FeedbackToast toast;
-  final FeedbackCenter center;
-
-  @override
-  State<_ToastCard> createState() => _ToastCardState();
-}
-
-class _ToastCardState extends State<_ToastCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    final s = AppSemantic.of(context);
-    final palette = _FeedbackPalette.of(context, widget.toast.tone);
-    final toast = widget.toast;
-
-    return MouseRegion(
-      onEnter: (_) {
-        if (!mounted) return;
-        setState(() => _hovered = true);
-        widget.center.pauseToast(toast.id);
-      },
-      onExit: (_) {
-        if (!mounted) return;
-        setState(() => _hovered = false);
-        widget.center.resumeToast(toast.id);
-      },
-      child: Focus(
-        onFocusChange: (focused) {
-          if (focused) {
-            widget.center.pauseToast(toast.id);
-          } else if (!_hovered) {
-            widget.center.resumeToast(toast.id);
-          }
-        },
-        child: GlassSurface(
-          borderRadius: m.radiusCard,
-          padding: EdgeInsets.fromLTRB(
-            m.kSpace12,
-            m.kSpace10,
-            m.kSpace8,
-            m.kSpace10,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _StatusIcon(palette: palette),
-              SizedBox(width: m.kSpace8),
-              Flexible(
-                child: Padding(
-                  padding: EdgeInsets.only(top: scaleW(1)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          text: toast.title,
-                          children: [
-                            if (toast.repeatCount > 1)
-                              TextSpan(
-                                text: '  ×${toast.repeatCount}',
-                                style: AppTextStyles.caption(context),
-                              ),
-                          ],
-                        ),
-                        style: AppTextStyles.rowTitle(
-                          context,
-                        ).copyWith(fontSize: m.fontSize12),
-                      ),
-                      if (toast.body != null) ...[
-                        SizedBox(height: m.kSpace2),
-                        Text(
-                          toast.body!,
-                          style: AppTextStyles.caption(
-                            context,
-                          ).copyWith(color: s.textSecondary),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              if (toast.action != null)
-                _CompactAction(
-                  label: toast.action!.label,
-                  onTap: () async {
-                    widget.center.dismissToast(toast.id);
-                    await toast.action!.onPressed?.call();
-                  },
-                ),
-              _IconButton(
-                keyValue: 'toast-close-${toast.id}',
-                tooltip: '关闭提示',
-                icon: StrokeIcons.close,
-                onTap: () => widget.center.dismissToast(toast.id),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MessageCard extends StatelessWidget {
-  const _MessageCard({
-    super.key,
-    required this.message,
-    required this.global,
-    required this.onClose,
-  });
-
-  final FeedbackMessage message;
-  final bool global;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    final s = AppSemantic.of(context);
-    final palette = _FeedbackPalette.of(context, message.tone);
-
-    return GlassSurface(
-      borderRadius: m.radiusCard,
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace12,
-        vertical: m.kSpace8,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _StatusIcon(palette: palette),
-          SizedBox(width: m.kSpace8),
-          Flexible(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        message.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.rowTitle(
-                          context,
-                        ).copyWith(fontSize: m.fontSize12),
-                      ),
-                    ),
-                    if (global && message.body != null) ...[
-                      SizedBox(width: m.kSpace8),
-                      Flexible(
-                        child: Text(
-                          message.body!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption(
-                            context,
-                          ).copyWith(color: s.textSecondary),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                if (!global && message.body != null)
-                  Padding(
-                    padding: EdgeInsets.only(top: m.kSpace2),
-                    child: Text(
-                      message.body!,
-                      style: AppTextStyles.caption(context),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          for (final action in message.actions)
-            _CompactAction(
-              label: action.label,
-              onTap: () => action.onPressed?.call(),
-            ),
-          if (message.dismissible)
-            _IconButton(
-              keyValue: 'message-close-${message.key}',
-              tooltip: '关闭消息',
-              icon: StrokeIcons.close,
-              onTap: onClose,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusIcon extends StatelessWidget {
-  const _StatusIcon({required this.palette});
-
-  final _FeedbackPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    return Container(
-      width: scaleW(24),
-      height: scaleW(24),
-      decoration: BoxDecoration(
-        color: palette.color.withValues(alpha: .12),
-        shape: BoxShape.circle,
-      ),
-      alignment: Alignment.center,
-      child: DrawIcon(
-        palette.icon,
-        size: m.iconSize14,
-        color: palette.color,
-        trigger: StrokeTrigger.appear,
-      ),
-    );
-  }
-}
-
-class _CompactAction extends StatelessWidget {
-  const _CompactAction({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final m = AppTheme.metrics;
-    final s = AppSemantic.of(context);
-    return Padding(
-      padding: EdgeInsets.only(left: m.kSpace6),
-      child: Material(
-        color: s.accentContainer,
-        borderRadius: m.radiusPill,
-        child: InkWell(
-          borderRadius: m.radiusPill,
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: m.kSpace8,
-              vertical: m.kSpace4,
-            ),
-            child: Text(
-              label,
-              style: AppTextStyles.caption(
-                context,
-              ).copyWith(color: s.accentText, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _IconButton extends StatelessWidget {
-  const _IconButton({
-    required this.keyValue,
-    required this.tooltip,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String keyValue;
-  final String tooltip;
-  final StrokeIcon icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      key: ValueKey(keyValue),
-      tooltip: tooltip,
-      onPressed: onTap,
-      icon: DrawIcon(
-        icon,
-        size: AppTheme.metrics.iconSize13,
-        trigger: StrokeTrigger.press,
-      ),
-      visualDensity: VisualDensity.compact,
-      constraints: BoxConstraints.tightFor(
-        width: scaleW(26),
-        height: scaleW(26),
-      ),
-      padding: EdgeInsets.zero,
-    );
-  }
-}
-
-class _FoldedButton extends StatelessWidget {
-  const _FoldedButton({
-    required this.count,
-    required this.label,
-    required this.onTap,
-  });
-
-  final int count;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: EdgeInsets.symmetric(
-          horizontal: scaleW(10),
-          vertical: scaleW(4),
-        ),
-        backgroundColor: s.glassTint,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppTheme.metrics.radiusPill,
-        ),
-      ),
-      child: Text('+$count $label', style: AppTextStyles.caption(context)),
-    );
   }
 }
 
@@ -655,7 +226,7 @@ class _NotificationPanel extends StatelessWidget {
                                 : center.clearHistory,
                             child: const Text('清空'),
                           ),
-                          _IconButton(
+                          FeedbackIconButton(
                             keyValue: 'notification-close',
                             tooltip: '关闭通知中心',
                             icon: StrokeIcons.close,
@@ -688,14 +259,14 @@ class _NotificationPanel extends StatelessWidget {
                               ),
                               itemBuilder: (context, index) {
                                 final item = center.history[index];
-                                final palette = _FeedbackPalette.of(
+                                final palette = FeedbackPalette.of(
                                   context,
                                   item.tone,
                                 );
                                 return Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _StatusIcon(palette: palette),
+                                    FeedbackStatusIcon(palette: palette),
                                     SizedBox(width: m.kSpace8),
                                     Expanded(
                                       child: Column(
@@ -748,38 +319,41 @@ class LocalFeedbackHost extends StatelessWidget {
       builder: (context, _) {
         final messages = center.messagesForOwner(owner);
         final toasts = center.toastsForOwner(owner);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final message in messages)
-              Padding(
-                padding: EdgeInsets.only(bottom: AppTheme.metrics.kSpace6),
-                child: _MessageCard(
-                  message: message,
-                  global: false,
-                  onClose: () => center.clearMessage(
-                    message.key,
-                    scope: FeedbackScope.local,
-                    localOwner: owner,
-                  ),
-                ),
-              ),
-            FeedbackToastList(
-              ids: [for (final toast in toasts) toast.id],
-              children: {
-                for (final toast in toasts)
-                  toast.id: Padding(
-                    key: ValueKey('local-toast-padding-${toast.id}'),
-                    padding: EdgeInsets.only(bottom: AppTheme.metrics.kSpace6),
-                    child: _ToastCard(
-                      key: ValueKey('local-toast-card-${toast.id}'),
-                      toast: toast,
-                      center: center,
-                    ),
-                  ),
-              },
+        final ids = <String>[];
+        final children = <String, Widget>{};
+        final revisions = <String, Object?>{};
+
+        for (final message in messages) {
+          final id = 'message:${message.key}';
+          ids.add(id);
+          children[id] = FeedbackMessageCard(
+            key: ValueKey('local-message-${message.key}'),
+            message: message,
+            global: false,
+            onClose: () => center.clearMessage(
+              message.key,
+              scope: FeedbackScope.local,
+              localOwner: owner,
             ),
-          ],
+          );
+          revisions[id] = feedbackMessageRevision(message);
+        }
+        for (final toast in toasts) {
+          final id = 'toast:${toast.id}';
+          ids.add(id);
+          children[id] = FeedbackToastCard(
+            key: ValueKey('local-toast-card-${toast.id}'),
+            toast: toast,
+            center: center,
+          );
+          revisions[id] = feedbackToastRevision(toast);
+        }
+
+        return FeedbackAnimatedList(
+          ids: ids,
+          children: children,
+          revisions: revisions,
+          spacing: AppTheme.metrics.kSpace6,
         );
       },
     );
