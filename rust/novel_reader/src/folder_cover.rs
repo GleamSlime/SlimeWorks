@@ -205,13 +205,45 @@ pub fn ensure_folder_cover(folder_id: &str) -> Option<i64> {
 /// 只对传入的文件夹生效，不会顺带刷新祖先链；祖先链失效重生成由内容变更
 /// 写路径（`refresh_folder_covers`）负责。
 pub fn ensure_folder_covers(folder_ids: &[String]) -> Vec<(String, Option<i64>)> {
+    if folder_ids.is_empty() {
+        return Vec::new();
+    }
+    let Ok(folders) = crate::api::get_all_folders() else {
+        return folder_ids
+            .iter()
+            .filter(|id| !id.is_empty())
+            .cloned()
+            .map(|id| (id, None))
+            .collect();
+    };
+    let Ok(novels) = crate::api::get_all_novels() else {
+        return folder_ids
+            .iter()
+            .filter(|id| !id.is_empty())
+            .cloned()
+            .map(|id| (id, None))
+            .collect();
+    };
+    ensure_folder_covers_with_snapshot(folder_ids, &folders, &novels)
+}
+
+/// 与 [`ensure_folder_covers`] 相同，但复用调用方已经取好的文件夹/书籍快照，
+/// 避免批量补封面时每个文件夹都克隆一遍 10 万条元数据。
+pub fn ensure_folder_covers_with_snapshot(
+    folder_ids: &[String],
+    folders: &[NovelFolder],
+    novels: &[NovelMetadata],
+) -> Vec<(String, Option<i64>)> {
     let mut seen = HashSet::new();
     let mut results = Vec::new();
     for folder_id in folder_ids {
         if folder_id.is_empty() || !seen.insert(folder_id.clone()) {
             continue;
         }
-        let version = ensure_folder_cover(folder_id);
+        let version = match regenerate_with_snapshot(folder_id, folders, novels) {
+            Ok(_) => folder_cover_cache_version(folder_id),
+            Err(_) => None,
+        };
         results.push((folder_id.clone(), version));
     }
     results
@@ -505,6 +537,71 @@ mod tests {
         let subtree = collect_subtree_folder_ids("root", &folders);
         assert_eq!(subtree.len(), 3);
         assert!(subtree.contains(&"grandchild".to_string()));
+    }
+
+    #[test]
+    fn ensure_folder_covers_with_snapshot_batches_and_dedupes() {
+        let _serial = crate::api::test_env::lock_db_test_serial();
+        let base = crate::api::test_env::case_dir("folder_cover_batch");
+        let cover_path = base.join("cover.png");
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(60, 90, Rgb([120, 80, 200])));
+        image.save(&cover_path).expect("写入测试封面");
+
+        let now = chrono::Utc::now();
+        let folders = vec![
+            NovelFolder {
+                id: "fc_a".into(),
+                name: "A".into(),
+                created_at: now,
+                order: 0,
+                parent_id: None,
+            },
+            NovelFolder {
+                id: "fc_b".into(),
+                name: "B".into(),
+                created_at: now,
+                order: 1,
+                parent_id: None,
+            },
+        ];
+        let cover_text = cover_path.to_string_lossy().into_owned();
+        let make_novel = |id: &str, folder_id: &str| crate::types::NovelMetadata {
+            id: id.into(),
+            title: id.into(),
+            author: None,
+            file_path: format!("/tmp/{}.txt", id),
+            format: crate::types::NovelFormat::Txt,
+            file_size: 1,
+            modified_at: now,
+            is_favorite: false,
+            tags: Vec::new(),
+            added_at: now,
+            progress: 0.0,
+            current_chapter_id: None,
+            last_read_at: None,
+            cover_path: Some(cover_text.clone()),
+            folder_id: Some(folder_id.into()),
+            custom_order: None,
+            notes: None,
+        };
+        let novels = vec![make_novel("n1", "fc_a"), make_novel("n2", "fc_b")];
+        let requested = vec![
+            "fc_a".to_string(),
+            "fc_b".to_string(),
+            "fc_a".to_string(),
+            "fc_missing".to_string(),
+        ];
+        let pairs = ensure_folder_covers_with_snapshot(&requested, &folders, &novels);
+        let ids: Vec<&str> = pairs.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, vec!["fc_a", "fc_b", "fc_missing"], "应按输入顺序去重");
+        assert!(pairs[0].1.is_some(), "fc_a 应生成封面");
+        assert!(pairs[1].1.is_some(), "fc_b 应生成封面");
+        assert!(pairs[2].1.is_none(), "不存在的文件夹返回 None");
+        assert!(folder_cover_cache_path("fc_a").unwrap().is_file());
+        assert!(folder_cover_cache_path("fc_b").unwrap().is_file());
+
+        remove_folder_cover_cache("fc_a");
+        remove_folder_cover_cache("fc_b");
     }
 
     #[test]

@@ -60,6 +60,11 @@ pub(crate) fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
 
+    // 纯文本 TXT 占绝大多数：没有标签/实体时直接返回，避免每本书 1 次正则 + 6 次 replace 分配。
+    if !html.contains('<') && !html.contains('&') {
+        return html.to_string();
+    }
+
     static TAG_REGEX: OnceLock<Regex> = OnceLock::new();
     let tag_regex = TAG_REGEX.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
     let result = tag_regex.replace_all(html, "");
@@ -95,10 +100,6 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
     match ext.to_lowercase().as_str() {
         "epub" => {
             // EPUB: 整本一次性读出原始 HTML，避免每章重开一次 zip
-            println!(
-                "[Search] Searching in EPUB, {} chapters",
-                content.chapters.len()
-            );
             let raw_chapters = crate::parser::EpubParser::read_all_chapters_raw(&path)
                 .map_err(|e| format!("读取 EPUB 章节失败: {}", e))?;
 
@@ -122,12 +123,6 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
         }
         "txt" | "docx" | "pdf" => {
             // 整本载入型格式：正文已随 parse 全部进入缓存
-            println!(
-                "[Search] Searching in {}, {} chapters",
-                ext.to_uppercase(),
-                content.chapters.len()
-            );
-
             for chapter in &content.chapters {
                 if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
                     break;
@@ -214,6 +209,13 @@ fn count_matches(clean_text: &str, keyword_lower: &str) -> usize {
     if keyword_lower.is_empty() {
         return 0;
     }
+    // 关键词不含大小写字母（如中文/数字）时无需复制并小写化整本正文。
+    if !keyword_lower
+        .chars()
+        .any(|c| c.is_uppercase() || c.is_lowercase())
+    {
+        return clean_text.match_indices(keyword_lower).count();
+    }
     let text_lower = clean_text.to_lowercase();
     text_lower.match_indices(keyword_lower).count()
 }
@@ -257,6 +259,45 @@ fn count_matches_in_novel(
             .filter_map(|chapter| chapter.content.as_deref())
             .map(|text| count_matches(&strip_all_html_tags(text), keyword_lower))
             .sum()
+    }
+}
+
+/// 全库搜索单本命中统计：TXT 直接读/解码一次全文，不构造章节数组、不锁内容缓存，
+/// 避免 10 万本书搜索时被整书解析和 LRU 缓存锁竞争拖慢；其它格式沿用原路径。
+fn count_matches_for_file(file_path: &str, keyword_lower: &str) -> usize {
+    let path = std::path::Path::new(file_path);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext == "txt" {
+        return match crate::parser::TxtParser::read_file_text(path) {
+            Ok(text) => {
+                if text.contains('<') || text.contains('&') {
+                    count_matches(&strip_all_html_tags(&text), keyword_lower)
+                } else {
+                    count_matches(&text, keyword_lower)
+                }
+            }
+            Err(_) => 0,
+        };
+    }
+    if ext == "epub" {
+        if get_novel_content(file_path.to_string()).is_err() {
+            return 0;
+        }
+        return match crate::parser::EpubParser::read_all_chapters_raw(path) {
+            Ok(raw_chapters) => raw_chapters
+                .iter()
+                .map(|text| count_matches(&strip_all_html_tags(text), keyword_lower))
+                .sum(),
+            Err(_) => 0,
+        };
+    }
+    match get_novel_content(file_path.to_string()) {
+        Ok(content) => count_matches_in_novel(file_path, &content, keyword_lower),
+        Err(_) => 0,
     }
 }
 
@@ -322,20 +363,12 @@ pub fn search_in_all_novels_batched(
                 }
             }
 
-            // 尝试获取书籍内容并搜索
-            match get_novel_content(novel.file_path.clone()) {
-                Ok(content) => {
-                    let match_count =
-                        count_matches_in_novel(&novel.file_path, &content, &keyword_lower);
-
-                    if match_count > 0 {
-                        batch_results.push(NovelSearchResult {
-                            novel: novel.clone(),
-                            match_count,
-                        });
-                    }
-                }
-                Err(_) => continue,
+            let match_count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if match_count > 0 {
+                batch_results.push(NovelSearchResult {
+                    novel: novel.clone(),
+                    match_count,
+                });
             }
         }
 
@@ -381,22 +414,14 @@ pub fn search_in_all_novels(keyword: String) -> Result<Vec<NovelSearchResult>, S
     let search_results: Vec<_> = novels
         .par_iter()
         .filter_map(|novel| {
-            // 尝试获取书籍内容并搜索
-            match get_novel_content(novel.file_path.clone()) {
-                Ok(content) => {
-                    let match_count =
-                        count_matches_in_novel(&novel.file_path, &content, &keyword_lower);
-
-                    if match_count > 0 {
-                        Some(NovelSearchResult {
-                            novel: novel.clone(),
-                            match_count,
-                        })
-                    } else {
-                        None
-                    }
-                }
-                Err(_) => None,
+            let match_count = count_matches_for_file(&novel.file_path, &keyword_lower);
+            if match_count > 0 {
+                Some(NovelSearchResult {
+                    novel: novel.clone(),
+                    match_count,
+                })
+            } else {
+                None
             }
         })
         .collect();

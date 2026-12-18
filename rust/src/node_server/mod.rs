@@ -1,6 +1,7 @@
 mod dashboard_layout;
 pub mod debug_logs;
 pub mod handlers;
+mod novel_read;
 mod node_stats;
 mod node_action_log;
 mod media_handler;

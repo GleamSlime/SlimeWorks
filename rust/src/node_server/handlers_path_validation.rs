@@ -139,31 +139,20 @@ pub(super) fn validate_novel_file_path(
     if novel_reader::NovelFormat::from_extension(ext).is_none() {
         return Err(format!("{}: 不支持的小说文件类型 {}", what, trimmed));
     }
-    if allow_registered {
-        let registered = novel_api::get_all_novels()
-            .map(|novels| {
-                novels.iter().any(|novel| {
-                    Path::new(&novel.file_path)
-                        .canonicalize()
-                        .map(|path| path == real)
-                        .unwrap_or(false)
-                })
-            })
-            .unwrap_or(false);
-        if registered {
-            return Ok(real.to_string_lossy().to_string());
-        }
-    }
+    // 先做 O(1) 的媒体库根前缀判断：绝大多数“打开详情/正文”路径都在媒体库内，
+    // 旧实现每次都先克隆整库再逐条 canonicalize 10 万条路径（详情接口 ~2s/次）。
     let roots = novel_allowed_roots();
     if is_under_any_root(&real, &roots) {
-        Ok(real.to_string_lossy().to_string())
-    } else {
-        Err(format!(
-            "{}: 小说路径不在允许的媒体库根目录内: {}",
-            what,
-            real.display()
-        ))
+        return Ok(real.to_string_lossy().to_string());
     }
+    if allow_registered && novel_api::has_registered_file_path(&real).unwrap_or(false) {
+        return Ok(real.to_string_lossy().to_string());
+    }
+    Err(format!(
+        "{}: 小说路径不在允许的媒体库根目录内: {}",
+        what,
+        real.display()
+    ))
 }
 
 /// 小说文件夹扫描目录校验：必须是安全目录且在允许的库根/中转目录内。
