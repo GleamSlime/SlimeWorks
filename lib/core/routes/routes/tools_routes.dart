@@ -193,6 +193,35 @@ class NcmDecryptRoute extends AppRouteData with $NcmDecryptRoute {
   }
 }
 
+@TypedGoRoute<LocalToolsRoute>(path: '/local-tools')
+class LocalToolsRoute extends AppRouteData with $LocalToolsRoute {
+  const LocalToolsRoute();
+
+  @override
+  String get title => '本地小工具';
+
+  @override
+  String get sidebarLabel => title;
+
+  @override
+  StrokeIcon get sidebarIcon => StrokeIcons.code;
+
+  @override
+  String get sidebarGroupId => 'tools';
+
+  @override
+  bool get desktopOnly => true;
+
+  static const Permission routePermission = Permission.accessTools;
+  @override
+  Permission get permission => LocalToolsRoute.routePermission;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const LocalToolsScreen());
+  }
+}
+
 @TypedGoRoute<PowerStatsRoute>(path: '/power-stats')
 class PowerStatsRoute extends AppRouteData with $PowerStatsRoute {
   const PowerStatsRoute();
