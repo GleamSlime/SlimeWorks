@@ -1,33 +1,5 @@
 part of '../app_routes.dart';
 
-@TypedGoRoute<ImageToolsRoute>(path: '/image-tools')
-class ImageToolsRoute extends AppRouteData with $ImageToolsRoute {
-  const ImageToolsRoute();
-
-  static const Permission routePermission = Permission.viewDashboard;
-  @override
-  Permission get permission => ImageToolsRoute.routePermission;
-
-  @override
-  Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, AppRoutes.buildPlaceholder('图片工具'));
-  }
-}
-
-@TypedGoRoute<ImageToolboxRoute>(path: '/image-toolbox')
-class ImageToolboxRoute extends AppRouteData with $ImageToolboxRoute {
-  const ImageToolboxRoute();
-
-  static const Permission routePermission = Permission.viewDashboard;
-  @override
-  Permission get permission => ImageToolboxRoute.routePermission;
-
-  @override
-  Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, AppRoutes.buildPlaceholder('图片工具盒'));
-  }
-}
-
 @TypedGoRoute<MediaLibraryRoute>(path: '/media-library')
 class MediaLibraryRoute extends AppRouteData with $MediaLibraryRoute {
   const MediaLibraryRoute();

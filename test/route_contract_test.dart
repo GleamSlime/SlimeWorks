@@ -62,6 +62,13 @@ void main() {
       expect(invalidParents, isEmpty, reason: invalidParents.join(', '));
     });
 
+    test('已移除图片工具占位路由且不再默认隐藏侧栏', () {
+      for (final path in ['/image-tools', '/image-toolbox']) {
+        expect(AppRoutes.routeAt(path), isNull, reason: path);
+        expect(sidebarDefaultHidden(path), isFalse, reason: path);
+      }
+    });
+
     test('非 typed 路由登记表不与 typed 元数据重复', () {
       // typed 路由的权限写在 RouteData.routePermission 里；出现在登记表说明
       // 元数据缺失，权限会出现两份来源。

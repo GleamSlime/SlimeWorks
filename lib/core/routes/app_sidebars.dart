@@ -17,8 +17,6 @@ const Set<String> kSidebarDefaultHiddenPaths = {
   '/theme-preview',
   '/http-bridge-test',
   '/websocket-test',
-  '/image-tools',
-  '/image-toolbox',
   '/media-library',
   '/datasource',
   '/clearwater',
