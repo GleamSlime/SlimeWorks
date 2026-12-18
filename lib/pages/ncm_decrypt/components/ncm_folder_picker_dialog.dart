@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
@@ -22,6 +24,7 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
   final Object _feedbackOwner = Object();
   final GlobalKey _localFeedbackKey = GlobalKey();
   String? _selectedDir;
+  String? _outputDir;
   bool _deleteAfterDecrypt = false;
   bool _isScanning = false;
   List<NcmFileInfo> _scannedFiles = [];
@@ -74,9 +77,48 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
                 ),
                 SizedBox(width: m.kSpace8),
                 OutlinedButton.icon(
+                  key: const ValueKey('ncm-source-pick'),
                   onPressed: _isScanning ? null : _pickFolder,
                   icon: DrawIcon(StrokeIcons.folderOpen, size: m.iconSize18),
                   label: const Text('浏览'),
+                ),
+              ],
+            ),
+            SizedBox(height: m.kSpace16),
+
+            // 输出目录：留空时与源文件夹相同
+            Text('输出目录（可选）', style: AppTextStyles.body(context)),
+            SizedBox(height: m.kSpace8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _outputDir ?? '与源文件夹相同',
+                    key: const ValueKey('ncm-output-path'),
+                    style: AppTextStyles.role(
+                      context,
+                      fontSize: m.fontSize12,
+                      height: 1.6,
+                      color: _outputDir != null ? s.textSecondary : s.textTertiary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (_outputDir != null) ...[
+                  SizedBox(width: m.kSpace4),
+                  TextButton(
+                    key: const ValueKey('ncm-output-clear'),
+                    onPressed: _isScanning ? null : () => setState(() => _outputDir = null),
+                    child: const Text('恢复默认'),
+                  ),
+                ],
+                SizedBox(width: m.kSpace8),
+                OutlinedButton.icon(
+                  key: const ValueKey('ncm-output-pick'),
+                  onPressed: _isScanning ? null : _pickOutputDir,
+                  icon: DrawIcon(StrokeIcons.folderOpen, size: m.iconSize18),
+                  label: const Text('选择'),
                 ),
               ],
             ),
@@ -91,6 +133,21 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
               controlAffinity: ListTileControlAffinity.leading,
               dense: true,
             ),
+            if (_deleteAfterDecrypt)
+              Padding(
+                padding: EdgeInsets.only(bottom: m.kSpace8),
+                child: Text(
+                  _outputDir == null
+                      ? '将先写入音频文件，成功后再删除源目录中的 NCM 文件'
+                      : '将先写入输出目录，成功后再删除源目录中的 NCM 文件',
+                  style: AppTextStyles.role(
+                    context,
+                    fontSize: m.fontSize12,
+                    height: 1.6,
+                    color: s.warning.onContainer,
+                  ),
+                ),
+              ),
             SizedBox(height: m.kSpace12),
 
             // 扫描结果
@@ -214,6 +271,11 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
 
     setState(() {
       _selectedDir = result;
+      // 换了源目录后旧的输出目录若与之相同则恢复为同目录输出。
+      if (_outputDir != null &&
+          _normalizeDirPath(_outputDir!) == _normalizeDirPath(result)) {
+        _outputDir = null;
+      }
       _isScanning = true;
       _scannedFiles = [];
       _totalSize = 0;
@@ -240,6 +302,25 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
     }
   }
 
+  /// 选择自定义输出目录；与源目录相同时按同目录输出处理。
+  Future<void> _pickOutputDir() async {
+    final result = await FilePicker.platform.getDirectoryPath(dialogTitle: '选择解密输出文件夹');
+    if (result == null || !mounted) return;
+    final source = _selectedDir;
+    final sameAsSource =
+        source != null && _normalizeDirPath(source) == _normalizeDirPath(result);
+    setState(() => _outputDir = sameAsSource ? null : result);
+  }
+
+  /// 统一路径分隔符/尾斜杠并屏蔽 Windows 大小写差异，便于比较目录是否相同。
+  String _normalizeDirPath(String path) {
+    var normalized = path.replaceAll('\\', '/');
+    while (normalized.length > 1 && normalized.endsWith('/')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
   void _startDecrypt() {
     if (_selectedDir == null) return;
 
@@ -247,6 +328,7 @@ class _NcmFolderPickerDialogState extends State<NcmFolderPickerDialog> {
     service.startDecrypt(
       sourceDir: _selectedDir!,
       deleteAfterDecrypt: _deleteAfterDecrypt,
+      outputDir: _outputDir,
     );
 
     Navigator.of(context).pop();
