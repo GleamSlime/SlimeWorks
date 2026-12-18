@@ -13,6 +13,7 @@ import 'package:slime_works/components/window/desktop_scaffold.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/services/node/node_models.dart';
@@ -24,6 +25,7 @@ import 'package:slime_works/pages/collection/library/collection_library_screen.d
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/library_folder_card.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_view.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_panel.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
@@ -178,6 +180,35 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('移动端书库首页页签与总览卡避开顶栏且不重复补留白', (tester) async {
+    await tester.runAsync(() => vm.onInitAsync());
+    registerPageServices();
+    getIt<DesktopScreenProvider>().setWidth(390);
+    await pumpAppPage(
+      tester,
+      const CollectionLibraryScreen(),
+      size: const Size(390, 844),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final appBarRect = tester.getRect(find.byType(AppBar));
+    final tabsRect = tester.getRect(find.byType(LibraryRootTabs));
+    expect(
+      tabsRect.top,
+      greaterThanOrEqualTo(appBarRect.bottom - 0.5),
+      reason: '根页签必须避开顶栏，不能藏在标题栏和工具图标行下面',
+    );
+
+    final titleRect = tester.getRect(find.text('我的书库'));
+    final m = AppTheme.metrics;
+    expect(
+      titleRect.top - tabsRect.bottom,
+      closeTo(m.kSpace8 + m.kSpace20, 1.0),
+      reason: '总览卡只保留列表原有顶部留白，不能重复叠加顶栏高度',
+    );
+  });
 
   testWidgets('进入书库文件夹后顶栏返回键出现，退出后消失', (tester) async {
     vm.folders.assignAll([
