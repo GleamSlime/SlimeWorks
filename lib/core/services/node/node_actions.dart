@@ -9,6 +9,12 @@ abstract final class NodeActions {
   /// 小说库：按需补生成文件夹合成封面（缓存缺失时批量触发一次）。
   static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
   static const String listRecentNovels = 'list_recent_novels';
+  // ── 书库标签管理与全库扫描 ──
+  static const String listNovelTagRules = 'list_novel_tag_rules';
+  static const String saveNovelTagRule = 'save_novel_tag_rule';
+  static const String deleteNovelTagRule = 'delete_novel_tag_rule';
+  static const String startNovelTagScan = 'start_novel_tag_scan';
+  static const String getNovelTagScanStatus = 'get_novel_tag_scan_status';
   static const String getNovelDetails = 'get_novel_details';
   static const String addNovelReadingSeconds = 'add_novel_reading_seconds';
   static const String getNovelReadingStats = 'get_novel_reading_stats';
@@ -173,6 +179,9 @@ abstract final class NodeActionTimeouts {
       'ledger_test_connection',
       'mijia_login',
       NodeActions.addNovelReadingSeconds,
+      NodeActions.saveNovelTagRule,
+      NodeActions.deleteNovelTagRule,
+      NodeActions.startNovelTagScan,
     };
     if (sensitiveActions.contains(action)) return true;
     if (action.startsWith('ledger_')) {

@@ -5,6 +5,7 @@ mod api_metadata;
 mod api_recommend;
 mod api_search;
 mod api_search_cache;
+mod api_tags;
 mod epub_content_cache;
 mod folders;
 mod novel_paging;
@@ -15,6 +16,7 @@ pub use api_details::*;
 pub use api_metadata::*;
 pub use api_recommend::*;
 pub use api_search::*;
+pub use api_tags::*;
 pub use folders::*;
 pub use novel_paging::*;
 pub use recent_novels::*;
@@ -248,6 +250,8 @@ pub(crate) fn bind_novel_tables() -> String {
         "novel_ai_tag_cache".to_string(),
         "novel_reading_stats".to_string(),
         "novel_details_cache".to_string(),
+        // 书库标签管理规则：key=规则 id，value=规则 JSON
+        "novel_tag_rules".to_string(),
     ] {
         let _ = db_module::db_bind_table(table, db_path_str.clone());
     }
@@ -1409,6 +1413,8 @@ pub(crate) mod test_env {
         let _ = db_module::db_clear_table("novel_ai_tasks".to_string());
         // AI 标签缓存跨用例残留会让「本该问模型」的用例直接命中缓存
         let _ = db_module::db_clear_table("novel_ai_tag_cache".to_string());
+        let _ = db_module::db_clear_table("novel_tag_rules".to_string());
+        super::api_tags::reset_tag_scan_state_for_tests();
         assert!(get_all_novels_is_empty_after_reset(), "复位后内存库应为空");
     }
 

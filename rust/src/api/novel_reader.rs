@@ -753,3 +753,37 @@ pub async fn ensure_novel_cover_thumbnails(
     .await
     .map_err(|error| anyhow::anyhow!("封面缩略图批量生成任务失败: {}", error))?
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 书库标签管理与全库扫描
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 列出书库标签规则（返回规则 JSON 数组）
+#[frb(sync)]
+pub fn list_novel_tag_rules() -> anyhow::Result<String> {
+    novel_reader::list_tag_rules_json().map_err(|e| anyhow::anyhow!(e))
+}
+
+/// 保存书库标签规则（新建或编辑，返回规则 JSON）
+pub fn save_novel_tag_rule(rule_json: String) -> anyhow::Result<String> {
+    novel_reader::save_tag_rule_json(&rule_json).map_err(|e| anyhow::anyhow!(e))
+}
+
+/// 删除书库标签规则并移除书籍上的同名标签（返回受影响书籍数）
+pub fn delete_novel_tag_rule(rule_id: String) -> anyhow::Result<u32> {
+    novel_reader::delete_tag_rule(&rule_id).map_err(|e| anyhow::anyhow!(e))
+}
+
+/// 启动全库标签扫描任务，立即返回任务状态 JSON
+pub async fn start_novel_tag_scan(rule_id: String) -> anyhow::Result<String> {
+    let status = novel_reader::start_tag_scan(rule_id)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))?;
+    serde_json::to_string(&status).map_err(|e| anyhow::anyhow!("序列化扫描状态失败: {e}"))
+}
+
+/// 查询标签扫描进度（job_id 为空时返回当前/最近任务；无任务返回 `null` JSON）
+#[frb(sync)]
+pub fn get_novel_tag_scan_status(job_id: Option<String>) -> anyhow::Result<String> {
+    novel_reader::get_tag_scan_status_json(job_id).map_err(|e| anyhow::anyhow!(e))
+}

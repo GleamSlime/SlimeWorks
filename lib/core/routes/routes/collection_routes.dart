@@ -38,6 +38,21 @@ class CollectionLibrarySearchRoute extends AppRouteData
   }
 }
 
+class CollectionLibraryTagManagementRoute extends AppRouteData
+    with $CollectionLibraryTagManagementRoute {
+  const CollectionLibraryTagManagementRoute();
+
+  @override
+  String get title => '标签管理';
+
+  static const Permission routePermission = Permission.accessCollection;
+
+  @override
+  Page<void> buildPage(BuildContext context, GoRouterState state) {
+    return AppRoutes.buildPage(context, state, const LibraryTagManagementScreen());
+  }
+}
+
 class CollectionLibraryBookDetailRoute extends AppRouteData
     with $CollectionLibraryBookDetailRoute {
   const CollectionLibraryBookDetailRoute({this.$extra});

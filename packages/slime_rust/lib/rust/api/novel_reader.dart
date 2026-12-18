@@ -372,6 +372,28 @@ Future<List<String?>> ensureNovelCoverThumbnails({
   width: width,
 );
 
+/// 列出书库标签规则（返回规则 JSON 数组）
+String listNovelTagRules() =>
+    RustLib.instance.api.crateApiNovelReaderListNovelTagRules();
+
+/// 保存书库标签规则（新建或编辑，返回规则 JSON）
+Future<String> saveNovelTagRule({required String ruleJson}) => RustLib
+    .instance
+    .api
+    .crateApiNovelReaderSaveNovelTagRule(ruleJson: ruleJson);
+
+/// 删除书库标签规则并移除书籍上的同名标签（返回受影响书籍数）
+Future<int> deleteNovelTagRule({required String ruleId}) =>
+    RustLib.instance.api.crateApiNovelReaderDeleteNovelTagRule(ruleId: ruleId);
+
+/// 启动全库标签扫描任务，立即返回任务状态 JSON
+Future<String> startNovelTagScan({required String ruleId}) =>
+    RustLib.instance.api.crateApiNovelReaderStartNovelTagScan(ruleId: ruleId);
+
+/// 查询标签扫描进度（job_id 为空时返回当前/最近任务；无任务返回 `null` JSON）
+String getNovelTagScanStatus({String? jobId}) =>
+    RustLib.instance.api.crateApiNovelReaderGetNovelTagScanStatus(jobId: jobId);
+
 class KeywordApplyBatchResult {
   final BigInt completed;
   final BigInt total;
