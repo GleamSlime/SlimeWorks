@@ -23,6 +23,26 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 const Loggers _logger = Loggers(name: '模块管理');
 
+/// 按模块名称、版本、类型、路径和安装时间进行本地过滤。
+List<InstalledModule> filterInstalledModules(
+  List<InstalledModule> modules,
+  String query,
+) {
+  final keyword = query.trim().toLowerCase();
+  if (keyword.isEmpty) return modules;
+  return modules.where((module) {
+    final typeName = module.moduleType == ModuleType.dynamicLibrary ? '动态库' : '可执行';
+    final searchable = [
+      module.moduleName,
+      module.version,
+      typeName,
+      module.filePath,
+      module.installedAt,
+    ].join(' ').toLowerCase();
+    return searchable.contains(keyword);
+  }).toList();
+}
+
 /// 模块管理页面
 class ModuleManagementScreen extends StatefulWidget {
   const ModuleManagementScreen({super.key});
@@ -39,6 +59,26 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
   String? _error;
   Object? _loadError;
   String? _installDir;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<InstalledModule> get _filteredModules =>
+      filterInstalledModules(_modules, _searchQuery);
+
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
 
   void _showSnack(String message, {bool success = false, Duration? duration}) {
     if (!mounted) return;
@@ -196,22 +236,60 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
               color: s.surface,
               border: Border(bottom: BorderSide(color: s.hairline, width: 1)),
             ),
-            child: Row(
-              children: [
-                Text('已安装模块: ${_modules.length}', style: AppTextStyles.cardTitle(context)),
-                const Spacer(),
-                ElevatedButton.icon(
-                  onPressed: _isLoading ? null : _refreshModules,
-                  icon: DrawIcon(StrokeIcons.refresh),
-                  label: const Text('刷新'),
-                ),
-                SizedBox(width: m.kSpace8),
-                ElevatedButton.icon(
-                  onPressed: _isLoading ? null : () => _showInstallDialog(),
-                  icon: DrawIcon(StrokeIcons.add),
-                  label: const Text('安装模块'),
-                ),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < 600;
+                final count = _filteredModules.length;
+                final title = _searchQuery.trim().isEmpty
+                    ? '已安装模块: ${_modules.length}'
+                    : '已安装模块: $count / ${_modules.length}';
+                final searchField = _buildSearchField(context, m, s);
+                final actions = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: _isLoading ? null : _refreshModules,
+                      icon: DrawIcon(StrokeIcons.refresh),
+                      label: const Text('刷新'),
+                    ),
+                    SizedBox(width: m.kSpace8),
+                    ElevatedButton.icon(
+                      onPressed: _isLoading ? null : () => _showInstallDialog(),
+                      icon: DrawIcon(StrokeIcons.add),
+                      label: const Text('安装模块'),
+                    ),
+                  ],
+                );
+                if (compact) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              style: AppTextStyles.cardTitle(context),
+                            ),
+                          ),
+                          actions,
+                        ],
+                      ),
+                      SizedBox(height: m.kSpace12),
+                      searchField,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Text(title, style: AppTextStyles.cardTitle(context)),
+                    SizedBox(width: m.kSpace16),
+                    SizedBox(width: 260, child: searchField),
+                    const Spacer(),
+                    actions,
+                  ],
+                );
+              },
             ),
           ),
 
@@ -255,6 +333,42 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
     );
   }
 
+  /// 构建本地搜索输入框。
+  Widget _buildSearchField(
+    BuildContext context,
+    ThemeMetrics m,
+    AppSemantic s,
+  ) {
+    return TextField(
+      controller: _searchController,
+      onChanged: _onSearchChanged,
+      style: AppTextStyles.body(context),
+      decoration: InputDecoration(
+        hintText: '搜索模块名称或描述',
+        isDense: true,
+        prefixIcon: Padding(
+          padding: EdgeInsets.all(m.kSpace10),
+          child: DrawIcon(
+            StrokeIcons.search,
+            size: m.iconSize16,
+            color: s.textTertiary,
+          ),
+        ),
+        suffixIcon: _searchQuery.trim().isEmpty
+            ? null
+            : IconButton(
+                tooltip: '清空搜索',
+                onPressed: _clearSearch,
+                icon: DrawIcon(
+                  StrokeIcons.close,
+                  size: m.iconSize14,
+                  color: s.textTertiary,
+                ),
+              ),
+      ),
+    );
+  }
+
   Widget _buildModuleBody(BuildContext context) {
     final m = AppTheme.metrics;
     if (_isLoading && _modules.isEmpty) {
@@ -291,13 +405,45 @@ class _ModuleManagementScreenState extends State<ModuleManagementScreen> {
         ),
       );
     }
+    final filtered = _filteredModules;
+    if (filtered.isEmpty) {
+      final s = AppSemantic.of(context);
+      return RefreshableEmptyView(
+        onRefresh: _refreshModules,
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              DrawIcon(
+                StrokeIcons.searchOff,
+                size: m.iconSize64,
+                color: s.textDisabled,
+              ),
+              SizedBox(height: m.kSpace16),
+              Text('没有匹配的模块', style: AppTextStyles.body(context)),
+              SizedBox(height: m.kSpace8),
+              Text(
+                '试试其他关键字或清空搜索条件',
+                style: AppTextStyles.caption(context),
+              ),
+              SizedBox(height: m.kSpace12),
+              TextButton.icon(
+                onPressed: _clearSearch,
+                icon: DrawIcon(StrokeIcons.close, size: m.iconSize14),
+                label: const Text('清空搜索'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return AppPullRefresh(
       onRefresh: _refreshModules,
       child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.all(m.kSpace16),
-        itemCount: _modules.length,
-        itemBuilder: (context, index) => _buildModuleCard(_modules[index]),
+        itemCount: filtered.length,
+        itemBuilder: (context, index) => _buildModuleCard(filtered[index]),
       ),
     );
   }

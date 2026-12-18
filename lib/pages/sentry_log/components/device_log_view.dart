@@ -13,6 +13,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
+import 'package:slime_works/core/utils/date_time_range_picker.dart';
 import 'package:slime_works/view_models/sentry_log/device_log_viewmodel.dart';
 
 class DeviceLogView extends StatefulWidget {
@@ -355,52 +356,14 @@ class _DeviceLogViewState extends State<DeviceLogView> {
     BuildContext context,
     DeviceLogViewModel vm,
   ) async {
-    final now = DateTime.now();
-    final initialStart = vm.start ?? now.subtract(const Duration(days: 1));
-    final startDate = await showDatePicker(
-      context: context,
-      initialDate: initialStart,
-      firstDate: DateTime(2020),
-      lastDate: now.add(const Duration(days: 1)),
-      helpText: '选择开始日期',
+    final range = await pickDateTimeRange(
+      context,
+      initialStart: vm.start,
+      initialEnd: vm.end,
     );
-    if (startDate == null || !context.mounted) return;
-    final endDate = await showDatePicker(
-      context: context,
-      initialDate: vm.end ?? now,
-      firstDate: startDate,
-      lastDate: now.add(const Duration(days: 1)),
-      helpText: '选择结束日期',
-    );
-    if (endDate == null || !context.mounted) return;
-    final startTime = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(vm.start ?? initialStart),
-      helpText: '开始时间（客户端本地时区）',
-    );
-    if (startTime == null || !context.mounted) return;
-    final endTime = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(vm.end ?? now),
-      helpText: '结束时间（客户端本地时区）',
-    );
-    if (endTime == null) return;
-    vm.start = DateTime(
-      startDate.year,
-      startDate.month,
-      startDate.day,
-      startTime.hour,
-      startTime.minute,
-    );
-    vm.end = DateTime(
-      endDate.year,
-      endDate.month,
-      endDate.day,
-      endTime.hour,
-      endTime.minute,
-      59,
-      999,
-    );
+    if (range == null) return;
+    vm.start = range.start;
+    vm.end = range.end;
     await vm.query();
   }
 

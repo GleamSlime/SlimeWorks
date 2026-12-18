@@ -426,6 +426,22 @@ class DashboardLayoutService extends GetxService {
     await _mutateDocument((_) => _defaultDocument());
   }
 
+  /// 将导入布局写入当前节点；来源节点或代次已变化时拒绝，避免跨本机与远程串写。
+  Future<bool> importDocument(
+    DashboardLayoutDocument imported, {
+    required DashboardLayoutMutationContext source,
+  }) async {
+    if (!isMutationCurrent(source)) return false;
+    final current = await _requireDocument();
+    if (!isMutationCurrent(source)) return false;
+    final next = DashboardLayoutDocument(
+      revision: current.revision,
+      updatedAt: current.updatedAt,
+      sections: imported.sections,
+    );
+    return updateDocument(next, source: source, immediate: true);
+  }
+
   Future<void> renameSection(String id, String title) async {
     await _mutateDocument((current) => current.renameSection(id, title));
   }

@@ -70,6 +70,46 @@ void main() {
     await getIt.reset();
   });
 
+  testWidgets('入场动画结束后卡片不再被透明和位移层包裹', (tester) async {
+    await pumpAppPage(
+      tester,
+      const DashboardScreen(),
+      size: const Size(1280, 1000),
+      withTopBar: true,
+    );
+    await tester.pump(const Duration(milliseconds: 140));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
+        matching: find.byType(Opacity),
+      ),
+      findsWidgets,
+    );
+
+    // 覆盖 fast 延迟与 900ms 入场动画，确认稳定态不再保留包裹层。
+    await advance(tester, steps: 60);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
+        matching: find.byType(Opacity),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('dashboard-widget-metric_cpu')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Transform &&
+              widget.transform.getTranslation().y != 0,
+          description: '带纵向位移的 Transform',
+        ),
+      ),
+      findsNothing,
+    );
+    await unmountPage(tester);
+  });
+
   testWidgets('远程同步失败显示保留提示，恢复后可点击重试', (tester) async {
     final remote = FakeDashboardLayoutRemote();
     remote.fetchHook = (_) async => throw StateError('network down');

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -227,6 +229,52 @@ void main() {
     expect(router.state.uri.path, '/manga/comic/c1');
     expect(find.text('漫画详情占位'), findsOneWidget);
     expect(find.text('第 1 话'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('阅读设置可切换背景色并持久化生效', (tester) async {
+    registerPageServices();
+    getIt<DesktopScreenProvider>().setWidth(375);
+    _registerMangaService();
+
+    await pumpAppPage(
+      tester,
+      _screen(),
+      size: const Size(375, 812),
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('设置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('阅读背景色'), findsOneWidget);
+    expect(find.text('纯黑'), findsOneWidget);
+    expect(find.text('米黄'), findsOneWidget);
+
+    final beigeChip = find.ancestor(
+      of: find.text('米黄'),
+      matching: find.byType(ChoiceChip),
+    );
+    await tester.ensureVisible(beigeChip);
+    await tester.pump();
+    await tester.tap(beigeChip);
+    await tester.pump();
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final boxes = tester.widgetList<ColoredBox>(find.byType(ColoredBox));
+    expect(
+      boxes.any((box) => box.color == const Color(0xFFF5EFE0)),
+      isTrue,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final saved = jsonDecode(prefs.getString('manga_reader_settings')!) as Map;
+    expect(saved['bgColor'], 0xFFF5EFE0);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
