@@ -86,6 +86,7 @@ pub fn start() -> Result<(), String> {
         // 收信线程当场死掉，自动记账静默停摆到用户重启 App。
         // catch_unwind 的代价是一次节拍而已，线程必须活着。
         run_due_rules_guarded();
+        run_due_schedules_guarded();
         // 分片睡眠，停止请求最坏 1 秒内生效
         for _ in 0..TICK_SECS {
             if stop_signal.load(Ordering::SeqCst) {
@@ -135,6 +136,33 @@ pub fn set_enabled(enabled: bool) {
 /// 带 panic 兜底的节拍：解析/落库里的任何 panic 都降级成一条错误日志
 fn run_due_rules_guarded() {
     guard_step(run_due_rules);
+}
+
+/// 定时记账到点执行；与邮件规则共用同一线程与 panic 兜底
+fn run_due_schedules_guarded() {
+    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        update_status(|s| s.active_schedules = crate::templates::active_schedule_count());
+        match crate::templates::run_due_schedules() {
+            Ok(summary) => {
+                let ran = summary["ran"].as_i64().unwrap_or(0);
+                let failed = summary["failed"].as_i64().unwrap_or(0);
+                if ran > 0 || failed > 0 {
+                    sw_info!("[ledger] 定时记账执行: ran={} failed={}", ran, failed);
+                }
+                Ok::<(), String>(())
+            }
+            Err(e) => {
+                // 未初始化或没有规则时不刷屏
+                if !e.to_string().contains("未初始化") {
+                    sw_error!("[ledger] 定时记账检查失败: {}", e);
+                }
+                Ok::<(), String>(())
+            }
+        }
+    }));
+    if ok.is_err() {
+        sw_error!("[ledger] 定时记账本轮发生 panic，已跳过本轮");
+    }
 }
 
 /// panic 兜底的通用形态（抽出来是为了让测试能注入一个必 panic 的节拍）。

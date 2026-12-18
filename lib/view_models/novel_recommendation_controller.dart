@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
+import 'package:slime_works/core/services/node/node_alert_policy.dart';
 import 'package:slime_works/core/services/novel_recommendation_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
@@ -252,7 +253,13 @@ class NovelRecommendationController {
           }
           if (fetchError != null) {
             source.failed = true;
-            lastError ??= fetchError;
+            // 本机模式只展示本机来源错误，远程节点断开提示统一过滤。
+            if (NodeAlertPolicy.allowsSourceError(
+              viewModel.nodeSettingsService,
+              isRemoteSource: !source.isLocal,
+            )) {
+              lastError ??= fetchError;
+            }
           }
         }
       }

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/screen_metrics.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
 import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
@@ -162,16 +163,12 @@ void main() {
       'tag': '关键词命中',
     });
 
-    await tester.pumpWidget(
-      ScreenMetricsScope(
-        designSize: const Size(1000, 800),
-        builder: (context, child) => MaterialApp(
-          theme: AppTheme.lightTheme,
-          builder: (context, child) => FeedbackPortal(
-            taskCenter: tasks,
-            child: child ?? const SizedBox.shrink(),
-          ),
-          home: Scaffold(
+    final router = GoRouter(
+      initialLocation: '/collection/library',
+      routes: [
+        GoRoute(
+          path: '/collection/library',
+          builder: (_, _) => Scaffold(
             body: Column(
               children: [
                 Align(
@@ -181,6 +178,21 @@ void main() {
                 const Expanded(child: SizedBox.expand()),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ScreenMetricsScope(
+        designSize: const Size(1000, 800),
+        builder: (context, child) => MaterialApp.router(
+          routerConfig: router,
+          theme: AppTheme.lightTheme,
+          builder: (context, child) => FeedbackPortal(
+            taskCenter: tasks,
+            taskDockRouter: router,
+            child: child ?? const SizedBox.shrink(),
           ),
         ),
       ),
@@ -242,6 +254,7 @@ void main() {
       await viewModel.debugWaitNovelAiTask();
     });
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(viewModel.isDetecting.value, isFalse);
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
@@ -277,16 +290,27 @@ void main() {
       'tag': '关键词命中',
     });
 
+    final router = GoRouter(
+      initialLocation: '/collection/library',
+      routes: [
+        GoRoute(
+          path: '/collection/library',
+          builder: (_, _) => const Scaffold(body: SizedBox.expand()),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       ScreenMetricsScope(
         designSize: const Size(1000, 800),
-        builder: (context, child) => MaterialApp(
+        builder: (context, child) => MaterialApp.router(
+          routerConfig: router,
           theme: AppTheme.lightTheme,
           builder: (context, child) => FeedbackPortal(
             taskCenter: tasks,
+            taskDockRouter: router,
             child: child ?? const SizedBox.shrink(),
           ),
-          home: const Scaffold(body: SizedBox.expand()),
         ),
       ),
     );
@@ -331,6 +355,7 @@ void main() {
       await viewModel.debugWaitNovelAiTask();
     });
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(viewModel.isDetecting.value, isFalse);
     expect(viewModel.isScanning.value, isFalse);

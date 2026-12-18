@@ -238,3 +238,110 @@ String ledgerGetLogs({required PlatformInt64 limit}) =>
     RustLib.instance.api.crateApiLedgerLedgerGetLogs(limit: limit);
 
 void ledgerClearLogs() => RustLib.instance.api.crateApiLedgerLedgerClearLogs();
+
+String ledgerListTagGroups() =>
+    RustLib.instance.api.crateApiLedgerLedgerListTagGroups();
+
+String ledgerListTags({required PlatformInt64 groupId}) =>
+    RustLib.instance.api.crateApiLedgerLedgerListTags(groupId: groupId);
+
+PlatformInt64 ledgerUpsertTagGroup({required String groupJson}) => RustLib
+    .instance
+    .api
+    .crateApiLedgerLedgerUpsertTagGroup(groupJson: groupJson);
+
+String ledgerDeleteTagGroup({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerDeleteTagGroup(id: id);
+
+PlatformInt64 ledgerUpsertTag({required String tagJson}) =>
+    RustLib.instance.api.crateApiLedgerLedgerUpsertTag(tagJson: tagJson);
+
+String ledgerUpsertTagByName({
+  required String name,
+  required PlatformInt64 groupId,
+}) => RustLib.instance.api.crateApiLedgerLedgerUpsertTagByName(
+  name: name,
+  groupId: groupId,
+);
+
+String ledgerDeleteTag({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerDeleteTag(id: id);
+
+String ledgerMergeTag({
+  required PlatformInt64 fromId,
+  required PlatformInt64 toId,
+}) => RustLib.instance.api.crateApiLedgerLedgerMergeTag(
+  fromId: fromId,
+  toId: toId,
+);
+
+String ledgerListTxTemplates() =>
+    RustLib.instance.api.crateApiLedgerLedgerListTxTemplates();
+
+PlatformInt64 ledgerUpsertTxTemplate({required String templateJson}) => RustLib
+    .instance
+    .api
+    .crateApiLedgerLedgerUpsertTxTemplate(templateJson: templateJson);
+
+String ledgerDeleteTxTemplate({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerDeleteTxTemplate(id: id);
+
+void ledgerMarkTemplateUsed({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerMarkTemplateUsed(id: id);
+
+String ledgerListSchedules() =>
+    RustLib.instance.api.crateApiLedgerLedgerListSchedules();
+
+PlatformInt64 ledgerUpsertSchedule({required String scheduleJson}) => RustLib
+    .instance
+    .api
+    .crateApiLedgerLedgerUpsertSchedule(scheduleJson: scheduleJson);
+
+void ledgerSetScheduleEnabled({
+  required PlatformInt64 id,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiLedgerLedgerSetScheduleEnabled(
+  id: id,
+  enabled: enabled,
+);
+
+void ledgerDeleteSchedule({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerDeleteSchedule(id: id);
+
+String ledgerRunDueSchedules() =>
+    RustLib.instance.api.crateApiLedgerLedgerRunDueSchedules();
+
+String ledgerListAttachments({required String txIdsJson}) => RustLib
+    .instance
+    .api
+    .crateApiLedgerLedgerListAttachments(txIdsJson: txIdsJson);
+
+String ledgerAddAttachment({
+  required PlatformInt64 txId,
+  required String fileName,
+  required String mimeType,
+  required String dataBase64,
+}) => RustLib.instance.api.crateApiLedgerLedgerAddAttachment(
+  txId: txId,
+  fileName: fileName,
+  mimeType: mimeType,
+  dataBase64: dataBase64,
+);
+
+String ledgerGetAttachment({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerGetAttachment(id: id);
+
+void ledgerDeleteAttachment({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerDeleteAttachment(id: id);
+
+String ledgerListBackups() =>
+    RustLib.instance.api.crateApiLedgerLedgerListBackups();
+
+PlatformInt64 ledgerAddBackup({required String backupJson}) =>
+    RustLib.instance.api.crateApiLedgerLedgerAddBackup(backupJson: backupJson);
+
+void ledgerDeleteBackup({required PlatformInt64 id}) =>
+    RustLib.instance.api.crateApiLedgerLedgerDeleteBackup(id: id);
+
+String ledgerImportLegacy({required String legacyJson}) => RustLib.instance.api
+    .crateApiLedgerLedgerImportLegacy(legacyJson: legacyJson);

@@ -2,16 +2,15 @@ import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 
 import 'package:slime_works/core/services/ledger_service.dart';
-import 'package:slime_works/core/services/ledger_stub_store.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 
 /// 流水页：多维筛选 + 月/日两级分组 + 列表与日历双页型 + 分页续读。
 ///
 /// 筛选条件分两拨，这一点必须说清楚：
-/// - **后端拨**（时间区间、收支方向、账户、类别、关键词、来源、状态）真的进 SQL，
+/// - **后端拨**（时间区间、收支方向、账户、类别、标签、关键词、来源、状态）真的进 SQL，
 ///   所以它们能作用于全部流水，分页与合计都是准的。
-/// - **本地拨**（记账类型、标签、金额区间）库里连列都还没有，只能在已读到的
+/// - **本地拨**（记账类型、金额区间）库里连列都还没有，只能在已读到的
 ///   那一页上再筛一遍。所以 [hasClientFilters] 为真时界面要写明"仅在本页筛"，
 ///   不能让用户以为筛出来的就是全部。
 class LedgerRecordsViewModel extends BaseViewModel {
@@ -62,7 +61,6 @@ class LedgerRecordsViewModel extends BaseViewModel {
   /// 后端还不认识这几项，筛的是已经读进内存的那部分
   bool get hasClientFilters =>
       filter.value.txType.isNotEmpty ||
-      filter.value.tagIds.isNotEmpty ||
       filter.value.minAmount > 0 ||
       filter.value.maxAmount > 0;
 
@@ -75,10 +73,6 @@ class LedgerRecordsViewModel extends BaseViewModel {
         .where((tx) {
           if (day.isNotEmpty && tx.billDate != day) return false;
           if (f.txType.isNotEmpty && tx.effectiveType != f.txType) return false;
-          if (f.tagIds.isNotEmpty &&
-              !tx.tagIds.any((id) => f.tagIds.contains(id))) {
-            return false;
-          }
           if (f.minAmount > 0 && tx.amount < f.minAmount) return false;
           if (f.maxAmount > 0 && tx.amount > f.maxAmount) return false;
           return true;
@@ -223,8 +217,7 @@ class LedgerRecordsViewModel extends BaseViewModel {
     await _service.ensureInitialized();
     accounts.assignAll(await _service.listAccounts());
     categories.assignAll(await _service.listCategories());
-    // 标签仓库这一轮还在 Dart 侧：后端建表前只能筛已读到的那一页
-    tags.assignAll(await LedgerStubStore.instance.listTags());
+    tags.assignAll(await _service.listTags());
     await reload();
     super.onInitAsync();
   }
@@ -487,7 +480,8 @@ class LedgerRecordsViewModel extends BaseViewModel {
       if (tx.id > 0) {
         await _service.updateTransaction(tx);
       } else {
-        await _service.addTransaction(tx);
+        final id = await _service.addTransaction(tx);
+        await _service.savePendingAttachments(id, tx.attachments);
       }
       await reload();
       return LedgerSaveResult.saved;

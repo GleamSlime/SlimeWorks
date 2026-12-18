@@ -15,6 +15,7 @@ import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_widgets_area.dart';
 import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
 import 'package:slime_works/pages/collection/library/components/library_recent_reading_skeleton.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
@@ -276,6 +277,7 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
         child: AppPullRefresh(
           onRefresh: () async {
             await widget.onRefresh();
+            await refreshLibraryWidgets();
             if (mounted) await _recommendController.reload();
           },
           child: ListView(
@@ -301,6 +303,8 @@ class _LibraryHomeViewState extends State<LibraryHomeView> {
                 onOpenCached: () =>
                     CollectionLibraryCachedRoute().push<void>(context),
               ),
+              SizedBox(height: m.kSpace24),
+              LibraryHomeWidgetsArea(onOpenLibrary: onBrowseAll),
               SizedBox(height: m.kSpace24),
               LibraryHomeSection(
                 title: '最近阅读',
