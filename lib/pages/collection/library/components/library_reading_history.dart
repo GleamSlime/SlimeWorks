@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
 import 'package:slime_works/core/widgets/novel_text_cover.dart';
@@ -176,9 +177,9 @@ class _ReadingHistoryTile extends StatelessWidget {
     );
   }
 
-  /// lastReadAt 为 epoch 秒（本机 FRB 与节点接口同一口径）
-  static String _formatLastRead(int seconds) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+  /// lastReadAt 兼容 epoch 秒/毫秒（FRB 与节点接口为秒，测试夹具/乐观更新为毫秒）
+  static String _formatLastRead(int epoch) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(libraryEpochMillis(epoch));
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final day = DateTime(dt.year, dt.month, dt.day);

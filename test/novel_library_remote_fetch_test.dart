@@ -19,6 +19,8 @@
 //   `HttpOverrides.global = null`（本仓库的 ledger_service_test /
 //   node_auth_code_test 也都这么做）。这个假象曾经让我误判了好几轮。
 // ═══════════════════════════════════════════════════════════════════════════
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +48,22 @@ class _StubNodeSettingsService extends NodeSettingsService {
   @override
   Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) async =>
       novelsPayload;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    final recent = novelsPayload
+        .where((item) => item['last_read_at'] != null)
+        .toList();
+    recent.sort(
+      (a, b) => (b['last_read_at'] as num? ?? 0).compareTo(
+        a['last_read_at'] as num? ?? 0,
+      ),
+    );
+    return recent.take(limit).toList();
+  }
 }
 
 /// 可以在初始化成功后切到「整轮失败」的桩，用于验证缓存保留。
@@ -240,6 +258,115 @@ void main() {
       );
     });
   });
+
+  group('最近阅读独立加载', () {
+    tearDown(() async {
+      Get.delete<NovelLibraryViewModel>(force: true);
+      await getIt.reset();
+    });
+
+    test('不等待全量列表，先拿到节点最近阅读就能展示', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await getIt.reset();
+      final stub = _RecentFirstNodeService();
+      getIt.registerSingleton<NodeSettingsService>(stub);
+      final vm = Get.put(NovelLibraryViewModel());
+      await vm.onInitAsync();
+      for (var i = 0; i < 20 && vm.remoteRecentReading.isEmpty; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      expect(stub.recentRequests, 1);
+      expect(vm.remoteNovels, isEmpty, reason: '全量列表仍在挂起');
+      expect(vm.readingHistory.single.title, '最近读的书');
+      expect(vm.remoteNovelNodeId[vm.readingHistory.single.id], 'node-a');
+
+      stub.completeFull();
+      await vm.debugWaitRemoteRefresh();
+      expect(vm.remoteNovels, hasLength(2));
+    });
+
+    test('冷启动优先展示本地缓存，无缓存时进入骨架加载态', () async {
+      await getIt.reset();
+      final cachedPayload = jsonEncode(<Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'remote:node-a:cached',
+          'title': '缓存里的最近阅读',
+          'file_path': '/node/cached.epub',
+          'format': 'epub',
+          'progress': 0.4,
+          'last_read_at': 1700000000,
+        },
+      ]);
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'library_recent_reading_cache_v1': cachedPayload,
+      });
+      getIt.registerSingleton<NodeSettingsService>(
+        _RecentFirstNodeService(),
+      );
+      final vm = Get.put(NovelLibraryViewModel());
+      await vm.restoreRecentReadingCache();
+      await vm.prepareForPageShell();
+      expect(vm.recentReadingLoading.value, isFalse);
+      expect(vm.readingHistory.single.title, '缓存里的最近阅读');
+
+      Get.delete<NovelLibraryViewModel>(force: true);
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final emptyVm = Get.put(NovelLibraryViewModel());
+      await emptyVm.prepareForPageShell();
+      expect(emptyVm.recentReadingLoading.value, isTrue);
+      expect(emptyVm.readingHistory, isEmpty);
+    });
+  });
+}
+
+class _RecentFirstNodeService extends _StubNodeSettingsService {
+  final Completer<List<Map<String, dynamic>>> _full =
+      Completer<List<Map<String, dynamic>>>();
+  int recentRequests = 0;
+
+  void completeFull() {
+    if (_full.isCompleted) return;
+    _full.complete(<Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'n1',
+        'title': '远程书一',
+        'file_path': '/node/books/1.txt',
+        'format': 'txt',
+        'progress': 0.0,
+      },
+      <String, dynamic>{
+        'id': 'n2',
+        'title': '最近读的书',
+        'file_path': '/node/books/2.txt',
+        'format': 'txt',
+        'progress': 0.5,
+        'last_read_at': 1700000000,
+      },
+    ]);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeNovels(NodeEndpoint node) =>
+      _full.future;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    recentRequests++;
+    return <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'n2',
+        'title': '最近读的书',
+        'file_path': '/node/books/2.txt',
+        'format': 'txt',
+        'progress': 0.5,
+        'last_read_at': 1700000000,
+      },
+    ];
+  }
 }
 
 /// 带收藏落库状态的节点桩：可以模拟「节点回 success 但没写库」。
