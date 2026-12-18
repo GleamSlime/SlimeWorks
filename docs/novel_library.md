@@ -76,13 +76,13 @@ Rust 与 Dart 两端同构，通过 JSON 在 FFI 边界传递。
 | `order` | `i64` | 排序权重 |
 | `parent_id` | `Option<String>` | 父文件夹（`null` = 根） |
 
-文件夹卡片的「N 本」与六宫格封面按**整棵子树**统计（含全部子孙夹），否则「夹里全是夹」的父夹恒显示 0 本；进入文件夹后的列表仍只显示直属书籍 + 子夹，不跟着合并。远程节点的虚拟目录树同口径。
+文件夹卡片的「N 本」与封面按**整棵子树**统计（含全部子孙夹），否则「夹里全是夹」的父夹恒显示 0 本；进入文件夹后的列表仍只显示直属书籍 + 子夹，不跟着合并。远程节点的虚拟目录树同口径。文件夹子树恰好只有一本书时，点击文件夹直接进入该书详情；空文件夹与多本文件夹仍进入文件夹列表。
 
 文件夹封面由 Rust 在导入/扫描和内容增删改（含换封面）时预合成缓存，不再每次加载都拉最多 6 张书封：
 - 逻辑文件夹无独立磁盘路径，每个文件夹的数据目录为 `<app_data>/novel_folders/<folder_id>/`，缓存固定写入其 `.SlimeWorks/folder_cover.jpg`，不进入媒体扫描列表。
-- 取子树前 18 个候选中的最多 6 张可解码封面，按 0.65 卡片比例合成 3×2 网格，输出 520×800 JPEG（最长边 800px，质量 82）；不足 6 张或坏图/缺失用占位底色，全部无效时删除缓存。
+- 网格按实际书籍数量铺满：1 本全幅、2 本左右各 1/2、3 本三列各 1/3、4 本 2×2、5 本及以上 3×2；每格按 0.65 卡片比例 `BoxFit.cover` 居中裁切，输出 520×800 JPEG（最长边 800px，质量 82）。混合格式（TXT/DOCX/PDF 无封面）按实际书籍数占格并保留占位底色，坏图/缺失顺延下一张有效封面，全部无效时删除缓存。
 - 采用同目录临时文件 + rename 原子写入；批量操作合并去重受影响的文件夹及全部父级，只重算一次。
-- 缓存缺失或解码失败时，客户端回退原有六宫格按需拼图。远程节点在 `list_novel_folders` 返回 `cover_version`（缓存 mtime），并提供 `GET /node/novel_folder_cover?folder_id=...` 单请求返回合成图。
+- 缓存缺失或解码失败时，客户端按同一套数量规则回退按需拼图。远程节点在 `list_novel_folders` 返回 `cover_version`（缓存 mtime），并提供 `GET /node/novel_folder_cover?folder_id=...` 单请求返回合成图。
 
 ## 支持的书籍格式
 
@@ -232,9 +232,9 @@ for (final node in nodeSettingsService.enabledRemoteNodes) {
 
 ## 书库首页与书籍详情
 
-- **根页面页签**：`CollectionLibraryScreen` 根目录提供「首页 / 全部书籍」两个页签，默认进入首页；进入文件夹后隐藏页签并沿用原列表视图。
+- **根页面页签**：`CollectionLibraryScreen` 根目录提供「首页 / 全部书籍」两个页签，默认进入首页；页签通过 `ScreenChromeData.centerWidget` 居中显示在顶栏，进入文件夹后隐藏页签并沿用原列表视图。顶栏右侧「当前书籍：N 本」统计当前范围（根目录全书库、文件夹子树）内本机与远程合并、经标签/收藏/搜索筛选后的书籍总数。
 - **首页**：展示总览（藏书、已开始阅读、累计阅读时长）、最近阅读（按 `lastReadAt` 倒序）、阅读时间最长（按累计阅读时长倒序）与底部「为你推荐」纵向列表；推荐列表滚动到底部自动加载下一页，带加载中、没有更多、空状态与失败重试；点击卡片进入书籍详情页。旧节点不支持 `recommend_novels` 时该节点推荐置空，不静默回退本机。
-- **推荐核心**：本机 FFI `get_novel_recommendations` 与节点 action `recommend_novels` 共用 Rust `api_recommend`：取最近阅读前 20 本作种子，按标签 IDF 加权 Jaccard + 同作者 + 同文件夹（按夹大小降权）+ 标题字符 bigram Dice 打分；排除种子书、已读完降权并返回中文理由。倒排索引懒构建，仅随标签/作者/文件夹/标题/增删书等结构性变更重建；排序结果按「库 revision + 种子签名」缓存（单条），分页 offset/limit 复用同一排序结果保证不重复不遗漏。客户端按代际号丢弃过期请求，远程模式按已启用节点并行分页归并去重。
+- **推荐核心**：本机 FFI `get_novel_recommendations` 与节点 action `recommend_novels` 共用 Rust `api_recommend`：取最近阅读前 20 本作种子，按标签 IDF 加权 Jaccard + 同作者 + 同文件夹（按夹大小降权）+ 标题字符 bigram Dice 打分；排除种子书、已读完降权并返回中文理由。倒排索引懒构建，仅随标签/作者/文件夹/标题/增删书等结构性变更重建；排序结果按「库 revision + 种子签名」缓存（单条），分页 offset/limit 复用同一排序结果保证不重复不遗漏；排序后按 `novel_id` 去重并保留稳定顺序。客户端按代际号丢弃过期请求，远程模式按已启用节点并行分页归并，归并输出时按还原后的原始书籍 ID 去重，同一本书跨来源只保留分数排序更靠前的一条。
 - **书籍详情页**：`LibraryBookDetailScreen`（路由 `/collection/library/book-detail`，`$extra` 传入 `NovelMetadata`）。有封面时以封面高斯模糊 + 暗色渐变作为全屏背景，前景采用 `BackdropFilter` 磨砂卡片；展示封面、标题、作者、格式/标签、阅读状态/进度、阅读时长、字数、文件大小、路径、添加/最后阅读时间、EPUB 扩展元数据（出版社、语言、出版日期、系列、标识/ISBN、主题、内容简介）以及章节目录；提供「开始阅读」「阅读 当前章节」与章节点击入口，均跳转到对应阅读器章节。
 - **详情数据接口**：新增 Rust `get_novel_details(novel_id)` 与本机/节点共用的 `get_novel_details` action，返回 JSON：`reading_seconds`、`word_count`、`chapter_count`、`chapters`（最多 500 条）、`epub`（出版社/语言/出版日期/标识/简介/系列/主题）。字数基于统一搜索文本统计（非空白字符数）；结果按 `novel_id` + 修改时间 + 文件大小缓存在 `novel_details_cache` 表，文件变化自动失效。
 - **阅读时长统计**：`add_novel_reading_seconds` / `get_novel_reading_stats`（本机 FFI 与节点 action 同名），数据按 `novel_id` 存入 `novel_reading_stats` 表；删除书籍、清空书库时同步清理。客户端在 `openLibraryNovel` 包装一次阅读会话的停留秒数并在返回后上报；本地与远程节点分别持久化，失败时保留乐观缓存不影响阅读。

@@ -155,7 +155,7 @@ public final class WidgetSnapshotStore: @unchecked Sendable {
         var snapshots = host.snapshots
         for (kind, node) in host.nodes where !node.nodeID.isEmpty {
             let key = WidgetSnapshotKind(rawValue: kind)
-            guard key == .power || key == .mijia else { continue }
+            guard key == .power || key == .mijia || key == .library else { continue }
             if let remote = loadRemoteSnapshot(nodeID: node.nodeID, cacheKey: key) {
                 // 慢请求返回时，App 可能已写入更新的本机/远程快照。
                 // 只采用不早于宿主 generated_at 的远端数据，避免新旧倒挂。

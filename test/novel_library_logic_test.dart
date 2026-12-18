@@ -400,12 +400,21 @@ void main() {
       expect(vm.remoteNovelNodeId, isNotEmpty);
       expect(vm.remoteFolderDisplayNames, isNotEmpty);
       expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isEmpty);
     });
 
     test('没有旧数据时整轮失败保持空列表并暴露错误', () async {
       await mountNodeAndRefresh(throwOnFetch: true);
       expect(vm.remoteNovels, isEmpty);
       expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isEmpty);
+    });
+
+    test('远程模式整轮失败时界面可见节点错误', () async {
+      nodeService.activeNodeId.value = 'node-a';
+      await mountNodeAndRefresh(throwOnFetch: true);
+      expect(vm.remoteErrorMessage.value, isNotEmpty);
+      expect(vm.visibleRemoteErrorMessage, isNotEmpty);
     });
 
     test('目录显示名：folder_name 优先，folder_title 次之，均缺回退"远程目录"', () async {
@@ -596,6 +605,47 @@ void main() {
       vm.enterFolder('f1');
       expect(vm.filteredItems.map((i) => i.id).toList(), ['in-f1']);
       expect(vm.currentFolderId.value, 'f1');
+    });
+
+    test('顶栏书籍计数包含根目录与文件夹内本机/远程书籍并随筛选更新', () async {
+      vm.folders.assignAll([dir('f1'), dir('f2', parentId: 'f1')]);
+      vm.novels.assignAll([
+        novel('root', folderId: null, tags: ['汉'], isFavorite: true),
+        novel('in-f1', folderId: 'f1', tags: ['日']),
+        novel('in-f2', folderId: 'f2', tags: ['汉']),
+      ]);
+      final remote = payload('r1', folderId: 'rf')..['tags'] = <String>['汉'];
+      await mountNodeAndRefresh(novels: [remote]);
+      // 根目录视图只列直属书籍，但顶栏计数应覆盖整库（本机 + 远程、含子文件夹）。
+      expect(vm.filteredItems.whereType<LibraryBookItem>().length, 1);
+      expect(vm.filteredBookCount, 4);
+
+      vm.selectedFilterTags.assignAll(['汉']);
+      expect(vm.filteredBookCount, 3);
+
+      vm.selectedFilterTags.clear();
+      vm.showFavoritesOnly.value = true;
+      expect(vm.filteredBookCount, 1);
+
+      vm.showFavoritesOnly.value = false;
+      vm.searchQuery.value = 'in-f';
+      expect(vm.filteredBookCount, 2);
+      vm.searchQuery.value = '';
+
+      // 进入文件夹后按子树范围统计。
+      vm.enterFolder('f1');
+      expect(vm.filteredBookCount, 2);
+
+      // 内容搜索模式沿用搜索结果并叠加标签/收藏筛选。
+      vm.contentSearchResults.assignAll([
+        novel('c1', tags: ['汉'], isFavorite: true),
+        novel('c2', tags: ['日']),
+      ]);
+      vm.searchQuery.value = '关键词';
+      vm.searchByContent.value = true;
+      expect(vm.filteredBookCount, 2);
+      vm.selectedFilterTags.assignAll(['汉']);
+      expect(vm.filteredBookCount, 1);
     });
   });
 
