@@ -6,6 +6,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
@@ -265,7 +266,10 @@ Widget buildLibraryBookDetailInfoCard(
     ('文件路径', novel.filePath),
     ('添加时间', formatLibraryDate(novel.addedAt.toInt())),
     if (novel.lastReadAt != null)
-      ('最后阅读', formatLibraryDate(novel.lastReadAt!.toInt())),
+      (
+        '最后阅读',
+        formatLibraryDate(libraryEpochMillis(novel.lastReadAt!.toInt())),
+      ),
     if (novel.tags.isNotEmpty) ('标签', novel.tags.join(' · ')),
     if ((novel.notes ?? '').trim().isNotEmpty) ('笔记', novel.notes!.trim()),
   ];

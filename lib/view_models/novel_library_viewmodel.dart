@@ -10,6 +10,7 @@ import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/feedback/novel_import_task_adapter.dart';
 import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/utils/logger.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_works/core/provider/main.dart';

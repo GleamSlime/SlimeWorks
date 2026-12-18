@@ -56,11 +56,80 @@ mixin _NovelRecentReadingMixin on BaseViewModel {
     }
     final list = byId.values.toList()
       ..sort(
-        (a, b) => (b.lastReadAt?.toInt() ?? 0).compareTo(
-          a.lastReadAt?.toInt() ?? 0,
-        ),
+        (a, b) => _recentMillis(b).compareTo(_recentMillis(a)),
       );
     return list;
+  }
+
+  int _recentMillis(NovelMetadata novel) =>
+      libraryEpochMillis(novel.lastReadAt?.toInt() ?? 0);
+
+  /// 按 id 在当前内存列表中查找实时元数据（含最近阅读缓存）。
+  NovelMetadata? novelById(String novelId) {
+    for (final list in [
+      novels,
+      remoteNovels,
+      remoteRecentReading,
+      cachedRecentReading,
+    ]) {
+      for (final novel in list) {
+        if (novel.id == novelId) return novel;
+      }
+    }
+    return null;
+  }
+
+  /// 阅读器退出后立即把进度与最后阅读时间写回内存列表并持久化缓存，
+  /// 返回首页时「最近阅读」无需等全量刷新即可立即置顶。
+  void applyReadingProgress({
+    required String novelId,
+    required double progress,
+    int? lastReadAt,
+  }) {
+    final normalized = progress.clamp(0.0, 1.0);
+    final timestamp =
+        lastReadAt ?? DateTime.now().millisecondsSinceEpoch;
+    var updated = false;
+    for (final list in [
+      novels,
+      remoteNovels,
+      remoteRecentReading,
+      cachedRecentReading,
+    ]) {
+      final index = list.indexWhere((n) => n.id == novelId);
+      if (index < 0) continue;
+      final old = list[index];
+      list[index] = NovelMetadata(
+        id: old.id,
+        title: old.title,
+        author: old.author,
+        filePath: old.filePath,
+        format: old.format,
+        fileSize: old.fileSize,
+        modifiedAt: old.modifiedAt,
+        addedAt: old.addedAt,
+        progress: normalized,
+        lastReadAt: timestamp,
+        coverPath: old.coverPath,
+        folderId: old.folderId,
+        customOrder: old.customOrder,
+        isFavorite: old.isFavorite,
+        tags: old.tags,
+        notes: old.notes,
+      );
+      updated = true;
+    }
+    if (updated) unawaited(_persistRecentReadingCache());
+  }
+
+  /// 阅读器返回后用当前实时进度补一次乐观写回。
+  void applyReturnedReadingProgress(NovelMetadata metadata) {
+    final live = novelById(metadata.id);
+    applyReadingProgress(
+      novelId: metadata.id,
+      progress: live?.progress ?? metadata.progress,
+      lastReadAt: live?.lastReadAt?.toInt(),
+    );
   }
 
   /// 最近阅读的书（跨本机/远程，按最后阅读时间降序）。
@@ -72,9 +141,7 @@ mixin _NovelRecentReadingMixin on BaseViewModel {
     final source = useCache
         ? (cachedRecentReading.where((n) => n.lastReadAt != null).toList()
             ..sort(
-              (a, b) => (b.lastReadAt?.toInt() ?? 0).compareTo(
-                a.lastReadAt?.toInt() ?? 0,
-              ),
+              (a, b) => _recentMillis(b).compareTo(_recentMillis(a)),
             ))
         : live;
     if (source.length <= NovelLibraryViewModel.readingHistoryLimit) {
@@ -123,9 +190,7 @@ mixin _NovelRecentReadingMixin on BaseViewModel {
       }
       if (restored.isEmpty || isClosed) return;
       restored.sort(
-        (a, b) => (b.lastReadAt?.toInt() ?? 0).compareTo(
-          a.lastReadAt?.toInt() ?? 0,
-        ),
+        (a, b) => _recentMillis(b).compareTo(_recentMillis(a)),
       );
       cachedRecentReading.assignAll(
         restored.take(NovelLibraryViewModel.readingHistoryLimit),
@@ -239,9 +304,7 @@ mixin _NovelRecentReadingMixin on BaseViewModel {
     if (generation != _recentRefreshGeneration || isClosed) return;
     if (successCount > 0) {
       collected.sort(
-        (a, b) => (b.lastReadAt?.toInt() ?? 0).compareTo(
-          a.lastReadAt?.toInt() ?? 0,
-        ),
+        (a, b) => _recentMillis(b).compareTo(_recentMillis(a)),
       );
       remoteRecentReading.assignAll(collected);
       // 补齐节点映射，保证全量列表未到货前也能直接点开最近阅读。

@@ -466,6 +466,7 @@ class _NovelReaderPageState extends State<NovelReaderPage> {
   /// 阅读器既可能由 GoRoute 打开，也可能被搜索页等手动 push 到根 Navigator 上；
   /// 只用 `context.pop()` 会在后一种情况下绕过手动路由。先问 Navigator 最稳。
   void _leaveReader(BuildContext ctx) {
+    controller.flushProgress();
     if (widget.floatingWindow) {
       widget.onCloseFloatingWindow?.call();
       return;

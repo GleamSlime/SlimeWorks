@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/index.dart';
+import 'package:slime_works/core/utils/format.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
@@ -619,7 +620,9 @@ class _RecentBookCard extends StatelessWidget {
     final subtitle = rank != null
         ? formatReadingDuration(readingSeconds ?? 0)
         : (novel.lastReadAt != null
-              ? _relativeTime(novel.lastReadAt!.toInt())
+              ? _relativeTime(
+                  libraryEpochMillis(novel.lastReadAt!.toInt()),
+                )
               : readingStatusLabel(novel.progress));
     final progress = novel.progress.clamp(0.0, 1.0);
     return SizedBox(
