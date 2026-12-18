@@ -84,16 +84,15 @@ class _FeedbackPortalState extends State<FeedbackPortal> {
       fit: StackFit.expand,
       children: [
         widget.child,
-        if (!center.modalOpen) ...[
-          _TopFeedbackStack(center: center),
-          if (widget.taskCenter != null)
-            TaskDock(
-              center: widget.taskCenter!,
-              onCancel: widget.onTaskCancel,
-              onOpenNotifications: () => center.setNotificationOpen(true),
-              router: widget.taskDockRouter,
-            ),
-        ],
+        if (!center.modalOpen) _TopFeedbackStack(center: center),
+        if (widget.taskCenter != null)
+          TaskDock(
+            center: widget.taskCenter!,
+            onCancel: widget.onTaskCancel,
+            onOpenNotifications: () => center.setNotificationOpen(true),
+            router: widget.taskDockRouter,
+            hidden: center.modalOpen,
+          ),
         if (center.notificationOpen) _NotificationPanel(center: center),
       ],
     );
@@ -150,7 +149,9 @@ class _TopFeedbackStack extends StatelessWidget {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: ContentWidth.medium.rawMaxWidth),
+          constraints: BoxConstraints(
+            maxWidth: ContentWidth.medium.rawMaxWidth,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

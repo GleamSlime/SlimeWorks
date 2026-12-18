@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/core/feedback/feedback_center.dart';
 import 'package:slime_works/core/feedback/feedback_portal.dart';
+import 'package:slime_works/core/feedback/feedback_store.dart';
 import 'package:slime_works/core/feedback/task_center.dart';
 
 void main() {
@@ -317,6 +318,34 @@ void main() {
     final rect = tester.getRect(find.byKey(const ValueKey('task-dock-trigger')));
     // 底部主导航高 56，安全区 34；任务坞底边应留在二者之上。
     expect(rect.bottom, lessThanOrEqualTo(812 - 34 - 56));
+    await drainTimers(tester);
+  });
+
+  testWidgets('弹窗打开后关闭仍保留任务坞固定展开状态', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    FeedbackStore.overrideForTest(feedback);
+    addTearDown(() => FeedbackStore.overrideForTest(null));
+    center.upsert(_task('pinned', AppTaskStatus.running, indeterminate: true));
+
+    await tester.pumpWidget(_app(center));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('task-dock-trigger')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('task-dock-list')), findsOneWidget);
+    expect(find.text('任务中心'), findsOneWidget);
+
+    feedback.setModalOpen(true);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('task-dock-list')), findsNothing);
+    expect(find.text('任务中心'), findsNothing);
+
+    feedback.setModalOpen(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('task-dock-list')), findsOneWidget);
+    expect(find.text('任务中心'), findsOneWidget);
     await drainTimers(tester);
   });
 }

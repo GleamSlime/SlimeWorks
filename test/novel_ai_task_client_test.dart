@@ -44,6 +44,7 @@ class _TaskNodeSettingsService extends NodeSettingsService {
   int resumeCalls = 0;
   bool? lastCreateIgnoredCache;
   NovelAiTaskSnapshot? nextGetSnapshot;
+  List<NovelAiTaskSnapshot>? listResult;
 
   @override
   bool get isRemoteMode => activeNodeId.value.isNotEmpty;
@@ -58,7 +59,7 @@ class _TaskNodeSettingsService extends NodeSettingsService {
       throw StateError('节点暂时离线');
     }
     if (delayFirstList && listCalls == 1) return delayedFirstList.future;
-    return [_task('task-$nodeId', nodeId)];
+    return listResult ?? [_task('task-$nodeId', nodeId)];
   }
 
   @override
@@ -367,6 +368,31 @@ void main() {
     await tester.pump();
     expect(service.listCalls, 2);
     expect(viewModel.activeNovelAiTask.value?.id, 'task-node-a');
+    expect(viewModel.isDetecting.value, isTrue);
+  });
+
+  test('启动恢复只选择活跃或暂停任务，不应用历史终态', () async {
+    final service = _TaskNodeSettingsService();
+    service.activeNodeId.value = 'node-a';
+    service.listResult = [_task('done-task', 'node-a', status: 'succeeded')];
+    getIt.registerSingleton<NodeSettingsService>(service);
+    final viewModel = NovelLibraryViewModel()..onInit();
+    addTearDown(viewModel.onClose);
+
+    await viewModel.refreshNovelAiTasks(restoreOnly: true);
+    expect(viewModel.activeNovelAiTask.value, isNull);
+    expect(viewModel.isDetecting.value, isFalse);
+    expect(viewModel.isAiTaskPaused.value, isFalse);
+    expect(viewModel.scanStatusText.value, isEmpty);
+
+    service.listResult = [_task('paused-task', 'node-a', status: 'paused')];
+    await viewModel.refreshNovelAiTasks(restoreOnly: true);
+    expect(viewModel.activeNovelAiTask.value?.id, 'paused-task');
+    expect(viewModel.isAiTaskPaused.value, isTrue);
+
+    service.listResult = [_task('active-task', 'node-a')];
+    await viewModel.refreshNovelAiTasks(restoreOnly: true);
+    expect(viewModel.activeNovelAiTask.value?.id, 'active-task');
     expect(viewModel.isDetecting.value, isTrue);
   });
 

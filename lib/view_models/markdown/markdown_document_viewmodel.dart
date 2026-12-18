@@ -10,6 +10,8 @@ import '../../core/viewmodels/base_viewmodel.dart';
 import '../../pages/markdown/models/markdown_models.dart';
 import '../../pages/markdown/widgets/markdown_rich_editor.dart';
 
+part 'markdown_upload_flow.dart';
+
 enum MarkdownEditorMode { edit, render, source }
 
 enum MarkdownSaveStatus { idle, dirty, saving, saved, failed, conflict }
@@ -44,6 +46,8 @@ class MarkdownDocumentViewModel extends BaseViewModel with VisibilityPolling {
   final RxBool nodeChanged = false.obs;
   final RxBool uploadingImage = false.obs;
   final RxString uploadingImageName = ''.obs;
+  final RxDouble uploadProgress = 0.0.obs;
+  final RxBool uploadCancelling = false.obs;
   final Rx<MarkdownDocumentContent?> externalVersion =
       Rx<MarkdownDocumentContent?>(null);
 
@@ -66,8 +70,11 @@ class MarkdownDocumentViewModel extends BaseViewModel with VisibilityPolling {
   final Set<String> _uploadTokens = <String>{};
   final Map<String, String> _uploadLeadingBreaks = <String, String>{};
   int _uploadSequence = 0;
+  MarkdownTransferCancelToken? _uploadCancelToken;
+  bool _lastUploadCancelled = false;
 
   bool get isDirty => controller.text != _loadedContent;
+  bool get lastUploadCancelled => _lastUploadCancelled;
   int get baseVersion => _baseVersion;
   String get title => document.value?.displayTitle ?? '备忘录';
 
@@ -580,163 +587,6 @@ class MarkdownDocumentViewModel extends BaseViewModel with VisibilityPolling {
     scheduleSave();
   }
 
-  void _insertUploadPlaceholder(String token) {
-    final value = controller.value;
-    final offset = value.selection.isValid
-        ? value.selection.start
-        : value.text.length;
-    final leading = _blockBreakBefore(value.text, offset);
-    final marker = _uploadMarker(token);
-    _uploadLeadingBreaks[token] = leading;
-    final insertion = '$leading$marker\n\n';
-    final newText = value.text.replaceRange(offset, offset, insertion);
-    controller.value = TextEditingValue(
-      text: newText,
-      selection: TextSelection.collapsed(offset: offset + insertion.length),
-    );
-    if (mode.value == MarkdownEditorMode.edit) {
-      richEditor.replaceDocument(newText);
-    }
-  }
-
-  String _blockBreakBefore(String text, int offset) {
-    if (offset == 0) return '';
-    if (offset >= 2 && text.substring(offset - 2, offset) == '\n\n') {
-      return '';
-    }
-    if (text[offset - 1] == '\n') return '\n';
-    return '\n\n';
-  }
-
-  String _uploadMarker(String token) => '![附件上传中…](sw-upload:$token)';
-
-  void _replaceUploadPlaceholder(String token, String? markdown) {
-    final marker = _uploadMarker(token);
-    final value = controller.value;
-    final markerIndex = value.text.indexOf(marker);
-    if (markerIndex < 0) return;
-    final leading = markdown == null ? (_uploadLeadingBreaks[token] ?? '') : '';
-    final canRemoveLeading =
-        leading.isNotEmpty &&
-        markerIndex >= leading.length &&
-        value.text.substring(markerIndex - leading.length, markerIndex) ==
-            leading;
-    final index = canRemoveLeading ? markerIndex - leading.length : markerIndex;
-    var end = markerIndex + marker.length;
-    if (markdown == null) {
-      // 只移除本占位插入的段落换行；用户新增的其他正文保持不变。
-      var trailing = 0;
-      while (trailing < 2 &&
-          end + trailing < value.text.length &&
-          value.text[end + trailing] == '\n') {
-        trailing++;
-      }
-      end += trailing;
-    }
-    final replacement = markdown ?? '';
-    final selection = value.selection;
-    final nextText = value.text.replaceRange(index, end, replacement);
-    controller.value = TextEditingValue(
-      text: nextText,
-      selection: _selectionAfterReplace(
-        selection,
-        index,
-        end,
-        replacement.length,
-      ),
-    );
-    if (mode.value == MarkdownEditorMode.edit) {
-      richEditor.replaceDocument(nextText, preserveSelection: true);
-    }
-  }
-
-  TextSelection _selectionAfterReplace(
-    TextSelection selection,
-    int start,
-    int end,
-    int replacementLength,
-  ) {
-    if (!selection.isValid) return selection;
-    int shift(int offset) {
-      if (offset < start) return offset;
-      if (offset <= end) return start + replacementLength;
-      return offset + replacementLength - (end - start);
-    }
-
-    return selection.copyWith(
-      baseOffset: shift(selection.baseOffset),
-      extentOffset: shift(selection.extentOffset),
-    );
-  }
-
-  Future<bool> uploadImageBytes(
-    List<int> bytes,
-    String fileName, {
-    String? ref,
-  }) => _runUpload(
-    fileName: fileName,
-    upload: (documentId) => _service.uploadImage(
-      documentId: documentId,
-      bytes: bytes,
-      fileName: fileName,
-    ),
-  );
-
-  Future<bool> uploadAttachmentFile({
-    required String filePath,
-    required String fileName,
-  }) => _runUpload(
-    fileName: fileName,
-    upload: (documentId) => _service.uploadAttachmentFile(
-      documentId: documentId,
-      filePath: filePath,
-      fileName: fileName,
-    ),
-  );
-
-  Future<bool> _runUpload({
-    required String fileName,
-    required Future<MarkdownImageUpload> Function(String documentId) upload,
-  }) async {
-    final current = document.value;
-    if (current == null ||
-        uploadingImage.value ||
-        _nodeChanging ||
-        nodeChanged.value ||
-        _disposed) {
-      return false;
-    }
-    final token = '${++_uploadSequence}-${current.id}';
-    _uploadTokens.add(token);
-    _insertUploadPlaceholder(token);
-    uploadingImage.value = true;
-    uploadingImageName.value = fileName;
-    final generation = _editGeneration;
-    try {
-      final uploaded = await upload(current.id);
-      if (_disposed || generation != _editGeneration) return false;
-      _replaceUploadPlaceholder(token, uploaded.markdown);
-      return true;
-    } catch (error) {
-      if (!_disposed && generation == _editGeneration) {
-        _replaceUploadPlaceholder(token, null);
-        saveError.value = _message(error);
-      }
-      return false;
-    } finally {
-      _uploadTokens.remove(token);
-      _uploadLeadingBreaks.remove(token);
-      if (!_disposed) {
-        // 即使节点已切换，也要结束旧请求留下的全局上传状态。
-        uploadingImage.value = false;
-        uploadingImageName.value = '';
-        if (generation == _editGeneration && _uploadTokens.isEmpty && isDirty) {
-          scheduleSave();
-        }
-      }
-    }
-  }
-
   Future<bool> renameTitle(String title) async {
     final current = document.value;
     if (current == null) return false;
@@ -775,6 +625,7 @@ class MarkdownDocumentViewModel extends BaseViewModel with VisibilityPolling {
       'markdown_vault_key_required' => '请先解锁相关文件夹',
       'markdown_version_conflict' => '文档已有新版本，请先处理冲突',
       'markdown_node_changed' => '节点已切换，请重新打开文档',
+      'markdown_transfer_cancelled' => '已取消传输',
       _ => exception.message,
     };
   }
@@ -782,6 +633,7 @@ class MarkdownDocumentViewModel extends BaseViewModel with VisibilityPolling {
   @override
   void onClose() {
     _disposed = true;
+    _uploadCancelToken?.cancel();
     _debounce?.cancel();
     _appLifecycle?.dispose();
     _nodeWorker?.dispose();

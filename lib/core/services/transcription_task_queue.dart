@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/services/asr/asr_models.dart';
 import 'package:slime_works/core/services/asr/asr_service.dart';
@@ -13,6 +15,12 @@ import 'package:slime_rust/rust/api/asr.dart' as asr_api;
 import 'package:slime_rust/rust/api/whisper.dart' as whisper_api;
 
 const Loggers _logger = Loggers(name: '识别队列');
+
+/// 语音任务队列持久化键；只保存未结束任务，恢复后重新排队执行。
+const String _queueStorageKey = 'transcription_task_queue_v1';
+
+/// 单次恢复上限，避免异常数据导致启动即堆积大量任务。
+const int _maxRestoredTasks = 100;
 
 /// 任务类型
 enum SpeechJobKind {
@@ -100,9 +108,15 @@ enum TranscriptionTaskState {
 /// 串行执行识别任务，提供全局进度供 UI 消费。
 /// 支持两类任务：Whisper→CUE（[enqueue]）与字幕→SRT（[enqueueSubtitle]）。
 class TranscriptionTaskQueue {
+  TranscriptionTaskQueue({bool autoStart = true}) : _autoStart = autoStart;
+
+  final bool _autoStart;
   final _queue = ListQueue<TranscriptionTask>();
   bool _isProcessing = false;
   Timer? _progressTimer;
+  SharedPreferences? _prefs;
+  Future<void> _persistChain = Future<void>.value();
+  bool _restored = false;
 
   // ── 响应式状态 ──────────────────────────────────────────────────────────
 
@@ -122,7 +136,116 @@ class TranscriptionTaskQueue {
   bool get hasActiveTasks => _queue.isNotEmpty || currentTask.value != null;
 
   /// 进度比例 0.0~1.0
-  double get progress => totalCount.value == 0 ? 0 : completedCount.value / totalCount.value;
+  double get progress =>
+      totalCount.value == 0 ? 0 : completedCount.value / totalCount.value;
+
+  // ── 持久化恢复 ──────────────────────────────────────────────────────────
+
+  /// 恢复上次未结束的任务并重新排队；终态记录由任务坞负责记忆。
+  Future<void> restore() async {
+    if (_restored) return;
+    _restored = true;
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      return;
+    }
+    _prefs = prefs;
+    final raw = prefs.getString(_queueStorageKey);
+    if (raw == null || raw.isEmpty) return;
+    final restored = <TranscriptionTask>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      for (final item in decoded) {
+        if (restored.length >= _maxRestoredTasks) break;
+        if (item is! Map) continue;
+        final task = _taskFromJson(Map<String, dynamic>.from(item));
+        if (task == null) continue;
+        if (tasks.any((existing) => existing.id == task.id) ||
+            restored.any((existing) => existing.id == task.id)) {
+          continue;
+        }
+        restored.add(task);
+      }
+    } catch (_) {
+      return;
+    }
+    if (restored.isEmpty) return;
+    for (final task in restored) {
+      _queue.addLast(task);
+      tasks.add(task);
+      totalCount.value++;
+    }
+    _logger.info('[识别队列] 恢复未完成任务: ${restored.length} 个');
+    _tick();
+  }
+
+  /// 等待串行持久化写入完成（测试与退出前使用）。
+  Future<void> flushPersistence() => _persistChain;
+
+  TranscriptionTask? _taskFromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final path = json['audioFilePath'];
+    final name = json['displayName'];
+    final kindName = json['kind'];
+    if (id is! String || id.isEmpty || id.length > 2048) return null;
+    if (path is! String || path.isEmpty || path.length > 4096) return null;
+    if (name is! String || name.isEmpty || name.length > 512) return null;
+    if (kindName is! String) return null;
+    SpeechJobKind? kind;
+    for (final value in SpeechJobKind.values) {
+      if (value.name == kindName) {
+        kind = value;
+        break;
+      }
+    }
+    if (kind == null) return null;
+    final languageRaw = json['language'];
+    final subtitleRaw = json['subtitlePath'];
+    return TranscriptionTask(
+      id: id,
+      audioFilePath: path,
+      language: languageRaw is String ? languageRaw : null,
+      displayName: name,
+      kind: kind,
+      subtitlePath: subtitleRaw is String ? subtitleRaw : null,
+    );
+  }
+
+  String _serializePending() {
+    final entries = <Map<String, dynamic>>[];
+    for (final task in tasks) {
+      final state = task.state.value;
+      if (state != TranscriptionTaskState.queued &&
+          state != TranscriptionTaskState.running) {
+        continue;
+      }
+      entries.add({
+        'id': task.id,
+        'audioFilePath': task.audioFilePath,
+        'language': task.language,
+        'displayName': task.displayName,
+        'kind': task.kind.name,
+        'subtitlePath': task.subtitlePath,
+      });
+    }
+    return jsonEncode(entries);
+  }
+
+  void _persist() {
+    final snapshot = _serializePending();
+    _persistChain = _persistChain.then((_) async {
+      try {
+        final prefs = _prefs ?? await SharedPreferences.getInstance();
+        _prefs = prefs;
+        await prefs.setString(_queueStorageKey, snapshot);
+      } catch (_) {
+        // 持久化失败不影响队列执行。
+      }
+    });
+  }
 
   // ── 操作 ────────────────────────────────────────────────────────────────
 
@@ -132,12 +255,14 @@ class TranscriptionTaskQueue {
     String? language,
     required String displayName,
   }) {
-    return _enqueue(TranscriptionTask(
-      id: '${audioFilePath}_${DateTime.now().millisecondsSinceEpoch}',
-      audioFilePath: audioFilePath,
-      language: language,
-      displayName: displayName,
-    ));
+    return _enqueue(
+      TranscriptionTask(
+        id: '${audioFilePath}_${DateTime.now().millisecondsSinceEpoch}',
+        audioFilePath: audioFilePath,
+        language: language,
+        displayName: displayName,
+      ),
+    );
   }
 
   /// 将媒体文件加入字幕队列（SenseVoice/内网大模型 → SRT）
@@ -184,6 +309,7 @@ class TranscriptionTaskQueue {
     tasks.add(task);
     _logger.info('[识别队列] 入队: ${task.displayName}, 队列长度=${_queue.length}');
     _tick();
+    _persist();
     return task;
   }
 
@@ -195,11 +321,13 @@ class TranscriptionTaskQueue {
   }) {
     final batch = <TranscriptionTask>[];
     for (int i = 0; i < filePaths.length; i++) {
-      batch.add(enqueue(
-        audioFilePath: filePaths[i],
-        language: language,
-        displayName: displayNames[i],
-      ));
+      batch.add(
+        enqueue(
+          audioFilePath: filePaths[i],
+          language: language,
+          displayName: displayNames[i],
+        ),
+      );
     }
     return batch;
   }
@@ -228,6 +356,7 @@ class TranscriptionTaskQueue {
         completedCount.value,
         1 << 30,
       );
+      _persist();
     }
   }
 
@@ -247,6 +376,7 @@ class TranscriptionTaskQueue {
     _stopProgressPolling(task, done: false);
     task.indeterminate.value = false;
     task.state.value = TranscriptionTaskState.cancelled;
+    _persist();
   }
 
   /// 取消所有等待中的任务
@@ -262,24 +392,31 @@ class TranscriptionTaskQueue {
         completedCount.value,
         1 << 30,
       );
+      _persist();
     }
   }
 
   /// 清除已完成的任务记录
   void clearCompleted() {
-    tasks.removeWhere((t) =>
-        t.state.value == TranscriptionTaskState.completed ||
-        t.state.value == TranscriptionTaskState.cancelled);
+    tasks.removeWhere(
+      (t) =>
+          t.state.value == TranscriptionTaskState.completed ||
+          t.state.value == TranscriptionTaskState.cancelled,
+    );
     completedCount.value = 0;
-    totalCount.value = tasks.where((t) =>
-        t.state.value == TranscriptionTaskState.running ||
-        t.state.value == TranscriptionTaskState.queued).length;
+    totalCount.value = tasks
+        .where(
+          (t) =>
+              t.state.value == TranscriptionTaskState.running ||
+              t.state.value == TranscriptionTaskState.queued,
+        )
+        .length;
   }
 
   // ── 内部 ────────────────────────────────────────────────────────────────
 
   void _tick() {
-    if (_isProcessing) return;
+    if (!_autoStart || _isProcessing) return;
     _processNext();
   }
 
@@ -331,6 +468,7 @@ class TranscriptionTaskQueue {
     final task = _queue.removeFirst();
     if (task.state.value == TranscriptionTaskState.cancelled) {
       completedCount.value++;
+      _persist();
       _processNext();
       return;
     }
@@ -354,7 +492,9 @@ class TranscriptionTaskQueue {
           language: task.language,
         );
         task.result = result;
-        _logger.info('[识别队列] 识别完成: ${task.displayName}, 片段数=${result.segments.length}');
+        _logger.info(
+          '[识别队列] 识别完成: ${task.displayName}, 片段数=${result.segments.length}',
+        );
       }
       // 用户取消时不能把状态改回 completed： whisper 任务没有取消 API，
       // 取消后底层识别仍会跑完并返回结果，这里必须尊重已取消的终态
@@ -376,6 +516,7 @@ class TranscriptionTaskQueue {
     } finally {
       currentTask.value = null;
       completedCount.value++;
+      _persist();
       _processNext();
     }
   }
@@ -452,15 +593,19 @@ class TranscriptionTaskQueue {
     task.outputPath = asr_api.asrWriteSrt(
       mediaPath: task.audioFilePath,
       segments: transcription.segments
-          .map((s) => asr_api.AsrSegmentInfo(
-                startMs: BigInt.from(s.startMs),
-                endMs: BigInt.from(s.endMs),
-                text: s.text,
-              ))
+          .map(
+            (s) => asr_api.AsrSegmentInfo(
+              startMs: BigInt.from(s.startMs),
+              endMs: BigInt.from(s.endMs),
+              text: s.text,
+            ),
+          )
           .toList(),
       outputDir: outputDir,
     );
-    _logger.info('[识别队列] 内网字幕完成: ${task.displayName}, ${transcription.segments.length} 段 → ${task.outputPath}');
+    _logger.info(
+      '[识别队列] 内网字幕完成: ${task.displayName}, ${transcription.segments.length} 段 → ${task.outputPath}',
+    );
   }
 
   /// 识别成功后按设置自动串一条翻译任务（审核流程需要中文 + 时间轴）
@@ -468,15 +613,17 @@ class TranscriptionTaskQueue {
     final settings = getIt<AsrSettingsService>();
     final srtPath = task.outputPath;
     if (!settings.autoTranslate.value || srtPath == null) return;
-    _enqueue(TranscriptionTask(
-      id: 'tr_$srtPath${task.language ?? 'auto'}_${DateTime.now().millisecondsSinceEpoch}',
-      audioFilePath: task.audioFilePath,
-      displayName: task.displayName,
-      // 识别时锁定的语言正是字幕的源语言，直接复用可以省掉服务端自检
-      language: task.language,
-      kind: SpeechJobKind.subtitleTranslate,
-      subtitlePath: srtPath,
-    ));
+    _enqueue(
+      TranscriptionTask(
+        id: 'tr_$srtPath${task.language ?? 'auto'}_${DateTime.now().millisecondsSinceEpoch}',
+        audioFilePath: task.audioFilePath,
+        displayName: task.displayName,
+        // 识别时锁定的语言正是字幕的源语言，直接复用可以省掉服务端自检
+        language: task.language,
+        kind: SpeechJobKind.subtitleTranslate,
+        subtitlePath: srtPath,
+      ),
+    );
     _logger.info('[识别队列] 已按设置串入翻译任务: $srtPath');
   }
 
@@ -514,13 +661,12 @@ class TranscriptionTaskQueue {
     // 全量失败绝不能落盘：整份都是原文却叫 .zh.srt，
     // 客服二次审核会拿着假译文做判断，比没有文件更糟
     if (segments.isNotEmpty && result.untranslatedCount >= segments.length) {
-      throw Exception(
-        '字幕翻译全部失败（${segments.length} 段均未译出），未写出文件；请确认翻译服务是否正在运行',
-      );
+      throw Exception('字幕翻译全部失败（${segments.length} 段均未译出），未写出文件；请确认翻译服务是否正在运行');
     }
     if (result.untranslatedCount > 0) {
       // 标在任务卡片上，日志客服看不到
-      task.engineLabel.value = '内网 ${server.name}（${result.untranslatedCount} 段未译）';
+      task.engineLabel.value =
+          '内网 ${server.name}（${result.untranslatedCount} 段未译）';
       _logger.info(
         '[识别队列] ${task.displayName} 有 ${result.untranslatedCount} 段未翻译（已保留原文），请抽检译文',
       );
@@ -535,12 +681,16 @@ class TranscriptionTaskQueue {
           asr_api.AsrSegmentInfo(
             startMs: segments[i].startMs,
             endMs: segments[i].endMs,
-            text: bilingual ? '${segments[i].text}\n${result.texts[i]}' : result.texts[i],
+            text: bilingual
+                ? '${segments[i].text}\n${result.texts[i]}'
+                : result.texts[i],
           ),
       ],
       outputDir: target,
     );
-    _logger.info('[识别队列] 字幕翻译完成: ${task.displayName}, ${segments.length} 段 → ${task.outputPath}');
+    _logger.info(
+      '[识别队列] 字幕翻译完成: ${task.displayName}, ${segments.length} 段 → ${task.outputPath}',
+    );
   }
 }
 
@@ -555,5 +705,7 @@ String _swapExtension(String path, String newExt) {
   final slash = path.lastIndexOf('/');
   final backslash = path.lastIndexOf(r'\');
   final separator = slash > backslash ? slash : backslash;
-  return (dot > separator) ? '${path.substring(0, dot)}$newExt' : '$path$newExt';
+  return (dot > separator)
+      ? '${path.substring(0, dot)}$newExt'
+      : '$path$newExt';
 }

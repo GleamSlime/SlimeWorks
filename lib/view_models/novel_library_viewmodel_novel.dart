@@ -735,7 +735,8 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
     if (snapshot.isActive) _startNovelAiTaskPollTimer(generation);
   }
 
-  Future<void> refreshNovelAiTasks() async {
+  /// 拉取 AI 任务并同步到页面/任务坞；[restoreOnly] 仅恢复活跃或暂停任务。
+  Future<void> refreshNovelAiTasks({bool restoreOnly = false}) async {
     if (isClosed) return;
     if (!_pageVisible) {
       _resumeNovelAiTaskPollOnVisible = true;
@@ -783,10 +784,12 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       _novelAiTaskListFailureCount = 0;
       // 暂停的任务既不是终态也不会自己推进，但必须优先于历史任务展示出来，
       // 否则用户暂停后重进页面就找不到「继续」入口。
-      final snapshot =
+      final activeOrPaused =
           tasks.where((task) => task.isActive).firstOrNull ??
-          tasks.where((task) => task.isPaused).firstOrNull ??
-          tasks.firstOrNull;
+          tasks.where((task) => task.isPaused).firstOrNull;
+      final snapshot = restoreOnly
+          ? activeOrPaused
+          : activeOrPaused ?? tasks.firstOrNull;
       _novelAiTaskId = snapshot?.id;
       if (snapshot == null) {
         activeNovelAiTask.value = null;
