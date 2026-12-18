@@ -105,3 +105,6 @@ docs/ota/**/*.json
 
 # Widget Preview related
 .widget_preview/
+
+# 推送回落产物（bundle/patch 临时文件），不入库
+.push-fallback/
