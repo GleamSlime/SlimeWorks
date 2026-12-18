@@ -2,7 +2,6 @@
 # 新文件超过 800 行默认失败，不得通过登记基线绕过拆分。
 # 格式：当前行数 路径；硬上限 1500 的存量文件按重构计划消化。
 834 lib/components/dropdown/gooey_dropdown_shader.dart
-1663 lib/components/window/collapsible_sidebar.dart
 869 lib/core/services/app_update_service.dart
 821 lib/core/services/ledger_service.dart
 803 lib/core/services/ledger_stub_store.dart
