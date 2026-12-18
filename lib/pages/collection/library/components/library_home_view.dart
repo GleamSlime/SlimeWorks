@@ -1,5 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -12,10 +11,15 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
-import 'package:slime_works/core/widgets/novel_text_cover.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_common.dart';
+import 'package:slime_works/pages/collection/library/components/library_home_recommend_section.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/view_models/novel_recommendation_controller.dart';
+
+export 'package:slime_works/pages/collection/library/components/library_home_common.dart'
+    show LibraryHomeCover;
 
 /// 书库根页签：首页 / 全部书籍。
 class LibraryRootTabs extends StatelessWidget {
@@ -135,8 +139,8 @@ class _LibraryTabButton extends StatelessWidget {
   }
 }
 
-/// 书库首页：展示最近阅读与阅读时间最长的书籍。
-class LibraryHomeView extends StatelessWidget {
+/// 书库首页：展示最近阅读、阅读时间最长与为你推荐的书籍。
+class LibraryHomeView extends StatefulWidget {
   const LibraryHomeView({
     super.key,
     required this.viewModel,
@@ -149,7 +153,51 @@ class LibraryHomeView extends StatelessWidget {
   final Future<void> Function() onRefresh;
 
   @override
+  State<LibraryHomeView> createState() => _LibraryHomeViewState();
+}
+
+class _LibraryHomeViewState extends State<LibraryHomeView> {
+  late NovelRecommendationController _recommendController;
+
+  @override
+  void initState() {
+    super.initState();
+    _recommendController = NovelRecommendationController(
+      viewModel: widget.viewModel,
+    )..start();
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryHomeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewModel != widget.viewModel) {
+      _recommendController.dispose();
+      _recommendController = NovelRecommendationController(
+        viewModel: widget.viewModel,
+      )..start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _recommendController.dispose();
+    super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    final metrics = notification.metrics;
+    if (metrics.maxScrollExtent > 0 &&
+        metrics.pixels >= metrics.maxScrollExtent - 160) {
+      unawaited(_recommendController.loadMore());
+    }
+    return false;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final viewModel = widget.viewModel;
+    final onBrowseAll = widget.onBrowseAll;
     final stats = GetIt.I.isRegistered<NovelReadingStatsService>()
         ? GetIt.I<NovelReadingStatsService>()
         : null;
@@ -175,83 +223,94 @@ class LibraryHomeView extends StatelessWidget {
         totalSeconds += secondsFor(book.id);
       }
       final m = AppTheme.metrics;
-      return AppPullRefresh(
-        onRefresh: onRefresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          // 与网格视图共用安全区口径：避开顶栏、悬浮底栏与底部安全区。
-          padding: mobileContentPadding(
-            context,
-            EdgeInsets.fromLTRB(
-              m.kSpace16,
-              m.kSpace8,
-              m.kSpace16,
-              m.kSpace32,
+      return NotificationListener<ScrollNotification>(
+        onNotification: _handleScrollNotification,
+        child: AppPullRefresh(
+          onRefresh: () async {
+            await widget.onRefresh();
+            if (mounted) await _recommendController.reload();
+          },
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            // 与网格视图共用安全区口径：避开顶栏、悬浮底栏与底部安全区。
+            padding: mobileContentPadding(
+              context,
+              EdgeInsets.fromLTRB(
+                m.kSpace16,
+                m.kSpace8,
+                m.kSpace16,
+                m.kSpace32,
+              ),
             ),
+            children: [
+              _HomeOverviewCard(
+                totalBooks: allBooks.length,
+                readBooks: readCount,
+                totalDuration: formatReadingDuration(totalSeconds),
+                onBrowseAll: onBrowseAll,
+              ),
+              SizedBox(height: m.kSpace24),
+              LibraryHomeSection(
+                title: '最近阅读',
+                subtitle: recent.isEmpty ? null : '继续上次停下的章节',
+                icon: StrokeIcons.history,
+                child: recent.isEmpty
+                    ? LibraryHomeEmptyHint(
+                        icon: StrokeIcons.autoStories,
+                        text: allBooks.isEmpty
+                            ? '书库还是空的，先去导入几本书吧'
+                            : '还没有阅读记录，打开一本书开始阅读吧',
+                        actionLabel: allBooks.isEmpty ? '前往全部书籍' : null,
+                        onAction: allBooks.isEmpty ? onBrowseAll : null,
+                      )
+                    : _HorizontalBookStrip(
+                        children: [
+                          for (var i = 0; i < recent.length; i++)
+                            _RecentBookCard(
+                              novel: recent[i],
+                              rank: null,
+                              onTap: () => openLibraryBookDetail(
+                                context,
+                                recent[i],
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+              SizedBox(height: m.kSpace24),
+              LibraryHomeSection(
+                title: '阅读时间最长',
+                subtitle: topRead.isEmpty ? null : '陪伴你最多的故事',
+                icon: StrokeIcons.schedule,
+                child: topRead.isEmpty
+                    ? LibraryHomeEmptyHint(
+                        icon: StrokeIcons.timer,
+                        text: allBooks.isEmpty
+                            ? '导入书籍后这里会记录你的阅读时长'
+                            : '开始阅读后，这里会按累计阅读时长为你排名',
+                      )
+                    : _HorizontalBookStrip(
+                        children: [
+                          for (var i = 0; i < topRead.length; i++)
+                            _RecentBookCard(
+                              novel: topRead[i],
+                              rank: i + 1,
+                              readingSeconds: secondsFor(topRead[i].id),
+                              onTap: () => openLibraryBookDetail(
+                                context,
+                                topRead[i],
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+              SizedBox(height: m.kSpace24),
+              LibraryHomeRecommendSection(
+                controller: _recommendController,
+                hasAnyBooks: allBooks.isNotEmpty,
+              ),
+            ],
           ),
-          children: [
-            _HomeOverviewCard(
-              totalBooks: allBooks.length,
-              readBooks: readCount,
-              totalDuration: formatReadingDuration(totalSeconds),
-              onBrowseAll: onBrowseAll,
-            ),
-            SizedBox(height: m.kSpace24),
-            _HomeSection(
-              title: '最近阅读',
-              subtitle: recent.isEmpty ? null : '继续上次停下的章节',
-              icon: StrokeIcons.history,
-              child: recent.isEmpty
-                  ? _HomeEmptyHint(
-                      icon: StrokeIcons.autoStories,
-                      text: allBooks.isEmpty
-                          ? '书库还是空的，先去导入几本书吧'
-                          : '还没有阅读记录，打开一本书开始阅读吧',
-                      actionLabel: allBooks.isEmpty ? '前往全部书籍' : null,
-                      onAction: allBooks.isEmpty ? onBrowseAll : null,
-                    )
-                  : _HorizontalBookStrip(
-                      children: [
-                        for (var i = 0; i < recent.length; i++)
-                          _RecentBookCard(
-                            novel: recent[i],
-                            rank: null,
-                            onTap: () => openLibraryBookDetail(
-                              context,
-                              recent[i],
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-            SizedBox(height: m.kSpace24),
-            _HomeSection(
-              title: '阅读时间最长',
-              subtitle: topRead.isEmpty ? null : '陪伴你最多的故事',
-              icon: StrokeIcons.schedule,
-              child: topRead.isEmpty
-                  ? _HomeEmptyHint(
-                      icon: StrokeIcons.timer,
-                      text: allBooks.isEmpty
-                          ? '导入书籍后这里会记录你的阅读时长'
-                          : '开始阅读后，这里会按累计阅读时长为你排名',
-                    )
-                  : _HorizontalBookStrip(
-                      children: [
-                        for (var i = 0; i < topRead.length; i++)
-                          _RecentBookCard(
-                            novel: topRead[i],
-                            rank: i + 1,
-                            readingSeconds: secondsFor(topRead[i].id),
-                            onTap: () => openLibraryBookDetail(
-                              context,
-                              topRead[i],
-                            ),
-                          ),
-                      ],
-                    ),
-            ),
-          ],
         ),
       );
     });
@@ -439,74 +498,6 @@ class _OverviewStat extends StatelessWidget {
   }
 }
 
-class _HomeSection extends StatelessWidget {
-  const _HomeSection({
-    required this.title,
-    required this.icon,
-    required this.child,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final StrokeIcon icon;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: m.kSpace32,
-              height: m.kSpace32,
-              decoration: BoxDecoration(
-                color: s.accent.withValues(alpha: 0.12),
-                borderRadius: m.radius10,
-              ),
-              child: Center(
-                child: DrawIcon(icon, size: m.kSpace18, color: s.accent),
-              ),
-            ),
-            SizedBox(width: m.kSpace10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: AppTextStyles.role(
-                      context,
-                      fontSize: m.fontSize17,
-                      weight: FontWeight.w600,
-                      color: s.textPrimary,
-                    ),
-                  ),
-                  if (subtitle != null)
-                    Text(
-                      subtitle!,
-                      style: AppTextStyles.role(
-                        context,
-                        fontSize: m.fontSize12,
-                        color: s.textTertiary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: m.kSpace12),
-        child,
-      ],
-    );
-  }
-}
-
 class _HorizontalBookStrip extends StatelessWidget {
   const _HorizontalBookStrip({required this.children});
 
@@ -567,7 +558,7 @@ class _RecentBookCard extends StatelessWidget {
                     borderRadius: m.radius12,
                     child: AspectRatio(
                       aspectRatio: 2 / 3,
-                      child: _HomeBookCover(novel: novel),
+                      child: LibraryHomeCover(novel: novel),
                     ),
                   ),
                   if (rank != null)
@@ -653,122 +644,5 @@ class _RecentBookCard extends StatelessWidget {
     if (diff.inDays < 1) return '${diff.inHours} 小时前';
     if (diff.inDays < 30) return '${diff.inDays} 天前';
     return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
-  }
-}
-
-class _HomeEmptyHint extends StatelessWidget {
-  const _HomeEmptyHint({
-    required this.icon,
-    required this.text,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final StrokeIcon icon;
-  final String text;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = AppSemantic.of(context);
-    final m = AppTheme.metrics;
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: m.kSpace16,
-        vertical: m.kSpace24,
-      ),
-      decoration: BoxDecoration(
-        color: s.surface,
-        borderRadius: m.radius16,
-        border: Border.all(color: s.border.withValues(alpha: 0.7)),
-      ),
-      child: Column(
-        children: [
-          DrawIcon(icon, size: m.kSpace24, color: s.textTertiary),
-          SizedBox(height: m.kSpace8),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize13,
-              color: s.textSecondary,
-            ),
-          ),
-          if (actionLabel != null && onAction != null) ...[
-            SizedBox(height: m.kSpace12),
-            OutlinedButton(
-              onPressed: onAction,
-              child: Text(actionLabel!),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// 首页与详情页共用封面：支持 data URI / http(s) / 本地文件。
-class LibraryHomeCover extends StatelessWidget {
-  const LibraryHomeCover({super.key, required this.novel});
-
-  final NovelMetadata novel;
-
-  @override
-  Widget build(BuildContext context) {
-    return _HomeBookCover(novel: novel);
-  }
-}
-
-class _HomeBookCover extends StatelessWidget {
-  const _HomeBookCover({required this.novel});
-
-  final NovelMetadata novel;
-
-  @override
-  Widget build(BuildContext context) {
-    final raw = (novel.coverPath ?? '').trim();
-    if (raw.isEmpty) {
-      return NovelTextCover(title: novel.title, fontSize: scaleW(30));
-    }
-    Widget errorBuilder(BuildContext context, Object error, StackTrace? stack) {
-      return NovelTextCover(title: novel.title, fontSize: scaleW(30));
-    }
-
-    if (raw.startsWith('data:image')) {
-      try {
-        final comma = raw.indexOf(',');
-        if (comma > 0) {
-          final bytes = base64Decode(raw.substring(comma + 1));
-          return Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: errorBuilder,
-          );
-        }
-      } catch (_) {
-        return NovelTextCover(title: novel.title, fontSize: scaleW(30));
-      }
-    }
-    if (raw.startsWith('http://') || raw.startsWith('https://')) {
-      return Image.network(
-        raw,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: errorBuilder,
-      );
-    }
-    final file = File(raw);
-    if (file.existsSync()) {
-      return Image.file(
-        file,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: errorBuilder,
-      );
-    }
-    return NovelTextCover(title: novel.title, fontSize: scaleW(30));
   }
 }

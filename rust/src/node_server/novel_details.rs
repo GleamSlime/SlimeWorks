@@ -19,6 +19,7 @@ pub async fn try_handle(action: &str, params: &Value) -> Option<Result<Value, St
         "get_novel_details" => Some(handle_get_novel_details(params).await),
         "add_novel_reading_seconds" => Some(handle_add_reading_seconds(params).await),
         "get_novel_reading_stats" => Some(handle_get_reading_stats().await),
+        "recommend_novels" => Some(handle_recommend_novels(params).await),
         _ => None,
     }
 }
@@ -48,4 +49,19 @@ async fn handle_get_reading_stats() -> Result<Value, String> {
     tokio::task::spawn_blocking(novel_api::get_novel_reading_stats_value)
         .await
         .map_err(|e| format!("读取阅读时长后台任务失败: {}", e))?
+}
+
+async fn handle_recommend_novels(params: &Value) -> Result<Value, String> {
+    let raw_offset = params["offset"].as_u64().unwrap_or(0);
+    let raw_limit = params["limit"].as_u64().unwrap_or(12);
+    let offset = usize::try_from(raw_offset)
+        .map_err(|_| "获取书籍推荐失败: offset 超出范围".to_string())?;
+    let limit = usize::try_from(raw_limit)
+        .map_err(|_| "获取书籍推荐失败: limit 超出范围".to_string())?;
+    let page = tokio::task::spawn_blocking(move || {
+        novel_api::get_novel_recommendations_page(offset, limit)
+    })
+    .await
+    .map_err(|e| format!("获取书籍推荐后台任务失败: {}", e))??;
+    serde_json::to_value(page).map_err(|e| format!("序列化书籍推荐失败: {}", e))
 }
