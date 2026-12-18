@@ -316,26 +316,37 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 900;
+        final horizontalPadding = isWide ? scaleW(40) : m.kSpace16;
+        // 实际可用内容宽度（扣掉左右 padding 并限制最大宽度），
+        // 网格列宽必须按它计算，不能直接用 constraints.maxWidth。
+        final contentWidth = (constraints.maxWidth - horizontalPadding * 2)
+            .clamp(0.0, 1120.0)
+            .toDouble();
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
-            isWide ? scaleW(40) : m.kSpace16,
+            horizontalPadding,
             m.kSpace8,
-            isWide ? scaleW(40) : m.kSpace16,
+            horizontalPadding,
             m.kSpace40,
           ),
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
+            child: SizedBox(
+              width: contentWidth,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeroCard(context, details, isWide: isWide),
+                  _buildHeroCard(
+                    context,
+                    details,
+                    isWide: isWide,
+                    availableWidth: contentWidth,
+                  ),
                   SizedBox(height: m.kSpace16),
                   buildLibraryBookDetailStatsGrid(
                     context,
                     novel: widget.novel,
                     details: details,
-                    maxWidth: constraints.maxWidth,
+                    maxWidth: contentWidth,
                     readingSeconds: () => _effectiveReadingSeconds(details),
                   ),
                   SizedBox(height: m.kSpace16),
@@ -368,12 +379,17 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     BuildContext context,
     NovelDetailsData details, {
     required bool isWide,
+    required double availableWidth,
   }) {
     final m = AppTheme.metrics;
     final novel = widget.novel;
     final author = (novel.author ?? '').trim();
     final cover = _coverImage(novel);
-    final coverWidth = isWide ? scaleW(220) : scaleW(144);
+    final coverWidth = isWide
+        ? scaleW(220)
+        : (availableWidth * 0.42)
+              .clamp(scaleW(104), scaleW(168))
+              .toDouble();
     final coverCard = Container(
       width: coverWidth,
       decoration: BoxDecoration(
@@ -485,6 +501,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       ],
     );
     return LibraryDetailFrostedPanel(
+      key: const ValueKey('detail-hero-card'),
       padding: EdgeInsets.all(isWide ? m.kSpace24 : m.kSpace16),
       child: isWide
           ? Row(
@@ -496,8 +513,9 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
               ],
             )
           : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                coverCard,
+                Center(child: coverCard),
                 SizedBox(height: m.kSpace16),
                 info,
               ],

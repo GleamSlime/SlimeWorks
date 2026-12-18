@@ -150,6 +150,95 @@ void main() {
     expect(find.text('第一章 启程'), findsOneWidget);
   });
 
+  testWidgets('详情页移动端统计卡片两列铺满且与头部/封面区域对齐', (tester) async {
+    const details = NovelDetailsData(
+      novelId: 'book-1',
+      readingSeconds: 60,
+      wordCount: 1000,
+      chapterCount: 2,
+      chapters: <NovelChapterSummary>[
+        NovelChapterSummary(index: 0, title: '第一章 启程'),
+      ],
+    );
+    getIt.registerSingleton<NovelDetailsService>(
+      _FakeDetailsService(details),
+    );
+    getIt.registerSingleton<NovelReadingStatsService>(
+      NovelReadingStatsService(),
+    );
+    final novel = _book('book-1', '响应式之书', author: '作者甲');
+    await pumpAppPage(
+      tester,
+      LibraryBookDetailScreen(novel: novel),
+      size: const Size(390, 900),
+      designSize: const Size(375, 815),
+    );
+    await tester.pumpAndSettle();
+
+    final hero = tester.getRect(
+      find.byKey(const ValueKey('detail-hero-card')),
+    );
+    final first = tester.getRect(
+      find.byKey(const ValueKey('detail-stat-阅读时长')),
+    );
+    final second = tester.getRect(
+      find.byKey(const ValueKey('detail-stat-阅读状态')),
+    );
+    expect(first.top, closeTo(second.top, 0.5));
+    expect(first.width, closeTo(second.width, 0.5));
+    expect(first.left, closeTo(hero.left, 1));
+    expect(second.right, closeTo(hero.right, 1));
+    expect(hero.left, closeTo(390 - hero.right, 1));
+    expect(first.width, greaterThan(hero.width * 0.4));
+  });
+
+  testWidgets('详情页宽屏统计卡片四列铺满约束宽度', (tester) async {
+    const details = NovelDetailsData(
+      novelId: 'book-1',
+      readingSeconds: 60,
+      wordCount: 1000,
+      chapterCount: 2,
+      chapters: <NovelChapterSummary>[
+        NovelChapterSummary(index: 0, title: '第一章 启程'),
+      ],
+    );
+    getIt.registerSingleton<NovelDetailsService>(
+      _FakeDetailsService(details),
+    );
+    getIt.registerSingleton<NovelReadingStatsService>(
+      NovelReadingStatsService(),
+    );
+    final novel = _book('book-1', '宽屏之书', author: '作者甲');
+    await pumpAppPage(
+      tester,
+      LibraryBookDetailScreen(novel: novel),
+      size: const Size(1200, 1000),
+      designSize: const Size(1920, 1080),
+    );
+    await tester.pumpAndSettle();
+
+    final hero = tester.getRect(
+      find.byKey(const ValueKey('detail-hero-card')),
+    );
+    final cards = [
+      '阅读时长',
+      '阅读状态',
+      '字数',
+      '章节数',
+    ].map(
+      (label) => tester.getRect(
+        find.byKey(ValueKey('detail-stat-$label')),
+      ),
+    ).toList();
+    for (final card in cards) {
+      expect(card.top, closeTo(cards.first.top, 0.5));
+      expect(card.width, closeTo(cards.first.width, 0.5));
+    }
+    expect(cards.first.left, closeTo(hero.left, 1));
+    expect(cards.last.right, closeTo(hero.right, 1));
+    expect(hero.width, closeTo(1120, 1));
+  });
+
   testWidgets('书库首页展示最近阅读与阅读时间最长的书籍', (tester) async {
     final vm = Get.put(NovelLibraryViewModel());
     final now = DateTime.now().millisecondsSinceEpoch;
