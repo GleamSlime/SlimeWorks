@@ -64,7 +64,10 @@ fn is_search_cancelled() -> bool {
         .unwrap_or(false)
 }
 
-/// 简单地去除所有HTML标签（用于搜索）
+/// 简单地去除所有HTML标签（用于搜索与标签匹配）
+///
+/// 同步移除 `<script>`/`<style>` 块和注释：只看标签本身会把样式表/脚本内容
+/// 当成正文，导致标签规则误命中。单次交替正则与旧实现同等量级。
 pub(crate) fn strip_all_html_tags(html: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
@@ -75,7 +78,12 @@ pub(crate) fn strip_all_html_tags(html: &str) -> String {
     }
 
     static TAG_REGEX: OnceLock<Regex> = OnceLock::new();
-    let tag_regex = TAG_REGEX.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
+    let tag_regex = TAG_REGEX.get_or_init(|| {
+        Regex::new(
+            r"(?is)<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<!--.*?-->|<[^>]+>",
+        )
+        .unwrap()
+    });
     let result = tag_regex.replace_all(html, "");
 
     // 解码常见的 HTML 实体
@@ -119,7 +127,7 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
 ///
 /// 这类关键词大小写不敏感匹配等价于原文精确匹配，可直接借用原文，
 /// 省掉每章整段 `to_lowercase()` 的分配与拷贝。
-fn is_caseless_keyword(keyword_lower: &str) -> bool {
+pub(super) fn is_caseless_keyword(keyword_lower: &str) -> bool {
     !keyword_lower.chars().any(|c| {
         !c.to_lowercase().eq(std::iter::once(c))
             || !c.to_uppercase().eq(std::iter::once(c))
@@ -127,7 +135,7 @@ fn is_caseless_keyword(keyword_lower: &str) -> bool {
 }
 
 /// 关键词无大小写映射时直接借用原文，否则返回小写副本，避免逐章重复分配。
-fn lowercase_cow(text: &str, caseless_keyword: bool) -> std::borrow::Cow<'_, str> {
+pub(super) fn lowercase_cow(text: &str, caseless_keyword: bool) -> std::borrow::Cow<'_, str> {
     if caseless_keyword {
         std::borrow::Cow::Borrowed(text)
     } else {

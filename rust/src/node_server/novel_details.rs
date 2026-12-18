@@ -3,6 +3,9 @@
 //! 单独成模块避免把 handlers.rs 继续撑大；与 get_novel_content 一样走
 //! spawn_blocking，解析大书或统计字数不得阻塞 Tokio worker。
 
+#[path = "novel_tags.rs"]
+pub mod novel_tags;
+
 use novel_reader::api as novel_api;
 use serde_json::{json, Value};
 
@@ -14,8 +17,11 @@ fn require_novel_id(params: &Value) -> Result<String, String> {
     Ok(novel_id.to_string())
 }
 
-/// 分发小说详情、阅读时长与推荐相关的节点 action，未命中返回 None。
+/// 分发小说详情、阅读时长、推荐与标签管理相关的节点 action，未命中返回 None。
 pub async fn try_handle(action: &str, params: &Value) -> Option<Result<Value, String>> {
+    if let Some(result) = novel_tags::try_handle(action, params).await {
+        return Some(result);
+    }
     match action {
         "get_novel_details" => Some(handle_get_novel_details(params).await),
         "add_novel_reading_seconds" => Some(handle_add_reading_seconds(params).await),
