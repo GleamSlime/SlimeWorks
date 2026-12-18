@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:get_it/get_it.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
@@ -51,24 +53,165 @@ class SentryLogViewModel extends GetxController {
   final RxString selectedLevel = ''.obs;
   final RxString searchQuery = ''.obs;
   final RxString selectedEnvironment = ''.obs;
+  final Rxn<DateTime> startTime = Rxn<DateTime>();
+  final Rxn<DateTime> endTime = Rxn<DateTime>();
+  final RxSet<String> bookmarkedEventIds = <String>{}.obs;
   final RxInt totalEvents = 0.obs;
   final RxInt currentOffset = 0.obs;
   final int pageSize = 50;
 
   final RxString currentNodeId = ''.obs;
 
+  /// SharedPreferences 中保存书签事件 ID 列表的键。
+  static const String bookmarksPrefsKey = 'sentry_log_bookmarks';
+
   SentrySettingsService? _sentrySettings;
+  Timer? _refreshTimer;
+  int? _refreshTimerSeconds;
+  bool _pageActive = true;
+  bool _refreshing = false;
+  bool _refreshFailureLogged = false;
+  Future<void>? _bookmarksLoadFuture;
+  int _eventRequestSeq = 0;
+  Worker? _autoRefreshWorker;
+  Worker? _intervalWorker;
 
   bool get isLocal => currentNodeId.value.isEmpty;
+
+  /// 查询接口按 UTC ISO 字符串比较时间，避免本地时区偏移影响排序。
+  String? get startTimeIso => startTime.value?.toUtc().toIso8601String();
+  String? get endTimeIso => endTime.value?.toUtc().toIso8601String();
+
+  /// 设置自定义时间范围，任一为空表示不限。
+  void setTimeRange(DateTime? start, DateTime? end) {
+    startTime.value = start;
+    endTime.value = end;
+  }
+
+  /// 设置最近一段时间范围，传 null 清除时间筛选。
+  void setQuickTimeRange(Duration? range) {
+    if (range == null) {
+      setTimeRange(null, null);
+    } else {
+      final end = DateTime.now();
+      setTimeRange(end.subtract(range), end);
+    }
+  }
 
   @override
   void onInit() {
     super.onInit();
     _sentrySettings = GetIt.instance.get<SentrySettingsService>();
     currentNodeId.value = _sentrySettings?.selectedNodeId.value ?? '';
+    final settings = _sentrySettings;
+    if (settings != null) {
+      _autoRefreshWorker = ever<bool>(
+        settings.autoRefresh,
+        (_) => _syncRefreshTimer(),
+      );
+      _intervalWorker = ever<int>(
+        settings.refreshIntervalSeconds,
+        (_) => _syncRefreshTimer(),
+      );
+    }
+    _syncRefreshTimer();
+    _bookmarksLoadFuture = loadBookmarks();
+  }
+
+  /// 是否已标记为重要日志。
+  bool isBookmarked(String eventId) => bookmarkedEventIds.contains(eventId);
+
+  /// 从本地偏好读取书签事件 ID。
+  Future<void> loadBookmarks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(bookmarksPrefsKey) ?? const <String>[];
+      bookmarkedEventIds.assignAll(
+        saved.where((id) => id.trim().isNotEmpty),
+      );
+    } catch (e) {
+      _logger.info('读取日志书签失败: $e');
+    }
+  }
+
+  /// 切换事件书签并写入本地偏好。
+  Future<void> toggleBookmark(String eventId) async {
+    if (eventId.isEmpty) return;
+    final pendingLoad = _bookmarksLoadFuture;
+    if (pendingLoad != null) {
+      await pendingLoad;
+      _bookmarksLoadFuture = null;
+    }
+    if (!bookmarkedEventIds.remove(eventId)) {
+      bookmarkedEventIds.add(eventId);
+    }
+    await _persistBookmarks();
+  }
+
+  Future<void> _persistBookmarks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ids = bookmarkedEventIds.toList()..sort();
+      await prefs.setStringList(bookmarksPrefsKey, ids);
+    } catch (e) {
+      _logger.info('保存日志书签失败: $e');
+    }
+  }
+
+  /// 删除事件成功后清理对应书签，避免留下失效标记。
+  Future<void> _removeBookmarks(Iterable<String> eventIds) async {
+    var changed = false;
+    for (final id in eventIds) {
+      if (bookmarkedEventIds.remove(id)) changed = true;
+    }
+    if (changed) await _persistBookmarks();
+  }
+
+  @override
+  void onClose() {
+    _stopRefreshTimer();
+    _autoRefreshWorker?.dispose();
+    _intervalWorker?.dispose();
+    super.onClose();
+  }
+
+  /// 页面可见且 App 在前台时启用定时刷新，自动刷新开关或间隔由设置服务驱动。
+  void setPageActive(bool active) {
+    if (_pageActive == active) return;
+    _pageActive = active;
+    _syncRefreshTimer();
+    if (active && (_sentrySettings?.autoRefresh.value ?? false)) {
+      unawaited(refreshEvents());
+    }
+  }
+
+  void _stopRefreshTimer() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    _refreshTimerSeconds = null;
+  }
+
+  void _syncRefreshTimer() {
+    final enabled =
+        _pageActive && (_sentrySettings?.autoRefresh.value ?? false);
+    if (!enabled) {
+      _stopRefreshTimer();
+      return;
+    }
+    final seconds = (_sentrySettings?.refreshIntervalSeconds.value ?? 30)
+        .clamp(1, 3600);
+    if (_refreshTimer != null && _refreshTimerSeconds == seconds) return;
+    _stopRefreshTimer();
+    _refreshTimerSeconds = seconds;
+    _refreshTimer = Timer.periodic(
+      Duration(seconds: seconds),
+      (_) => refreshEvents(),
+    );
   }
 
   Future<void> switchNode(String nodeId) async {
+    _stopRefreshTimer();
+    _eventRequestSeq++;
     currentNodeId.value = nodeId;
     if (_sentrySettings != null) {
       await _sentrySettings!.setSelectedNodeId(nodeId);
@@ -80,6 +223,7 @@ class SentryLogViewModel extends GetxController {
     currentOffset.value = 0;
     errorMessage.value = '';
     await loadInitialData();
+    _syncRefreshTimer();
   }
 
   Future<void> loadInitialData() async {
@@ -94,45 +238,98 @@ class SentryLogViewModel extends GetxController {
     }
   }
 
+  /// 按当前筛选快照查询一页事件，避免请求期间筛选变化导致串页。
+  Future<({List<Map<String, dynamic>> events, int total})> _fetchEvents({
+    required int offset,
+    required int limit,
+  }) async {
+    final projectId = selectedProjectId.value.isEmpty
+        ? null
+        : selectedProjectId.value;
+    final level = selectedLevel.value.isEmpty ? null : selectedLevel.value;
+    final query = searchQuery.value.isEmpty ? null : searchQuery.value;
+    final environment = selectedEnvironment.value.isEmpty
+        ? null
+        : selectedEnvironment.value;
+    final start = startTimeIso;
+    final end = endTimeIso;
+    if (isLocal) {
+      final result = await sentryLogQuery(
+        projectId: projectId,
+        level: level,
+        query: query,
+        environment: environment,
+        startTime: start,
+        endTime: end,
+        offset: BigInt.from(offset),
+        limit: BigInt.from(limit),
+      );
+      final parsed = _asMap(jsonDecode(result));
+      return (
+        events: _asMapList(parsed?['events']),
+        total: _asInt(parsed?['total']),
+      );
+    }
+    final result = await _sentrySettings!.fetchRemoteLogs(
+      projectId: projectId,
+      level: level,
+      query: query,
+      environment: environment,
+      startTime: start,
+      endTime: end,
+      offset: offset,
+      limit: limit,
+    );
+    return (
+      events: _asMapList(result['events']),
+      total: _asInt(result['total']),
+    );
+  }
+
   Future<void> loadEvents() async {
     errorMessage.value = '';
+    final seq = ++_eventRequestSeq;
     try {
-      if (isLocal) {
-        final result = await sentryLogQuery(
-          projectId: selectedProjectId.value.isEmpty ? null : selectedProjectId.value,
-          level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
-          query: searchQuery.value.isEmpty ? null : searchQuery.value,
-          environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
-          offset: BigInt.from(currentOffset.value),
-          limit: BigInt.from(pageSize),
-        );
-
-        final parsed = _asMap(jsonDecode(result));
-        final eventList = _asMapList(parsed?['events']);
-        totalEvents.value = _asInt(parsed?['total']);
-        events.value = eventList;
-      } else {
-        final result = await _sentrySettings!.fetchRemoteLogs(
-          projectId: selectedProjectId.value.isEmpty ? null : selectedProjectId.value,
-          level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
-          query: searchQuery.value.isEmpty ? null : searchQuery.value,
-          environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
-          offset: currentOffset.value,
-          limit: pageSize,
-        );
-
-        final eventList = _asMapList(result['events']);
-        totalEvents.value = _asInt(result['total']);
-        events.value = eventList;
-      }
+      final result = await _fetchEvents(
+        offset: currentOffset.value,
+        limit: pageSize,
+      );
+      if (seq != _eventRequestSeq) return;
+      totalEvents.value = result.total;
+      events.value = result.events;
     } catch (e) {
+      if (seq != _eventRequestSeq) return;
       errorMessage.value = AppError.from(e).message;
       _logger.error('加载Sentry事件失败: $e');
       rethrow;
+    }
+  }
+
+  /// 自动刷新只重拉第一页与总数，不打断正在进行的筛选或加载更多请求。
+  Future<void> refreshEvents() async {
+    if (!_pageActive ||
+        _refreshing ||
+        isLoading.value ||
+        isLoadingMore.value) {
+      return;
+    }
+    _refreshing = true;
+    final seq = ++_eventRequestSeq;
+    try {
+      final result = await _fetchEvents(offset: 0, limit: pageSize);
+      if (seq != _eventRequestSeq) return;
+      events.value = result.events;
+      totalEvents.value = result.total;
+      currentOffset.value = 0;
+      errorMessage.value = '';
+      _refreshFailureLogged = false;
+    } catch (e) {
+      if (seq == _eventRequestSeq && !_refreshFailureLogged) {
+        _refreshFailureLogged = true;
+        _logger.info('自动刷新Sentry事件失败: $e');
+      }
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -190,38 +387,16 @@ class SentryLogViewModel extends GetxController {
     loadMoreError.value = '';
     final previousOffset = currentOffset.value;
     currentOffset.value = events.length;
+    final seq = ++_eventRequestSeq;
     try {
-      if (isLocal) {
-        final result = await sentryLogQuery(
-          projectId: selectedProjectId.value.isEmpty ? null : selectedProjectId.value,
-          level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
-          query: searchQuery.value.isEmpty ? null : searchQuery.value,
-          environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
-          offset: BigInt.from(currentOffset.value),
-          limit: BigInt.from(pageSize),
-        );
-
-        final parsed = _asMap(jsonDecode(result));
-        final eventList = _asMapList(parsed?['events']);
-        events.addAll(eventList);
-      } else {
-        final result = await _sentrySettings!.fetchRemoteLogs(
-          projectId: selectedProjectId.value.isEmpty ? null : selectedProjectId.value,
-          level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
-          query: searchQuery.value.isEmpty ? null : searchQuery.value,
-          environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
-          offset: currentOffset.value,
-          limit: pageSize,
-        );
-
-        final eventList = _asMapList(result['events']);
-        events.addAll(eventList);
-      }
+      final result = await _fetchEvents(
+        offset: currentOffset.value,
+        limit: pageSize,
+      );
+      if (seq != _eventRequestSeq) return;
+      events.addAll(result.events);
     } catch (e) {
+      if (seq != _eventRequestSeq) return;
       currentOffset.value = previousOffset;
       loadMoreError.value = AppError.from(e).message;
       _logger.error('加载更多Sentry事件失败: $e');
@@ -241,6 +416,7 @@ class SentryLogViewModel extends GetxController {
       if (result) {
         events.removeWhere((e) => e['event_id'] == eventId);
         totalEvents.value--;
+        await _removeBookmarks([eventId]);
         await loadStats();
       }
       return result;
@@ -261,6 +437,7 @@ class SentryLogViewModel extends GetxController {
       }
       events.removeWhere((e) => eventIds.contains(e['event_id']));
       totalEvents.value -= count;
+      if (count > 0) await _removeBookmarks(eventIds);
       await loadStats();
       return count;
     } catch (e) {
@@ -277,8 +454,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
         );
       } else {
         return await _sentrySettings!.exportRemoteLogs(
@@ -286,8 +463,8 @@ class SentryLogViewModel extends GetxController {
           level: selectedLevel.value.isEmpty ? null : selectedLevel.value,
           query: searchQuery.value.isEmpty ? null : searchQuery.value,
           environment: selectedEnvironment.value.isEmpty ? null : selectedEnvironment.value,
-          startTime: null,
-          endTime: null,
+          startTime: startTimeIso,
+          endTime: endTimeIso,
         );
       }
     } catch (e) {
@@ -321,6 +498,12 @@ class SentryLogViewModel extends GetxController {
             .get<SentrySettingsService>()
             .clearRemoteProjectEvents(projectId);
       }
+      final clearedIds = events
+          .where((e) => e['project_id']?.toString() == projectId)
+          .map((e) => e['event_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toList();
+      if (clearedIds.isNotEmpty) await _removeBookmarks(clearedIds);
       await loadInitialData();
     } catch (e) {
       _logger.error('清空项目事件失败: $e');

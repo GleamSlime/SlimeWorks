@@ -60,7 +60,7 @@ void main() {
     expect(lines.last, contains('elapsed=16ms'));
   });
 
-  testWidgets('真实移动端正文首屏记录 HTML、分页和首帧阶段', (tester) async {
+  testWidgets('真实移动端无图 HTML 正文首屏按 HTML 分页并记录首帧阶段', (tester) async {
     final vm = NovelReaderViewModel(
       NovelMetadata(
         id: 'timing-local',
@@ -93,12 +93,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     final lines = Loggers.allLogs.sublist(before);
-    expect(lines.any((line) => line.contains('stage=html_text')), isTrue);
     final pagination = lines.firstWhere(
       (line) => line.contains('stage=pagination'),
     );
     expect(pagination, contains('chapter=0'));
-    expect(pagination, contains('type=text'));
+    expect(pagination, contains('type=html'));
     expect(pagination, contains('mode=sync'));
     expect(pagination, contains('pages='));
     expect(lines.any((line) => line.contains('stage=first_frame')), isTrue);

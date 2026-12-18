@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +8,10 @@ import 'package:go_router/go_router.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
@@ -52,7 +55,95 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(bookCacheService.ensureLoaded());
     _load();
+  }
+
+  Future<void> _cacheNovel(NovelMetadata novel) async {
+    try {
+      await bookCacheService.cacheBook(novel);
+    } catch (e) {
+      if (!mounted) return;
+      AppFeedback.error('缓存失败：$e');
+    }
+  }
+
+  /// 再次点击已下载按钮释放缓存文件，恢复到未下载状态。
+  Future<void> _releaseCachedNovel(NovelMetadata novel) async {
+    try {
+      await bookCacheService.remove(novel.id);
+    } catch (e) {
+      if (!mounted) return;
+      AppFeedback.error('释放缓存失败：$e');
+    }
+  }
+
+  /// 详情页下载按钮：未下载 / 下载中 / 已下载三态与缓存服务同步。
+  Widget _buildDownloadButton(BuildContext context, NovelMetadata novel) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    final service = bookCacheService;
+    return Obx(() {
+      final task = service.taskOf(novel.id);
+      if (task != null) {
+        final progress = task.progress;
+        final label = progress == null
+            ? '下载中…'
+            : '下载中 ${(progress * 100).round()}%';
+        return OutlinedButton.icon(
+          key: const ValueKey('detail-download'),
+          onPressed: null,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: s.textPrimary,
+            side: BorderSide(color: s.borderStrong),
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace16,
+              vertical: m.kSpace12,
+            ),
+          ),
+          icon: SizedBox(
+            width: m.kSpace16,
+            height: m.kSpace16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: s.accent),
+          ),
+          label: Text(label),
+        );
+      }
+      if (service.isCached(novel.id)) {
+        return OutlinedButton.icon(
+          key: const ValueKey('detail-download'),
+          onPressed: () => _releaseCachedNovel(novel),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: s.accentText,
+            side: BorderSide(color: s.accent.withValues(alpha: 0.5)),
+            padding: EdgeInsets.symmetric(
+              horizontal: m.kSpace16,
+              vertical: m.kSpace12,
+            ),
+          ),
+          icon: DrawIcon(
+            StrokeIcons.downloadDone,
+            size: m.kSpace18,
+            color: s.accentText,
+          ),
+          label: const Text('已下载'),
+        );
+      }
+      return OutlinedButton.icon(
+        key: const ValueKey('detail-download'),
+        onPressed: () => _cacheNovel(novel),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: s.textPrimary,
+          side: BorderSide(color: s.borderStrong),
+          padding: EdgeInsets.symmetric(
+            horizontal: m.kSpace16,
+            vertical: m.kSpace12,
+          ),
+        ),
+        icon: DrawIcon(StrokeIcons.download, size: m.kSpace18),
+        label: const Text('下载'),
+      );
+    });
   }
 
   Future<void> _load() async {
@@ -519,6 +610,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                 icon: DrawIcon(StrokeIcons.menuBook, size: m.kSpace18),
                 label: const Text('开始阅读'),
               ),
+            _buildDownloadButton(context, novel),
           ],
         ),
       ],

@@ -2,6 +2,11 @@ library;
 
 /// Manga 收藏夹页面
 
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
@@ -9,8 +14,10 @@ import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
+import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/core/viewmodels/base_page.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
@@ -64,6 +71,41 @@ class _MangaFavouritesScreenState
     super.dispose();
   }
 
+  /// 导出当前已加载的收藏为 JSON 或 CSV 文件。
+  Future<void> _exportFavourites({required bool asJson}) async {
+    final vm = viewModel;
+    final count = vm.comics.length;
+    if (count == 0) {
+      AppFeedback.info('当前没有可导出的收藏');
+      return;
+    }
+    try {
+      final text = asJson ? vm.exportJson() : vm.exportCsv();
+      final bytes = Uint8List.fromList(utf8.encode(text));
+      final ext = asJson ? 'json' : 'csv';
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: asJson ? '导出收藏为 JSON' : '导出收藏为 CSV',
+        fileName: 'manga_favourites_$stamp.$ext',
+        type: FileType.custom,
+        allowedExtensions: [ext],
+        bytes: bytes,
+        lockParentWindow: true,
+      );
+      if (path == null || !mounted) return;
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        await File(path).writeAsString(text);
+      }
+      if (!mounted) return;
+      AppFeedback.success('已导出 $count 部收藏到 $path');
+    } catch (e) {
+      if (!mounted) return;
+      AppFeedback.error('导出收藏失败：$e');
+    }
+  }
+
   @override
   Widget buildContent(BuildContext context) {
     return ScreenChrome(
@@ -73,6 +115,26 @@ class _MangaFavouritesScreenState
           icon: DrawIcon(StrokeIcons.arrowBack),
           onPressed: () => goBackOrDashboard(context),
         ),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: '导出收藏',
+            icon: DrawIcon(StrokeIcons.download),
+            itemBuilder: (context) => [
+              GlassMenuItem<String>(
+                value: 'json',
+                label: '导出 JSON 备份',
+                icon: StrokeIcons.fileDownload,
+              ),
+              GlassMenuItem<String>(
+                value: 'csv',
+                label: '导出 CSV 表格',
+                icon: StrokeIcons.saveAlt,
+              ),
+            ],
+            onSelected: (value) =>
+                _exportFavourites(asJson: value == 'json'),
+          ),
+        ],
       ),
       child: _buildBody(context),
     );

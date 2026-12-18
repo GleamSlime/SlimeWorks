@@ -360,8 +360,6 @@ class ReaderContentState extends State<ReaderContent> {
   String? _lastProgressContent;
   final GlobalKey _searchTargetKey = GlobalKey();
   final GlobalKey _annotationTargetKey = GlobalKey();
-  final Map<int, ScrollController> _htmlPageScrollControllers =
-      <int, ScrollController>{};
   String? _pendingAnnotationAnchorId;
   double _leadingOverscroll = 0;
   double _trailingOverscroll = 0;
@@ -390,10 +388,6 @@ class ReaderContentState extends State<ReaderContent> {
   String _chapterTextMapHtml = '';
   ReaderHtmlTextMap? _chapterTextMap;
 
-  /// 分页模式下整章可见文本的缓存（无图片 EPUB 需要整章转纯文本再切页）
-  String _paginationSourceHtml = '';
-  String _paginationSourceText = '';
-
   // ever() 返回的 Worker 必须显式释放，否则 State（含 MB 级分块缓存）会随监听器泄漏
   Worker? _searchScrollWorker;
   Worker? _selectedSearchWorker;
@@ -402,8 +396,6 @@ class ReaderContentState extends State<ReaderContent> {
   Worker? _annotationContentWorker;
   final SelectionListenerNotifier _htmlSelectionNotifier =
       SelectionListenerNotifier();
-  final Map<int, SelectionListenerNotifier> _pagedHtmlSelectionNotifiers =
-      <int, SelectionListenerNotifier>{};
 
   String _regionPlainText = '';
   List<int> _chunkVisibleOffsets = const [0];
@@ -470,12 +462,6 @@ class ReaderContentState extends State<ReaderContent> {
     _annotationJumpWorker?.dispose();
     _annotationContentWorker?.dispose();
     _htmlSelectionNotifier.dispose();
-    for (final notifier in _pagedHtmlSelectionNotifiers.values) {
-      notifier.dispose();
-    }
-    for (final scrollController in _htmlPageScrollControllers.values) {
-      scrollController.dispose();
-    }
     _pageController.dispose();
     _paginationProgress.dispose();
     if (_ownsScrollController) _scrollController.dispose();
@@ -1792,26 +1778,11 @@ class ReaderContentState extends State<ReaderContent> {
     bool shouldRenderHtml, {
     int columns = 1,
   }) {
-    final paginateHtml = shouldRenderHtml && _hasImages;
+    final paginateHtml = shouldRenderHtml;
     final chapterIndex = widget.controller.currentChapterIndex.value;
     final m = AppTheme.metrics;
     final gutter = m.kSpace40;
-    final String source;
-    if (shouldRenderHtml && !paginateHtml) {
-      // 整章转纯文本只随正文变化重算：分页子树会被滚动/批注等状态反复重建
-      if (!identical(content, _paginationSourceHtml) &&
-          content != _paginationSourceHtml) {
-        _paginationSourceText = ReaderLoadTiming.measureHtmlText(
-          chapter: chapterIndex,
-          inputChars: content.length,
-          run: () => readerHtmlVisibleText(content),
-        );
-        _paginationSourceHtml = content;
-      }
-      source = _paginationSourceText;
-    } else {
-      source = content;
-    }
+    final String source = content;
     final style = _bodyStyle(
       context,
       widget.controller.fontSize.value,
@@ -1936,11 +1907,6 @@ class ReaderContentState extends State<ReaderContent> {
                     baseOffset: page.startOffset,
                     lineHeight: lineHeight,
                     columnWidth: columnWidth,
-                    pageIndex: pageIndex,
-                    scrollController: _htmlPageScrollControllers.putIfAbsent(
-                      pageIndex,
-                      ScrollController.new,
-                    ),
                   );
                 }
                 return _buildAnnotatedRichText(
@@ -1985,10 +1951,6 @@ class ReaderContentState extends State<ReaderContent> {
     _paginationInProgress = false;
     _paginationPendingKey = null;
     _pageHtmlAnalysis.clear();
-    for (final scrollController in _htmlPageScrollControllers.values) {
-      scrollController.dispose();
-    }
-    _htmlPageScrollControllers.clear();
     final chapterChanged = _paginationChapter != chapterIndex;
     final previousTexts = _pages.map((page) => page.text).toList();
     int visibleLength(String text) =>
@@ -2113,8 +2075,6 @@ class ReaderContentState extends State<ReaderContent> {
     required int baseOffset,
     required double lineHeight,
     required double columnWidth,
-    required int pageIndex,
-    required ScrollController scrollController,
   }) {
     final controller = widget.controller;
     final semantic = AppSemantic.of(context);
@@ -2146,124 +2106,123 @@ class ReaderContentState extends State<ReaderContent> {
                 ),
               )
               .toList();
-    final notifier = _pagedHtmlSelectionNotifiers.putIfAbsent(
-      pageIndex,
-      SelectionListenerNotifier.new,
-    );
-    return _withSelectionBubble(
-      (selectionKey, onActivity) => SelectionArea(
-        key: selectionKey,
-        contextMenuBuilder: _regionContextMenu,
-        onSelectionChanged: widget.annotationController == null
-            ? null
-            : (content) {
-                _updateSelection(
-                  _selectionFromRegion(
-                    _notifierRange(notifier),
-                    plainText: content?.plainText,
-                    baseOffset: baseOffset,
-                    html: html,
-                  ),
-                );
-                onActivity();
-              },
-        child: SelectionListener(
-          selectionNotifier: notifier,
-          child: SingleChildScrollView(
-            controller: scrollController,
-            physics: const ClampingScrollPhysics(),
-            child: HtmlWidget(
-              applyReaderAnnotationsToHtml(html, annotations),
-              textStyle: _bodyStyle(
-                context,
-                controller.fontSize.value,
-                lineHeight,
-              ),
-              onTapUrl: (url) {
-                final uri = Uri.tryParse(url);
-                final basename = (uri?.path ?? url).split('/').last;
-                final target = controller.chapters.indexWhere(
-                  (chapter) =>
-                      chapter.id.endsWith(basename) ||
-                      chapter.id.contains(basename) ||
-                      chapter.title.contains(basename),
-                );
-                if (target >= 0 &&
-                    target != controller.currentChapterIndex.value) {
-                  controller.goToChapter(target);
-                } else if (target < 0) {
-                  // URL 可能包含路径、查询参数或凭据，不写入会进入通知历史的正文。
-                  AppFeedback.warning('提示', body: '未找到目标章节');
-                }
-                return true;
-              },
-              customStylesBuilder: (element) {
-                final blockStyle = readerHtmlBlockStyles(
-                  element,
-                  lineHeight: lineHeight,
-                  fontSize: controller.fontSize.value,
-                );
-                if (blockStyle != null) return blockStyle;
-                switch (element.localName) {
-                  case 'mark':
-                    return _markCss(semantic, selected: false);
-                  case 'mark_selected':
-                    return _markCss(semantic, selected: true);
-                }
-                return null;
-              },
-              customWidgetBuilder: (element) {
-                final annotationId =
-                    element.attributes['data-reader-annotation'];
-                if (annotationId != null &&
-                    widget.annotationController != null) {
-                  final annotation = _currentAnnotations()
-                      .where((item) => item.id == annotationId)
-                      .firstOrNull;
-                  if (annotation != null) {
-                    return InlineCustomWidget(
-                      child: ReaderAnnotationMark(
-                        key: _pendingAnnotationAnchorId == annotation.id
-                            ? _annotationTargetKey
-                            : null,
-                        annotation: annotation,
-                        text: element.text,
-                        onTap: () => widget.annotationController!
-                            .activateAnnotation(annotation),
+    return _PagedHtmlSelectionScope(
+      builder: (context, notifier) => _withSelectionBubble(
+        (selectionKey, onActivity) => SelectionArea(
+          key: selectionKey,
+          contextMenuBuilder: _regionContextMenu,
+          onSelectionChanged: widget.annotationController == null
+              ? null
+              : (content) {
+                  _updateSelection(
+                    _selectionFromRegion(
+                      _notifierRange(notifier),
+                      plainText: content?.plainText,
+                      baseOffset: baseOffset,
+                      html: html,
+                    ),
+                  );
+                  onActivity();
+                },
+          child: SelectionListener(
+            selectionNotifier: notifier,
+            child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              child: HtmlWidget(
+                applyReaderAnnotationsToHtml(html, annotations),
+                textStyle: _bodyStyle(
+                  context,
+                  controller.fontSize.value,
+                  lineHeight,
+                ),
+                onTapUrl: (url) {
+                  final uri = Uri.tryParse(url);
+                  final basename = (uri?.path ?? url).split('/').last;
+                  final target = controller.chapters.indexWhere(
+                    (chapter) =>
+                        chapter.id.endsWith(basename) ||
+                        chapter.id.contains(basename) ||
+                        chapter.title.contains(basename),
+                  );
+                  if (target >= 0 &&
+                      target != controller.currentChapterIndex.value) {
+                    controller.goToChapter(target);
+                  } else if (target < 0) {
+                    // URL 可能包含路径、查询参数或凭据，不写入会进入通知历史的正文。
+                    AppFeedback.warning('提示', body: '未找到目标章节');
+                  }
+                  return true;
+                },
+                customStylesBuilder: (element) {
+                  final blockStyle = readerHtmlBlockStyles(
+                    element,
+                    lineHeight: lineHeight,
+                    fontSize: controller.fontSize.value,
+                  );
+                  if (blockStyle != null) return blockStyle;
+                  switch (element.localName) {
+                    case 'mark':
+                      return _markCss(semantic, selected: false);
+                    case 'mark_selected':
+                      return _markCss(semantic, selected: true);
+                  }
+                  return null;
+                },
+                customWidgetBuilder: (element) {
+                  final annotationId =
+                      element.attributes['data-reader-annotation'];
+                  if (annotationId != null &&
+                      widget.annotationController != null) {
+                    final annotation = _currentAnnotations()
+                        .where((item) => item.id == annotationId)
+                        .firstOrNull;
+                    if (annotation != null) {
+                      return InlineCustomWidget(
+                        child: ReaderAnnotationMark(
+                          key: _pendingAnnotationAnchorId == annotation.id
+                              ? _annotationTargetKey
+                              : null,
+                          annotation: annotation,
+                          text: element.text,
+                          onTap: () => widget.annotationController!
+                              .activateAnnotation(annotation),
+                        ),
+                      );
+                    }
+                  }
+                  if (element.localName == 'mark_selected') {
+                    return Container(
+                      key: _searchTargetKey,
+                      decoration: BoxDecoration(
+                        color: _markBg(semantic.warning.color, selected: true),
+                        borderRadius: metrics.radius2,
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: metrics.kSpace2,
+                      ),
+                      child: Text(
+                        element.text,
+                        style: AppTextStyles.role(
+                          context,
+                          fontSize: controller.fontSize.value,
+                          color: semantic.warning.onContainer,
+                          weight: FontWeight.bold,
+                        ),
                       ),
                     );
                   }
-                }
-                if (element.localName == 'mark_selected') {
-                  return Container(
-                    key: _searchTargetKey,
-                    decoration: BoxDecoration(
-                      color: _markBg(semantic.warning.color, selected: true),
-                      borderRadius: metrics.radius2,
-                    ),
-                    padding: EdgeInsets.symmetric(horizontal: metrics.kSpace2),
-                    child: Text(
-                      element.text,
-                      style: AppTextStyles.role(
-                        context,
-                        fontSize: controller.fontSize.value,
-                        color: semantic.warning.onContainer,
-                        weight: FontWeight.bold,
-                      ),
-                    ),
-                  );
-                }
-                return null;
-              },
-              renderMode: RenderMode.column,
-              enableCaching: true,
+                  return null;
+                },
+                renderMode: RenderMode.column,
+                enableCaching: true,
+              ),
             ),
           ),
         ),
+        ownsAnnotation: (annotation) =>
+            annotation.end > baseOffset &&
+            annotation.start < baseOffset + visible.length,
       ),
-      ownsAnnotation: (annotation) =>
-          annotation.end > baseOffset &&
-          annotation.start < baseOffset + visible.length,
     );
   }
 
@@ -2299,11 +2258,11 @@ class ReaderContentState extends State<ReaderContent> {
   }
 
   Widget _withSelectionBubble(
-    Widget Function(GlobalKey selectionKey, VoidCallback onActivity) builder, {
+    Widget Function(GlobalKey? selectionKey, VoidCallback onActivity) builder, {
     bool Function(NovelAnnotation annotation)? ownsAnnotation,
   }) {
     final controller = widget.annotationController;
-    if (controller == null) return builder(GlobalKey(), () {});
+    if (controller == null) return builder(null, () {});
     return ReaderAnnotationSelectionBubble(
       controller: controller,
       childBuilder: builder,
@@ -2777,7 +2736,7 @@ class ReaderContentState extends State<ReaderContent> {
           ),
         )
         .toList();
-    Widget buildText(GlobalKey selectionKey, VoidCallback onActivity) {
+    Widget buildText(GlobalKey? selectionKey, VoidCallback onActivity) {
       return ReaderAnnotatedSelectableText(
         key: selectionKey,
         spans: spans,
@@ -2822,7 +2781,7 @@ class ReaderContentState extends State<ReaderContent> {
                 annotation.start < end &&
                 annotation.end > baseOffset,
           )
-        : buildText(GlobalKey(), () {});
+        : buildText(null, () {});
   }
 
   /// 为特定内容块构建带高亮的文本
@@ -3446,4 +3405,32 @@ class ReaderContentState extends State<ReaderContent> {
       return null;
     }
   }
+}
+
+/// 每个分页 HTML 实例独立持有选区监听器：卷曲预览与真实页可能同时存在。
+class _PagedHtmlSelectionScope extends StatefulWidget {
+  const _PagedHtmlSelectionScope({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    SelectionListenerNotifier notifier,
+  )
+  builder;
+
+  @override
+  State<_PagedHtmlSelectionScope> createState() =>
+      _PagedHtmlSelectionScopeState();
+}
+
+class _PagedHtmlSelectionScopeState extends State<_PagedHtmlSelectionScope> {
+  final SelectionListenerNotifier _notifier = SelectionListenerNotifier();
+
+  @override
+  void dispose() {
+    _notifier.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _notifier);
 }

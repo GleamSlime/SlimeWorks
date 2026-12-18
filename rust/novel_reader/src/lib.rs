@@ -13,7 +13,7 @@ pub mod folder_cover;
 pub mod http_bridge_register;
 pub mod parser;
 pub mod scanner;
-pub mod search;
+pub mod search_index;
 pub mod types;
 
 pub use ai_tasks::*;

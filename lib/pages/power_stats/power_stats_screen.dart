@@ -28,6 +28,7 @@ import 'package:slime_works/pages/power_stats/components/power_stats_chart.dart'
 import 'package:slime_works/pages/power_stats/components/power_stats_hero.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_live_card.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_tape.dart';
+import 'package:slime_works/pages/power_stats/components/power_stats_export_menu.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 
 part 'components/power_stats_summary.dart';
@@ -161,6 +162,8 @@ class _PowerStatsScreenState extends State<PowerStatsScreen>
         mobileBodyHandlesInsets: true,
         actions: [
           _buildNodeSwitcher(context),
+          SizedBox(width: m.kSpace8),
+          PowerStatsExportMenu(viewModel: _viewModel),
           SizedBox(width: m.kSpace8),
           _buildFetchButton(context),
           SizedBox(width: m.kSpace8),

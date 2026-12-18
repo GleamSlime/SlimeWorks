@@ -51,6 +51,19 @@ impl ModuleManager {
         dest.with_file_name(format!(".{}.{}.{}.part", name, std::process::id(), seq))
     }
 
+    /// 从文件元数据读取安装时间，读取失败返回空字符串。
+    fn format_installed_at(metadata: &fs::Metadata) -> String {
+        metadata
+            .modified()
+            .ok()
+            .map(|time| {
+                chrono::DateTime::<chrono::Local>::from(time)
+                    .format("%Y-%m-%d %H:%M:%S")
+                    .to_string()
+            })
+            .unwrap_or_default()
+    }
+
     /// 获取模块配置（从远程或缓存）
     async fn get_config(&self) -> Result<ModulesConfig, String> {
         fetch_modules_config(&self.config_url).await
@@ -260,7 +273,7 @@ impl ModuleManager {
                                         file_path: entry.path().to_string_lossy().to_string(),
                                         module_type: ModuleType::DynamicLibrary,
                                         file_size: metadata.len(),
-                                        installed_at: "".to_string(), // TODO(#32): 从文件元数据获取安装时间
+                                        installed_at: Self::format_installed_at(&metadata),
                                     });
                                 }
                             }
@@ -286,7 +299,7 @@ impl ModuleManager {
                                         file_path: entry.path().to_string_lossy().to_string(),
                                         module_type: ModuleType::Executable,
                                         file_size: metadata.len(),
-                                        installed_at: "".to_string(),
+                                        installed_at: Self::format_installed_at(&metadata),
                                     });
                                 }
                             }
@@ -370,7 +383,7 @@ impl ModuleManager {
                                     file_path: entry.path().to_string_lossy().to_string(),
                                     module_type: ModuleType::DynamicLibrary,
                                     file_size: metadata.len(),
-                                    installed_at: "".to_string(),
+                                    installed_at: Self::format_installed_at(&metadata),
                                 });
                             }
                         }
@@ -401,7 +414,7 @@ impl ModuleManager {
                                                     .to_string(),
                                                 module_type: ModuleType::Executable,
                                                 file_size: metadata.len(),
-                                                installed_at: "".to_string(),
+                                                installed_at: Self::format_installed_at(&metadata),
                                             });
                                         }
                                     }
@@ -454,6 +467,42 @@ mod tests {
         assert!(final_file.exists(), "下载失败后旧文件必须保留");
         assert_eq!(fs::read(&final_file).unwrap(), b"old-version");
         assert!(!part.exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 已安装模块列表应使用文件修改时间作为安装时间，而不是空字符串。
+    #[test]
+    fn installed_at_reads_file_metadata() {
+        let dir = std::env::temp_dir().join(format!("sw_mm_time_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let dll_dir = dir.join("dll");
+        let bin_dir = dir.join("bin").join("ffmpeg");
+        fs::create_dir_all(&dll_dir).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
+        let dll_path = dll_dir.join("capture_proxy_1-2-0-3.so");
+        let bin_path = bin_dir.join("ffmpeg_6-0-1-5");
+        fs::write(&dll_path, b"dll").unwrap();
+        fs::write(&bin_path, b"bin").unwrap();
+
+        let expected_dll = ModuleManager::format_installed_at(&fs::metadata(&dll_path).unwrap());
+        let expected_bin = ModuleManager::format_installed_at(&fs::metadata(&bin_path).unwrap());
+        assert!(!expected_dll.is_empty());
+        assert!(chrono::NaiveDateTime::parse_from_str(&expected_dll, "%Y-%m-%d %H:%M:%S").is_ok());
+
+        let manager = ModuleManager::new(dir.clone(), String::new());
+        let installed = manager.list_installed_versions("capture_proxy").unwrap();
+        assert_eq!(installed.len(), 1);
+        assert_eq!(installed[0].installed_at, expected_dll);
+
+        let all = manager.list_all_modules().unwrap();
+        let dll_module = all
+            .iter()
+            .find(|m| m.module_name == "capture_proxy")
+            .unwrap();
+        assert_eq!(dll_module.installed_at, expected_dll);
+        let exe_module = all.iter().find(|m| m.module_name == "ffmpeg").unwrap();
+        assert_eq!(exe_module.installed_at, expected_bin);
 
         let _ = fs::remove_dir_all(&dir);
     }

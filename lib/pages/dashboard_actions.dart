@@ -25,6 +25,26 @@ extension _DashboardActions on _DashboardScreenState {
             icon: DrawIcon(StrokeIcons.add, size: AppTheme.metrics.iconSize16, color: s.accentText),
             label: const Text('添加组件'),
           ),
+        PopupMenuButton<String>(
+          key: const ValueKey('dashboard-layout-menu'),
+          tooltip: '布局导入导出',
+          icon: DrawIcon(
+            StrokeIcons.moreHoriz,
+            size: AppTheme.metrics.iconSize20,
+            color: s.textTertiary,
+          ),
+          onSelected: (value) {
+            if (value == 'export') {
+              unawaited(_exportLayout());
+            } else if (value == 'import') {
+              unawaited(_importLayout());
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'export', child: Text('导出布局')),
+            PopupMenuItem(value: 'import', child: Text('导入布局')),
+          ],
+        ),
         if (_editing) ...[
           SizedBox(width: AppTheme.metrics.kSpace4),
           TextButton.icon(
@@ -85,6 +105,96 @@ extension _DashboardActions on _DashboardScreenState {
 
   Future<void> _resetLayout() async {
     await _layout.reset();
+  }
+
+  /// 导出当前节点的概览布局 JSON 文件。
+  Future<void> _exportLayout() async {
+    await _layout.ensureInitialized();
+    if (!mounted) return;
+    final document = _layout.document;
+    if (document == null) return;
+    try {
+      final text = encodeDashboardLayoutTransfer(document);
+      final bytes = Uint8List.fromList(utf8.encode(text));
+      final now = DateTime.now();
+      String two(int value) => value.toString().padLeft(2, '0');
+      final stamp = '${now.year}${two(now.month)}${two(now.day)}';
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: '导出概览布局',
+        fileName: 'dashboard_layout_$stamp.json',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: bytes,
+        lockParentWindow: true,
+      );
+      if (path == null || !mounted) return;
+      if (!Platform.isAndroid && !Platform.isIOS) {
+        await File(path).writeAsString(text);
+      }
+      if (!mounted) return;
+      AppFeedback.success('已导出布局到 $path');
+    } catch (error) {
+      if (!mounted) return;
+      AppFeedback.error('导出布局失败：$error');
+    }
+  }
+
+  /// 导入布局到当前节点；选文件期间节点切换则拒绝，避免跨节点串写。
+  Future<void> _importLayout() async {
+    await _layout.ensureInitialized();
+    if (!mounted) return;
+    final source = _layout.mutationContext;
+    if (source == null) return;
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        dialogTitle: '导入概览布局',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        allowMultiple: false,
+        withData: true,
+        lockParentWindow: true,
+      );
+      if (!mounted || result == null || result.files.isEmpty) return;
+      if (!_layout.isMutationCurrent(source)) {
+        AppFeedback.warning('当前节点已切换，已取消导入');
+        return;
+      }
+      final file = result.files.single;
+      final rawBytes =
+          file.bytes ?? (file.path != null ? await File(file.path!).readAsBytes() : null);
+      if (rawBytes == null) {
+        AppFeedback.error('无法读取布局文件');
+        return;
+      }
+      if (rawBytes.length > 1024 * 1024) {
+        AppFeedback.error('布局文件过大，已拒绝导入');
+        return;
+      }
+      final imported = decodeDashboardLayoutTransfer(
+        utf8.decode(rawBytes, allowMalformed: false),
+      );
+      if (!mounted) return;
+      if (!_layout.isMutationCurrent(source)) {
+        AppFeedback.warning('当前节点已切换，已取消导入');
+        return;
+      }
+      final applied = await _layout.importDocument(imported, source: source);
+      if (!mounted) return;
+      if (!applied) {
+        AppFeedback.info('布局未变化或当前节点已切换');
+        return;
+      }
+      final status = _layout.syncStatus.value;
+      if (status == DashboardSyncStatus.error || status == DashboardSyncStatus.unsupported) {
+        AppFeedback.warning('布局已应用，但同步到节点失败，可稍后重试');
+      } else {
+        AppFeedback.success('已导入布局（${imported.widgetCount} 个组件）');
+      }
+    } on FormatException catch (error) {
+      if (mounted) AppFeedback.error('导入失败：${error.message}');
+    } catch (error) {
+      if (mounted) AppFeedback.error('导入布局失败：$error');
+    }
   }
 
   void _removeWidget(String id) {

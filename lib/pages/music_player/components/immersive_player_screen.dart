@@ -15,6 +15,7 @@ import 'package:slime_works/core/widgets/glass_surface.dart';
 import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/pages/music_player/components/eq_panel.dart';
 import 'package:slime_works/pages/music_player/components/player_controls.dart';
+import 'package:slime_works/pages/music_player/components/player_tool_sheets.dart';
 import 'package:slime_works/pages/music_player/components/waveform_seek_bar.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
@@ -464,6 +465,55 @@ class ImmersivePlayerScreen extends StatelessWidget {
                   Navigator.pop(ctx);
                   _showEqPanel(context);
                 },
+              ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('immersive_menu_speed'),
+                  leading: DrawIcon(StrokeIcons.speed),
+                  title: const Text('播放速度'),
+                  trailing: Text(
+                    formatPlaybackRate(viewModel.playbackRate.value),
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showPlaybackSpeedSheet(context, viewModel);
+                  },
+                ),
+              ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('immersive_menu_sleep'),
+                  leading: DrawIcon(StrokeIcons.timer),
+                  title: const Text('睡眠定时器'),
+                  trailing: Text(
+                    viewModel.sleepTimerRemainingSeconds.value > 0
+                        ? formatSleepTimerRemaining(
+                            viewModel.sleepTimerRemainingSeconds.value,
+                          )
+                        : '关闭',
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showSleepTimerSheet(context, viewModel);
+                  },
+                ),
+              ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('immersive_menu_ab_repeat'),
+                  leading: DrawIcon(StrokeIcons.eventRepeat),
+                  title: const Text('A-B 复读'),
+                  trailing: Text(
+                    viewModel.abRepeatActive ? '已设置' : '未设置',
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showABRepeatSheet(context, viewModel);
+                  },
+                ),
               ),
               const Divider(),
               ListTile(
