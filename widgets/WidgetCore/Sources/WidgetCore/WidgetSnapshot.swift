@@ -655,6 +655,17 @@ public struct WidgetSnapshotBundle: Codable, Equatable, Sendable {
         snapshots[kind]
     }
 
+    /// 隐私模式下保留快照键与节点配置，但清空所有业务数据，避免书库/米家内容落盘或展示。
+    public func redacted() -> WidgetSnapshotBundle {
+        WidgetSnapshotBundle(
+            schemaVersion: schemaVersion,
+            updatedAt: updatedAt,
+            privacyHidden: true,
+            snapshots: snapshots.mapValues { $0.redacted() },
+            nodes: nodes
+        )
+    }
+
     public func privacyHidden(for kind: WidgetSnapshotKind) -> Bool {
         privacyHidden || snapshots[kind]?.privacyHidden == true
     }
