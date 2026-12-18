@@ -13,6 +13,26 @@ void main() {
     }
   });
 
+  test('最近阅读 action 与 Rust 分支、超时及节点调用一致', () {
+    final handlers = File(
+      'rust/src/node_server/handlers.rs',
+    ).readAsStringSync();
+    expect(handlers, contains('"${NodeActions.listRecentNovels}"'));
+    final service = File(
+      'lib/core/services/node/node_settings_service.dart',
+    ).readAsStringSync();
+    expect(service, contains('NodeActions.listRecentNovels'));
+    expect(
+      service,
+      isNot(contains("action: '${NodeActions.listRecentNovels}'")),
+    );
+    final options = NodeSettingsService()
+        .nodeCallOptionsForActionForTest(NodeActions.listRecentNovels);
+    expect(options, isNotNull);
+    expect(options!.sendTimeout, const Duration(seconds: 12));
+    expect(options.receiveTimeout, const Duration(seconds: 20));
+  });
+
   test('Markdown action 与 Rust 分发分支一致', () {
     final source = File('rust/src/node_server/handlers.rs').readAsStringSync();
     final markdownSource = File(

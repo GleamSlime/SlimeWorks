@@ -39,6 +39,18 @@ class _StubNodeSettingsService extends NodeSettingsService {
   Future<List<Map<String, dynamic>>> fetchNodeNovelFolders(
     NodeEndpoint node,
   ) async => foldersPayload;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchNodeRecentNovels(
+    NodeEndpoint node, {
+    int limit = 50,
+  }) async {
+    if (throwOnFetch) throw Exception('节点离线');
+    return novelsPayload
+        .where((item) => item['last_read_at'] != null)
+        .take(limit)
+        .toList();
+  }
 }
 
 // ── 数据构造辅助 ─────────────────────────────────────────────────────────────

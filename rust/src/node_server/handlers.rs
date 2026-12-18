@@ -1344,6 +1344,16 @@ async fn dispatch_action_inner(
             .map_err(|e| format!("获取小说列表任务失败: {}", e))?
         }
 
+        // 最近阅读独立加载：只返回 last_read_at 非空的少量书，不读章节数/封面。
+        "list_recent_novels" => {
+            let params = params.clone();
+            tokio::task::spawn_blocking(move || {
+                super::novel_read::list_recent_novels_blocking(&params)
+            })
+            .await
+            .map_err(|e| format!("获取最近阅读任务失败: {}", e))?
+        }
+
         // 章节数补齐：节点侧解析书籍并落盘 chapter_counts.json。
         // 客户端在远程模式下按批调用（每批 limit 本），逐批回填卡片上的「章节 N」。
         // 只补没有记录的 id；解析失败的也不写伪值，让卡片继续显示「--」留待下次重试。

@@ -8,6 +8,7 @@ abstract final class NodeActions {
 
   /// 小说库：按需补生成文件夹合成封面（缓存缺失时批量触发一次）。
   static const String ensureNovelFolderCovers = 'ensure_novel_folder_covers';
+  static const String listRecentNovels = 'list_recent_novels';
   static const String getNovelDetails = 'get_novel_details';
   static const String addNovelReadingSeconds = 'add_novel_reading_seconds';
   static const String getNovelReadingStats = 'get_novel_reading_stats';
@@ -223,6 +224,12 @@ abstract final class NodeActionTimeouts {
       return Options(
         sendTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 45),
+      );
+    }
+    if (action == NodeActions.listRecentNovels) {
+      return Options(
+        sendTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 20),
       );
     }
     // 推荐：10 万本书首次懒建倒排索引可能略慢，但结果只返回当页少量 id。
