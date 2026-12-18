@@ -129,11 +129,12 @@ pub fn insert_job(input: NewJob) -> Result<JobRow, String> {
         if let Some((id, state)) = existing {
             let current = JobState::parse(&state).unwrap_or(JobState::Failed);
             if !current.is_terminal() {
-                // 队列里的重复扫描只刷新体积/指纹
+                // 队列里的重复扫描只刷新体积/指纹与参数快照，不改任务状态
                 conn.execute(
                     "UPDATE jobs SET source_size = ?2, source_mtime = ?3, source_fingerprint = ?4,
                         probe_fingerprint = ?5, rule_fingerprint = ?6, media_duration_ms = ?7,
-                        updated_at = ?8 WHERE id = ?1",
+                        preset = ?8, params_snapshot = ?9, src_video_bitrate = ?10,
+                        src_audio_bitrates = ?11, updated_at = ?12 WHERE id = ?1",
                     params![
                         id,
                         input.source_size,
@@ -142,6 +143,10 @@ pub fn insert_job(input: NewJob) -> Result<JobRow, String> {
                         input.probe_fingerprint,
                         input.rule_fingerprint,
                         input.media_duration_ms,
+                        input.preset,
+                        input.params_snapshot,
+                        input.src_video_bitrate,
+                        input.src_audio_bitrates,
                         now
                     ],
                 )
@@ -169,11 +174,13 @@ pub fn insert_job(input: NewJob) -> Result<JobRow, String> {
             conn.execute(
                 "UPDATE jobs SET source_size = ?2, source_mtime = ?3, source_fingerprint = ?4,
                     probe_fingerprint = ?5, rule_fingerprint = ?6, media_duration_ms = ?7,
-                    preset = ?8, params_snapshot = ?10, state = 'queued', stage = 'discovered', attempt_count = 0,
+                    preset = ?8, params_snapshot = ?9, src_video_bitrate = ?10,
+                    src_audio_bitrates = ?11, state = 'queued', stage = 'discovered', attempt_count = 0,
                     recover_count = 0, error_code = '', error_message = '', output_path = '',
                     final_path = '', output_fingerprint = '', output_size = 0,
                     verified = 0, source_removed = 0, delete_state = 'none', pending_op = '',
-                    reused = 0, finished_at = 0, temp_path = '', run_started_at = 0, updated_at = ?9
+                    reused = 0, finished_at = 0, temp_path = '', run_started_at = 0,
+                    progress_percent = 0, updated_at = ?12
                  WHERE id = ?1",
                 params![
                     id,
@@ -184,8 +191,10 @@ pub fn insert_job(input: NewJob) -> Result<JobRow, String> {
                     input.rule_fingerprint,
                     input.media_duration_ms,
                     input.preset,
-                    now,
-                    input.params_snapshot
+                    input.params_snapshot,
+                    input.src_video_bitrate,
+                    input.src_audio_bitrates,
+                    now
                 ],
             )
             .map_err(|e| format!("重新入队压缩任务失败: {}", e))?;
@@ -566,6 +575,20 @@ pub fn set_source_removed(id: &str, removed: bool) -> Result<(), String> {
     })
 }
 
+/// 标记任务复用了已有成品（未重新编码）。
+pub fn set_reused(id: &str, reused: bool) -> Result<(), String> {
+    with_conn(|conn| {
+        conn.execute(
+            "UPDATE jobs SET reused = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, if reused { 1i64 } else { 0i64 }, now_ms()],
+        )
+        .map_err(|e| format!("更新任务复用标记失败: {}", e))?;
+        Ok(())
+    })?;
+    bump_data_version();
+    Ok(())
+}
+
 pub fn set_pending_op(id: &str, op: &str) -> Result<(), String> {
     with_conn(|conn| {
         conn.execute(
@@ -730,54 +753,8 @@ pub fn bump_recover_count(id: &str) -> i64 {
     .unwrap_or(0)
 }
 
-/// 记录正在运行的 FFmpeg 进程，供崩溃后核对并清理残留（不持久化 PID 就无法安全恢复）。
-pub fn record_process(job_id: &str, pid: u32) {
-    let signature = crate::process::process_signature(pid).unwrap_or_default();
-    let _ = super::with_conn(|conn| {
-        super::set_setting(conn, &format!("job_pid:{job_id}"), &pid.to_string())?;
-        super::set_setting(conn, &format!("job_pid_sig:{job_id}"), &signature)
-    });
-}
-
-pub fn clear_process(job_id: &str) {
-    let _ = super::with_conn(|conn| {
-        conn.execute(
-            "DELETE FROM settings WHERE key IN (?1, ?2)",
-            params![format!("job_pid:{job_id}"), format!("job_pid_sig:{job_id}")],
-        )
-        .map_err(|e| format!("清理进程记录失败: {}", e))?;
-        Ok(())
-    });
-}
-
-/// 仍记录着进程号的任务（重启后据此核对残留 FFmpeg）。
-pub fn active_processes() -> Vec<(String, u32, String)> {
-    with_conn(|conn| {
-        let mut stmt = conn
-            .prepare("SELECT key, value FROM settings WHERE key LIKE 'job_pid:%'")
-            .map_err(|e| format!("查询进程记录失败: {}", e))?;
-        let rows = stmt
-            .query_map([], |row| {
-                let key: String = row.get(0)?;
-                let value: String = row.get(1)?;
-                Ok((key, value))
-            })
-            .map_err(|e| format!("查询进程记录失败: {}", e))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap_or_default();
-        let mut result = Vec::new();
-        for (key, value) in rows {
-            let job_id = key.trim_start_matches("job_pid:").to_string();
-            let Ok(pid) = value.parse::<u32>() else {
-                continue;
-            };
-            let signature = super::get_setting(conn, &format!("job_pid_sig:{job_id}")).unwrap_or_default();
-            result.push((job_id, pid, signature));
-        }
-        Ok(result)
-    })
-    .unwrap_or_default()
-}
+mod process;
+pub use process::*;
 
 pub mod summary;
 pub use summary::*;

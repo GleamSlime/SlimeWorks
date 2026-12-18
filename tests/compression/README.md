@@ -8,6 +8,7 @@
 |---|---|---|
 | 合成媒体 fixture（AVI / MPEG-TS / 损坏 / 无音轨 / 多音轨 / 封面 / HDR / VFR / 旋转等） | `run.sh fixtures` | 云端与本机 |
 | 合成素材自动化验收（环境、判定、隔离、校准、语义、模板） | `run.sh accept` | 云端与本机 |
+| 四预设同副本矩阵（HDR/10-bit、多声道、多格式、音画时长、SSIM/VMAF） | `run.sh accept` 的 `I 预设矩阵` | 云端与本机 |
 | 只读来源 → 隔离代表样本副本（含大文件截取、覆盖桶、来源快照） | `run.sh prepare-copy` | 本机（需要真实样本） |
 | 候选压缩参数矩阵校准与报告 | `run.sh calibrate` | 云端（fixture）/ 本机（真实副本） |
 | 五种源文件策略独立副本 + 真实样本清单 | `run.sh real-matrix` | 本机 |
@@ -56,8 +57,11 @@ tests/compression/
 # 1. 生成合成 fixture（core + extended；optional 需要额外显式选择）
 bash tests/compression/run.sh fixtures --groups core,extended
 
-# 2. 跑自动化验收：环境、fixture 判定、隔离、校准管线、5% 语义、模板
+# 2. 跑自动化验收：环境、fixture 判定、隔离、校准管线、四预设矩阵、5% 语义、模板
 bash tests/compression/run.sh accept
+
+# 3. Rust 侧 #62 定向自动化：严格 5% 真实转码、故障注入崩溃恢复、去重、故障矩阵
+bash scripts/compression_check.sh --acceptance
 ```
 
 验收只输出结论表，完整日志和摘要位于：
@@ -118,5 +122,7 @@ bash tests/compression/run.sh real-matrix --test-root "$SLIME_MEDIA_TEST_ROOT" -
 
 - 合成 fixture 使用 `testsrc2`/`sine`，不能代表真实画质分布，只验证流程与边界。
 - 尺寸/码率组合默认不跑；需要 `calibrate --ladders` 或 `real-matrix --calibrate`，任务数会成倍增加。
-- 云端 FFmpeg 可能没有 `libvmaf`；报告会记录能力缺失并保留 `—`。
+- 云端 FFmpeg 可能没有 `libvmaf`；报告会记录能力缺失并保留 `—`，不以 SSIM 冒充。
+- 四预设矩阵只证明合成样本上的参数/容器/声道/10-bit/音画时长与指标管线；HDR 主观色彩、音画同步听感与真实样本 VMAF 仍需人工复核。
 - Windows/macOS/iOS 的真机行为无法由本目录脚本替代，仍需按 PRD 5.2.14 人工验收。
+- 故障注入钩子只在调试/测试构建启用（`debug_assertions`），发布构建为空操作；`cargo test -p compression_module` 与 `scripts/compression_check.sh --acceptance` 均会覆盖。
