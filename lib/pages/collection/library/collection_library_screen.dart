@@ -976,46 +976,74 @@ class _CollectionLibraryScreenState
             onDragExited: (_) => setState(() => _isExternalDropHovering = false),
             child: Stack(
               children: [
-                Obx(() {
-                  final isSelecting = viewModel.isSelecting.value;
-                  final inFolder = viewModel.currentFolderId.value != null;
+                Builder(
+                  builder: (bodyContext) {
+                    final topInset = mobileTopInset(bodyContext);
+                    return Obx(() {
+                      final isSelecting = viewModel.isSelecting.value;
+                      final inFolder = viewModel.currentFolderId.value != null;
+                      final showRootTabs = !inFolder;
+                      final content = showRootTabs && _libraryTabIndex == 0
+                          ? LibraryHomeView(
+                              viewModel: viewModel,
+                              onBrowseAll: () =>
+                                  setState(() => _libraryTabIndex = 1),
+                              onRefresh: _refreshAll,
+                            )
+                          : _buildGrid(isSelecting, inFolder);
 
-                  return Column(
-                    children: [
-                      LibraryLoadErrorBanner(
-                        viewModel: viewModel,
-                        initializationError: initializationError,
-                        onRetry: () => unawaited(_refreshAll()),
-                      ),
-                      if (viewModel.currentFolderId.value == null)
-                        LibraryRootTabs(
-                          index: _libraryTabIndex,
-                          onChanged: (index) {
-                            setState(() => _libraryTabIndex = index);
-                            if (index == 0) {
-                              unawaited(_refreshReadingStats());
-                            }
-                          },
-                        )
-                      else
-                        // 文件夹内仍保留一条呼吸间距，顶栏返回键负责回到根目录
-                        SizedBox(height: appMetrics.kSpace8),
-                      Expanded(
-                        child:
-                            viewModel.currentFolderId.value == null &&
-                                _libraryTabIndex == 0
-                            ? LibraryHomeView(
-                                viewModel: viewModel,
-                                onBrowseAll: () =>
-                                    setState(() => _libraryTabIndex = 1),
-                                onRefresh: _refreshAll,
-                              )
-                            : _buildGrid(isSelecting, inFolder),
-                      ),
-                      if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
-                    ],
-                  );
-                }),
+                      return Column(
+                        children: [
+                          if (showRootTabs)
+                            Padding(
+                              // 根页签是固定头部：顶栏/安全区高度只在此处让一次，
+                              // 下方滚动内容不再重复补顶栏 inset。
+                              padding: EdgeInsets.only(top: topInset),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  LibraryLoadErrorBanner(
+                                    viewModel: viewModel,
+                                    initializationError: initializationError,
+                                    onRetry: () => unawaited(_refreshAll()),
+                                    includeTopInset: false,
+                                  ),
+                                  LibraryRootTabs(
+                                    index: _libraryTabIndex,
+                                    onChanged: (index) {
+                                      setState(() => _libraryTabIndex = index);
+                                      if (index == 0) {
+                                        unawaited(_refreshReadingStats());
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            )
+                          else ...[
+                            LibraryLoadErrorBanner(
+                              viewModel: viewModel,
+                              initializationError: initializationError,
+                              onRetry: () => unawaited(_refreshAll()),
+                            ),
+                            // 文件夹内仍保留一条呼吸间距，顶栏返回键负责回到根目录
+                            SizedBox(height: appMetrics.kSpace8),
+                          ],
+                          Expanded(
+                            child: showRootTabs && topInset > 0
+                                ? MediaQuery.removePadding(
+                                    context: bodyContext,
+                                    removeTop: true,
+                                    child: content,
+                                  )
+                                : content,
+                          ),
+                          if (isSelecting) LibrarySelectionBar(viewModel: viewModel),
+                        ],
+                      );
+                    });
+                  },
+                ),
                 if (_isExternalDropHovering)
                   Positioned.fill(
                     child: IgnorePointer(
