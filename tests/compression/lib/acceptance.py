@@ -347,6 +347,129 @@ def _calibration_checks(rec: Recorder, work_dir: Path, fixture_dir: Path) -> Non
         rec.add("E 校准", "VMAF 指标", "SKIP", "本机 FFmpeg 无 libvmaf，报告保留 —")
 
 
+def _preset_matrix_checks(rec: Recorder, work_dir: Path, fixture_dir: Path) -> None:
+    """四预设同副本矩阵：覆盖 HDR/10-bit、多声道、多格式与音画时长。"""
+    paths = [
+        fixture_dir / "nested" / "sub" / "mp4_h264_720p_nested.mp4",
+        fixture_dir / "video" / "mkv_h264_ac3_multi.mkv",
+        fixture_dir / "video" / "avi_mpeg2_mp3.avi",
+        fixture_dir / "video" / "ts_h264_aac.ts",
+        fixture_dir / "video" / "mkv_hdr10.mkv",
+        fixture_dir / "audio" / "mp3_320.mp3",
+        fixture_dir / "audio" / "m4a_aac.m4a",
+        fixture_dir / "audio" / "flac_lossless.flac",
+        fixture_dir / "audio" / "wav_pcm_51.wav",
+    ]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        rec.add("I 预设矩阵", "矩阵输入齐全", "FAIL", f"缺少 {missing}")
+        return
+    try:
+        inputs = calibration.load_inputs([str(path) for path in paths], None, limit=None, max_duration=None)
+        config = calibration.load_config()
+        result = calibration.calibrate(
+            inputs,
+            config,
+            work_dir / "preset-matrix",
+            preset_ids={"quality", "speed", "small", "audio-quality"},
+            timeout=900,
+            hash_source=True,
+        )
+    except (ToolError, OSError) as error:
+        rec.add("I 预设矩阵", "四预设矩阵执行", "FAIL", str(error))
+        return
+    payload = load_json(Path(result["results"]))
+    records = payload.get("results") or []
+    presets_seen = {item["preset"] for item in records if item.get("status") == "ok"}
+    rec.add(
+        "I 预设矩阵",
+        "四预设同副本矩阵",
+        "PASS"
+        if result["jobs"] > 0
+        and result["failed"] == 0
+        and presets_seen == {"quality", "speed", "small", "audio-quality"}
+        else "FAIL",
+        f"{result['jobs']} 个任务，失败 {result['failed']} 个，预设 {sorted(presets_seen)}",
+    )
+    rec.add(
+        "I 预设矩阵",
+        "来源哈希未变化",
+        "FAIL" if result["source_problems"] else "PASS",
+        "；".join(result["source_problems"]) if result["source_problems"] else "",
+    )
+
+    def ok_records(name: str) -> list[dict[str, Any]]:
+        return [item for item in records if Path(item["input"]).name == name and item.get("status") == "ok"]
+
+    hdr_ok = True
+    hdr_outputs = []
+    for item in ok_records("mkv_hdr10.mkv"):
+        probe = item.get("output_probe") or {}
+        hdr_outputs.append((item["preset"], probe.get("pix_fmt"), probe.get("hdr")))
+        if not probe.get("hdr") or "10" not in str(probe.get("pix_fmt", "")):
+            hdr_ok = False
+    rec.add(
+        "I 预设矩阵",
+        "HDR/10-bit 保持",
+        "PASS" if hdr_ok and hdr_outputs else "FAIL",
+        str(hdr_outputs),
+    )
+    wav_ok = True
+    wav_outputs = []
+    for item in ok_records("wav_pcm_51.wav"):
+        probe = item.get("output_probe") or {}
+        channels = probe.get("channels") or []
+        wav_outputs.append((item["preset"], channels))
+        if not channels or min(channels) < 6:
+            wav_ok = False
+    rec.add(
+        "I 预设矩阵",
+        "多声道保持",
+        "PASS" if wav_ok and wav_outputs else "FAIL",
+        str(wav_outputs),
+    )
+
+    drift = []
+    for item in records:
+        if item.get("status") != "ok":
+            continue
+        probe = item.get("output_probe") or {}
+        if probe.get("has_video") and probe.get("has_audio"):
+            delta = abs(float(item.get("output_duration") or 0) - float(item.get("source_duration") or 0))
+            if delta > 0.5:
+                drift.append(f"{Path(item['input']).name}/{item['preset']}={delta:.2f}s")
+    rec.add(
+        "I 预设矩阵",
+        "音画时长同步",
+        "PASS" if not drift else "FAIL",
+        "；".join(drift) if drift else "视频输出音画时长差均 ≤ 0.5s",
+    )
+
+    video_records = [item for item in records if (item.get("output_probe") or {}).get("has_video")]
+    ssim_ok = video_records and all(item.get("ssim") is not None for item in video_records)
+    rec.add(
+        "I 预设矩阵",
+        "SSIM 指标完整",
+        "PASS" if ssim_ok else "FAIL",
+        f"{len(video_records)} 个视频输出均产出 SSIM" if ssim_ok else "存在缺失 SSIM 的视频输出",
+    )
+    filters = ffmpeg_filters()
+    if "libvmaf" in filters:
+        vmaf_ok = video_records and all(item.get("vmaf") is not None for item in video_records)
+        rec.add("I 预设矩阵", "VMAF 指标", "PASS" if vmaf_ok else "FAIL", f"{len(video_records)} 个视频输出")
+    else:
+        rec.add("I 预设矩阵", "VMAF 指标", "SKIP", "本机 FFmpeg 无 libvmaf，报告保留 —")
+
+    suffixes = {Path(item["input"]).suffix.lower() for item in records if item.get("status") == "ok"}
+    needed = {".mp4", ".mkv", ".avi", ".ts", ".mp3", ".m4a", ".flac", ".wav"}
+    rec.add(
+        "I 预设矩阵",
+        "格式覆盖",
+        "PASS" if needed.issubset(suffixes) else "FAIL",
+        f"覆盖 {sorted(suffixes)}" if needed.issubset(suffixes) else f"缺少 {sorted(needed - suffixes)}",
+    )
+
+
 def _policy_checks(rec: Recorder) -> None:
     rec.add(
         "F 语义",
@@ -484,6 +607,7 @@ def run_acceptance(
     manifest = _fixture_checks(rec, fixture_dir, groups, force_fixtures)
     _isolation_checks(rec, work_dir, fixture_dir, manifest)
     _calibration_checks(rec, work_dir, fixture_dir)
+    _preset_matrix_checks(rec, work_dir, fixture_dir)
     _policy_checks(rec)
     _template_checks(rec)
     _real_sample_check(rec, work_dir)

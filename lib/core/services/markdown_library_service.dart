@@ -265,6 +265,8 @@ class MarkdownLibraryService implements MarkdownBackupApi {
     required String documentId,
     required List<int> bytes,
     required String fileName,
+    void Function(int sent, int total)? onProgress,
+    MarkdownTransferCancelToken? cancelToken,
   }) async {
     // 剪贴板/键盘图片本来就在内存中，但传输仍统一走分块会话，避免第二套上传契约。
     final directory = await Directory.systemTemp.createTemp(
@@ -277,6 +279,8 @@ class MarkdownLibraryService implements MarkdownBackupApi {
         documentId: documentId,
         filePath: file.path,
         fileName: fileName,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
       );
     } finally {
       await directory.delete(recursive: true);
@@ -380,11 +384,13 @@ class MarkdownLibraryService implements MarkdownBackupApi {
     required String filePath,
     required String fileName,
     void Function(int sent, int total)? onProgress,
+    MarkdownTransferCancelToken? cancelToken,
   }) async {
     final file = File(filePath);
     final length = await file.length();
     final sessionGeneration = _generation;
     final sessionNode = nodeId;
+    cancelToken?.throwIfCancelled();
     final started = await _run(NodeActions.markdownUploadStart, {
       'document_id': documentId,
       'file_name': fileName,
@@ -401,9 +407,12 @@ class MarkdownLibraryService implements MarkdownBackupApi {
     var offset = 0;
     var index = 0;
     try {
+      cancelToken?.throwIfCancelled();
+      onProgress?.call(0, length);
       final reader = file.openRead();
       await for (final block in reader) {
         for (var start = 0; start < block.length; start += safeChunkSize) {
+          cancelToken?.throwIfCancelled();
           final end = start + safeChunkSize > block.length
               ? block.length
               : start + safeChunkSize;
@@ -423,8 +432,10 @@ class MarkdownLibraryService implements MarkdownBackupApi {
           offset += bytes.length;
           index++;
           onProgress?.call(offset, length);
+          cancelToken?.throwIfCancelled();
         }
       }
+      cancelToken?.throwIfCancelled();
       return await _run(
         NodeActions.markdownUploadComplete,
         {'upload_id': uploadId},
@@ -455,6 +466,7 @@ class MarkdownLibraryService implements MarkdownBackupApi {
     required String ref,
     required String destinationPath,
     void Function(int received, int total)? onProgress,
+    MarkdownTransferCancelToken? cancelToken,
   }) async {
     final file = File(destinationPath);
     await file.parent.create(recursive: true);
@@ -465,6 +477,7 @@ class MarkdownLibraryService implements MarkdownBackupApi {
     var total = 0;
     try {
       while (true) {
+        cancelToken?.throwIfCancelled();
         final chunk = await _run(
           NodeActions.markdownDownloadChunk,
           {
@@ -477,6 +490,7 @@ class MarkdownLibraryService implements MarkdownBackupApi {
           sessionGeneration: sessionGeneration,
           sessionNode: sessionNode,
         );
+        cancelToken?.throwIfCancelled();
         if (chunk.offset != offset ||
             chunk.nextOffset != offset + chunk.bytes.length ||
             (chunk.bytes.isEmpty && !chunk.eof)) {
@@ -488,6 +502,7 @@ class MarkdownLibraryService implements MarkdownBackupApi {
         onProgress?.call(offset, total);
         if (chunk.eof) break;
       }
+      cancelToken?.throwIfCancelled();
       await sink.flush();
       await sink.close();
       if (total > 0 && offset != total) {

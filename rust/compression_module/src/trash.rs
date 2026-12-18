@@ -53,6 +53,9 @@ pub fn support() -> TrashSupport {
 
 /// 把源文件移入回收站；成功返回可展示的描述。
 pub fn move_to_trash(path: &Path) -> Result<String, String> {
+    if crate::fault::error_requested(crate::fault::FaultPoint::TrashFail) {
+        return Err("测试注入：回收站不可用".to_string());
+    }
     if !path.exists() {
         return Err(format!("源文件不存在: {}", path.display()));
     }

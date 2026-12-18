@@ -78,6 +78,9 @@ pub fn execute(
     };
     let config = dir.config();
     let source = PathBuf::from(&job.source_path);
+    // 本任务的最新记录：源文件或规则在排队期间变化后，删除校验与策略都使用新值
+    let mut owned_job = job.clone();
+    let job = &mut owned_job;
 
     // ── 1. 源文件与指纹复核（排队期间文件可能被替换）──────────────────────
     let metadata = match std::fs::metadata(&source) {
@@ -137,12 +140,13 @@ pub fn execute(
         return Ok(());
     }
     let rule_fingerprint = plan.rule_fingerprint.clone();
+    let rule_changed = rule_fingerprint != job.rule_fingerprint;
     // 落库参数快照：恢复时据此判断成品应包含哪些流
     let _ = jobs::set_params_snapshot(&job.id, &plan.params_json);
 
-    // 内容/规则与入队时不一致时刷新记录，后续去重以最新值为准
-    if source_changed || rule_fingerprint != job.rule_fingerprint {
-        let _ = jobs::insert_job(jobs::NewJob {
+    // 内容/规则与入队时不一致时刷新记录，后续删除校验与策略都以最新值为准
+    if source_changed || rule_changed {
+        jobs::insert_job(jobs::NewJob {
             directory_id: job.directory_id.clone(),
             rel_path: job.rel_path.clone(),
             source_path: job.source_path.clone(),
@@ -158,12 +162,55 @@ pub fn execute(
                 .unwrap_or_else(|_| "[]".to_string()),
             params_snapshot: plan.params_json.clone(),
             reuse: None,
-        });
-        // insert_job 对 running 记录只刷新体积/指纹，不会改状态
+        })?;
+        // insert_job 对 running 记录只刷新体积/指纹，不会改状态；本地同步一份新值
+        job.source_size = source_size;
+        job.source_mtime = mtime;
+        job.source_fingerprint = fingerprint.clone();
+        job.rule_fingerprint = rule_fingerprint.clone();
+        job.preset = plan.preset.clone();
+        job.params_snapshot = plan.params_json.clone();
+        job.media_duration_ms = source_probe.duration_ms;
     }
 
     // ── 3. 已有同规则成品直接复用（不重复编码）───────────────────────────
-    if let Some(reused) = source_policy::reuse_existing_output(&dir, &fingerprint, &rule_fingerprint) {
+    // 先看本任务自己的已校验成品（重试/删除策略变化时不必重新编码）
+    if !source_changed && !rule_changed && job.verified && !job.final_path.is_empty() {
+        let existing_path = PathBuf::from(&job.final_path);
+        if existing_path.is_file() {
+            let need_video = plan.video_codec != "none";
+            let need_audio = plan.audio_codec != "none";
+            if let Ok(existing) = source_policy::verify_output(
+                &existing_path,
+                &source_probe,
+                need_video,
+                need_audio,
+            ) {
+                if (job.output_fingerprint.is_empty()
+                    || existing.fingerprint == job.output_fingerprint)
+                    && existing.size < source_size
+                {
+                    let record = jobs::OutputRecord {
+                        output_path: job.output_path.clone(),
+                        final_path: job.final_path.clone(),
+                        output_size: existing.size,
+                        output_fingerprint: existing.fingerprint,
+                        out_video_bitrate: existing.video_bitrate,
+                        out_audio_bitrates: existing.audio_bitrates,
+                    };
+                    source_policy::apply_policy_for_existing(job, &dir, &plan, record)?;
+                    return Ok(());
+                }
+            }
+        }
+    }
+    if let Some(reused) = source_policy::reuse_existing_output(
+        job,
+        &dir,
+        &plan,
+        &fingerprint,
+        &rule_fingerprint,
+    ) {
         source_policy::apply_policy_for_existing(job, &dir, &plan, reused)?;
         return Ok(());
     }
@@ -189,7 +236,27 @@ pub fn execute(
             return Ok(());
         }
     };
+    if crate::fault::error_requested(crate::fault::FaultPoint::DiskSpace) {
+        finish(
+            job,
+            JobState::Failed,
+            Stage::Done,
+            "disk_space",
+            "测试注入：磁盘空间不足",
+        )?;
+        return Ok(());
+    }
     let _ = jobs::set_temp_path(&job.id, &temp_path.to_string_lossy());
+    if crate::fault::error_requested(crate::fault::FaultPoint::ReadOnly) {
+        finish(
+            job,
+            JobState::Failed,
+            Stage::Done,
+            "temp_unwritable",
+            "测试注入：输出目录只读",
+        )?;
+        return Ok(());
+    }
     if let Err(err) = std::fs::remove_file(&temp_path) {
         if err.kind() != std::io::ErrorKind::NotFound {
             finish(
@@ -259,6 +326,7 @@ pub fn execute(
         cleanup_temp(&temp_path);
         return Ok(());
     }
+    crate::fault::hit(crate::fault::FaultPoint::Verifying);
     let need_video = plan.video_codec != "none";
     let need_audio = plan.audio_codec != "none";
     let output = match verify_output(&temp_path, &source_probe, need_video, need_audio) {

@@ -17,6 +17,7 @@ class WidgetStateSubscriptions {
     required RxList<Map<String, dynamic>> mijiaOverviews,
     required RxBool privacy,
     required WidgetSnapshotCoordinator coordinator,
+    RxMap<String, int>? libraryReadingSeconds,
     Duration refreshDebounce = const Duration(seconds: 2),
   }) : _refreshDebounce = refreshDebounce,
        _coordinator = coordinator,
@@ -31,6 +32,8 @@ class WidgetStateSubscriptions {
       powerSummary.listen((_) => _scheduleRefresh('power')),
       powerAggregated.listen((_) => _scheduleRefresh('power')),
       mijiaOverviews.listen((_) => _scheduleRefresh('mijia')),
+      if (libraryReadingSeconds != null)
+        libraryReadingSeconds.listen((_) => _scheduleRefresh('library')),
       privacy.listen((_) => coordinator.handlePrivacyChanged()),
     ]);
   }

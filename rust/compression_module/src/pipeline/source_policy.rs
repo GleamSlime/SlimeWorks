@@ -40,7 +40,9 @@ pub(super) fn finalize_output(
     if final_path.exists() {
         if let Ok(existing) = verify_output(&final_path, source_probe, false, false) {
             if existing.fingerprint == output.fingerprint {
-                cleanup_temp(temp_path);
+                if paths::path_key(temp_path) != paths::path_key(&final_path) {
+                    cleanup_temp(temp_path);
+                }
                 let record = OutputRecord {
                     output_path: final_path.to_string_lossy().to_string(),
                     final_path: final_path.to_string_lossy().to_string(),
@@ -75,6 +77,7 @@ pub(super) fn finalize_output(
         )?;
         return Ok(());
     }
+    crate::fault::hit(crate::fault::FaultPoint::FinalizedOutput);
     let record = OutputRecord {
         output_path: final_path.to_string_lossy().to_string(),
         final_path: final_path.to_string_lossy().to_string(),
@@ -292,11 +295,13 @@ pub fn remove_source_and_restore_name(
         },
         "",
     )?;
+    crate::fault::hit(crate::fault::FaultPoint::AfterSourceDelete);
 
     // 成品改回原名；原路径被占用时绝不覆盖
     if !verify_state(job, JobState::RestoringName, Stage::RestoringName) {
         return Ok(());
     }
+    crate::fault::hit(crate::fault::FaultPoint::BeforeRestoreName);
     restore_name_only(job, dir, source, record)
 }
 
@@ -314,10 +319,19 @@ fn restore_name_only(
             .and_then(|meta| content_fingerprint(source, &meta))
             .unwrap_or_default();
         if !existing_fp.is_empty() && existing_fp == record.output_fingerprint {
-            let _ = index::remove_output_by_path(&paths::path_key(Path::new(
-                &record.final_path,
-            )));
-            cleanup_temp(Path::new(&record.final_path));
+            let final_path = Path::new(&record.final_path);
+            if paths::path_key(final_path) != paths::path_key(source) {
+                let _ = index::remove_output_by_path(&paths::path_key(final_path));
+                cleanup_temp(final_path);
+            }
+            let _ = index::remove_output_by_path(&paths::path_key(source));
+            index::insert_output(
+                &record.output_fingerprint,
+                &job.rule_fingerprint,
+                &paths::path_key(source),
+                &job.directory_id,
+                &job.id,
+            )?;
             let _ = dirs::set_delete_confirm_state(&dir.id, "done");
             return finish(job, JobState::Completed, Stage::Done, "", "");
         }
@@ -392,8 +406,13 @@ fn restore_name_only(
 }
 
 /// 已有同规则成品时复用：只接受「同目录、成品仍在、内容指纹匹配」的情况。
+///
+/// 复用其他源文件的成品时复制到当前源文件自己的 `.compressed` 路径，
+/// 避免后续删除/改名策略把另一个文件的成品挪走。
 pub(super) fn reuse_existing_output(
+    job: &JobRow,
     dir: &DirectoryRow,
+    plan: &CompressionPlan,
     source_fingerprint: &str,
     rule_fingerprint: &str,
 ) -> Option<OutputRecord> {
@@ -406,10 +425,26 @@ pub(super) fn reuse_existing_output(
     if !path.exists() || output_size <= 0 {
         return None;
     }
-    let existing = verify_output(&path, &MediaProbe::default(), false, false).ok()?;
+    let source = PathBuf::from(&job.source_path);
+    if paths::path_key(&path) == paths::path_key(&source) {
+        return None;
+    }
+    let desired = paths::unique_compressed_path(&source, &plan.output_extension, &HashSet::new());
+    if paths::path_key(&path) != paths::path_key(&desired) {
+        if let Err(err) = std::fs::copy(&path, &desired) {
+            slime_logger::sw_warn!(
+                "[compression] 复用同内容成品复制失败 {} -> {}: {}",
+                path.display(),
+                desired.display(),
+                err
+            );
+            return None;
+        }
+    }
+    let existing = verify_output(&desired, &MediaProbe::default(), false, false).ok()?;
     Some(OutputRecord {
-        output_path: final_path.clone(),
-        final_path,
+        output_path: desired.to_string_lossy().to_string(),
+        final_path: desired.to_string_lossy().to_string(),
         output_size: existing.size,
         output_fingerprint: existing.fingerprint,
         out_video_bitrate: if existing.video_bitrate > 0 {
@@ -433,11 +468,18 @@ pub(super) fn apply_policy_for_existing(
     plan: &CompressionPlan,
     record: OutputRecord,
 ) -> Result<(), String> {
-    // 复用的任务同样要经过 finalizing 阶段，才能按策略进入删除/确认分支
+    // 复用的任务同样要经过 verifying → finalizing，才能按策略进入删除/确认分支
+    let current = jobs::get_job(&job.id)?.map(|row| row.state);
+    if current == Some(JobState::Running)
+        && !verify_state(job, JobState::Verifying, Stage::Verifying)
+    {
+        return Ok(());
+    }
     if !verify_state(job, JobState::Finalizing, Stage::Finalizing) {
         return Ok(());
     }
     jobs::set_output(&job.id, &record)?;
+    let _ = jobs::set_reused(&job.id, true);
     let _ = jobs::set_delete_state(&job.id, "reused", "")?;
     let source = PathBuf::from(&job.source_path);
     finish_or_policy(job, dir, plan, &source, &record)
@@ -618,6 +660,23 @@ pub fn resume(job: &JobRow) -> Result<(), String> {
                 return finish(job, JobState::Failed, Stage::Done, "directory_missing", "压缩目录记录不存在");
             };
             let source = PathBuf::from(&job.source_path);
+            if jobs::get_job(&job.id)?.map(|row| row.state) != Some(JobState::Finalizing) {
+                if !jobs::update_state(&job.id, JobState::Finalizing, Stage::Finalizing, "", "")? {
+                    return Ok(());
+                }
+            }
+            // 校验阶段崩溃留下的临时半成品必须先完成同目录最终命名，不能把 part 文件当成品
+            if paths::is_part_file(&candidate) {
+                return finalize_output(
+                    job,
+                    &dir,
+                    &plan,
+                    &source,
+                    &candidate,
+                    &output,
+                    &MediaProbe::default(),
+                );
+            }
             let record = OutputRecord {
                 output_path: candidate.to_string_lossy().to_string(),
                 final_path: candidate.to_string_lossy().to_string(),
@@ -626,11 +685,6 @@ pub fn resume(job: &JobRow) -> Result<(), String> {
                 out_video_bitrate: output.video_bitrate,
                 out_audio_bitrates: output.audio_bitrates,
             };
-            if jobs::get_job(&job.id)?.map(|row| row.state) != Some(JobState::Finalizing) {
-                if !jobs::update_state(&job.id, JobState::Finalizing, Stage::Finalizing, "", "")? {
-                    return Ok(());
-                }
-            }
             jobs::set_output(&job.id, &record)?;
             index::insert_output(
                 &record.output_fingerprint,
@@ -692,11 +746,7 @@ pub fn resume(job: &JobRow) -> Result<(), String> {
                 out_video_bitrate: job.out_video_bitrate,
                 out_audio_bitrates: job.out_audio_bitrates.clone(),
             };
-            if source.exists() {
-                // 源文件还在：说明删除动作没做完，交人工核对
-                let _ = jobs::update_state(&job.id, JobState::NeedsAttention, Stage::Done, "restore_source_present", "源文件仍在，改名操作已跳过");
-                return Ok(());
-            }
+            // 改名结果按成品内容指纹与原名占用情况判定，冲突时保留双方交人工处理
             restore_name_only(job, &dir, &source, &record)
         }
         _ => Ok(()),

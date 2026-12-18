@@ -236,6 +236,56 @@ void main() {
     expect(params, 'markdown_save_document');
   });
 
+  test('附件上传返回起止进度，取消后中止节点会话且不上报完成', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.add(_endpoint('node-a'));
+    nodes.activeNodeId.value = 'node-a';
+    final requests = <(String, Map<String, dynamic>)>[];
+    final temp = await Directory.systemTemp.createTemp('markdown-cancel-upload');
+    addTearDown(() => temp.delete(recursive: true));
+    final file = File('${temp.path}/sample.bin');
+    final bytes = List<int>.generate(2000, (i) => i % 251);
+    await file.writeAsBytes(bytes);
+    final service = MarkdownLibraryService(
+      nodeSettings: nodes,
+      nodeCall: ({required nodeId, required action, params = const {}}) async {
+        requests.add((action, Map<String, dynamic>.from(params)));
+        if (action == NodeActionsForTest.uploadStart) {
+          return _success({'upload_id': 'u1', 'chunk_size': 768});
+        }
+        return _success({});
+      },
+    );
+    final cancelToken = MarkdownTransferCancelToken();
+    final progress = <(int, int)>[];
+
+    await expectLater(
+      service.uploadAttachmentFile(
+        documentId: 'd1',
+        filePath: file.path,
+        fileName: 'sample.bin',
+        onProgress: (sent, total) {
+          progress.add((sent, total));
+          if (sent >= 768) cancelToken.cancel();
+        },
+        cancelToken: cancelToken,
+      ),
+      throwsA(
+        isA<MarkdownException>().having(
+          (error) => error.code,
+          'code',
+          'markdown_transfer_cancelled',
+        ),
+      ),
+    );
+
+    expect(progress.first, (0, bytes.length));
+    expect(progress, contains((768, bytes.length)));
+    final actions = requests.map((entry) => entry.$1).toList();
+    expect(actions, contains(NodeActionsForTest.uploadAbort));
+    expect(actions, isNot(contains(NodeActionsForTest.uploadComplete)));
+  });
+
   test('附件按块上传并有进度，失败时中止会话', () async {
     final nodes = NodeSettingsService();
     nodes.remoteNodes.add(_endpoint('node-a'));
@@ -399,6 +449,60 @@ void main() {
       ),
       throwsA(isA<MarkdownException>()),
     );
+    expect(File(destination).existsSync(), isFalse);
+  });
+
+  test('附件下载回调真实进度，取消后停止请求并删除残缺文件', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.add(_endpoint('node-a'));
+    nodes.activeNodeId.value = 'node-a';
+    final temp = await Directory.systemTemp.createTemp(
+      'markdown-cancel-download',
+    );
+    addTearDown(() => temp.delete(recursive: true));
+    final bytes = List<int>.generate(1500, (i) => i % 199);
+    var requests = 0;
+    final service = MarkdownLibraryService(
+      nodeSettings: nodes,
+      nodeCall: ({required nodeId, required action, params = const {}}) async {
+        requests++;
+        final offset = markdownInt(params['offset']);
+        final end = offset + 800 > bytes.length ? bytes.length : offset + 800;
+        return _success({
+          'content_base64': base64Encode(bytes.sublist(offset, end)),
+          'offset': offset,
+          'next_offset': end,
+          'size': bytes.length,
+          'eof': end == bytes.length,
+        });
+      },
+    );
+    final destination = '${temp.path}/cancelled.bin';
+    final cancelToken = MarkdownTransferCancelToken();
+    final progress = <(int, int)>[];
+
+    await expectLater(
+      service.downloadAttachmentFile(
+        documentId: 'd1',
+        ref: 'asset.bin',
+        destinationPath: destination,
+        onProgress: (received, total) {
+          progress.add((received, total));
+          if (received >= 800) cancelToken.cancel();
+        },
+        cancelToken: cancelToken,
+      ),
+      throwsA(
+        isA<MarkdownException>().having(
+          (error) => error.code,
+          'code',
+          'markdown_transfer_cancelled',
+        ),
+      ),
+    );
+
+    expect(progress, [(800, bytes.length)]);
+    expect(requests, 1);
     expect(File(destination).existsSync(), isFalse);
   });
 

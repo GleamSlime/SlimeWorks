@@ -10,19 +10,25 @@ import 'package:slime_works/core/feedback/task_dock_route_observer.dart';
 
 void main() {
   group('taskDockVisibleForLocation', () {
-    test('漫画阅读器与书库阅读器隐藏任务坞', () {
-      expect(taskDockVisibleForLocation('/manga/read'), isFalse);
-      expect(taskDockVisibleForLocation('/manga/read/comic-1/2'), isFalse);
-      expect(taskDockVisibleForLocation('/novel-reader'), isFalse);
-      expect(taskDockVisibleForLocation('/novel-reader/book-1'), isFalse);
+    test('只在书库及其子页面显示任务坞', () {
+      expect(taskDockVisibleForLocation('/collection/library'), isTrue);
+      expect(taskDockVisibleForLocation('/collection/library/search'), isTrue);
+      expect(taskDockVisibleForLocation('/collection/library/tags'), isTrue);
+      expect(
+        taskDockVisibleForLocation('/collection/library/book-detail'),
+        isTrue,
+      );
+      expect(taskDockVisibleForLocation('/collection/library/cached'), isTrue);
+      expect(taskDockVisibleForLocation('/novel-library'), isTrue);
     });
 
-    test('其他页面保持显示，不影响全局底栏既有隐藏规则', () {
-      expect(taskDockVisibleForLocation('/dashboard'), isTrue);
-      expect(taskDockVisibleForLocation('/collection/library'), isTrue);
-      expect(taskDockVisibleForLocation('/music'), isTrue);
-      expect(taskDockVisibleForLocation('/markdown/document'), isTrue);
-      expect(taskDockVisibleForLocation(''), isTrue);
+    test('其他页面隐藏任务坞，不影响全局底栏既有隐藏规则', () {
+      expect(taskDockVisibleForLocation('/dashboard'), isFalse);
+      expect(taskDockVisibleForLocation('/music'), isFalse);
+      expect(taskDockVisibleForLocation('/markdown/document'), isFalse);
+      expect(taskDockVisibleForLocation('/manga/read/comic-1/2'), isFalse);
+      expect(taskDockVisibleForLocation('/novel-reader'), isFalse);
+      expect(taskDockVisibleForLocation(''), isFalse);
 
       // 既有底栏隐藏规则不变：阅读器、音乐、文档仍隐藏底栏。
       expect(shellFullscreenRouteForLocation('/manga/read/comic-1/2'), isTrue);
@@ -33,7 +39,85 @@ void main() {
     });
   });
 
-  testWidgets('根 Navigator 推入书籍或漫画阅读器时任务坞隐藏，返回后恢复', (tester) async {
+  testWidgets('非书库页面隐藏，进入书库显示，离开时播放退场动画后移除', (tester) async {
+    final feedback = FeedbackCenter();
+    final tasks = TaskCenter(
+      feedback: feedback,
+      successRetention: const Duration(hours: 1),
+    );
+    tasks.upsert(
+      const AppTask(
+        id: 'parse-route',
+        title: '后台任务',
+        kind: AppTaskKind.scan,
+        status: AppTaskStatus.running,
+        detail: '处理中',
+        progress: 0.5,
+      ),
+    );
+    final router = GoRouter(
+      initialLocation: '/dashboard',
+      routes: [
+        GoRoute(
+          path: '/dashboard',
+          builder: (_, _) => const Scaffold(body: Text('dashboard')),
+        ),
+        GoRoute(
+          path: '/music',
+          builder: (_, _) => const Scaffold(body: Text('music')),
+        ),
+        GoRoute(
+          path: '/collection/library',
+          builder: (_, _) => const Scaffold(body: Text('library')),
+        ),
+      ],
+    );
+    addTearDown(() {
+      router.dispose();
+      tasks.dispose();
+      feedback.dispose();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        builder: (context, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            child ?? const SizedBox.shrink(),
+            TaskDock(center: tasks, router: router),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+
+    router.go('/collection/library');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+
+    // 离开书库先进入退场动画，不能立即从树里消失。
+    router.go('/dashboard');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('task-dock-visible')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-visible')), findsNothing);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+
+    router.go('/collection/library');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+
+    router.go('/music');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+  });
+
+  testWidgets('书库上根 Navigator 推入阅读器时隐藏，返回后恢复', (tester) async {
     final feedback = FeedbackCenter();
     final tasks = TaskCenter(
       feedback: feedback,
@@ -54,11 +138,11 @@ void main() {
     final router = GoRouter(
       navigatorKey: rootNavigator,
       observers: [observer],
-      initialLocation: '/dashboard',
+      initialLocation: '/collection/library',
       routes: [
         GoRoute(
-          path: '/dashboard',
-          builder: (_, _) => const Scaffold(body: Text('dashboard')),
+          path: '/collection/library',
+          builder: (_, _) => const Scaffold(body: Text('library')),
         ),
       ],
     );
@@ -81,6 +165,20 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
+
+    rootNavigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('unnamed page')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('unnamed page'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
+    rootNavigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
 
     rootNavigator.currentState!.push(
@@ -144,10 +242,10 @@ void main() {
     final firstRouter = GoRouter(
       navigatorKey: firstRoot,
       observers: [observer],
-      initialLocation: '/dashboard',
+      initialLocation: '/collection/library',
       routes: [
         GoRoute(
-          path: '/dashboard',
+          path: '/collection/library',
           builder: (_, _) => const Scaffold(body: Text('first')),
         ),
       ],
@@ -184,10 +282,10 @@ void main() {
     final secondRouter = GoRouter(
       navigatorKey: secondRoot,
       observers: [observer],
-      initialLocation: '/dashboard',
+      initialLocation: '/collection/library',
       routes: [
         GoRoute(
-          path: '/dashboard',
+          path: '/collection/library',
           builder: (_, _) => const Scaffold(body: Text('second')),
         ),
       ],
@@ -197,89 +295,6 @@ void main() {
     await tester.pumpWidget(app(secondRouter));
     await tester.pump();
     expect(find.text('second'), findsOneWidget);
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
-  });
-
-  testWidgets('TaskDock 进入阅读器隐藏，离开后恢复', (tester) async {
-    tester.view.physicalSize = const Size(1200, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    final feedback = FeedbackCenter();
-    final tasks = TaskCenter(
-      feedback: feedback,
-      successRetention: const Duration(hours: 1),
-    );
-    tasks.upsert(
-      const AppTask(
-        id: 'parse-1',
-        title: 'AI 解析中',
-        kind: AppTaskKind.scan,
-        status: AppTaskStatus.running,
-        detail: '1/4 本',
-        progress: 0.25,
-      ),
-    );
-    final router = GoRouter(
-      initialLocation: '/dashboard',
-      routes: [
-        GoRoute(
-          path: '/dashboard',
-          builder: (_, _) => const Scaffold(body: Text('dashboard')),
-        ),
-        GoRoute(
-          path: '/music',
-          builder: (_, _) => const Scaffold(body: Text('music')),
-        ),
-        GoRoute(
-          path: '/novel-reader',
-          builder: (_, _) => const Scaffold(body: Text('novel-reader')),
-        ),
-        GoRoute(
-          path: '/manga/read/:comicId/:epsOrder',
-          builder: (_, _) => const Scaffold(body: Text('manga-reader')),
-        ),
-      ],
-    );
-    addTearDown(() {
-      router.dispose();
-      tasks.dispose();
-      feedback.dispose();
-    });
-
-    await tester.pumpWidget(
-      MaterialApp.router(
-        routerConfig: router,
-        builder: (context, child) => Stack(
-          fit: StackFit.expand,
-          children: [
-            child ?? const SizedBox.shrink(),
-            TaskDock(center: tasks, router: router),
-          ],
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
-
-    router.go('/manga/read/c1/2');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
-
-    router.go('/novel-reader');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsNothing);
-
-    router.go('/dashboard');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
-
-    router.go('/music');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const ValueKey('task-dock-trigger')), findsOneWidget);
   });
 }
