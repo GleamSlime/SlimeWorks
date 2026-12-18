@@ -21,6 +21,8 @@ import 'package:slime_works/core/services/reader_search_history.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:slime_works/pages/novel_reader/components/reader_search_panel.dart';
 
+part 'novel_reader_title_translation.dart';
+
 const Loggers _logger = Loggers(name: '书籍');
 
 /// 书籍阅读器 ViewModel
@@ -59,6 +61,12 @@ class NovelReaderViewModel extends GetxController {
   final translationTimeout = 60.obs; // 翻译超时时间（秒）
   String? _originalContent; // 原文内容（用于切换译文/原文）
   CancelToken? _translationCancelToken; // 翻译请求取消令牌
+
+  // 章节标题分批翻译：每批完成后统一刷新一次目录，批间让出事件循环
+  static const int chapterTitleBatchSize = 8;
+  CancelToken? _chapterTitleCancelToken;
+  int _chapterTitleTranslationGeneration = 0;
+  List<String>? _originalChapterTitles;
 
   // HTML内容缓存，避免重复转换（key: chapterIndex）
   final Map<int, String> _processedHtmlCache = {};
@@ -133,12 +141,14 @@ class NovelReaderViewModel extends GetxController {
     // 关闭页面时，立即取消所有翻译任务
     _logger.info('[Novel UI] onClose: 开始清理资源');
     _cancelTranslation();
+    _cancelChapterTitleTranslation();
 
     // 清除翻译相关状态
     isTranslating.value = false;
     isAutoTranslateEnabled.value = false;
     failedTranslations.clear();
     _chapterTitleCache.clear();
+    _originalChapterTitles = null;
     _originalContent = null;
 
     // 清空HTML缓存
@@ -236,8 +246,12 @@ class NovelReaderViewModel extends GetxController {
       );
 
       // 赋值并记录耗时
+      _cancelChapterTitleTranslation();
       final assignStart = DateTime.now();
       chapters.value = content.chapters;
+      _originalChapterTitles = content.chapters
+          .map((chapter) => chapter.title)
+          .toList();
       final assignDuration = DateTime.now()
           .difference(assignStart)
           .inMilliseconds;
@@ -245,11 +259,6 @@ class NovelReaderViewModel extends GetxController {
       _logger.info(
         '[Novel UI] Loaded $chaptersLen chapters (assign took ${assignDuration}ms)',
       );
-
-      // TODO(#45): 章节标题翻译改为分批执行，避免阻塞首次加载。
-      // if (isAutoTranslateEnabled.value && translationModel.value != null) {
-      //   _translateChapterTitles();
-      // }
 
       if (chapters.isNotEmpty) {
         // 根据上次阅读进度恢复到对应章节；从全文搜索概览点入则直达命中章节
@@ -307,8 +316,9 @@ class NovelReaderViewModel extends GetxController {
       errorMessage.value = '加载失败: $e';
     } finally {
       isLoading.value = false;
-      // 在章节显示后异步执行翻译（不阻塞显示）
+      // 在章节显示后异步执行翻译（不阻塞显示）；标题分批后台翻译
       if (isAutoTranslateEnabled.value && translationModel.value != null) {
+        unawaited(translateChapterTitles());
         translateCurrentChapter();
       }
     }
@@ -1055,43 +1065,20 @@ class NovelReaderViewModel extends GetxController {
     return cleaned;
   }
 
+  /// 分批翻译章节标题；每批完成后统一刷新一次目录，批间让出事件循环。
+  Future<void> translateChapterTitles() => translateChapterTitlesImpl(this);
+
+  /// 取消正在进行的章节标题翻译任务并作废旧代际。
+  void _cancelChapterTitleTranslation() => cancelChapterTitleTranslation(this);
+
+  /// 关闭自动翻译时把章节标题恢复为原文。
+  void _restoreOriginalChapterTitles() => restoreOriginalChapterTitles(this);
+
   /// 取消正在进行的翻译
-  void _cancelTranslation() {
-    if (_translationCancelToken != null &&
-        !_translationCancelToken!.isCancelled) {
-      _logger.info('取消正在进行的翻译请求');
-      _translationCancelToken!.cancel('切换章节');
-    }
-    _translationCancelToken = null;
-    isTranslating.value = false;
-  }
+  void _cancelTranslation() => cancelNovelTranslation(this);
 
   /// 切换自动翻译
-  void toggleAutoTranslate() {
-    isAutoTranslateEnabled.value = !isAutoTranslateEnabled.value;
-    if (isAutoTranslateEnabled.value) {
-      _logger.info('开启自动翻译');
-      // TODO(#45): 恢复标题翻译前先复用加载阶段的分批与取消机制。
-      // if (translationModel.value != null) {
-      //   _translateChapterTitles();
-      // }
-      // 立即翻译当前章节
-      if (translationModel.value != null) {
-        translateCurrentChapter();
-      }
-    } else {
-      _logger.info('关闭自动翻译');
-      // 取消正在进行的翻译
-      _cancelTranslation();
-      // 恢复原文
-      if (_originalContent != null) {
-        currentContent.value = _originalContent!;
-        _originalContent = null;
-      }
-      // 清除章节标题缓存
-      _chapterTitleCache.clear();
-    }
-  }
+  void toggleAutoTranslate() => toggleAutoTranslateImpl(this);
 
   /// Debug: 复制当前章节原始HTML到剪贴板
   Future<void> copyOriginalHtmlToClipboard() async {
