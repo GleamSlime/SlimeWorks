@@ -10,6 +10,7 @@ import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_book_cache_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
@@ -99,6 +100,8 @@ void getItInit() {
   getIt.registerLazySingleton<NovelReadingStatsService>(
     () => NovelReadingStatsService(),
   );
+  // 书库书籍离线缓存服务：只读写本地缓存目录，不删除原始书籍
+  getIt.registerLazySingleton<BookCacheService>(() => BookCacheService());
   getIt.registerLazySingleton<ReaderWindowService>(() => ReaderWindowService());
   getIt.registerLazySingleton<PageStateRestoration>(
     () => PageStateRestoration(),

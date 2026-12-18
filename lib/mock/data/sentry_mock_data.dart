@@ -96,6 +96,8 @@ class MockSentryData {
     String? level,
     String? query,
     String? environment,
+    String? startTime,
+    String? endTime,
     required int offset,
     required int limit,
   }) {
@@ -108,6 +110,18 @@ class MockSentryData {
     }
     if (environment != null && environment.isNotEmpty) {
       list = list.where((e) => e['environment'] == environment).toList();
+    }
+    final startAt = startTime == null ? null : DateTime.tryParse(startTime);
+    if (startAt != null) {
+      list = list
+          .where((e) => !_parseTimestamp(e['timestamp']).isBefore(startAt))
+          .toList();
+    }
+    final endAt = endTime == null ? null : DateTime.tryParse(endTime);
+    if (endAt != null) {
+      list = list
+          .where((e) => !_parseTimestamp(e['timestamp']).isAfter(endAt))
+          .toList();
     }
     final q = (query ?? '').trim();
     if (q.isNotEmpty) {
@@ -126,6 +140,11 @@ class MockSentryData {
       'events': list.sublist(start, end),
       'total': total,
     });
+  }
+
+  DateTime _parseTimestamp(Object? value) {
+    return DateTime.tryParse(value?.toString() ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   }
 
   String getEvent(String id) => jsonEncode(

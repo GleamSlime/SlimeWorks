@@ -21,6 +21,7 @@ import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/pages/capture_screen_page.dart';
 import 'package:slime_works/pages/collection/library/collection_library_screen.dart';
 import 'package:slime_works/pages/collection/library/library_book_detail_screen.dart';
+import 'package:slime_works/pages/collection/library/library_cached_books_screen.dart';
 import 'package:slime_works/pages/collection/library/library_search_screen.dart';
 import 'package:slime_works/pages/collection/library/library_tag_management_screen.dart';
 import 'package:slime_works/pages/collection/picture/collection_picture_screen.dart';
@@ -71,6 +72,7 @@ import 'package:slime_works/pages/device_wake/device_wake_screen.dart';
 import 'package:slime_works/pages/location/location_screen.dart';
 import 'package:slime_works/pages/music_player/music_player_screen.dart';
 import 'package:slime_works/pages/ncm_decrypt/ncm_decrypt_screen.dart';
+import 'package:slime_works/pages/local_tools/local_tools_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_records_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_stats_screen.dart';
@@ -140,6 +142,9 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<CollectionLibraryBookDetailRoute>(
       path: '/collection/library/book-detail',
     ),
+    TypedGoRoute<CollectionLibraryCachedRoute>(
+      path: '/collection/library/cached',
+    ),
     TypedGoRoute<CollectionPictureRoute>(path: '/collection/picture'),
     TypedGoRoute<GameHomeRoute>(path: '/game/home'),
     TypedGoRoute<GameLibraryRoute>(path: '/game/library'),
@@ -168,6 +173,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<SentryLogRoute>(path: '/sentry-log'),
     TypedGoRoute<AliyunDdnsRoute>(path: '/aliyun'),
     TypedGoRoute<NcmDecryptRoute>(path: '/ncm-decrypt'),
+    TypedGoRoute<LocalToolsRoute>(path: '/local-tools'),
     TypedGoRoute<PowerStatsRoute>(path: '/power-stats'),
     TypedGoRoute<DeviceWakeRoute>(path: '/device-wake'),
     TypedGoRoute<LocationRoute>(path: '/location'),
@@ -182,8 +188,6 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<ThemePreviewRoute>(path: '/theme-preview'),
     TypedGoRoute<HttpBridgeTestRoute>(path: '/http-bridge-test'),
     TypedGoRoute<WebSocketTestRoute>(path: '/websocket-test'),
-    TypedGoRoute<ImageToolsRoute>(path: '/image-tools'),
-    TypedGoRoute<ImageToolboxRoute>(path: '/image-toolbox'),
     TypedGoRoute<MediaLibraryRoute>(path: '/media-library'),
     TypedGoRoute<DatasourceRoute>(path: '/datasource'),
     TypedGoRoute<ClearwaterRoute>(path: '/clearwater'),
@@ -233,6 +237,7 @@ class AppRoutes {
     const CollectionLibrarySearchRoute(),
     const CollectionLibraryTagManagementRoute(),
     const CollectionLibraryBookDetailRoute(),
+    const CollectionLibraryCachedRoute(),
     const CollectionPictureRoute(),
     const GameHomeRoute(),
     const GameLibraryRoute(),
@@ -261,6 +266,7 @@ class AppRoutes {
     const SentryLogRoute(),
     const AliyunDdnsRoute(),
     const NcmDecryptRoute(),
+    const LocalToolsRoute(),
     const PowerStatsRoute(),
     const DeviceWakeRoute(),
     const LocationRoute(),
@@ -273,8 +279,6 @@ class AppRoutes {
     const ThemePreviewRoute(),
     const HttpBridgeTestRoute(),
     const WebSocketTestRoute(),
-    const ImageToolsRoute(),
-    const ImageToolboxRoute(),
     const MediaLibraryRoute(),
     const DatasourceRoute(),
     const ClearwaterRoute(),

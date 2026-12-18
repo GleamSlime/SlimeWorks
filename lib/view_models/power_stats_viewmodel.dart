@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
@@ -414,6 +415,91 @@ class PowerStatsViewModel extends GetxController {
   /// 获取汇总中的电费字段
   double getSummaryCost(String key) {
     return (summary[key] as num?)?.toDouble() ?? 0.0;
+  }
+
+  /// 当前所选范围的展示名称。
+  String get selectedRangeLabel {
+    for (final range in PowerStatsRange.all) {
+      if (range.key == selectedRange.value) return range.label;
+    }
+    return selectedRange.value;
+  }
+
+  /// 把当前区间数据导出为 JSON 文本，包含汇总、分桶与抓取日志。
+  String exportDataJson({DateTime? now}) {
+    final bucketList = [
+      for (final b in buckets)
+        {
+          'label': b.label,
+          'timestamp': b.timestamp,
+          'consumption_kwh': b.consumptionKwh,
+          'cost_yuan': b.costYuan,
+          'balance_yuan': b.balanceYuan,
+          'balance_kwh': b.balanceKwh,
+        },
+    ];
+    return const JsonEncoder.withIndent('  ').convert({
+      'schema': 'slimeworks.power_stats/v1',
+      'exported_at': (now ?? DateTime.now()).toUtc().toIso8601String(),
+      'range': selectedRange.value,
+      'range_label': selectedRangeLabel,
+      'summary': Map<String, dynamic>.from(summary),
+      'total_consumption': totalConsumption.value,
+      'total_cost': totalCost.value,
+      'avg_balance': avgBalance.value,
+      'sample_count': aggregatedSampleCount.value,
+      'buckets': bucketList,
+      'logs': [for (final log in logs) Map<String, dynamic>.from(log)],
+    });
+  }
+
+  String _csvCell(Object? value) {
+    final text = (value ?? '').toString().replaceAll('"', '""');
+    return text.contains(',') ||
+            text.contains('"') ||
+            text.contains('\n') ||
+            text.contains('\r')
+        ? '"$text"'
+        : text;
+  }
+
+  /// 把当前区间数据导出为 CSV 文本，按汇总/分桶/日志分区排列。
+  String exportDataCsv() {
+    final buffer = StringBuffer();
+    buffer
+      ..writeln('# 汇总')
+      ..writeln('key,value');
+    final summaryKeys = summary.keys.toList()..sort();
+    for (final key in summaryKeys) {
+      buffer.writeln('${_csvCell(key)},${_csvCell(summary[key])}');
+    }
+    buffer
+      ..writeln('# 区间分桶 (${selectedRange.value} / $selectedRangeLabel)')
+      ..writeln(
+        'label,timestamp,consumption_kwh,cost_yuan,balance_yuan,balance_kwh',
+      );
+    for (final b in buckets) {
+      buffer.writeln([
+        b.label,
+        b.timestamp,
+        b.consumptionKwh,
+        b.costYuan,
+        b.balanceYuan,
+        b.balanceKwh,
+      ].map(_csvCell).join(','));
+    }
+    buffer
+      ..writeln('# 抓取日志')
+      ..writeln('timestamp,success,kwh,message');
+    for (final log in logs) {
+      buffer.writeln([
+        log['timestamp'],
+        log['success'],
+        log['kwh'],
+        log['message'],
+      ].map(_csvCell).join(','));
+    }
+    return buffer.toString().trimRight();
   }
 
   @override

@@ -25,6 +25,8 @@ Future<String> sentryLogQuery({
       level: level,
       query: query,
       environment: environment,
+      startTime: startTime,
+      endTime: endTime,
       offset: offset.toInt(),
       limit: limit.toInt(),
     );

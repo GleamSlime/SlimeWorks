@@ -1,6 +1,167 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/sentry_settings_service.dart';
+import 'package:slime_works/mock/data/sentry_mock_data.dart';
+import 'package:slime_works/mock/mock_mode.dart';
+import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('SentryLogViewModel 日志书签', () {
+    test('书签写入 SharedPreferences 并可再次读取', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(() async {
+        Get.delete<SentryLogViewModel>(force: true);
+        await GetIt.instance.reset();
+      });
+      final settings = SentrySettingsService();
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      final vm = Get.put(SentryLogViewModel());
+      await vm.loadBookmarks();
+
+      await vm.toggleBookmark('event-a');
+      await vm.toggleBookmark('event-b');
+      expect(vm.isBookmarked('event-a'), isTrue);
+      expect(vm.isBookmarked('event-b'), isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getStringList(SentryLogViewModel.bookmarksPrefsKey),
+        <String>['event-a', 'event-b'],
+      );
+
+      await vm.toggleBookmark('event-a');
+      expect(vm.isBookmarked('event-a'), isFalse);
+      expect(
+        prefs.getStringList(SentryLogViewModel.bookmarksPrefsKey),
+        <String>['event-b'],
+      );
+
+      final reopened = SentryLogViewModel();
+      await reopened.loadBookmarks();
+      expect(reopened.isBookmarked('event-b'), isTrue);
+      expect(reopened.isBookmarked('event-a'), isFalse);
+    });
+
+    testWidgets('删除事件后清理对应书签', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final originalEvents = List<Map<String, dynamic>>.from(
+        MockSentryData.instance.events,
+      );
+      await MockMode.setRuntimeEnabled(true);
+      final settings = SentrySettingsService();
+      await settings.init();
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      addTearDown(() async {
+        Get.delete<SentryLogViewModel>(force: true);
+        await GetIt.instance.reset();
+        MockSentryData.instance.events
+          ..clear()
+          ..addAll(originalEvents);
+        await MockMode.setRuntimeEnabled(false);
+      });
+
+      final vm = Get.put(SentryLogViewModel());
+      await vm.loadInitialData();
+      final eventId = vm.events.first['event_id'].toString();
+      await vm.toggleBookmark(eventId);
+      expect(vm.isBookmarked(eventId), isTrue);
+
+      final deleted = await vm.deleteEvent(eventId);
+      expect(deleted, isTrue);
+      expect(vm.isBookmarked(eventId), isFalse);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getStringList(SentryLogViewModel.bookmarksPrefsKey),
+        isNot(contains(eventId)),
+      );
+    });
+  });
+
+  group('SentryLogViewModel 自动刷新', () {
+    testWidgets('按设置定时刷新，页面不可见时暂停并在恢复后立即刷新', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final originalEvents = List<Map<String, dynamic>>.from(
+        MockSentryData.instance.events,
+      );
+      await MockMode.setRuntimeEnabled(true);
+      final settings = SentrySettingsService();
+      await settings.init();
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      addTearDown(() async {
+        Get.delete<SentryLogViewModel>(force: true);
+        await GetIt.instance.reset();
+        MockSentryData.instance.events
+          ..clear()
+          ..addAll(originalEvents);
+        await MockMode.setRuntimeEnabled(false);
+      });
+
+      final vm = Get.put(SentryLogViewModel());
+      await vm.loadInitialData();
+      expect(vm.events, isNotEmpty);
+      final template = Map<String, dynamic>.from(vm.events.first);
+
+      settings.refreshIntervalSeconds.value = 1;
+      await settings.setAutoRefresh(true);
+      MockSentryData.instance.events.insert(0, {
+        ...template,
+        'event_id': 'timer-new',
+        'message': '定时刷新新增事件',
+      });
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(vm.events.any((e) => e['event_id'] == 'timer-new'), isTrue);
+
+      vm.setPageActive(false);
+      MockSentryData.instance.events.insert(0, {
+        ...template,
+        'event_id': 'timer-hidden',
+        'message': '隐藏期间新增事件',
+      });
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(vm.events.any((e) => e['event_id'] == 'timer-hidden'), isFalse);
+
+      vm.setPageActive(true);
+      await tester.pump();
+      await tester.pump();
+      expect(vm.events.any((e) => e['event_id'] == 'timer-hidden'), isTrue);
+    });
+  });
+
+  group('SentryLogViewModel 时间范围筛选', () {
+    test('自定义时间范围转换为 UTC ISO 字符串', () {
+      final viewModel = SentryLogViewModel();
+      viewModel.setTimeRange(
+        DateTime.utc(2026, 12, 18, 1, 2, 3),
+        DateTime.utc(2026, 12, 18, 5, 6, 7),
+      );
+
+      expect(viewModel.startTimeIso, '2026-12-18T01:02:03.000Z');
+      expect(viewModel.endTimeIso, '2026-12-18T05:06:07.000Z');
+
+      viewModel.setQuickTimeRange(null);
+      expect(viewModel.startTimeIso, isNull);
+      expect(viewModel.endTimeIso, isNull);
+    });
+
+    test('快捷时间范围以当前时间结束并保持固定时长', () {
+      final viewModel = SentryLogViewModel();
+      final before = DateTime.now();
+      viewModel.setQuickTimeRange(const Duration(hours: 1));
+      final after = DateTime.now();
+
+      final start = viewModel.startTime.value!;
+      final end = viewModel.endTime.value!;
+      expect(end.difference(start), const Duration(hours: 1));
+      expect(end.isBefore(before), isFalse);
+      expect(end.isAfter(after), isFalse);
+    });
+  });
+
   group('SentryLogFilter 参数构建', () {
     test('空筛选条件返回 null 参数', () {
       const projectId = '';

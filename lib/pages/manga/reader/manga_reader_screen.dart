@@ -251,10 +251,11 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
         ],
         enableMobileImmersiveMode: true,
       ),
-      child: ColoredBox(
-        color: s.mediaStage,
-        child: Stack(
-          children: [
+      child: Obx(
+        () => ColoredBox(
+          color: Color(viewModel.backgroundColorValue.value),
+          child: Stack(
+            children: [
             // 内容区：点击切换沉浸模式
             GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -318,7 +319,8 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
                 );
               }),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1162,6 +1164,11 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
   Widget _buildReaderView(BuildContext context) {
     return Obx(() {
       final extraCount = viewModel.hasMore ? 1 : (viewModel.nextEps != null ? 1 : 0);
+      final background = Color(viewModel.backgroundColorValue.value);
+      final foreground =
+          ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+          ? AppSemantic.of(context).onMedia
+          : AppSemantic.of(context).onMediaInk;
       return ListView.builder(
         controller: _scrollController,
         scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
@@ -1173,8 +1180,7 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
               return Padding(
                 padding: EdgeInsets.all(AppTheme.metrics.kSpace32),
                 child: Center(
-                  // 加载圈在黑舞台上，属媒体 chrome
-                  child: CircularProgressIndicator(color: AppSemantic.of(ctx).onMedia),
+                  child: CircularProgressIndicator(color: foreground),
                 ),
               );
             }
@@ -1200,6 +1206,7 @@ class _MangaReaderScreenState extends BasePageState<MangaReaderViewModel, MangaR
               ),
               child: _ComicPageImage(
                 image: page.media,
+                backgroundColor: background,
                 pageIndex: i + 1,
                 initialHeight: _pageHeights[i],
                 onImageLoaded: (h) => _pageHeights[i] = h,

@@ -6,6 +6,7 @@ mod node_stats;
 mod node_action_log;
 mod media_handler;
 pub mod novel_image;
+pub mod novel_file;
 pub mod novel_details;
 pub mod path_guard;
 mod request_source;
@@ -127,7 +128,7 @@ fn is_authorized(
     // 与 GET 同为只读语义，必须走同一套鉴权口径，否则 iOS 会判定媒体不可用。
     let query_auth_allowed = (method.eq_ignore_ascii_case("GET")
         || method.eq_ignore_ascii_case("HEAD"))
-        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/node/novel_epub_image" | "/manga/img");
+        && matches!(route, "/node/media" | "/node/novel_cover" | "/node/novel_folder_cover" | "/node/novel_epub_image" | "/node/novel_file" | "/manga/img");
     let provided = header_value.or_else(|| {
         if query_auth_allowed {
             query_value(path, AUTH_QUERY_PARAM)
@@ -929,6 +930,48 @@ fn handle_connection_with_deadline(mut stream: TcpStream, config: Arc<NodeServer
                         _ => "404 Not Found",
                     };
                     let err_body = format!("novel image error: {}", e.message());
+                    let header = format!(
+                        "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        status_line,
+                        err_body.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(err_body.as_bytes());
+                }
+            }
+            return;
+        }
+
+        // ── 小说原文件下载接口 ────────────────────────────────────────────────
+        ("GET", "/node/novel_file") => {
+            let query = path.splitn(2, '?').nth(1).unwrap_or("");
+            let params: std::collections::HashMap<String, String> =
+                url::form_urlencoded::parse(query.as_bytes())
+                    .into_owned()
+                    .collect();
+            let novel_id = params.get("novel_id").cloned().unwrap_or_default();
+            let result = shared_runtime().block_on(async move {
+                tokio::task::spawn_blocking(move || handlers::read_novel_file_bytes(&novel_id))
+                    .await
+                    .map_err(|_| handlers::NovelCoverError::NotFound)?
+            });
+            match result {
+                Ok((bytes, content_type)) => {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        content_type,
+                        bytes.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(&bytes);
+                }
+                Err(e) => {
+                    let status_line = match e {
+                        handlers::NovelCoverError::MissingId
+                        | handlers::NovelCoverError::BadRequest => "400 Bad Request",
+                        _ => "404 Not Found",
+                    };
+                    let err_body = format!("novel file error: {}", e.message());
                     let header = format!(
                         "HTTP/1.1 {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         status_line,

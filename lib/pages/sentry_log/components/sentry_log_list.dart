@@ -13,6 +13,7 @@ import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_skeleton.dart';
 import 'package:slime_works/view_models/sentry_log/sentry_log_viewmodel.dart';
 import 'package:slime_works/pages/sentry_log/components/sentry_log_event_detail.dart';
+import 'package:slime_works/pages/sentry_log/components/sentry_bookmark_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -294,6 +295,14 @@ class SentryLogList extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+              SentryBookmarkButton(
+                viewModel: viewModel,
+                eventId: eventId,
+                iconSize: m.iconSize16,
+                margin: EdgeInsets.only(right: m.kSpace2),
+                constraints: BoxConstraints(minWidth: m.kSpace32, minHeight: m.kSpace32),
+                padding: EdgeInsets.zero,
               ),
               Padding(
                 padding: EdgeInsets.only(right: m.kSpace4),

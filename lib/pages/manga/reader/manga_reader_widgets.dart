@@ -138,12 +138,14 @@ class _ComicPageImage extends StatefulWidget {
   const _ComicPageImage({
     required this.image,
     required this.pageIndex,
+    this.backgroundColor,
     this.initialHeight,
     this.onImageLoaded,
     this.onTap,
   });
 
   final MangaImage image;
+  final Color? backgroundColor;
   final int pageIndex;
 
   /// 上次已知的显示高度（从父组件传入，用于平滑 placeholder 高度防止抖动）
@@ -177,11 +179,15 @@ class _ComicPageImageState extends State<_ComicPageImage> {
   @override
   Widget build(BuildContext context) {
     final placeholderHeight = widget.initialHeight ?? scaleW(400);
-    // 页面四周的 letterbox 是恒黑舞台，占位/报错的字色都属媒体 chrome
     final s = AppSemantic.of(context);
+    final background = widget.backgroundColor ?? s.mediaStage;
+    final foreground =
+        ThemeData.estimateBrightnessForColor(background) == Brightness.dark
+        ? s.onMedia
+        : s.onMediaInk;
     final page = ColoredBox(
       key: _containerKey,
-      color: s.mediaStage,
+      color: background,
       child: MangaImageView(
         image: widget.image,
         width: double.infinity,
@@ -191,7 +197,10 @@ class _ComicPageImageState extends State<_ComicPageImage> {
           return SizedBox(
             height: placeholderHeight,
             child: Center(
-              child: MangaProgressRing(size: scaleW(44), color: s.onMediaSecondary),
+              child: MangaProgressRing(
+                size: scaleW(44),
+                color: foreground.withValues(alpha: 0.7),
+              ),
             ),
           );
         },
@@ -201,29 +210,29 @@ class _ComicPageImageState extends State<_ComicPageImage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                DrawIcon(StrokeIcons.brokenImage,
-                  color: s.onMediaTertiary,
+                DrawIcon(
+                  StrokeIcons.brokenImage,
+                  color: foreground.withValues(alpha: 0.6),
                   size: AppTheme.metrics.iconSize48,
                 ),
                 SizedBox(height: AppTheme.metrics.kSpace12),
                 Text(
                   'P${widget.pageIndex} 加载失败',
-                  // 舞台底色固定为黑，占位文字恒用白色，只补字族与字号档
                   style: AppTextStyles.role(
                     context,
                     fontSize: AppTheme.metrics.fontSize11,
-                    color: s.onMediaTertiary,
+                    color: foreground.withValues(alpha: 0.6),
                   ),
                 ),
                 SizedBox(height: AppTheme.metrics.kSpace8),
                 TextButton.icon(
                   onPressed: onRetry,
-                  // 黑色舞台上的重试按钮：前景色固定为白，其余仍走主题按钮档
                   style: TextButton.styleFrom(
-                    foregroundColor: s.onMediaSecondary,
+                    foregroundColor: foreground.withValues(alpha: 0.7),
                   ),
-                  icon: DrawIcon(StrokeIcons.refresh,
-                    color: s.onMediaSecondary,
+                  icon: DrawIcon(
+                    StrokeIcons.refresh,
+                    color: foreground.withValues(alpha: 0.7),
                     size: AppTheme.metrics.iconSize16,
                   ),
                   label: const Text('重试'),
@@ -256,6 +265,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
   late int _preloadCount;
   late int _autoImmersiveSec;
   late bool _autoImmersiveOnScroll;
+  late int _backgroundColor;
 
   @override
   void initState() {
@@ -264,6 +274,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
     _preloadCount = widget.viewModel.preloadCount.value;
     _autoImmersiveSec = widget.viewModel.autoImmersiveSeconds.value;
     _autoImmersiveOnScroll = widget.viewModel.autoImmersiveOnScrollDown.value;
+    _backgroundColor = widget.viewModel.backgroundColorValue.value;
   }
 
   void _save() {
@@ -271,6 +282,7 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
     widget.viewModel.preloadCount.value = _preloadCount;
     widget.viewModel.autoImmersiveSeconds.value = _autoImmersiveSec;
     widget.viewModel.autoImmersiveOnScrollDown.value = _autoImmersiveOnScroll;
+    widget.viewModel.backgroundColorValue.value = _backgroundColor;
     widget.viewModel.saveSettings();
     Navigator.of(context).pop();
   }
@@ -344,6 +356,35 @@ class _ReaderSettingsSheetState extends State<_ReaderSettingsSheet> {
                   label: Text(sec == 0 ? '不自动' : '$sec 秒'),
                   selected: selected,
                   onSelected: (_) => setState(() => _autoImmersiveSec = sec),
+                );
+              }).toList(),
+            ),
+            SizedBox(height: AppTheme.metrics.kSpace16),
+
+            // ── 阅读背景色 ──
+            Text('阅读背景色', style: titleStyle),
+            SizedBox(height: AppTheme.metrics.kSpace8),
+            Wrap(
+              spacing: AppTheme.metrics.kSpace8,
+              runSpacing: AppTheme.metrics.kSpace8,
+              children: MangaReaderViewModel.backgroundOptions.map((colorValue) {
+                final selected = _backgroundColor == colorValue;
+                final label =
+                    MangaReaderViewModel.backgroundLabels[colorValue] ?? '';
+                return ChoiceChip(
+                  avatar: Container(
+                    width: AppTheme.metrics.kSpace16,
+                    height: AppTheme.metrics.kSpace16,
+                    decoration: BoxDecoration(
+                      color: Color(colorValue),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: s.hairline),
+                    ),
+                  ),
+                  label: Text(label),
+                  selected: selected,
+                  onSelected: (_) =>
+                      setState(() => _backgroundColor = colorValue),
                 );
               }).toList(),
             ),
