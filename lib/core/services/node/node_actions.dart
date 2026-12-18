@@ -248,13 +248,13 @@ abstract final class NodeActionTimeouts {
         receiveTimeout: const Duration(minutes: 2),
       );
     }
-    // 打开书籍取章节目录、按章取正文：节点首次打开要整本解析 TXT/EPUB
-    // （网文常见数 MB～数十 MB），慢盘/大书上解析耗时远超默认 12 秒；
-    // 响应已裁掉正文体积，这里放宽的是节点解析时间。
+    // 打开书籍取章节目录、按章取正文不设超时上限：大篇幅章节/慢盘/慢网下
+    // 固定 2 分钟仍会误杀正常解析。Dio 的 Options 需要显式 Duration.zero 才能
+    // 覆盖 BaseOptions 的 12 秒默认值（传 null 会继续继承），<=0 时不启动接收计时器。
     if (action == 'get_novel_content' || action == 'get_chapter_content') {
       return Options(
         sendTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 2),
+        receiveTimeout: Duration.zero,
       );
     }
     if (action.startsWith('manga_')) {
