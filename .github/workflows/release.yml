@@ -1954,6 +1954,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: 上传 iOS 到蒲公英
+        id: pgyer-upload
         # COS 上传与后台解析分开进行；解析超过 30 分钟会失败并保留排查信息，
         # 不自动重传，避免旧请求稍后发布后产生重复版本。
         timeout-minutes: 40
@@ -1964,6 +1965,23 @@ jobs:
           buildUpdateDescription: ${{ steps.pgyer-desc.outputs.content }}
           processingTimeout: 1800
           prComment: false
+
+      # 蒲公英按「账户 + 平台 + 包名」匹配应用；上传接口或密钥归属变化时可能落到
+      # 自动新建的另一个应用，导致发布地址漂移。这里硬校验本次命中的短链，
+      # 与客户端/README 中的发布地址保持一致，避免继续把新包发到错误应用。
+      - name: 校验蒲公英目标应用
+        env:
+          EXPECTED_PGYER_URL: https://www.pgyer.com/SlimeWork
+          ACTUAL_PGYER_URL: ${{ steps.pgyer-upload.outputs.appPgyerURL }}
+          ACTUAL_PGYER_SHORTCUT: ${{ steps.pgyer-upload.outputs.buildShortcutUrl }}
+        run: |
+          EXPECTED_SHORTCUT="${EXPECTED_PGYER_URL##*/}"
+          if [ -z "$ACTUAL_PGYER_URL" ] || [ "$ACTUAL_PGYER_URL" != "$EXPECTED_PGYER_URL" ] \
+            || [ "$ACTUAL_PGYER_SHORTCUT" != "$EXPECTED_SHORTCUT" ]; then
+            echo "::error::蒲公英上传命中了错误应用：url=${ACTUAL_PGYER_URL:-<空>} shortcut=${ACTUAL_PGYER_SHORTCUT:-<空>}，期望 ${EXPECTED_PGYER_URL}。请检查 PGYER_API_KEY 所属账号、IPA 的 Bundle ID 与蒲公英后台应用是否匹配。"
+            exit 1
+          fi
+          echo "✅ 蒲公英目标应用校验通过：${ACTUAL_PGYER_URL}"
 
   verify-release:
     needs: [detect-version, build-macos, build-windows, build-headless-macos, build-headless-linux, build-headless-windows]
