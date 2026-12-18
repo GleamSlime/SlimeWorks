@@ -708,6 +708,134 @@ if want I; then
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════
+# P. 账本持久化（#55）：标签/模板/定时/附件/备份全部落节点数据目录，
+#    幽灵 ID 必须报错，节点重启后数据不丢。
+# ═══════════════════════════════════════════════════════════════════════════
+if want P; then
+  sec "P 账本持久化（标签/模板/定时/附件/备份 + 重启恢复）"
+  if start_node; then
+    # JSON 字符串字段统一由 python 转义，避免手拼转义出错
+    pjstr() { python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+    # 标签分组与标签
+    gjson="$(pjstr '{"id":0,"name":"回归分组","color":"#5B8FF9","sort_order":0}')"
+    j="$(call ledger_upsert_tag_group "{\"group_json\":$gjson}")"
+    GID="$(jget "$j" "d['data']['id']")"
+    tjson="$(pjstr "{\"id\":0,\"name\":\"回归标签\",\"group_id\":${GID:-0}}")"
+    j="$(call ledger_upsert_tag "{\"tag_json\":$tjson}")"
+    TAG="$(jget "$j" "d['data']['id']")"
+    case "$TAG" in
+      ''|None|*ERR*) bad "节点创建标签失败：$(printf '%s' "$j" | head -c 200)" ;;
+      *) ok "节点创建标签分组/标签（group=${GID} tag=${TAG}）" ;;
+    esac
+
+    # 带标签流水 + 标签筛选
+    txjson="$(pjstr "{\"id\":0,\"occurred_at\":\"2026-12-19 12:00:00\",\"bill_date\":\"2026-12-19\",\"direction\":\"expense\",\"amount\":18.5,\"currency\":\"CNY\",\"account_id\":0,\"category_id\":0,\"merchant\":\"回归商户\",\"note\":\"\",\"source\":\"manual\",\"status\":\"posted\",\"tag_ids\":[${TAG:-0}]}")"
+    j="$(call ledger_add_transaction "{\"tx_json\":$txjson}")"
+    TX="$(jget "$j" "d['data']['id']")"
+    case "$TX" in
+      ''|None|0|*ERR*) bad "带标签流水创建失败：$(printf '%s' "$j" | head -c 200)" ;;
+      *)
+        fj="$(pjstr "{\"tag_ids\":[${TAG}],\"limit\":50}")"
+        j="$(call ledger_list_transactions "{\"filter_json\":$fj}")"
+        n="$(jget "$j" "len(d['data'])")"
+        names="$(jget "$j" "','.join(d['data'][0]['tag_names']) if d['data'] else ''")"
+        [ "$n" = "1" ] && [ "$names" = "回归标签" ] \
+          && ok "流水标签关联与筛选（tag_names=${names}）" \
+          || bad "流水标签关联/筛选异常（count=${n}, names=${names}）"
+        ;;
+    esac
+
+    # 幽灵 ID 写操作必须报错
+    j="$(call ledger_delete_tag '{"id":999999}')"
+    must_fail_with "$j" "不存在" && ok "删除幽灵标签报错" || bad "删除幽灵标签假成功"
+    j="$(call ledger_set_schedule_enabled '{"id":999999,"enabled":false}')"
+    must_fail_with "$j" "不存在" && ok "幽灵定时规则写操作报错" || bad "幽灵定时规则写操作假成功"
+
+    # 模板 + 定时规则
+    tpljson="$(pjstr "{\"id\":0,\"title\":\"回归模板\",\"tx_type\":\"expense\",\"direction\":\"expense\",\"amount\":18.5,\"account_id\":0,\"category_id\":0,\"tag_ids\":[${TAG:-0}],\"merchant\":\"回归商户\",\"note\":\"\"}")"
+    j="$(call ledger_upsert_tx_template "{\"template_json\":$tpljson}")"
+    TPL="$(jget "$j" "d['data']['id']")"
+    schjson="$(pjstr "{\"id\":0,\"name\":\"回归规则\",\"template_id\":${TPL:-0},\"repeat\":\"monthly\",\"day_of_month\":1,\"weekday\":1,\"time_of_day\":\"09:00\",\"start_date\":\"2026-12-19\",\"enabled\":true}")"
+    j="$(call ledger_upsert_schedule "{\"schedule_json\":$schjson}")"
+    SCH="$(jget "$j" "d['data']['id']")"
+    case "$TPL:$SCH" in
+      *ERR*|None:*|*:None|:*) bad "节点创建模板或定时规则失败：$(printf '%s' "$j" | head -c 200)" ;;
+      *) ok "节点创建模板/定时规则（template=${TPL} schedule=${SCH}）" ;;
+    esac
+
+    # 附件：真实字节、路径穿越文件名清洗、MIME/幽灵校验
+    b64="$(printf 'hello-attachment' | base64 | tr -d '\n')"
+    j="$(call ledger_add_attachment "{\"tx_id\":${TX:-0},\"file_name\":\"../../evil.jpg\",\"mime_type\":\"image/jpeg\",\"data_base64\":\"$b64\"}")"
+    ATT="$(jget "$j" "d['data']['id']")"
+    aname="$(jget "$j" "d['data']['file_name']")"
+    apath="$(jget "$j" "d['data']['path']")"
+    case "$apath" in
+      attachments/*) path_ok=1 ;;
+      *) path_ok=0 ;;
+    esac
+    [ "$aname" = "evil.jpg" ] && [ "$path_ok" = "1" ] \
+      && ok "附件文件名清洗与相对路径（${apath}）" \
+      || bad "附件路径/文件名异常（name=${aname} path=${apath}）"
+    j="$(call ledger_get_attachment "{\"id\":${ATT:-0}}")"
+    [ "$(jget "$j" "d['data']['data_base64']")" = "$b64" ] \
+      && ok "附件下载字节与上传一致" || bad "附件下载字节不一致"
+    j="$(call ledger_add_attachment "{\"tx_id\":${TX:-0},\"file_name\":\"a.exe\",\"mime_type\":\"application/x-msdownload\",\"data_base64\":\"$b64\"}")"
+    must_fail_with "$j" "不支持" && ok "非法 MIME 被拒" || bad "非法 MIME 未被拒"
+    j="$(call ledger_add_attachment "{\"tx_id\":999999,\"file_name\":\"a.jpg\",\"mime_type\":\"image/jpeg\",\"data_base64\":\"$b64\"}")"
+    must_fail_with "$j" "不存在" && ok "幽灵流水附件被拒" || bad "幽灵流水附件假成功"
+
+    # 备份记录
+    bkjson="$(pjstr '{"id":0,"file_name":"regression-backup.json","size_bytes":2048}')"
+    j="$(call ledger_add_backup "{\"backup_json\":$bkjson}")"
+    BK="$(jget "$j" "d['data']['id']")"
+    j="$(call ledger_list_backups '{}')"
+    n="$(jget "$j" "len(d['data'])")"
+    [ "$n" -ge 1 ] 2>/dev/null && ok "备份记录持久化（count=${n}）" || bad "备份记录未保存"
+    j="$(call ledger_delete_backup '{"id":999999}')"
+    must_fail_with "$j" "不存在" && ok "删除幽灵备份记录报错" || bad "删除幽灵备份记录假成功"
+
+    # 节点重启后数据仍在
+    kill "$NODE_PID" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$NODE_PID" 2>/dev/null || break; sleep 0.2; done
+    kill -9 "$NODE_PID" 2>/dev/null || true
+    NODE_PID=""
+    "$NODE_BIN" --host 127.0.0.1 --port "$PORT" --data-dir "$WORK_DIR/node-data" --log-dir "$WORK_DIR/node-logs" --name 回归节点 \
+      --auth "$NODE_AUTH" --media-root "$WORK_DIR" \
+      >>"$LOG_DIR/node.log" 2>&1 &
+    NODE_PID=$!
+    up=0
+    for _ in $(seq 1 60); do
+      if curl -s --max-time 2 "$BASE/health" >/dev/null 2>&1; then up=1; break; fi
+      sleep 0.5
+    done
+    if [ "$up" != "1" ]; then
+      bad "账本回归节点重启失败"
+    else
+      ok "节点重启完成（同一 data-dir）"
+      j="$(call ledger_list_tags '{}')"
+      [ "$(jget "$j" "len([t for t in d['data'] if t['name']=='回归标签'])")" = "1" ] \
+        && ok "重启后标签仍在" || bad "重启后标签丢失"
+      j="$(call ledger_list_tx_templates '{}')"
+      [ "$(jget "$j" "len([t for t in d['data'] if t['title']=='回归模板'])")" = "1" ] \
+        && ok "重启后模板仍在" || bad "重启后模板丢失"
+      j="$(call ledger_list_schedules '{}')"
+      [ "$(jget "$j" "len([s for s in d['data'] if s['name']=='回归规则'])")" = "1" ] \
+        && ok "重启后定时规则仍在" || bad "重启后定时规则丢失"
+      j="$(call ledger_get_attachment "{\"id\":${ATT:-0}}")"
+      [ "$(jget "$j" "d['data']['data_base64']")" = "$b64" ] \
+        && ok "重启后附件字节仍可读取" || bad "重启后附件丢失"
+      j="$(call ledger_list_backups '{}')"
+      [ "$(jget "$j" "len([b for b in d['data'] if b['id']==${BK:-0}])")" = "1" ] \
+        && ok "重启后备份记录仍在" || bad "重启后备份记录丢失"
+      fj="$(pjstr "{\"tag_ids\":[${TAG:-0}],\"limit\":50}")"
+      j="$(call ledger_list_transactions "{\"filter_json\":$fj}")"
+      [ "$(jget "$j" "len(d['data'])")" = "1" ] \
+        && ok "重启后流水标签关联仍可筛选" || bad "重启后流水标签关联丢失"
+    fi
+  fi
+fi
+
+# ═══════════════════════════════════════════════════════════════════════════
 # M. 真实测试数据（用 $DATA_ROOT 里的真素材跑一遍导入/删除/重扫）
 #
 #    合成的小 PNG 能验协议，但验不了真实素材的坑：日文长文件名、全角符号、
