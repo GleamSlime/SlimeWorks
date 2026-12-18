@@ -51,6 +51,7 @@ UI：Flutter/Dart、GetX、GoRouter、ScreenUtil ｜ FFI：flutter_rust_bridge �
 | 安全底线 | **别为了解决目前的问题埋下安全隐患**，尤其是「临时方案 + 注释说这么做是合理的」——临时实现可以存在，但不许留下可被利用的洞（路径穿越、越界读写、明文口令、命令注入、放宽校验、关闭鉴权等） |
 | 弹窗 | `showDialog` 而非 `Get.dialog` |
 | 新模块 | 静态链接参考 `ws_module/`，动态载入参考 `capture_proxy/` |
+| Issue 命名与归集 | 主入口 epic：`【需求】主-<功能名>(<别名>)`；子 issue：`【<主入口短名>】<分组> 「<类型>」<标题>`（类型限 `需求/修复/性能/维护/安全`，标题不写编号）；只用 GitHub Sub-issues 挂载，父单正文不维护子 issue 列表；细则见 [docs/issues.md](docs/issues.md) |
 
 ### Rust 异步与高频日志
 
