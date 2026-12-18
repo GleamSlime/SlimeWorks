@@ -535,6 +535,9 @@ void main() {
     await vm.refreshRemoteNovels();
     await pumpAppPage(tester, const CollectionLibraryScreen(), withTopBar: true);
     await tester.pumpAndSettle();
+    // 默认页签是首页，切到全部书籍后再检查书卡片。
+    await tester.tap(find.text('全部书籍').first);
+    await tester.pumpAndSettle();
     expect(find.byType(LibraryBookCard), findsOneWidget);
 
     // 卡片左上角不再有收藏角标/收藏入口，只保留右上角格式标签等原有角标。

@@ -5,6 +5,7 @@ mod node_stats;
 mod node_action_log;
 mod media_handler;
 pub mod novel_image;
+pub mod novel_details;
 pub mod path_guard;
 mod request_source;
 use request_source::request_source_allowed;

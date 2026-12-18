@@ -10,6 +10,7 @@ import 'package:slime_works/core/feedback/transcription_task_adapter.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/provider/screen_provider_impl.dart';
 import 'package:slime_works/core/services/media_prefs_service.dart';
+import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/services/page_state_restoration.dart';
 import 'package:slime_works/core/services/video_waveform_service.dart';
 import 'package:slime_works/core/services/ollama/ollama_service.dart';
@@ -90,6 +91,10 @@ void getItInit() {
 
   // 节点设置服务
   getIt.registerLazySingleton<NodeSettingsService>(() => NodeSettingsService());
+  getIt.registerLazySingleton<NovelDetailsService>(() => NovelDetailsService());
+  getIt.registerLazySingleton<NovelReadingStatsService>(
+    () => NovelReadingStatsService(),
+  );
   getIt.registerLazySingleton<ReaderWindowService>(() => ReaderWindowService());
   getIt.registerLazySingleton<PageStateRestoration>(
     () => PageStateRestoration(),

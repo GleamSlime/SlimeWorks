@@ -72,6 +72,24 @@ pub struct NovelDetectionDocument {
     pub samples: Vec<NovelDetectionSample>,
 }
 
+/// 获取书籍详情 JSON（字数、章节、阅读时长、EPUB 扩展元数据）。
+pub async fn get_novel_details(novel_id: String) -> Result<String, String> {
+    novel_reader::api::get_novel_details(novel_id)
+}
+
+/// 累加书籍阅读时长（秒），返回累计秒数。
+pub async fn add_novel_reading_seconds(
+    novel_id: String,
+    seconds: u64,
+) -> Result<u64, String> {
+    novel_reader::api::add_novel_reading_seconds(novel_id, seconds)
+}
+
+/// 获取全部书籍阅读时长 JSON（novelId → seconds）。
+pub async fn get_novel_reading_stats() -> Result<String, String> {
+    novel_reader::api::get_novel_reading_stats()
+}
+
 // 转换辅助函数
 fn convert_metadata(meta: novel_reader::types::NovelMetadata) -> NovelMetadata {
     NovelMetadata {
