@@ -1030,6 +1030,21 @@ extension NovelLibraryNovelOps on NovelLibraryViewModel {
       // 书库与文件夹已全部清空，回到根目录；本地列表同步清空文件夹。
       currentFolderId.value = null;
       folders.clear();
+      // 后台 AI 解析任务已在 Rust/节点侧清空，停止轮询并清空任务展示。
+      _novelAiTaskGeneration++;
+      _novelAiTaskPollTimer?.cancel();
+      _novelAiTaskPollTimer = null;
+      _novelAiTaskPollInFlight = false;
+      _novelAiTaskId = null;
+      _novelAiTaskNodeId = null;
+      activeNovelAiTask.value = null;
+      isDetecting.value = false;
+      isAiTaskPaused.value = false;
+      detectionSampleCompleted.value = 0;
+      detectionSampleTotal.value = 0;
+      if (!(_novelAiTaskCompletion?.isCompleted ?? true)) {
+        _novelAiTaskCompletion?.complete();
+      }
       // 清空书库同时清掉客户端封面缓存（本地 Rust 清理 + 远程落盘/内存登记）
       NovelCoverCacheService.instance.clearAll();
       chapterCountMap.clear();
