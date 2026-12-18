@@ -9,6 +9,28 @@ enum AppTaskKind { speech, scan, upload, download, processing, update }
 
 enum AppTaskStatus { queued, running, paused, done, failed, cancelled }
 
+/// 任务组内的单个执行项（例如压缩目录下正在处理的文件）。
+@immutable
+class AppTaskItem {
+  const AppTaskItem({
+    required this.id,
+    required this.title,
+    this.detail,
+    this.progress,
+    this.canCancel = false,
+    this.onCancel,
+  });
+
+  final String id;
+  final String title;
+  final String? detail;
+
+  /// 0~1；为 null 时不显示单项进度条。
+  final double? progress;
+  final bool canCancel;
+  final void Function()? onCancel;
+}
+
 /// 一个任务组的不可变快照。[doneItems]/[totalItems] 只用于组内明细，
 /// 任务坞的 N/N 始终按“已结束任务组 / 总任务组”计算。
 @immutable
@@ -23,6 +45,7 @@ class AppTask {
     this.indeterminate = false,
     this.doneItems = 0,
     this.totalItems = 0,
+    this.items = const <AppTaskItem>[],
     this.canCancel = false,
     this.canRetry = false,
     this.outputPath,
@@ -42,6 +65,9 @@ class AppTask {
   final bool indeterminate;
   final int doneItems;
   final int totalItems;
+
+  /// 组内正在执行的明细项；为空时保持原有单行展示。
+  final List<AppTaskItem> items;
   final bool canCancel;
   final bool canRetry;
   final String? outputPath;
@@ -79,6 +105,7 @@ class AppTask {
     bool? indeterminate,
     int? doneItems,
     int? totalItems,
+    List<AppTaskItem>? items,
     bool? canCancel,
     bool? canRetry,
     String? outputPath,
@@ -96,6 +123,7 @@ class AppTask {
       indeterminate: indeterminate ?? this.indeterminate,
       doneItems: doneItems ?? this.doneItems,
       totalItems: totalItems ?? this.totalItems,
+      items: items ?? this.items,
       canCancel: canCancel ?? this.canCancel,
       canRetry: canRetry ?? this.canRetry,
       outputPath: outputPath ?? this.outputPath,

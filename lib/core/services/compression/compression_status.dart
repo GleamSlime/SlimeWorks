@@ -235,7 +235,9 @@ class CompressionJob {
     final outputAudio = _intList(bitrateAudio['output']);
     final percent = NodeJson.doubleValue(json['percent']);
     final progress = NodeJson.doubleValue(json['progress']);
-    final activeMs = NodeJson.intValue(json['active_ms']);
+    final activeMs = NodeJson.intValue(
+      json['active_ms'] ?? json['elapsed_ms'],
+    );
     final state = CompressionJobState.fromWire(json['state']);
     final normalizedPercent =
         state == CompressionJobState.pendingDeleteConfirmation
@@ -261,7 +263,7 @@ class CompressionJob {
           NodeJson.boolValue(json['unknown_duration']) ||
           ((duration <= 0 && durationMs <= 0) &&
               NodeJson.boolValue(json['duration_unknown'])),
-      elapsedSeconds: json['active_ms'] != null
+      elapsedSeconds: (json['active_ms'] ?? json['elapsed_ms']) != null
           ? (activeMs / 1000).round()
           : NodeJson.intValue(json['elapsed_seconds']),
       etaSeconds: json['eta_seconds'] == null
