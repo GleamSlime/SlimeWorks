@@ -93,50 +93,6 @@ class LedgerTagGroup {
   );
 }
 
-/// 流水附件。
-///
-/// 这一轮只有占位：文件名与大小能编排出完整的 UI（选择、缩略、删除、计数），
-/// 真正的落盘与 FFI 下一轮接。字段按未来契约写，届时只换数据来源。
-class LedgerAttachment {
-  const LedgerAttachment({
-    this.id = 0,
-    this.fileName = '',
-    this.mimeType = '',
-    this.sizeBytes = 0,
-    this.path = '',
-  });
-
-  final int id;
-  final String fileName;
-  final String mimeType;
-  final int sizeBytes;
-  final String path;
-
-  bool get isImage => mimeType.startsWith('image/');
-
-  String get sizeLabel {
-    if (sizeBytes <= 0) return '';
-    if (sizeBytes < 1024) return '$sizeBytes B';
-    if (sizeBytes < 1024 * 1024) return '${(sizeBytes / 1024).toStringAsFixed(0)} KB';
-    return '${(sizeBytes / 1024 / 1024).toStringAsFixed(1)} MB';
-  }
-
-  Map<String, dynamic> toJson() => <String, dynamic>{
-    'id': id,
-    'file_name': fileName,
-    'mime_type': mimeType,
-    'size_bytes': sizeBytes,
-    'path': path,
-  };
-
-  factory LedgerAttachment.fromJson(Map<String, dynamic> j) => LedgerAttachment(
-    id: _i(j, 'id'),
-    fileName: _s(j, 'file_name'),
-    mimeType: _s(j, 'mime_type'),
-    sizeBytes: _i(j, 'size_bytes'),
-    path: _s(j, 'path'),
-  );
-}
 
 /// 记账模板：把"经常要重复填的那一笔"存下来，点一下就记
 ///
@@ -208,6 +164,39 @@ class LedgerTxTemplate {
     categoryIcon: categoryIcon,
     tagNames: tagNames,
   );
+
+  /// 把一笔流水存成模板：只带走重复要填的字段，日期与 id 一律丢掉
+  static LedgerTxTemplate fromTx(
+    LedgerTx tx, {
+    String title = '',
+    LedgerTxTemplate? basedOn,
+  }) {
+    final auto = tx.merchant.isNotEmpty ? tx.merchant : tx.note;
+    final name = title.isNotEmpty
+        ? title
+        : (auto.isNotEmpty ? auto : (basedOn?.title ?? ''));
+    return LedgerTxTemplate(
+      id: basedOn?.id ?? 0,
+      title: name,
+      createdAt: basedOn?.createdAt ?? '',
+      useCount: basedOn?.useCount ?? 0,
+      txType: tx.effectiveType,
+      direction: tx.direction,
+      amount: tx.amount,
+      destAmount: tx.destAmount,
+      accountId: tx.accountId,
+      destAccountId: tx.destAccountId,
+      categoryId: tx.categoryId,
+      tagIds: tx.tagIds,
+      merchant: tx.merchant,
+      note: tx.note,
+      accountName: tx.accountName,
+      destAccountName: tx.destAccountName,
+      categoryName: tx.categoryName,
+      categoryIcon: tx.categoryIcon,
+      tagNames: tx.tagNames,
+    );
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,

@@ -446,7 +446,7 @@ class _TagGroupEditorState extends State<_TagGroupEditor> {
         name: _name.text.trim(),
         color: _color,
         sortOrder: initial?.sortOrder ?? 0,
-        // 组内标签跟着对象一起回传：桩仓库的更新分支是整条替换，漏了就把标签洗没了
+        // 组内标签跟着对象一起回传：更新分支整条替换时不能把标签洗没
         tags: initial?.tags ?? const <LedgerTag>[],
       ),
     );

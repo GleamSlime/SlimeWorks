@@ -132,18 +132,22 @@ mixin _NovelRecentReadingMixin on BaseViewModel {
     );
   }
 
-  /// 最近阅读的书（跨本机/远程，按最后阅读时间降序）。
-  /// 全库/远程最近列表未就绪时回退本地缓存，确保尽早有内容可展示。
-  List<NovelMetadata> get readingHistory {
+  /// 全部最近阅读书籍（跨本机/远程，按最后阅读时间降序，不裁剪数量）。
+  List<NovelMetadata> get allReadingHistory {
     final live = _liveReadingHistory();
     final useCache =
         live.isEmpty && !librarySnapshotLoaded && !_recentRefreshCompleted;
-    final source = useCache
-        ? (cachedRecentReading.where((n) => n.lastReadAt != null).toList()
-            ..sort(
-              (a, b) => _recentMillis(b).compareTo(_recentMillis(a)),
-            ))
-        : live;
+    if (!useCache) return live;
+    return cachedRecentReading.where((n) => n.lastReadAt != null).toList()
+      ..sort(
+        (a, b) => _recentMillis(b).compareTo(_recentMillis(a)),
+      );
+  }
+
+  /// 最近阅读的书（跨本机/远程，按最后阅读时间降序，裁剪到上限）。
+  /// 全库/远程最近列表未就绪时回退本地缓存，确保尽早有内容可展示。
+  List<NovelMetadata> get readingHistory {
+    final source = allReadingHistory;
     if (source.length <= NovelLibraryViewModel.readingHistoryLimit) {
       return source;
     }

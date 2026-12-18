@@ -7,6 +7,10 @@ class ScreenChromeData {
   final String? title;
   final Widget? titleWidget;
 
+  /// 顶栏正中槽位（如书库根页签）：桌面顶栏与移动 AppBar 都按整条顶栏居中显示，
+  /// 非空时移动 AppBar 不再显示页面标题。
+  final Widget? centerWidget;
+
   /// 层级导航。多于一级时接管标题格——**和 title 互斥、占同一格**，
   /// 不叠成上下两行；只有一级（或 null）时退回 title 渲染。
   final List<BreadcrumbEntry>? breadcrumb;
@@ -37,6 +41,7 @@ class ScreenChromeData {
     this.toolbar,
     this.toolbarHeight,
     this.titleWidget,
+    this.centerWidget,
     this.breadcrumb,
     this.bottomBar,
     this.bottomBarHeight,

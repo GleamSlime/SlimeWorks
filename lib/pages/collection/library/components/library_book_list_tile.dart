@@ -25,6 +25,7 @@ class LibraryBookListTile extends StatelessWidget {
     required this.metadata,
     required this.onTap,
     this.reason,
+    this.infoSuffix,
     this.actions = const <Widget>[],
     this.padding,
     this.backgroundColor,
@@ -42,6 +43,9 @@ class LibraryBookListTile extends StatelessWidget {
 
   /// 推荐理由等额外说明行（可选）。
   final String? reason;
+
+  /// 追加在作者/格式/大小之后的额外信息（如累计阅读时长）。
+  final String? infoSuffix;
 
   /// 收藏状态之后、箭头之前的自定义操作（如展开正文、多选复选框）。
   final List<Widget> actions;
@@ -186,6 +190,7 @@ class LibraryBookListTile extends StatelessWidget {
       if (author.isNotEmpty) author,
       metadata.format.name.toUpperCase(),
       formatFileSize(metadata.fileSize),
+      if ((infoSuffix ?? '').trim().isNotEmpty) infoSuffix!.trim(),
     ].join(' · ');
   }
 

@@ -20,6 +20,7 @@ import 'package:slime_works/mock/seams/novel_api_seam.dart' as novel_seam;
 import 'package:slime_works/pages/collection/library/components/library_book_card.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_list_tile.dart';
 import 'package:slime_works/pages/collection/library/components/library_search_book_matches.dart';
+import 'package:slime_works/pages/collection/library/components/library_search_filter_bar.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
@@ -300,6 +301,13 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
                 ),
               ),
               SizedBox(height: metrics.kSpace8),
+              Obx(() {
+                if (_query.value.isEmpty) return const SizedBox.shrink();
+                return LibrarySearchFilterBar(
+                  viewModel: _viewModel,
+                  results: _rawResults,
+                );
+              }),
               Divider(height: 1, color: semantic.border),
               Expanded(child: _buildBody(semantic, metrics)),
             ],
@@ -378,6 +386,7 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
       }
       if (results.isEmpty) {
         return Center(
+          key: const ValueKey('library-search-empty'),
           child: Text('没有找到匹配的书籍', style: AppTextStyles.body(context)),
         );
       }
@@ -516,12 +525,17 @@ class _LibrarySearchScreenState extends State<LibrarySearchScreen> {
     });
   }
 
-  List<NovelMetadata> get _results {
+  /// 关键词命中的未筛选结果，用于生成筛选候选项。
+  List<NovelMetadata> get _rawResults {
     if (_contentSearch.value) {
       return _viewModel.contentSearchResults;
     }
     return _viewModel.searchNovelsByTitle(_query.value);
   }
+
+  /// 关键词结果叠加搜索结果页筛选条件后的展示列表。
+  List<NovelMetadata> get _results =>
+      _viewModel.applySearchResultFilters(_rawResults);
 }
 
 class _ScopeChip extends StatelessWidget {

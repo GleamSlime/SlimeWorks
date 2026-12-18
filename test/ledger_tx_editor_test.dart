@@ -5,18 +5,123 @@
 // 旧类别，就会把一笔支出挂到收入类别的 id 上；切到转账不清类别，落库就带着
 // 一个毫不相干的"餐饮"。所以这里的断言全部盯着"换型之后剩下了什么"。
 //
-// 数据全是编的（仓库公开，真实账单不许进仓库）。标签/模板走 LedgerStubStore，
-// 账户与类别由测试直接喂给表单——这条链不碰 FFI，也就无需 RustLib.initMock。
+// 数据全是编的（仓库公开，真实账单不许进仓库）。标签/模板走 LedgerService + FFI mock，
+// 账户与类别由测试直接喂给表单。
+import 'dart:convert';
+
+import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:slime_works/core/services/ledger_stub_store.dart';
+import 'package:slime_works/core/services/ledger_service.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
+import 'package:slime_rust/rust/frb_generated.dart';
 
 import 'helpers/page_golden.dart';
+
+String fn(String apiName) =>
+    'crateApiLedger${apiName[0].toUpperCase()}${apiName.substring(1)}';
+
+String _symbolName(Symbol symbol) {
+  final text = symbol.toString();
+  final match = RegExp(r'Symbol\("(.+?)"\)').firstMatch(text);
+  return match?.group(1) ?? text;
+}
+
+final List<Map<String, dynamic>> _tagState = <Map<String, dynamic>>[];
+final List<Map<String, dynamic>> _templateState = <Map<String, dynamic>>[];
+int _nextMockId = 1;
+
+class _MockLedgerApi implements RustLibApi {
+  final Map<String, Object? Function(Map<Symbol, Object?>)> responders =
+      <String, Object? Function(Map<Symbol, Object?>)>{};
+  final Map<String, Object?> responses = <String, Object?>{};
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    final method = _symbolName(invocation.memberName);
+    final responder = responders[method];
+    if (responder != null) return responder(invocation.namedArguments);
+    if (responses.containsKey(method)) return responses[method];
+    throw StateError('编辑器 mock 缺桩: $method');
+  }
+}
+
+final _MockLedgerApi _mockApi = _MockLedgerApi();
+
+void _resetMockState() {
+  _tagState.clear();
+  _templateState.clear();
+  _nextMockId = 1;
+  _mockApi.responses
+    ..clear()
+    ..addAll(<String, Object?>{
+      fn('ledgerIsReady'): true,
+      fn('ledgerListRules'): '[]',
+      fn('ledgerListSchedules'): '[]',
+      fn('ledgerAddTransaction'): 1,
+      fn('ledgerUpdateTransaction'): null,
+      fn('ledgerDeleteAttachment'): null,
+    });
+  _mockApi.responders.clear();
+  _mockApi.responders[fn('ledgerListTags')] = (args) {
+    final groupId = (args[#groupId] as num?)?.toInt() ?? 0;
+    final list = groupId == 0
+        ? _tagState
+        : _tagState.where((t) => t['group_id'] == groupId).toList();
+    return jsonEncode(list);
+  };
+  _mockApi.responders[fn('ledgerListTagGroups')] = (_) => jsonEncode(
+    <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 0,
+        'name': '未分组',
+        'color': '',
+        'sort_order': 0,
+        'tags': _tagState,
+      },
+    ],
+  );
+  _mockApi.responders[fn('ledgerUpsertTagByName')] = (args) {
+    final name = (args[#name] ?? '').toString().trim();
+    final groupId = (args[#groupId] as num?)?.toInt() ?? 0;
+    final hit = _tagState
+        .where((t) => t['name'] == name && t['group_id'] == groupId)
+        .firstOrNull;
+    if (hit != null) return jsonEncode(hit);
+    final tag = <String, dynamic>{
+      'id': _nextMockId++,
+      'name': name,
+      'group_id': groupId,
+      'color': '',
+      'sort_order': 0,
+      'use_count': 0,
+      'created_at': '2026-03-28 12:00:00',
+    };
+    _tagState.add(tag);
+    return jsonEncode(tag);
+  };
+  _mockApi.responders[fn('ledgerListTxTemplates')] = (_) => jsonEncode(_templateState);
+  _mockApi.responders[fn('ledgerUpsertTxTemplate')] = (args) {
+    final raw = jsonDecode(args[#templateJson] as String) as Map<String, dynamic>;
+    final id = (raw['id'] as num?)?.toInt() ?? 0;
+    final row = <String, dynamic>{
+      ...raw,
+      'id': id > 0 ? id : _nextMockId++,
+      'use_count': id > 0
+          ? (_templateState.where((t) => t['id'] == id).firstOrNull?['use_count'] ?? 0)
+          : 0,
+      'created_at': '2026-03-28 12:00:00',
+      'updated_at': '2026-03-28 12:00:00',
+    };
+    _templateState.removeWhere((t) => t['id'] == row['id']);
+    _templateState.add(row);
+    return row['id'];
+  };
+}
 
 const List<LedgerAccount> _accounts = <LedgerAccount>[
   LedgerAccount(id: 1, name: '储蓄库', type: 'debit_card', last4: '0001'),
@@ -33,7 +138,6 @@ const List<LedgerCategory> _categories = <LedgerCategory>[
   LedgerCategory(id: 30, name: '工资', icon: 'money', direction: kLedgerDirectionIncome),
 ];
 
-/// showLedgerTxEditor 是 pop 回来的，测试要等 pumpAndSettle 之后才读得到值
 class _Saved {
   LedgerTx? tx;
 }
@@ -108,17 +212,20 @@ Future<void> _save(WidgetTester tester) async {
 /// id 留 0，编辑器仍然走"记一笔"而不是"编辑这笔"。
 final LedgerTx _draft = LedgerTx(occurredAt: '2026-03-28 20:15:00', billDate: '2026-03-28');
 
+
 void main() {
   setUpAll(() async {
+    RustLib.initMock(api: _mockApi);
+    if (!GetIt.instance.isRegistered<LedgerService>()) {
+      GetIt.instance.registerSingleton<LedgerService>(LedgerService());
+    }
     // 最后一张是出图基线：不挂字体，中文全是豆腐块，图就没法当验收依据
     await loadAppFonts();
   });
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    // 桩仓库是进程级单例：不清零，前一个用例新建的标签和附件会漂进后一个用例，
-    // 出图基线就每月红一次那种红。
-    await LedgerStubStore.instance.resetForTest();
+    _resetMockState();
   });
 
   group('四类型切换', () {
@@ -287,19 +394,18 @@ void main() {
 
   group('标签与模板', () {
     testWidgets('挑选器里就地新建会立刻选上，确认后跟着这笔走', (tester) async {
-      await LedgerStubStore.instance.init();
-      final before = await LedgerStubStore.instance.listTags();
+      final service = GetIt.instance.get<LedgerService>();
+      final before = await service.listTags();
       final saved = await _open(tester);
       await tester.tap(find.text('添加标签'));
       await tester.pumpAndSettle();
       expect(find.text('这笔的标签'), findsOneWidget);
-      expect(find.textContaining('标签是演示数据'), findsOneWidget);
 
       await tester.enterText(find.widgetWithText(AppTextField, '新建标签名'), '测试新建标签');
       await tester.tap(find.text('新建'));
       await tester.pumpAndSettle();
 
-      final after = await LedgerStubStore.instance.listTags();
+      final after = await service.listTags();
       expect(after.length, before.length + 1);
       expect(after.map((t) => t.name), contains('测试新建标签'));
 
@@ -315,10 +421,9 @@ void main() {
       await unmountPage(tester);
     });
 
-    testWidgets('勾了存为模板，模板仓库多出一条且带着这笔的口径', (tester) async {
-      await LedgerStubStore.instance.init();
-      final store = LedgerStubStore.instance;
-      final before = await store.listTxTemplates();
+    testWidgets('勾了存为模板，模板库多出一条且带着这笔的口径', (tester) async {
+      final service = GetIt.instance.get<LedgerService>();
+      final before = await service.listTxTemplates();
       final saved = await _open(tester);
       await _typeAmount(tester, '18');
       await _pickType(tester, '零钱袋');
@@ -328,7 +433,7 @@ void main() {
       await _save(tester);
 
       expect(saved.tx, isNotNull);
-      final after = await store.listTxTemplates();
+      final after = await service.listTxTemplates();
       expect(after.length, greaterThan(before.length));
       final created = after.firstWhere((t) => t.title == '每月固定支出');
       expect(created.amount, closeTo(18, 0.001));
@@ -363,8 +468,8 @@ void main() {
     });
 
     testWidgets('已选的标签在表单里看得到，点 × 能摘掉', (tester) async {
-      await LedgerStubStore.instance.init();
-      final tag = await LedgerStubStore.instance.upsertTagByName('待摘测试标签');
+      final service = GetIt.instance.get<LedgerService>();
+      final tag = await service.upsertTagByName('待摘测试标签');
       final existing = LedgerTx(
         id: 78,
         direction: kLedgerDirectionExpense,

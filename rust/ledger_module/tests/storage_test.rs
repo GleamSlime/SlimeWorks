@@ -71,6 +71,7 @@ fn tx(merchant: &str, amount: f64, bill_date: &str) -> Transaction {
         category_name: String::new(),
         category_icon: String::new(),
         category_direction: String::new(),
+        ..Transaction::default()
     }
 }
 

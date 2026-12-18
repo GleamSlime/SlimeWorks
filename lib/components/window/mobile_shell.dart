@@ -102,6 +102,7 @@ class MobileChromeScaffold extends StatelessWidget {
       chrome.hasBreadcrumb ||
       chrome.title != null ||
       chrome.titleWidget != null ||
+      chrome.centerWidget != null ||
       chrome.hasActions ||
       chrome.hasToolbar;
 
@@ -111,7 +112,10 @@ class MobileChromeScaffold extends StatelessWidget {
     final semantic = AppSemantic.of(context);
 
     // 移动端不铺整条面包屑：窄屏上"← 当前项"就够了，层级由返回手势承担。
-    final rawTitle = data.hasBreadcrumb
+    final usesCenterWidget = data.centerWidget != null;
+    final rawTitle = usesCenterWidget
+        ? null
+        : data.hasBreadcrumb
         ? Text(data.breadcrumb!.last.label)
         : (data.titleWidget ?? (data.title != null ? Text(data.title!) : null));
     // 标题统一使用 AppBar 的标题样式：页面传 titleWidget 也必须通过
@@ -177,7 +181,9 @@ class MobileChromeScaffold extends StatelessWidget {
         ),
         leading: leading,
         automaticallyImplyLeading: false,
-        title: title,
+        title: usesCenterWidget ? data.centerWidget : title,
+        centerTitle: usesCenterWidget ? true : null,
+        titleSpacing: usesCenterWidget ? 0 : null,
         actions: data.hasActions ? data.actions : null,
         bottom: data.hasToolbar
             ? PreferredSize(
