@@ -7,6 +7,43 @@ import 'package:slime_rust/rust/api/novel_reader.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/pages/collection/library/components/library_move_folder_dialog.dart';
+
+/// 批量删除确认：按钮与 Delete 快捷键共用同一入口，并明确书籍/文件夹级联范围。
+Future<void> confirmDeleteSelected(
+  BuildContext context,
+  NovelLibraryViewModel viewModel,
+) async {
+  final selectedIds = viewModel.selectedIds.toList();
+  final count = selectedIds.length;
+  if (count == 0) return;
+  final folderCount = selectedIds.where((id) {
+    return viewModel.isRemoteFolderId(id) ||
+        viewModel.folders.any((folder) => folder.id == id);
+  }).length;
+  final bookCount = count - folderCount;
+  final scope = <String>[];
+  if (bookCount > 0) {
+    scope.add('删除书籍将同时清理其阅读进度、统计、批注与本地缓存');
+  }
+  if (folderCount > 0) {
+    scope.add('删除文件夹仅移除文件夹本身，其中书籍移回根目录');
+  }
+  final detail = bookCount > 0 && folderCount > 0
+      ? '（$bookCount 本书籍、$folderCount 个文件夹）'
+      : '';
+  final confirmed = await AppDialog.confirm(
+    context,
+    title: '确认删除',
+    message:
+        '确定删除已选中的 $count 个项目$detail？${scope.join('；')}。此操作不可撤销。',
+    confirmLabel: '确认删除',
+    confirmColor: AppSemantic.of(context).danger.color,
+  );
+  if (confirmed) {
+    await viewModel.deleteSelected();
+  }
+}
 
 /// 多选状态时显示在底部的操作栏
 class LibrarySelectionBar extends StatelessWidget {
@@ -14,67 +51,21 @@ class LibrarySelectionBar extends StatelessWidget {
 
   const LibrarySelectionBar({super.key, required this.viewModel});
 
-  Future<void> _confirmDelete(BuildContext context) async {
-    final count = viewModel.selectedIds.length;
-    final confirmed = await AppDialog.confirm(
-      context,
-      title: '确认删除',
-      message: '确定删除已选中的 $count 个项目？此操作不可撤销。',
-      confirmLabel: '确认删除',
-      confirmColor: AppSemantic.of(context).danger.color,
-    );
-    if (confirmed) {
-      await viewModel.deleteSelected();
-    }
+  Future<void> _confirmDelete(BuildContext context) {
+    return confirmDeleteSelected(context, viewModel);
   }
 
   void _showMoveFolderDialog(BuildContext context) async {
     final vm = viewModel;
-    final contextFolderId = vm.currentFolderId.value;
-    final List<NovelFolder> foldersToShow = contextFolderId != null
-        ? vm.getChildFolders(contextFolderId)
-        : vm.folders.where((f) => f.parentId == null).toList();
-
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx2) => SimpleDialog(
-        title: const Text('移动到文件夹'),
-        children: [
-          if (contextFolderId != null)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx2).pop('__ROOT__'),
-              child: Row(
-                children: [DrawIcon(StrokeIcons.home), SizedBox(width: AppTheme.metrics.kSpace8), const Text('移回根目录')],
-              ),
-            ),
-          ...foldersToShow.map(
-            (f) => SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx2).pop(f.id),
-              child: Row(
-                children: [
-                  DrawIcon(StrokeIcons.folder),
-                  SizedBox(width: AppTheme.metrics.kSpace8),
-                  Text(f.name),
-                ],
-              ),
-            ),
-          ),
-          if (foldersToShow.isEmpty && contextFolderId == null)
-            SimpleDialogOption(
-              child: Text(
-                '暂无文件夹',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: AppTheme.metrics.fontSize13,
-                  color: AppSemantic.of(context).textTertiary,
-                ),
-              ),
-            ),
-        ],
-      ),
+    final result = await showLibraryMoveFolderDialog(
+      context,
+      viewModel: vm,
+      contextFolderId: vm.currentFolderId.value,
     );
     if (result == null) return;
-    await vm.moveSelectedToFolder(result == '__ROOT__' ? null : result);
+    await vm.moveSelectedToFolder(
+      result == kLibraryMoveToRootValue ? null : result,
+    );
   }
 
   @override

@@ -18,6 +18,7 @@ import 'package:slime_works/pages/collection/picture/components/lost_badge.dart'
 import 'package:slime_works/pages/collection/library/components/library_book_context_menu.dart';
 import 'package:slime_works/pages/collection/picture/components/media_card_context_menu.dart';
 import 'package:slime_works/pages/collection/library/components/library_book_info_dialog.dart';
+import 'package:slime_works/pages/collection/library/components/library_move_folder_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/pages/novel_reader/novel_reader_page.dart';
 import 'package:slime_rust/rust/api/novel_reader.dart';
@@ -252,61 +253,18 @@ class _LibraryBookCardState extends State<LibraryBookCard> {
 
   void _showMoveFolderDialog(BuildContext ctx) async {
     final vm = widget.viewModel;
-    final currentFolderId = widget.metadata.folderId;
-    // 如果当前在文件夹内，显示该文件夹的子文件夹；否则显示所有顶级文件夹
-    final contextFolderId = vm.currentFolderId.value;
-    final List<NovelFolder> foldersToShow = contextFolderId != null
-        ? vm.getChildFolders(contextFolderId)
-        : vm.folders.where((f) => f.parentId == null).toList();
-
     if (!mounted) return;
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx2) => SimpleDialog(
-        title: const Text('移动到文件夹'),
-        children: [
-          if (currentFolderId != null)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx2).pop('__ROOT__'),
-              child: Row(
-                children: [
-                  DrawIcon(StrokeIcons.home),
-                  SizedBox(width: AppTheme.metrics.kSpace8),
-                  const Text('移回根目录'),
-                ],
-              ),
-            ),
-          ...foldersToShow
-              .where((f) => f.id != currentFolderId)
-              .map(
-                (f) => SimpleDialogOption(
-                  onPressed: () => Navigator.of(ctx2).pop(f.id),
-                  child: Row(
-                    children: [
-                      DrawIcon(StrokeIcons.folder),
-                      SizedBox(width: AppTheme.metrics.kSpace8),
-                      PrivateText(f.name),
-                    ],
-                  ),
-                ),
-              ),
-          if (foldersToShow.where((f) => f.id != currentFolderId).isEmpty &&
-              currentFolderId == null)
-            SimpleDialogOption(
-              child: Text(
-                '暂无文件夹',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: AppTheme.metrics.fontSize13,
-                  color: AppSemantic.of(context).textTertiary,
-                ),
-              ),
-            ),
-        ],
-      ),
+    final result = await showLibraryMoveFolderDialog(
+      context,
+      viewModel: vm,
+      contextFolderId: vm.currentFolderId.value,
+      currentFolderId: widget.metadata.folderId,
     );
     if (result == null) return;
-    await vm.moveNovelToFolder(widget.metadata.id, result == '__ROOT__' ? null : result);
+    await vm.moveNovelToFolder(
+      widget.metadata.id,
+      result == kLibraryMoveToRootValue ? null : result,
+    );
   }
 
   Future<void> _confirmDelete(BuildContext ctx) async {

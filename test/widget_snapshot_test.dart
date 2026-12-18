@@ -223,9 +223,63 @@ void main() {
       expect(update.nodes['power']!['id'], 'node-a');
       expect(update.nodes['mijia']!['id'], 'node-b');
       final accounts = bridge.credentials.map((c) => c.nodeId).toSet();
-      expect(accounts, {'node-a', 'node-b'});
+      expect(accounts, {'node-a', 'node-b', 'local'});
       expect(fetcher.requestsByNode['power:'], 'node-a');
       expect(fetcher.requestsByNode['mijia:'], 'node-b');
+      await coordinator.dispose();
+    });
+
+    test('书库快照推送、节点切换清空并重载五类组件', () async {
+      nodes.activeNodeId = 'node-a';
+      power.selectedNodeId = 'node-a';
+      mijia.selectedNodeId = 'node-a';
+      fetcher.enqueue(_snapshot('power'));
+      fetcher.enqueue(_snapshot('mijia'));
+      fetcher.enqueue(_librarySnapshot('节点A书'));
+      final coordinator = create();
+      await coordinator.start();
+
+      expect(fetcher.requestsByNode['library:'], 'node-a');
+      expect(bridge.updates.last.library?['kind'], 'library');
+      expect(jsonEncode(bridge.updates.last.library), contains('节点A书'));
+      expect(
+        bridge.reloads,
+        containsAll([
+          WidgetReloadKind.libraryFavorites,
+          WidgetReloadKind.libraryLongest,
+          WidgetReloadKind.libraryRecent,
+          WidgetReloadKind.libraryContinue,
+          WidgetReloadKind.libraryRecentImports,
+        ]),
+      );
+      bridge.clear();
+
+      nodes.activeNodeId = 'node-b';
+      fetcher.enqueue(_snapshot('power'));
+      fetcher.enqueue(_snapshot('mijia'));
+      fetcher.enqueue(_librarySnapshot('节点B书'));
+      await coordinator.handleNodeChange();
+
+      expect(bridge.clearCount, 1);
+      expect(fetcher.requestsByNode['library:'], 'node-b');
+      expect(jsonEncode(bridge.updates.last.library), contains('节点B书'));
+      expect(jsonEncode(bridge.updates.last.library), isNot(contains('节点A书')));
+      await coordinator.dispose();
+    });
+
+    test('隐私切换后书库快照中的书名与作者被遮盖', () async {
+      nodes.activeNodeId = '';
+      fetcher.enqueue(_librarySnapshot('隐私书'));
+      final coordinator = create();
+      await coordinator.refresh('library');
+      expect(jsonEncode(bridge.updates.last.library), contains('隐私书'));
+
+      prefs.privacyHidden = true;
+      await coordinator.handlePrivacyChanged();
+      final encoded = jsonEncode(bridge.updates.last.library);
+      expect(bridge.updates.last.privacyHidden, isTrue);
+      expect(encoded, isNot(contains('隐私书')));
+      expect(encoded, isNot(contains('作者甲')));
       await coordinator.dispose();
     });
 
@@ -458,6 +512,36 @@ Map<String, dynamic> _snapshot(
   };
 }
 
+Map<String, dynamic> _librarySnapshot(String title) {
+  final book = <String, dynamic>{
+    'id': 'book-1',
+    'title': title,
+    'author': '作者甲',
+    'format': 'txt',
+    'progress': 0.4,
+    'last_read_at': 100,
+    'added_at': 50,
+    'reading_seconds': 3600,
+    'is_favorite': true,
+  };
+  return <String, dynamic>{
+    'schema_version': 1,
+    'kind': 'library',
+    'generated_at': 200,
+    'state': 'ok',
+    'data': {
+      'library': {
+        'count': 1,
+        'favorites': [book],
+        'longest_reading': [book],
+        'recent_reading': [book],
+        'continue_reading': [book],
+        'recent_imports': [book],
+      },
+    },
+  };
+}
+
 class _FakeNodes implements WidgetNodeState {
   @override
   String activeNodeId = 'node-a';
@@ -522,6 +606,7 @@ class _RecordingBridge implements WidgetBridge {
   Future<void> updateSnapshots({
     required Map<String, dynamic>? power,
     required Map<String, dynamic>? mijia,
+    Map<String, dynamic>? library,
     required Map<String, Map<String, dynamic>> nodes,
     required bool privacyHidden,
   }) async {
@@ -531,6 +616,7 @@ class _RecordingBridge implements WidgetBridge {
       _UpdateCall(
         power == null ? null : _jsonMap(power),
         mijia == null ? null : _jsonMap(mijia),
+        library == null ? null : _jsonMap(library),
         nodes.map((key, value) => MapEntry(key, _jsonMap(value))),
         privacyHidden,
       ),
@@ -590,9 +676,16 @@ Map<String, dynamic> _jsonMap(Map<String, dynamic> value) =>
     Map<String, dynamic>.from(jsonDecode(jsonEncode(value)) as Map);
 
 class _UpdateCall {
-  const _UpdateCall(this.power, this.mijia, this.nodes, this.privacyHidden);
+  const _UpdateCall(
+    this.power,
+    this.mijia,
+    this.library,
+    this.nodes,
+    this.privacyHidden,
+  );
   final Map<String, dynamic>? power;
   final Map<String, dynamic>? mijia;
+  final Map<String, dynamic>? library;
   final Map<String, Map<String, dynamic>> nodes;
   final bool privacyHidden;
 }
@@ -626,6 +719,10 @@ class _FakeFetcher implements WidgetSnapshotFetcher {
     if (pending != null) {
       this.pending = null;
       return pending.future;
+    }
+    // 新增 library kind 后既有用例未显式入队时返回默认书库空态，避免误伤旧断言。
+    if (_queue.isEmpty && kind == 'library') {
+      return _snapshot('library');
     }
     final next = _queue.removeAt(0);
     if (next is Map<String, dynamic>) return next;

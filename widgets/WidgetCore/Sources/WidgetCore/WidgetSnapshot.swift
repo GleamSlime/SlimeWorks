@@ -6,15 +6,26 @@ public struct WidgetSnapshotKind: RawRepresentable, Hashable, Codable, Sendable 
 
     public static let power = WidgetSnapshotKind(rawValue: "power")
     public static let mijia = WidgetSnapshotKind(rawValue: "mijia")
+    public static let library = WidgetSnapshotKind(rawValue: "library")
 }
 
 public enum WidgetKind: String, Codable, CaseIterable, Sendable {
     case power = "PowerWidget"
     case mijiaOverview = "MijiaOverviewWidget"
     case mijiaDevice = "MijiaDeviceWidget"
+    case libraryFavorites = "LibraryFavoritesWidget"
+    case libraryLongest = "LibraryLongestWidget"
+    case libraryRecent = "LibraryRecentWidget"
+    case libraryContinue = "LibraryContinueWidget"
+    case libraryRecentImports = "LibraryRecentImportsWidget"
 
     public var snapshotKind: WidgetSnapshotKind {
-        self == .power ? .power : .mijia
+        switch self {
+        case .power: return .power
+        case .mijiaOverview, .mijiaDevice: return .mijia
+        case .libraryFavorites, .libraryLongest, .libraryRecent, .libraryContinue, .libraryRecentImports:
+            return .library
+        }
     }
 }
 
@@ -321,6 +332,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
     public let topDevices: [WidgetMijiaDevice]
     public let trend: [WidgetMijiaTrendPoint]
     public let selectedDevice: WidgetSelectedDevice?
+    /// 书库五类小组件共享的快照数据。
+    public let library: WidgetLibraryData
 
     enum CodingKeys: String, CodingKey {
         case meterName = "meter_name"
@@ -347,6 +360,7 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         case devices, trend
         case topDevices = "top_devices"
         case selectedDevice = "selected_device"
+        case library
     }
 
     public init(
@@ -373,7 +387,8 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         devices: [WidgetMijiaDevice] = [],
         topDevices: [WidgetMijiaDevice] = [],
         trend: [WidgetMijiaTrendPoint] = [],
-        selectedDevice: WidgetSelectedDevice? = nil
+        selectedDevice: WidgetSelectedDevice? = nil,
+        library: WidgetLibraryData = WidgetLibraryData()
     ) {
         self.meterName = meterName
         self.currentYuan = currentYuan
@@ -399,6 +414,7 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         self.topDevices = topDevices
         self.trend = trend
         self.selectedDevice = selectedDevice
+        self.library = library
     }
 
     public init(from decoder: Decoder) throws {
@@ -429,6 +445,7 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         topDevices = c.lenientArray(WidgetMijiaDevice.self, forKey: .topDevices)
         trend = c.lenientArray(WidgetMijiaTrendPoint.self, forKey: .trend)
         selectedDevice = try? c.decodeIfPresent(WidgetSelectedDevice.self, forKey: .selectedDevice)
+        library = (try? c.decodeIfPresent(WidgetLibraryData.self, forKey: .library)) ?? WidgetLibraryData()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -457,6 +474,7 @@ public struct WidgetSnapshotData: Codable, Equatable, Sendable {
         try c.encode(topDevices, forKey: .topDevices)
         try c.encode(trend, forKey: .trend)
         try c.encodeIfPresent(selectedDevice, forKey: .selectedDevice)
+        try c.encode(library, forKey: .library)
     }
 
     public var supportedDevices: [WidgetMijiaDevice] {

@@ -9,12 +9,12 @@ import 'package:get/get.dart';
 import 'package:slime_works/components/window/mobile_navigation.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
-import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/pages/collection/library/components/library_clear_confirm_dialog.dart';
+import 'package:slime_works/pages/collection/library/components/library_move_folder_dialog.dart';
 import 'package:slime_works/pages/collection/library/components/remote_novel_reader_dialog.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 import 'package:slime_works/pages/novel_library/components/novel_card.dart';
@@ -51,10 +51,16 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
   String? _filterRegistrationKey;
   bool _initializationStarted = false;
   int _lastRecoveryGeneration = 0;
+  bool _pageVisible = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_pageVisible != visible) {
+      _pageVisible = visible;
+      _controller.onPageVisibilityChanged(visible);
+    }
     final lifecycle = PageStateLifecycle.maybeOf(context);
     if (!identical(lifecycle, _pageStateLifecycle)) {
       _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
@@ -124,6 +130,10 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
 
   @override
   void dispose() {
+    if (_pageVisible) {
+      _pageVisible = false;
+      _controller.onPageVisibilityChanged(false);
+    }
     _pageStateLifecycle?.unregisterFilters(_filterRegistrationKey);
     NetworkMonitor.shared.removeListener(_onNetworkChanged);
     super.dispose();
@@ -150,27 +160,28 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
     ).then((value) {
       if (value == 'move_to_folder') {
         // ignore: use_build_context_synchronously
-        _showMoveToFolderDialog(context, novel);
+        unawaited(_showMoveToFolderDialog(context, novel));
       } else if (value == 'delete') {
         Get.find<NovelLibraryViewModel>().deleteNovel(novel.id);
       }
     });
   }
 
-  /// TODO(#45): 接入文件夹树和移动契约，替换开发中占位对话框。
-  void _showMoveToFolderDialog(BuildContext context, NovelMetadata novel) {
-    AppDialog.show<void>(
+  /// 旧书库页的移动入口：复用新书库的文件夹树选择框与移动契约。
+  Future<void> _showMoveToFolderDialog(
+    BuildContext context,
+    NovelMetadata novel,
+  ) async {
+    final targetFolderId = await showLibraryMoveFolderDialog(
       context,
-      title: '移动到文件夹',
-      message: '文件夹功能开发中...',
-      actions: [
-        Builder(
-          builder: (dialogContext) => FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('确定'),
-          ),
-        ),
-      ],
+      viewModel: _controller,
+      contextFolderId: _controller.currentFolderId.value,
+      currentFolderId: novel.folderId,
+    );
+    if (targetFolderId == null) return;
+    await _controller.moveNovelToFolder(
+      novel.id,
+      targetFolderId == kLibraryMoveToRootValue ? null : targetFolderId,
     );
   }
 
@@ -515,7 +526,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
               // 远程取书失败提示：节点离线 / 地址错 / 授权码错
               // 以前只打日志，用户只看到「空书库」，分不清是没书还是没连上。
               Obx(() {
-                final remoteError = controller.remoteErrorMessage.value;
+                final remoteError = controller.visibleRemoteErrorMessage;
                 final localError = controller.libraryLoadError;
                 if (!controller.hasLibraryData || (remoteError.isEmpty && localError == null)) {
                   return const SizedBox.shrink();
@@ -540,7 +551,7 @@ class _NovelLibraryPageState extends State<NovelLibraryPage> {
                   // 空状态应看合并后的渲染源 filteredItems。
                   if (controller.filteredItems.isEmpty) {
                     final error = controller.libraryLoadError;
-                    final remoteError = controller.remoteErrorMessage.value;
+                    final remoteError = controller.visibleRemoteErrorMessage;
                     if (controller.isLoadingRemoteNovels.value && !controller.hasLibraryData) {
                       return NovelLibraryGridSkeleton(isNarrow: isNarrow);
                     }

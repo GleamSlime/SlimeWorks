@@ -66,6 +66,7 @@
 | `lib/core/services/media_prefs_service.dart` | 媒体质量偏好设置 |
 | `lib/core/services/game_library_service.dart` | 游戏库聚合服务（游戏、分类、统计、备份） |
 | `lib/core/services/ledger_service.dart` | 流水账：FFI JSON 包装 + 邮箱口令（`flutter_secure_storage`）+ 移动端节点中转 |
+| `lib/core/feedback/task_center.dart`、`task_dock.dart`、`*_task_adapter.dart` | 全局任务中心/任务坞与队列适配（语音、压缩、书库导入、漫画下载、解压、NCM）；取消转交原服务，失败记录保留，远程模式按入口能力隐藏本机任务 |
 
 ### Rust 层
 

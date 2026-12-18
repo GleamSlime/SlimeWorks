@@ -27,11 +27,13 @@ import 'node_protocol.dart';
 import 'node_transport.dart';
 
 part 'node_offline_recheck.dart';
+part 'node_security_alert.dart';
 part 'node_novel_image_urls.dart';
 part 'node_novel_details.dart';
 part 'node_novel_file_download.dart';
 
-class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
+class NodeSettingsService extends GetxService
+    with _OfflineNodeRecheck, _NodeSecurityAlert {
   static const String _keyRemoteNodes = 'node_remote_nodes';
   static const String _keyActiveNodeId = 'node_active_node_id';
   static const String _keyWakeDevices = 'node_wake_devices';
@@ -436,6 +438,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
   void resetNodeCircuitBreaker(String nodeId) {
     _circuitBreakedNodes.remove(nodeId);
     nodeConnectivityError[nodeId] = '';
+    _clearAuthorizationAlert(nodeId, invalidatePending: true);
   }
 
   List<NodeEndpoint> get enabledRemoteNodes {
@@ -489,6 +492,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       return;
     }
     activeNodeId.value = nodeId;
+    if (nodeId.isEmpty) {
+      NodeFeedback.clearUnavailableForNodes(remoteNodes.map((node) => node.id));
+    }
     // 节点切换：清理其它节点的远程封面磁盘缓存，并让在途下载失效
     NovelCoverDiskCache.instance.retainNodeCache(
       nodeId.isEmpty ? null : nodeId,
@@ -522,6 +528,9 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       // 节点失效：桌面端回落到本机（仍有本机数据）；移动端落到另一个启用节点
       final fallback = mobile ? enabledRemoteNodes.firstOrNull : null;
       activeNodeId.value = fallback?.id ?? '';
+      if (activeNodeId.value.isEmpty) {
+        NodeFeedback.clearUnavailableForNodes(remoteNodes.map((node) => node.id));
+      }
       NovelCoverDiskCache.instance.retainNodeCache(fallback?.id);
       _emitLibraryMutation();
     }
@@ -579,6 +588,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
             endpoint.lanApiBaseUrl!.trim().isNotEmpty
         ? _normalizeBaseUrl(endpoint.lanApiBaseUrl!)
         : null;
+    _clearAuthorizationAlert(endpoint.id, invalidatePending: true);
     remoteNodes[index] = endpoint.copyWith(
       apiBaseUrl: _normalizeBaseUrl(endpoint.apiBaseUrl),
       lanApiBaseUrl: normalizedLan,
@@ -596,6 +606,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
   }
 
   Future<void> removeRemoteNode(String nodeId) async {
+    _clearAuthorizationAlert(nodeId, invalidatePending: true);
     remoteNodes.removeWhere((n) => n.id == nodeId);
     nodeConnectivity.remove(nodeId);
     nodeConnectivityError.remove(nodeId);
@@ -1036,86 +1047,6 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     trace.end(note: '节点数=${enabledNodes.length}');
   }
 
-  Future<void> checkNodeConnectivity(String nodeId) async {
-    if (MockMode.enabled) return;
-    final node = getNodeById(nodeId);
-    if (node == null) {
-      return;
-    }
-    if (!node.enabled) {
-      nodeConnectivity[nodeId] = false;
-      nodeConnectivityError[nodeId] = '节点已禁用';
-      NodeFeedback.clearUnavailable(nodeId);
-      return;
-    }
-    _circuitBreakedNodes.remove(nodeId);
-    final trace = TimingTrace('节点探测', scope: node.name);
-
-    // LAN 与 WAN 并发探：串行时「LAN 地址已失效」这一最常见的场景要把快速档超时
-    // 完整付一遍才轮到 WAN，节点看起来就是慢半拍。
-    final bases = <String>{
-      if (node.lanApiBaseUrl != null && node.lanApiBaseUrl!.isNotEmpty)
-        node.lanApiBaseUrl!,
-      node.apiBaseUrl,
-    }.toList(growable: false);
-    final results = await Future.wait(
-      bases.map((base) => _probeNodeUrl(base, timeout: _probeFastTimeout)),
-    );
-    trace.lap('快速档(${results.length}路并发)');
-
-    // 任一路通了就算在线；没通的那一路不表态，不当失败证据。
-    if (results.contains(_ProbeResult.ok)) {
-      // bases 是 LAN 先、WAN 后，取第一个应答的就是「LAN 能用就用 LAN」。
-      _nodeAnsweredBase[nodeId] = bases[results.indexOf(_ProbeResult.ok)];
-      nodeConnectivity[nodeId] = true;
-      nodeConnectivityError[nodeId] = '';
-      NodeFeedback.clearUnavailable(nodeId);
-      trace.end();
-      return;
-    }
-
-    // 401 说明节点在线、只是码不对：不熔断，改完授权码刷新即可恢复
-    if (results.contains(_ProbeResult.unauthorized)) {
-      nodeConnectivity[nodeId] = false;
-      nodeConnectivityError[nodeId] = '授权码错误，请核对节点授权码';
-      NodeFeedback.clearUnavailable(nodeId);
-      trace.end();
-      return;
-    }
-
-    // 两个地址在快速档都没回：先别判死。节点可能只是忙（正在解压刚上传的归档、
-    // 批量生成缩略图），也可能只是 Wi-Fi 抖了一下——一次抖动就熔断要用户手动重试，代价太不对称。
-    // 确认档只放宽到 1.5s 并只跑一轮，避免把启动/保存路径拖成秒级阻塞。
-    final confirmed = await _reprobeNode(node);
-    trace.lap('确认档');
-    if (confirmed == _ProbeResult.ok) {
-      nodeConnectivity[nodeId] = true;
-      nodeConnectivityError[nodeId] = '';
-      NodeFeedback.clearUnavailable(nodeId);
-      trace.end();
-      return;
-    }
-    if (confirmed == _ProbeResult.unauthorized) {
-      nodeConnectivity[nodeId] = false;
-      nodeConnectivityError[nodeId] = '授权码错误，请核对节点授权码';
-      NodeFeedback.clearUnavailable(nodeId);
-      trace.end();
-      return;
-    }
-
-    final wasAvailable = nodeConnectivity[nodeId] == true;
-    nodeConnectivity[nodeId] = false;
-    nodeConnectivityError[nodeId] = '节点不可达';
-    if (wasAvailable) {
-      NodeFeedback.showUnavailable(nodeId: nodeId, nodeName: node.name);
-    }
-    _circuitBreakedNodes.add(nodeId);
-    trace.end(note: '判定熔断');
-    _logger.info(
-      '节点已熔断: ${node.name}（快速档+确认档均无响应 | LAN=${node.lanApiBaseUrl} WAN=${node.apiBaseUrl}）',
-    );
-  }
-
   Future<_ProbeResult> _probeNodeUrl(
     String? baseUrl, {
     required Duration timeout,
@@ -1212,6 +1143,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     }
     if (alive == _ProbeResult.unauthorized) {
       nodeConnectivityError[node.id] = '授权码错误，请核对节点授权码';
+      _reportAuthorizationFailureFromObservation(node);
     }
     throw StateError('节点已熔断: ${node.name}，请在设置中手动重试');
   }
@@ -2148,6 +2080,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       nodeConnectivity[nodeId] = true;
       nodeConnectivityError[nodeId] = '';
       NodeFeedback.clearUnavailable(nodeId);
+      _clearAuthorizationAlert(nodeId);
     } on DioException catch (e) {
       final business = _nodeBusinessError(e);
       _logger.error('归档上传失败: $nodeId | $zipPath', error: business ?? e);
@@ -2729,6 +2662,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       action: action,
       params: params,
       silent: silent,
+      localLoopback: true,
     );
   }
 
@@ -2737,9 +2671,13 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     required String action,
     required Map<String, dynamic> params,
     bool silent = false,
+    bool localLoopback = false,
   }) async {
-    // 熔断检查：本次运行期间不再自动请求已熔断节点
-    await _ensureNodeReachable(node);
+    // 本机回环不参与远程节点的熔断与健康探测。
+    if (!localLoopback) {
+      // 熔断检查：本次运行期间不再自动请求已熔断节点
+      await _ensureNodeReachable(node);
+    }
     final sanitizedParams = _sanitizeJsonMap(params);
     final requestPayload = <String, dynamic>{
       'action': action,
@@ -2758,6 +2696,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       action: action,
       requestPayload: requestPayload,
       silent: silent,
+      localLoopback: localLoopback,
     );
     if (deduplicate) {
       _inFlightNodeCalls[callKey] = future;
@@ -2776,6 +2715,7 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
     required Map<String, dynamic> requestPayload,
     ProgressCallback? onReceiveProgress,
     bool silent = false,
+    bool localLoopback = false,
   }) async {
     final secretAction = NodeActionTimeouts.isSecretWrite(action);
     if (secretAction &&
@@ -2814,16 +2754,21 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
         attemptTrace.end(note: 'HTTP ${response.statusCode}');
         nodeAnswered = true;
         // 有 HTTP 应答就说明这一路是通的（业务失败也一样），后续调用不必再试别的地址。
-        _nodeAnsweredBase[node.id] = _baseUrlFromNodeCallUrl(url);
+        if (!localLoopback) {
+          _nodeAnsweredBase[node.id] = _baseUrlFromNodeCallUrl(url);
+        }
         final body = response.data ?? <String, dynamic>{};
         // 同一份响应体只估一次：这条链原来对 body 调了两次 _estimatePayloadBytes
         // （一次给流量统计、一次给埋点），每次都深拷贝 + jsonEncode（见方法注释）
         final rxBytes = _estimatePayloadBytes(body);
         _recordAppTraffic(txBytes: txBytes, rxBytes: rxBytes);
         if (body['success'] == true) {
-          nodeConnectivity[node.id] = true;
-          nodeConnectivityError[node.id] = '';
-          await _persistResolvedNodeBaseUrl(node, _baseUrlFromNodeCallUrl(url));
+          if (!localLoopback) {
+            nodeConnectivity[node.id] = true;
+            nodeConnectivityError[node.id] = '';
+            _clearAuthorizationAlert(node.id);
+            await _persistResolvedNodeBaseUrl(node, _baseUrlFromNodeCallUrl(url));
+          }
           trace.end(note: 'bytes=$rxBytes');
           try {
             debugActionSink?.call(
@@ -2882,12 +2827,20 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       throw error;
     }
     if (NodeActions.isExpectedUnsupported(action, error)) {
-      nodeConnectivityError[node.id] = '';
+      if (!localLoopback) {
+        nodeConnectivityError[node.id] = '';
+      }
       _logger.info('节点暂不支持该能力: ${node.name} $action | $error');
     } else {
-      nodeConnectivityError[node.id] = _isUnauthorizedError(rawError)
-          ? '授权码错误，请核对节点授权码'
-          : error.toString();
+      final unauthorized = _isUnauthorizedError(rawError);
+      if (!localLoopback) {
+        if (unauthorized) {
+          _reportAuthorizationFailureFromObservation(node);
+        }
+        nodeConnectivityError[node.id] = unauthorized
+            ? '授权码错误，请核对节点授权码'
+            : error.toString();
+      }
       _logger.error(
         '节点请求失败: ${node.name} $action | URLs=${candidateUrls.join(' , ')}',
         error: error,
@@ -2895,31 +2848,34 @@ class NodeSettingsService extends GetxService with _OfflineNodeRecheck {
       );
     }
 
-    // 如果是网络超时/断开，做一次快速探测；探测也失败才熔断并标离线。
-    // 单个 action 超时不等于节点不可用：一上来就把整节点标成离线，会让下一次离线复探
-    // 把它当成待恢复节点多刷一轮全库（实测在启动预热那一轮就这么白刷了一次）。
-    final isNetworkTimeout =
-        rawError is DioException &&
-        (rawError.type == DioExceptionType.connectionTimeout ||
-            rawError.type == DioExceptionType.connectionError ||
-            rawError.type == DioExceptionType.receiveTimeout ||
-            rawError.type == DioExceptionType.sendTimeout);
-    if (isNetworkTimeout && !_circuitBreakedNodes.contains(node.id)) {
-      final probeTrace = TimingTrace('失败后快速探测', scope: node.name);
-      final probeOk = await _quickProbeNode(node);
-      probeTrace.end(note: 'probeOk=$probeOk');
-      if (!probeOk) {
+    // 本机回环不按远程节点做失败探测、熔断与离线标记。
+    if (!localLoopback) {
+      // 如果是网络超时/断开，做一次快速探测；探测也失败才熔断并标离线。
+      // 单个 action 超时不等于节点不可用：一上来就把整节点标成离线，会让下一次离线复探
+      // 把它当成待恢复节点多刷一轮全库（实测在启动预热那一轮就这么白刷了一次）。
+      final isNetworkTimeout =
+          rawError is DioException &&
+          (rawError.type == DioExceptionType.connectionTimeout ||
+              rawError.type == DioExceptionType.connectionError ||
+              rawError.type == DioExceptionType.receiveTimeout ||
+              rawError.type == DioExceptionType.sendTimeout);
+      if (isNetworkTimeout && !_circuitBreakedNodes.contains(node.id)) {
+        final probeTrace = TimingTrace('失败后快速探测', scope: node.name);
+        final probeOk = await _quickProbeNode(node);
+        probeTrace.end(note: 'probeOk=$probeOk');
+        if (!probeOk) {
+          nodeConnectivity[node.id] = false;
+          _circuitBreakedNodes.add(node.id);
+          nodeConnectivityError[node.id] = '节点已熔断（多次超时），请在设置中手动重试';
+        }
+      } else if (nodeAnswered) {
+        // 业务失败、401、4xx/5xx 都已拿到 HTTP 应答，节点在线；
+        // 只保留错误文案，否则切换器会按"不可达"把节点灰掉并拦下选择。
+        nodeConnectivity[node.id] = true;
+      } else if (!isNetworkTimeout) {
+        // 只有确实没拿到任何 HTTP 应答的传输层失败才判离线
         nodeConnectivity[node.id] = false;
-        _circuitBreakedNodes.add(node.id);
-        nodeConnectivityError[node.id] = '节点已熔断（多次超时），请在设置中手动重试';
       }
-    } else if (nodeAnswered) {
-      // 业务失败、401、4xx/5xx 都已拿到 HTTP 应答，节点在线；
-      // 只保留错误文案，否则切换器会按"不可达"把节点灰掉并拦下选择。
-      nodeConnectivity[node.id] = true;
-    } else if (!isNetworkTimeout) {
-      // 只有确实没拿到任何 HTTP 应答的传输层失败才判离线
-      nodeConnectivity[node.id] = false;
     }
 
     trace.end(note: '最终失败=${error.runtimeType}');

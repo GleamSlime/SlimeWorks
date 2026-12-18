@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_patcher/flutter_patcher.dart';
+import 'package:slime_works/core/feedback/system_notification_event_bus.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
 /// 补丁句柄。token 保存插件返回的原始 PatchInfo，下载时必须原样传回。
@@ -180,17 +181,25 @@ OtaBootStatus _mapBootStatus(PatchBootStatus status) {
 }
 
 class OtaUpdateService {
-  OtaUpdateService({OtaAdapter? adapter, bool? isIOS, bool? debugMode})
-    : _adapter = adapter ?? FlutterPatcherAdapter(),
-      _isIOS = isIOS ?? Platform.isIOS,
-      _debugMode = debugMode ?? kDebugMode;
+  OtaUpdateService({
+    OtaAdapter? adapter,
+    bool? isIOS,
+    bool? debugMode,
+    SystemNotificationEventBus? eventBus,
+  }) : _adapter = adapter ?? FlutterPatcherAdapter(),
+       _isIOS = isIOS ?? Platform.isIOS,
+       _debugMode = debugMode ?? kDebugMode,
+       _eventBus = eventBus;
 
   static const String updateUrl = 'https://works.gleamslime.com/ota/ios';
 
   final OtaAdapter _adapter;
   final bool _isIOS;
   final bool _debugMode;
+  final SystemNotificationEventBus? _eventBus;
   final Loggers _logger = const Loggers(name: 'iOS OTA');
+  int _updateEventRevision = 0;
+  int _operationEpoch = 0;
 
   final ValueNotifier<OtaPatchState> state = ValueNotifier(
     OtaPatchState.unsupported,
@@ -254,6 +263,7 @@ class OtaUpdateService {
       return OtaCheckOutcome.unavailable;
     }
 
+    _invalidateUpdateReady(UpdateInvalidationReason.superseded);
     state.value = OtaPatchState.checking;
     errorMessage.value = null;
     // 一次新的检查失败后，不允许继续安装上一次发现的旧句柄。
@@ -282,6 +292,7 @@ class OtaUpdateService {
 
   Future<void> dismissUpdate() async {
     if (state.value != OtaPatchState.available) return;
+    _invalidateUpdateReady(UpdateInvalidationReason.cancelled);
     _pendingPatch = null;
     patchVersion.value = null;
     state.value = OtaPatchState.idle;
@@ -292,6 +303,8 @@ class OtaUpdateService {
     if (patch == null) {
       return const OtaApplyResult.failure(OtaFailure.rejected);
     }
+    _invalidateUpdateReady(UpdateInvalidationReason.superseded);
+    final operation = _operationEpoch;
     state.value = OtaPatchState.downloading;
     errorMessage.value = null;
     downloadFraction.value = 0;
@@ -303,9 +316,13 @@ class OtaUpdateService {
         },
       );
       if (_disposed) return result;
+      if (_operationEpoch != operation) {
+        return const OtaApplyResult.failure(OtaFailure.rejected);
+      }
       if (result.ok) {
         downloadFraction.value = 1;
         state.value = OtaPatchState.readyForRestart;
+        _publishUpdateReady(patch.version);
         _logger.info('[OTA] 补丁 ${patch.version} 已安装，下次冷启动生效');
       } else {
         _showApplyError(result.failure ?? OtaFailure.unknown);
@@ -326,7 +343,39 @@ class OtaUpdateService {
       OtaFailure.rejected => '当前补丁已失效或已被撤回，请重新检查',
       OtaFailure.unknown => '补丁安装失败，请稍后重试',
     };
+    _invalidateUpdateReady(UpdateInvalidationReason.failed);
     state.value = OtaPatchState.error;
+  }
+
+  void _publishUpdateReady(String rawVersion) {
+    final bus = _eventBus;
+    final version = rawVersion.trim();
+    if (bus == null || version.isEmpty) return;
+    _updateEventRevision++;
+    bus.publish(
+      UpdateReadyEvent(
+        source: UpdateReadySource.ota,
+        version: version,
+        revision: _updateEventRevision,
+        occurredAt: DateTime.now(),
+      ),
+    );
+  }
+
+  void _invalidateUpdateReady(UpdateInvalidationReason reason) {
+    _operationEpoch++;
+    final bus = _eventBus;
+    if (bus == null) return;
+    _updateEventRevision++;
+    bus.publish(
+      UpdateInvalidatedEvent(
+        source: UpdateReadySource.ota,
+        reason: reason,
+        version: patchVersion.value,
+        revision: _updateEventRevision,
+        occurredAt: DateTime.now(),
+      ),
+    );
   }
 
   Future<void> refreshBootDiagnostic() async {
@@ -340,6 +389,7 @@ class OtaUpdateService {
 
   Future<void> rollback() async {
     if (!_isIOS) return;
+    _invalidateUpdateReady(UpdateInvalidationReason.cancelled);
     try {
       await _adapter.rollback();
       // 插件 rollback 会吞掉原生异常，必须回读确认补丁确实已删除。
@@ -355,6 +405,7 @@ class OtaUpdateService {
       await refreshBootDiagnostic();
     } catch (error) {
       _logger.info('[OTA] 恢复内置版本失败: $error');
+      _invalidateUpdateReady(UpdateInvalidationReason.failed);
       errorMessage.value = '恢复失败，请稍后重试';
       state.value = OtaPatchState.error;
     }
@@ -375,6 +426,9 @@ class OtaUpdateService {
   }
 
   void dispose() {
+    if (!_disposed) {
+      _invalidateUpdateReady(UpdateInvalidationReason.cancelled);
+    }
     _disposed = true;
     state.dispose();
     patchVersion.dispose();
