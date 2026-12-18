@@ -88,6 +88,5 @@
 843 rust/src/api/music_player.rs
 1961 rust/src/node_server/debug_logs.rs
 3779 rust/src/node_server/handlers.rs
-1831 rust/src/node_server/media_handler.rs
 2509 rust/src/node_server/mod.rs
 834 rust/ws_module/src/server.rs
