@@ -46,7 +46,7 @@ import 'package:slime_works/core/services/time_consumption_test.dart';
 import 'package:slime_works/core/services/app_info_service.dart';
 import 'package:slime_works/core/services/asr/asr_settings_service.dart';
 import 'package:slime_works/core/services/transcription_task_queue.dart';
-import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/core/services/initialize/novel_task_dock.dart';
 import 'package:slime_works/core/services/app_update_service.dart';
 import 'package:slime_works/core/services/windows_update_installer.dart';
 import 'package:slime_works/core/services/initialize/ffmpeg.dart';
@@ -339,18 +339,6 @@ Future<void> _checkUpdatesAfterStartup() async {
   }
 }
 
-/// 启动后恢复书库 AI 任务到任务坞；只读取活跃/暂停任务，不触发书库刷新。
-Future<void> _restoreNovelAiTaskDock() async {
-  try {
-    final vm = Get.isRegistered<NovelLibraryViewModel>()
-        ? Get.find<NovelLibraryViewModel>()
-        : Get.put(NovelLibraryViewModel(), permanent: true);
-    await vm.refreshNovelAiTasks(restoreOnly: true);
-  } catch (error) {
-    _logger.log('[任务坞] 恢复书库 AI 任务失败: $error');
-  }
-}
-
 Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 日志目录：桌面端（macOS）显式传入系统 Logs 目录，slime_logger 会在其下
   // 再建 logs 子目录，最终日志落在 ~/Library/Logs/史莱姆工坊/logs/slime_works_<日期>.log。
@@ -368,7 +356,7 @@ Future<void> _postAppInit(TimeConsumptionTest desktopTest) async {
   // 这些只在 Dart 侧的日志，以前 release 版完全不落文件，排查性能问题时
   // 会被误判成"队列没生效"。
   Loggers.enableFileLogging();
-  unawaited(_restoreNovelAiTaskDock());
+  unawaited(restoreNovelAiTaskDock());
   if (Platform.isWindows) {
     // 回读上一次自动更新接力结果，避免“关闭后没装上”完全无据可查。
     unawaited(WindowsUpdateInstaller.reportPreviousAttempt(_logger));
