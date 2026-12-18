@@ -12,6 +12,7 @@ use db_module::DbRecord;
 use novel_reader::types::{NovelFolder, NovelMetadata};
 use serde_json::{json, Value};
 
+/// 读取 manifest 中的必填绝对路径字段。
 fn required_path(manifest: &Value, key: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let raw = manifest[key]
         .as_str()
@@ -22,6 +23,7 @@ fn required_path(manifest: &Value, key: &str) -> Result<PathBuf, Box<dyn std::er
     Ok(PathBuf::from(raw))
 }
 
+/// 校验目标路径位于隔离根内，防止压测写入生产目录。
 fn ensure_within(child: &Path, root: &Path, what: &str) -> Result<(), Box<dyn std::error::Error>> {
     let child_canon = child
         .canonicalize()
@@ -38,6 +40,7 @@ fn ensure_within(child: &Path, root: &Path, what: &str) -> Result<(), Box<dyn st
     Ok(())
 }
 
+/// 按 manifest 把书籍、文件夹、章节数缓存与媒体数据写入隔离数据目录。
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let mut manifest_path: Option<PathBuf> = None;

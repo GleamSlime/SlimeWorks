@@ -138,6 +138,7 @@ pub(crate) fn reset_recommendation_cache() {
     }
 }
 
+/// 在给定缓存状态下计算推荐分页：校验限制、选种子、按需重建索引与排序。
 fn recommend_page_with_state(
     library: &[NovelMetadata],
     offset: usize,
@@ -202,6 +203,7 @@ fn recommend_page_with_state(
     }
 }
 
+/// 构造空推荐页，保留请求的 offset 与 limit。
 fn empty_page(offset: usize, limit: usize) -> RecommendationPage {
     RecommendationPage {
         items: Vec::new(),
@@ -231,6 +233,7 @@ fn collect_seed_indices(library: &[NovelMetadata]) -> Vec<usize> {
     seeds
 }
 
+/// 计算种子签名（配置版本 + 种子 id 与最近阅读时间），用于判断排序缓存是否失效。
 fn seed_signature(library: &[NovelMetadata], seeds: &[usize]) -> u64 {
     let mut hasher = DefaultHasher::new();
     RECOMMENDATION_CONFIG_VERSION.hash(&mut hasher);
@@ -246,6 +249,7 @@ fn seed_signature(library: &[NovelMetadata], seeds: &[usize]) -> u64 {
     hasher.finish()
 }
 
+/// 结构版本或书籍数量变化时重建倒排索引，否则复用现有索引。
 fn ensure_index(
     state: &mut RecommendationState,
     library: &[NovelMetadata],
@@ -259,6 +263,7 @@ fn ensure_index(
     }
 }
 
+/// 根据书库快照构建标签/作者/文件夹/标题倒排索引及标签 IDF 权重。
 fn build_index(library: &[NovelMetadata], structure_revision: u64) -> RecommendationIndex {
     let mut tag_ids: HashMap<String, u32> = HashMap::new();
     let mut tag_names: Vec<String> = Vec::new();
@@ -366,6 +371,7 @@ fn build_index(library: &[NovelMetadata], structure_revision: u64) -> Recommenda
     }
 }
 
+/// 归一化作者名（压缩空白并转小写），空作者返回 None。
 fn normalize_author(raw: &str) -> Option<String> {
     let normalized = raw
         .split_whitespace()
@@ -411,10 +417,12 @@ fn title_bigrams(title: &str) -> Vec<u64> {
     grams
 }
 
+/// 将两个字符合并为 64 位 bigram 键，供标题倒排索引使用。
 fn char_pair_gram(left: char, right: char) -> u64 {
     ((left as u32 as u64) << 32) | right as u32 as u64
 }
 
+/// 从种子命中的候选池计算各书综合得分、排序并生成推荐理由。
 fn compute_ranking(
     library: &[NovelMetadata],
     index: &RecommendationIndex,
@@ -541,6 +549,7 @@ fn compute_ranking(
     ranked
 }
 
+/// 将倒排桶中的书籍下标去重加入候选列表。
 fn extend_candidates(
     postings: &[u32],
     seen: &mut [bool],
@@ -555,6 +564,7 @@ fn extend_candidates(
     }
 }
 
+/// 计算标签 IDF 加权 Jaccard 相似度，并返回贡献最大的标签及权重。
 fn weighted_tag_jaccard(
     seed_tags: &[u32],
     seed_sum: f32,
@@ -594,6 +604,7 @@ fn weighted_tag_jaccard(
     (common / union, top_tag, top_idf)
 }
 
+/// 计算两个有序 bigram 集合的 Dice 相似度。
 fn bigram_dice(left: &[u64], right: &[u64]) -> f32 {
     if left.is_empty() || right.is_empty() {
         return 0.0;
@@ -616,6 +627,7 @@ fn bigram_dice(left: &[u64], right: &[u64]) -> f32 {
     (2.0 * common as f32) / (left.len() + right.len()) as f32
 }
 
+/// 按贡献最高的信号生成推荐理由文案。
 fn pick_reason(
     tag: f32,
     author: f32,

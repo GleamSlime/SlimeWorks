@@ -63,14 +63,17 @@ class ValidatedPath:
     marker_root: Path
 
 
+# 判断路径是否等于父目录或位于其下。
 def _within(child: Path, parent: Path) -> bool:
     return child == parent or parent in child.parents
 
 
+# 解析真实路径（跟随符号链接）。
 def _resolve(raw: str | os.PathLike[str]) -> Path:
     return Path(os.path.realpath(os.fspath(raw)))
 
 
+# 取当前用户主目录并解析真实路径。
 def default_home(env: Mapping[str, str] | None = None) -> Path:
     env = env if env is not None else os.environ
     home = env.get("HOME") or os.environ.get("HOME") or str(Path.home())
@@ -125,6 +128,7 @@ def default_production_roots(
     return result
 
 
+# 校验隔离根不在系统目录、主目录或生产目录内。
 def _validate_isolation_root(
     root: Path,
     *,
@@ -154,6 +158,7 @@ def _validate_isolation_root(
             )
 
 
+# 向上查找包含隔离标记文件的根目录。
 def _find_marker_root(path: Path) -> Path | None:
     for candidate in (path, *path.parents):
         marker = candidate / ISOLATION_MARKER
@@ -162,6 +167,7 @@ def _find_marker_root(path: Path) -> Path | None:
     return None
 
 
+# 读取并校验隔离标记内容与版本。
 def _read_marker(marker_root: Path) -> dict[str, Any]:
     marker = marker_root / ISOLATION_MARKER
     if not marker.is_file() or marker.is_symlink():

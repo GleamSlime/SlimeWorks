@@ -126,6 +126,7 @@ fn is_caseless_keyword(keyword_lower: &str) -> bool {
     })
 }
 
+/// 关键词无大小写映射时直接借用原文，否则返回小写副本，避免逐章重复分配。
 fn lowercase_cow(text: &str, caseless_keyword: bool) -> std::borrow::Cow<'_, str> {
     if caseless_keyword {
         std::borrow::Cow::Borrowed(text)
