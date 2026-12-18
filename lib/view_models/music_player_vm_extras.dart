@@ -5,10 +5,62 @@ const List<double> musicPlaybackRates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
 const String _keyMusicPlaybackRate = 'music_player_playback_rate';
 
+/// 睡眠定时器预设分钟数。
+const List<int> musicSleepTimerPresetMinutes = [15, 30, 60, 90];
+
 /// 音乐播放器倍速状态。
 mixin _MusicPlayerSpeedState {
   /// 当前播放倍速。
   final playbackRate = 1.0.obs;
+}
+
+/// 音乐播放器睡眠定时器状态。
+mixin _MusicPlayerSleepState {
+  /// 睡眠定时器剩余秒数，0 表示未开启。
+  final sleepTimerRemainingSeconds = 0.obs;
+
+  /// 睡眠定时器预计结束时间。
+  final Rxn<DateTime> sleepTimerEndAt = Rxn<DateTime>();
+
+  Timer? _sleepTimer;
+}
+
+/// 音乐播放器睡眠定时器操作入口。
+extension MusicPlayerSleepOps on MusicPlayerViewModel {
+  /// 开启睡眠定时器，到点暂停播放；切歌与页面切换不会清空设置。
+  void startSleepTimer(Duration duration) {
+    cancelSleepTimer();
+    final seconds = duration.inSeconds;
+    if (seconds <= 0) return;
+    sleepTimerRemainingSeconds.value = seconds;
+    sleepTimerEndAt.value = DateTime.now().add(duration);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final left = sleepTimerRemainingSeconds.value - 1;
+      if (left <= 0) {
+        _sleepTimer?.cancel();
+        _sleepTimer = null;
+        sleepTimerRemainingSeconds.value = 0;
+        sleepTimerEndAt.value = null;
+        unawaited(pauseForSleepTimer());
+      } else {
+        sleepTimerRemainingSeconds.value = left;
+      }
+    });
+  }
+
+  /// 用户主动关闭睡眠定时器。
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    sleepTimerRemainingSeconds.value = 0;
+    sleepTimerEndAt.value = null;
+  }
+
+  /// 释放睡眠定时器资源。
+  void disposeSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+  }
 }
 
 /// 音乐播放器倍速操作入口。

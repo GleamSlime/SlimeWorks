@@ -481,6 +481,25 @@ class ImmersivePlayerScreen extends StatelessWidget {
                   },
                 ),
               ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('immersive_menu_sleep'),
+                  leading: DrawIcon(StrokeIcons.timer),
+                  title: const Text('睡眠定时器'),
+                  trailing: Text(
+                    viewModel.sleepTimerRemainingSeconds.value > 0
+                        ? formatSleepTimerRemaining(
+                            viewModel.sleepTimerRemainingSeconds.value,
+                          )
+                        : '关闭',
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showSleepTimerSheet(context, viewModel);
+                  },
+                ),
+              ),
               const Divider(),
               ListTile(
                 leading: DrawIcon(StrokeIcons.share),

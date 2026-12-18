@@ -396,6 +396,25 @@ class _MusicPlayerScreenState extends BasePageState<MusicPlayerViewModel, MusicP
                   },
                 ),
               ),
+              Obx(
+                () => ListTile(
+                  key: const ValueKey('music_menu_sleep'),
+                  leading: DrawIcon(StrokeIcons.timer),
+                  title: const Text('睡眠定时器'),
+                  trailing: Text(
+                    viewModel.sleepTimerRemainingSeconds.value > 0
+                        ? formatSleepTimerRemaining(
+                            viewModel.sleepTimerRemainingSeconds.value,
+                          )
+                        : '关闭',
+                    style: AppTextStyles.caption(ctx),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showSleepTimerSheet(context, viewModel);
+                  },
+                ),
+              ),
               const AppDivider(),
               // 危险项整行染色：混在一列普通操作里最容易被顺手点到。
               ListTile(

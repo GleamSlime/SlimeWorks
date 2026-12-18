@@ -40,7 +40,8 @@ enum PlayerPlayMode {
 }
 
 /// 音乐播放器 ViewModel
-class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState, _MusicPlayerSpeedState {
+class MusicPlayerViewModel extends BaseViewModel
+    with _MusicPlaylistLoadState, _MusicPlayerSpeedState, _MusicPlayerSleepState {
   final Loggers _logger = Loggers(name: '播放器');
 
   // ── 播放列表 ─────────────────────────────────────────────────────────────
@@ -390,6 +391,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState, _
     _isDisposed = true;
     _savePlaybackPosition();
     _savePositionTimer?.cancel();
+    disposeSleepTimer();
     // 先取消所有订阅
     _positionSub?.cancel();
     _positionSub = null;
@@ -1611,6 +1613,18 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState, _
   @protected
   Future<void> applyRateToPlayer(double rate) async {
     await _player.setRate(rate);
+  }
+
+  /// 睡眠定时器到点暂停播放，供扩展与测试覆盖。
+  @protected
+  Future<void> pauseForSleepTimer() async {
+    if (_isDisposed) return;
+    try {
+      await _player.pause();
+      isPlaying.value = false;
+    } catch (e) {
+      _logger.info('[播放器] 睡眠定时暂停失败: $e');
+    }
   }
 
   /// 设置音量
