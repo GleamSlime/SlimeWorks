@@ -10,6 +10,7 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/pages/tools/components/adaptive_compression_card.dart';
 import 'package:slime_works/pages/tools/components/extract_card.dart';
+import 'package:slime_works/pages/tools/components/local_tools_card.dart';
 import 'package:slime_works/pages/tools/components/ncm_decrypt_card.dart';
 import 'package:slime_works/pages/tools/components/sentry_log_card.dart';
 
@@ -35,6 +36,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
         if (!isMobile && !remoteMode) const ExtractCard(),
         if (!isMobile && !remoteMode) const NcmDecryptCard(),
         if (!isMobile && !remoteMode) const SentryLogCard(),
+        if (!isMobile && !remoteMode) const LocalToolsCard(),
       ];
 
       return ScreenChrome(

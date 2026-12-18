@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show protected;
 import 'package:get/get.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -17,6 +20,9 @@ import 'package:slime_works/core/services/ollama/ollama_settings_service.dart';
 import 'package:slime_works/core/services/transcription_task_queue.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/utils/logger.dart';
+import 'package:slime_works/core/utils/lrc_parser.dart';
+import 'package:slime_works/core/utils/playlist_format.dart';
+import 'package:slime_works/core/utils/text_encoding.dart';
 import 'package:slime_works/core/utils/system_proxy.dart';
 import 'package:slime_works/core/viewmodels/base_viewmodel.dart';
 import 'package:slime_rust/rust/api/music_player.dart' as music_api;
@@ -24,6 +30,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 
 part 'music_player_vm_playlist_state.dart';
+part 'music_player_vm_extras.dart';
 
 /// 播放模式
 enum PlayerPlayMode {
@@ -38,7 +45,12 @@ enum PlayerPlayMode {
 }
 
 /// 音乐播放器 ViewModel
-class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
+class MusicPlayerViewModel extends BaseViewModel
+    with
+        _MusicPlaylistLoadState,
+        _MusicPlayerSpeedState,
+        _MusicPlayerSleepState,
+        _MusicPlayerABState {
   final Loggers _logger = Loggers(name: '播放器');
 
   // ── 播放列表 ─────────────────────────────────────────────────────────────
@@ -244,6 +256,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
   void onInit() {
     super.onInit();
     _initPlayer();
+    unawaited(initPlaybackRate());
     _loadFolders();
     _loadPlaylists();
     _loadPathMappings();
@@ -255,7 +268,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
     // 监听播放位置
     _positionSub = _player.stream.position.listen((pos) {
       currentPositionMs.value = pos.inMilliseconds;
-      _updateLyricIndex(pos.inMilliseconds);
+      handlePlayerPosition(pos.inMilliseconds);
     });
 
     // 监听时长变化
@@ -309,26 +322,6 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
 
   // ── 播放进度持久化方法 ──────────────────────────────────────────────────
 
-  /// 保存当前播放进度到 SharedPreferences
-  void _savePlaybackPosition() {
-    // 越界守卫：切列表/删歌后 currentIndex 可能超出新列表范围，
-    // 定时器每 5 秒触发一次，不查上界会周期性抛 RangeError
-    if (currentIndex.value < 0 ||
-        currentIndex.value >= currentItems.length) {
-      return;
-    }
-    final item = currentItems[currentIndex.value];
-    final positionMs = currentPositionMs.value;
-    final durationMs = this.durationMs.value;
-    // 如果播放进度超过 95%，视为已播完，下次从头开始
-    final savePos = (durationMs > 0 && positionMs > durationMs * 0.95) ? 0 : positionMs;
-    SharedPreferences.getInstance().then((prefs) {
-      prefs.setString(_keyLastItemId, item.id);
-      prefs.setInt(_keyLastPosition, savePos);
-      prefs.setString(_keyLastPlaylistId, currentPlaylistId.value ?? '');
-    });
-  }
-
   /// 从 SharedPreferences 恢复上次播放进度
   Future<void> _restorePlaybackPosition() async {
     try {
@@ -360,7 +353,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
         currentAlbum.value = item.album;
         currentCoverPath.value = item.coverPath;
         durationMs.value = item.durationMs != null ? item.durationMs!.toInt() : 0;
-        _loadLyrics(item.filePath);
+        loadLyricsForFile(item.filePath);
         _loadWaveform(item.filePath);
 
         // 打开音频但不自动播放
@@ -369,6 +362,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
             : Uri.file(item.filePath).toString();
         await _player.open(Media(uri), play: false);
         _playerReady = true;
+        await applyPlaybackRate();
 
         // 恢复播放进度
         if (lastPosition > 0) {
@@ -386,6 +380,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
     _isDisposed = true;
     _savePlaybackPosition();
     _savePositionTimer?.cancel();
+    disposeSleepTimer();
     // 先取消所有订阅
     _positionSub?.cancel();
     _positionSub = null;
@@ -1324,7 +1319,8 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
     currentPositionMs.value = 0;
     durationMs.value = item.durationMs != null ? item.durationMs!.toInt() : 0;
     _recordPlay(item.id);
-    _loadLyrics(item.filePath);
+    loadLyricsForFile(item.filePath);
+    clearABRepeat();
     _loadWaveform(item.filePath);
 
     try {
@@ -1335,6 +1331,7 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
           : Uri.file(item.filePath).toString();
       await _player.open(Media(uri));
       _playerReady = true;
+      await applyPlaybackRate();
     } catch (e) {
       _logger.info('[播放器] 播放失败: $e');
       isPlaying.value = false;
@@ -1602,38 +1599,28 @@ class MusicPlayerViewModel extends BaseViewModel with _MusicPlaylistLoadState {
     });
   }
 
-  /// 加载歌词（CUE 文件）
-  void _loadLyrics(String audioFilePath) {
-    currentLyrics.clear();
-    currentLyricIndex.value = -1;
-    translatedLyrics.clear();
+  /// 向播放器写入倍速，供扩展与测试覆盖。
+  @protected
+  Future<void> applyRateToPlayer(double rate) async {
+    await _player.setRate(rate);
+  }
+
+  /// 睡眠定时器到点暂停播放，供扩展与测试覆盖。
+  @protected
+  Future<void> pauseForSleepTimer() async {
+    if (_isDisposed) return;
     try {
-      // CUE 文件与音频文件同名但扩展名为 .cue
-      final cuePath = audioFilePath.replaceFirst(RegExp(r'\.[^.]+$'), '.cue');
-      final file = File(cuePath);
-      if (file.existsSync()) {
-        final cue = music_api.parseCueFile(cuePath: cuePath);
-        currentLyrics.value = cue.tracks;
-        _logger.info('[播放器] 加载歌词: $cuePath, ${cue.tracks.length} 行');
-      }
+      await _player.pause();
+      isPlaying.value = false;
     } catch (e) {
-      _logger.info('[播放器] 加载歌词失败: $e');
+      _logger.info('[播放器] 睡眠定时暂停失败: $e');
     }
   }
 
-  /// 更新当前歌词高亮索引
-  void _updateLyricIndex(int positionMs) {
-    final lyrics = currentLyrics;
-    if (lyrics.isEmpty) return;
-    for (int i = lyrics.length - 1; i >= 0; i--) {
-      if (positionMs >= lyrics[i].startMs.toInt()) {
-        if (currentLyricIndex.value != i) {
-          currentLyricIndex.value = i;
-        }
-        return;
-      }
-    }
-    currentLyricIndex.value = -1;
+  /// A-B 复读跳回目标位置，供扩展与测试覆盖。
+  @protected
+  void seekToForABRepeat(int positionMs) {
+    unawaited(_player.seek(Duration(milliseconds: positionMs)));
   }
 
   /// 设置音量

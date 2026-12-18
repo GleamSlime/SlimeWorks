@@ -49,6 +49,25 @@ class MangaReaderViewModel extends BaseViewModel {
   /// 是否在向下滚动时自动进入沉浸模式
   final RxBool autoImmersiveOnScrollDown = false.obs;
 
+  /// 阅读背景色（ARGB 整数），默认纯黑。
+  final RxInt backgroundColorValue = defaultBackgroundColor.obs;
+
+  static const int defaultBackgroundColor = 0xFF000000;
+  static const List<int> backgroundOptions = [
+    0xFF000000,
+    0xFF1A1A1A,
+    0xFF2B2118,
+    0xFFF5EFE0,
+    0xFFFFFFFF,
+  ];
+  static const Map<int, String> backgroundLabels = {
+    0xFF000000: '纯黑',
+    0xFF1A1A1A: '深灰',
+    0xFF2B2118: '暗棕',
+    0xFFF5EFE0: '米黄',
+    0xFFFFFFFF: '纯白',
+  };
+
   static const String _kSettingsKey = 'manga_reader_settings';
 
   Future<void> loadSettings() async {
@@ -63,6 +82,11 @@ class MangaReaderViewModel extends BaseViewModel {
       preloadCount.value = (map['preload'] as num?)?.toInt() ?? 5;
       autoImmersiveSeconds.value = (map['autoImmSec'] as num?)?.toInt() ?? 0;
       autoImmersiveOnScrollDown.value = map['autoImmScroll'] as bool? ?? false;
+      final savedBg = (map['bgColor'] as num?)?.toInt();
+      backgroundColorValue.value =
+          savedBg != null && backgroundOptions.contains(savedBg)
+          ? savedBg
+          : defaultBackgroundColor;
     } catch (_) {}
   }
 
@@ -76,6 +100,7 @@ class MangaReaderViewModel extends BaseViewModel {
           'preload': preloadCount.value,
           'autoImmSec': autoImmersiveSeconds.value,
           'autoImmScroll': autoImmersiveOnScrollDown.value,
+          'bgColor': backgroundColorValue.value,
         }),
       );
     } catch (_) {}

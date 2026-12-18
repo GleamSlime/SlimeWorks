@@ -71,6 +71,7 @@ import 'package:slime_works/pages/device_wake/device_wake_screen.dart';
 import 'package:slime_works/pages/location/location_screen.dart';
 import 'package:slime_works/pages/music_player/music_player_screen.dart';
 import 'package:slime_works/pages/ncm_decrypt/ncm_decrypt_screen.dart';
+import 'package:slime_works/pages/local_tools/local_tools_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_records_screen.dart';
 import 'package:slime_works/pages/ledger/ledger_stats_screen.dart';
@@ -168,6 +169,7 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<SentryLogRoute>(path: '/sentry-log'),
     TypedGoRoute<AliyunDdnsRoute>(path: '/aliyun'),
     TypedGoRoute<NcmDecryptRoute>(path: '/ncm-decrypt'),
+    TypedGoRoute<LocalToolsRoute>(path: '/local-tools'),
     TypedGoRoute<PowerStatsRoute>(path: '/power-stats'),
     TypedGoRoute<DeviceWakeRoute>(path: '/device-wake'),
     TypedGoRoute<LocationRoute>(path: '/location'),
@@ -182,8 +184,6 @@ final GlobalKey<NavigatorState> shellNavigatorKey = GlobalKey<NavigatorState>();
     TypedGoRoute<ThemePreviewRoute>(path: '/theme-preview'),
     TypedGoRoute<HttpBridgeTestRoute>(path: '/http-bridge-test'),
     TypedGoRoute<WebSocketTestRoute>(path: '/websocket-test'),
-    TypedGoRoute<ImageToolsRoute>(path: '/image-tools'),
-    TypedGoRoute<ImageToolboxRoute>(path: '/image-toolbox'),
     TypedGoRoute<MediaLibraryRoute>(path: '/media-library'),
     TypedGoRoute<DatasourceRoute>(path: '/datasource'),
     TypedGoRoute<ClearwaterRoute>(path: '/clearwater'),
@@ -261,6 +261,7 @@ class AppRoutes {
     const SentryLogRoute(),
     const AliyunDdnsRoute(),
     const NcmDecryptRoute(),
+    const LocalToolsRoute(),
     const PowerStatsRoute(),
     const DeviceWakeRoute(),
     const LocationRoute(),
@@ -273,8 +274,6 @@ class AppRoutes {
     const ThemePreviewRoute(),
     const HttpBridgeTestRoute(),
     const WebSocketTestRoute(),
-    const ImageToolsRoute(),
-    const ImageToolboxRoute(),
     const MediaLibraryRoute(),
     const DatasourceRoute(),
     const ClearwaterRoute(),

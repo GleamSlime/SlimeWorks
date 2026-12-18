@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 import 'package:smart_context_menu/smart_context_menu.dart';
 import 'package:slime_works/core/widgets/app_dropdown.dart';
@@ -31,6 +35,7 @@ import 'package:slime_works/pages/dashboard/dashboard_customization.dart';
 import 'package:slime_works/pages/dashboard/dashboard_grid_view.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_document.dart';
 import 'package:slime_works/pages/dashboard/dashboard_layout_service.dart';
+import 'package:slime_works/pages/dashboard/dashboard_layout_transfer.dart';
 import 'package:slime_works/pages/dashboard/dashboard_states.dart';
 import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_ambient_cards.dart';
@@ -470,10 +475,13 @@ class _DashboardScreenState extends State<DashboardScreen>
     return AnimatedBuilder(
       animation: anim,
       builder: (context, child) {
+        final value = anim.value;
+        // 入场结束后直接返回原卡片，避免稳定态保留透明层和位移层。
+        if (value >= 1) return child!;
         return Opacity(
-          opacity: anim.value.clamp(0.0, 1.0),
+          opacity: value.clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(0, scaleW(12) * (1 - anim.value)),
+            offset: Offset(0, scaleW(12) * (1 - value)),
             child: child,
           ),
         );

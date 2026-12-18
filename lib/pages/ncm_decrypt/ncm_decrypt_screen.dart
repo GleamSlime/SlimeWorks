@@ -6,6 +6,7 @@ import 'package:slime_works/core/services/ncm_decrypt_service.dart';
 import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/ncm_decrypt/components/ncm_folder_picker_dialog.dart';
+import 'package:slime_works/pages/ncm_decrypt/components/ncm_history_card.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/window/mobile_shell.dart';
@@ -38,6 +39,19 @@ class _NcmDecryptScreenState extends State<NcmDecryptScreen> {
               SizedBox(height: m.kSpace20),
               // 任务队列/进度区域
               _buildTaskArea(context, service),
+              // 最近解密历史
+              Obx(() {
+                final entries = service.history.toList(growable: false);
+                if (entries.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: EdgeInsets.only(top: m.kSpace20),
+                  child: NcmHistoryCard(
+                    entries: entries,
+                    formatDuration: service.formatDuration,
+                    onClear: service.clearHistory,
+                  ),
+                );
+              }),
             ],
           ),
         ),
