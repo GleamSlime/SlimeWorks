@@ -1240,6 +1240,78 @@ void main() {
     });
   });
 
+  // ── 搜索结果页格式/分类/标签筛选 ───────────────────────────────────────────
+
+  group('搜索结果页筛选', () {
+    setUp(() {
+      vm.novels.assignAll([
+        novel(
+          'a',
+          title: '星海一',
+          folderId: 'f1',
+          format: NovelFormat.txt,
+          tags: ['科幻', '热血'],
+        ),
+        novel(
+          'b',
+          title: '星海二',
+          folderId: 'f1',
+          format: NovelFormat.epub,
+          tags: ['玄幻'],
+        ),
+        novel('c', title: '星海三', format: NovelFormat.pdf, tags: ['科幻']),
+      ]);
+      vm.folders.assignAll([dir('f1', name: '分类甲')]);
+    });
+
+    test('格式、分类与标签筛选可与关键词组合，空条件不复制原列表', () {
+      final base = vm.searchNovelsByTitle('星海');
+      expect(base.length, 3);
+      expect(
+        identical(vm.applySearchResultFilters(base), base),
+        isTrue,
+        reason: '无筛选时不应复制大结果集',
+      );
+
+      vm.toggleSearchResultFormat(NovelFormat.epub.name);
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['b']);
+
+      vm.clearSearchResultFilters();
+      vm.toggleSearchResultTag('科幻');
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['a', 'c']);
+
+      // 标签与格式同时生效（AND）
+      vm.toggleSearchResultFormat(NovelFormat.txt.name);
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['a']);
+
+      // 分类可选文件夹与类型分类，且同样与关键词结果组合
+      vm.clearSearchResultFilters();
+      vm.toggleSearchResultCategory('genre:玄幻');
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['b']);
+      vm.toggleSearchResultCategory('folder:f1');
+      expect(vm.applySearchResultFilters(base).map((n) => n.id), ['a', 'b']);
+
+      final options = vm.searchResultCategoryOptions(base);
+      expect(options.any((o) => o.label == '分类甲'), isTrue);
+      expect(options.any((o) => o.label == '未分类'), isTrue);
+      expect(options.any((o) => o.label == '玄幻'), isTrue);
+      expect(vm.searchResultAvailableTags(base), containsAll(['科幻', '热血', '玄幻']));
+    });
+
+    test('全文结果与主搜索列表同样应用筛选条件', () {
+      vm.openLibrarySearch();
+      vm.setLibrarySearchQuery('星海');
+      vm.setLibrarySearchContentMode(true);
+      vm.contentSearchResults.assignAll([
+        novel('a', title: '星海一', format: NovelFormat.txt, tags: ['科幻']),
+        novel('b', title: '星海二', format: NovelFormat.epub, tags: ['玄幻']),
+      ]);
+      vm.toggleSearchResultFormat(NovelFormat.txt.name);
+      expect(vm.librarySearchResults.map((n) => n.id), ['a']);
+      expect(vm.applySearchResultFilters(vm.contentSearchResults).map((n) => n.id), ['a']);
+    });
+  });
+
   // ── 关键词规则（仅守卫分支；有效路径写真实 $HOME 文件，见文件头注释） ──────
 
   group('关键词规则守卫', () {

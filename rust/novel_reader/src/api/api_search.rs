@@ -47,16 +47,6 @@ fn get_search_cancelled() -> &'static Arc<Mutex<bool>> {
     SEARCH_CANCELLED.get_or_init(|| Arc::new(Mutex::new(false)))
 }
 
-/// 每章最多返回的匹配数：正常阅读里一个关键词在一章命中上百次已是极端，
-/// 继续收集只会放大响应体与卡片列表，拖慢整次搜索。
-const MAX_MATCHES_PER_CHAPTER: usize = 200;
-
-/// 单次搜索最多返回的匹配总数。
-///
-/// 只限「每章」挡不住一本几百章的书：全命中最坏会生成几万个片段，
-/// 响应体过大导致客户端 12s 超时，节点还会把 CPU 全耗在这次请求上。
-const MAX_TOTAL_MATCHES: usize = 2000;
-
 fn is_search_cancelled() -> bool {
     get_search_cancelled()
         .lock()
@@ -113,7 +103,7 @@ pub fn search_in_novel(file_path: String, keyword: String) -> Result<Vec<SearchM
     let chapters = get_search_chapters(&file_path, None, true)?;
     let mut matches = Vec::new();
     for chapter in chapters.iter() {
-        if is_search_cancelled() || matches.len() >= MAX_TOTAL_MATCHES {
+        if is_search_cancelled() {
             break;
         }
         // chapter.index 已是可见列表下标，搜索结果可直接用于跳章。
@@ -167,18 +157,12 @@ fn search_in_text(
     // 片段要按原文字符切；整章只在首次命中时才展开，未命中章节省掉 4 倍内存分配
     let mut text_chars: Option<Vec<char>> = None;
     let kw_chars = keyword_lower.chars().count();
-    let chapter_start = matches.len();
     let mut search_from = 0usize;
     // search_from 对应的原文字符偏移；小写化极少改变字符数，CJK 完全一致
     let mut char_offset = 0usize;
 
     let mut scanned = 0usize;
     while search_from < text_lower.len() {
-        // 单次搜索要能被「取消」和「总量上限」及时打断：
-        // 否则整本书扫完才返回，客户端早就 12s 超时了。
-        if matches.len() >= MAX_TOTAL_MATCHES {
-            return;
-        }
         scanned += 1;
         if scanned % 64 == 0 && is_search_cancelled() {
             return;
@@ -200,9 +184,6 @@ fn search_in_text(
             position: char_start, // 以字符为单位的位置
             snippet,
         });
-        if matches.len() - chapter_start >= MAX_MATCHES_PER_CHAPTER {
-            break;
-        }
 
         search_from = match_start + keyword_lower.len();
         char_offset += text_lower[match_start..search_from].chars().count();
@@ -656,6 +637,23 @@ mod tests {
         assert!(search_in_all_novels_batched("灯塔".to_string(), 1, Some("folder_missing".to_string()))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn search_in_novel_returns_all_matches_without_total_or_chapter_cap() {
+        let _serial = lock_db_test_serial();
+        assert_db_isolated();
+        reset_library_state();
+
+        let dir = case_dir("search_no_cap");
+        // 单章 TXT 超过旧上限 2000 处命中，仍应全部返回
+        let body = "剑".repeat(2100);
+        let p = write_plain_txt(&dir, "无上限", &body);
+
+        let matches = search_in_novel(p.to_string_lossy().into_owned(), "剑".to_string()).unwrap();
+        assert_eq!(matches.len(), 2100, "不应再限制单章 200 或总数 2000 条命中");
+        assert_eq!(matches.first().unwrap().position, 0);
+        assert_eq!(matches.last().unwrap().position, 2099);
     }
 
     #[test]
