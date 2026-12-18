@@ -364,6 +364,9 @@ fn normalize_audio_format(raw: &str, audio_data: &[u8]) -> String {
     }
 }
 
+mod selected_files;
+use selected_files::collect_selected_files;
+
 /// 校验并规范化可选输出目录；空值表示与源文件同目录。
 fn resolve_output_dir(output_dir: Option<&str>) -> Result<Option<PathBuf>> {
     let Some(raw) = output_dir.map(str::trim).filter(|value| !value.is_empty()) else {
@@ -490,18 +493,35 @@ pub fn run_decrypt(
         status: NcmDecryptStatus::Scanning,
     });
 
-    let ncm_files = match scan_ncm_files(&config.source_dir) {
-        Ok(f) => f,
-        Err(e) => {
-            return NcmDecryptResult {
-                success: false,
-                total_files: 0,
-                success_count: 0,
-                failed_count: 0,
-                elapsed_seconds: start_time.elapsed().as_secs_f64(),
-                failed_files: vec![],
-                error_message: Some(format!("扫描目录失败: {}", e)),
-            };
+    let ncm_files = if let Some(files) = config.files.as_deref().filter(|files| !files.is_empty()) {
+        match collect_selected_files(files) {
+            Ok(f) => f,
+            Err(e) => {
+                return NcmDecryptResult {
+                    success: false,
+                    total_files: 0,
+                    success_count: 0,
+                    failed_count: 0,
+                    elapsed_seconds: start_time.elapsed().as_secs_f64(),
+                    failed_files: vec![],
+                    error_message: Some(format!("待解密文件无效: {}", e)),
+                };
+            }
+        }
+    } else {
+        match scan_ncm_files(&config.source_dir) {
+            Ok(f) => f,
+            Err(e) => {
+                return NcmDecryptResult {
+                    success: false,
+                    total_files: 0,
+                    success_count: 0,
+                    failed_count: 0,
+                    elapsed_seconds: start_time.elapsed().as_secs_f64(),
+                    failed_files: vec![],
+                    error_message: Some(format!("扫描目录失败: {}", e)),
+                };
+            }
         }
     };
 
