@@ -38,6 +38,9 @@ PGYER_API_KEY  = os.environ.get("PGYER_API_KEY", "")
 TEAM_ID        = os.environ.get("APPLE_TEAM_ID", "")     # Apple Developer Team ID（留空则自动签名）
 BUNDLE_ID      = os.environ.get("APPLE_BUNDLE_ID", "")   # Bundle Identifier（留空则使用项目默认值）
 IPA_PATH       = "build/ios/ipa/史莱姆工坊.ipa"  # IPA 输出路径
+# 与 README/客户端一致的蒲公英发布地址；上传命中其他应用时直接判失败，
+# 避免把新版本发到自动新建的另一个应用。
+EXPECTED_PGYER_SHORTCUT = "SlimeWork"
 # ─────────────────────────────────────────────────────────────────────────
 
 
@@ -134,6 +137,12 @@ def upload_to_pgyer(ipa_path: str, description: str) -> bool:
         result = resp.json()
         if result.get("code") == 0:
             shortcut = result["data"]["appShortcutUrl"]
+            if shortcut != EXPECTED_PGYER_SHORTCUT:
+                print(
+                    f"\033[0;31;40m ✗ 上传落到了错误的蒲公英应用：shortcut={shortcut!r}，"
+                    f"期望 {EXPECTED_PGYER_SHORTCUT!r}\033[0m"
+                )
+                return False
             print(f"\033[0;32;40m ✓ iOS IPA 上传成功！\033[0m")
             print(f"\033[0;32;40m 📱 下载链接：https://www.pgyer.com/{shortcut}\033[0m")
             return True
