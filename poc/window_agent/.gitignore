@@ -1,0 +1,7 @@
+/target/
+/bin/
+*.h264
+*.stats.json
+*.swiftmodule
+*.dSYM/
+.DS_Store
