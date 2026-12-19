@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:get/get.dart';
@@ -123,21 +124,8 @@ class AboutPage extends StatelessWidget {
           style: AppTextStyles.pageTitle(context).copyWith(letterSpacing: 1.2),
         ),
         SizedBox(height: m.kSpace4),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace4),
-          decoration: BoxDecoration(
-            color: s.accentContainer,
-            borderRadius: m.radius8,
-          ),
-          child: Text(
-            AppInfoService.versionWithBuild,
-            style: AppTextStyles.role(
-              context,
-              fontSize: m.fontSize12,
-              weight: FontWeight.w600,
-              color: s.accentText,
-            ),
-          ),
+        _VersionBadge(
+          label: AppInfoService.versionWithBuild,
         ),
       ],
     );
@@ -447,6 +435,57 @@ class AboutPage extends StatelessWidget {
     if (Platform.isAndroid) return 'Android';
     if (Platform.isIOS) return 'iOS';
     return 'Unknown';
+  }
+}
+
+/// 版本号徽标：连点 10 次进入隐藏自测实验室。
+class _VersionBadge extends StatefulWidget {
+  const _VersionBadge({required this.label});
+
+  final String label;
+
+  @override
+  State<_VersionBadge> createState() => _VersionBadgeState();
+}
+
+class _VersionBadgeState extends State<_VersionBadge> {
+  static const int _tapsToOpenLab = 10;
+  int _tapCount = 0;
+
+  void _handleTap() {
+    _tapCount++;
+    if (_tapCount < _tapsToOpenLab) return;
+    _tapCount = 0;
+    // 轻提示不阻塞跳转；页面保持无可见入口。
+    AppFeedback.info('已打开自测实验室');
+    context.push(const AboutLabRoute().location);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
+    final m = AppTheme.metrics;
+    return GestureDetector(
+      key: const ValueKey('about-version-badge'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _handleTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: m.kSpace12, vertical: m.kSpace4),
+        decoration: BoxDecoration(
+          color: s.accentContainer,
+          borderRadius: m.radius8,
+        ),
+        child: Text(
+          widget.label,
+          style: AppTextStyles.role(
+            context,
+            fontSize: m.fontSize12,
+            weight: FontWeight.w600,
+            color: s.accentText,
+          ),
+        ),
+      ),
+    );
   }
 }
 
