@@ -133,9 +133,10 @@ class MusicRefreshErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     return Material(
-      color: Theme.of(context).colorScheme.errorContainer,
+      color: s.danger.container,
       child: Row(
         children: [
           Expanded(
@@ -143,7 +144,7 @@ class MusicRefreshErrorBanner extends StatelessWidget {
               padding: EdgeInsets.only(left: m.kSpace12),
               child: Text(
                 '刷新失败，当前保留上次歌曲列表',
-                style: Theme.of(context).textTheme.bodySmall,
+                style: AppTextStyles.caption(context).copyWith(color: s.danger.onContainer),
               ),
             ),
           ),

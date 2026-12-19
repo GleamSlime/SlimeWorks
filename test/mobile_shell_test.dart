@@ -98,10 +98,10 @@ void main() {
       expect(controller.selectedRoute.value, isEmpty);
     });
 
-    test('侧栏子页选中自己，未展示的页面选中最近的可见父模块', () {
+    test('流水账子页统一回落到流水账入口，未展示的页面选中最近的可见父模块', () {
       final controller = SidebarController();
       controller.syncLocation('/ledger/records');
-      expect(controller.selectedRoute.value, '/ledger/records');
+      expect(controller.selectedRoute.value, '/ledger');
 
       controller.syncLocation('/ledger/detail/9');
       expect(controller.selectedRoute.value, '/ledger');
@@ -111,7 +111,7 @@ void main() {
       expect(controller.currentLocation.value, '/game/detail/9');
 
       controller.syncLocation('/game/category/9');
-      expect(controller.selectedRoute.value, '/game/categories');
+      expect(controller.selectedRoute.value, '/game/library');
 
       controller.syncLocation('/manga/search');
       expect(controller.selectedRoute.value, '/manga');

@@ -37,6 +37,12 @@ class SidebarController extends GetxController {
   // 隐藏态：整条栏不占宽度，只剩内容区左缘那根指示条
   final RxBool isHidden = false.obs;
 
+  /// 当前页面是否提供业务内菜单（如播放器播放列表）。
+  final RxBool businessMenuAvailable = false.obs;
+
+  /// 左侧导航是否正在展示业务内菜单；false 表示展示全局主导航。
+  final RxBool businessMenuActive = false.obs;
+
   // 进"默认隐藏页"之前的显示状态（展开/收起），离开时按它恢复
   bool _lastVisibleExpanded = isDesktop;
   bool _routeForcedHidden = false;
@@ -261,6 +267,36 @@ class SidebarController extends GetxController {
   }
 
   final RxBool isTest = false.obs;
+
+  /// 同步业务内菜单可用性：进入双菜单页面自动切到业务菜单，离开后回到主导航。
+  void syncBusinessMenuAvailability(bool available) {
+    if (businessMenuAvailable.value == available) return;
+    businessMenuAvailable.value = available;
+    businessMenuActive.value = available;
+  }
+
+  /// 显式切换主导航 / 业务内菜单；页面未提供业务菜单时保持主导航。
+  void setBusinessMenuActive(bool active) {
+    businessMenuActive.value = businessMenuAvailable.value && active;
+  }
+
+  /// 在主导航与业务内菜单之间切换。
+  void toggleBusinessMenu() {
+    if (!businessMenuAvailable.value) return;
+    businessMenuActive.value = !businessMenuActive.value;
+  }
+
+  /// 切到业务内菜单并保证侧栏可见且展开，供播放条等入口直达。
+  void revealBusinessMenu() {
+    if (!businessMenuAvailable.value) return;
+    businessMenuActive.value = true;
+    if (isHidden.value) {
+      _routeForcedHidden = false;
+      _revealSidebar(expanded: true);
+    } else if (!isExpanded.value) {
+      openSidebar();
+    }
+  }
 
   /// 选择菜单项。空路径表示当前页不属于主导航，不保留旧高亮。
   void selectItem(String? route) {

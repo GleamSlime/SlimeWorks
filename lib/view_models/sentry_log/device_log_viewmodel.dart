@@ -124,8 +124,23 @@ class DeviceLogViewModel extends GetxController {
   bool _pageActive = true;
   bool _refreshing = false;
   Worker? _nodeWorker;
-  DateTime? start;
-  DateTime? end;
+  DateTime? _start;
+  DateTime? _end;
+  Duration? _quickRange;
+
+  /// 自定义开始时间；直接赋值会退出快捷时间范围。
+  DateTime? get start => _start;
+  set start(DateTime? value) {
+    _quickRange = null;
+    _start = value;
+  }
+
+  /// 自定义结束时间；直接赋值会退出快捷时间范围。
+  DateTime? get end => _end;
+  set end(DateTime? value) {
+    _quickRange = null;
+    _end = value;
+  }
 
   NodeSettingsService get nodeSettings => _nodeSettings;
 
@@ -272,12 +287,17 @@ class DeviceLogViewModel extends GetxController {
 
   /// 导出与查询共用筛选条件，但不带分页游标。
   Map<String, dynamic> filterParams() {
+    // 快捷时间范围按每次查询时刻滑动，避免页面停留后新日志落在固定 end 之外。
+    if (_quickRange != null) {
+      _end = DateTime.now();
+      _start = _end!.subtract(_quickRange!);
+    }
     return <String, dynamic>{
       if (selectedDeviceId.value.isNotEmpty)
         'device_id': selectedDeviceId.value,
       if (selectedDate.value.isNotEmpty) 'date': selectedDate.value,
-      if (start != null) 'start_ms': start!.millisecondsSinceEpoch,
-      if (end != null) 'end_ms': end!.millisecondsSinceEpoch,
+      if (_start != null) 'start_ms': _start!.millisecondsSinceEpoch,
+      if (_end != null) 'end_ms': _end!.millisecondsSinceEpoch,
       'levels': levels.toList(),
       if (keyword.value.trim().isNotEmpty) 'query': keyword.value.trim(),
       'order': descending.value ? 'desc' : 'asc',
@@ -332,12 +352,13 @@ class DeviceLogViewModel extends GetxController {
   }
 
   void setQuickRange(Duration? range) {
+    _quickRange = range;
     if (range == null) {
-      start = null;
-      end = null;
+      _start = null;
+      _end = null;
     } else {
-      end = DateTime.now();
-      start = end!.subtract(range);
+      _end = DateTime.now();
+      _start = _end!.subtract(range);
     }
   }
 

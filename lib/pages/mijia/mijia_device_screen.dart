@@ -17,6 +17,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
+import 'package:slime_works/pages/mijia/mijia_tabs.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
 import 'package:slime_works/view_models/mijia_viewmodel.dart';
@@ -430,7 +431,7 @@ class _MijiaDeviceScreenState extends State<MijiaDeviceScreen>
   Widget _buildGotoStats(ThemeMetrics m, MijiaDeviceCard? card) {
     final p = PowerStatsPalette.of(context);
     return PsGlassCard(
-      onTap: () => MijiaStatsRoute(did: widget.did).push<void>(context),
+      onTap: () => MijiaRoute(tab: MijiaTab.stats.id, did: widget.did).push<void>(context),
       padding: EdgeInsets.symmetric(horizontal: m.kSpace14, vertical: m.kSpace12),
       child: Row(
         children: [

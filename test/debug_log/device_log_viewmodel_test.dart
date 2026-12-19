@@ -256,6 +256,35 @@ void main() {
     Get.reset();
   });
 
+  test('快捷时间范围随刷新滑动，自定义时间不再滑动', () async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService();
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    vm.setQuickRange(const Duration(hours: 1));
+    await vm.refreshEvents();
+    final firstEnd = service.lastParams['end_ms'] as int;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await vm.refreshEvents();
+    final laterEnd = service.lastParams['end_ms'] as int;
+    expect(laterEnd, greaterThan(firstEnd));
+    expect(laterEnd - (service.lastParams['start_ms'] as int), 3600000);
+
+    final customStart = DateTime(2026, 12, 4, 10, 30);
+    final customEnd = DateTime(2026, 12, 4, 11, 45);
+    vm
+      ..start = customStart
+      ..end = customEnd;
+    await vm.refreshEvents();
+    expect(
+      service.lastParams['start_ms'],
+      customStart.millisecondsSinceEpoch,
+    );
+    expect(service.lastParams['end_ms'], customEnd.millisecondsSinceEpoch);
+  });
+
   testWidgets('360px 窄窗口筛选栏和操作栏不溢出', (tester) async {
     const windowSize = Size(360, 760);
     final nodes = NodeSettingsService();
