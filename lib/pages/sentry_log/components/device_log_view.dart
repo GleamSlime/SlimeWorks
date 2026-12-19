@@ -94,8 +94,14 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                 ? _state(
                     context,
                     icon: StrokeIcons.listAlt,
-                    title: vm.devices.isEmpty ? '该节点还没有设备日志' : '没有符合条件的日志',
-                    message: vm.devices.isEmpty
+                    title: vm.isLocalSource
+                        ? '暂无本机日志'
+                        : vm.devices.isEmpty
+                        ? '该节点还没有设备日志'
+                        : '没有符合条件的日志',
+                    message: vm.isLocalSource
+                        ? '在 App 设置中开启“调试日志模式”并产生操作后，本机日志会显示在这里。'
+                        : vm.devices.isEmpty
                         ? '在 App 设置中开启“调试日志模式”并产生操作后，日志会出现在这里。'
                         : vm.selectedDeviceId.isNotEmpty &&
                               vm.devices.any(
@@ -298,13 +304,14 @@ class _DeviceLogViewState extends State<DeviceLogView> {
                     : const Icon(Icons.download, size: 16),
                 label: Text(_exporting ? '正在导出' : '导出全部'),
               ),
-              TextButton.icon(
-                onPressed: _copyingWebUrl
-                    ? null
-                    : () => _copyWebAddress(context, vm),
-                icon: const Icon(Icons.link, size: 16),
-                label: Text(_copyingWebUrl ? '生成中' : '网页地址'),
-              ),
+              if (!vm.isLocalSource)
+                TextButton.icon(
+                  onPressed: _copyingWebUrl
+                      ? null
+                      : () => _copyWebAddress(context, vm),
+                  icon: const Icon(Icons.link, size: 16),
+                  label: Text(_copyingWebUrl ? '生成中' : '网页地址'),
+                ),
               TextButton.icon(
                 onPressed: () {
                   Clipboard.setData(ClipboardData(text: vm.exportText()));
