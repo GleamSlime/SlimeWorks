@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:slime_works/components/common/animated_pill_tab_bar.dart';
 import 'package:slime_works/components/common/error_banner.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
@@ -21,29 +22,39 @@ import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/pages/mijia/mijia_log_card.dart';
 import 'package:slime_works/pages/mijia/mijia_shared.dart';
+import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
+import 'package:slime_works/pages/mijia/mijia_tabs.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
 import 'package:slime_works/view_models/mijia_viewmodel.dart';
 
-/// 米家设备列表页
+/// 米家单页：设备、统计、日志三个页签。
 ///
 /// 版式沿用电力统计的「柔彩底 + 玻璃卡」。设备顺序就是米家 App 里的顺序
 /// （position 来自云端家庭列表），不做二次排序。
-/// 未登录时整页收成一张登录卡；口令只进系统安全存储或节点内存。
+/// 未登录时设备页收成一张登录卡；口令只进系统安全存储或节点内存。
 class MijiaScreen extends StatefulWidget {
-  const MijiaScreen({super.key});
+  const MijiaScreen({super.key, this.initialTab = '', this.initialDid = ''});
+
+  /// 兼容旧路由重定向与深链传入的页签 id。
+  final String initialTab;
+
+  /// 统计页签默认选中的设备 did。
+  final String initialDid;
 
   @override
   State<MijiaScreen> createState() => _MijiaScreenState();
 }
 
 class _MijiaScreenState extends State<MijiaScreen>
-    with SingleTickerProviderStateMixin, MijiaPageVisibilityMixin {
+    with TickerProviderStateMixin, MijiaPageVisibilityMixin {
   @override
   late MijiaViewModel viewModel;
   late AnimationController _entranceController;
   late Animation<double> _entranceAnimation;
+  late final TabController _tabController;
   NodeSettingsService? _nodeService;
 
   final TextEditingController _usernameController = TextEditingController();
@@ -74,6 +85,11 @@ class _MijiaScreenState extends State<MijiaScreen>
     _entranceAnimation = CurvedAnimation(
       parent: _entranceController,
       curve: AppMotion.decelerate,
+    );
+    _tabController = TabController(
+      length: MijiaTab.values.length,
+      vsync: this,
+      initialIndex: MijiaTab.fromId(widget.initialTab).index,
     );
 
     _nodeListSub = _nodeService!.remoteNodes.listen((_) {
@@ -106,6 +122,7 @@ class _MijiaScreenState extends State<MijiaScreen>
     if (qrInFlight) {
       unawaited(viewModel.qrCancel());
     }
+    _tabController.dispose();
     _entranceController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
@@ -114,52 +131,117 @@ class _MijiaScreenState extends State<MijiaScreen>
   }
 
   @override
+  void didUpdateWidget(covariant MijiaScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab) {
+      final index = MijiaTab.fromId(widget.initialTab).index;
+      if (index != _tabController.index) _tabController.animateTo(index);
+    }
+  }
+
+  void _selectTab(MijiaTab tab) {
+    if (_tabController.index == tab.index) return;
+    _tabController.animateTo(
+      tab.index,
+      duration: AppMotion.base,
+      curve: AppMotion.standard,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
     final isNarrow =
         PlatformUtil.isMobile || MediaQuery.of(context).size.width < 720;
 
-    return ScreenChrome(
-      data: ScreenChromeData(title: '米家', mobileBodyHandlesInsets: true, actions: [
-          _buildNodeSwitcher(context),
-          SizedBox(width: m.kSpace8),
-          _buildFetchButton(context),
-          SizedBox(width: m.kSpace8),
+    return MijiaTabScope(
+      selectTab: _selectTab,
+      child: ScreenChrome(
+        data: ScreenChromeData(
+          title: '米家',
+          mobileBodyHandlesInsets: true,
+          toolbar: AnimatedPillTabBar(
+            controller: _tabController,
+            items: <AnimatedPillTabItem>[
+              for (final tab in MijiaTab.values)
+                AnimatedPillTabItem(label: tab.label, icon: tab.icon),
+            ],
+          ),
+          toolbarHeight: m.kSpace44,
+          actions: [
+            _buildNodeSwitcher(context),
+            SizedBox(width: m.kSpace8),
+            _buildFetchButton(context),
+            SizedBox(width: m.kSpace8),
+          ],
+        ),
+        // 氛围底由外壳统一铺，页面不再自铺（同电力统计）
+        child: Builder(
+          builder: (bodyContext) => FadeTransition(
+            opacity: _entranceAnimation,
+            child: Obx(() {
+              if (!viewModel.isLoaded.value) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return TabBarView(
+                controller: _tabController,
+                physics: const NeverScrollableScrollPhysics(),
+                children: <Widget>[
+                  _buildDevicesTab(bodyContext, m, isNarrow),
+                  EmbeddedScreenChrome(
+                    child: MijiaStatsScreen(
+                      key: ValueKey('mijia-stats-${widget.initialDid}'),
+                      initialDid: widget.initialDid,
+                    ),
+                  ),
+                  _buildLogsTab(bodyContext, m),
+                ],
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDevicesTab(BuildContext bodyContext, ThemeMetrics m, bool isNarrow) {
+    return SingleChildScrollView(
+      padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ErrorBanner(
+            message: viewModel.errorMessage.value,
+            onRetry: () => viewModel.refreshAll(),
+          ),
+          if (viewModel.needsRelogin)
+            PsStagger(index: 0, child: _buildLoginCard(context, m))
+          else ...[
+            PsStagger(index: 0, child: _buildStatusStrip(m, isNarrow)),
+            SizedBox(height: m.kSpace12),
+            PsStagger(index: 1, child: _buildDeviceList(m)),
+            SizedBox(height: m.kSpace12),
+            PsStagger(index: 2, child: _buildConfigCard(context, m, isNarrow)),
+          ],
+          SizedBox(height: m.kSpace8),
         ],
       ),
-      // 氛围底由外壳统一铺，页面不再自铺（同电力统计）
-      child: Builder(builder: (bodyContext) => FadeTransition(
-        opacity: _entranceAnimation,
-        child: Obx(() {
-          if (!viewModel.isLoaded.value) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return SingleChildScrollView(
-            padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ErrorBanner(
-                  message: viewModel.errorMessage.value,
-                  onRetry: () => viewModel.refreshAll(),
-                ),
-                if (viewModel.needsRelogin)
-                  PsStagger(index: 0, child: _buildLoginCard(context, m))
-                else ...[
-                  PsStagger(index: 0, child: _buildStatusStrip(m, isNarrow)),
-                  SizedBox(height: m.kSpace12),
-                  PsStagger(index: 1, child: _buildDeviceList(m)),
-                  SizedBox(height: m.kSpace12),
-                  PsStagger(index: 2, child: _buildConfigCard(context, m, isNarrow)),
-                  SizedBox(height: m.kSpace12),
-                  PsStagger(index: 3, child: _buildLogCard(context, m)),
-                ],
-                SizedBox(height: m.kSpace8),
-              ],
-            ),
-          );
-        }),
-      ),
+    );
+  }
+
+  Widget _buildLogsTab(BuildContext bodyContext, ThemeMetrics m) {
+    return SingleChildScrollView(
+      padding: mobileContentPadding(bodyContext, EdgeInsets.all(m.kSpace16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ErrorBanner(
+            message: viewModel.errorMessage.value,
+            onRetry: () => viewModel.refreshAll(),
+          ),
+          MijiaLogCard(viewModel: viewModel),
+          SizedBox(height: m.kSpace8),
+        ],
       ),
     );
   }
@@ -805,107 +887,4 @@ class _MijiaScreenState extends State<MijiaScreen>
     });
   }
 
-  // ── 日志 ─────────────────────────────────────────────────────────────────
-
-  Widget _buildLogCard(BuildContext context, ThemeMetrics m) {
-    final s = AppSemantic.of(context);
-    final p = PowerStatsPalette.of(context);
-    return Obx(() {
-      final logs = viewModel.logs;
-      return PsGlassCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                DrawIcon(StrokeIcons.history, size: m.iconSize14, color: p.accentDeep),
-                SizedBox(width: m.kSpace8),
-                Text(
-                  '抓取日志',
-                  style: TextStyle(
-                    fontSize: m.fontSize15,
-                    fontWeight: FontWeight.w600,
-                    color: p.ink,
-                  ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: logs.isEmpty ? null : () => viewModel.clearLogs(),
-                  child: const Text('清空'),
-                ),
-              ],
-            ),
-            if (logs.isEmpty)
-              Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: m.kSpace24),
-                  child: Text(
-                    '暂无日志',
-                    style: TextStyle(fontSize: m.fontSize12, color: p.ink.withAlpha(100)),
-                  ),
-                ),
-              )
-            else
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.30,
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: logs.length,
-                  separatorBuilder: (context, index) =>
-                      Divider(height: 1, color: p.ink.withAlpha(20)),
-                  itemBuilder: (context, i) {
-                    final log = logs[i];
-                    final success = log['success'] as bool? ?? false;
-                    final ts = (log['timestamp'] as String? ?? '').split(' ').lastOrNull ?? '';
-                    final msg = log['message'] as String? ?? '';
-                    final isLatest = i == logs.length - 1;
-                    return Padding(
-                      padding: EdgeInsets.symmetric(vertical: m.kSpace6),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: m.kSpace6,
-                            height: m.kSpace6,
-                            decoration: BoxDecoration(
-                              color: success ? s.success.color : s.danger.color,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          SizedBox(width: m.kSpace8),
-                          SizedBox(
-                            width: m.kSpace80,
-                            child: Text(
-                              ts,
-                              style: TextStyle(
-                                fontSize: m.fontSize11,
-                                color: p.ink.withAlpha(isLatest ? 190 : 110),
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: m.kSpace8),
-                          Expanded(
-                            child: Text(
-                              msg,
-                              style: TextStyle(
-                                fontSize: m.fontSize12,
-                                color: success
-                                    ? p.ink.withAlpha(isLatest ? 230 : 170)
-                                    : s.danger.color,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
-      );
-    });
-  }
 }

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
+import 'package:slime_works/components/common/animated_pill_tab_bar.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/dialogs/confirm_dialog.dart';
+import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
@@ -11,29 +13,98 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/theme/app_viz.dart';
 import 'package:slime_works/pages/ledger/components/ledger_charts.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tab_nav.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
+import 'package:slime_works/pages/ledger/ledger_accounts_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_data_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_organize_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_pending_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_records_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_settings_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_stats_screen.dart';
+import 'package:slime_works/pages/ledger/ledger_templates_screen.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_viewmodel.dart';
 
-/// 流水账首页：本月结余 + 日趋势 + 分类 top + 最近几笔。
-///
-/// 刻意不做成"一整页列表"：记账 App 的第一屏要回答"这个月花到哪了"，
-/// 明细是第二跳的事（`/ledger/records`）。
+/// 流水账单页：概览 + 明细/统计/待确认/账户/分类标签/模板定时/导入导出/设置 Tab。
 class LedgerScreen extends BasePage<LedgerViewModel> {
-  const LedgerScreen({super.key});
+  const LedgerScreen({super.key, this.initialTab = ''});
+
+  /// 兼容旧路由重定向与深链传入的页签 id。
+  final String initialTab;
 
   @override
   State<LedgerScreen> createState() => _LedgerScreenState();
 }
 
-class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
+class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  final Map<LedgerTab, GlobalKey> _tabKeys = {
+    for (final tab in LedgerTab.values) tab: GlobalKey(),
+  };
+
   @override
   bool get showAppBar => false;
 
   @override
   LedgerViewModel createViewModel() => LedgerViewModel();
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(
+      length: LedgerTab.values.length,
+      vsync: this,
+      initialIndex: LedgerTab.fromId(widget.initialTab).index,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant LedgerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab) {
+      final index = LedgerTab.fromId(widget.initialTab).index;
+      if (index != _tabController.index) _tabController.animateTo(index);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _selectTab(LedgerTab tab) {
+    if (_tabController.index == tab.index) return;
+    _tabController.animateTo(
+      tab.index,
+      duration: AppMotion.base,
+      curve: AppMotion.standard,
+    );
+  }
+
+  Future<void> _refreshActiveTab() async {
+    final tab = LedgerTab.values[_tabController.index];
+    if (tab == LedgerTab.overview) {
+      await viewModel.reload();
+      return;
+    }
+    final state = _tabKeys[tab]?.currentState;
+    if (state is BasePageState) await state.fetchData();
+  }
+
+  Future<void> _onAddPressed() async {
+    final tab = LedgerTab.values[_tabController.index];
+    if (tab == LedgerTab.overview) {
+      await _openEditor();
+      return;
+    }
+    await ledgerQuickAdd(context);
+    if (mounted) await _refreshActiveTab();
+  }
 
   Future<void> _openEditor([LedgerTx? tx]) async {
     final edited = await showLedgerTxEditor(
@@ -64,36 +135,80 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
       const LedgerHomeSkeleton();
 
   @override
+  Widget buildLoadingContent(BuildContext context) => _buildChrome(
+        context,
+        const EmbeddedScreenChrome(child: LedgerHomeSkeleton()),
+      );
+
+  @override
   Widget buildContent(BuildContext context) {
-    final m = AppTheme.metrics;
-    return ScreenChrome(
-      data: ScreenChromeData(
-        title: '流水账',
-        toolbar: ledgerBottomNavMode(context)
-            ? null
-            : const LedgerTabs(current: '/ledger'),
-        toolbarHeight: m.kSpace44,
-        actions: <Widget>[
-          ToolIconButton(
-            icon: StrokeIcons.refresh,
-            tooltip: '刷新',
-            onPressed: () => viewModel.reload(),
+    return _buildChrome(
+      context,
+      TabBarView(
+        controller: _tabController,
+        physics: const NeverScrollableScrollPhysics(),
+        children: <Widget>[
+          KeepAliveTab(
+            child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
           ),
-          SizedBox(width: m.kSpace8),
-          if (ledgerNarrow(context))
-            ToolIconButton(icon: StrokeIcons.add, tooltip: '记一笔', onPressed: _openEditor)
-          else
-            Padding(
-              padding: EdgeInsets.only(right: m.kSpace12),
-              child: FilledButton.icon(
-                onPressed: _openEditor,
-                icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
-                label: const Text('记一笔'),
-              ),
-            ),
+          _embeddedTab(LedgerTab.records, LedgerRecordsScreen(key: _tabKeys[LedgerTab.records])),
+          _embeddedTab(LedgerTab.stats, LedgerStatsScreen(key: _tabKeys[LedgerTab.stats])),
+          _embeddedTab(LedgerTab.pending, LedgerPendingScreen(key: _tabKeys[LedgerTab.pending])),
+          _embeddedTab(LedgerTab.accounts, LedgerAccountsScreen(key: _tabKeys[LedgerTab.accounts])),
+          _embeddedTab(LedgerTab.organize, LedgerOrganizeScreen(key: _tabKeys[LedgerTab.organize])),
+          _embeddedTab(LedgerTab.templates, LedgerTemplatesScreen(key: _tabKeys[LedgerTab.templates])),
+          _embeddedTab(LedgerTab.data, LedgerDataScreen(key: _tabKeys[LedgerTab.data])),
+          _embeddedTab(LedgerTab.settings, LedgerSettingsScreen(key: _tabKeys[LedgerTab.settings])),
         ],
       ),
-      child: Obx(() => _buildBody(context)),
+    );
+  }
+
+  Widget _embeddedTab(LedgerTab tab, Widget child) {
+    assert(child.key == _tabKeys[tab]);
+    return KeepAliveTab(
+      child: EmbeddedScreenChrome(child: child),
+    );
+  }
+
+  Widget _buildChrome(BuildContext context, Widget child) {
+    final m = AppTheme.metrics;
+    return LedgerTabScope(
+      selectTab: _selectTab,
+      child: ScreenChrome(
+        data: ScreenChromeData(
+          title: '流水账',
+          mobileBodyHandlesInsets: true,
+          toolbar: AnimatedPillTabBar(
+            controller: _tabController,
+            items: <AnimatedPillTabItem>[
+              for (final tab in LedgerTab.values)
+                AnimatedPillTabItem(label: tab.label, icon: tab.icon),
+            ],
+          ),
+          toolbarHeight: m.kSpace44,
+          actions: <Widget>[
+            ToolIconButton(
+              icon: StrokeIcons.refresh,
+              tooltip: '刷新',
+              onPressed: _refreshActiveTab,
+            ),
+            SizedBox(width: m.kSpace8),
+            if (ledgerNarrow(context))
+              ToolIconButton(icon: StrokeIcons.add, tooltip: '记一笔', onPressed: _onAddPressed)
+            else
+              Padding(
+                padding: EdgeInsets.only(right: m.kSpace12),
+                child: FilledButton.icon(
+                  onPressed: _onAddPressed,
+                  icon: DrawIcon(StrokeIcons.add, size: m.iconSize16),
+                  label: const Text('记一笔'),
+                ),
+              ),
+          ],
+        ),
+        child: child,
+      ),
     );
   }
 
@@ -105,7 +220,12 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
     return Column(
       children: <Widget>[
         Padding(
-          padding: EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, 0),
+          padding: EdgeInsets.fromLTRB(
+            m.kSpace16,
+            m.kSpace8 + mobileTopInset(context),
+            m.kSpace16,
+            0,
+          ),
           child: LedgerMonthStrip(
             monthLabel: viewModel.monthLabel,
             canGoNext: viewModel.canGoNextMonth,
@@ -126,7 +246,10 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
               label: const Text('记第一笔'),
             ),
             child: ListView(
-              padding: EdgeInsets.fromLTRB(m.kSpace16, 0, m.kSpace16, m.kSpace32),
+              padding: mobileContentPadding(
+                context,
+                EdgeInsets.fromLTRB(m.kSpace16, 0, m.kSpace16, m.kSpace32),
+              ),
               children: <Widget>[
                 SizedBox(height: m.kSpace12),
                 _OverviewCard(
@@ -138,14 +261,14 @@ class _LedgerScreenState extends BasePageState<LedgerViewModel, LedgerScreen> {
                   SizedBox(height: m.kSpace12),
                   _PendingBanner(
                     count: viewModel.pendingCount.value,
-                    onTap: () => const LedgerPendingRoute().go(context),
+                    onTap: () => _selectTab(LedgerTab.pending),
                   ),
                 ],
                 SizedBox(height: m.kSpace20),
                 SectionHeader(
                   title: '最近流水',
                   trailing: TextButton(
-                    onPressed: () => const LedgerRecordsRoute().go(context),
+                    onPressed: () => _selectTab(LedgerTab.records),
                     child: const Text('全部流水'),
                   ),
                 ),

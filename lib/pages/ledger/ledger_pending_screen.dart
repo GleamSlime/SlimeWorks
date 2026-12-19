@@ -10,6 +10,7 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tab_nav.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_tile.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
@@ -45,6 +46,24 @@ class _LedgerPendingScreenState
   @override
   Widget buildContent(BuildContext context) {
     final m = AppTheme.metrics;
+    final rulePills = _buildRulePills(context);
+    if (EmbeddedScreenChrome.isActive(context)) {
+      return Builder(
+        builder: (bodyContext) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: mobileContentPadding(
+                bodyContext,
+                EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, 0),
+              ),
+              child: rulePills,
+            ),
+            Expanded(child: Obx(() => _buildBody(bodyContext, embedded: true))),
+          ],
+        ),
+      );
+    }
     return ScreenChrome(
       data: ScreenChromeData(
         title: '待确认账单',
@@ -65,70 +84,81 @@ class _LedgerPendingScreenState
             onPressed: () => viewModel.reload(),
           ),
           SizedBox(width: m.kSpace8),
-          Padding(
-            padding: EdgeInsets.only(right: m.kSpace12),
-            // Obx 里同时读 rules/fetching：两枚胶囊共用一套「选哪条规则」的菜单，
-            // 抓取跑起来时一起收掉，免得并发点开两条抓取链路。
-            child: Obx(() {
-              final rules = viewModel.rules
-                  .where((r) => r.enabled && r.protocolSupported)
-                  .toList(growable: false);
-              final busy = viewModel.fetching.value;
-              return Row(
-                children: <Widget>[
-                  _RulePickPill(
-                    icon: StrokeIcons.mail,
-                    label: '立即收取',
-                    tooltip: '选择要立即收取的邮箱',
-                    menuPrefix: '收取',
-                    rules: rules,
-                    busy: busy,
-                    onRun: viewModel.checkRuleNow,
-                  ),
-                  SizedBox(width: m.kSpace6),
-                  _RulePickPill(
-                    icon: StrokeIcons.history,
-                    label: '回补历史',
-                    tooltip: '选择要回补历史邮件的邮箱',
-                    menuPrefix: '回补',
-                    rules: rules,
-                    busy: busy,
-                    onRun: (ruleId) async {
-                      final name = viewModel.rules
-                          .firstWhereOrNull((r) => r.id == ruleId)
-                          ?.name;
-                      if (!await confirmLedgerBackfill(context, name ?? '该邮箱')) {
-                        return;
-                      }
-                      await viewModel.backfillRuleNow(ruleId);
-                    },
-                  ),
-                ],
-              );
-            }),
-          ),
+          Padding(padding: EdgeInsets.only(right: m.kSpace12), child: rulePills),
         ],
       ),
       child: Builder(builder: (bodyContext) => Obx(() => _buildBody(bodyContext))),
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  /// 两枚规则触发胶囊：立即收取与回补历史。
+  Widget _buildRulePills(BuildContext context) {
+    final m = AppTheme.metrics;
+    // Obx 里同时读 rules/fetching：两枚胶囊共用一套「选哪条规则」的菜单，
+    // 抓取跑起来时一起收掉，免得并发点开两条抓取链路。
+    return Obx(() {
+      final rules = viewModel.rules
+          .where((r) => r.enabled && r.protocolSupported)
+          .toList(growable: false);
+      final busy = viewModel.fetching.value;
+      return Row(
+        children: <Widget>[
+          _RulePickPill(
+            icon: StrokeIcons.mail,
+            label: '立即收取',
+            tooltip: '选择要立即收取的邮箱',
+            menuPrefix: '收取',
+            rules: rules,
+            busy: busy,
+            onRun: viewModel.checkRuleNow,
+          ),
+          SizedBox(width: m.kSpace6),
+          _RulePickPill(
+            icon: StrokeIcons.history,
+            label: '回补历史',
+            tooltip: '选择要回补历史邮件的邮箱',
+            menuPrefix: '回补',
+            rules: rules,
+            busy: busy,
+            onRun: (ruleId) async {
+              final name = viewModel.rules
+                  .firstWhereOrNull((r) => r.id == ruleId)
+                  ?.name;
+              if (!await confirmLedgerBackfill(context, name ?? '该邮箱')) {
+                return;
+              }
+              await viewModel.backfillRuleNow(ruleId);
+            },
+          ),
+        ],
+      );
+    });
+  }
+
+  Widget _buildBody(BuildContext context, {bool embedded = false}) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final emails = viewModel.emails;
+    final listPadding = mobileContentPadding(
+      context,
+      EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32),
+    );
     return LedgerStateView(
       error: viewModel.errorMessage,
       empty: emails.isEmpty,
       emptyTitle: '没有等你确认的账单',
       emptyIcon: StrokeIcons.inbox,
       emptyAction: TextButton.icon(
-        onPressed: () => const LedgerSettingsRoute().go(context),
+        onPressed: () => openLedgerTab(
+          context,
+          LedgerTab.settings,
+          () => const LedgerSettingsRoute().go(context),
+        ),
         icon: DrawIcon(StrokeIcons.settings, size: m.iconSize16),
         label: const Text('去设置邮箱账单'),
       ),
       child: ListView(
-        padding: mobileContentPadding(context, EdgeInsets.fromLTRB(m.kSpace16, m.kSpace8, m.kSpace16, m.kSpace32)),
+        padding: embedded ? listPadding.copyWith(top: m.kSpace8) : listPadding,
         children: <Widget>[
           Row(
             children: <Widget>[
