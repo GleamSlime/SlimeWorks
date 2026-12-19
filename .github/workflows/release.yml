@@ -439,6 +439,7 @@ jobs:
     runs-on: macos-26
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
+      embedded-manifest-digest: ${{ steps.embedded-manifest.outputs.digest }}
     # 当前自签发布身份没有匹配的 macOS provisioning profile，App Group /
     # Keychain 受限权限会被 AMFI 拒绝并导致主 App 启动即被杀。暂不发布
     # appex，同时在 CI 副本移除这两个共享组；源码保留，补齐 profile 后
@@ -480,6 +481,26 @@ jobs:
             rust/target/cargokit
           key: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
+
+      - name: 构建内嵌节点二进制（macOS universal）
+        env:
+          SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$MANGA_API_KEY"
+          test -n "$MANGA_SIGN_KEY"
+          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          cargo build --release --locked --bin slime_node --target aarch64-apple-darwin
+          cargo build --release --locked --bin slime_node --target x86_64-apple-darwin
+          mkdir -p target/embedded
+          lipo -create \
+            target/aarch64-apple-darwin/release/slime_node \
+            target/x86_64-apple-darwin/release/slime_node \
+            -output target/embedded/slime_node
+          chmod +x target/embedded/slime_node
+          lipo -info target/embedded/slime_node
+        working-directory: rust
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
@@ -710,7 +731,7 @@ jobs:
           # TCC 授权（完全磁盘访问/外置卷）按签名身份记录：ad-hoc 每次构建 CDHash 都变，
           # 用户每次更新后都要重授权限。改用 CI 固定的自签证书（scripts/make_mac_signing_cert.sh
           # 一次性生成，填 MAC_SIGN_IDENTITY_* secrets），身份跨版本不变，授权得以保留。
-          DMG_PATH=$(find dist/ -name "*.dmg" -type f | head -1)
+          DMG_PATH=$(find dist/ -name "*.dmg" -type f ! -name '*embedded*' | head -1)
           if [ -z "$DMG_PATH" ]; then
             echo "::error::未找到 DMG"
             exit 1
@@ -840,7 +861,7 @@ jobs:
             echo "::error::缺少 SPARKLE_PRIVATE_KEY secret：需放入 generate_keys -x 导出的私钥内容，否则 Sparkle 会判定更新未正确签名"
             exit 1
           fi
-          DMG_PATH=$(find dist/ -name "*.dmg" -type f | head -1)
+          DMG_PATH=$(find dist/ -name "*.dmg" -type f ! -name '*embedded*' | head -1)
           if [ -z "$DMG_PATH" ]; then
             echo "::error::未找到 DMG，无法签名"
             exit 1
@@ -866,9 +887,61 @@ jobs:
           "$SIGN_TOOL" --ed-key-file "$KEY_FILE" -p "$DMG_PATH" > dist/sparkle_ed_signature.txt
           echo "✅ EdDSA 签名: $(cat dist/sparkle_ed_signature.txt)"
 
+      - name: 打包 macOS 内嵌版 DMG
+        env:
+          MAC_SIGN_IDENTITY_NAME: ${{ secrets.MAC_SIGN_IDENTITY_NAME }}
+        run: |
+          set -euo pipefail
+          SRC_APP=$(find "$RUNNER_TEMP/stage" -maxdepth 1 -name '*.app' -type d | head -1)
+          if [ -z "$SRC_APP" ]; then
+            echo "::error::未找到已签名的暂存 App"
+            exit 1
+          fi
+          APP_NAME=$(basename "$SRC_APP")
+          EMBED_BIN="rust/target/embedded/slime_node"
+          if [ ! -x "$EMBED_BIN" ]; then
+            echo "::error::未找到可执行的内嵌节点二进制: $EMBED_BIN"
+            exit 1
+          fi
+          # 同一份已签名 App 复制一份放入 slime_node；运行时按可执行目录内二进制识别内嵌版
+          STAGE="$RUNNER_TEMP/stage_embedded"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          ditto "$SRC_APP" "$STAGE/$APP_NAME"
+          DEST_BIN="$STAGE/$APP_NAME/Contents/MacOS/slime_node"
+          cp "$EMBED_BIN" "$DEST_BIN"
+          chmod +x "$DEST_BIN"
+          lipo -archs "$DEST_BIN" | grep -q arm64
+          lipo -archs "$DEST_BIN" | grep -q x86_64
+          # 新增可执行文件后先单独签名，再重签主 App，保证嵌套签名链完整；
+          # 公证沿用现有发布流程（自签身份不提交 Apple 公证）。
+          codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" --timestamp=none "$DEST_BIN"
+          codesign --verify --strict "$DEST_BIN"
+          codesign --force --sign "$MAC_SIGN_IDENTITY_NAME" \
+            --entitlements macos/Runner/Release.entitlements \
+            --timestamp=none "$STAGE/$APP_NAME"
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform macos --mode signed --app "$STAGE/$APP_NAME"
+          NORMAL_DMG=$(find dist/ -maxdepth 1 -name '*.dmg' -type f ! -name '*embedded*' | head -1)
+          if [ -z "$NORMAL_DMG" ]; then
+            echo "::error::未找到普通版 DMG，无法推导内嵌版文件名"
+            exit 1
+          fi
+          EMBED_DMG="${NORMAL_DMG%.dmg}-embedded.dmg"
+          ln -sfn /Applications "$STAGE/Applications"
+          hdiutil create -srcfolder "$STAGE" -volname "史莱姆工坊 内嵌版" -format UDZO "$EMBED_DMG" >/dev/null
+          codesign --force --sign - "$EMBED_DMG"
+          python3 scripts/ci/widget_release.py verify-app \
+            --platform macos --mode signed --dmg "$EMBED_DMG"
+          echo "✅ 内嵌版 DMG: $EMBED_DMG"
+
       - name: 生成产物 SHA-256 清单
         id: manifest
-        run: python3 scripts/ci/artifact_manifest.py create --root dist --name macos-dmg --include '*.dmg' --output dist/macos-dmg.sha256.json --github-output "$GITHUB_OUTPUT"
+        run: python3 scripts/ci/artifact_manifest.py create --root dist --name macos-dmg --include '*.dmg' --exclude '*embedded*' --output dist/macos-dmg.sha256.json --github-output "$GITHUB_OUTPUT"
+
+      - name: 生成内嵌版产物 SHA-256 清单
+        id: embedded-manifest
+        run: python3 scripts/ci/artifact_manifest.py create --root dist --name macos-embedded-dmg --include '*embedded*.dmg' --output dist/macos-embedded-dmg.sha256.json --github-output "$GITHUB_OUTPUT"
 
       - name: 上传 macOS 产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -877,6 +950,7 @@ jobs:
           path: |
             dist/**/*.dmg
             dist/macos-dmg.sha256.json
+            dist/macos-embedded-dmg.sha256.json
           retention-days: 7
 
       - name: 上传 Sparkle 签名
@@ -891,6 +965,7 @@ jobs:
     runs-on: windows-2022
     outputs:
       manifest-digest: ${{ steps.manifest.outputs.digest }}
+      embedded-manifest-digest: ${{ steps.embedded-manifest.outputs.digest }}
     steps:
       - name: 配置 Git 支持 Unicode
         run: |
@@ -919,6 +994,17 @@ jobs:
             rust/target/cargokit
           key: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-app-${{ env.RUST_VERSION }}-
+
+      - name: 构建内嵌节点二进制
+        env:
+          SLIME_BUILD_VERSION: ${{ needs.detect-version.outputs.version }}+${{ needs.detect-version.outputs.build_number }}
+          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
+        run: |
+          if (-not $env:MANGA_API_KEY -or -not $env:MANGA_SIGN_KEY) {
+            throw "缺少 PICACG_API_KEY / PICACG_SIGN_KEY secrets：manga_module 已无硬编码兜底，Rust 编译会直接失败"
+          }
+          cargo build --release --locked --bin slime_node
+        working-directory: rust
 
       - name: 安装 unzip
         # runner 镜像未预置 unzip，Flutter 缓存未命中时 subosito action 解压会以 127 失败
@@ -1018,10 +1104,61 @@ jobs:
           $env:Path += ";$env:LOCALAPPDATA\Pub\Cache\bin"
           fastforge package --platform windows --target exe --skip-clean
 
+      - name: 打包 Windows 内嵌版 EXE
+        shell: pwsh
+        run: |
+          $version = "${{ needs.detect-version.outputs.version }}"
+          $buildOut = "build\windows\x64\runner\Release"
+          if (-not (Test-Path "$buildOut\slime_works.exe")) {
+            throw "未找到 Windows 构建输出目录: $buildOut"
+          }
+          $nodeBin = "rust\target\release\slime_node.exe"
+          if (-not (Test-Path $nodeBin)) {
+            throw "未找到内嵌节点二进制: $nodeBin"
+          }
+          $normalExe = Get-ChildItem dist -Filter *.exe | Where-Object { $_.Name -notlike "*embedded*" } | Select-Object -First 1
+          if (-not $normalExe) {
+            throw "未找到普通版 Windows 安装包，无法推导内嵌版文件名"
+          }
+          $base = [System.IO.Path]::GetFileNameWithoutExtension($normalExe.Name) + "_embedded"
+          $stage = "dist\embedded_stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          # 复用 Flutter 构建输出，把 slime_node.exe 放到应用可执行文件同目录
+          Copy-Item -Path "$buildOut\*" -Destination $stage -Recurse -Force
+          Copy-Item $nodeBin "$stage\slime_node.exe" -Force
+          if (-not (Test-Path "$stage\slime_node.exe")) {
+            throw "复制 slime_node.exe 到安装包暂存目录失败"
+          }
+          $icon = (Resolve-Path "windows/runner/resources/app_icon.ico").Path
+          python scripts/ci/render_inno_setup.py `
+            --template windows/packaging/exe/inno_setup.iss `
+            --output dist/embedded_stage.iss `
+            --source-dir embedded_stage `
+            --app-id com.gleamslime.works `
+            --app-version "$version" `
+            --icon "$icon" `
+            --output-base-name "$base"
+          if ($LASTEXITCODE -ne 0) { throw "渲染内嵌版 Inno Setup 脚本失败" }
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "dist\embedded_stage.iss"
+          if ($LASTEXITCODE -ne 0) { throw "内嵌版 Inno Setup 编译失败" }
+          Remove-Item -Recurse -Force $stage, "dist\embedded_stage.iss"
+          $embeddedExe = "dist\$base.exe"
+          if (-not (Test-Path $embeddedExe)) {
+            throw "未生成内嵌版安装包: $embeddedExe"
+          }
+          Write-Host "✅ 内嵌版 EXE: $embeddedExe"
+
       - name: 生成产物 SHA-256 清单
         id: manifest
         shell: bash
-        run: python scripts/ci/artifact_manifest.py create --root dist --name windows-exe --include '*.exe' --output dist/windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
+        run: python scripts/ci/artifact_manifest.py create --root dist --name windows-exe --include '*.exe' --exclude '*embedded*' --output dist/windows-exe.sha256.json --github-output "$GITHUB_OUTPUT"
+
+      - name: 生成 Windows 内嵌版产物 SHA-256 清单
+        id: embedded-manifest
+        shell: bash
+        run: python scripts/ci/artifact_manifest.py create --root dist --name windows-embedded-exe --include '*embedded*.exe' --output dist/windows-embedded-exe.sha256.json --github-output "$GITHUB_OUTPUT"
 
       - name: 上传 Windows 产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1030,6 +1167,7 @@ jobs:
           path: |
             dist/**/*.exe
             dist/windows-exe.sha256.json
+            dist/windows-embedded-exe.sha256.json
           retention-days: 7
 
   # ===== build-ios：iOS 打包（Ad Hoc 签名，产物交 publish-pgyer 统一发布） =====
@@ -2032,14 +2170,18 @@ jobs:
       - name: 校验发布产物 SHA-256
         env:
           MACOS_DMG_DIGEST: ${{ needs.build-macos.outputs.manifest-digest }}
+          MACOS_EMBEDDED_DMG_DIGEST: ${{ needs.build-macos.outputs.embedded-manifest-digest }}
           WINDOWS_EXE_DIGEST: ${{ needs.build-windows.outputs.manifest-digest }}
+          WINDOWS_EMBEDDED_EXE_DIGEST: ${{ needs.build-windows.outputs.embedded-manifest-digest }}
           HEADLESS_MACOS_DIGEST: ${{ needs.build-headless-macos.outputs.manifest-digest }}
           HEADLESS_LINUX_DIGEST: ${{ needs.build-headless-linux.outputs.manifest-digest }}
           HEADLESS_WINDOWS_DIGEST: ${{ needs.build-headless-windows.outputs.manifest-digest }}
         run: |
           python3 scripts/ci/artifact_manifest.py verify --root dist \
             --expected "macos-dmg=$MACOS_DMG_DIGEST" \
+            --expected "macos-embedded-dmg=$MACOS_EMBEDDED_DMG_DIGEST" \
             --expected "windows-exe=$WINDOWS_EXE_DIGEST" \
+            --expected "windows-embedded-exe=$WINDOWS_EMBEDDED_EXE_DIGEST" \
             --expected "headless-macos=$HEADLESS_MACOS_DIGEST" \
             --expected "headless-linux=$HEADLESS_LINUX_DIGEST" \
             --expected "headless-windows=$HEADLESS_WINDOWS_DIGEST"
@@ -2066,7 +2208,7 @@ jobs:
       - name: 获取 DMG 文件信息
         id: dmg-info
         run: |
-          DMG_PATH=$(find dist/ -name "*.dmg" -type f | head -1)
+          DMG_PATH=$(find dist/ -name "*.dmg" -type f ! -name '*embedded*' | head -1)
           FILE_SIZE=0
           if [ -n "$DMG_PATH" ]; then
             FILE_SIZE=$(stat -c%s "$DMG_PATH" 2>/dev/null || echo "0")
@@ -2104,8 +2246,8 @@ jobs:
         run: |
           REPO="GleamSlime/SlimeWorks"
           DATE=$(date -u +"%a, %d %b %Y %H:%M:%S +0000")
-          DMG_PATH=$(find dist/ -name "*.dmg" -type f | head -1)
-          EXE_PATH=$(find dist/ -name "*.exe" -type f | head -1)
+          DMG_PATH=$(find dist/ -name "*.dmg" -type f ! -name '*embedded*' | head -1)
+          EXE_PATH=$(find dist/ -name "*.exe" -type f ! -name '*embedded*' | head -1)
           DMG_FILENAME=$(basename "$DMG_PATH")
           EXE_FILENAME=$(basename "$EXE_PATH")
           DMG_SIZE=$(stat -c%s "$DMG_PATH")

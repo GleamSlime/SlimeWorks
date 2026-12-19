@@ -212,6 +212,9 @@ class SystemTrayService extends GetxService
   Future<void> prepareForExit() async {
     if (_preparingExit) return;
     _preparingExit = true;
+    if (getIt.isRegistered<NodeSettingsService>()) {
+      await getIt<NodeSettingsService>().shutdownEmbeddedNode();
+    }
     if (getIt.isRegistered<CompressionService>()) {
       try {
         final compression = getIt<CompressionService>();

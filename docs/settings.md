@@ -98,10 +98,11 @@ AppTheme.fontScaleObs.value = 1.2;
 
 | 设置项 | SharedPreferences Key | 默认值 |
 |--------|----------------------|--------|
-| 启用本地节点 | `node_local_enabled` | `false` |
+| 启用本地节点 | `node_local_enabled` | `false`（内嵌版固定按 `true` 启动） |
 | 节点名称 | `node_local_name` | `'本机节点'` |
 | 监听端口 | `node_local_port` | `17888` |
 | 本机授权码 | 钥匙串 `node_local_auth_code`（不在 prefs） | 首次加载自动生成 |
+| 全局节点选择 | `node_active_node_id` | `''`（本机）；内嵌版启动忽略并清理，不落盘 |
 
 启动/停止流程：
 ```dart
@@ -115,6 +116,15 @@ await http_bridge_api.startNodeServer(
 // → Rust crate::node_server::start_node_server(host, port, name, auth_code)
 //   Rust 侧只保存 sha256(auth_code)，端口/授权码变更需 restartLocalNodeServer() 重建监听
 ```
+
+### 内嵌版内置节点（Win / macOS）
+
+- 判定：编译期 `--dart-define=SLIME_EMBEDDED_NODE=true` 或应用可执行目录/Resources 存在 `slime_node`；普通客户端版不显示该区块。
+- 进程：`EmbeddedNodeManager` 以子进程启动 `slime_node`，复用 `HeadlessNodeLauncher` 参数/环境契约（授权码走环境变量 `SLIME_NODE_AUTH`，不出现在命令行）；数据目录为 `getApplicationSupportDirectory()/embedded_node/data`，日志目录为 `.../embedded_node/logs`，进程输出日志为 `.../embedded_node/embedded_node.log`。
+- 端口：优先使用 `node_local_port`，被占用时自动分配空闲端口，本机回环调用使用 `localNodeEffectivePort`（实际端口），本机 API 列表同步展示实际端口。
+- 状态：`stopped / starting / running / failed`；启动时轮询 `/health`（250ms 间隔、15s 超时）；异常退出在 60s 时间窗内最多自动重启 3 次（1s 延迟），失败展示错误、日志目录与最近 30 行输出；应用退出/更新退出通过 `shutdownEmbeddedNode()` 先 SIGTERM 等待 3s 再强杀。
+- 模式切换：设置页可在「内置节点 / 外部无头节点」间手动切换，确认后停止旧进程、启动目标进程并重连；失败回滚到切换前模式；每次启动回到内置节点，不记忆上次选择。
+- 回退：开发环境启用内嵌版但缺少包内二进制时，启动回退本机 FFI 并展示诊断；非内嵌版完全不显示内置节点选项。
 
 本地节点 HTTP 服务提供以下路由（由 Rust `node_server` 模块实现）：
 

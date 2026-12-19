@@ -25,7 +25,10 @@ import 'node_json.dart';
 import 'node_models.dart';
 import 'node_protocol.dart';
 import 'node_transport.dart';
+import 'embedded_node_edition.dart';
+import 'embedded_node_manager.dart';
 
+part 'embedded_node_integration.dart';
 part 'node_offline_recheck.dart';
 part 'node_security_alert.dart';
 part 'node_novel_image_urls.dart';
@@ -138,6 +141,13 @@ class NodeSettingsService extends GetxService
   /// 本机节点授权码明文；空串表示不启用校验。
   final RxString localNodeAuthCode = ''.obs;
 
+  late final EmbeddedNodeManager embeddedNode = EmbeddedNodeManager(this);
+
+  @visibleForTesting
+  Future<void> Function()? localFfiStartOverrideForTest;
+  @visibleForTesting
+  bool skipLocalApiRefreshForTest = false;
+
   void _attachAuthInterceptor() {
     _dio.interceptors.add(_authInterceptor);
     _probeDio.interceptors.add(_authInterceptor);
@@ -174,7 +184,7 @@ class NodeSettingsService extends GetxService
   /// 找出 [url] 归属的节点并取其授权码（内网地址优先，取最长匹配）。
   String? authCodeForUrl(String url) {
     // 本机节点不在 remoteNodes 中，但概览统计等本机回环 action 仍需鉴权头。
-    final localBase = 'http://127.0.0.1:${localNodePort.value}';
+    final localBase = 'http://127.0.0.1:$localNodeEffectivePort';
     if (localNodeAuthCode.value.isNotEmpty &&
         (url == localBase || url.startsWith('$localBase/'))) {
       return localNodeAuthCode.value;
@@ -261,7 +271,7 @@ class NodeSettingsService extends GetxService
     await _load();
     await _refreshLocalApiList();
 
-    if (startLocalServer && localNodeEnabled.value) {
+    if (startLocalServer && (localNodeEnabled.value || EmbeddedNodeEdition.enabled)) {
       await startLocalNodeServer();
     }
 
@@ -1207,6 +1217,23 @@ class NodeSettingsService extends GetxService
     // 演示模式不启动真实节点服务
     if (MockMode.enabled) return;
 
+    if (EmbeddedNodeEdition.enabled) {
+      final outcome = await embeddedNode.startLocalNode();
+      if (outcome == EmbeddedNodeStartOutcome.started) {
+        // 回退 FFI 后重试内置节点成功时，停掉仍在运行的进程内节点，避免双节点占端口。
+        if (!skipLocalApiRefreshForTest && http_bridge_api.isNodeServerRunning()) {
+          try { http_bridge_api.stopNodeServer(); } catch (_) {}
+        }
+        return;
+      }
+      _logger.log('内置节点不可用，回退本机 FFI: ${embeddedNode.lastError.value}', name: 'WARN');
+      final fallback = localFfiStartOverrideForTest;
+      if (fallback != null) {
+        await fallback();
+        return;
+      }
+    }
+
     if (localNodeAuthCode.value.isEmpty) {
       localNodeAuthCode.value = generateLocalAuthCode();
       await _save();
@@ -1245,6 +1272,9 @@ class NodeSettingsService extends GetxService
   }
 
   Future<void> stopLocalNodeServer() async {
+    if (EmbeddedNodeEdition.enabled) {
+      await embeddedNode.stop();
+    }
     if (!http_bridge_api.isNodeServerRunning()) {
       return;
     }
@@ -1257,7 +1287,9 @@ class NodeSettingsService extends GetxService
     }
   }
 
-  bool get isLocalServerRunning => http_bridge_api.isNodeServerRunning();
+  bool get isLocalServerRunning =>
+      (EmbeddedNodeEdition.enabled && embeddedNode.isRunning) ||
+      http_bridge_api.isNodeServerRunning();
 
   /// 本机端口上是否已有节点在应答（通常是无头模式的独立进程）。
   ///
@@ -2654,7 +2686,7 @@ class NodeSettingsService extends GetxService
     final node = NodeEndpoint(
       id: '__local_loopback__',
       name: '本机节点',
-      apiBaseUrl: 'http://127.0.0.1:${localNodePort.value}',
+      apiBaseUrl: 'http://127.0.0.1:$localNodeEffectivePort',
       authCode: localNodeAuthCode.value,
     );
     return _callNode(
@@ -3098,7 +3130,7 @@ class NodeSettingsService extends GetxService
       return;
     }
 
-    localNodeEnabled.value = prefs.getBool(_keyLocalEnabled) ?? false;
+    localNodeEnabled.value = EmbeddedNodeEdition.enabled ? true : (prefs.getBool(_keyLocalEnabled) ?? false);
     localNodeName.value = prefs.getString(_keyLocalName) ?? '本机节点';
     localNodePort.value = prefs.getInt(_keyLocalPort) ?? 17888;
     // 首次使用（或历史版本升级）时自动生成授权码，保证设置页总有一个可分享的码
@@ -3120,7 +3152,9 @@ class NodeSettingsService extends GetxService
       localNodeAuthCode.value = storedCode;
     }
 
-    activeNodeId.value = prefs.getString(_keyActiveNodeId) ?? '';
+    // 内嵌版每次启动回到内置节点（本机模式），忽略并清理历史持久化的远程选择。
+    activeNodeId.value = EmbeddedNodeEdition.enabled ? '' : (prefs.getString(_keyActiveNodeId) ?? '');
+    if (EmbeddedNodeEdition.enabled && prefs.containsKey(_keyActiveNodeId)) await prefs.remove(_keyActiveNodeId);
 
     final raw = prefs.getString(_keyRemoteNodes);
     _loadWakeDevices(prefs);
@@ -3209,7 +3243,9 @@ class NodeSettingsService extends GetxService
     await prefs.setBool(_keyLocalEnabled, localNodeEnabled.value);
     await prefs.setString(_keyLocalName, localNodeName.value);
     await prefs.setInt(_keyLocalPort, localNodePort.value);
-    await prefs.setString(_keyActiveNodeId, activeNodeId.value);
+    if (!EmbeddedNodeEdition.enabled) {
+      await prefs.setString(_keyActiveNodeId, activeNodeId.value);
+    }
     await prefs.setString(
       _keyRemoteNodes,
       jsonEncode(
@@ -3263,9 +3299,9 @@ class NodeSettingsService extends GetxService
   }
 
   Future<void> _refreshLocalApiList() async {
-    if (MockMode.enabled) {
+    if (MockMode.enabled || skipLocalApiRefreshForTest) {
       localNodeApiList.assignAll([
-        'http://192.168.1.20:${localNodePort.value}/node/call',
+        'http://192.168.1.20:$localNodeEffectivePort/node/call',
       ]);
       return;
     }
@@ -3281,14 +3317,14 @@ class NodeSettingsService extends GetxService
           if (ip.startsWith('127.') || ip.startsWith('169.254.')) {
             continue;
           }
-          values.add('http://$ip:${localNodePort.value}/node/call');
+          values.add('http://$ip:$localNodeEffectivePort/node/call');
         }
       }
     } catch (e) {
       _logger.log('读取本机网卡地址失败: $e', name: 'NodeSettings');
     }
 
-    values.add('http://127.0.0.1:${localNodePort.value}/node/call');
+    values.add('http://127.0.0.1:$localNodeEffectivePort/node/call');
     localNodeApiList.assignAll(values.toSet().toList()..sort());
   }
 
