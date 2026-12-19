@@ -13,6 +13,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/routes/app_sidebars.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
+import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
@@ -239,8 +240,24 @@ class _ContentSurface extends StatelessWidget {
 Widget _buildRemoteFilteredSidebar() {
   return Obx(() {
     final remoteMode = getIt<NodeSettingsService>().isRemoteMode;
+    final data = getIt<DesktopScreenProvider>().screenChrome.value.data;
+    final controller = Get.isRegistered<SidebarController>()
+        ? Get.find<SidebarController>()
+        : Get.put(SidebarController());
+    if (controller.businessMenuAvailable.value != data.hasBusinessSidebar) {
+      // build 期间不直接写 Rx，等本帧结束再同步，避免触发 Obx 重入。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!Get.isRegistered<SidebarController>()) return;
+        controller.syncBusinessMenuAvailability(
+          getIt<DesktopScreenProvider>().screenChrome.value.data.hasBusinessSidebar,
+        );
+      });
+    }
     return CollapsibleSidebar(
       groups: DesktopLayout.getDefaultSidebarGroups(remoteMode: remoteMode),
+      businessMenu: data.businessSidebar,
+      businessMenuTitle: data.businessSidebarTitle ?? '菜单',
+      businessMenuIcon: data.businessSidebarIcon ?? StrokeIcons.queueMusic,
     );
   });
 }
