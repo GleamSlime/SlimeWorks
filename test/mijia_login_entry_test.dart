@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/mijia_service.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/pages/mijia/mijia_screen.dart';
+import 'package:slime_works/pages/mijia/mijia_stats_screen.dart';
 
 import 'helpers/page_golden.dart';
 
@@ -61,6 +63,45 @@ void main() {
     expect(find.text('登录小米云'), findsNothing);
     expect(find.text('重新登录小米云'), findsNothing);
     expect(find.text('采集配置'), findsOneWidget);
+  });
+
+  testWidgets('米家单页页签：设备/统计/日志切换，统计页签可直达', (tester) async {
+    mijia.loggedIn.value = true;
+    mijia.username.value = 'tester@example.com';
+    mijia.lastResult.value = '抓取成功: 1 台设备';
+    registerPageServices();
+    GetIt.instance<DesktopScreenProvider>().isMobile.value = true;
+
+    await pumpAppPage(
+      tester,
+      const MijiaScreen(),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await advance(tester);
+    addTearDown(() => unmountPage(tester));
+
+    expect(find.text('设备'), findsWidgets);
+    expect(find.text('统计'), findsOneWidget);
+    expect(find.text('日志'), findsOneWidget);
+
+    await tester.tap(find.text('日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('抓取日志'), findsOneWidget);
+
+    await tester.tap(find.text('统计'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MijiaStatsScreen), findsOneWidget);
+
+    await unmountPage(tester);
+    await pumpAppPage(
+      tester,
+      const MijiaScreen(initialTab: 'stats'),
+      size: const Size(390, 844),
+      designSize: const Size(390, 844),
+    );
+    await advance(tester);
+    expect(find.byType(MijiaStatsScreen), findsOneWidget);
   });
 }
 

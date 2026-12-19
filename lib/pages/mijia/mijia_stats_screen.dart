@@ -19,6 +19,7 @@ import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
 import 'package:slime_works/pages/mijia/mijia_stats_skeleton.dart';
+import 'package:slime_works/pages/mijia/mijia_tabs.dart';
 import 'package:slime_works/pages/mijia/components/mijia_charts.dart';
 import 'package:slime_works/pages/power_stats/components/power_stats_widgets.dart';
 import 'package:slime_works/pages/power_stats/power_stats_theme.dart';
@@ -377,7 +378,11 @@ class _MijiaStatsScreenState extends State<MijiaStatsScreen>
                             ),
                             SizedBox(height: m.kSpace4),
                             TextButton.icon(
-                              onPressed: () => const MijiaRoute().go(context),
+                              onPressed: () => openMijiaTab(
+                                context,
+                                MijiaTab.devices,
+                                () => const MijiaRoute().go(context),
+                              ),
                               icon: DrawIcon(StrokeIcons.bolt, size: m.iconSize14),
                               label: const Text('去登录小米云'),
                             ),

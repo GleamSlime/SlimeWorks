@@ -7,6 +7,7 @@ import 'package:slime_works/components/icons/stroke_zone.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 桌面端紧凑菜单项：图标 + 文案，可选选中态与危险态。
 ///
@@ -15,9 +16,9 @@ import 'package:slime_works/core/utils/size_utils.dart';
 /// `Row(DrawIcon(check) + SizedBox(占位) + Text)`，图标槽宽度还不一致，同一层菜单里
 /// 文字对不齐。行高、槽宽、字号在这里一次定死。
 ///
-/// 用法和 [PopupMenuItem] 完全一样（它就是个 PopupMenuItem），因此
-/// [PopupMenuButton]、`showMenu` 都能直接放。
-class GlassMenuItem<T> extends PopupMenuItem<T> {
+/// 用法和 [PopupMenuItem] 完全一样（继承自 [AppMenuItem]），因此
+/// [AppPopupMenuButton]、`showAppMenu` 都能直接放。
+class GlassMenuItem<T> extends AppMenuItem<T> {
   GlassMenuItem({
     super.key,
     super.value,
@@ -77,8 +78,7 @@ class _GlassMenuRow extends StatelessWidget {
     // 图标槽固定宽度：没有图标的条目也要留位，否则同一菜单里文字会参差。
     final slot = m.iconSize16 + m.kSpace8;
 
-    // 悬停水洗不自建：外层 InkWell 用的就是 ThemeData.hoverColor（= surfaceHover），
-    // 再叠一颗自己的圆角药丸会变成方块+药丸两层灰。
+    // 悬停水洗由 AppMenuItem 统一绘制圆角药丸，这里只负责行内图标与文字排布。
     return StrokeZone(
       // 菜单行的悬停就是"我要点这个"，让图标描一次比只变底色更跟手；
       // 按下不重播——那一下菜单已经关掉了，播了也看不见。

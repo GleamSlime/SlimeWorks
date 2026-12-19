@@ -7,6 +7,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/app_error.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_card.dart';
 import 'package:slime_works/core/widgets/app_refresh.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/async_state_view.dart';
@@ -56,10 +57,9 @@ class _GameCardSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
-    return Card(
-      margin: EdgeInsets.zero,
+    return Container(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: m.radius12),
+      decoration: AppCard.glassDecoration(context, borderRadius: m.radiusCard),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -231,70 +231,74 @@ class GameSelectionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final m = AppTheme.metrics;
     final s = AppSemantic.of(context);
     return Obx(() {
       final int count = viewModel.selectedIds.length;
       if (count == 0) {
         return const SizedBox.shrink();
       }
-      return Material(
-        color: s.accentContainer,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: AppTheme.metrics.kSpace16,
-            vertical: AppTheme.metrics.kSpace8,
+      return Container(
+        decoration: BoxDecoration(
+          color: s.accentContainer,
+          border: Border(
+            bottom: BorderSide(color: s.accentContainerBorder, width: m.strokeHairline),
           ),
-          child: Row(
-            children: <Widget>[
-              Text(
-                '已选 $count 个游戏',
-                style: AppTextStyles.role(
-                  context,
-                  fontSize: AppTheme.metrics.fontSize13,
-                  weight: FontWeight.w600,
-                  color: s.textSecondary,
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: m.kSpace16,
+          vertical: m.kSpace8,
+        ),
+        child: Row(
+          children: <Widget>[
+            Text(
+              '已选 $count 个游戏',
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize13,
+                weight: FontWeight.w600,
+                color: s.textPrimary,
+              ),
+            ),
+            SizedBox(width: m.kSpace12),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: <Widget>[
+                    TextButton.icon(
+                      onPressed: viewModel.selectAll,
+                      icon: DrawIcon(StrokeIcons.selectAll, size: m.iconSize18),
+                      label: Text(
+                        viewModel.selectedIds.length == viewModel.filteredGames.length
+                            ? '取消全选'
+                            : '全选',
+                      ),
+                    ),
+                    SizedBox(width: m.kSpace8),
+                    OutlinedButton.icon(
+                      onPressed: onRefreshMetadata,
+                      icon: DrawIcon(StrokeIcons.cloudDownload, size: m.iconSize18),
+                      label: const Text('刷新元数据'),
+                    ),
+                    SizedBox(width: m.kSpace8),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: s.danger.color),
+                      onPressed: onDelete,
+                      icon: DrawIcon(StrokeIcons.deleteOutline, size: m.iconSize18),
+                      label: const Text('批量删除'),
+                    ),
+                    SizedBox(width: m.kSpace8),
+                    IconButton(
+                      onPressed: viewModel.clearSelection,
+                      icon: DrawIcon(StrokeIcons.close),
+                      tooltip: '取消选择',
+                    ),
+                  ],
                 ),
               ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: viewModel.selectAll,
-                icon: DrawIcon(
-                  StrokeIcons.selectAll,
-                  size: AppTheme.metrics.iconSize18,
-                ),
-                label: Text(
-                  viewModel.selectedIds.length == viewModel.filteredGames.length
-                      ? '取消全选'
-                      : '全选',
-                ),
-              ),
-              SizedBox(width: AppTheme.metrics.kSpace8),
-              OutlinedButton.icon(
-                onPressed: onRefreshMetadata,
-                icon: DrawIcon(
-                  StrokeIcons.cloudDownload,
-                  size: AppTheme.metrics.iconSize18,
-                ),
-                label: const Text('刷新元数据'),
-              ),
-              SizedBox(width: AppTheme.metrics.kSpace8),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: s.danger.color),
-                onPressed: onDelete,
-                icon: DrawIcon(
-                  StrokeIcons.deleteOutline,
-                  size: AppTheme.metrics.iconSize18,
-                ),
-                label: const Text('批量删除'),
-              ),
-              SizedBox(width: AppTheme.metrics.kSpace8),
-              IconButton(
-                onPressed: viewModel.clearSelection,
-                icon: DrawIcon(StrokeIcons.close),
-                tooltip: '取消选择',
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     });

@@ -2043,7 +2043,7 @@ class _VideoPreviewState extends State<_VideoPreview> with WidgetsBindingObserve
               top: videoStatsBadgeTopBelowTitleBar(
                 viewPaddingTop: viewPad.top,
                 titleBarTop: AppTheme.metrics.kSpace4,
-                // 顶栏 PopupMenuButton 使用 icon 分支，实际高度受 IconButton
+                // 顶栏 AppPopupMenuButton 使用 icon 分支，实际高度受 IconButton
                 // 最小交互尺寸约束，不随 scaleW(42) 缩小。
                 titleBarHeight: kMinInteractiveDimension,
                 gap: AppTheme.metrics.kSpace8,

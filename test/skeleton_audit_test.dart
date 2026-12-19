@@ -91,7 +91,8 @@ void main() {
     expect(delegate.crossAxisSpacing, m.kSpace12);
     expect(delegate.mainAxisSpacing, m.kSpace12);
     expect(grid.padding, EdgeInsets.all(m.kSpace16));
-    expect(find.byType(Card), findsWidgets);
+    expect(find.byType(Card), findsNothing);
+    expect(find.byType(Container), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

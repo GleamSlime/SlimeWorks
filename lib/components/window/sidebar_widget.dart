@@ -95,6 +95,9 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
           following &&
           !isExpanded &&
           controller.followWidth.value >= SidebarController.kMinExpandedWidth;
+      // 在移动端分支前订阅，确保推进/退出带背景的详情页时浮层侧栏同步重建。
+      final String globalBackgroundPath =
+          getIt<DesktopScreenProvider>().globalBackgroundPath.value;
 
       if (desktopScreen.isMobile.value) {
         if (!controller._initializedMobile) {
@@ -119,7 +122,6 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
         );
       }
 
-      final String globalBackgroundPath = getIt<DesktopScreenProvider>().globalBackgroundPath.value;
       final isDark = s.isDark;
 
       return FadeTransition(
@@ -158,7 +160,7 @@ class _CollapsibleSidebarState extends State<CollapsibleSidebar>
                 // 深浅色不对称：浅色玻璃压在亮壁纸上对比余量大，深色玻璃压在亮
                 // 壁纸上会被提亮到中灰、浅色字只剩 2.8:1，所以深色主题取值更高。
                 alpha: globalBackgroundPath.isNotEmpty
-                    ? 100
+                    ? WindowGlass.globalBackgroundAlpha
                     : (WindowGlass.sidebar ? (isDark ? 175 : 120) : 255),
               ),
               // 只剩右侧一条发丝分隔线：四周描边在贴边布局下会被窗口蒙版裁掉半截

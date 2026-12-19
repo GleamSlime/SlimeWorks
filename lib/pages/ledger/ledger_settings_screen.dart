@@ -11,6 +11,7 @@ import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/app_switch.dart';
 import 'package:slime_works/pages/ledger/components/ledger_rule_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_shared.dart';
+import 'package:slime_works/pages/ledger/components/ledger_tab_nav.dart';
 import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
@@ -34,6 +35,9 @@ class _LedgerSettingsScreenState
 
   @override
   LedgerSettingsViewModel createViewModel() => LedgerSettingsViewModel();
+
+  @override
+  Future<void> fetchData() => viewModel.reload();
 
   void _openEditor([LedgerRule? rule]) {
     showLedgerRuleEditor(context, vm: viewModel, initial: rule);
@@ -130,28 +134,44 @@ class _LedgerSettingsScreenState
           icon: StrokeIcons.accountBalanceWallet,
           title: '账户',
           subtitle: '管理记账用的账户和商户自动归类习惯',
-          onTap: () => const LedgerAccountsRoute().go(context),
+          onTap: () => openLedgerTab(
+            context,
+            LedgerTab.accounts,
+            () => const LedgerAccountsRoute().go(context),
+          ),
         ),
         SizedBox(height: m.kSpace4),
         LedgerNavTile(
           icon: StrokeIcons.category,
           title: '分类与标签',
           subtitle: '收支类别的两级树、标签与标签分组',
-          onTap: () => const LedgerOrganizeRoute().go(context),
+          onTap: () => openLedgerTab(
+            context,
+            LedgerTab.organize,
+            () => const LedgerOrganizeRoute().go(context),
+          ),
         ),
         SizedBox(height: m.kSpace4),
         LedgerNavTile(
           icon: StrokeIcons.eventRepeat,
           title: '模板与定时',
           subtitle: '常记的那几笔存成模板，再配一条到点自动记的规则',
-          onTap: () => const LedgerTemplatesRoute().go(context),
+          onTap: () => openLedgerTab(
+            context,
+            LedgerTab.templates,
+            () => const LedgerTemplatesRoute().go(context),
+          ),
         ),
         SizedBox(height: m.kSpace4),
         LedgerNavTile(
           icon: StrokeIcons.assetLibraryImport,
           title: '导入与导出',
           subtitle: '把流水写成 CSV/JSON 带走，或从一份表格导进账本',
-          onTap: () => const LedgerDataRoute().go(context),
+          onTap: () => openLedgerTab(
+            context,
+            LedgerTab.data,
+            () => const LedgerDataRoute().go(context),
+          ),
         ),
         SizedBox(height: m.kSpace20),
         _LogSection(vm: viewModel),
