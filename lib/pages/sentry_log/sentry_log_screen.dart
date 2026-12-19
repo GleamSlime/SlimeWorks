@@ -186,7 +186,7 @@ class _SentryLogScreenState extends State<SentryLogScreen>
             _buildNodeSwitcher(context, theme, m, s),
             SizedBox(width: m.kSpace8),
           ],
-          if (_showDeviceLogs)
+          if (_showDeviceLogs && _deviceLogViewModel.canUseNodeSource)
             Obx(() {
               // 先订阅选中节点，保证远程/本机切换时按钮与可见性都会重建。
               final selectedNodeId = _deviceLogViewModel.selectedNodeId.value;

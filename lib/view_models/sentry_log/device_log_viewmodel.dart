@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_models.dart' as debug_models;
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
+import 'package:slime_works/core/services/node/node_alert_policy.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 
 class DeviceLogEvent {
@@ -77,7 +79,7 @@ class DeviceLogDevice {
   final List<String> dates;
 }
 
-/// PC 设备日志查询。所有数据都来自当前节点，不读取本机文件冒充远程数据。
+/// 设备日志查询：本设备日志直接读本机采集，远程节点日志才走节点 action。
 class DeviceLogViewModel extends GetxController {
   DeviceLogViewModel({
     DebugLogService? service,
@@ -87,7 +89,8 @@ class DeviceLogViewModel extends GetxController {
        // “DebugLogService not found”，导致日志中心整页渲染失败。
        _service = service ?? GetIt.instance.get<DebugLogService>(),
        _nodeSettings =
-           nodeSettings ?? GetIt.instance.get<NodeSettingsService>() {
+           nodeSettings ?? GetIt.instance.get<NodeSettingsService>(),
+       _ownDeviceId = initialDeviceId {
     selectedDeviceId.value = initialDeviceId;
     if (initialDeviceId.isNotEmpty) {
       devices.add(DeviceLogDevice.empty(initialDeviceId, name: '本机（加载中…）'));
@@ -96,6 +99,20 @@ class DeviceLogViewModel extends GetxController {
 
   final DebugLogService _service;
   final NodeSettingsService _nodeSettings;
+
+  /// 从设置页「查看本设备日志」直达时的本机设备 ID；非空表示本设备日志页。
+  final String _ownDeviceId;
+
+  /// 本设备日志或本机模式下查看本机日志时，直接读本地采集历史，不访问节点。
+  bool get isLocalSource =>
+      _ownDeviceId.isNotEmpty ||
+      (!_nodeSettings.isRemoteMode && _effectiveNodeId().isEmpty);
+
+  /// 是否允许显示节点切换器与节点网页链接。
+  bool get canUseNodeSource => _ownDeviceId.isEmpty;
+
+  /// 当前是否为本机设备日志直达页。
+  bool get isOwnDeviceLog => _ownDeviceId.isNotEmpty;
 
   final RxList<DeviceLogDevice> devices = <DeviceLogDevice>[].obs;
   final RxList<DeviceLogEvent> events = <DeviceLogEvent>[].obs;
@@ -144,18 +161,24 @@ class DeviceLogViewModel extends GetxController {
 
   NodeSettingsService get nodeSettings => _nodeSettings;
 
-  Future<Uri> createWebLogUri() =>
-      _service.createWebLogUri(nodeId: _effectiveNodeId());
+  Future<Uri> createWebLogUri() {
+    if (isLocalSource) {
+      return Future<Uri>.error(StateError('本设备日志不提供节点网页地址'));
+    }
+    return _service.createWebLogUri(nodeId: _effectiveNodeId());
+  }
 
   @override
   void onInit() {
     super.onInit();
     selectedNodeId.value = _nodeSettings.activeNode?.id ?? '';
-    _nodeWorker = ever<String>(_nodeSettings.activeNodeId, (id) {
-      selectedNodeId.value = id;
-      _clearResultsForNodeChange();
-      loadInitial();
-    });
+    if (canUseNodeSource) {
+      _nodeWorker = ever<String>(_nodeSettings.activeNodeId, (id) {
+        selectedNodeId.value = id;
+        _clearResultsForNodeChange();
+        loadInitial();
+      });
+    }
     toggleAutoRefresh(true);
   }
 
@@ -165,6 +188,11 @@ class DeviceLogViewModel extends GetxController {
     errorText.value = '';
     _cursor = null;
     try {
+      if (isLocalSource) {
+        _loadLocalDevices();
+        await _queryLocalEvents(reset: true, generation: generation);
+        return;
+      }
       final nodeId = _effectiveNodeId();
       // App 内查询走已授权的 /node/call，不依赖浏览器 /logs/api 公开开关。
       final data = await _service.listDevices(nodeId: nodeId);
@@ -198,6 +226,51 @@ class DeviceLogViewModel extends GetxController {
     } finally {
       if (generation == _generation) loading.value = false;
     }
+  }
+
+  /// 本机设备 ID：直达页用入口设备 ID，日志中心用当前客户端设备 ID。
+  String get _localDeviceId {
+    final id = _ownDeviceId.isNotEmpty ? _ownDeviceId : _service.deviceId.trim();
+    return id.isEmpty ? 'local_device' : id;
+  }
+
+  /// 本机设备展示名，避免把模型名当节点名。
+  String get _localDeviceName {
+    final label = _service.deviceLabel.value.trim();
+    return label.isEmpty ? '本机' : label;
+  }
+
+  /// 用本机采集历史生成设备列表与可选日期。
+  void _loadLocalDevices() {
+    final localId = _localDeviceId;
+    final dates = <String>{};
+    var lastSeen = 0;
+    for (final event in _service.localEvents) {
+      final ms = event.timestamp.millisecondsSinceEpoch;
+      if (ms > lastSeen) lastSeen = ms;
+      dates.add(_localDate(ms));
+    }
+    final sortedDates = dates.toList()..sort((a, b) => b.compareTo(a));
+    devices.assignAll(<DeviceLogDevice>[
+      DeviceLogDevice.fromJson(<String, dynamic>{
+        'id': localId,
+        'name': _localDeviceName,
+        'platform': _service.platform,
+        'app_version': _service.appVersion,
+        'last_seen_ms': lastSeen,
+        'dates': sortedDates,
+      }),
+    ]);
+    if (selectedDate.value.isNotEmpty &&
+        !sortedDates.contains(selectedDate.value)) {
+      selectedDate.value = '';
+    }
+  }
+
+  String _localDate(int timestampMs) {
+    final date = DateTime.fromMillisecondsSinceEpoch(timestampMs);
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${date.year}-${two(date.month)}-${two(date.day)}';
   }
 
   Future<void> query() async {
@@ -239,6 +312,10 @@ class DeviceLogViewModel extends GetxController {
     required bool reset,
     required int generation,
   }) async {
+    if (isLocalSource) {
+      await _queryLocalEvents(reset: reset, generation: generation);
+      return;
+    }
     final params = <String, dynamic>{
       ...filterParams(),
       'limit': 100,
@@ -285,6 +362,132 @@ class DeviceLogViewModel extends GetxController {
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
+  /// 本机采集事件映射为页面事件模型，设备信息取当前客户端。
+  DeviceLogEvent _localEventView(debug_models.DebugLogEvent event) {
+    return DeviceLogEvent.fromJson(<String, dynamic>{
+      'timestamp_ms': event.timestamp.millisecondsSinceEpoch,
+      'received_at_ms': event.timestamp.millisecondsSinceEpoch,
+      'level': event.level.name,
+      'category': event.category,
+      'message': event.message,
+      'device_id': _localDeviceId,
+      'device_name': _localDeviceName,
+      if (event.page != null) 'page': event.page,
+      if (event.module != null) 'module': event.module,
+      if (event.error != null) 'error': event.error,
+      if (event.stack != null) 'stack': event.stack,
+      'extra': <String, dynamic>{
+        ...event.extra,
+        if (event.durationMs != null) 'duration_ms': event.durationMs,
+      },
+    });
+  }
+
+  /// 本机历史日志筛选；[ignoreLevel] 用于统计各级别数量。
+  bool _matchesLocalEvent(
+    DeviceLogEvent event,
+    Map<String, dynamic> params, {
+    bool ignoreLevel = false,
+  }) {
+    final deviceId = params['device_id'];
+    if (deviceId is String &&
+        deviceId.isNotEmpty &&
+        event.deviceId != deviceId) {
+      return false;
+    }
+    final date = params['date'];
+    if (date is String &&
+        date.isNotEmpty &&
+        _localDate(event.timestampMs) != date) {
+      return false;
+    }
+    final start = params['start_ms'];
+    if (start is int && event.timestampMs < start) return false;
+    final end = params['end_ms'];
+    if (end is int && event.timestampMs > end) return false;
+    if (!ignoreLevel) {
+      final levels = params['levels'];
+      if (levels is Iterable && !levels.contains(event.level)) return false;
+    }
+    final query = params['query'];
+    if (query is String && query.trim().isNotEmpty) {
+      final keyword = query.trim().toLowerCase();
+      final haystack = [
+        event.message,
+        event.category,
+        event.page,
+        event.module,
+        event.error,
+        event.stack,
+        event.deviceName,
+      ].join('\n').toLowerCase();
+      if (!haystack.contains(keyword)) return false;
+    }
+    return true;
+  }
+
+  void _sortLocalEvents(
+    List<DeviceLogEvent> events,
+    Map<String, dynamic> params,
+  ) {
+    final ascending = params['order'] == 'asc';
+    events.sort((a, b) {
+      final result = a.timestampMs.compareTo(b.timestampMs);
+      return ascending ? result : -result;
+    });
+  }
+
+  /// 直接读取本机采集历史，按当前筛选分页并统计级别数量。
+  Future<void> _queryLocalEvents({
+    required bool reset,
+    required int generation,
+  }) async {
+    final params = filterParams();
+    final all = _service.localEvents.map(_localEventView).toList();
+    final scoped = all
+        .where((e) => _matchesLocalEvent(e, params, ignoreLevel: true))
+        .toList();
+    final counts = <String, int>{
+      'debug': 0,
+      'info': 0,
+      'warn': 0,
+      'error': 0,
+    };
+    for (final event in scoped) {
+      counts[event.level] = (counts[event.level] ?? 0) + 1;
+    }
+    final filtered = scoped
+        .where((e) => _matchesLocalEvent(e, params))
+        .toList();
+    _sortLocalEvents(filtered, params);
+    final offset = reset ? 0 : int.tryParse(_cursor ?? '') ?? 0;
+    const limit = 100;
+    final page = offset >= filtered.length
+        ? <DeviceLogEvent>[]
+        : filtered.skip(offset).take(limit).toList(growable: false);
+    if (generation != _generation) return;
+    if (reset) {
+      events.assignAll(page);
+    } else {
+      final existing = events
+          .map((e) => '${e.timestampMs}:${e.message}:${e.deviceId}')
+          .toSet();
+      events.addAll(
+        page.where(
+          (e) =>
+              !existing.contains('${e.timestampMs}:${e.message}:${e.deviceId}'),
+        ),
+      );
+    }
+    final next = offset + page.length;
+    _cursor = next < filtered.length ? '$next' : null;
+    hasMore.value = _cursor != null;
+    truncated.value = false;
+    levelCounts.assignAll(counts);
+    totalCount.value = scoped.length;
+    countsTruncated.value = false;
+  }
+
   /// 导出与查询共用筛选条件，但不带分页游标。
   Map<String, dynamic> filterParams() {
     // 快捷时间范围按每次查询时刻滑动，避免页面停留后新日志落在固定 end 之外。
@@ -306,6 +509,18 @@ class DeviceLogViewModel extends GetxController {
 
   Future<List<DeviceLogEvent>> exportAll() async {
     final generation = _generation;
+    if (isLocalSource) {
+      final params = filterParams();
+      final list = _service.localEvents
+          .map(_localEventView)
+          .where((e) => _matchesLocalEvent(e, params))
+          .toList();
+      _sortLocalEvents(list, params);
+      if (generation != _generation) {
+        throw StateError('筛选已变化，请重新导出');
+      }
+      return list;
+    }
     final data = await _service.exportEvents(
       nodeId: _effectiveNodeId(),
       params: filterParams(),
@@ -324,6 +539,7 @@ class DeviceLogViewModel extends GetxController {
       _nodeSettings.resolveNodeSelection(selectedNodeId.value);
 
   Future<void> switchNode(String nodeId) async {
+    if (!canUseNodeSource) return;
     selectedNodeId.value = _nodeSettings.resolveNodeSelection(nodeId);
     _clearResultsForNodeChange();
     await loadInitial();
@@ -397,16 +613,28 @@ class DeviceLogViewModel extends GetxController {
 
   String _friendlyError(Object error) {
     final text = error.toString();
+    if (isLocalSource) {
+      // 本机设备日志不展示节点探活/熔断/连接失败类文案。
+      final localError = text.replaceFirst('Exception: ', '');
+      if (localError.contains('节点') ||
+          localError.contains('SocketException') ||
+          localError.contains('timeout')) {
+        return '';
+      }
+      return '本机日志读取失败：$localError';
+    }
+    String message;
     if (text.contains('debug log access disabled') || text.contains('未开启')) {
-      return '节点日志访问尚未开启';
+      message = '节点日志访问尚未开启';
+    } else if (text.contains('401') || text.contains('Unauthorized')) {
+      message = '节点授权失败，请检查授权码';
+    } else if (text.contains('SocketException') || text.contains('timeout')) {
+      message = '节点连接失败，请检查节点在线状态';
+    } else {
+      message = text.replaceFirst('Exception: ', '');
     }
-    if (text.contains('401') || text.contains('Unauthorized')) {
-      return '节点授权失败，请检查授权码';
-    }
-    if (text.contains('SocketException') || text.contains('timeout')) {
-      return '节点连接失败，请检查节点在线状态';
-    }
-    return text.replaceFirst('Exception: ', '');
+    // 本机模式不展示节点状态错误；远程模式保留节点提示。
+    return NodeAlertPolicy.filterStatusMessage(_nodeSettings, message);
   }
 
   @override

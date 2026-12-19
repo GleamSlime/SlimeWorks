@@ -12,6 +12,7 @@ import 'package:slime_works/core/provider/main.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_queue.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
+import 'package:slime_works/core/services/node/node_alert_policy.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
@@ -38,6 +39,11 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
 
   bool get _isMobile => Platform.isAndroid || Platform.isIOS;
 
+  /// 节点日志网页访问配置只有本机节点服务运行或远程模式下才可读取。
+  bool get _accessAvailable =>
+      _nodes.isRemoteMode ||
+      (_nodes.localNodeEnabled.value && _nodes.isLocalServerRunning);
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +63,13 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
 
   Future<void> _loadAccess() async {
     if (_loadingAccess || !mounted) return;
+    if (!_accessAvailable) {
+      setState(() {
+        _httpEnabled = null;
+        _accessError = null;
+      });
+      return;
+    }
     setState(() {
       _loadingAccess = true;
       _accessError = null;
@@ -68,13 +81,15 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
       setState(() => _httpEnabled = data['http_enabled'] == true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _accessError = _friendlyError(e));
+      final message = _friendlyError(e);
+      setState(() => _accessError = message.isEmpty ? null : message);
     } finally {
       if (mounted) setState(() => _loadingAccess = false);
     }
   }
 
   Future<void> _setAccess(bool value) async {
+    if (!_accessAvailable) return;
     setState(() {
       _loadingAccess = true;
       _accessError = null;
@@ -86,7 +101,8 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
       setState(() => _httpEnabled = data['http_enabled'] == true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _accessError = _friendlyError(e));
+      final message = _friendlyError(e);
+      setState(() => _accessError = message.isEmpty ? null : message);
     } finally {
       if (mounted) setState(() => _loadingAccess = false);
     }
@@ -138,13 +154,18 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
 
   String _friendlyError(Object error) {
     final text = error.toString();
+    String message;
     if (text.contains('401') || text.contains('Unauthorized')) {
-      return '授权失败，请检查当前节点授权码';
+      message = '授权失败，请检查当前节点授权码';
+    } else if (text.contains('Socket') || text.contains('timeout')) {
+      message = '无法连接当前节点';
+    } else if (text.contains('没有可用的节点') || text.contains('未选择远程节点')) {
+      message = '当前没有可用的节点';
+    } else {
+      message = text.replaceFirst('Exception: ', '');
     }
-    if (text.contains('Socket') || text.contains('timeout')) {
-      return '无法连接当前节点';
-    }
-    return text.replaceFirst('Exception: ', '');
+    // 本机模式不向设置页展示节点连接/授权类错误。
+    return NodeAlertPolicy.filterStatusMessage(_nodes, message);
   }
 
   @override
@@ -268,7 +289,7 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                         else
                           AppSwitch(
                             value: _httpEnabled ?? false,
-                            onChanged: _setAccess,
+                            onChanged: _accessAvailable ? _setAccess : null,
                           ),
                       ],
                     ),
@@ -277,6 +298,13 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
                       '默认关闭。开启后，普通网页地址仍需节点授权码；复制或打开地址时会生成 30 分钟有效的临时只读 token，节点重启后失效。客户端日志上报不受此开关影响。',
                       style: _hintStyle(context),
                     ),
+                    if (!_accessAvailable) ...[
+                      SizedBox(height: m.kSpace8),
+                      Text(
+                        '本机节点服务未运行，启用本机节点后可配置网页访问。',
+                        style: _hintStyle(context),
+                      ),
+                    ],
                     if (_accessError != null) ...[
                       SizedBox(height: m.kSpace8),
                       Text(
@@ -450,7 +478,12 @@ class _DebugLogSettingsTabState extends State<DebugLogSettingsTab> {
       return uri.toString();
     } catch (e) {
       if (!mounted) return null;
-      AppFeedback.error('生成临时链接失败：${_friendlyError(e)}');
+      final message = _friendlyError(e);
+      if (message.isEmpty) {
+        AppFeedback.info('本机节点服务未运行，暂时无法生成节点网页地址');
+      } else {
+        AppFeedback.error('生成临时链接失败：$message');
+      }
       return null;
     } finally {
       if (mounted) setState(() => _preparingWebUrl = false);

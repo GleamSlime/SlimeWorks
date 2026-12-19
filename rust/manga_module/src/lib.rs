@@ -10,7 +10,9 @@
 pub mod api;
 mod client;
 mod error;
+mod http_response;
 mod signature;
+mod tls;
 mod types;
 
 pub use api::*;

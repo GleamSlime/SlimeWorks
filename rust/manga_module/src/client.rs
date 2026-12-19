@@ -15,7 +15,7 @@ use crate::signature;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, Uri};
-use hyper_rustls::{FixedServerNameResolver, HttpsConnectorBuilder};
+use hyper_rustls::FixedServerNameResolver;
 use hyper_util::{
     client::legacy::{connect::dns::Name, connect::HttpConnector, Client as HyperClient},
     rt::TokioExecutor,
@@ -582,9 +582,7 @@ impl MangaClient {
 
         // 分流只替换 DNS 解析，不改变信任模型：证书仍按系统根证书链校验，
         // 且必须匹配 SNI 域名。关掉校验等于让任何拿到分流 IP 的人冒充整个站点。
-        let https = HttpsConnectorBuilder::new()
-            .with_native_roots()
-            .map_err(|e| MangaError::Network(format!("加载系统根证书失败: {}", e)))?
+        let https = crate::tls::https_connector_builder()?
             .https_only()
             .with_server_name_resolver(FixedServerNameResolver::new(
                 ServerName::try_from(sni_hostname)
@@ -634,19 +632,20 @@ impl MangaClient {
                 MangaError::Network(format!("网络错误: {}", chain))
             })?;
         let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get(hyper::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
         let body_bytes = response
             .into_body()
             .collect()
             .await
             .map_err(|e| MangaError::Network(format!("读取响应失败: {}", e)))?
             .to_bytes();
-        let value: Value = serde_json::from_slice(&body_bytes).map_err(|e| {
-            MangaError::Parse(format!(
-                "响应解析失败: {} body={} ",
-                e,
-                String::from_utf8_lossy(&body_bytes)
-            ))
-        })?;
+        let value =
+            crate::http_response::parse_json_body(status, &content_type, &body_bytes)?;
         Ok((status, value))
     }
 
@@ -670,9 +669,7 @@ impl MangaClient {
             http.enforce_http(false);
             http.set_connect_timeout(Some(Duration::from_secs(8)));
 
-            let https = HttpsConnectorBuilder::new()
-                .with_native_roots()
-                .map_err(|e| MangaError::Network(format!("加载系统根证书失败: {}", e)))?
+            let https = crate::tls::https_connector_builder()?
                 .https_only()
                 .with_server_name_resolver(FixedServerNameResolver::new(
                     ServerName::try_from(sni_hostname)
@@ -1081,10 +1078,7 @@ impl MangaClient {
             MangaError::Network(format!("网络错误: {}", detail))
         })?;
         let status = resp.status().as_u16();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| MangaError::Parse(e.to_string()))?;
+        let body = crate::http_response::read_reqwest_json(resp).await?;
         sw_debug!("[Manga GET] 响应 path={} status={}", path, status);
         if status != 200 {
             sw_warn!(
@@ -1228,10 +1222,7 @@ impl MangaClient {
             MangaError::Network(format!("网络错误: {}", detail))
         })?;
         let status = resp.status().as_u16();
-        let resp_body: Value = resp
-            .json()
-            .await
-            .map_err(|e| MangaError::Parse(e.to_string()))?;
+        let resp_body = crate::http_response::read_reqwest_json(resp).await?;
         sw_debug!("[Manga POST] 响应 path={} status={}", path, status);
         if status != 200 {
             sw_warn!(
@@ -1364,10 +1355,7 @@ impl MangaClient {
             MangaError::Network(format!("网络错误: {}", detail))
         })?;
         let status = resp.status().as_u16();
-        let resp_body: Value = resp
-            .json()
-            .await
-            .map_err(|e| MangaError::Parse(e.to_string()))?;
+        let resp_body = crate::http_response::read_reqwest_json(resp).await?;
         sw_debug!("[Manga PUT] 响应 path={} status={}", path, status);
         if status != 200 {
             sw_warn!(
@@ -1461,10 +1449,7 @@ impl MangaClient {
             .map_err(|e| {
                 MangaError::Network(format!("PC中转服务器 {} 请求失败: {}", relay_addr, e))
             })?;
-        let resp_val: Value = resp
-            .json()
-            .await
-            .map_err(|e| MangaError::Parse(format!("PC中转响应解析失败: {}", e)))?;
+        let resp_val = crate::http_response::read_reqwest_json(resp).await?;
         let success = resp_val
             .get("success")
             .and_then(|v| v.as_bool())
@@ -1839,6 +1824,17 @@ mod tests {
     #[test]
     fn unauthorized_not_retryable() {
         assert!(!MangaClient::is_retryable_error(&MangaError::Unauthorized));
+    }
+
+    #[test]
+    fn html_error_pages_are_retryable() {
+        assert!(MangaClient::is_retryable_error(&MangaError::Api(
+            403,
+            "HTTP 403 返回 HTML 错误页".to_string()
+        )));
+        assert!(MangaClient::is_retryable_error(&MangaError::Network(
+            "服务器返回 HTML 页面".to_string()
+        )));
     }
 
     #[test]
