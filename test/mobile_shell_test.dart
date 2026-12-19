@@ -111,7 +111,7 @@ void main() {
       expect(controller.currentLocation.value, '/game/detail/9');
 
       controller.syncLocation('/game/category/9');
-      expect(controller.selectedRoute.value, '/game/categories');
+      expect(controller.selectedRoute.value, '/game/library');
 
       controller.syncLocation('/manga/search');
       expect(controller.selectedRoute.value, '/manga');

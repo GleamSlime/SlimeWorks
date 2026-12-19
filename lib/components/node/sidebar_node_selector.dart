@@ -11,6 +11,7 @@ import 'package:slime_works/core/theme/app_motion.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 侧栏「节点」菜单：显示当前全局节点，点开后切换「本机」或任一启用节点。
 ///
@@ -48,7 +49,7 @@ class SidebarNodeSelector extends StatelessWidget {
           horizontal: isExpanded ? m.kSpace10 : m.kSpace12,
           vertical: m.kSpace2,
         ),
-        child: PopupMenuButton<String>(
+        child: AppPopupMenuButton<String>(
           tooltip: '切换节点',
           padding: EdgeInsets.zero,
           initialValue: nodeService.activeNodeId.value,
@@ -145,7 +146,7 @@ class SidebarNodeSelector extends StatelessWidget {
     });
   }
 
-  PopupMenuItem<String> _buildOption(
+  AppMenuItem<String> _buildOption(
     BuildContext context, {
     required String id,
     required String name,
@@ -153,7 +154,7 @@ class SidebarNodeSelector extends StatelessWidget {
   }) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return PopupMenuItem<String>(
+    return AppMenuItem<String>(
       value: id,
       child: Row(
         children: [

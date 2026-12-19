@@ -31,6 +31,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class MangaSearchScreen extends BasePage<MangaSearchViewModel> {
   const MangaSearchScreen({super.key, this.keyword = '', this.category = ''});
@@ -535,7 +536,7 @@ class _SortButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<MangaSortOrder>(
+    return AppPopupMenuButton<MangaSortOrder>(
       tooltip: '排序方式',
       icon: DrawIcon(StrokeIcons.sort),
       initialValue: current,
@@ -561,7 +562,7 @@ class _SortButton extends StatelessWidget {
     );
   }
 
-  PopupMenuItem<MangaSortOrder> _buildItem(
+  AppMenuItem<MangaSortOrder> _buildItem(
     MangaSortOrder value,
     String label,
     StrokeIcon icon,

@@ -300,6 +300,78 @@ void main() {
         '/dashboard',
       );
     });
+
+    test('旧游戏子路由重定向到统一游戏页对应页签', () {
+      const expected = <String, String>{
+        '/game/home': '/game/library?tab=home',
+        '/game/categories': '/game/library?tab=categories',
+        '/game/stats': '/game/library?tab=stats',
+        '/game/settings': '/game/library?tab=settings',
+      };
+      expected.forEach((String path, String target) {
+        expect(
+          RouteAccessPolicy.redirectPath(
+            path,
+            remoteMode: false,
+            canAccess: (_) => true,
+          ),
+          target,
+          reason: path,
+        );
+      });
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/game/categories/',
+          remoteMode: false,
+          canAccess: (_) => true,
+        ),
+        '/game/library?tab=categories',
+      );
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/game/library?tab=stats',
+          remoteMode: false,
+          canAccess: (_) => true,
+        ),
+        isNull,
+      );
+      expect(
+        RouteAccessPolicy.redirectPath(
+          '/game/stats',
+          remoteMode: false,
+          canAccess: (_) => false,
+        ),
+        '/dashboard',
+        reason: '无权限时仍优先拦回概览，不暴露重定向目标',
+      );
+      expect(legacyGameRedirectPath('/game/unknown'), isNull);
+    });
+
+    test('侧栏游戏入口收敛为单个游戏库，旧子路由不再单独挂载', () {
+      RoleManager.setUserRole(UserRole.creator);
+      final locations = <String>{};
+      for (final group in buildSidebarGroupsFromRoutes()) {
+        for (final item in group.items) {
+          locations.add(item.route.location);
+          for (final child in item.children ?? const <SidebarMenuItem>[]) {
+            locations.add(child.route.location);
+          }
+        }
+      }
+
+      expect(locations, contains('/game/library'));
+      expect(
+        locations,
+        isNot(contains('/game/categories')),
+      );
+      expect(locations, isNot(contains('/game/stats')));
+      expect(locations, isNot(contains('/game/settings')));
+      expect(locations, isNot(contains('/game/home')));
+      expect(AppRoutes.routeAt('/game/categories'), isNotNull);
+      expect(AppRoutes.routeAt('/game/stats'), isNotNull);
+      expect(AppRoutes.routeAt('/game/settings'), isNotNull);
+      expect(AppRoutes.routeAt('/game/home'), isNotNull);
+    });
   });
 
   group('权限失败即拒绝', () {
