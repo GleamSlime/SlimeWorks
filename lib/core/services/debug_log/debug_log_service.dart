@@ -73,6 +73,9 @@ class DebugLogService {
   String get platform => _platform;
   bool get canQueryRemote => !Platform.isAndroid && !Platform.isIOS;
 
+  /// 本机采集的最近结构化日志，离线查看本设备日志时直接读取。
+  List<DebugLogEvent> get localEvents => queue.localHistory;
+
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;

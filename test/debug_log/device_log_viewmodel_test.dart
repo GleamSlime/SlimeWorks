@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:slime_works/pages/sentry_log/components/device_log_view.dart';
 import 'package:slime_works/pages/sentry_log/sentry_log_screen.dart';
 import 'package:slime_works/pages/settings/components/debug_log_settings_tab.dart';
+import 'package:slime_works/core/services/debug_log/debug_log_models.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_service.dart';
 import 'package:slime_works/core/services/debug_log/debug_log_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,9 +25,12 @@ class FakeDebugLogService extends DebugLogService {
   int queryCalls = 0;
   int exportCalls = 0;
   int settingsCalls = 0;
+  int listDevicesCalls = 0;
   bool accessEnabled = true;
   bool emptyDevices = false;
   bool failReadToken = false;
+  bool failNodeCalls = false;
+  String nodeFailure = 'SocketException: Failed host lookup';
 
   @override
   Future<Map<String, dynamic>> getSettings({String? nodeId}) async {
@@ -37,7 +41,9 @@ class FakeDebugLogService extends DebugLogService {
 
   @override
   Future<Map<String, dynamic>> listDevices({String? nodeId}) async {
+    listDevicesCalls++;
     lastNodeId = nodeId;
+    if (failNodeCalls) throw StateError(nodeFailure);
     return <String, dynamic>{
       'devices': emptyDevices
           ? <Map<String, dynamic>>[]
@@ -62,6 +68,7 @@ class FakeDebugLogService extends DebugLogService {
     queryCalls++;
     lastNodeId = nodeId;
     lastParams = Map<String, dynamic>.from(params);
+    if (failNodeCalls) throw StateError(nodeFailure);
     return <String, dynamic>{
       'events': <Map<String, dynamic>>[
         <String, dynamic>{
@@ -123,6 +130,18 @@ class FakeDebugLogService extends DebugLogService {
   }
 }
 
+DebugLogEvent localLogEvent(
+  String message, {
+  int timestampMs = 1700000000000,
+  DebugLogLevel level = DebugLogLevel.info,
+  String category = 'click',
+}) => DebugLogEvent(
+  timestamp: DateTime.fromMillisecondsSinceEpoch(timestampMs),
+  level: level,
+  category: category,
+  message: message,
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -170,6 +189,10 @@ void main() {
 
   test('HTTP 网页读取关闭时，App 内查询仍可用', () async {
     final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
     final service = FakeDebugLogService()..accessEnabled = false;
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
@@ -182,9 +205,10 @@ void main() {
     expect(service.settingsCalls, 0, reason: 'App 查询无需读取网页公开开关');
   });
 
-  test('可指定本机设备 ID，首次加载后只看自己的日志', () async {
+  test('本机设备 ID 直达页直接读本机采集，不查询节点', () async {
     final nodes = NodeSettingsService();
     final service = FakeDebugLogService()..emptyDevices = true;
+    service.queue.add(localLogEvent('本机点击', category: 'click'));
     final vm = DeviceLogViewModel(
       service: service,
       nodeSettings: nodes,
@@ -195,13 +219,121 @@ void main() {
 
     await vm.loadInitial();
 
+    expect(vm.isLocalSource, isTrue);
     expect(vm.selectedDeviceId.value, 'dev_new_phone');
-    expect(vm.devices.single.name, '本机（等待首次上报）');
-    expect(service.lastParams['device_id'], 'dev_new_phone');
+    expect(vm.devices.single.id, 'dev_new_phone');
+    expect(vm.devices.single.name, '本机');
+    expect(vm.events.single.message, '本机点击');
+    expect(service.listDevicesCalls, 0);
+    expect(service.queryCalls, 0);
+  });
+
+  test('本机模式离线打开本设备日志，筛选与导出均不请求节点', () async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService()..failNodeCalls = true;
+    service.queue
+      ..add(localLogEvent('点击 设置', timestampMs: 1700000000000))
+      ..add(
+        localLogEvent(
+          '接口失败',
+          timestampMs: 1700000001000,
+          level: DebugLogLevel.error,
+          category: 'network',
+        ),
+      );
+    final vm = DeviceLogViewModel(
+      service: service,
+      nodeSettings: nodes,
+      initialDeviceId: 'dev_local',
+    );
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    await vm.loadInitial();
+    vm.keyword.value = '失败';
+    await vm.query();
+    final exported = await vm.exportAll();
+
+    expect(vm.isLocalSource, isTrue);
+    expect(vm.errorText.value, isEmpty);
+    expect(vm.events.single.message, '接口失败');
+    expect(exported.single.message, '接口失败');
+    expect(vm.levelCounts['info'], 0);
+    expect(vm.levelCounts['error'], 1);
+    expect(service.listDevicesCalls, 0);
+    expect(service.queryCalls, 0);
+    expect(service.exportCalls, 0);
+    expect(service.settingsCalls, 0);
+  });
+
+  test('节点熔断时本设备日志仍显示已有本地采集', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
+    final service = FakeDebugLogService()
+      ..failNodeCalls = true
+      ..nodeFailure = '节点已熔断: remote-a';
+    service.queue.add(localLogEvent('熔断前的本机日志'));
+    final vm = DeviceLogViewModel(
+      service: service,
+      nodeSettings: nodes,
+      initialDeviceId: 'dev_local',
+    );
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    await vm.loadInitial();
+
+    expect(vm.isLocalSource, isTrue);
+    expect(vm.errorText.value, isEmpty);
+    expect(vm.events.single.message, '熔断前的本机日志');
+    expect(service.listDevicesCalls, 0);
+    expect(service.queryCalls, 0);
+  });
+
+  test('远程模式查看节点日志失败时保留节点状态提示', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
+    final service = FakeDebugLogService()..failNodeCalls = true;
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    await vm.loadInitial();
+
+    expect(vm.isLocalSource, isFalse);
+    expect(vm.errorText.value, '节点连接失败，请检查节点在线状态');
+    expect(service.listDevicesCalls, 1);
+  });
+
+  test('本机模式查看远程节点日志失败时屏蔽节点错误文案', () async {
+    final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    final service = FakeDebugLogService()..failNodeCalls = true;
+    final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
+    vm.onInit();
+    addTearDown(vm.onClose);
+
+    await vm.switchNode('remote-a');
+
+    expect(vm.isLocalSource, isFalse);
+    expect(vm.errorText.value, isEmpty);
+    expect(service.listDevicesCalls, 1);
   });
 
   test('定时实时刷新只查事件，不重复读取设置和设备列表', () async {
     final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
     final service = FakeDebugLogService();
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
@@ -258,6 +390,10 @@ void main() {
 
   test('快捷时间范围随刷新滑动，自定义时间不再滑动', () async {
     final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
     final service = FakeDebugLogService();
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
@@ -288,6 +424,10 @@ void main() {
   testWidgets('360px 窄窗口筛选栏和操作栏不溢出', (tester) async {
     const windowSize = Size(360, 760);
     final nodes = NodeSettingsService();
+    nodes.remoteNodes.assignAll(<NodeEndpoint>[
+      const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+    ]);
+    nodes.activeNodeId.value = 'remote-a';
     final service = FakeDebugLogService();
     final vm = DeviceLogViewModel(service: service, nodeSettings: nodes);
     vm.onInit();
@@ -314,9 +454,42 @@ void main() {
     Get.reset();
   });
 
-  testWidgets('移动端直达页不初始化 Sentry，并按本机设备查询', (tester) async {
+  testWidgets('本机设备日志无数据时展示空态而不是节点错误', (tester) async {
     final nodes = NodeSettingsService();
     final service = FakeDebugLogService();
+    final vm = DeviceLogViewModel(
+      service: service,
+      nodeSettings: nodes,
+      initialDeviceId: 'dev_local',
+    );
+    vm.onInit();
+    addTearDown(vm.onClose);
+    await vm.loadInitial();
+
+    expect(vm.isLocalSource, isTrue);
+    expect(vm.errorText.value, isEmpty);
+    expect(vm.events, isEmpty);
+
+    await pumpAppPage(
+      tester,
+      DeviceLogView(viewModel: vm),
+      size: const Size(390, 844),
+      designSize: const Size(375, 815),
+    );
+    await advance(tester);
+
+    expect(find.text('暂无本机日志'), findsOneWidget);
+    expect(find.textContaining('节点连接失败'), findsNothing);
+    expect(find.textContaining('读取失败'), findsNothing);
+    expect(find.text('网页地址'), findsNothing);
+    expect(tester.takeException(), isNull);
+    Get.reset();
+  });
+
+  testWidgets('移动端直达页不初始化 Sentry，离线仍显示本地日志', (tester) async {
+    final nodes = NodeSettingsService();
+    final service = FakeDebugLogService()..failNodeCalls = true;
+    service.queue.add(localLogEvent('本机离线日志'));
     if (getIt.isRegistered<DebugLogService>()) {
       getIt.unregister<DebugLogService>();
     }
@@ -339,7 +512,10 @@ void main() {
     expect(find.byType(DeviceLogView), findsOneWidget);
     expect(find.text('日志列表'), findsNothing);
     expect(find.text('应用日志'), findsNothing);
-    expect(service.lastParams['device_id'], 'dev_1');
+    expect(find.text('本机离线日志'), findsOneWidget);
+    expect(find.textContaining('节点连接失败'), findsNothing);
+    expect(service.listDevicesCalls, 0);
+    expect(service.queryCalls, 0);
     expect(tester.takeException(), isNull);
     Get.find<DeviceLogViewModel>().onClose();
     Get.reset();
@@ -438,6 +614,44 @@ void main() {
     expect(uri.query, isEmpty);
     expect(uri.fragment, contains('token=test-token'));
     expect(uri.fragment, isNot(contains('auth=')));
+    Get.reset();
+  });
+
+  testWidgets('本机节点未运行时设置页不探测节点访问且不显示节点错误', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final preferences = await SharedPreferences.getInstance();
+    final service = FakeDebugLogService(
+      settings: DebugLogSettings(preferences: preferences),
+    );
+    await service.settings.init();
+    final nodes = NodeSettingsService();
+    if (getIt.isRegistered<DebugLogService>()) {
+      getIt.unregister<DebugLogService>();
+    }
+    if (getIt.isRegistered<NodeSettingsService>()) {
+      getIt.unregister<NodeSettingsService>();
+    }
+    getIt.registerSingleton<NodeSettingsService>(nodes);
+    getIt.registerSingleton<DebugLogService>(service);
+    addTearDown(() async {
+      await service.dispose();
+      getIt.unregister<DebugLogService>();
+      getIt.unregister<NodeSettingsService>();
+    });
+
+    await pumpAppPage(
+      tester,
+      const DebugLogSettingsTab(),
+      size: const Size(900, 900),
+      designSize: const Size(1440, 900),
+    );
+    await advance(tester);
+
+    expect(find.textContaining('本机节点服务未运行'), findsOneWidget);
+    expect(find.textContaining('无法连接当前节点'), findsNothing);
+    expect(find.textContaining('没有可用的节点'), findsNothing);
+    expect(service.settingsCalls, 0);
+    expect(tester.takeException(), isNull);
     Get.reset();
   });
 

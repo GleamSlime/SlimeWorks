@@ -15,6 +15,7 @@ class DebugLogQueue {
   DebugLogQueue({
     required this.sender,
     this.maxEvents = 1200,
+    this.maxHistoryEvents = 2000,
     this.batchSize = 100,
     this.flushInterval = const Duration(seconds: 5),
     this.maxBatchChars = 240000,
@@ -24,6 +25,9 @@ class DebugLogQueue {
 
   final DebugLogSender sender;
   final int maxEvents;
+
+  /// 本机采集历史上限；发送成功也保留，供离线查看本设备日志。
+  final int maxHistoryEvents;
   final int batchSize;
   final Duration flushInterval;
   final int maxBatchChars;
@@ -31,6 +35,7 @@ class DebugLogQueue {
   final Duration backoffMax;
 
   final List<DebugLogEvent> _events = <DebugLogEvent>[];
+  final List<DebugLogEvent> _history = <DebugLogEvent>[];
   Timer? _timer;
   bool _flushing = false;
   bool _disposed = false;
@@ -42,6 +47,10 @@ class DebugLogQueue {
   String _lastError = '';
 
   int get pendingCount => _events.length;
+
+  /// 本机保留的最近事件历史，仅用于本设备日志离线查看。
+  List<DebugLogEvent> get localHistory =>
+      List<DebugLogEvent>.unmodifiable(_history);
   int get droppedEvents => _droppedEvents;
   int get sentEvents => _sentEvents;
   int get consecutiveFailures => _consecutiveFailures;
@@ -65,6 +74,10 @@ class DebugLogQueue {
     while (_events.length > maxEvents) {
       _events.removeAt(0);
       _droppedEvents++;
+    }
+    _history.add(event);
+    while (_history.length > maxHistoryEvents) {
+      _history.removeAt(0);
     }
     if (_events.length >= batchSize) unawaited(flush());
   }

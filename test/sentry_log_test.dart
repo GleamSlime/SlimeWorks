@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:slime_works/core/services/node/node_models.dart';
+import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/sentry_settings_service.dart';
 import 'package:slime_works/mock/data/sentry_mock_data.dart';
 import 'package:slime_works/mock/mock_mode.dart';
@@ -553,4 +555,61 @@ void main() {
       expect(currentOffset, 200);
     });
   });
+
+  group('远程 Sentry 节点错误按模式过滤', () {
+    test('本机模式选择远程数据源失败时不显示节点错误', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final settings = _FailingSentrySettings();
+      settings.selectedNodeId.value = 'remote-a';
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      GetIt.instance.registerSingleton<NodeSettingsService>(
+        NodeSettingsService(),
+      );
+      addTearDown(() => GetIt.instance.reset());
+      final vm = SentryLogViewModel();
+      vm.onInit();
+      expect(vm.isLocal, isFalse);
+
+      await expectLater(vm.loadEvents(), throwsA(isA<StateError>()));
+
+      expect(vm.errorMessage.value, isEmpty);
+    });
+
+    test('远程模式选择节点失败时保留节点错误提示', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final nodes = NodeSettingsService();
+      nodes.remoteNodes.assignAll(<NodeEndpoint>[
+        const NodeEndpoint(id: 'remote-a', name: 'A', apiBaseUrl: 'http://a'),
+      ]);
+      nodes.activeNodeId.value = 'remote-a';
+      final settings = _FailingSentrySettings();
+      settings.selectedNodeId.value = 'remote-a';
+      GetIt.instance.registerSingleton<NodeSettingsService>(nodes);
+      GetIt.instance.registerSingleton<SentrySettingsService>(settings);
+      addTearDown(() => GetIt.instance.reset());
+      final vm = SentryLogViewModel();
+      vm.onInit();
+      expect(vm.isLocal, isFalse);
+
+      await expectLater(vm.loadEvents(), throwsA(isA<StateError>()));
+
+      expect(vm.errorMessage.value, isNotEmpty);
+    });
+  });
+}
+
+class _FailingSentrySettings extends SentrySettingsService {
+  @override
+  Future<Map<String, dynamic>> fetchRemoteLogs({
+    String? projectId,
+    String? level,
+    String? query,
+    String? environment,
+    String? startTime,
+    String? endTime,
+    required int offset,
+    required int limit,
+  }) async {
+    throw StateError('连接失败');
+  }
 }
