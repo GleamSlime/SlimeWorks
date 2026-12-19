@@ -41,6 +41,7 @@ import 'package:slime_works/pages/dashboard/dashboard_widget_catalog.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_ambient_cards.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_insight_cards.dart';
 import 'package:slime_works/pages/dashboard/widgets/dashboard_library_cards.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 part 'dashboard_actions.dart';
 part 'dashboard_widgets.dart';

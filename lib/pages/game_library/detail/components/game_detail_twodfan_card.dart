@@ -12,6 +12,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 import 'package:slime_works/pages/game_library/detail/components/game_detail_utils.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_detail_viewmodel.dart';
@@ -70,7 +71,7 @@ class _GameDetailTwodfanCardState extends State<GameDetailTwodfanCard> {
             .entries
             .map(
               (MapEntry<int, Map<String, String>> entry) =>
-                  PopupMenuItem<Map<String, String>>(
+                  AppMenuItem<Map<String, String>>(
                     value: entry.value,
                     child: Text(
                       '${entry.key + 1}. ${entry.value['title'] ?? entry.value['path'] ?? ''}',

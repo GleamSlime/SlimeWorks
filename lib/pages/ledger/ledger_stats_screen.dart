@@ -13,6 +13,7 @@ import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_stats_viewmodel.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 /// 统计页：区间预设 + 聚合轴趋势三线 + 类别占比环 + 商户排行 + 净资产曲线。
 ///
 /// 区间和聚合轴是这一页的两个自由度，其余卡片都跟着区间走；方向游标只影响
@@ -62,7 +63,6 @@ class _LedgerStatsScreenState
       ),
     );
   }
-
   Widget _buildBody(BuildContext context) {
     final m = AppTheme.metrics;
     return ListView(
@@ -446,14 +446,14 @@ class _AxisPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
-    return PopupMenuButton<LedgerAxis>(
+    return AppPopupMenuButton<LedgerAxis>(
       tooltip: '聚合轴',
       color: s.surfaceRaised,
       initialValue: axis,
       onSelected: onChanged,
       itemBuilder: (context) => <PopupMenuEntry<LedgerAxis>>[
         for (final entry in kLedgerAxisLabels.entries)
-          PopupMenuItem<LedgerAxis>(value: entry.key, child: Text(entry.value)),
+          AppMenuItem<LedgerAxis>(value: entry.key, child: Text(entry.value)),
       ],
       child: Container(
         height: m.kSpace24,

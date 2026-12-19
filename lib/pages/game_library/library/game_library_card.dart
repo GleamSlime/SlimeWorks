@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/pages/game_library/library/game_library_dialogs.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
@@ -172,7 +173,7 @@ class _GameLibraryCardState extends State<GameLibraryCard> {
                   Positioned(
                     top: m.kSpace4,
                     right: m.kSpace4,
-                    child: PopupMenuButton<String>(
+                    child: AppPopupMenuButton<String>(
                       tooltip: '更多操作',
                       icon: Container(
                         decoration: BoxDecoration(
