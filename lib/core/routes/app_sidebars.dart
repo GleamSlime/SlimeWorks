@@ -130,7 +130,7 @@ abstract final class RouteAccessPolicy {
       return '/dashboard';
     }
     if (remoteMode && remoteUnsupportedPath(path)) return '/dashboard';
-    return null;
+    return legacyGameRedirectPath(path);
   }
 
   /// 去掉 query 与 fragment：权限反查只认路径部分。
@@ -179,10 +179,6 @@ List<SidebarGroup> buildSidebarGroupsFromRoutes({
     const MotionLabRoute(),
     const InteractionLabRoute(),
     const SurfaceLabRoute(),
-
-    const GameCategoriesRoute(),
-    const GameStatsRoute(),
-    const GameSettingsRoute(),
   ];
 
   bool visible(AppRouteData route) => RouteAccessPolicy.canShow(

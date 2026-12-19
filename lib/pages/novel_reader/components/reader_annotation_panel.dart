@@ -19,6 +19,7 @@ import 'package:slime_works/core/widgets/page_container.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/pages/novel_reader/components/reader_theme.dart';
 import 'package:slime_works/view_models/novel_annotation_controller.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 const Duration _searchDebounce = Duration(milliseconds: 500);
 const Duration _detailTransition = Duration(milliseconds: 300);
@@ -779,7 +780,7 @@ class _UnderlineCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   key: ValueKey('annotation-menu-${annotation.id}'),
                   enabled: enabled,
                   tooltip: '更多操作',
@@ -802,7 +803,7 @@ class _UnderlineCard extends StatelessWidget {
                     }
                   },
                   itemBuilder: (_) => [
-                    PopupMenuItem(
+                    AppMenuItem(
                       value: 'detail',
                       child: Text('查看${annotation.kind.label}详情'),
                     ),
@@ -812,7 +813,7 @@ class _UnderlineCard extends StatelessWidget {
                         index < ReaderAnnotationColors.palette.length;
                         index++
                       )
-                        PopupMenuItem(
+                        AppMenuItem(
                           value: 'color:$index',
                           child: Row(
                             children: [
@@ -829,7 +830,7 @@ class _UnderlineCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                    const PopupMenuItem(value: 'delete', child: Text('删除')),
+                    const AppMenuItem(value: 'delete', child: Text('删除')),
                   ],
                 ),
               ],

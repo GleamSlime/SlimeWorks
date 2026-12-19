@@ -16,6 +16,7 @@ import 'package:slime_works/pages/ledger/components/ledger_tx_editor.dart';
 import 'package:slime_works/pages/ledger/components/ledger_page_skeletons.dart';
 import 'package:slime_works/pages/ledger/models/ledger_models.dart';
 import 'package:slime_works/view_models/ledger/ledger_pending_viewmodel.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 待确认队列：邮件抓到的账单先落在这里，用户点头才进账本。
 ///
@@ -219,16 +220,16 @@ class _RulePickPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppSemantic.of(context);
     if (rules.length > 1) {
-      return PopupMenuButton<int>(
+      return AppPopupMenuButton<int>(
         color: s.surfaceRaised,
         tooltip: busy ? null : tooltip,
         enabled: !busy,
         onSelected: onRun,
         itemBuilder: (context) => <PopupMenuEntry<int>>[
           for (final rule in rules)
-            PopupMenuItem(value: rule.id, child: Text('$menuPrefix「${rule.name}」')),
+            AppMenuItem(value: rule.id, child: Text('$menuPrefix「${rule.name}」')),
         ],
-        // 这里不能给胶囊自己的 InkWell 装 onTap：它会和 PopupMenuButton
+        // 这里不能给胶囊自己的 InkWell 装 onTap：它会和 AppPopupMenuButton
         // 的外层手势抢同一次点击，结果是菜单永远弹不出来。
         child: _Pill(icon: icon, label: label, enabled: !busy),
       );
@@ -250,7 +251,7 @@ class _Pill extends StatelessWidget {
   final String label;
   final bool enabled;
 
-  /// null 表示这枚胶囊只是 [PopupMenuButton] 的外皮，点击由外层处理
+  /// null 表示这枚胶囊只是 [AppPopupMenuButton] 的外皮，点击由外层处理
   final VoidCallback? onTap;
 
   @override
@@ -299,13 +300,13 @@ class _ConfirmTarget extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
     final picked = accounts.where((a) => a.id == accountId).firstOrNull;
-    return PopupMenuButton<int>(
+    return AppPopupMenuButton<int>(
       color: s.surfaceRaised,
       enabled: accounts.isNotEmpty,
       tooltip: '新确认的流水记到哪个账户',
       onSelected: onPicked,
       itemBuilder: (context) => <PopupMenuEntry<int>>[
-        for (final a in accounts) PopupMenuItem(value: a.id, child: Text(a.name)),
+        for (final a in accounts) AppMenuItem(value: a.id, child: Text(a.name)),
       ],
       child: Container(
         height: m.kSpace32,
