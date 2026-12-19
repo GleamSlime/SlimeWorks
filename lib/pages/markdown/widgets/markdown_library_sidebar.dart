@@ -10,6 +10,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/section_header.dart';
 import 'package:slime_works/view_models/markdown/markdown_library_viewmodel.dart';
 
 import '../models/markdown_models.dart';
@@ -79,7 +80,16 @@ class MarkdownLibrarySidebar extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: AppTheme.metrics.kSpace4),
       children: [
         _buildRootRow(context, tree.documents.length, currentId.isEmpty),
-        if (roots.isNotEmpty) _buildSectionLabel(context, '文件夹'),
+        if (roots.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppTheme.metrics.kSpace16,
+            ),
+            child: OverlineLabel(
+              '文件夹',
+              spacing: AppTheme.metrics.kSpace12,
+            ),
+          ),
         for (final folder in roots)
           _MarkdownSidebarFolderBranch(
             folder: folder,
@@ -108,29 +118,6 @@ class MarkdownLibrarySidebar extends StatelessWidget {
       title: '全部文档',
       subtitle: documentCount > 0 ? '$documentCount 篇文档' : null,
       onTap: onOpenRoot,
-    );
-  }
-
-  /// 文件夹分组标题。
-  Widget _buildSectionLabel(BuildContext context, String label) {
-    final m = AppTheme.metrics;
-    final s = AppSemantic.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        m.kSpace16,
-        m.kSpace12,
-        m.kSpace16,
-        m.kSpace4,
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: m.fontSize11,
-          fontWeight: FontWeight.w600,
-          color: s.textTertiary,
-          letterSpacing: 1.2,
-        ),
-      ),
     );
   }
 
