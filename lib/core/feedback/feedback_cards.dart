@@ -88,47 +88,44 @@ class _FeedbackToastCardState extends State<FeedbackToastCard> {
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               FeedbackStatusIcon(palette: palette),
               SizedBox(width: m.kSpace8),
               Flexible(
-                child: Padding(
-                  padding: EdgeInsets.only(top: scaleW(1)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          text: toast.title,
-                          children: [
-                            if (toast.repeatCount > 1)
-                              TextSpan(
-                                text: '  ×${toast.repeatCount}',
-                                style: AppTextStyles.caption(context),
-                              ),
-                          ],
-                        ),
-                        style: AppTextStyles.rowTitle(
-                          context,
-                        ).copyWith(fontSize: m.fontSize12),
+                child: Column(
+                  key: ValueKey('toast-text-${toast.id}'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        text: toast.title,
+                        children: [
+                          if (toast.repeatCount > 1)
+                            TextSpan(
+                              text: '  ×${toast.repeatCount}',
+                              style: AppTextStyles.caption(context),
+                            ),
+                        ],
                       ),
-                      if (toast.body != null) ...[
-                        SizedBox(height: m.kSpace2),
-                        Text(
-                          toast.body!,
-                          style: AppTextStyles.caption(
-                            context,
-                          ).copyWith(color: s.textSecondary),
-                        ),
-                      ],
+                      style: AppTextStyles.rowTitle(context)
+                          .copyWith(fontSize: m.fontSize12),
+                    ),
+                    if (toast.body != null) ...[
+                      SizedBox(height: m.kSpace2),
+                      Text(
+                        toast.body!,
+                        style: AppTextStyles.caption(context)
+                            .copyWith(color: s.textSecondary),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
               if (toast.action != null)
                 FeedbackCompactAction(
+                  key: ValueKey('toast-action-${toast.id}'),
                   label: toast.action!.label,
                   onTap: () async {
                     widget.center.dismissToast(toast.id);
@@ -176,25 +173,27 @@ class FeedbackMessageCard extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           FeedbackStatusIcon(palette: palette),
           SizedBox(width: m.kSpace8),
           Flexible(
             child: Column(
+              key: ValueKey('message-text-${message.key}'),
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Flexible(
                       child: Text(
                         message.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.rowTitle(
-                          context,
-                        ).copyWith(fontSize: m.fontSize12),
+                        style: AppTextStyles.rowTitle(context)
+                            .copyWith(fontSize: m.fontSize12),
                       ),
                     ),
                     if (global && message.body != null) ...[
@@ -204,9 +203,8 @@ class FeedbackMessageCard extends StatelessWidget {
                           message.body!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.caption(
-                            context,
-                          ).copyWith(color: s.textSecondary),
+                          style: AppTextStyles.caption(context)
+                              .copyWith(color: s.textSecondary),
                         ),
                       ),
                     ],
@@ -225,6 +223,7 @@ class FeedbackMessageCard extends StatelessWidget {
           ),
           for (final action in message.actions)
             FeedbackCompactAction(
+              key: ValueKey('message-action-${message.key}-${action.id}'),
               label: action.label,
               onTap: () => action.onPressed?.call(),
             ),
@@ -298,9 +297,8 @@ class FeedbackCompactAction extends StatelessWidget {
             ),
             child: Text(
               label,
-              style: AppTextStyles.caption(
-                context,
-              ).copyWith(color: s.accentText, fontWeight: FontWeight.w600),
+              style: AppTextStyles.caption(context)
+                  .copyWith(color: s.accentText, fontWeight: FontWeight.w600),
             ),
           ),
         ),
