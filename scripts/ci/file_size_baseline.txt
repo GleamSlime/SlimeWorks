@@ -38,8 +38,6 @@
 1010 lib/pages/markdown/markdown_document_screen.dart
 911 lib/pages/mijia/mijia_screen.dart
 862 lib/pages/mijia/mijia_stats_screen.dart
-873 lib/pages/music_player/components/playlist_sidebar.dart
-1091 lib/pages/music_player/music_player_screen.dart
 1832 lib/pages/novel_reader/components/reader_annotation_panel.dart
 3459 lib/pages/novel_reader/components/reader_content.dart
 973 lib/pages/novel_reader/novel_reader_page.dart

@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 
 import 'package:slime_works/components/buttons/stroke_icon_button.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
+import 'package:slime_works/components/icons/stroke_geometry.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/components/icons/stroke_zone.dart';
 import 'package:slime_works/components/node/sidebar_node_selector.dart';
@@ -30,6 +31,8 @@ import 'package:slime_works/core/widgets/tree_connector.dart';
 part 'sidebar_models.dart';
 part 'sidebar_widget.dart';
 part 'sidebar_components.dart';
+part 'sidebar_menu_items.dart';
+part 'sidebar_business_menu.dart';
 
 /// 子项行高：`TreeConnector` 要按它算每枝的中心线，必须是确定值
 double get _kChildRowHeight => AppTheme.metrics.kSpace40;
