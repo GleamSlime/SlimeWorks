@@ -1481,6 +1481,29 @@ jobs:
           echo "✅ Mpv.xcframework 就绪: $MPV_FW"
           echo "✅ Pods 形态正常（插件全进 Pods，工程未做 SPM 迁移）"
 
+      - name: 生成含高德 Key 的 Flutter 编译配置
+        run: |
+          # 常规 IPA 走裸 xcodebuild archive，不会像 flutter build ipa 那样把
+          # --dart-define-from-file 写进 Generated.xcconfig；这里显式生成一次，
+          # 否则 LocationMapConfig 编译期读到的 AMAP_IOS_KEY 为空。
+          # job env 已钉死 FLUTTER_SWIFT_PACKAGE_MANAGER=false，不会触发 SPM 迁移。
+          flutter build ios --config-only --no-codesign --no-pub --dart-define-from-file=.env
+          # 解码校验 dart define 已透传；只打印键名和长度，不输出 Key 明文。
+          python3 - <<'PY'
+          import base64, pathlib
+          xcconfig = pathlib.Path('ios/Flutter/Generated.xcconfig').read_text()
+          line = next((l for l in xcconfig.splitlines() if l.startswith('DART_DEFINES=')), '')
+          assert line, 'Generated.xcconfig 缺少 DART_DEFINES，dart define 未透传'
+          defines = {}
+          for part in line.split('=', 1)[1].strip().split(','):
+              if part:
+                  key, _, value = base64.b64decode(part).decode('utf-8').partition('=')
+                  defines[key] = value
+          key = defines.get('AMAP_IOS_KEY', '').strip()
+          assert key, 'DART_DEFINES 中 AMAP_IOS_KEY 为空'
+          print(f'✅ Generated.xcconfig 已注入 AMAP_IOS_KEY（长度={len(key)}）')
+          PY
+
       - name: 验证证书可用性
         env:
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
