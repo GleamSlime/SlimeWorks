@@ -10,6 +10,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:slime_works/core/routes/app_routes.dart';
 import 'package:slime_works/mock/mock_mode.dart';
 import 'package:slime_works/core/services/node/node_actions.dart';
+import 'package:slime_works/core/services/node/node_protocol.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/utils/logger.dart';
 
@@ -382,7 +383,7 @@ class DebugLogService {
           );
     final code = target.authCode.trim();
     final response = await dio.post<Map<String, dynamic>>(
-      '${target.baseUrl}/node/call',
+      NodeUrls.call(target.baseUrl),
       data: <String, dynamic>{'action': action, 'params': params},
       options: Options(
         receiveTimeout: timeout,

@@ -10,6 +10,7 @@ import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/widgets/glass_menu.dart';
 import 'package:slime_works/view_models/power_stats_viewmodel.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 电力统计页导出入口：按当前时间区间导出 JSON 或 CSV。
 class PowerStatsExportMenu extends StatelessWidget {
@@ -57,7 +58,7 @@ class PowerStatsExportMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
+    return AppPopupMenuButton<String>(
       tooltip: '导出电力数据',
       icon: DrawIcon(StrokeIcons.download, size: 20),
       onSelected: (format) => _export(context, format),

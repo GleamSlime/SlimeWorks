@@ -33,11 +33,20 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
   Future<void> _init() async {
     final vm = GameLibrarySettingsViewModel();
     await vm.onInitAsync();
-    if (!mounted) return;
+    if (!mounted) {
+      vm.onClose();
+      return;
+    }
     setState(() {
       _viewModel = vm;
       _loading = false;
     });
+  }
+
+  @override
+  void dispose() {
+    _viewModel?.onClose();
+    super.dispose();
   }
 
   Widget _buildSwitchRow({
@@ -233,6 +242,16 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
               ],
             ),
           ),
+          SizedBox(height: m.kSpace16),
+          Text(
+            '说明：AI 分析相关能力按迁移要求已排除，保留游戏管理、分类、详情、统计和设置功能。',
+            style: AppTextStyles.role(
+              context,
+              fontSize: m.fontSize12,
+              color: s.textTertiary,
+              height: 1.6,
+            ),
+          ),
         ],
       );
     });
@@ -253,7 +272,8 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
     if (!mounted) {
       return;
     }
-    AppFeedback.success('已导出到 $path');
+    // TODO(#46): 真实备份未实现前只提示说明文件已生成，避免误导用户。
+    AppFeedback.warning('已生成备份说明文件（暂未包含可恢复数据）: $path');
   }
 
   Future<void> _importBackup() async {
@@ -273,6 +293,7 @@ class _GameSettingsTabState extends State<GameSettingsTab> {
     if (!mounted) {
       return;
     }
-    AppFeedback.success('备份导入成功');
+    // TODO(#46): 导入恢复尚未实现，修复前不得提示成功。
+    AppFeedback.warning('备份导入功能尚未实现，当前未修改任何数据');
   }
 }

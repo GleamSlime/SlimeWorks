@@ -6,6 +6,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 
 import 'video_playback_session.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 进度条当前值；新视频 duration 未就绪时也必须落在合法范围内。
 double videoSliderValueMs({
@@ -141,7 +142,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
       borderRadius: AppTheme.metrics.radius22,
       child: ColoredBox(
         color: s.mediaScrimStrong,
-        child: PopupMenuButton<String>(
+        child: AppPopupMenuButton<String>(
           tooltip: '更多',
           enabled: !busy,
           color: s.mediaScrimStrong,
@@ -175,7 +176,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
                 position: const RelativeRect.fromLTRB(160, 0, 0, 0),
                 items: [
                   for (final value in rates)
-                    PopupMenuItem<double>(
+                    AppMenuItem<double>(
                       value: value,
                       child: Text(
                         formatVideoRate(value),
@@ -196,7 +197,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
             final currentFit = readFit?.call() ?? fit;
             return [
               if (onRateSelected != null)
-                PopupMenuItem<String>(
+                AppMenuItem<String>(
                   value: 'rate',
                   labelTextStyle: WidgetStatePropertyAll(
                     TextStyle(color: s.onMedia),
@@ -213,7 +214,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
                   ),
                 ),
               if (showFit)
-                PopupMenuItem<String>(
+                AppMenuItem<String>(
                   value: 'fit',
                   labelTextStyle: WidgetStatePropertyAll(
                     TextStyle(color: s.onMedia),
@@ -223,7 +224,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
                   ),
                 ),
               if (onWindow != null)
-                PopupMenuItem<String>(
+                AppMenuItem<String>(
                   value: 'window',
                   labelTextStyle: WidgetStatePropertyAll(
                     TextStyle(color: s.onMedia),
@@ -233,7 +234,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
               if (onCaptureCover != null || onDelete != null)
                 const PopupMenuDivider(),
               if (onCaptureCover != null)
-                PopupMenuItem<String>(
+                AppMenuItem<String>(
                   value: 'capture_cover',
                   labelTextStyle: WidgetStatePropertyAll(
                     TextStyle(color: s.onMedia),
@@ -241,7 +242,7 @@ class VideoPlaybackMoreMenu extends StatelessWidget {
                   child: const Text('截取当前画面作为封面'),
                 ),
               if (onDelete != null)
-                PopupMenuItem<String>(
+                AppMenuItem<String>(
                   value: 'delete_file',
                   labelTextStyle: WidgetStatePropertyAll(
                     TextStyle(color: s.danger.color),

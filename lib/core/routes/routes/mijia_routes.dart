@@ -2,10 +2,15 @@ part of '../app_routes.dart';
 
 /// 米家模块的路由。
 ///
-/// 顶层只有"米家"一格（设备列表），详情/统计挂在它下面。
-/// 三条路本机和远程节点都能服务：手机端自己抓取、落库、聚合，不依赖节点。
+/// 顶层只有"米家"一格，设备/统计/日志收敛成单页页签；旧统计路由保留兼容重定向。
 class MijiaRoute extends AppRouteData with $MijiaRoute {
-  const MijiaRoute();
+  const MijiaRoute({this.tab = '', this.did = ''});
+
+  /// 页签 id，来自旧路由重定向或深链 `?tab=`。
+  final String tab;
+
+  /// 统计页签默认选中的设备 did。
+  final String did;
 
   @override
   String get title => '米家';
@@ -23,7 +28,11 @@ class MijiaRoute extends AppRouteData with $MijiaRoute {
 
   @override
   Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return AppRoutes.buildPage(context, state, const MijiaScreen());
+    return AppRoutes.buildPage(
+      context,
+      state,
+      MijiaScreen(initialTab: tab, initialDid: did),
+    );
   }
 }
 

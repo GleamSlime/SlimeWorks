@@ -8,6 +8,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/core/widgets/privacy_content.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 图片库操作工具栏。
 ///
@@ -228,7 +229,7 @@ class PictureLibraryToolbar extends StatelessWidget {
                   ),
                 // 移动端浏览模式：集合排序按钮（桌面端此按钮在 leading 区域）
                 if (showMobileBrowseSortControl)
-                  PopupMenuButton<CollectionSortOrder>(
+                  AppPopupMenuButton<CollectionSortOrder>(
                     tooltip: '集合排序',
                     icon: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -317,7 +318,7 @@ class PictureLibraryToolbar extends StatelessWidget {
                     onPressed: (columnCount! < 10) ? onColumnIncrement : null,
                   ),
                   SizedBox(width: AppTheme.metrics.kSpace4),
-                  PopupMenuButton<MediaItemSortOrder>(
+                  AppPopupMenuButton<MediaItemSortOrder>(
                     tooltip: '排序',
                     icon: Row(
                       mainAxisSize: MainAxisSize.min,

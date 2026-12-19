@@ -6,6 +6,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 账本筛选胶囊的真实外观。菜单和选中状态由调用方提供，骨架复用同一布局。
 class LedgerFilterPill extends StatelessWidget {
@@ -26,7 +27,7 @@ class LedgerFilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<String>(
+    return AppPopupMenuButton<String>(
       tooltip: label,
       color: AppSemantic.of(context).surfaceRaised,
       onSelected: onSelected,

@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest as _, Sha256};
 use std::cmp::Ordering;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Mutex, OnceLock};
@@ -1059,6 +1059,97 @@ fn level_index(level: &str) -> Option<usize> {
     }
 }
 
+/// 逐行读取文件，回调参数为行起始字节偏移与去除行尾换行的文本；返回 false 时提前停止。
+fn visit_lines_forward(
+    path: &Path,
+    visit: &mut dyn FnMut(usize, String) -> bool,
+) -> std::io::Result<()> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut buf = Vec::new();
+    let mut offset = 0usize;
+    loop {
+        buf.clear();
+        let read = reader.read_until(b'\n', &mut buf)?;
+        if read == 0 {
+            break;
+        }
+        let line_start = offset;
+        offset += read;
+        let mut end = buf.len();
+        if end > 0 && buf[end - 1] == b'\n' {
+            end -= 1;
+        }
+        if end > 0 && buf[end - 1] == b'\r' {
+            end -= 1;
+        }
+        let line = String::from_utf8_lossy(&buf[..end]).into_owned();
+        if !visit(line_start, line) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// 从文件末尾向前逐行读取，回调参数与 [visit_lines_forward] 一致。
+fn visit_lines_reverse(
+    path: &Path,
+    visit: &mut dyn FnMut(usize, String) -> bool,
+) -> std::io::Result<()> {
+    const CHUNK: usize = 64 * 1024;
+    let mut file = File::open(path)?;
+    let len = file.seek(SeekFrom::End(0))? as usize;
+    if len == 0 {
+        return Ok(());
+    }
+    let mut pos = len;
+    let mut tail: Vec<u8> = Vec::new();
+    let mut stopped = false;
+    while pos > 0 {
+        let start = pos.saturating_sub(CHUNK);
+        let mut combined = vec![0u8; pos - start];
+        file.seek(SeekFrom::Start(start as u64))?;
+        file.read_exact(&mut combined)?;
+        combined.extend_from_slice(&tail);
+        let mut segment_end = combined.len();
+        let mut search_limit = segment_end;
+        while let Some(rel_nl) = combined[..search_limit]
+            .iter()
+            .rposition(|&byte| byte == b'\n')
+        {
+            let seg_start = rel_nl + 1;
+            let abs_start = start + seg_start;
+            let mut line = &combined[seg_start..segment_end];
+            if line.last() == Some(&b'\r') {
+                line = &line[..line.len() - 1];
+            }
+            // 文件末尾换行后的空段不是一行，跳过；其余空行保留。
+            if abs_start < len || !line.is_empty() {
+                let text = String::from_utf8_lossy(line).into_owned();
+                if !visit(abs_start, text) {
+                    stopped = true;
+                    break;
+                }
+            }
+            segment_end = rel_nl;
+            search_limit = rel_nl;
+        }
+        tail = combined[..segment_end].to_vec();
+        pos = start;
+        if stopped {
+            return Ok(());
+        }
+    }
+    if !tail.is_empty() {
+        let mut line = tail.as_slice();
+        if line.last() == Some(&b'\r') {
+            line = &line[..line.len() - 1];
+        }
+        let text = String::from_utf8_lossy(line).into_owned();
+        visit(0, text);
+    }
+    Ok(())
+}
+
 fn scan_events(
     root: &Path,
     query: &Query,
@@ -1072,72 +1163,83 @@ fn scan_events(
         }
         vec![query.device_id.clone()]
     };
+    let mut files: Vec<(String, String, PathBuf)> = Vec::new();
+    for id in ids {
+        let dir = device_dir(root, &id)?;
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if let Some(date) = parse_file_name(&name, &id) {
+                if query.date.is_empty() || query.date == date {
+                    files.push((id.clone(), date, entry.path()));
+                }
+            }
+        }
+    }
+    // 扫描顺序必须与查询排序一致：默认倒序时先读最新日期和文件尾部，避免 30000 行上限被旧日志吃光。
+    files.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    if query.order_desc {
+        files.reverse();
+    }
     let mut events = Vec::new();
     let mut scanned = 0usize;
     let mut truncated = false;
     let mut level_counts = [0u64; 4];
     let mut total = 0u64;
-    'outer: for id in ids {
-        let dir = device_dir(root, &id)?;
-        let Ok(entries) = fs::read_dir(&dir) else {
+    for (id, file_date, path) in files {
+        let Ok(file_type) = fs::symlink_metadata(&path).map(|m| m.file_type()) else {
             continue;
         };
-        let mut files = Vec::new();
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if let Some(date) = parse_file_name(&name, &id) {
-                if query.date.is_empty() || query.date == date {
-                    files.push((date, entry.path()));
-                }
-            }
+        if !file_type.is_file() || file_type.is_symlink() {
+            continue;
         }
-        files.sort();
-        for (file_date, path) in files {
-            let Ok(file_type) = fs::symlink_metadata(&path).map(|m| m.file_type()) else {
-                continue;
-            };
-            if !file_type.is_file() || file_type.is_symlink() {
-                continue;
+        let mut visit = |line_offset: usize, line: String| -> bool {
+            scanned += 1;
+            if scanned > MAX_SCAN_LINES {
+                truncated = true;
+                return false;
             }
-            let file = match File::open(&path) {
-                Ok(file) => file,
-                Err(_) => continue,
+            let Ok(event) = serde_json::from_str::<Value>(&line) else {
+                // 坏行不影响同文件其它事件；旧文本暂时忽略。
+                return true;
             };
-            for (line_index, line) in BufReader::new(file).lines().enumerate() {
-                let Ok(line) = line else { continue };
-                scanned += 1;
-                if scanned > MAX_SCAN_LINES {
-                    truncated = true;
-                    break 'outer;
-                }
-                let Ok(event) = serde_json::from_str::<Value>(&line) else {
-                    // 坏行不影响同文件其它事件；旧文本暂时忽略。
-                    continue;
-                };
-                if !query.matches(&event, &file_date) {
-                    continue;
-                }
-                let level = event["level"].as_str().unwrap_or("info");
-                let Some(level_index) = level_index(level) else {
-                    continue;
-                };
-                total = total.saturating_add(1);
-                level_counts[level_index] = level_counts[level_index].saturating_add(1);
-                if collect_events {
-                    events.push(IndexedEvent {
-                        timestamp: event["timestamp_ms"].as_i64().unwrap_or(0),
-                        received: event["received_at_ms"].as_i64().unwrap_or(0),
-                        device: id.clone(),
-                        file_date: file_date.clone(),
-                        line: line_index,
-                        event,
-                    });
-                }
-                if total as usize >= MAX_MATCHED_EVENTS {
-                    truncated = true;
-                    break 'outer;
-                }
+            if !query.matches(&event, &file_date) {
+                return true;
             }
+            let level = event["level"].as_str().unwrap_or("info");
+            let Some(level_index) = level_index(level) else {
+                return true;
+            };
+            total = total.saturating_add(1);
+            level_counts[level_index] = level_counts[level_index].saturating_add(1);
+            if collect_events {
+                events.push(IndexedEvent {
+                    timestamp: event["timestamp_ms"].as_i64().unwrap_or(0),
+                    received: event["received_at_ms"].as_i64().unwrap_or(0),
+                    device: id.clone(),
+                    file_date: file_date.clone(),
+                    line: line_offset,
+                    event,
+                });
+            }
+            if total as usize >= MAX_MATCHED_EVENTS {
+                truncated = true;
+                return false;
+            }
+            true
+        };
+        let result = if query.order_desc {
+            visit_lines_reverse(&path, &mut visit)
+        } else {
+            visit_lines_forward(&path, &mut visit)
+        };
+        if result.is_err() {
+            continue;
+        }
+        if truncated {
+            break;
         }
     }
     Ok(ScanResult {
@@ -1391,478 +1493,5 @@ fn log_query_error(error: &str) -> LogHttpResponse {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::AtomicU16;
-
-    struct TestRoot(PathBuf);
-    impl TestRoot {
-        fn new() -> Self {
-            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let unique = format!(
-                "slime_debug_log_test_{}_{}_{}",
-                std::process::id(),
-                now_ms(),
-                SEQ.fetch_add(1, AtomicOrdering::SeqCst)
-            );
-            let path = std::env::temp_dir().join(unique);
-            fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-    impl Drop for TestRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn device(id: &str) -> Value {
-        json!({"id": id, "name": "测试手机", "platform": "ios", "app_version": "1.0"})
-    }
-
-    fn event(level: &str, message: impl AsRef<str>) -> Value {
-        let message = message.as_ref();
-        json!({
-            "timestamp_ms": now_ms(),
-            "level": level,
-            "category": "click",
-            "message": message,
-            "extra": {"keyword": "凡人修仙传", "password": "secret"}
-        })
-    }
-
-    #[test]
-    fn rejects_path_traversal_and_bad_dates() {
-        assert!(!valid_device_id("../evil"));
-        assert!(!valid_device_id("a/b"));
-        assert!(!valid_device_id("/etc/passwd"));
-        assert!(!valid_date("2026-12-04x"));
-        assert!(valid_date("2026-12-04"));
-        let root = Path::new("/tmp/root");
-        assert!(device_dir(root, "../../etc").is_err());
-    }
-
-    #[test]
-    fn redacts_nested_and_url_secrets() {
-        let safe = redact_value(
-            "params",
-            json!({
-                "authCode": "123456",
-                "search": "保留我",
-                "nested": {"token": "abc", "x": "sw_auth=deadbeef&q=1"}
-            }),
-            0,
-        )
-        .to_string();
-        assert!(!safe.contains("123456"));
-        assert!(!safe.contains("deadbeef"));
-        assert!(!safe.contains("abc"));
-        assert!(safe.contains("保留我"));
-        // 后缀/包含命名的敏感键与字符串值都必须脱敏
-        let extended = redact_value(
-            "params",
-            json!({
-                "dbPassword": "db-pw-secret",
-                "accessToken": "token-leaf",
-                "client_secret": "secret-leaf",
-                "apiKey": "api-leaf",
-                "privateKey": "pk-leaf",
-                "credentialData": "cred-leaf",
-                "note": "password=note-secret",
-                "keyword": "凡人修仙传"
-            }),
-            0,
-        )
-        .to_string();
-        for secret in [
-            "db-pw-secret",
-            "token-leaf",
-            "secret-leaf",
-            "api-leaf",
-            "pk-leaf",
-            "cred-leaf",
-            "note-secret",
-        ] {
-            assert!(!extended.contains(secret), "敏感值泄漏 {secret}: {extended}");
-        }
-        assert!(extended.contains("凡人修仙传"));
-
-        let text = redact_text(
-            "password: hunter2, \"token\":\"json-secret\", {sw_auth: header-secret}",
-            2000,
-        );
-        assert!(!text.contains("hunter2"));
-        assert!(!text.contains("json-secret"));
-        assert!(!text.contains("header-secret"));
-        let spaced = redact_text("password: \"correct horse battery staple\"", 2000);
-        assert!(!spaced.contains("correct horse"));
-        let auth = redact_text("\"Authorization\":\"Basic dXNlcjpwYXNz\"", 2000);
-        assert!(!auth.contains("dXNlcjpwYXNz"));
-        let escaped = redact_text(
-            r#"config_json={\"password\":\"escaped-secret\",\"keyword\":\"保留\"}"#,
-            2000,
-        );
-        assert!(!escaped.contains("escaped-secret"));
-        assert!(escaped.contains("保留"));
-    }
-
-    #[test]
-    fn archives_multiple_devices_and_queries_with_filters() {
-        let test = TestRoot::new();
-        let root = test.path();
-        let d1 = device("dev_first_device");
-        let d2 = device("dev_second_device");
-        append_at(
-            root,
-            &d1,
-            "session",
-            &[
-                event("info", "点击设置"),
-                event("error", "失败 sw_auth=secret"),
-            ],
-            &Limits::default(),
-        )
-        .unwrap();
-        append_at(
-            root,
-            &d2,
-            "session",
-            &[event("debug", "另一台设备")],
-            &Limits::default(),
-        )
-        .unwrap();
-
-        let devices = list_devices_at(root);
-        assert_eq!(devices["devices"].as_array().unwrap().len(), 2);
-        let query = Query::from_value(
-            &json!({"device_id": "dev_first_device", "levels": ["error"], "query": "失败"}),
-            false,
-        )
-        .unwrap();
-        let result = query_at(root, query).unwrap();
-        let events = result["events"].as_array().unwrap();
-        assert_eq!(events.len(), 1);
-        assert!(!events[0].to_string().contains("secret"));
-        assert_eq!(events[0]["device_id"], "dev_first_device");
-    }
-
-    #[test]
-    fn quota_and_bad_rows_are_isolated() {
-        let test = TestRoot::new();
-        let root = test.path();
-        let limits = Limits {
-            daily_bytes: 1,
-            ..Limits::default()
-        };
-        assert!(append_at(
-            root,
-            &device("dev_quota_test"),
-            "s",
-            &[event("info", "x")],
-            &limits
-        )
-        .is_err());
-
-        append_at(
-            root,
-            &device("dev_bad_rows"),
-            "s",
-            &[event("info", "good")],
-            &Limits::default(),
-        )
-        .unwrap();
-        let files: Vec<_> = fs::read_dir(root.join("dev_bad_rows"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "log"))
-            .collect();
-        let mut file = OpenOptions::new().append(true).open(&files[0]).unwrap();
-        writeln!(file, "这不是 JSON").unwrap();
-        let result = query_at(root, Query::from_value(&json!({}), false).unwrap()).unwrap();
-        assert_eq!(result["events"].as_array().unwrap().len(), 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlink_log_files_are_never_read() {
-        let test = TestRoot::new();
-        let root = test.path();
-        append_at(
-            root,
-            &device("dev_symlink_test"),
-            "s",
-            &[event("info", "good")],
-            &Limits::default(),
-        )
-        .unwrap();
-        let dir = root.join("dev_symlink_test");
-        let date = today();
-        let link = dir.join(format!("debug_dev_symlink_test_{date}.log"));
-        fs::remove_file(&link).unwrap();
-        let outside = root.join("outside.txt");
-        fs::write(&outside, "{\"message\":\"must-not-read\"}\n").unwrap();
-        std::os::unix::fs::symlink(&outside, &link).unwrap();
-        let result = query_at(root, Query::from_value(&json!({}), false).unwrap()).unwrap();
-        assert!(result["events"].as_array().unwrap().is_empty());
-        let devices = list_devices_at(root);
-        assert!(devices["devices"].as_array().unwrap().is_empty());
-    }
-
-    #[test]
-    fn global_quota_cannot_be_bypassed_with_new_device_ids() {
-        let test = TestRoot::new();
-        let root = test.path();
-        let limits = Limits {
-            global_daily_bytes: 1000,
-            max_devices: 1,
-            ..Limits::default()
-        };
-        append_at(
-            root,
-            &device("dev_global_first"),
-            "s",
-            &[event("info", "first")],
-            &limits,
-        )
-        .unwrap();
-        let rejected = append_at(
-            root,
-            &device("dev_global_second"),
-            "s",
-            &[event("info", "second")],
-            &limits,
-        );
-        assert!(rejected.is_err(), "第二个设备必须受全局设备数限制");
-
-        let limits = Limits {
-            global_daily_bytes: 1,
-            ..Limits::default()
-        };
-        assert!(append_at(
-            root,
-            &device("dev_global_bytes"),
-            "s",
-            &[event("info", "x")],
-            &limits
-        )
-        .is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn device_metadata_symlink_is_not_followed() {
-        let test = TestRoot::new();
-        let root = test.path();
-        let id = "dev_meta_symlink";
-        append_at(
-            root,
-            &device(id),
-            "s",
-            &[event("info", "good")],
-            &Limits::default(),
-        )
-        .unwrap();
-        let dir = root.join(id);
-        let outside = root.join("outside-meta.json");
-        fs::write(&outside, r#"{"name":"leaked-meta"}"#).unwrap();
-        fs::remove_file(dir.join("device.json")).unwrap();
-        std::os::unix::fs::symlink(&outside, dir.join("device.json")).unwrap();
-        let meta = read_device_meta(&dir, id);
-        assert_eq!(meta["name"], id);
-    }
-
-    #[test]
-    fn extreme_time_range_is_rejected_without_overflow() {
-        let error = Query::from_value(&json!({ "start_ms": i64::MIN, "end_ms": i64::MAX }), false)
-            .unwrap_err();
-        assert!(error.contains("31 天"));
-        let error = Query::from_value(&json!({ "limit": -1 }), false).unwrap_err();
-        assert!(error.contains("limit"));
-    }
-
-    #[test]
-    fn settings_default_off_and_persist() {
-        let test = TestRoot::new();
-        let root = test.path();
-        assert!(!read_http_enabled_at(root));
-        atomic_write_json(&settings_path(root), &json!({"http_enabled": true})).unwrap();
-        assert!(read_http_enabled_at(root));
-    }
-
-    #[test]
-    fn cursor_is_bound_to_filters_and_paginates() {
-        let test = TestRoot::new();
-        let root = test.path();
-        let events = (0..5)
-            .map(|i| event("info", format!("事件 {i}")))
-            .collect::<Vec<_>>();
-        append_at(
-            root,
-            &device("dev_page_test"),
-            "s",
-            &events,
-            &Limits::default(),
-        )
-        .unwrap();
-        let mut query = Query::from_value(&json!({"limit": 2, "order": "asc"}), false).unwrap();
-        let first = query_at(root, query.clone()).unwrap();
-        assert_eq!(first["events"].as_array().unwrap().len(), 2);
-        assert_eq!(first["has_more"], true);
-        query.cursor = first["next_cursor"].as_str().map(str::to_string);
-        let second = query_at(root, query.clone()).unwrap();
-        assert_eq!(second["events"].as_array().unwrap().len(), 2);
-        assert_ne!(
-            first["events"][0]["message"],
-            second["events"][0]["message"]
-        );
-        let mut changed = query.clone();
-        changed.query = "不存在的筛选".to_string();
-        assert!(query_at(root, changed).is_err());
-    }
-
-    #[test]
-    fn http_handler_requires_access_for_data_but_not_shell() {
-        let test = TestRoot::new();
-        TEST_HTTP_ROOT.set(test.path().to_path_buf()).ok();
-        let config = NodeServerConfig {
-            host: "127.0.0.1".into(),
-            port: 1,
-            ..NodeServerConfig::default()
-        };
-        HTTP_ACCESS_ENABLED.store(false, AtomicOrdering::SeqCst);
-        let shell = handle_http("GET", "/logs", &config, false).unwrap();
-        assert_eq!(shell.status, 200);
-        assert!(String::from_utf8_lossy(&shell.body).contains("<!doctype html>"));
-        let denied = handle_http("GET", "/logs/api/devices?sw_auth=x", &config, false).unwrap();
-        assert_eq!(denied.status, 401);
-        let forbidden = handle_http("GET", "/logs/api/devices", &config, true).unwrap();
-        assert_eq!(forbidden.status, 403);
-        HTTP_ACCESS_ENABLED.store(true, AtomicOrdering::SeqCst);
-        let ok = handle_http("GET", "/logs/api/devices", &config, true).unwrap();
-        assert_eq!(ok.status, 200);
-        let bad_number = handle_http(
-            "GET",
-            "/logs/api/events?start_ms=not-a-number",
-            &config,
-            true,
-        )
-        .unwrap();
-        assert_eq!(bad_number.status, 400);
-    }
-
-    #[test]
-    fn signed_read_token_is_other_action_and_expiry_bound() {
-        let secret = [7u8; 32];
-        let now = 1_800_000_000_000i64;
-        let token = issue_read_token_at(&secret, now, 30 * 60_000);
-        let claims = verify_read_token_at(&secret, &token, now + 60_000).unwrap();
-        assert!(claims.expires_at_ms > now);
-        assert!(verify_read_token_at(&secret, &token, claims.expires_at_ms + 1).is_err());
-        assert!(verify_read_token_at(&[8u8; 32], &token, now + 60_000).is_err());
-        assert!(verify_read_token_at(&secret, &format!("{token}x"), now + 60_000).is_err());
-        assert!(verify_read_token_at(&secret, "not-a-token", now + 60_000).is_err());
-    }
-
-    #[test]
-    fn level_counts_ignore_level_filter_but_keep_other_filters() {
-        let test = TestRoot::new();
-        let root = test.path();
-        append_at(
-            root,
-            &device("dev_count_test"),
-            "s",
-            &[
-                event("error", "同一关键词 失败"),
-                event("error", "其它错误"),
-                event("warn", "同一关键词 警告"),
-                event("info", "同一关键词 信息"),
-            ],
-            &Limits::default(),
-        )
-        .unwrap();
-        let data = query_at(
-            root,
-            Query::from_value(
-                &json!({
-                    "device_id": "dev_count_test",
-                    "query": "同一关键词",
-                    "levels": ["error"]
-                }),
-                false,
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        assert_eq!(data["events"].as_array().unwrap().len(), 1);
-        assert_eq!(data["counts"]["error"], 1);
-        assert_eq!(data["counts"]["warn"], 1);
-        assert_eq!(data["counts"]["info"], 1);
-        assert_eq!(data["counts"]["debug"], 0);
-        assert_eq!(data["counts"]["total"], 3);
-    }
-
-    #[test]
-    fn export_keeps_level_filter_without_computing_counts() {
-        let test = TestRoot::new();
-        let root = test.path();
-        append_at(
-            root,
-            &device("dev_export_levels"),
-            "s",
-            &[
-                event("error", "上传失败"),
-                event("warn", "上传失败重试"),
-                event("info", "上传失败"),
-            ],
-            &Limits::default(),
-        )
-        .unwrap();
-        let params = json!({
-            "device_id": "dev_export_levels",
-            "levels": ["error"],
-            "query": "失败"
-        });
-        let query = Query::from_value(&params, true).unwrap();
-        let page = query_at(root, query).unwrap();
-        let events = page["events"].as_array().unwrap();
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0]["level"], "error");
-    }
-
-    #[test]
-    fn token_authorizes_only_log_reads_not_node_actions() {
-        let test = TestRoot::new();
-        TEST_HTTP_ROOT.set(test.path().to_path_buf()).ok();
-        let config = NodeServerConfig {
-            host: "127.0.0.1".into(),
-            port: 1,
-            auth_code_hash: Some("expected-digest".into()),
-            ..NodeServerConfig::default()
-        };
-        HTTP_ACCESS_ENABLED.store(true, AtomicOrdering::SeqCst);
-        let now = now_ms();
-        let token = issue_read_token_at(read_token_secret().unwrap(), now, 30 * 60_000);
-        let path = "/logs/api/devices";
-        assert!(super::super::is_authorized(
-            &config,
-            Some(&token),
-            "GET",
-            path
-        ));
-        assert!(!super::super::is_authorized(
-            &config,
-            Some(&token),
-            "POST",
-            "/node/call"
-        ));
-        let response = handle_http("GET", path, &config, true).unwrap();
-        assert_eq!(response.status, 200);
-        assert!(!String::from_utf8_lossy(&response.body).contains(&token));
-    }
-
-    #[allow(dead_code)]
-    fn _assert_send_sync(_: AtomicU16) {}
-}
+#[path = "debug_logs_tests.rs"]
+mod tests;

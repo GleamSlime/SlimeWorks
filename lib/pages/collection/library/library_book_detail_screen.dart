@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
@@ -12,7 +10,9 @@ import 'package:slime_works/core/feedback/app_feedback.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/services/novel_book_cache_service.dart';
+import 'package:slime_works/core/services/novel_cover_cache_service.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/novel_cover_cache_paths.dart';
 import 'package:slime_works/core/widgets/novel_cover_image.dart';
@@ -21,8 +21,29 @@ import 'package:slime_works/pages/collection/library/components/library_book_car
 import 'package:slime_works/pages/collection/library/components/library_book_detail_sections.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
 
+/// 解析书籍详情页的全局背景图源；无封面返回空串。
+String _novelBackgroundSource(NovelMetadata novel) {
+  if ((novel.coverPath ?? '').trim().isEmpty) return '';
+  return NovelCoverCacheService.instance.resolveCoverSource(
+        novel,
+        kNovelCoverDetailWidth,
+      ) ??
+      '';
+}
+
+/// 把当前书籍封面写入应用全局背景图，供侧栏、appbar 与正文一起透出。
+void _setGlobalNovelBackground(NovelMetadata novel) {
+  if (!GetIt.I.isRegistered<DesktopScreenProvider>()) return;
+  final provider = GetIt.I<DesktopScreenProvider>();
+  final path = _novelBackgroundSource(novel);
+  if (provider.globalBackgroundPath.value != path) {
+    provider.globalBackgroundPath.value = path;
+  }
+}
+
 /// 打书籍详情页。
 void openLibraryBookDetail(BuildContext context, NovelMetadata novel) {
+  _setGlobalNovelBackground(novel);
   CollectionLibraryBookDetailRoute($extra: novel).push<void>(context);
 }
 
@@ -41,6 +62,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   NovelDetailsData? _details;
   String? _error;
   bool _loading = true;
+  String _appliedBackgroundPath = '';
 
   NovelDetailsService get _detailsService =>
       GetIt.I.isRegistered<NovelDetailsService>()
@@ -55,8 +77,33 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _syncGlobalBackground();
     unawaited(bookCacheService.ensureLoaded());
     _load();
+  }
+
+  /// 同步当前书籍的全局背景图；重复赋值会触发无意义重建，先比对路径。
+  void _syncGlobalBackground() {
+    if (!GetIt.I.isRegistered<DesktopScreenProvider>()) return;
+    final provider = GetIt.I<DesktopScreenProvider>();
+    final path = _novelBackgroundSource(_liveNovel);
+    if (provider.globalBackgroundPath.value != path) {
+      provider.globalBackgroundPath.value = path;
+    }
+    _appliedBackgroundPath = path;
+  }
+
+  @override
+  void dispose() {
+    final applied = _appliedBackgroundPath;
+    // 路由树卸载发生在退场动画结束后，这里直接清理且只清理仍属于本页的值。
+    if (applied.isNotEmpty && GetIt.I.isRegistered<DesktopScreenProvider>()) {
+      final provider = GetIt.I<DesktopScreenProvider>();
+      if (provider.globalBackgroundPath.value == applied) {
+        provider.globalBackgroundPath.value = '';
+      }
+    }
+    super.dispose();
   }
 
   Future<void> _cacheNovel(NovelMetadata novel) async {
@@ -154,6 +201,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     try {
       final details = await _detailsService.fetch(widget.novel);
       if (!mounted) return;
+      _syncGlobalBackground();
       setState(() {
         _details = details;
         _loading = false;
@@ -280,32 +328,27 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final novel = _liveNovel;
-    final cover = _coverImage(novel);
     final localChrome = useLocalScreenChrome();
     final s = AppSemantic.of(context);
-    // 磨砂背景的底色跟随主题背景主色（画布色），切换明暗主题时随 Theme 重建同步。
+    // 背景图由应用全局外壳统一绘制（侧栏 + appbar + 正文共用），
+    // 页面只铺一层轻量可读性渐变，不能再盖实心底或再画一张局部背景。
     final backdrop = s.canvas;
     return ScreenChrome(
       data: _buildChromeData(context, novel),
       child: Scaffold(
-        backgroundColor: backdrop,
+        backgroundColor: Colors.transparent,
         body: Stack(
           fit: StackFit.expand,
           children: [
-            if (cover != null)
-              ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 46, sigmaY: 46),
-                child: Transform.scale(scale: 1.22, child: cover),
-              ),
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
+                    backdrop.withValues(alpha: 0.08),
                     backdrop.withValues(alpha: 0.28),
-                    backdrop.withValues(alpha: 0.82),
-                    backdrop.withValues(alpha: 0.96),
+                    backdrop.withValues(alpha: 0.48),
                   ],
                   stops: const [0, 0.52, 1],
                 ),

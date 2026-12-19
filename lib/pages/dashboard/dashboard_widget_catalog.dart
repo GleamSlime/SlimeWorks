@@ -257,7 +257,7 @@ abstract final class DashboardWidgetCatalog {
     DashboardWidgetDefinition(
       id: DashboardWidgets.game,
       title: '游戏库',
-      route: GameHomeRoute(),
+      route: GameLibraryRoute(),
       description: '游戏收藏、分类与游玩时长',
       icon: StrokeIcons.game,
       kind: DashboardWidgetKind.feature,
