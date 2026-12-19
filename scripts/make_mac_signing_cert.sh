@@ -6,7 +6,7 @@
 # "另一个 App"，权限全部清零要重授。改用内容固定、可长期复用的自签证书后，
 # 签名身份（证书锚点）跨版本不变，第一次授权之后更新不再掉权限。
 #
-# 需要填入的 Secrets（release.yml 的 build-macos job 读取）：
+# 需要填入的 Secrets（release.yml 的 build-client-macos / build-embedded-macos job 读取）：
 #   MAC_SIGN_IDENTITY_P12      = 导出的 signer.p12 的 base64（单行连续字符串）
 #   MAC_SIGN_IDENTITY_PASSWORD = 导出时设置的 p12 口令
 #   MAC_SIGN_IDENTITY_NAME     = 证书通用名（本脚本固定为 SlimeWorks Update Signer）

@@ -27,6 +27,7 @@ run_static() {
   python3 scripts/ci/test_verify_release_assets.py
   python3 scripts/ci/test_render_inno_setup.py
   python3 scripts/ci/test_release_embedded.py
+  python3 scripts/ci/test_release_workflow_variants.py
   python3 scripts/ci/test_appcast_update.py
   python3 scripts/ci/test_private_strings.py
   python3 scripts/ci/test_pgyer_upload.py
