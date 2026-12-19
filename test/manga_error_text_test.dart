@@ -29,6 +29,28 @@ void main() {
       );
     });
 
+    test('域名解析失败不再被误翻成数据解析失败', () {
+      expect(
+        MangaErrorText.describe(Exception('网络错误: 域名解析失败: DNS 解析失败')),
+        '域名解析失败，请检查网络',
+      );
+    });
+
+    test('HTML 拦截页/错误页给出异常页面提示', () {
+      expect(
+        MangaErrorText.describe(
+          Exception('API错误 [403]: HTTP 403 返回 HTML 错误页（可能被网络拦截或分流节点异常）'),
+        ),
+        '站点返回异常页面，可切换分流后重试',
+      );
+      expect(
+        MangaErrorText.describe(
+          Exception('网络错误: 服务器返回 HTML 页面而非 JSON（HTTP 200，疑似拦截页）'),
+        ),
+        '站点返回异常页面，可切换分流后重试',
+      );
+    });
+
     test('超时优先于连接类关键字', () {
       expect(
         MangaErrorText.describe(Exception('网络错误: request timed out')),

@@ -30,6 +30,7 @@ run_static() {
   python3 scripts/ci/test_pgyer_upload.py
   python3 scripts/ci/test_file_sizes.py
   python3 scripts/ci/test_page_imports.py
+  python3 scripts/ci/test_ios_manga_env.py
   (cd scripts/ci && python3 test_widget_release.py)
   python3 scripts/loadtest/tests/test_isolation.py
   python3 scripts/loadtest/tests/test_metrics.py
