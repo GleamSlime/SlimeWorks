@@ -30,6 +30,7 @@ import 'package:slime_works/pages/manga/models/manga_models.dart';
 import 'package:slime_works/pages/manga/view_models/manga_favourites_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class MangaFavouritesScreen extends BasePage<MangaFavouritesViewModel> {
   const MangaFavouritesScreen({super.key});
@@ -116,7 +117,7 @@ class _MangaFavouritesScreenState
           onPressed: () => goBackOrDashboard(context),
         ),
         actions: [
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             tooltip: '导出收藏',
             icon: DrawIcon(StrokeIcons.download),
             itemBuilder: (context) => [

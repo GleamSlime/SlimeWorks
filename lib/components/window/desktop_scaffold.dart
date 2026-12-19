@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
@@ -240,24 +241,28 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
           : Stack(
               children: [
                 Positioned.fill(
-                  child: liveFrost
-                      // 系统材质在这台 26200 上不渲染，磨砂由实时抓帧自绘。
-                      ? const LiveFrostBackdrop()
-                      : Obx(() {
-                          final String path = getIt<DesktopScreenProvider>()
-                              .globalBackgroundPath
-                              .value;
-                          return AnimatedSwitcher(
-                            duration: AppMotion.base,
-                            reverseDuration: AppMotion.fast,
-                            child: path.isEmpty
-                                ? const SizedBox.shrink()
-                                : _GlobalBlurBackground(
-                                    key: ValueKey<String>(path),
-                                    coverPath: path,
-                                  ),
-                          );
-                        }),
+                  child: Obx(() {
+                    final String path = getIt<DesktopScreenProvider>()
+                        .globalBackgroundPath
+                        .value;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // 系统材质在这台 26200 上不渲染，磨砂由实时抓帧自绘。
+                        if (liveFrost) const LiveFrostBackdrop(),
+                        AnimatedSwitcher(
+                          duration: AppMotion.base,
+                          reverseDuration: AppMotion.fast,
+                          child: path.isEmpty
+                              ? const SizedBox.shrink()
+                              : GlobalBlurBackground(
+                                  key: ValueKey<String>(path),
+                                  coverPath: path,
+                                ),
+                        ),
+                      ],
+                    );
+                  }),
                 ),
                 // 拖拽条必须压在 widget.child **之下**：它是一条几乎通栏的透明
                 // GestureDetector（拖窗口 / 双击最大化）。早先叠在 child 之上时，
@@ -272,9 +277,9 @@ class _DesktopScaffoldState extends State<DesktopScaffold> with WindowListener {
   }
 }
 
-/// 全局模糊封面背景（铺满整个窗口）
-class _GlobalBlurBackground extends StatelessWidget {
-  const _GlobalBlurBackground({super.key, required this.coverPath});
+/// 全局模糊封面背景（铺满整个窗口，桌面外壳与移动/窄窗外壳共用）。
+class GlobalBlurBackground extends StatelessWidget {
+  const GlobalBlurBackground({super.key, required this.coverPath});
 
   final String coverPath;
 
@@ -290,6 +295,20 @@ class _GlobalBlurBackground extends StatelessWidget {
         placeholder: (_, _) => const SizedBox.shrink(),
         errorWidget: (_, _, _) => const SizedBox.shrink(),
       );
+    } else if (value.startsWith('data:image/')) {
+      final comma = value.indexOf(',');
+      if (comma <= 0) return const SizedBox.shrink();
+      try {
+        final bytes = base64Decode(value.substring(comma + 1));
+        image = Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          gaplessPlayback: true,
+        );
+      } catch (_) {
+        return const SizedBox.shrink();
+      }
     } else {
       final File file = File(value);
       if (value.isNotEmpty && file.existsSync()) {

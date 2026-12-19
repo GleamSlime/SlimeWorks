@@ -9,6 +9,7 @@ import 'package:slime_works/components/window/window_backdrop.dart';
 import 'app_accent_preset.dart';
 import 'app_atmosphere.dart';
 import 'app_colors.dart';
+import 'app_menu_style.dart';
 import 'app_semantics.dart';
 
 const Loggers _logger = Loggers(name: '主题');
@@ -486,16 +487,13 @@ class AppTheme {
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: s.surfaceRaised,
+        color: AppMenuStyle.panelColor(s),
         surfaceTintColor: Colors.transparent,
         // 菜单原来 elevation 0，贴在页面上像一个被裁出来的洞，完全分不出前后层次。
         // 浮层要靠自己那层投影站起来，而不是靠自己变亮。
         elevation: scaleW(8),
         shadowColor: s.shadowKey,
-        shape: RoundedRectangleBorder(
-          borderRadius: m.radiusPanel,
-          side: BorderSide(color: s.glassBorder, width: m.strokeHairline),
-        ),
+        shape: AppMenuStyle.panelShape(s: s, radius: m.radiusPanel, hairline: m.strokeHairline),
         // M3 下菜单项文字走 labelTextStyle，textStyle 只参与旧渲染路径；两处都写，
         // 免得一改 useMaterial3 就发现菜单字号又飘回 SDK 默认值。
         // 字族由 _font 统一补，见其注释。

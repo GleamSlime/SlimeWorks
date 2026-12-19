@@ -3,6 +3,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/view_models/novel_library_viewmodel.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 书本页顶部标签按钮的下拉面板：第一项进入独立标签管理页，下方按标签多选筛选。
 void showLibraryTagFilterMenu({
@@ -38,7 +39,7 @@ void showLibraryTagFilterMenu({
     // 标签筛选菜单的固有宽度区间：300 是浮层自身的布局约束，不是正文 maxWidth
     constraints: const BoxConstraints(minWidth: 240, maxWidth: 300),
     items: [
-      PopupMenuItem<void>(
+      AppMenuItem<void>(
         enabled: false,
         padding: EdgeInsets.zero,
         child: StatefulBuilder(

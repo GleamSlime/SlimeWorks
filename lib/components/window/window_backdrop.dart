@@ -160,9 +160,17 @@ class WindowGlass {
   /// 浮层（菜单、对话框、底部抽屉）压在内容之上，几乎实心才不会和底下的字糊在一起。
   static const int _overlayAlpha = 242;
 
+  /// 全局背景图生效时侧栏与内容区统一使用的不透明度：
+  /// 两处都压在同一张模糊封面之上，保持同一底色语言并留出足够透出感。
+  static const int globalBackgroundAlpha = 100;
+
   static int get contentAlpha => content
       ? (_liveFrostRunning ? _contentAlphaLiveFrost : _contentAlphaMacOS)
       : 255;
+
+  /// 按是否存在全局背景图取内容区不透明度，确保 appbar/正文与侧栏透出同一张图。
+  static int contentAlphaFor({required bool hasGlobalBackground}) =>
+      hasGlobalBackground ? globalBackgroundAlpha : contentAlpha;
 
   static int get panelAlpha => content
       ? (_liveFrostRunning ? _panelAlphaLiveFrost : _panelAlphaMacOS)

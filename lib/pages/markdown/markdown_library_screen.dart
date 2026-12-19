@@ -22,6 +22,7 @@ import 'widgets/markdown_library_actions.dart';
 import 'widgets/markdown_dialogs.dart';
 import 'widgets/markdown_library_tile.dart';
 import 'widgets/markdown_load_states.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class MarkdownLibraryScreen extends BasePage<MarkdownLibraryViewModel> {
   const MarkdownLibraryScreen({super.key});
@@ -215,7 +216,7 @@ class _MarkdownLibraryScreenState
             icon: const DrawIcon(StrokeIcons.createNewFolder),
           ),
         if (compact)
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             key: const ValueKey('markdown-backup-menu'),
             tooltip: '更多操作',
             onSelected: (value) {
@@ -229,9 +230,9 @@ class _MarkdownLibraryScreenState
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem(value: 'backup', child: Text('邮件备份')),
-              PopupMenuItem(value: 'refresh', child: Text('刷新')),
-              PopupMenuItem(value: 'folder', child: Text('新建文件夹')),
+              AppMenuItem(value: 'backup', child: Text('邮件备份')),
+              AppMenuItem(value: 'refresh', child: Text('刷新')),
+              AppMenuItem(value: 'folder', child: Text('新建文件夹')),
             ],
           ),
         IconButton(

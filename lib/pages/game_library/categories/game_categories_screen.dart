@@ -12,6 +12,7 @@ import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
 import 'package:slime_works/pages/game_library/components/game_page_skeletons.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class GameCategoriesScreen extends BasePage<GameLibraryCategoriesViewModel> {
   const GameCategoriesScreen({super.key});
@@ -91,7 +92,7 @@ class _GameCategoriesScreenState
                 },
                 trailing: category.isSystem
                     ? DrawIcon(StrokeIcons.lockOutline)
-                    : PopupMenuButton<String>(
+                    : AppPopupMenuButton<String>(
                         onSelected: (String value) {
                           if (value == 'edit') {
                             _showEditDialog(category);

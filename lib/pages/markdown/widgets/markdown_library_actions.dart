@@ -5,6 +5,7 @@ import '../../../components/icons/stroke_icons.g.dart';
 import '../../../view_models/markdown/markdown_library_viewmodel.dart';
 import '../models/markdown_models.dart';
 import 'markdown_library_tile.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 class MarkdownFolderBranch extends StatelessWidget {
   const MarkdownFolderBranch({
@@ -185,7 +186,7 @@ class _LibraryTile extends StatelessWidget {
       onOpen: onOpen,
       encrypted: encrypted,
       locked: locked,
-      trailing: PopupMenuButton<String>(
+      trailing: AppPopupMenuButton<String>(
         tooltip: '更多操作',
         onSelected: (value) => switch (value) {
           'rename' => onRename(),
@@ -198,18 +199,18 @@ class _LibraryTile extends StatelessWidget {
           _ => null,
         },
         itemBuilder: (context) => [
-          const PopupMenuItem(value: 'rename', child: Text('重命名')),
-          const PopupMenuItem(value: 'move', child: Text('移动到')),
-          const PopupMenuItem(value: 'delete', child: Text('删除')),
+          const AppMenuItem(value: 'rename', child: Text('重命名')),
+          const AppMenuItem(value: 'move', child: Text('移动到')),
+          const AppMenuItem(value: 'delete', child: Text('删除')),
           if (vaultAction == 'encrypt')
-            const PopupMenuItem(value: 'encrypt', child: Text('加密')),
+            const AppMenuItem(value: 'encrypt', child: Text('加密')),
           if (vaultAction == 'unlock') ...[
-            const PopupMenuItem(value: 'unlock', child: Text('解锁')),
-            const PopupMenuItem(value: 'decrypt', child: Text('解密')),
+            const AppMenuItem(value: 'unlock', child: Text('解锁')),
+            const AppMenuItem(value: 'decrypt', child: Text('解密')),
           ],
           if (vaultAction == 'decrypt') ...[
-            const PopupMenuItem(value: 'decrypt', child: Text('解密')),
-            const PopupMenuItem(value: 'lock', child: Text('立即锁定')),
+            const AppMenuItem(value: 'decrypt', child: Text('解密')),
+            const AppMenuItem(value: 'lock', child: Text('立即锁定')),
           ],
         ],
       ),

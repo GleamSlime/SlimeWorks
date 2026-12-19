@@ -10,6 +10,7 @@ import 'package:slime_works/view_models/music_player_viewmodel.dart';
 import 'package:slime_works/components/icons/draw_icon.dart';
 import 'package:slime_works/components/icons/stroke_icons.g.dart';
 import 'package:slime_works/pages/music_player/components/music_cover_art.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 
 /// 底部悬浮播放控制栏（网易音乐风格）
 ///
@@ -289,7 +290,7 @@ class _VolumePopup extends StatelessWidget {
     final s = AppSemantic.of(context);
     final m = AppTheme.metrics;
 
-    return PopupMenuButton<void>(
+    return AppPopupMenuButton<void>(
       icon: Obx(() {
         final v = viewModel.volume.value;
         return DrawIcon(
@@ -310,7 +311,7 @@ class _VolumePopup extends StatelessWidget {
       position: PopupMenuPosition.over,
       itemBuilder: (ctx) => [
         // 菜单里塞控件：这条必须是 enabled:false，否则点滑块会直接关掉整个菜单。
-        PopupMenuItem<void>(
+        AppMenuItem<void>(
           enabled: false,
           height: scaleW(34),
           child: Obx(() => Row(
