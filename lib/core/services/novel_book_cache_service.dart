@@ -10,6 +10,16 @@ import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/utils/novel_book_cache_paths.dart';
 
+/// 本地缓存不可用异常：文案直接面向用户，区分缺失、为空或损坏。
+class BookCacheException implements Exception {
+  const BookCacheException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 单本已缓存书籍的持久化索引信息。
 class CachedBook {
   const CachedBook({
@@ -79,7 +89,7 @@ class BookCacheService {
 
   final Map<String, Future<void>> _inFlight = <String, Future<void>>{};
   final Map<String, double?> _lastNotifiedProgress = <String, double?>{};
-  Future<void>? _loadFuture;
+  bool _loaded = false;
 
   String get rootDir =>
       _rootDirOverride ?? NovelBookCachePaths.downloadsRootDir();
@@ -106,24 +116,99 @@ class BookCacheService {
     return list;
   }
 
-  /// 首次访问时扫描磁盘索引；重复调用共享同一加载任务。
-  Future<void> ensureLoaded() => _loadFuture ??= _loadFromDisk();
+  /// 首次访问时扫描磁盘索引；索引很小，同步扫描一次避免 UI 首次打开等 IO。
+  Future<void> ensureLoaded() {
+    if (!_loaded) {
+      _loadFromDiskSync();
+      _loaded = true;
+    }
+    return Future<void>.value();
+  }
+
+  /// 校验缓存文件存在、非空且大小与索引一致。
+  Future<void> validateUsable(CachedBook book) async {
+    final file = File(book.cachedFilePath);
+    if (!file.existsSync()) {
+      throw const BookCacheException('本地缓存文件缺失，请重新下载');
+    }
+    final length = file.lengthSync();
+    if (length <= 0) {
+      throw const BookCacheException('本地缓存文件为空或已损坏，请重新下载');
+    }
+    if (book.sizeBytes > 0 && length != book.sizeBytes) {
+      throw const BookCacheException('本地缓存文件已损坏（大小不一致），请重新下载');
+    }
+  }
+
+  /// 生成指向本地缓存文件与封面的元数据副本，供离线打开详情与阅读器。
+  NovelMetadata localMetadataFor(CachedBook book) => _copyNovel(
+    book.novel,
+    fileSize: BigInt.from(book.sizeBytes),
+    coverPath: book.coverFilePath ?? book.novel.coverPath,
+    filePath: book.cachedFilePath,
+  );
+
+  /// 阅读本地缓存后回写进度与最后阅读时间到内存索引和 metadata.json。
+  Future<void> updateCachedProgress(
+    String novelId,
+    double progress, {
+    DateTime? lastReadAt,
+  }) async {
+    final entry = cachedBooks[novelId];
+    if (entry == null) return;
+    final normalized = progress.clamp(0.0, 1.0).toDouble();
+    final readAt = lastReadAt ?? DateTime.now();
+    final readSeconds = readAt.millisecondsSinceEpoch ~/ 1000;
+    final updatedNovel = _copyNovel(
+      entry.novel,
+      fileSize: BigInt.from(entry.sizeBytes),
+      coverPath: entry.coverFilePath ?? entry.novel.coverPath,
+      progress: normalized,
+      lastReadAt: readSeconds,
+    );
+    cachedBooks[novelId] = CachedBook(
+      novel: updatedNovel,
+      cachedFilePath: entry.cachedFilePath,
+      coverFilePath: entry.coverFilePath,
+      cachedAt: entry.cachedAt,
+      sizeBytes: entry.sizeBytes,
+    );
+    final dir = Directory(p.dirname(entry.cachedFilePath));
+    final metaFile = File(
+      p.join(dir.path, NovelBookCachePaths.metadataFileName),
+    );
+    try {
+      if (!await metaFile.exists()) return;
+      final decoded = jsonDecode(await metaFile.readAsString());
+      if (decoded is! Map) return;
+      final meta = Map<String, dynamic>.from(decoded);
+      final novelRaw = meta['novel'];
+      if (novelRaw is! Map) return;
+      final novelJson = Map<String, dynamic>.from(novelRaw);
+      novelJson['progress'] = normalized;
+      novelJson['last_read_at'] = readSeconds;
+      meta['novel'] = novelJson;
+      await metaFile.writeAsString(jsonEncode(meta), flush: true);
+    } catch (_) {
+      // 写回失败不影响阅读，内存进度已更新。
+    }
+  }
 
   /// 强制重新扫描缓存目录（下拉刷新或外部清理后使用）。
   Future<void> reload() async {
-    _loadFuture = null;
+    _loaded = false;
     cachedBooks.clear();
     await ensureLoaded();
   }
 
-  Future<void> _loadFromDisk() async {
-    final root = Directory(rootDir);
-    if (!await root.exists()) return;
+  void _loadFromDiskSync() {
     try {
-      await for (final entity in root.list(followLinks: false)) {
+      final root = Directory(rootDir);
+      if (!root.existsSync()) return;
+      for (final entity in root.listSync(followLinks: false)) {
         if (entity is! Directory) continue;
         if (p.basename(entity.path).startsWith('.')) continue;
-        final record = await _readRecord(entity);
+        final record = _readRecordSync(entity);
         if (record != null) {
           cachedBooks[record.novelId] = record;
         }
@@ -133,13 +218,13 @@ class BookCacheService {
     }
   }
 
-  Future<CachedBook?> _readRecord(Directory dir) async {
+  CachedBook? _readRecordSync(Directory dir) {
     try {
       final metaFile = File(
         p.join(dir.path, NovelBookCachePaths.metadataFileName),
       );
-      if (!await metaFile.exists()) return null;
-      final decoded = jsonDecode(await metaFile.readAsString());
+      if (!metaFile.existsSync()) return null;
+      final decoded = jsonDecode(metaFile.readAsStringSync());
       if (decoded is! Map) return null;
       final meta = Map<String, dynamic>.from(decoded);
       final novelRaw = meta['novel'];
@@ -152,15 +237,15 @@ class BookCacheService {
         return null;
       }
       final cachedFile = File(p.join(dir.path, cachedFileName));
-      if (!await cachedFile.exists()) return null;
-      final size = await cachedFile.length();
+      if (!cachedFile.existsSync()) return null;
+      final size = cachedFile.lengthSync();
       final coverFileName = (meta['cover_file'] ?? '').toString();
       String? coverFilePath;
       if (coverFileName.isNotEmpty &&
           !coverFileName.contains('/') &&
           !coverFileName.contains('\\')) {
         final coverFile = File(p.join(dir.path, coverFileName));
-        if (await coverFile.exists()) {
+        if (coverFile.existsSync()) {
           coverFilePath = coverFile.path;
         }
       }
@@ -461,17 +546,20 @@ class BookCacheService {
     NovelMetadata novel, {
     required BigInt fileSize,
     required String? coverPath,
+    String? filePath,
+    double? progress,
+    int? lastReadAt,
   }) => NovelMetadata(
     id: novel.id,
     title: novel.title,
     author: novel.author,
-    filePath: novel.filePath,
+    filePath: filePath ?? novel.filePath,
     format: novel.format,
     fileSize: fileSize,
     modifiedAt: novel.modifiedAt,
     addedAt: novel.addedAt,
-    progress: novel.progress,
-    lastReadAt: novel.lastReadAt,
+    progress: progress ?? novel.progress,
+    lastReadAt: lastReadAt ?? novel.lastReadAt,
     coverPath: coverPath,
     folderId: novel.folderId,
     customOrder: novel.customOrder,
