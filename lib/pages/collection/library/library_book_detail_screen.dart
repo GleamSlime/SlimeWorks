@@ -64,6 +64,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
   bool _loading = true;
   String _appliedBackgroundPath = '';
   NovelMetadata? _cachedNovel;
+  bool _cacheUnusable = false;
 
   NovelDetailsService get _detailsService =>
       GetIt.I.isRegistered<NovelDetailsService>()
@@ -198,6 +199,7 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _cacheUnusable = false;
     });
     try {
       var target = widget.novel;
@@ -227,6 +229,31 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
       setState(() {
         _error = e.toString();
         _loading = false;
+        _cacheUnusable = e is BookCacheException;
+      });
+    }
+  }
+
+  /// 缓存确实不可用时重新下载并重跑详情加载。
+  Future<void> _redownloadCachedNovel() async {
+    final cache = bookCacheService;
+    final source = cache.cachedBooks[widget.novel.id]?.novel ?? widget.novel;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _cacheUnusable = false;
+    });
+    try {
+      await cache.remove(widget.novel.id);
+      await cache.cacheBook(source);
+      if (!mounted) return;
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '重新下载失败：$e';
+        _loading = false;
+        _cacheUnusable = true;
       });
     }
   }
@@ -458,6 +485,12 @@ class _LibraryBookDetailScreenState extends State<LibraryBookDetailScreen> {
                     onPressed: _load,
                     child: const Text('重试'),
                   ),
+                  if (_cacheUnusable)
+                    FilledButton(
+                      key: const ValueKey('detail-redownload'),
+                      onPressed: _redownloadCachedNovel,
+                      child: const Text('重新下载'),
+                    ),
                   OutlinedButton(
                     onPressed: () {
                       if (context.canPop()) {
