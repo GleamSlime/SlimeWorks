@@ -98,6 +98,8 @@ fn book_json(novel: &NovelMetadata, seconds: u64) -> Value {
 
 /// 从书库与阅读统计聚合五类小组件数据；App 内组件与系统组件共用该唯一来源。
 pub fn build_library_widget_data() -> Result<(String, Value), String> {
+    // 先触发书库懒初始化绑定小说相关表，避免冷启动或离线打开时阅读统计表尚未绑定。
+    let _ = get_library();
     let stats_value = get_novel_reading_stats_value()?;
     let stats: HashMap<String, u64> = serde_json::from_value(stats_value).unwrap_or_default();
     let library = get_library().lock().map_err(|e| e.to_string())?;
@@ -257,6 +259,16 @@ mod tests {
                 "第一章\n测试正文\n第二章\n测试正文",
             ));
         let _ = super::super::add_novel_reading_seconds(novel.id.clone(), 120).unwrap();
+        {
+            let mut library = super::super::get_library().lock().unwrap();
+            let target = library
+                .iter_mut()
+                .find(|book| book.id == novel.id)
+                .expect("新导入书籍应存在于书库");
+            target.progress = 0.4;
+            target.is_favorite = true;
+            target.last_read_at = Some(chrono::Utc::now());
+        }
         let (state, data) = build_library_widget_data().expect("聚合快照");
         assert_eq!(state, "ok");
         assert_eq!(data["library"]["count"], 1);
@@ -265,5 +277,7 @@ mod tests {
             data["library"]["longest_reading"][0]["reading_seconds"],
             120
         );
+        assert_eq!(data["library"]["favorites"][0]["id"], novel.id);
+        assert_eq!(data["library"]["continue_reading"][0]["id"], novel.id);
     }
 }

@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:get/get.dart';
 
 import '../node/node_settings_service.dart';
+import '../../utils/logger.dart';
 import 'library_widget_snapshot.dart';
 import 'widget_snapshot_fetcher.dart';
+
+const Loggers _logger = Loggers(name: '书库小组件');
 
 /// App 内书库小组件共享数据服务，与系统组件共用 `widget_get_snapshot(kind=library)` 唯一来源。
 class LibraryWidgetService extends GetxService {
@@ -87,8 +90,10 @@ class LibraryWidgetService extends GetxService {
           return;
         }
         // 刷新失败保留上次成功内容，只标错误供卡片提示重试。
+        final code = WidgetSnapshotFetchException.classify(error);
         failed.value = true;
-        errorCode.value = WidgetSnapshotFetchException.classify(error);
+        errorCode.value = code;
+        _logger.log('书库小组件快照刷新失败: $code');
       } finally {
         if (!_disposed && generation == _generation) {
           loading.value = false;

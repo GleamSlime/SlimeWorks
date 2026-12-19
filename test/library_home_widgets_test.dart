@@ -95,6 +95,36 @@ class _EmptyFetcher implements WidgetSnapshotFetcher {
   }
 }
 
+class _QueueFetcher implements WidgetSnapshotFetcher {
+  _QueueFetcher(this.responses);
+
+  final List<Object> responses;
+  int calls = 0;
+
+  @override
+  Future<Map<String, dynamic>> fetch({
+    required String kind,
+    required String nodeId,
+    required bool local,
+    String did = '',
+  }) async {
+    calls++;
+    final next = responses.removeAt(0);
+    if (next is Map<String, dynamic>) return next;
+    throw next;
+  }
+}
+
+Map<String, dynamic> _emptyLibraryEnvelope() => <String, dynamic>{
+  'schema_version': 1,
+  'kind': 'library',
+  'generated_at': 1,
+  'state': 'no_data',
+  'data': {
+    'library': {'count': 0, 'favorites': [], 'continue_reading': []},
+  },
+};
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -236,6 +266,103 @@ void main() {
     );
   });
 
+  for (final category in [
+    LibraryWidgetCategory.favorites,
+    LibraryWidgetCategory.continueReading,
+  ]) {
+    final bookTitle = category == LibraryWidgetCategory.favorites
+        ? '星海旅人'
+        : '读到一半的书';
+
+    testWidgets('${category.title}组件成功展示对应数据', (tester) async {
+      final nodes = NodeSettingsService();
+      final fetcher = _QueueFetcher([_libraryEnvelopeForTest()]);
+      getIt.registerSingleton<NodeSettingsService>(nodes);
+      final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+      getIt.registerSingleton<LibraryWidgetService>(service);
+      addTearDown(service.dispose);
+
+      await pumpAppPage(
+        tester,
+        Scaffold(
+          body: SizedBox(
+            width: 280,
+            height: 170,
+            child: LibraryWidgetCard(category: category, onTap: _noop),
+          ),
+        ),
+      );
+      await service.refresh();
+      await tester.pump();
+
+      expect(find.text(category.title), findsOneWidget);
+      expect(find.text(bookTitle), findsOneWidget);
+      expect(find.text('加载失败，点击重试'), findsNothing);
+    });
+
+    testWidgets('${category.title}组件失败后保留重试并可恢复', (tester) async {
+      final nodes = NodeSettingsService();
+      final fetcher = _QueueFetcher([
+        const WidgetSnapshotFetchException.offline(),
+        _libraryEnvelopeForTest(),
+      ]);
+      getIt.registerSingleton<NodeSettingsService>(nodes);
+      final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+      getIt.registerSingleton<LibraryWidgetService>(service);
+      addTearDown(service.dispose);
+
+      await pumpAppPage(
+        tester,
+        Scaffold(
+          body: SizedBox(
+            width: 280,
+            height: 170,
+            child: LibraryWidgetCard(category: category, onTap: _noop),
+          ),
+        ),
+      );
+      await service.refresh();
+      await tester.pump();
+
+      expect(find.text('加载失败，点击重试'), findsOneWidget);
+      expect(find.text('暂时无法读取书库数据，请检查网络或节点状态'), findsOneWidget);
+      expect(find.text(bookTitle), findsNothing);
+
+      await tester.tap(find.text('加载失败，点击重试'));
+      await tester.pumpAndSettle();
+      expect(fetcher.calls, 2);
+      expect(service.failed.value, isFalse);
+      expect(find.text(bookTitle), findsOneWidget);
+      expect(find.text('加载失败，点击重试'), findsNothing);
+    });
+
+    testWidgets('${category.title}组件空数据展示分类空态', (tester) async {
+      final nodes = NodeSettingsService();
+      final fetcher = _QueueFetcher([_emptyLibraryEnvelope()]);
+      getIt.registerSingleton<NodeSettingsService>(nodes);
+      final service = LibraryWidgetService(nodes: nodes, fetcher: fetcher);
+      getIt.registerSingleton<LibraryWidgetService>(service);
+      addTearDown(service.dispose);
+
+      await pumpAppPage(
+        tester,
+        Scaffold(
+          body: SizedBox(
+            width: 280,
+            height: 170,
+            child: LibraryWidgetCard(category: category, onTap: _noop),
+          ),
+        ),
+      );
+      await service.refresh();
+      await tester.pump();
+
+      expect(find.text(category.title), findsOneWidget);
+      expect(find.text(category.emptyText), findsOneWidget);
+      expect(find.text('加载失败，点击重试'), findsNothing);
+    });
+  }
+
   testWidgets('概览组件目录登记五个书库组件并渲染共享数据', (tester) async {
     for (final category in LibraryWidgetCategory.values) {
       final definition =
@@ -283,5 +410,39 @@ void main() {
     expect(find.text('概览收藏书'), findsOneWidget);
   });
 }
+
+Map<String, dynamic> _libraryEnvelopeForTest() => <String, dynamic>{
+  'schema_version': 1,
+  'kind': 'library',
+  'generated_at': 1,
+  'state': 'ok',
+  'data': {
+    'library': {
+      'count': 2,
+      'favorites': [
+        {
+          'id': 'favorite',
+          'title': '星海旅人',
+          'author': '作者甲',
+          'progress': 0.5,
+          'last_read_at': 1765432100,
+          'added_at': 1765000000,
+          'reading_seconds': 3600,
+          'is_favorite': true,
+        },
+      ],
+      'continue_reading': [
+        {
+          'id': 'continue',
+          'title': '读到一半的书',
+          'progress': 0.45,
+          'last_read_at': 1765432000,
+          'added_at': 1765000000,
+          'reading_seconds': 1200,
+        },
+      ],
+    },
+  },
+};
 
 void _noop() {}
