@@ -26,6 +26,16 @@ StrokeIcon libraryWidgetIcon(LibraryWidgetCategory category) {
   };
 }
 
+/// 将快照错误码转为可读提示，避免失败原因被泛化文案吞掉。
+String libraryWidgetErrorHint(String code) {
+  return switch (code) {
+    'unsupported' => '当前节点不支持书库组件，请升级节点',
+    'unauthorized' => '节点鉴权失败，请检查连接设置',
+    'offline' => '暂时无法读取书库数据，请检查网络或节点状态',
+    _ => '',
+  };
+}
+
 /// 书库小组件单行副标题：按分类展示阅读时长、进度或时间。
 String libraryWidgetBookMeta(
   LibraryWidgetCategory category,
@@ -65,6 +75,7 @@ class LibraryWidgetContent extends StatelessWidget {
     required this.loading,
     required this.failed,
     required this.onRetry,
+    this.errorCode = '',
     this.maxItems = 3,
     this.compact = false,
   });
@@ -74,6 +85,7 @@ class LibraryWidgetContent extends StatelessWidget {
   final bool loading;
   final bool failed;
   final VoidCallback onRetry;
+  final String errorCode;
   final int maxItems;
   final bool compact;
 
@@ -157,6 +169,7 @@ class LibraryWidgetContent extends StatelessWidget {
         context,
         icon: StrokeIcons.refresh,
         text: '加载失败，点击重试',
+        hint: libraryWidgetErrorHint(errorCode),
         onTap: onRetry,
       );
     }
@@ -200,6 +213,7 @@ class LibraryWidgetContent extends StatelessWidget {
     BuildContext context, {
     required StrokeIcon icon,
     required String text,
+    String hint = '',
     VoidCallback? onTap,
   }) {
     final s = AppSemantic.of(context);
@@ -221,6 +235,20 @@ class LibraryWidgetContent extends StatelessWidget {
               color: s.textSecondary,
             ),
           ),
+          if (hint.isNotEmpty) ...[
+            SizedBox(height: m.kSpace2),
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.role(
+                context,
+                fontSize: m.fontSize11,
+                color: s.textTertiary,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -339,6 +367,7 @@ class LibraryWidgetCard extends StatelessWidget {
                 snapshot: service.snapshot.value,
                 loading: service.loading.value,
                 failed: service.failed.value,
+                errorCode: service.errorCode.value,
                 onRetry: () => unawaited(service.refresh(force: true)),
                 maxItems: maxItems,
                 compact: compact,
