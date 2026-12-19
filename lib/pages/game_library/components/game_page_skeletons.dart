@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:slime_works/components/window/screen_chrome.dart';
 import 'package:slime_works/core/provider/screen_chrome.dart';
-import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_skeleton.dart';
@@ -314,117 +313,54 @@ class GameDetailSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = AppTheme.metrics;
-    final s = AppSemantic.of(context);
     return _GameChromeSkeleton(
       title: '游戏详情',
       showBack: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool wide = constraints.maxWidth >= 1000;
+          final Widget left = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SkeletonCard(height: wide ? scaleW(250) : scaleW(220)),
+              SizedBox(height: m.kSpace10),
+              SkeletonLine(
+                width: scaleW(320),
+                height: m.kSpace40,
+                radius: m.radiusPill,
+              ),
+              SizedBox(height: m.kSpace12),
+              Expanded(
+                child: Column(
+                  children: [
+                    const Expanded(child: SkeletonCard()),
+                    SizedBox(height: m.kSpace12),
+                    const Expanded(child: SkeletonCard()),
+                  ],
+                ),
+              ),
+            ],
+          );
+          if (!wide) {
+            return Padding(padding: EdgeInsets.all(m.kSpace16), child: left);
+          }
+          return Padding(
             padding: EdgeInsets.fromLTRB(
-              m.kSpace24,
               m.kSpace16,
-              m.kSpace24,
+              m.kSpace12,
+              m.kSpace16,
               m.kSpace12,
             ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SkeletonLine(
-                  width: scaleW(180),
-                  height: scaleW(250),
-                  radius: m.radius12,
-                ),
-                SizedBox(width: m.kSpace24),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SkeletonLine(width: double.infinity, height: m.fontSize18),
-                      SizedBox(height: m.kSpace6),
-                      FractionallySizedBox(
-                        widthFactor: 0.66,
-                        child: SkeletonLine(height: m.fontSize18),
-                      ),
-                      SizedBox(height: m.kSpace12),
-                      Wrap(
-                        spacing: m.kSpace8,
-                        runSpacing: m.kSpace8,
-                        children: [
-                          for (var i = 0; i < 3; i++)
-                            SkeletonLine(
-                              width: scaleW(84),
-                              height: m.kSpace32,
-                              radius: m.radiusControl,
-                            ),
-                        ],
-                      ),
-                      SizedBox(height: m.kSpace16),
-                      for (var row = 0; row < 2; row++) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SkeletonLine(
-                                width: double.infinity,
-                                height: m.fontSize12,
-                              ),
-                            ),
-                            SizedBox(width: m.kSpace12),
-                            Expanded(
-                              child: SkeletonLine(
-                                width: double.infinity,
-                                height: m.fontSize12,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (row == 0) SizedBox(height: m.kSpace8),
-                      ],
-                      SizedBox(height: m.kSpace12),
-                      SkeletonLine(width: double.infinity, height: m.fontSize12),
-                      SizedBox(height: m.kSpace6),
-                      FractionallySizedBox(
-                        widthFactor: 0.78,
-                        child: SkeletonLine(height: m.fontSize12),
-                      ),
-                    ],
-                  ),
-                ),
+                Expanded(flex: 2, child: left),
+                SizedBox(width: m.kSpace16),
+                const Expanded(flex: 4, child: SkeletonCard()),
               ],
             ),
-          ),
-          Container(
-            height: m.kSpace48,
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: s.hairline)),
-            ),
-            child: Row(
-              children: [
-                for (var i = 0; i < 5; i++)
-                  Expanded(
-                    child: Center(
-                      child: SkeletonLine(
-                        width: scaleW(32),
-                        height: m.fontSize14,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              physics: const NeverScrollableScrollPhysics(),
-              padding: EdgeInsets.all(m.kSpace16),
-              children: [
-                const SkeletonCard(height: 180),
-                SizedBox(height: m.kSpace12),
-                const SkeletonCard(height: 160),
-              ],
-            ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

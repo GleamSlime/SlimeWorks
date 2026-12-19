@@ -292,12 +292,14 @@ public struct LibraryTimelineProvider: TimelineProvider {
 
     public func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
         let loader = self.loader
+        let kind = self.kind
         let box = WidgetCompletionBox(value: completion)
         Task { box.value(await loader.entry(kind: kind)) }
     }
 
     public func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let loader = self.loader
+        let kind = self.kind
         let box = WidgetCompletionBox(value: completion)
         Task {
             let now = Date()

@@ -17,6 +17,29 @@ use std::path::Path;
 
 use crate::types::{NovelContent, NovelFormat, NovelMetadata};
 
+/// 第三方解析库遇到畸形文件时的 panic 文案提取
+pub(crate) fn panic_detail(payload: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "未知 panic 载荷".to_string()
+    }
+}
+
+/// 隔离单本解析中的 panic，避免拖垮整批扫描
+fn guard_parse<T>(path: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(result) => result,
+        Err(payload) => Err(anyhow::anyhow!(
+            "解析 {} 时发生内部错误: {}",
+            path.display(),
+            panic_detail(payload)
+        )),
+    }
+}
+
 /// 通用解析器
 pub struct NovelParser;
 
@@ -28,14 +51,15 @@ impl NovelParser {
             .extension()
             .and_then(|s| s.to_str())
             .ok_or_else(|| anyhow::anyhow!("No file extension"))?;
+        let format = NovelFormat::from_extension(ext)
+            .ok_or_else(|| anyhow::anyhow!("Unsupported file format: {}", ext))?;
 
-        match NovelFormat::from_extension(ext) {
-            Some(NovelFormat::Txt) => TxtParser::parse(path),
-            Some(NovelFormat::Epub) => EpubParser::parse(path),
-            Some(NovelFormat::Docx) => DocxParser::parse(path),
-            Some(NovelFormat::Pdf) => PdfParser::parse(path),
-            None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
-        }
+        guard_parse(path, || match format {
+            NovelFormat::Txt => TxtParser::parse(path),
+            NovelFormat::Epub => EpubParser::parse(path),
+            NovelFormat::Docx => DocxParser::parse(path),
+            NovelFormat::Pdf => PdfParser::parse(path),
+        })
     }
 
     /// 只统计章节数，不返回章节正文。
@@ -45,20 +69,15 @@ impl NovelParser {
             .extension()
             .and_then(|s| s.to_str())
             .ok_or_else(|| anyhow::anyhow!("No file extension"))?;
+        let format = NovelFormat::from_extension(ext)
+            .ok_or_else(|| anyhow::anyhow!("Unsupported file format: {}", ext))?;
 
-        match NovelFormat::from_extension(ext) {
-            Some(NovelFormat::Txt) => TxtParser::count_chapters(path),
-            Some(NovelFormat::Epub) => {
-                Ok(EpubParser::parse(path)?.chapters.len() as i32)
-            }
-            Some(NovelFormat::Docx) => {
-                Ok(DocxParser::parse(path)?.chapters.len() as i32)
-            }
-            Some(NovelFormat::Pdf) => {
-                Ok(PdfParser::parse(path)?.chapters.len() as i32)
-            }
-            None => Err(anyhow::anyhow!("Unsupported file format: {}", ext)),
-        }
+        guard_parse(path, || match format {
+            NovelFormat::Txt => TxtParser::count_chapters(path),
+            NovelFormat::Epub => Ok(EpubParser::parse(path)?.chapters.len() as i32),
+            NovelFormat::Docx => Ok(DocxParser::parse(path)?.chapters.len() as i32),
+            NovelFormat::Pdf => Ok(PdfParser::parse(path)?.chapters.len() as i32),
+        })
     }
 
     /// 提取元数据

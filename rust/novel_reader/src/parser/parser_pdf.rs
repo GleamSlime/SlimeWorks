@@ -31,6 +31,17 @@ const MIN_CHARS_PER_PAGE: f64 = 20.0;
 impl PdfParser {
     pub fn parse<P: AsRef<Path>>(path: P) -> Result<NovelContent> {
         let path = path.as_ref();
+        // pdf-extract 遇到畸形 PDF 会直接 panic，单本损坏不能拖垮整个扫描进程
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Self::parse_inner(path))) {
+            Ok(result) => result,
+            Err(payload) => Err(anyhow::anyhow!(
+                "PDF 文件结构损坏，解析失败: {}",
+                super::panic_detail(payload)
+            )),
+        }
+    }
+
+    fn parse_inner(path: &Path) -> Result<NovelContent> {
         let novel_id = format!("{:x}", md5::compute(path.to_string_lossy().as_bytes()));
 
         let pages = pdf_extract::extract_text_by_pages(path)
@@ -429,6 +440,10 @@ pub(crate) mod tests {
     /// 若干 A4 页面 + 文字层，够验证「文字层 → 清洗 → 分章」全链路。
     /// 注意：内嵌字体是 Helvetica，只能写 ASCII，中文排版逻辑走 build_paragraphs 单测。
     pub(crate) fn minimal_pdf(pages_text: &[Vec<&str>]) -> Vec<u8> {
+        minimal_pdf_with_mediabox(pages_text, true)
+    }
+
+    fn minimal_pdf_with_mediabox(pages_text: &[Vec<&str>], with_mediabox: bool) -> Vec<u8> {
         let mut objects: Vec<String> = Vec::new();
         let page_count = pages_text.len();
         // 1 catalog, 2 pages, 3..: page objects + content streams, last: font
@@ -445,12 +460,13 @@ pub(crate) mod tests {
             page_count
         ));
 
+        let media_box = if with_mediabox { "/MediaBox [0 0 595 842] " } else { "" };
         for (index, lines) in pages_text.iter().enumerate() {
             let page_id = first_page_id + index * 2;
             let content_id = page_id + 1;
             objects.push(format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {} 0 R /Resources << /Font << /F1 {} 0 R >> >> >>",
-                content_id, font_id
+                "<< /Type /Page /Parent 2 0 R {} /Contents {} 0 R /Resources << /Font << /F1 {} 0 R >> >> >>",
+                media_box, content_id, font_id
             ));
             let mut stream = String::from("BT\n/F1 12 Tf\n");
             let mut y = 800i32;
@@ -634,6 +650,17 @@ pub(crate) mod tests {
         let chapters = PdfParser::split_chapters("nid2", Path::new("/tmp/missing.pdf"), &noisy).unwrap();
         assert_eq!(chapters.len(), 1, "误判过多的标题不可信: {chapters:?}");
         assert!(chapters[0].content.as_ref().unwrap().contains("苹果"));
+    }
+
+    /// 畸形 PDF 触发 pdf-extract panic 时必须转成错误，不能拖垮进程
+    #[test]
+    fn malformed_pdf_panic_is_isolated() {
+        let dir = tmp_dir("panic");
+        let path = dir.join("broken.pdf");
+        std::fs::write(&path, minimal_pdf_with_mediabox(&[vec!["正文"]], false)).unwrap();
+        let err = PdfParser::parse(&path).expect_err("缺少 MediaBox 的 PDF 应返回错误");
+        assert!(err.to_string().contains("结构损坏"), "{err}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
