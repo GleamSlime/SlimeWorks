@@ -3143,7 +3143,15 @@ class NodeSettingsService extends GetxService
       final nodes = decoded
           .whereType<Map>()
           .map((e) => NodeEndpoint.fromJson(Map<String, dynamic>.from(e)))
-          .map((n) => n.copyWith(apiBaseUrl: _normalizeBaseUrl(n.apiBaseUrl)))
+          .map(
+            (n) => n.copyWith(
+              apiBaseUrl: _normalizeBaseUrl(n.apiBaseUrl),
+              lanApiBaseUrl: n.lanApiBaseUrl == null ||
+                      n.lanApiBaseUrl!.trim().isEmpty
+                  ? null
+                  : _normalizeBaseUrl(n.lanApiBaseUrl!),
+            ),
+          )
           .where((n) => n.id.isNotEmpty && n.apiBaseUrl.isNotEmpty)
           .toList();
       // authCode 曾经混在这份 JSON 里明文落盘，逐个搬进钥匙串后由 _save 写回无码结构
