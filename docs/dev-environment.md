@@ -94,6 +94,9 @@ flutter test                                   # Flutter 测试
   `FFPROBE_WINDOWS_SHA256`、`FFPROBE_MACOS_SHA256`。本地要把 ffmpeg/ffprobe 自动下载打开，写一份
   自己的 `.env` 后带 `--dart-define-from-file=.env` 构建（`flutter run -d macos --dart-define-from-file=.env`）；
   只把值写进 `.env` 不加这个参数，运行时读到的是空串，会跳过下载。新增键先改 `build_env.dart`。
+- iOS 高德 Key `AMAP_IOS_KEY` 同样只认编译期 define：本地 `flutter run` / `flutter build ios`
+  需带 `--dart-define-from-file=.env`，否则地图会提示未配置 Key；CI 常规 IPA 在
+  `xcodebuild archive` 前用 `flutter build ios --config-only --dart-define-from-file=.env` 透传。
 - Rust 格式化只碰自己改过的文件；主 crate `rust/src` 在 HEAD 上不是 fmt-clean，不要全仓 `cargo fmt`。
 
 ## 全量模拟回归测试（`scripts/full_regression.sh`）
