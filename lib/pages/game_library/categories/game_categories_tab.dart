@@ -7,6 +7,7 @@ import 'package:slime_works/components/window/mobile_shell.dart';
 import 'package:slime_works/core/feedback/app_dialog.dart';
 import 'package:slime_works/core/index.dart';
 import 'package:slime_works/core/widgets/app_text_field.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_categories_viewmodel.dart';
 
@@ -112,7 +113,7 @@ class _CategoryCard extends StatelessWidget {
           if (category.isSystem)
             DrawIcon(StrokeIcons.lockOutline, size: m.iconSize16, color: s.textTertiary)
           else
-            PopupMenuButton<String>(
+            AppPopupMenuButton<String>(
               tooltip: '更多操作',
               onSelected: (String value) {
                 if (value == 'edit') onEdit();

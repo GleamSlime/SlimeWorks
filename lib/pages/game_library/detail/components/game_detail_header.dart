@@ -12,6 +12,7 @@ import 'package:slime_works/core/theme/app_semantics.dart';
 import 'package:slime_works/core/theme/app_theme.dart';
 import 'package:slime_works/core/utils/size_utils.dart';
 import 'package:slime_works/core/widgets/app_card.dart';
+import 'package:slime_works/core/widgets/app_menu.dart';
 import 'package:slime_works/pages/game_library/detail/components/game_detail_utils.dart';
 import 'package:slime_works/pages/game_library/models/game_library_models.dart';
 import 'package:slime_works/view_models/game_library/game_library_detail_viewmodel.dart';
@@ -204,14 +205,14 @@ class _ActionRow extends StatelessWidget {
             children: <Widget>[
               launchButton,
               SizedBox(width: m.kSpace4),
-              PopupMenuButton<String>(
+              AppPopupMenuButton<String>(
                 tooltip: '选择其他可执行文件启动',
                 onSelected: (String path) =>
                     launchGameWithFeedback(viewModel, overrideExePath: path),
                 itemBuilder: (_) => exePaths.map((String path) {
                   final bool isDefault =
                       path.trim() == (viewModel.game.value?.path.trim() ?? '');
-                  return PopupMenuItem<String>(
+                  return AppMenuItem<String>(
                     value: path,
                     child: Row(
                       children: <Widget>[

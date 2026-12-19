@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slime_works/core/models/novel_details.dart';
 import 'package:slime_works/core/provider/main.dart';
+import 'package:slime_works/core/provider/screen_provider.dart';
 import 'package:slime_works/core/services/node/node_settings_service.dart';
 import 'package:slime_works/core/services/novel_library_insights_service.dart';
 import 'package:slime_works/core/theme/app_semantics.dart';
@@ -106,7 +107,7 @@ void main() {
     expect(details.epub?.subjects, <String>['科幻', '冒险']);
   });
 
-  testWidgets('书籍详情页展示高斯模糊封面背景、统计与章节入口', (tester) async {
+  testWidgets('书籍详情页把封面写入全局背景图、统计与章节入口', (tester) async {
     const details = NovelDetailsData(
       novelId: 'book-1',
       readingSeconds: 3660,
@@ -140,8 +141,13 @@ void main() {
     await pumpAppPage(tester, LibraryBookDetailScreen(novel: novel));
     await tester.pumpAndSettle();
 
-    expect(find.byType(ImageFiltered), findsWidgets);
-    expect(find.byType(BackdropFilter), findsWidgets);
+    // 背景图走应用全局机制，页面内不再自绘一张只覆盖正文的模糊背景。
+    expect(getIt<DesktopScreenProvider>().globalBackgroundPath.value, _pixelPng);
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+      Colors.transparent,
+    );
     expect(find.text('测试之书'), findsWidgets);
     expect(find.text('作者甲'), findsWidgets);
     expect(find.text('1 小时 1 分钟'), findsWidgets);
@@ -238,14 +244,33 @@ void main() {
     final scaffold = find.byType(Scaffold).first;
     expect(
       tester.widget<Scaffold>(scaffold).backgroundColor,
-      AppSemantic.light.canvas,
+      Colors.transparent,
     );
-    // 切换暗色主题后，背景与磨砂面板需同步为主题对应语义色，而非固定黑色。
+    LinearGradient detailScrim() {
+      final boxes = tester.widgetList<DecoratedBox>(
+        find.descendant(
+          of: find.byType(LibraryBookDetailScreen),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      final box = boxes.firstWhere(
+        (item) =>
+            item.decoration is BoxDecoration &&
+            (item.decoration as BoxDecoration).gradient is LinearGradient,
+      );
+      return (box.decoration as BoxDecoration).gradient! as LinearGradient;
+    }
+
+    // 背景图由全局外壳绘制；页面可读性渐变需跟随主题画布色，而非固定黑色。
+    expect(
+      detailScrim().colors.first,
+      AppSemantic.light.canvas.withValues(alpha: 0.08),
+    );
     themeMode.value = ThemeMode.dark;
     await tester.pumpAndSettle();
     expect(
-      tester.widget<Scaffold>(scaffold).backgroundColor,
-      AppSemantic.dark.canvas,
+      detailScrim().colors.first,
+      AppSemantic.dark.canvas.withValues(alpha: 0.08),
     );
     final panel = tester.widget<Container>(
       find

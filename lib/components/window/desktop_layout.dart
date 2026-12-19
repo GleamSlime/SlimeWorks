@@ -122,9 +122,11 @@ class _DesktopShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final isImmersive =
-          getIt<DesktopScreenProvider>().desktopImmersiveMode.value;
-      final contentAlpha = WindowGlass.contentAlpha;
+      final provider = getIt<DesktopScreenProvider>();
+      final isImmersive = provider.desktopImmersiveMode.value;
+      final contentAlpha = WindowGlass.contentAlphaFor(
+        hasGlobalBackground: provider.globalBackgroundPath.value.isNotEmpty,
+      );
       final m = AppTheme.metrics;
       // 沉浸模式只把侧栏/顶栏折叠掉，**绝不更换 content 的父级链路**：
       // 页面由路由构建，换个父节点（Row → _ContentSurface）会让整页 State 重建——
@@ -254,91 +256,115 @@ class MobileLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final sidebarExpandScale =
-          getIt<DesktopScreenProvider>().sidebarExpandScale.value;
+      final provider = getIt<DesktopScreenProvider>();
+      final sidebarExpandScale = provider.sidebarExpandScale.value;
+      final globalBackgroundPath = provider.globalBackgroundPath.value;
+      final contentAlpha = WindowGlass.contentAlphaFor(
+        hasGlobalBackground: globalBackgroundPath.isNotEmpty,
+      );
 
-      // 这个分支里侧栏是浮在内容之上的，不是贴在桌面之上，所以整窗都要不透明；
-      // 否则窄窗口下根 Material 一透明，正文就直接压在桌面背景上了。
-      return _ContentSurface(
-        // 窄窗/移动端：颜色语言保留、四团色团裁掉（§8），整窗仍不透明
-        layered: false,
-        child: Stack(
-          children: [
-            // 路由 Navigator 与全局导航同属一个 Shell：切页时只让正文中的
-            // 路由页面参与转场，底部栏的位置、State 和原生视图都保持不变。
-            // extendBody 让正文铺到导航背后，同时 Scaffold 会把导航高度写入
-            // MediaQuery.padding.bottom；可滚动页面据此自动留出最后一项的空间。
-            Positioned.fill(
-              child: Scaffold(
-                backgroundColor: Colors.transparent,
-                extendBody: true,
-                body: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: AnimatedScale(
-                        scale: sidebarExpandScale,
-                        duration:
-                            sidebarExpandScale == 1.0 ||
-                                sidebarExpandScale == 0.9
-                            ? AppMotion.base
-                            : Duration.zero,
-                        curve: AppMotion.decelerate,
-                        child: child,
-                      ),
+      // 窄窗/移动端同样挂载全局背景图；存在背景图时内容区与侧栏一起降不透明度，
+      // 没有背景图时保持整窗实底，避免正文直接压在桌面背景上。
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: AnimatedSwitcher(
+              duration: AppMotion.base,
+              reverseDuration: AppMotion.fast,
+              child: globalBackgroundPath.isEmpty
+                  ? const SizedBox.shrink()
+                  : GlobalBlurBackground(
+                      key: ValueKey<String>(globalBackgroundPath),
+                      coverPath: globalBackgroundPath,
                     ),
-                    // 悬浮播放条浮在全局底栏上方：Scaffold 在 extendBody 下把
-                    // 底栏（含安全区）实测高度写入 body 的 MediaQuery.padding，
-                    // 这里据此让出 nav 高度；底栏隐藏时 allowLocation 同步收起。
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: Builder(
-                        builder: (context) {
-                          final navInset =
-                              MediaQuery.paddingOf(context).bottom;
-                          final m = AppTheme.metrics;
-                          return Padding(
-                            padding: EdgeInsets.only(bottom: navInset),
-                            child: SafeArea(
-                              top: false,
-                              bottom: false,
-                              child: FloatingPlayerBarHost(
-                                allowLocation: (location, extra) =>
-                                    mobileBottomNavVisibleForLocation(
-                                      location,
-                                      extra: extra,
-                                    ),
-                                margin: EdgeInsets.fromLTRB(
-                                  m.kSpace16,
-                                  0,
-                                  m.kSpace16,
-                                  m.kSpace8,
-                                ),
-                              ),
+            ),
+          ),
+          Positioned.fill(
+            child: _ContentSurface(
+              alpha: contentAlpha,
+              // 窄窗/移动端：颜色语言保留、四团色团裁掉（§8）
+              layered: false,
+              child: Stack(
+                children: [
+                  // 路由 Navigator 与全局导航同属一个 Shell：切页时只让正文中的
+                  // 路由页面参与转场，底部栏的位置、State 和原生视图都保持不变。
+                  // extendBody 让正文铺到导航背后，同时 Scaffold 会把导航高度写入
+                  // MediaQuery.padding.bottom；可滚动页面据此自动留出最后一项的空间。
+                  Positioned.fill(
+                    child: Scaffold(
+                      backgroundColor: Colors.transparent,
+                      extendBody: true,
+                      body: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: AnimatedScale(
+                              scale: sidebarExpandScale,
+                              duration:
+                                  sidebarExpandScale == 1.0 ||
+                                      sidebarExpandScale == 0.9
+                                  ? AppMotion.base
+                                  : Duration.zero,
+                              curve: AppMotion.decelerate,
+                              child: child,
                             ),
-                          );
-                        },
+                          ),
+                          // 悬浮播放条浮在全局底栏上方：Scaffold 在 extendBody 下把
+                          // 底栏（含安全区）实测高度写入 body 的 MediaQuery.padding，
+                          // 这里据此让出 nav 高度；底栏隐藏时 allowLocation 同步收起。
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: Builder(
+                              builder: (context) {
+                                final navInset =
+                                    MediaQuery.paddingOf(context).bottom;
+                                final m = AppTheme.metrics;
+                                return Padding(
+                                  padding: EdgeInsets.only(bottom: navInset),
+                                  child: SafeArea(
+                                    top: false,
+                                    bottom: false,
+                                    child: FloatingPlayerBarHost(
+                                      allowLocation: (location, extra) =>
+                                          mobileBottomNavVisibleForLocation(
+                                            location,
+                                            extra: extra,
+                                          ),
+                                      margin: EdgeInsets.fromLTRB(
+                                        m.kSpace16,
+                                        0,
+                                        m.kSpace16,
+                                        m.kSpace8,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ),
+                      bottomNavigationBar: const _MobileGlobalNavigation(),
                     ),
-                  ],
-                ),
-                bottomNavigationBar: const _MobileGlobalNavigation(),
+                  ),
+                  // 侧边栏浮在正文与全局导航之上。
+                  // 路由页自己的 Scaffold 只为页面区提供 Material；浮在 Navigator
+                  // 之外的侧栏必须自带 Material，否则 InkWell 首帧会直接抛异常。
+                  Positioned.fill(
+                    child: Material(
+                      type: MaterialType.transparency,
+                      // 与桌面外壳共用同一份按远程节点过滤的分组：移动端不能因为
+                      // 侧栏浮在 Stack 里就重新使用未过滤的本机入口。
+                      child: sidebar ?? _buildRemoteFilteredSidebar(),
+                    ),
+                  ),
+                ],
               ),
             ),
-            // 侧边栏浮在正文与全局导航之上。
-            // 路由页自己的 Scaffold 只为页面区提供 Material；浮在 Navigator
-            // 之外的侧栏必须自带 Material，否则 InkWell 首帧会直接抛异常。
-            Positioned.fill(
-              child: Material(
-                type: MaterialType.transparency,
-                // 与桌面外壳共用同一份按远程节点过滤的分组：移动端不能因为
-                // 侧栏浮在 Stack 里就重新使用未过滤的本机入口。
-                child: sidebar ?? _buildRemoteFilteredSidebar(),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       );
     });
   }
